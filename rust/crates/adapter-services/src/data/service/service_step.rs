@@ -105,10 +105,10 @@ pub fn relayed_page_database_matches(has_certified: bool, has_cut: bool, same_db
 /// Whether a read request is an empty head-opening read that should carry `witnessed_hi_micros`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == (queries_empty && is_head && !describes && !joined),
+        out == (queries_empty && is_head && !describes),
 ))]
-pub fn is_opening_head_read(queries_empty: bool, is_head: bool, describes: bool, joined: bool) -> bool {
-    queries_empty && is_head && !describes && !joined
+pub fn is_opening_head_read(queries_empty: bool, is_head: bool, describes: bool) -> bool {
+    queries_empty && is_head && !describes
 }
 
 /// Whether the serving writer counts certified follower demand on a local catalog answer.
@@ -220,12 +220,12 @@ pub fn stream_witness<W>(routed: bool, installed: Option<W>) -> Option<W> {
     if relay_witness_forwards(routed, installed.is_some()) { installed } else { None }
 }
 
-/// A table role can bind only explicit predicates, without schema, join or all-place reads.
+/// A table role can bind only explicit predicates, without schema or all-place reads.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    !out <==> describes || versions || !no_join || implicit,
+    !out <==> describes || versions || implicit,
 ))]
-pub(super) fn table_read_shape(describes: bool, versions: bool, no_join: bool, implicit: bool) -> bool {
-    no_join && !describes && !versions && !implicit
+pub(super) fn table_read_shape(describes: bool, versions: bool, implicit: bool) -> bool {
+    !describes && !versions && !implicit
 }
 
 /// The requested delivery format must agree with the authenticated route.

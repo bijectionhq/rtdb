@@ -29,8 +29,11 @@ use rtdb_typed_model::{
 use rtdb_typed_engine::{
     changes::{IntervalErase, IntervalErases, PastRestore}, erase::ErasedUnits,
     interest::{PrefixRows, WitnessInterest},
-    judge::{judge_step::{retry_route, RetryRoute}, woken::{self, first_woken}, PreparedBatch, Resolution, SubmitJudge}, read::{self, AnswerWitness, ReadResult},
-    query_witness::QueryReplay, submit::Predecessor, total_basis::TotalBasis,
+    judge::{judge_step::{retry_route, RetryRoute}, woken::{self, first_woken}, PreparedBatch, Resolution, SubmitJudge}, submit::Predecessor,
+};
+use rtdb_query::sections::{
+    read::{self, AnswerWitness, ReadResult},
+    query_witness::QueryReplay, total_basis::TotalBasis,
 };
 
 use rtdb_index::{derive::{Asserted, ProjectableImage, derive_event}, guard_token::GuardToken, kept_total::{KeptGroup, KeptTotalIdentity}, projection::VersionId, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, TokenPayload}, section::{HeadSection, IndexDelta, Section, SectionKey}};
@@ -87,13 +90,11 @@ pub struct AdmittedRead(TimedCut);
 impl AdmittedRead {
     pub fn cut(self) -> TimedCut { self.0 }
 }
-pub mod relations;
 mod transitions;
 mod points;
 mod retention;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retention_step;
-mod stats;
 mod submissions;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submissions_step;
@@ -109,7 +110,7 @@ pub use retention::{CollectionPace, CursorPin, EvidenceRetention, IndexedSealedC
 pub use retention_step::StampRefusal;
 pub(crate) use retention_step::{ExpiryPlan, expiry_plan};
 
-use engine_step::{CountAction, Covered, PriorSight};
+use engine_step::{Covered, PriorSight};
 use memory_w29_step::GapTouch;
 use memory_w40_step::Likeness;
 use table_versions::version_change;
@@ -139,13 +140,6 @@ impl<T: Clone> std::ops::DerefMut for Shared<T> {
 }
 
 type CarryEvent = (SectionKey, Vec<u8>, [u8; 32]);
-
-/// A snapshot choice depends on both the selected state and the family
-/// mask in force when the statistics were inspected.
-#[derive(Debug)]
-pub struct MemoryJoinOrder {
-    pub choice: rtdb_typed_model::operators::planning::PlanChoice<Vec<usize>>,
-}
 
 /// Page materialization and observation policy for an embedded read.
 #[derive(Clone, Copy, Debug, Default)]
@@ -181,8 +175,8 @@ impl MemoryRead {
     /// ```
     pub fn aligned_page<'a>(
         &'a self, query: usize, column: &'a str, builder: &'a mut rtdb_storage_encoding::aligned::AlignedFrameBuilder,
-    ) -> Result<rtdb_typed_engine::read::AlignedBinaryPage<'a>, rtdb_storage_encoding::aligned::FrameError> {
-        rtdb_typed_engine::read::aligned_binary_page(&self.result.answers, query, column, builder)
+    ) -> Result<rtdb_query::sections::read::AlignedBinaryPage<'a>, rtdb_storage_encoding::aligned::FrameError> {
+        rtdb_query::sections::read::aligned_binary_page(&self.result.answers, query, column, builder)
     }
 }
 
@@ -836,8 +830,6 @@ struct Table {
     place_directory: imbl::OrdMap<Vec<u8>, Vec<u8>>,
     // Row key of every recorded event version so witness admission and purge stay O(log rows).
     version_keys: imbl::OrdMap<VersionId, (Vec<u8>, usize)>,
-    // Incremental cut-consistent statistics for public atemporal tables (empty on protected/temporal tables).
-    stats: stats::TableStats,
 }
 
 impl Table {
@@ -851,7 +843,6 @@ impl Table {
             unit_keys: imbl::OrdSet::new(),
             place_directory: imbl::OrdMap::new(),
             version_keys: imbl::OrdMap::new(),
-            stats: stats::TableStats::default(),
         }
     }
 
@@ -2582,7 +2573,7 @@ impl MemoryDatabase {
     ) -> BTreeSet<&'t Vec<u8>> {
         let Some(start) = ends_after else {
             return witness.footprint().summary_places().flat_map(|place| {
-                let (from, to) = rtdb_typed_engine::operators::seek::place_rows(&place);
+                let (from, to) = rtdb_query::sections::index_seek::place_rows(&place);
                 table.rows.range::<Vec<u8>, _>(from..to).map(|(key, _)| key)
             }).collect();
         };
@@ -2987,7 +2978,7 @@ impl Table {
         }
         let Some(places) = self.selected_places(predicate) else { return self.rows.values().for_each(visit) };
         for place in places {
-            let range = rtdb_typed_engine::operators::seek::place_rows(place);
+            let range = rtdb_query::sections::index_seek::place_rows(place);
             for (_, events) in self.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| rtdb_storage_encoding::index_key::KeySpan::of(&range).reaches(key)) {
                 visit(events);
             }
@@ -3106,11 +3097,6 @@ impl Table {
         let existing = self.rows.get(&key);
         {
             let visible_previous: Vec<_> = existing.into_iter().flat_map(|history| self.overlapping(history, event.valid, erased)).collect();
-            match self.count_action(&event, existing, erased) {
-                CountAction::Skip => {}
-                CountAction::DropAll => self.stats.mark_erased(),
-                CountAction::Replace => count_versions(&mut self.stats, &self.def, &event, &visible_previous),
-            }
             self.index_version(&event, &visible_previous, stamp, delta);
             record_images(changed, &event, visible_previous);
         }
@@ -3127,19 +3113,6 @@ impl Table {
         self.version_keys.insert(event.version, (key.clone(), events.len()));
         events.push(event);
         self.rows.insert(key, events);
-    }
-
-    /// What the statistics of the table do with `event`.
-    fn count_action(&self, event: &Event, existing: Option<&EventList>, erased: &BTreeSet<KeyId>) -> CountAction {
-        let counted = stats::TableStats::is_eligible(&self.def.def, &self.visibility) && !self.stats.sketches_dropped;
-        engine_step::count_action(counted, counted && self.erase_reached(event, existing, erased))
-    }
-
-    /// Whether an erase reached `event` or a version of `existing`, the row that it is written to.
-    fn erase_reached(&self, event: &Event, existing: Option<&EventList>, erased: &BTreeSet<KeyId>) -> bool {
-        event.erased(erased) || existing.is_some_and(|history| history.purged
-            || engine_step::asks_versions(!erased.is_empty(), !self.unit_keys.is_empty())
-                && history.iter().any(|prior| prior.erased(erased)))
     }
 
     /// Adds to `delta` what `event` changes in the indexes of the table. `previous` are the slices that it can replace.
@@ -3189,16 +3162,6 @@ fn record_images(changed: &mut TableChanges, event: &Event, previous: Vec<(Cow<'
         changed.overwrite(Version(event.at), row.into_owned(), event.valid);
     }
     changed.images.extend(event.row().cloned().map(|row| (Version(event.at), row)));
-}
-
-/// Counts the row that `event` puts in place of the `previous` ones.
-fn count_versions(stats: &mut stats::TableStats, def: &Defined, event: &Event, previous: &[(Cow<'_, Row>, &Event)]) {
-    for (old_row, _) in previous {
-        stats.remove_row(&def.def, old_row);
-    }
-    if let Some(new_row) = event.read_row(def) {
-        stats.insert_row(&def.def, &new_row);
-    }
 }
 
 impl CarryBook {

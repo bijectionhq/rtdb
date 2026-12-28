@@ -1,13 +1,13 @@
 {
   "summary": "Completeness of a primary page: page bounds that enclose every key added to the page, disjoint key ranges walked in order, the keys a source may report, the settled frontier across unread persisted pages and live keys, the ordered list of the keys that wait, the steps of a seek and of the exact point route, the point range, the narrowing by id conditions, the staged rows of a page, the windows of a unit, how a page ends and what a continuation still owes. lex_native::compare is a trusted library specification.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/read/primary.rs",
-    "rust/crates/typed-engine/src/operators/seek.rs",
+    "rust/crates/query/src/sections/read/primary.rs",
+    "rust/crates/query/src/sections/index_seek.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/seek.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
     "rust/crates/format/src/statistics.rs",
     "rust/crates/fold-persisted/src/persisted/page_reader.rs",
-    "rust/crates/typed-engine/src/read.rs",
+    "rust/crates/query/src/sections/read.rs",
     "rust/crates/fold-persisted/src/erasure.rs"
   ],
   "flags": [
@@ -34,18 +34,18 @@
     "proof::key_bound::trailing_page_holds_later_keys": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::walk_step": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::wider": "rust/crates/format/src/key_bound.rs",
-    "proof::key_walk::after": "rust/crates/typed-engine/src/key_walk.rs",
+    "proof::key_walk::after": "rust/crates/query/src/sections/key_walk.rs",
     "proof::key_span::after_row": "rust/crates/typed-model/src/key_span.rs",
     "proof::key_span::below_next": "rust/crates/typed-model/src/key_span.rs",
     "proof::key_span::disjoint": "rust/crates/typed-model/src/key_span.rs",
-    "proof::key_walk::leaves_keys": "rust/crates/typed-engine/src/key_walk.rs",
-    "proof::key_walk::narrow": "rust/crates/typed-engine/src/key_walk.rs",
-    "proof::key_walk::nearer": "rust/crates/typed-engine/src/key_walk.rs",
-    "proof::key_walk::open": "rust/crates/typed-engine/src/key_walk.rs",
+    "proof::key_walk::leaves_keys": "rust/crates/query/src/sections/key_walk.rs",
+    "proof::key_walk::narrow": "rust/crates/query/src/sections/key_walk.rs",
+    "proof::key_walk::nearer": "rust/crates/query/src/sections/key_walk.rs",
+    "proof::key_walk::open": "rust/crates/query/src/sections/key_walk.rs",
     "proof::key_span::precedes": "rust/crates/typed-model/src/key_span.rs",
-    "proof::key_walk::reports": "rust/crates/typed-engine/src/key_walk.rs",
-    "proof::key_walk::settled": "rust/crates/typed-engine/src/key_walk.rs",
-    "proof::key_walk::window_end": "rust/crates/typed-engine/src/key_walk.rs",
+    "proof::key_walk::reports": "rust/crates/query/src/sections/key_walk.rs",
+    "proof::key_walk::settled": "rust/crates/query/src/sections/key_walk.rs",
+    "proof::key_walk::window_end": "rust/crates/query/src/sections/key_walk.rs",
     "proof::laws::a_comparison_is_its_key_range": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_drained_seek_reports_its_range": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_key_that_shows_nothing_ends_a_page": "verification/verus/primary_walk/laws.rs",
@@ -65,8 +65,8 @@
     "proof::bound::below_successor": "rust/crates/storage-encoding/src/index_key/bound.rs",
     "proof::bound::extension_is_not_before": "rust/crates/storage-encoding/src/index_key/bound.rs",
     "proof::bound::successor": "rust/crates/storage-encoding/src/index_key/bound.rs",
-    "proof::key_walk::begun": "rust/crates/typed-engine/src/key_walk.rs",
-    "proof::key_walk::compared": "rust/crates/typed-engine/src/key_walk.rs",
+    "proof::key_walk::begun": "rust/crates/query/src/sections/key_walk.rs",
+    "proof::key_walk::compared": "rust/crates/query/src/sections/key_walk.rs",
     "proof::laws::an_id_condition_is_its_key_condition": "verification/verus/primary_walk/laws.rs",
     "proof::laws::keys_of_a_place_order_as_its_ids": "verification/verus/primary_walk/laws.rs",
     "proof::laws::neighbours_apart_are_all_apart": "verification/verus/primary_walk/laws.rs",
@@ -232,14 +232,14 @@
       "defect": "Admit a reported key past the end of its range.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/key_walk.rs",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
           "find": "precedes(key, start) || (end.len() > 0 && !precedes(key, end))",
           "replace": "precedes(key, start)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/key_walk.rs",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
           "function": "reports",
           "category": "postcondition not satisfied"
         }
@@ -249,14 +249,14 @@
       "defect": "Admit a repeated key in a reverse walk.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/key_walk.rs",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
           "find": "if reverse { precedes(key, at) }",
           "replace": "if reverse { !precedes(at, key) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/key_walk.rs",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
           "function": "reports",
           "category": "postcondition not satisfied"
         }
@@ -266,14 +266,14 @@
       "defect": "Leave a staged row at the frontier key of a reverse page to no page.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/key_walk.rs",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
           "find": "if reverse { !precedes(key, frontier) }",
           "replace": "if reverse { precedes(frontier, key) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/key_walk.rs",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
         }
@@ -283,14 +283,14 @@
       "defect": "Resume a forward page past the later valid slices of its last key.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/key_walk.rs",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
           "find": "if reverse == again {",
           "replace": "if reverse {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/key_walk.rs",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
           "function": "after",
           "category": "assertion failed"
         }
@@ -436,14 +436,14 @@
       "defect": "Answer the compared row for a condition its own id does not meet.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/key_walk.rs",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
           "find": "KeyIs::Above => (Some(after_row(&key)), None),",
           "replace": "KeyIs::Above => (Some(key), None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/key_walk.rs",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
           "function": "compared",
           "category": "assertion failed"
         }
@@ -453,14 +453,14 @@
       "defect": "Lose every id a prefix begins but the prefix itself.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/key_walk.rs",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
           "find": "let end = successor(&prefix);",
           "replace": "let end = after_row(&prefix);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/key_walk.rs",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
           "function": "begun",
           "category": "assertion failed"
         }
@@ -487,14 +487,14 @@
       "defect": "Drop the lower bound of an id condition above the range's start.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/key_walk.rs",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
           "find": "if precedes(&start, &bound) { bound } else { start }",
           "replace": "if precedes(&bound, &start) { bound } else { start }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/key_walk.rs",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
           "function": "narrow",
           "category": "postcondition not satisfied"
         }
@@ -504,14 +504,14 @@
       "defect": "Call a page the last while a range is left.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/key_walk.rs",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
           "find": "    Some(next < ranges)\n",
           "replace": "    Some(false)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/key_walk.rs",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
           "function": "leaves_keys",
           "category": "postcondition not satisfied"
         }
@@ -521,14 +521,14 @@
       "defect": "End the chain at an empty page with keys left.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/key_walk.rs",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
           "find": "else { WindowEnd::Unmarked }",
           "replace": "else { WindowEnd::Exhausted }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/key_walk.rs",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
           "function": "window_end",
           "category": "postcondition not satisfied"
         }
@@ -657,14 +657,14 @@
       "defect": "`open` compares `end.len() == 0` with `!=` in place of `==`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/key_walk.rs",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
           "find": "end.len() == 0 || precedes(start, end)",
           "replace": "end.len() != 0 || precedes(start, end)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/key_walk.rs",
+          "file": "rust/crates/query/src/sections/key_walk.rs",
           "function": "open",
           "category": "postcondition not satisfied"
         }

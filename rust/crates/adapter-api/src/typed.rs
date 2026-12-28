@@ -39,7 +39,6 @@ pub mod work;
 mod retention;
 mod series;
 mod answer;
-mod join;
 pub mod read_admission;
 macro_rules! spatial_relations {
     ($value:expr, $from:ident => $to:ident) => {
@@ -73,7 +72,6 @@ pub use answer::{
     ranked_footprint, ranked_page_meta_from_wire, sealed_answer_to_wire, vector_served,
 };
 pub use encode::{filter_to_wire, guard_to_wire, predicate_to_wire, query_to_wire, selection_to_wire};
-pub use join::{join, join_answer, join_answer_to_wire, join_to_wire};
 pub use submit::{incarnation, submit_for_incarnation, retry_key_from_wire, retry_key_to_wire, submit_to_wire};
 pub use rtdb_storage_encoding::coord::SpeculativeGeneration;
 
@@ -1162,6 +1160,7 @@ fn decode_query_shape(query: &proto::Query, wire: &proto::query::Shape) -> Resul
         | Wire::StrictScan(_) | Wire::Count(_) | Wire::CompleteCount(_) => decode_shape_scan_or_count(wire),
         Wire::CountContributors(_)
         | Wire::Aggregate(_) | Wire::CompleteGroups(_) | Wire::Total(_) => decode_shape_meta_or_agg(wire),
+        Wire::Sql(_) => Err(invalid("A statement must be the sole query")),
         other => decode_ranked_or_join_shape(query, other),
     }
 }

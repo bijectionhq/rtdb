@@ -2,7 +2,7 @@
 //!
 //! Each key type has an order of its own that is proved lawful, and every key that a row gives stands for the row's own cells.
 //! `posting_step` asks for both, and the Verus area `interest_keys` proves them of these types by name. A value has an order
-//! where an equality join has one ([`JoinKey`]). A row with a cell of another kind gives no key, and then the index finds
+//! where an equality join has one ([`OrderedKey`]). A row with a cell of another kind gives no key, and then the index finds
 //! every interest of the row's places.
 
 //! The `interest_keys_model` configuration selects the area that mounts the typed row and join-key model.
@@ -14,11 +14,11 @@ mod held_keys_step;
 
 use std::{cmp::Ordering, sync::Arc};
 
-use rtdb_typed_model::{filter::{Column, OrderKey}, model::{Row as Stored, Value}, query::equijoin::JoinKey};
+use rtdb_typed_model::{filter::{Column, OrderKey}, model::{Row as Stored, Value}, interest::ordered_key::OrderedKey};
 use rtdb_storage_encoding::id::Iid;
 use rtdb_scalar::text_lookup::under;
 #[cfg(all(verus_keep_ghost, interest_keys_model))]
-use rtdb_typed_model::query::equijoin::join_key::{copies, key_order_under, placed};
+use rtdb_typed_model::interest::ordered_key::{copies, key_order_under, placed};
 #[cfg(all(verus_keep_ghost, interest_keys_model))]
 use {rtdb_scalar::comparison::same, rtdb_scalar::text_order::texts_are_ordered};
 #[cfg(all(verus_keep_ghost, interest_keys_model))]
@@ -30,14 +30,14 @@ use super::{interval_tree::Ranked, posting_step::{Alike, Row}};
 
 pub(super) type RowId = Arc<[u8]>;
 pub(super) type Columns = Arc<Vec<String>>;
-pub(super) type Values = Arc<JoinKey>;
+pub(super) type Values = Arc<OrderedKey>;
 pub(super) type By = Arc<Vec<OrderKey>>;
 
 #[cfg(all(verus_keep_ghost, feature = "verus"))]
 #[verifier::external]
 mod believed {
     use std::cmp::Ordering;
-    use super::{By, Columns, JoinKey, Stored, Values};
+    use super::{By, Columns, OrderedKey, Stored, Values};
     use super::super::{interval_tree::Ranked, posting_step::{Alike, Row}};
 
     vstd::prelude::verus! {
@@ -50,13 +50,13 @@ mod believed {
             open spec fn alike(&self, _other: &Self) -> bool { false }
         }
         #[verifier::external]
-        impl Ranked<JoinKey> for By {
-            open spec fn rank(&self, _a: JoinKey, _b: JoinKey) -> Ordering { Ordering::Equal }
+        impl Ranked<OrderedKey> for By {
+            open spec fn rank(&self, _a: OrderedKey, _b: OrderedKey) -> Ordering { Ordering::Equal }
         }
         #[verifier::external]
-        impl Row<Columns, Values, By, JoinKey> for &Stored {
+        impl Row<Columns, Values, By, OrderedKey> for &Stored {
             open spec fn tells(&self, _columns: Columns, _read: Option<Values>) -> bool { false }
-            open spec fn stands_at(&self, _order: By, _read: Option<JoinKey>) -> bool { false }
+            open spec fn stands_at(&self, _order: By, _read: Option<OrderedKey>) -> bool { false }
         }
     }
 }
@@ -89,8 +89,8 @@ pub open spec fn descending(order: Seq<OrderKey>) -> spec_fn(int) -> bool {
     |i: int| 0 <= i < order.len() && order[i].descending
 }
 
-impl Ranked<JoinKey> for By {
-    open spec fn rank(&self, a: JoinKey, b: JoinKey) -> Ordering { key_order_under(descending(self@), a, b) }
+impl Ranked<OrderedKey> for By {
+    open spec fn rank(&self, a: OrderedKey, b: OrderedKey) -> Ordering { key_order_under(descending(self@), a, b) }
 }
 
 /// The value of a declared column. An absent one is null.
@@ -117,7 +117,7 @@ pub open spec fn cell(row: Stored, column: Column) -> Option<Value> {
 pub open spec fn has_order(cell: Option<Value>) -> bool { cell is Some && placed(cell->Some_0) }
 
 /// `read` is a key of these cells, or one of them has no order.
-pub open spec fn told_by(cells: Seq<Option<Value>>, read: Option<JoinKey>) -> bool {
+pub open spec fn told_by(cells: Seq<Option<Value>>, read: Option<OrderedKey>) -> bool {
     match read {
         Some(key) => key.parts().len() == cells.len() && forall|i: int| 0 <= i < cells.len() ==>
             has_order(#[trigger] cells[i]) && copies(cells[i]->Some_0, key.parts()[i]),
@@ -135,13 +135,13 @@ pub open spec fn stand(row: Stored, order: Seq<OrderKey>) -> Seq<Option<Value>> 
 }
 
 /// What is read from a row whose map was built by the library.
-impl Row<Columns, Values, By, JoinKey> for &Stored {
+impl Row<Columns, Values, By, OrderedKey> for &Stored {
     open spec fn tells(&self, columns: Columns, read: Option<Values>) -> bool {
         btree_map_inv(&self.columns) ==>
             told_by(fields(**self, columns@), match read { Some(key) => Some(*key), None => None })
     }
 
-    open spec fn stands_at(&self, order: By, read: Option<JoinKey>) -> bool {
+    open spec fn stands_at(&self, order: By, read: Option<OrderedKey>) -> bool {
         btree_map_inv(&self.columns) ==> told_by(stand(**self, order@), read)
     }
 }
@@ -237,13 +237,13 @@ fn same_order(left: &By, other: &By) -> bool {
 
 /// Two positions compare as a sort under the order lists them.
 #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_verify)]
-impl Order<JoinKey> for By {
-    fn compare(&self, a: &JoinKey, b: &JoinKey) -> Ordering { compare_positions(self, a, b) }
+impl Order<OrderedKey> for By {
+    fn compare(&self, a: &OrderedKey, b: &OrderedKey) -> Ordering { compare_positions(self, a, b) }
 }
 
 #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(out => ensures out == by.rank(*a, *b)))]
 #[allow(clippy::indexing_slicing, reason = "The length is asked first.")]
-fn compare_positions(by: &By, a: &JoinKey, b: &JoinKey) -> Ordering {
+fn compare_positions(by: &By, a: &OrderedKey, b: &OrderedKey) -> Ordering {
     let order = &**by;
     let descends = {
         #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(said => ensures said == (descending(order@))(i as int)))]
@@ -272,7 +272,7 @@ fn read_field(row: &Stored, name: &String) -> Option<Value> {
         }
     }
     match found {
-        Some(value) => JoinKey::component(value),
+        Some(value) => OrderedKey::component(value),
         None => Some(Value::Null),
     }
 }
@@ -304,10 +304,10 @@ fn read_id(row: &Stored) -> Value {
 }
 
 #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_verify)]
-impl Image<Columns, Values, By, JoinKey> for &Stored {
+impl Image<Columns, Values, By, OrderedKey> for &Stored {
     fn values(&self, columns: &Columns) -> Option<Values> { read_values(*self, columns) }
 
-    fn position(&self, order: &By) -> Option<JoinKey> { read_position(*self, order) }
+    fn position(&self, order: &By) -> Option<OrderedKey> { read_position(*self, order) }
 }
 
 #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(out => ensures row.tells(*columns, out)))]
@@ -349,12 +349,12 @@ fn read_values(row: &Stored, columns: &Columns) -> Option<Values> {
             assert forall|i: int| 0 <= i < values@.len() implies placed(#[trigger] values@[i]) by { assert(has_order(fields(*row, cols@)[i])); }
         }
     }
-    Some(Arc::new(JoinKey::ordered(values)?))
+    Some(Arc::new(OrderedKey::ordered(values)?))
 }
 
 #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(out => ensures row.stands_at(*order, out)))]
 #[allow(clippy::indexing_slicing, reason = "Verus proves the index in bounds.")]
-fn read_position(row: &Stored, order: &By) -> Option<JoinKey> {
+fn read_position(row: &Stored, order: &By) -> Option<OrderedKey> {
     let ord = &**order;
     let mut values: Vec<Value> = Vec::new();
     let mut at: usize = 0;
@@ -394,7 +394,7 @@ fn read_position(row: &Stored, order: &By) -> Option<JoinKey> {
             assert forall|i: int| 0 <= i < values@.len() implies placed(#[trigger] values@[i]) by { assert(has_order(stand(*row, ord@)[i])); }
         }
     }
-    JoinKey::ordered(values)
+    OrderedKey::ordered(values)
 }
 
 #[cfg(all(verus_keep_ghost, interest_keys_model))]

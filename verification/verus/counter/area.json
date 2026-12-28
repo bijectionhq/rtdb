@@ -12,7 +12,7 @@
     "rust/crates/sql/src/plan_ids.rs",
     "rust/crates/xtql/src/bind.rs",
     "rust/crates/typed-model/src/submit.rs",
-    "rust/crates/typed-engine/src/read/work.rs"
+    "rust/crates/query/src/sections/read/work.rs"
   ],
   "flags": [
     "--no-external-by-default"

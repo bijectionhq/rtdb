@@ -198,7 +198,7 @@ impl SharedCursor {
             Outcome::AuthorityRefused(proto::AuthorityRefused { refusal, .. }) => told(end(self.id, refusal)),
             // The one authority of the feed lapsed. The next feed has a fresh one, and says so if that is refused too.
             Outcome::AuthorityEnded(_) => Some(Notice::Broken(ended())),
-            Outcome::ArrowIpc(_) | Outcome::Trailer(_) | Outcome::ScanRestored(_)
+            Outcome::ArrowIpc(_) | Outcome::Trailer(_)
             | Outcome::AuthorityUnregistered(_) | Outcome::IndexedPage(_) | Outcome::RegistryChanged(_)
             | Outcome::Registered(_) | Outcome::InterestRefused(_) | Outcome::Unregistered(_) | Outcome::Ended(_)
             | Outcome::Page(_) | Outcome::Restored(_) => return Err(malformed()),

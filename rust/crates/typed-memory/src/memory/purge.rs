@@ -1017,7 +1017,6 @@ impl MemoryDatabase {
                 for version in versions {
                     if let Some((key, index)) = table.version_keys.get(version).cloned() { table.purge(&key, index); }
                 }
-                table.stats.mark_erased();
             }
         }
     }

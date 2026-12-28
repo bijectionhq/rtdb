@@ -875,8 +875,8 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
     pub async fn read_with_options(
         &mut self, queries: &[rtdb_typed_model::query::Query], at: Option<u64>,
         scope: &rtdb_domain::scope::ScopeFilter, budget: usize, options: crate::memory::ReadOptions,
-        now: Timestamp, clock: Option<rtdb_typed_engine::read::WorkClock<'_>>,
-    ) -> io::Result<Result<MemoryRead, rtdb_typed_engine::read::ReadRefusal>> {
+        now: Timestamp, clock: Option<rtdb_query::sections::read::WorkClock<'_>>,
+    ) -> io::Result<Result<MemoryRead, rtdb_query::sections::read::ReadRefusal>> {
         require!(writer_step::permits_reply(ReplyPath::Direct, self.grouping(), self.stopped()), "recorded reads require an exclusive WAL turn");
         match self.database.stage_journal_read(queries, at, scope, budget, options, now, clock).await {
             Err(refusal) => {

@@ -13,7 +13,7 @@ use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence};
 use {rtdb_storage_encoding::{coord::TimedCut, hash::Digest}, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 use sha2::{Digest as _, Sha256};
 
-use crate::read::{self, SectionSource};
+use rtdb_query::sections::read::{self, SectionSource};
 
 /// The live dependency of an indexed selection, resolved under the scope at the cut of `source`.
 #[allow(clippy::too_many_arguments)]

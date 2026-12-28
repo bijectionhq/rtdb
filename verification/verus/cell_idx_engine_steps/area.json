@@ -118,13 +118,13 @@
         }
       ]
     },
-    "role_reads_join": {
-      "defect": "A table role binds a joined read without checking its other input.",
+    "role_reads_implicit_table": {
+      "defect": "A table role admits a read whose scope is implicit.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
-          "find": "    no_join && !describes && !versions && !implicit",
-          "replace": "    !describes && !versions && !implicit"
+          "find": "    !describes && !versions && !implicit",
+          "replace": "    !describes && !versions"
         }
       ],
       "expect": [

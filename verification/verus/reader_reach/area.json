@@ -1,7 +1,7 @@
 {
   "summary": "What a read opens for its reader is chosen by the table's label before a row is read. A place is read whole only where the reader may see each of its rows, so no router, statistic, count or work limit tells of a hidden row.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/read.rs"
+    "rust/crates/query/src/sections/read.rs"
   ],
   "flags": [
     "--no-external-by-default"

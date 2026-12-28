@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/cell/src/peer/idle_owner.rs",
     "rust/crates/index/src/generation.rs",
-    "rust/crates/typed-model/src/operators/optimizer.rs",
+    "rust/crates/query/src/sections/read/cost.rs",
     "rust/crates/cell-registers/src/records/terminal_principal_revocations.rs",
     "rust/crates/read-tiers/src/peer_server.rs"
   ],

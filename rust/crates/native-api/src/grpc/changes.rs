@@ -19,10 +19,9 @@ use rtdb_storage_encoding::coord::{Cut as Basis, TimedCut};
 use {rtdb_storage_encoding::{id::TableRef, logical::TimeUnit, ordered::StructFields, value::Value}, rtdb_value::timestamp::Timestamp};
 use tonic::{Response, Status};
 
-use rtdb_wire::v1::sql as proto;
+use rtdb_adapter_api::{carried::{restored_message, RestoredForm}, v1 as proto};
 
 use crate::{
-    native_fields::{restored_message, RestoredForm},
     grpc::cursor_expired,
     grpc::session_service::{MAX_CHANGE_GROUPS, MAX_WAIT, NativeCall, NativeService, Output, changes_ipc},
 };
@@ -129,7 +128,7 @@ fn change_trailer(through: Basis, reach: Reach) -> rtdb_adapter_api::v1::Changes
 
 fn decode_changes(request: rtdb_adapter_api::v1::ChangesScan, database_id: [u8; 16]) -> Result<(Changes, bool), Status> {
     let tables = tables(&request.tables)?;
-    let read_basis = |basis: proto::Basis| {
+    let read_basis = |basis: rtdb_wire::v1::Basis| {
         let cut = Basis::from_bytes(&basis.value).map_err(|_| cursor_expired())?;
         if cut.database_id() != database_id { return Err(cursor_expired()); }
         Ok(cut)
@@ -220,10 +219,8 @@ fn change_batch(
 fn restored_frame(database_id: [u8; 16], mark: RestoreMark) -> rtdb_adapter_api::v1::ChangesFrame {
     let RestoreMark { position, cap, at } = mark;
     rtdb_adapter_api::v1::ChangesFrame {
-        database_id: database_id.to_vec().into(), outcome: Some(rtdb_adapter_api::v1::changes_frame::Outcome::ScanRestored(restored_message(RestoredForm {
-            position: Basis::new(database_id, position).into(),
-            cap_micros: cap.0,
-            at: Basis::new(database_id, at).into(),
+        database_id: database_id.to_vec().into(), outcome: Some(rtdb_adapter_api::v1::changes_frame::Outcome::Restored(restored_message(RestoredForm {
+            cap: position, at, cap_time: (position != 0).then_some(cap.0),
         }))),
     }
 }
@@ -347,6 +344,16 @@ fn singleton_binary_array(values: Buffer) -> Result<BinaryArray, ArrowError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scan_and_subscription_report_the_same_restore_fields() {
+        for (position, time) in [(0, None), (4, Some(99))] {
+            let frame = restored_frame([7; 16], RestoreMark { position, cap: Timestamp(99), at: 10 });
+            assert_eq!(frame.database_id.as_ref(), &[7; 16]);
+            let Some(rtdb_adapter_api::v1::changes_frame::Outcome::Restored(marker)) = frame.outcome else { panic!() };
+            assert_eq!((marker.cap, marker.at, marker.cap_time_micros), (Some(position), Some(10), time));
+        }
+    }
 
     #[test]
     fn change_bounds_include_the_advertised_limits_and_reject_a_reversed_interval() {

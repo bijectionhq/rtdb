@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-engine/src/read/held/held_step.rs"]
+#[path = "../../../rust/crates/query/src/sections/read/held/held_step.rs"]
 mod held_step;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks/masks_step.rs"]
 mod masks_step;

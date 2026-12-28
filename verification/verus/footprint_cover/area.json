@@ -4,7 +4,7 @@
     "rust/crates/index-witness/src/spans.rs",
     "rust/crates/index-witness/src/footprint.rs",
     "rust/crates/index-witness/src/witness.rs",
-    "rust/crates/typed-engine/src/read.rs"
+    "rust/crates/query/src/sections/read.rs"
   ],
   "flags": [
     "--no-external-by-default"

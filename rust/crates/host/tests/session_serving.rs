@@ -3462,7 +3462,7 @@ async fn typed_decimal_totals_apply_overflow_after_signed_sections_and_places_ar
     };
     for (group, exact, clamped) in [("sales", large, i128::MAX), ("returns", -large, i128::MIN)] {
         let early = Some(overflowing.basis.position());
-        let report = rtdb_typed_engine::read::ReadReport::from(true);
+        let report = rtdb_query::sections::read::ReadReport::from(true);
         let error = driver.adapter_read(vec![total("strict", group)], early, NoEvidence, &scope, &cancel, report.clone()).await.err().unwrap();
         assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::NumericValueOutOfRange));
         let work = report.refused();
@@ -5425,7 +5425,7 @@ async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_dro
 
     assert_eq!(database.adapter_feed_definition(
         &rtdb_typed_model::model::TableName::new("app", "missing").unwrap(), 0, false,
-    ).await.err().unwrap().code, rtdb_typed_engine::read::unknown_table(&notes()).code);
+    ).await.err().unwrap().code, rtdb_query::sections::read::unknown_table(&notes()).code);
 }
 
 #[tokio::test]
@@ -6545,7 +6545,7 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
     });
     query.predicate.partition_in.clear();
     query.predicate.valid = ValidSelect::At(10);
-    assert!(!rtdb_typed_engine::query_witness::can_record(&rtdb_typed_model::query::Query { shape: Shape::Count, ..query.clone() }));
+    assert!(!rtdb_query::sections::query_witness::can_record(&rtdb_typed_model::query::Query { shape: Shape::Count, ..query.clone() }));
     let (mut page, _) = driver.adapter_read(vec![query], None, AdapterReadEvidence::None,
         &ScopeFilter::Database, &cancel, false).await.unwrap();
     let record = page.query_dependencies[0].clone().unwrap();

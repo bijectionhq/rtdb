@@ -16,7 +16,7 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_grpc::request_body::DecodeMemory;
 use rtdb_index::read_token::{READ_ENVELOPE_BYTES, SectionCursorToken, TokenPayload};
 use rtdb_typed_model::changes::ChangeLimits;
-use rtdb_typed_engine::read::AnswerWitness;
+use rtdb_query::sections::read::AnswerWitness;
 use rtdb_storage_encoding::coord::{DatabaseId, Version, WriterEpoch};
 use tonic::Status;
 
@@ -191,7 +191,7 @@ pub struct DecodedSealedRead {
     pub database: DatabaseId,
     pub at: u64,
     pub queries: Vec<DecodedQuery>,
-    pub work: rtdb_typed_engine::read::ReadReport,
+    pub work: rtdb_query::sections::read::ReadReport,
     pub max_page_bytes: Option<u64>,
 }
 
@@ -263,7 +263,7 @@ pub struct DecodedChangesOpen {
     pub owner_scope: Option<DecodedOwnerScope>,
     pub through: Option<u64>,
     /// What the feed's reads observed, for the refusal that ends it.
-    pub work: rtdb_typed_engine::read::ReadReport,
+    pub work: rtdb_query::sections::read::ReadReport,
 }
 
 fn feed_fault_status(fault: FeedFault) -> Status {
@@ -321,12 +321,10 @@ pub struct DecodedRead {
     /// Requests a self-contained signed cut.
     pub signed_cut: Option<proto::SignedCutRequest>,
     pub wait: Duration,
-    pub work: rtdb_typed_engine::read::ReadReport,
+    pub work: rtdb_query::sections::read::ReadReport,
     pub query_count: usize,
     pub query_digest: [u8; 32],
     pub queries: std::result::Result<Vec<DecodedQuery>, proto::Reason>,
-    /// The join that a read asks for in place of queries.
-    pub join: std::result::Result<Option<rtdb_typed_model::query::join_read::JoinQuery>, proto::Reason>,
     /// The versions the read requires at the cut it answers at.
     pub versions: Option<rtdb_domain::table_versions::VersionExpectation>,
     /// Optional caller byte ceiling on each materialized output page.
@@ -366,9 +364,9 @@ fn read_fault(fault: ReadFault) -> Status {
 
 impl DecodedRead {
     /// The read as an archive can answer it, or none. An archive has one cut to a position and no writer, so it answers
-    /// a read at an exact cut of a named database and gives no epoch, signature, record or description. It runs no join.
+    /// a read at an exact cut of a named database and gives no epoch, signature, record or description.
     pub fn into_sealed(self) -> Option<DecodedSealedRead> {
-        let (ReadAt::Exact(at), Some(database), Ok(queries), Ok(None)) = (self.at, self.database, self.queries, self.join) else { return None };
+        let (ReadAt::Exact(at), Some(database), Ok(queries)) = (self.at, self.database, self.queries) else { return None };
         let asks = data_step::ArchiveReadAsks {
             queries: queries.len(),
             describes: self.describes,
@@ -433,21 +431,6 @@ fn check_read_redemption(request: &rtdb_adapter_api::v1::QueryRequest, at: ReadA
     Ok(())
 }
 
-/// Refuses a join beside what only queries have. A join has no witness, no report and no page of its own size, and a
-/// speculative head answers none.
-fn check_read_join(request: &rtdb_adapter_api::v1::QueryRequest, at: ReadAt) -> std::result::Result<(), Status> {
-    let Some(join) = &request.join else { return Ok(()) };
-    if !data_step::join_read(
-        request.queries.len(), request.unwitnessed, request.report_work, request.max_page_bytes.is_some(), at == ReadAt::Speculative,
-    ) {
-        return Err(invalid_request_status("a join is the one question of a committed, unwitnessed read"));
-    }
-    for relation in join.base.iter().chain(join.steps.iter().filter_map(|step| step.relation.as_ref())) {
-        table(relation.table.as_ref())?;
-    }
-    Ok(())
-}
-
 fn is_complete_query_shape(query: &proto::Query) -> bool {
     matches!(query.shape,
         Some(proto::query::Shape::CompleteCount(_) | proto::query::Shape::CompleteGroups(_)))
@@ -495,7 +478,6 @@ impl TryFrom<&rtdb_adapter_api::v1::QueryRequest> for DecodedRead {
         require_at_most(query_count, rtdb_typed_model::model::MAX_QUERIES, proto::refusal::LimitKind::BatchSize, "a read names at most 64 queries")?;
         let describes = validate_read_query_tables(&request.queries)?;
         check_read_redemption(request, at)?;
-        check_read_join(request, at)?;
         let cut_evidence = judge_read_cut_evidence(request, at)?;
         let witness = decode_read_witness(request.unwitnessed, request.request_query_witnesses);
         let signed_cut = request.signed_cut.clone();
@@ -517,8 +499,6 @@ impl TryFrom<&rtdb_adapter_api::v1::QueryRequest> for DecodedRead {
             query_count,
             query_digest: rtdb_adapter_api::evidence::read_selection::query_digest(&request.queries),
             queries: typed_wire::queries(&request.queries).map_err(|status| proto::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_status(status))),
-            join: request.join.as_ref().map(typed_wire::join).transpose()
-                .map_err(|status| proto::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_status(status))),
             versions,
             max_page_bytes: request.max_page_bytes,
             witness,
@@ -602,7 +582,7 @@ pub struct DecodedSealedChanges {
     pub expected_registry_digest: Option<[u8; 32]>,
     pub writer_epoch: Option<u64>,
     /// What the read observed, for its refusal.
-    pub work: rtdb_typed_engine::read::ReadReport,
+    pub work: rtdb_query::sections::read::ReadReport,
 }
 
 impl DecodedSealedChanges {
@@ -928,41 +908,6 @@ mod tests {
         assert_eq!(DecodedRead::try_from(&request).unwrap().database, None);
         request.identity = None;
         assert!(DecodedRead::try_from(&request).is_err(), "silence names no database");
-    }
-
-    #[test]
-    fn a_join_is_the_one_question_of_a_committed_unwitnessed_read() {
-        use rtdb_typed_model::{
-            filter::{Predicate, ValidSelect}, model::TableName,
-            query::{equijoin::Mode, join_chain::TupleColumn, join_read::{Join, JoinOn, JoinOutput, JoinQuery}},
-        };
-        let all = |name: &str| Predicate {
-            table: TableName::new("app", name).unwrap(), partition_in: Default::default(), partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
-        };
-        let id = |relation| TupleColumn { relation, field: "_id".into() };
-        let join = JoinQuery {
-            base: all("orders"),
-            joins: vec![Join { relation: all("customers"), mode: Mode::Inner, on: vec![JoinOn { left: id(0), right: "_id".into() }] }],
-            output: JoinOutput::Rows(vec![id(1)]), order: vec![], skip: 0, limit: 10,
-        };
-        let request = rtdb_adapter_api::v1::QueryRequest {
-            identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::from_static(&[7; 16]))), unwitnessed: true,
-            join: Some(typed_wire::join_to_wire(&join).unwrap()), ..Default::default()
-        };
-        assert_eq!(DecodedRead::try_from(&request).unwrap().join.unwrap(), Some(join));
-        let count = proto::Query { predicate: request.join.as_ref().unwrap().base.clone(), shape: Some(proto::query::Shape::Count(proto::Empty {})), ..Default::default() };
-        for refused in [
-            rtdb_adapter_api::v1::QueryRequest { queries: vec![count], ..request.clone() },
-            rtdb_adapter_api::v1::QueryRequest { unwitnessed: false, ..request.clone() },
-            rtdb_adapter_api::v1::QueryRequest { report_work: true, ..request.clone() },
-            rtdb_adapter_api::v1::QueryRequest { max_page_bytes: Some(1), ..request.clone() },
-            rtdb_adapter_api::v1::QueryRequest { selector: ReadAt::Speculative.to_wire(), ..request.clone() },
-        ] {
-            assert!(DecodedRead::try_from(&refused).is_err());
-        }
-        let mut endless = request;
-        endless.join.as_mut().unwrap().limit = 0;
-        assert!(matches!(DecodedRead::try_from(&endless).unwrap().join, Err(proto::Reason::InvalidPredicate(_))));
     }
 
     #[test]
@@ -1373,4 +1318,3 @@ mod tests {
         assert_eq!(DecodedRead::try_from(&recorded).err().unwrap().code(), tonic::Code::InvalidArgument);
     }
 }
-

@@ -8,7 +8,7 @@ use rtdb_unit_store::cache::BufferPool;
 use arrow_array::ArrayRef;
 use rtdb_adapter_api::{client::RtdbClient, v1::Capabilities};
 use rtdb_wire::session::v1::Feature;
-use rtdb_wire::v1::sql as v1;
+use rtdb_adapter_api::v1 as v1;
 use rtdb_adapter_api::v1::query_request::{Identity, Selector};
 use {rtdb_value::error::AnomalyCategory, rtdb_storage_encoding::id::EntityId};
 
@@ -146,7 +146,7 @@ impl Streamed for rtdb_adapter_api::v1::ChangesScan {
         }
         Ok((metadata, frames.into_iter().map(|frame| match frame.outcome.expect("a change frame") {
             Reply::ArrowIpc(bytes) => Frame::Ipc(bytes),
-            Reply::ScanRestored(_) => Frame::Restored,
+            Reply::Restored(_) => Frame::Restored,
             Reply::Trailer(trailer) => Frame::Trailer(trailer),
             other => panic!("unexpected scan frame {other:?}"),
         }).collect()))
@@ -289,7 +289,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     assert!(running.node.catalog().database("replica-only").is_err());
 
     let mut writer = V1::connect_with_database(&running.server, Some("rtdb:secret"), Some("writer-db")).await;
-    async fn commit(writer: &mut V1, id: i64, key_byte: u8) -> v1::Basis {
+    async fn commit(writer: &mut V1, id: i64, key_byte: u8) -> rtdb_wire::v1::Basis {
         let request = rtdb_adapter_api::v1::TransactRequest {
             within: support::any_time(),
             retry_identity: v1_retry_key(key_byte),
@@ -317,13 +317,13 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     let capabilities = replica.capabilities().await.unwrap();
     assert!(capabilities.stream_features.contains(&(Feature::ExactRead as i32)));
 
-    let exact_request = |basis: v1::Basis| rtdb_adapter_api::v1::QueryRequest {
-        sql: "SELECT _id, n FROM items ORDER BY _id".into(),
+    let exact_request = |basis: rtdb_wire::v1::Basis| rtdb_adapter_api::v1::QueryRequest {
+        queries: vec![rtdb_adapter_api::v1::tables::Query::statement("SELECT _id, n FROM items ORDER BY _id")],
         require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
         ..positioned(&basis, Selector::At)
     };
-    let at_least_request = |basis: v1::Basis, page: Option<v1::Page>| rtdb_adapter_api::v1::QueryRequest {
-        sql: "SELECT _id, n FROM items ORDER BY _id".into(),
+    let at_least_request = |basis: rtdb_wire::v1::Basis, page: Option<v1::Page>| rtdb_adapter_api::v1::QueryRequest {
+        queries: vec![rtdb_adapter_api::v1::tables::Query::statement("SELECT _id, n FROM items ORDER BY _id")],
         page,
         require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
         ..positioned(&basis, Selector::MinCut)
@@ -404,7 +404,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&error).unwrap().code.name, rtdb_native_api::errors::PAGE_ORDER_CHANGED.name);
 
     let mut wrong_sql = at_least_request(first.clone(), Some(v1::Page { limit: 1, after: next.clone() }));
-    wrong_sql.sql = "SELECT _id FROM items ORDER BY _id".into();
+    wrong_sql.queries = vec![rtdb_adapter_api::v1::tables::Query::statement("SELECT _id FROM items ORDER BY _id")];
     assert_eq!(get::<_, v1::QueryTrailer>(&mut replica, wrong_sql).await.unwrap_err().code(), tonic::Code::InvalidArgument);
     assert_eq!(
         get::<_, v1::QueryTrailer>(&mut replica, at_least_request(first.clone(), Some(v1::Page { limit: 0, after: Vec::new() }))).await.unwrap_err().code(),
@@ -414,7 +414,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     let latest = rtdb_adapter_api::v1::QueryRequest {
         identity: Some(Identity::ByName(Default::default())),
         selector: Some(Selector::Latest(Default::default())),
-        sql: "SELECT _id FROM items".into(),
+        queries: vec![rtdb_adapter_api::v1::tables::Query::statement("SELECT _id FROM items")],
         require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
         ..Default::default()
     };
@@ -446,7 +446,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     assert_eq!(trailer.basis.unwrap().value, first.value);
     let linearizable = rtdb_adapter_api::v1::QueryRequest {
         identity: Some(Identity::ByName(Default::default())),
-        sql: "SELECT 1".into(),
+        queries: vec![rtdb_adapter_api::v1::tables::Query::statement("SELECT 1")],
         require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
         ..Default::default()
     };
@@ -580,7 +580,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     *resolver.0.lock().unwrap() = Some(attachment(instance));
 
     let mut writer = V1::connect_with_database(&running.server, Some("rtdb:secret"), Some("writer-db")).await;
-    async fn commit(writer: &mut V1, id: i64, key_byte: u8) -> v1::Basis {
+    async fn commit(writer: &mut V1, id: i64, key_byte: u8) -> rtdb_wire::v1::Basis {
         let request = rtdb_adapter_api::v1::TransactRequest {
             within: support::any_time(),
             retry_identity: v1_retry_key(key_byte),
@@ -606,7 +606,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
 
     let mut replica = V1::naming(&running.server, Some("rtdb:secret"), "replica-only").await;
     let multi_batch_query = rtdb_adapter_api::v1::QueryRequest {
-        sql: "SELECT _id, n FROM items WHERE _id = 1 UNION ALL SELECT _id, n FROM items WHERE _id = 2".into(),
+        queries: vec![rtdb_adapter_api::v1::tables::Query::statement("SELECT _id, n FROM items WHERE _id = 1 UNION ALL SELECT _id, n FROM items WHERE _id = 2")],
         require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
         ..positioned(&first, Selector::MinCut)
     };
@@ -686,7 +686,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     fenced.pause_on_call.store(0, Ordering::SeqCst);
     *resolver.0.lock().unwrap() = Some(attachment(instance));
     let paged_query = |after: Vec<u8>| rtdb_adapter_api::v1::QueryRequest {
-        sql: "SELECT _id, n FROM items ORDER BY _id".into(),
+        queries: vec![rtdb_adapter_api::v1::tables::Query::statement("SELECT _id, n FROM items ORDER BY _id")],
         page: Some(v1::Page { limit: 1, after }),
         require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
         ..positioned(&first, Selector::MinCut)
@@ -789,7 +789,7 @@ async fn an_account_that_its_provider_withdraws_ends_a_query_at_the_next_frame()
 
         let mut reader = V1::naming(&running.server, Some("login:secret"), "replica-only").await;
         let mut answer = reader.query_stream(rtdb_adapter_api::v1::QueryRequest {
-            sql: "SELECT _id, n FROM items WHERE _id = 1 UNION ALL SELECT _id, n FROM items WHERE _id = 2".into(),
+            queries: vec![rtdb_adapter_api::v1::tables::Query::statement("SELECT _id, n FROM items WHERE _id = 1 UNION ALL SELECT _id, n FROM items WHERE _id = 2")],
             require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
             ..positioned(&written, Selector::MinCut)
         }).await.unwrap().into_inner();
@@ -826,7 +826,7 @@ async fn assert_same_reads(running: &Running, actual: &Option<v1::Claim>, expect
     assert!(actual.valid_at.is_some() && expected.valid_at.is_some(), "a tracked query names the valid time it read at");
 }
 
-fn positioned(basis: &v1::Basis, at: fn(u64) -> Selector) -> rtdb_adapter_api::v1::QueryRequest {
+fn positioned(basis: &rtdb_wire::v1::Basis, at: fn(u64) -> Selector) -> rtdb_adapter_api::v1::QueryRequest {
     let cut = rtdb_storage_encoding::coord::Cut::from_bytes(&basis.value).unwrap();
     rtdb_adapter_api::v1::QueryRequest {
         identity: Some(Identity::DatabaseId(cut.database_id().to_vec().into())),
@@ -835,7 +835,7 @@ fn positioned(basis: &v1::Basis, at: fn(u64) -> Selector) -> rtdb_adapter_api::v
     }
 }
 
-fn select_at(request: &mut rtdb_adapter_api::v1::QueryRequest, basis: &v1::Basis, at: fn(u64) -> Selector) {
+fn select_at(request: &mut rtdb_adapter_api::v1::QueryRequest, basis: &rtdb_wire::v1::Basis, at: fn(u64) -> Selector) {
     let target = positioned(basis, at);
     request.identity = target.identity;
     request.selector = target.selector;
@@ -845,7 +845,7 @@ fn input(sql: &str) -> rtdb_adapter_api::v1::QueryRequest {
     rtdb_adapter_api::v1::QueryRequest {
         identity: Some(Identity::ByName(Default::default())),
         selector: Some(Selector::Latest(Default::default())),
-        sql: sql.into(),
+        queries: vec![rtdb_adapter_api::v1::tables::Query::statement(sql)],
         require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
         ..Default::default()
     }
@@ -921,7 +921,7 @@ async fn page_tokens_resume_within_their_ttl_and_are_refused_after_it() {
     continuation.page.as_mut().unwrap().after = first.next.unwrap();
     let status = get::<_, v1::QueryTrailer>(&mut client, continuation.clone()).await.unwrap_err();
     error(status, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
-    continuation.sql = "SELECT _id FROM pagettl ORDER BY _id DESC".into();
+    continuation.queries = vec![rtdb_adapter_api::v1::tables::Query::statement("SELECT _id FROM pagettl ORDER BY _id DESC")];
     let status = get::<_, v1::QueryTrailer>(&mut client, continuation).await.unwrap_err();
     error(status, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
     running.stop().await;
@@ -1588,7 +1588,7 @@ async fn rtdb_v1_sql_parameters_search_nearest_and_history() {
             .unwrap(),
     );
     assert_eq!(ints(&query(&mut client, search.clone()).await.0), [1]);
-    search.sql = "SELECT _id FROM RTDB_SEARCH(wire_docs, body, $1)".into();
+    search.queries = vec![rtdb_adapter_api::v1::tables::Query::statement("SELECT _id FROM RTDB_SEARCH(wire_docs, body, $1)")];
     assert_eq!(ints(&query(&mut client, search).await.0), [1]);
     let nearest = input(
         "SELECT _id FROM wire_docs ORDER BY COSINE_DISTANCE(embedding, ARRAY[0.0, 1.0]), _id LIMIT 1",
@@ -2015,7 +2015,7 @@ async fn an_attachment_without_a_ranked_reader_refuses_rank_verification() {
     let request = rtdb_adapter_api::v1::QueryRequest {
         identity: Some(Identity::ByName(Default::default())),
         selector: Some(Selector::Latest(Default::default())),
-        sql: "SELECT 1".into(),
+        queries: vec![rtdb_adapter_api::v1::tables::Query::statement("SELECT 1")],
         require_clear_rank_input: Some(false),
         verify_ranked_artefacts: Some(true),
         ..Default::default()
@@ -2190,7 +2190,7 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     let read_version = input("SELECT _rtdb_written_basis FROM wire_owner WHERE _id = 1");
     let (versions, _) = query(&mut client, read_version).await;
     let written = versions[0].column(0).as_any().downcast_ref::<arrow_array::BinaryArray>().unwrap();
-    let written = v1::Basis { value: written.value(0).to_vec() };
+    let written = rtdb_wire::v1::Basis { value: written.value(0).to_vec() };
     assert_eq!(Some(&written), successor.basis.as_ref());
     let (all, _) = query(&mut client, input("SELECT * FROM wire_owner")).await;
     assert!(all[0].schema().field_with_name("_rtdb_written_basis").is_err());
@@ -2539,4 +2539,3 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     assert!(refresh_calls.load(Ordering::Acquire) >= 2);
     running.stop().await;
 }
-

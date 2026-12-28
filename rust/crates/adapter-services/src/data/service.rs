@@ -80,7 +80,7 @@ use rtdb_identity::network_caps::{CellChannel, RelaySession};
 use rtdb_database::delivery::adapter::AdapterReadDelivery;
 use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment};
 use bijection_effects::{Monotonic, RelayAnchor, Tick, WallClock};
-use rtdb_typed_engine::read::ReadReport;
+use rtdb_query::sections::read::ReadReport;
 use {rtdb_storage_encoding::coord::{Cut, DatabaseId}, rtdb_value::{ending::{Stop, WriteState}, error::Anomaly}, rtdb_domain::scope::{ScopeFilter}};
 use rtdb_wire::pool_relay::OWNER_RELAY_FEATURE;
 use tonic::{
@@ -1294,7 +1294,7 @@ impl RtdbService {
         let refused = || Status::permission_denied("A table role requires an explicit typed read");
         let queries = request.queries.as_ref().map_err(|_| refused())?;
         if !service_step::table_read_shape(
-            request.describes, request.versions.is_some(), matches!(&request.join, Ok(None)),
+            request.describes, request.versions.is_some(),
             queries.iter().any(|q| q.query.is_describe() || q.query.is_all_place_series()),
         ) {
             return Err(refused());
@@ -1330,7 +1330,7 @@ impl RtdbService {
     ) -> Result<(DecodedRead, bool), Status> {
         let mut request = DecodedRead::try_from(body)?;
         let opening = service_step::is_opening_head_read(
-            body.queries.is_empty(), request.at == ReadAt::Head, request.describes, body.join.is_some(),
+            body.queries.is_empty(), request.at == ReadAt::Head, request.describes,
         );
         if let Some(remaining) = remaining_deadline(self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied)? {
             request.wait = request.wait.min(remaining);
@@ -1986,11 +1986,10 @@ mod tests {
     #[test]
     fn only_a_bare_head_read_opens_the_clock_window() {
         use service_step::is_opening_head_read;
-        assert!(is_opening_head_read(true, true, false, false));
-        assert!(!is_opening_head_read(true, true, false, true));
-        assert!(!is_opening_head_read(true, true, true, false));
-        assert!(!is_opening_head_read(false, true, false, false));
-        assert!(!is_opening_head_read(true, false, false, false));
+        assert!(is_opening_head_read(true, true, false));
+        assert!(!is_opening_head_read(true, true, true));
+        assert!(!is_opening_head_read(false, true, false));
+        assert!(!is_opening_head_read(true, false, false));
     }
 
     #[test]
@@ -3050,7 +3049,7 @@ mod tests {
             section_after: None,
         };
         let stale_typed = crate::protocol::table_versions::expectation(Some(&stale_wire)).unwrap().unwrap();
-        let mismatch_report = rtdb_typed_engine::read::ReadReport::from(true);
+        let mismatch_report = rtdb_query::sections::read::ReadReport::from(true);
         let outcome = direct.adapter_read_columnar_bounded(
             vec![real_query.clone()],
             None,

@@ -29,11 +29,8 @@ def keepCarries (counts : Bool) (settled : Bool) (grouped : Bool) (held : Nat) (
 def sampleBefore (left : Int) (right : Int) : Prop :=
   left + 1 ≤ right
 
-def recountStats (redefined : Bool) (visibility_changed : Bool) : Prop :=
-  ¬ (redefined = false ∧ visibility_changed = false)
-
-def omitTable (same : Bool) (recount : Bool) (rows_empty : Bool) (stats_kept : Bool) : Prop :=
-  recount = false ∧ same = true ∧ rows_empty = true ∧ stats_kept = true
+def omitTable (same : Bool) (redefined : Bool) (visibility_changed : Bool) (rows_empty : Bool) : Prop :=
+  redefined = false ∧ visibility_changed = false ∧ same = true ∧ rows_empty = true
 
 def sameEvent (version_matches : Bool) (interval_matches : Bool) : Prop :=
   version_matches = true ∧ interval_matches = true
@@ -66,11 +63,9 @@ theorem unpaired_unchanged (interests deadlines : Bool) :
     ¬ checkPairs interests deadlines ↔ interests = false ∧ deadlines = false := by
   simp [checkPairs]
 
-theorem omission_preserves_basis (same redefined visibility rows stats : Bool)
-    (skip : omitTable same (decide (recountStats redefined visibility)) rows stats) :
-    redefined = false ∧ visibility = false ∧ same = true ∧ rows = true ∧ stats = true := by
-  simp [omitTable, recountStats] at skip
-  exact ⟨skip.1.1, skip.1.2, skip.2⟩
+theorem omission_preserves_basis (same redefined visibility rows : Bool)
+    (skip : omitTable same redefined visibility rows) :
+    redefined = false ∧ visibility = false ∧ same = true ∧ rows = true := skip
 
 theorem append_only (changed removed : Nat) :
     ¬ rewritePrefix changed removed ↔ emptyEdit changed removed := by

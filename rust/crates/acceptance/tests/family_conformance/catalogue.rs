@@ -8,7 +8,6 @@ use rtdb_value::timestamp::Timestamp;
 #[test]
 fn every_advertised_typed_feature_has_a_conformance_case() {
     assert_eq!(HostedCase::UnwitnessedRead.features(), &[rtdb_typed_model::read::UNWITNESSED_READ_FEATURE]);
-    assert_eq!(HostedCase::Join.features(), &[rtdb_client_api::query::join_read::JOIN_FEATURE]);
     let manifest: serde_json::Value =
         serde_json::from_str(include_str!("../../../../release/capabilities.json")).unwrap();
     let advertised: BTreeSet<_> = manifest["features"]

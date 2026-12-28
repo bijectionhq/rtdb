@@ -902,6 +902,18 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   - [ ] Run `cargo check --locked -p rtdb-adapter-feeds -p rtdb-tx -p rtdb-embedded -p rtdb-writer-index --all-targets`.
   - [ ] §4 Recheck the moved in-place bindings, Verus areas and shell controls, and qualify the 440 Bijection client paths against this revision.
 
+- **refactor(query): consolidate section execution and retire typed joins (unverified)**
+  Wave 34 received source and diff review only.
+  Run `cargo test --locked -p rtdb-typed-memory snapshot` and replay MemoryCut and its link controls for snapshot formats 26 and 27.
+  Confirm the new image omits planning sketches and refuses the previous formats before opening rows.
+  Regenerate protobuf bindings, descriptors and size tables with `cargo build --locked -p rtdb-wire -p rtdb-adapter-api`.
+  Refresh the persisted names inventory and inspect retired tags and SDK consumers of the v1 query, transaction and restore messages.
+  Check the lock and affected targets with `cargo check --locked --all-targets -p rtdb-plan -p rtdb-query -p rtdb-query-operators -p rtdb-typed-model -p rtdb-typed-engine -p rtdb-typed-memory -p rtdb-adapter-api -p rtdb-adapter-services -p rtdb-adapter-feeds -p rtdb-database -p rtdb-tx -p rtdb-writer -p rtdb-embedded -p rtdb-client-api -p rtdb-client -p rtdb-native-api -p rtdb-host`.
+  Run `cargo test --locked -p rtdb-adapter-api`, `cargo test --locked -p rtdb-native-api grpc::changes`, `cargo test --locked -p rtdb-query sections`, `cargo test --locked -p rtdb-adapter-services data::service`, `cargo test --locked -p rtdb-host --test typed_engine_equivalence` and `cargo test --locked -p rtdb-embedded`.
+  Exercise admission, witness replay, storage parity, pagination, aggregate overflow and shared restore markers in the client, conformance, simulation and acceptance suites.
+  Run `dev/check-static.sh`, `dev/lint-vocabulary.sh` and `python3 -m unittest discover -s tools/crate-graph/tools -p test_ideal.py`.
+  Reconcile the retired operator proof mounts, mixed step harnesses, in-place coverage, shell paths, Lean trace and inventory before replaying affected Verus, Lean and link areas with `python3 verification/verify_queue.py --emit-commands` and running the emitted commands.
+
 - **feat(client-api): run joined windows in the database and retire client operators (unverified)**
   Wave 29 cut #81 received source and diff review only.
   Regenerate the data adapter bindings, descriptors and size tables with `cargo build --locked -p rtdb-adapter-api` and check every language binding of `v1/read.proto` against the new window output.

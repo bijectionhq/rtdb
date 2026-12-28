@@ -38,13 +38,8 @@ theorem link_sample_before (left : Int) (right : Int) :
     sample_before left right ↔ sampleBefore left right := by
   rfl
 
-theorem link_recount_stats (redefined : Bool) (visibility_changed : Bool) :
-    recount_stats redefined visibility_changed ↔ recountStats redefined visibility_changed := by
-  unfold recount_stats recountStats
-  grind
-
-theorem link_omit_table (same : Bool) (recount : Bool) (rows_empty : Bool) (stats_kept : Bool) :
-    omit_table same recount rows_empty stats_kept ↔ omitTable same recount rows_empty stats_kept := by
+theorem link_omit_table (same : Bool) (redefined : Bool) (visibility_changed : Bool) (rows_empty : Bool) :
+    omit_table same redefined visibility_changed rows_empty ↔ omitTable same redefined visibility_changed rows_empty := by
   unfold omit_table omitTable
   grind
 
@@ -82,7 +77,6 @@ theorem link_table_header (unnamed : Bool) (known : Bool) :
 #print axioms link_keep_versions
 #print axioms link_keep_carries
 #print axioms link_sample_before
-#print axioms link_recount_stats
 #print axioms link_omit_table
 #print axioms link_same_event
 #print axioms link_event_slot

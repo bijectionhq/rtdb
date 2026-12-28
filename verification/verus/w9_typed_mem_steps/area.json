@@ -1,11 +1,11 @@
 {
   "summary": "Pure state-machine decision steps carved from typed ({seek, planning, query_witness, query, read/primary}) and typed-memory (memory/purge).",
   "caller_sources": [
-    "rust/crates/typed-engine/src/operators/seek.rs",
+    "rust/crates/query/src/sections/index_seek.rs",
     "rust/crates/typed-model/src/operators/planning.rs",
-    "rust/crates/typed-engine/src/query_witness.rs",
+    "rust/crates/query/src/sections/query_witness.rs",
     "rust/crates/typed-model/src/query.rs",
-    "rust/crates/typed-engine/src/read/primary.rs",
+    "rust/crates/query/src/sections/read/primary.rs",
     "rust/crates/typed-memory/src/memory/purge.rs"
   ],
   "flags": [
@@ -16,19 +16,19 @@
     "proof::planning_step::adjusted_fanout": "rust/crates/typed-model/src/planning/planning_step.rs",
     "proof::planning_step::match_evidence": "rust/crates/typed-model/src/planning/planning_step.rs",
     "proof::planning_step::right_domain": "rust/crates/typed-model/src/planning/planning_step.rs",
-    "proof::seek_step::place_label_count_verdict": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
-    "proof::seek_step::sought_column_role": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
-    "proof::seek_step::next_range_bounded": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
-    "proof::seek_step::ordered_window_range_count": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
-    "proof::seek_step::ordered_window_restricted": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
-    "proof::seek_step::prefix_product_step": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
-    "proof::seek_step::aggregate_summary_needs_id": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
-    "proof::seek_step::has_single_id_run": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
-    "proof::seek_step::candidate_row_admitted": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
-    "proof::seek_step::histories_cover_batch": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
-    "proof::seek_step::ordered_page_refinement_admitted": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
-    "proof::seek_step::ordered_page_sets_admitted": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
-    "proof::seek_step::read_seek_score_admitted": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+    "proof::seek_step::place_label_count_verdict": "rust/crates/query/src/sections/index_seek/seek_step.rs",
+    "proof::seek_step::sought_column_role": "rust/crates/query/src/sections/index_seek/seek_step.rs",
+    "proof::seek_step::next_range_bounded": "rust/crates/query/src/sections/index_seek/seek_step.rs",
+    "proof::seek_step::ordered_window_range_count": "rust/crates/query/src/sections/index_seek/seek_step.rs",
+    "proof::seek_step::ordered_window_restricted": "rust/crates/query/src/sections/index_seek/seek_step.rs",
+    "proof::seek_step::prefix_product_step": "rust/crates/query/src/sections/index_seek/seek_step.rs",
+    "proof::seek_step::aggregate_summary_needs_id": "rust/crates/query/src/sections/index_seek/seek_step.rs",
+    "proof::seek_step::has_single_id_run": "rust/crates/query/src/sections/index_seek/seek_step.rs",
+    "proof::seek_step::candidate_row_admitted": "rust/crates/query/src/sections/index_seek/seek_step.rs",
+    "proof::seek_step::histories_cover_batch": "rust/crates/query/src/sections/index_seek/seek_step.rs",
+    "proof::seek_step::ordered_page_refinement_admitted": "rust/crates/query/src/sections/index_seek/seek_step.rs",
+    "proof::seek_step::ordered_page_sets_admitted": "rust/crates/query/src/sections/index_seek/seek_step.rs",
+    "proof::seek_step::read_seek_score_admitted": "rust/crates/query/src/sections/index_seek/seek_step.rs",
     "proof::prefix::consumed": "rust/crates/typed-model/src/seek/prefix.rs",
     "proof::planning_step::choose_join_access": "rust/crates/typed-model/src/planning/planning_step.rs",
     "proof::planning_step::ProbeInputs::fresh": "rust/crates/typed-model/src/planning/planning_step.rs",
@@ -218,14 +218,14 @@
       "defect": "Admits place-label count even when ordered_rows_ok is false.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "find": "        if ordered_rows_ok {\n            PlaceLabelCountVerdict::AdmittedPlaceCount\n        } else {\n            PlaceLabelCountVerdict::Refused\n        }",
           "replace": "        if ordered_rows_ok {\n            PlaceLabelCountVerdict::AdmittedPlaceCount\n        } else {\n            PlaceLabelCountVerdict::AdmittedPlaceCount\n        }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "function": "place_label_count_verdict",
           "category": "postcondition not satisfied"
         }
@@ -235,14 +235,14 @@
       "defect": "Classifies bounded next column as Free instead of Window.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "find": "    } else if at_pinned_pos && next_bounded {\n        SoughtRole::Window\n    } else {",
           "replace": "    } else if at_pinned_pos && next_bounded {\n        SoughtRole::Free\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "function": "sought_column_role",
           "category": "postcondition not satisfied"
         }
@@ -252,14 +252,14 @@
       "defect": "Requires both bounds non-empty instead of at least one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "find": "pub fn next_range_bounded(lo_empty: bool, hi_empty: bool) -> bool {\n    !lo_empty || !hi_empty\n}",
           "replace": "pub fn next_range_bounded(lo_empty: bool, hi_empty: bool) -> bool {\n    !lo_empty && !hi_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "function": "next_range_bounded",
           "category": "postcondition not satisfied"
         }
@@ -269,14 +269,14 @@
       "defect": "Returns prefixes_len even when next_open is false.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "find": "    if next_open {\n        prefixes_len\n    } else {\n        0\n    }",
           "replace": "    if next_open {\n        prefixes_len\n    } else {\n        prefixes_len\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "function": "ordered_window_range_count",
           "category": "postcondition not satisfied"
         }
@@ -286,14 +286,14 @@
       "defect": "Ignores hi_empty when determining whether an ordered window restricts the scan.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "find": "    !(prefixes_len == 1 && first_prefix_empty) || !lo_empty || !hi_empty",
           "replace": "    !(prefixes_len == 1 && first_prefix_empty) || !lo_empty"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "function": "ordered_window_restricted",
           "category": "postcondition not satisfied"
         }
@@ -303,14 +303,14 @@
       "defect": "Rejects prefix product equal to MAX_ORDERED_PREFIXES.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "find": "        Some(next) if next <= MAX_ORDERED_PREFIXES => Some(next),",
           "replace": "        Some(next) if next < MAX_ORDERED_PREFIXES => Some(next),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "function": "prefix_product_step",
           "category": "postcondition not satisfied"
         }
@@ -320,14 +320,14 @@
       "defect": "Drops row-id decode requirement when filter uses id outside ranges.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "find": "pub fn aggregate_summary_needs_id(predicate_in_ranges: bool, filter_uses_id: bool) -> bool {\n    !predicate_in_ranges && filter_uses_id\n}",
           "replace": "pub fn aggregate_summary_needs_id(predicate_in_ranges: bool, filter_uses_id: bool) -> bool {\n    false\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "function": "aggregate_summary_needs_id",
           "category": "postcondition not satisfied"
         }
@@ -337,14 +337,14 @@
       "defect": "Treats multi-prefix ordered page as a single row-id run.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "find": "pub fn has_single_id_run(omitted: usize, columns_len: usize, prefixes_len: usize) -> bool {\n    omitted == columns_len && prefixes_len == 1\n}",
           "replace": "pub fn has_single_id_run(omitted: usize, columns_len: usize, prefixes_len: usize) -> bool {\n    omitted == columns_len && prefixes_len >= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "function": "has_single_id_run",
           "category": "postcondition not satisfied"
         }
@@ -354,14 +354,14 @@
       "defect": "Admits candidate row without checking continuation cursor.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "find": "    eligible && cursor_precedes",
           "replace": "    eligible"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "function": "candidate_row_admitted",
           "category": "postcondition not satisfied"
         }
@@ -371,14 +371,14 @@
       "defect": "Accepts fewer received histories than requested.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "find": "pub fn histories_cover_batch(requested: usize, received: usize) -> bool {\n    received == requested\n}",
           "replace": "pub fn histories_cover_batch(requested: usize, received: usize) -> bool {\n    received <= requested\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "function": "histories_cover_batch",
           "category": "postcondition not satisfied"
         }
@@ -388,14 +388,14 @@
       "defect": "Accepts non-strict prefix length tie as refinement.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "find": ") -> bool {\n    leading > prev_prefix_len && prev_all_in_pinned\n}",
           "replace": ") -> bool {\n    leading >= prev_prefix_len && prev_all_in_pinned\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "function": "ordered_page_refinement_admitted",
           "category": "postcondition not satisfied"
         }
@@ -405,14 +405,14 @@
       "defect": "Allows extra multi-value runs over a previously chosen ordered page.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "find": ") -> bool {\n    sets_len >= leading && !(has_prev && extra_multi_value)\n}",
           "replace": ") -> bool {\n    sets_len >= leading\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "function": "ordered_page_sets_admitted",
           "category": "postcondition not satisfied"
         }
@@ -422,14 +422,14 @@
       "defect": "Rejects ordered index seek when only next_bounded holds.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "find": "pub fn read_seek_score_admitted(pinned_len: usize, next_bounded: bool) -> bool {\n    pinned_len > 0 || next_bounded\n}",
           "replace": "pub fn read_seek_score_admitted(pinned_len: usize, next_bounded: bool) -> bool {\n    pinned_len > 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/seek_step.rs",
+          "file": "rust/crates/query/src/sections/index_seek/seek_step.rs",
           "function": "read_seek_score_admitted",
           "category": "postcondition not satisfied"
         }

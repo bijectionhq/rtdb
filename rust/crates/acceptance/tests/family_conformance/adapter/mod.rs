@@ -444,7 +444,6 @@ impl Runner for Adapter {
             // The harness presents answers it observes as guards and held interests: every read is transactional.
             request_query_witnesses: true,
             unwitnessed: false,
-            join: None,
             ..Default::default()
         });
         let database = target.id;
@@ -588,7 +587,6 @@ impl Adapter {
             ReadProbe::Selectors => self.byte_budgeted_selectors().await,
             ReadProbe::RefusalWork => self.refusal_query_work().await,
             ReadProbe::Unwitnessed => self.unwitnessed_read().await,
-            ReadProbe::Join => self.join().await,
         }
     }
 }

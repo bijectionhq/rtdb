@@ -3,7 +3,7 @@ use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_log::{FreshCut, FreshProbe};
 use rtdb_tx::replay::Committed;
-use rtdb_typed_engine::read::ReadIndexScope;
+use rtdb_query::sections::read::ReadIndexScope;
 use rtdb_storage_encoding::coord::{Cut, DatabaseId};
 use rtdb_value::error::{Anomaly, Result};
 

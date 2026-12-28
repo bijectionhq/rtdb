@@ -4,7 +4,7 @@
     "rust/crates/local-log/src/journal.rs",
     "rust/crates/local-log/src/journal/object.rs",
     "rust/crates/typed-memory/src/replication/population.rs",
-    "rust/crates/typed-engine/src/read.rs"
+    "rust/crates/query/src/sections/read.rs"
   ],
   "flags": [
     "--edition",
@@ -29,8 +29,8 @@
     "proof::population_step::withdrawal_of": "rust/crates/typed-memory/src/replication/population/population_step.rs",
     "proof::population_step::is_next_release": "rust/crates/typed-memory/src/replication/population/population_step.rs",
     "proof::population_step::corrected": "rust/crates/typed-memory/src/replication/population/population_step.rs",
-    "proof::read_w32_step::told_ceiling": "rust/crates/typed-engine/src/read/read_w32_step.rs",
-    "proof::read_w32_step::resumed_fact": "rust/crates/typed-engine/src/read/read_w32_step.rs",
+    "proof::read_w32_step::told_ceiling": "rust/crates/query/src/sections/read/read_w32_step.rs",
+    "proof::read_w32_step::resumed_fact": "rust/crates/query/src/sections/read/read_w32_step.rs",
     "proof::laws::registrations_keep_apart": "verification/verus/w32_c05_steps/laws.rs",
     "proof::laws::a_retired_checkpoint_stays_retired": "verification/verus/w32_c05_steps/laws.rs",
     "proof::laws::a_held_checkpoint_is_the_root": "verification/verus/w32_c05_steps/laws.rs",
@@ -309,14 +309,14 @@
       "defect": "Tells a ceiling of no bytes where there is none.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w32_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w32_step.rs",
           "find": "        None => u64::MAX,\n",
           "replace": "        None => 0,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w32_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w32_step.rs",
           "function": "told_ceiling",
           "category": "postcondition not satisfied"
         }
@@ -326,14 +326,14 @@
       "defect": "Begins every page of a join at its first fact.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w32_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w32_step.rs",
           "find": "        Some(fact) => fact as usize,\n",
           "replace": "        Some(_) => 0,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w32_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w32_step.rs",
           "function": "resumed_fact",
           "category": "postcondition not satisfied"
         }

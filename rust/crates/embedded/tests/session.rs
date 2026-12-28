@@ -6,12 +6,11 @@ use arrow_array::{Array, StringArray, TimestampMicrosecondArray};
 use futures::StreamExt;
 use rtdb_embedded::{EmbeddedConfig, EmbeddedDatabase};
 use rtdb_client_api::{
-    AnalyticalReader, ArrowScan, ChangeEvent, CutRecord, CutWriter, Database, Decision, Feed, Follow, JoinRequest,
+    AnalyticalReader, ArrowScan, ChangeEvent, CutRecord, CutWriter, Database, Decision, Feed, Follow,
     ReadAt, ReadRequest, Schema, Settlement, SubmitError, TableSchema, TableState, ViewRequest, Verify, read_arrow_stream,
     changes::ChangeAction, filter::{Predicate, ValidSelect}, interest::{ChangeProjection, Selection},
     query::{
-        equijoin::Mode, join_chain::TupleColumn,
-        join_read::{Join, JoinMeasure, JoinOn, JoinOrder, JoinOutput, JoinQuery, JoinWindow, WindowOp}, Answer, Projection, Query, Shape,
+        Answer, Projection, Query, Shape,
     },
 };
 use rtdb_typed_model::{
@@ -229,87 +228,6 @@ fn a_scan_of_a_page_that_no_row_fits_ends_with_the_refusal() {
     assert_eq!(refused.code.name, rtdb_typed_model::errors::READ_PAGE_BYTES.name);
 }
 
-fn pairs(at: ReadAt) -> JoinRequest {
-    let notes = || notes(at).asks.remove(0).query.predicate;
-    let id = |relation| TupleColumn { relation, field: "_id".into() };
-    let text = |relation| TupleColumn { relation, field: "text".into() };
-    JoinRequest::new(at, JoinQuery {
-        base: notes(), joins: vec![Join { relation: notes(), mode: Mode::Inner, on: vec![JoinOn { left: text(0), right: "text".into() }] }],
-        output: JoinOutput::Rows(vec![id(0), id(1)]), order: vec![JoinOrder { output: 0, descending: true }], skip: 0, limit: 100,
-    })
-}
-
-#[test]
-fn a_join_reads_every_table_at_the_cut_that_it_names() {
-    let (_parent, session) = open();
-    commit(&session, 1, vec![define()]);
-    let before = commit(&session, 2, vec![put(1, "a"), put(2, "b")]);
-    commit(&session, 3, vec![put(3, "a")]);
-    let ids = |at| wait(session.query_join(&pairs(at))).unwrap().answer.rows;
-    let pair = |one, other| vec![Value::Id(vec![one]), Value::Id(vec![other])];
-    assert_eq!(ids(ReadAt::Exact(before)), [pair(2, 2), pair(1, 1)]);
-    assert_eq!(ids(ReadAt::Head), [pair(3, 1), pair(3, 3), pair(2, 2), pair(1, 1), pair(1, 3)]);
-    let page = wait(session.query_join(&pairs(ReadAt::Exact(before)))).unwrap();
-    assert_eq!((page.cut.basis.version(), page.answer.more), (before, false));
-}
-
-#[test]
-fn a_ranked_join_can_be_read_again_at_the_end_of_a_change_page() {
-    let (_parent, session) = open();
-    commit(&session, 1, vec![define()]);
-    commit(&session, 2, vec![put(1, "same")]);
-    let mut request = pairs(ReadAt::Head);
-    request.join.output = JoinOutput::Window(JoinWindow {
-        columns: [0, 1].map(|relation| TupleColumn { relation, field: "_id".into() }).into(),
-        partition_by: vec![0], order: vec![JoinOrder { output: 1, descending: true }],
-        op: WindowOp::Rank { per_partition_limit: Some(1) },
-    });
-    let first = wait(session.query_join(&request)).unwrap();
-    let row = |a, b| vec![Value::Id(vec![a]), Value::Id(vec![b]), Value::Int64(1)];
-    assert_eq!(first.answer.rows, [row(1, 1)]);
-    let through = commit(&session, 3, vec![put(2, "same")]);
-    commit(&session, 4, vec![put(3, "same")]);
-    let Feed::Page(page) = wait(session.changes(&follow(first.cut.basis.version(), 1))).unwrap() else { panic!() };
-    assert_eq!(page.through.basis.version(), through);
-    request.at = ReadAt::Exact(page.through.basis.version());
-    let next = wait(session.query_join(&request)).unwrap();
-    assert_eq!(next.answer.rows, [row(2, 2), row(1, 2)]);
-}
-
-#[test]
-fn a_join_counts_more_rows_than_one_page_of_it_holds() {
-    let (_parent, session) = open();
-    commit(&session, 1, vec![define()]);
-    let row = |id: u16| {
-        let Mutation::Put { table, mut row } = put(0, "same") else { panic!("a row") };
-        row.key.suffix = id.to_be_bytes().to_vec();
-        Mutation::Put { table, row }
-    };
-    for (tag, from) in [(2, 0), (3, 500), (4, 1000)] { commit(&session, tag, (from..from + 500).map(row).collect()); }
-    commit(&session, 5, vec![put(1, "other")]);
-    let mut request = pairs(ReadAt::Head);
-    let [id, text] = ["_id", "text"].map(|field| TupleColumn { relation: 0, field: field.into() });
-    request.join.joins[0].on = vec![JoinOn { left: id, right: "_id".into() }];
-    request.join.order.clear();
-    request.join.output = JoinOutput::Groups { by: vec![text], measures: vec![JoinMeasure::Count] };
-    let counted = wait(session.query_join(&request)).unwrap().answer.rows;
-    let group = |text: &str, count| vec![Value::Utf8(text.into()), Value::Int64(count)];
-    assert_eq!(counted, [group("other", 1), group("same", 1500)]);
-}
-
-#[test]
-fn a_join_is_held_to_what_a_read_is_held_to() {
-    let (_parent, session) = open();
-    let head = commit(&session, 1, vec![define(), put(1, "a")]);
-    let ahead = wait(session.query_join(&pairs(ReadAt::AtLeast(Version(head.0 + 9))))).unwrap_err();
-    assert_eq!(ahead.code.detail, Some(public::BASIS_AHEAD));
-    let verified = wait(session.query_join(&JoinRequest { verify: Verify::Certified, ..pairs(ReadAt::Head) })).unwrap_err();
-    assert!(matches!(verified.kind, Kind::Unsupported(_)));
-    let expect_versions = VersionExpectation::new(Some(u64::MAX), None, vec![]);
-    let moved = wait(session.query_join(&JoinRequest { expect_versions, ..pairs(ReadAt::Head) })).unwrap_err();
-    assert!(VersionMismatch::of_anomaly(&moved).is_some());
-}
-
 #[test]
 fn a_database_of_this_process_has_no_certified_writer() {
     let (_parent, session) = open();
@@ -336,8 +254,6 @@ fn the_record_at_a_cut_has_one_digest_for_as_long_as_the_database_lives() {
     drop(session);
     let session = EmbeddedDatabase::open_local(parent.path().join("db"), config(), PRINCIPAL, ScopeFilter::Database).unwrap();
     assert_eq!([record(&session, first), record(&session, second)], told);
-    let joined = wait(session.query_join(&JoinRequest { verify: Verify::Record, ..pairs(ReadAt::Exact(second)) })).unwrap();
-    assert_eq!(joined.verified.expect("a verified cut").record(), CutRecord::Frame { digest: told[1] });
     assert_eq!(wait(session.read(&notes(ReadAt::Head))).unwrap().verified, None);
 }
 

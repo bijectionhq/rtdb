@@ -11,7 +11,7 @@ use rtdb_value::timestamp::Timestamp;
 
 use super::*;
 use crate::{
-    Decision, Feed, Follow, JoinRequest, JoinedPage, ReadPage, Schema, SchemaError, SchemaStatus, SubmitError, TableSchema,
+    Decision, Feed, Follow,  ReadPage, Schema, SchemaError, SchemaStatus, SubmitError, TableSchema,
     tests::{ID, wait},
 };
 
@@ -34,7 +34,6 @@ impl Database for Pages {
             answers: vec![Answered { def: self.def.clone(), answer, observation: None }],
         })
     }
-    async fn query_join(&self, _: &JoinRequest) -> Result<JoinedPage, Anomaly> { unimplemented!() }
     async fn changes(&self, _: &Follow) -> Result<Feed, Anomaly> { unimplemented!() }
     fn history_pins(self: std::sync::Arc<Self>) -> Result<std::sync::Arc<dyn crate::PinStore>, Anomaly> { panic!("not asked") }
     async fn retained_floor(&self) -> Result<Version, Anomaly> { unimplemented!() }

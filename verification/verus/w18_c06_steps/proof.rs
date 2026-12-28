@@ -6,7 +6,7 @@ mod record_payload_step;
 mod node_step;
 #[path = "../../../rust/crates/format/src/event_file/event_file_step.rs"]
 mod event_file_step;
-#[path = "../../../rust/crates/typed-engine/src/read/work/work_step.rs"]
+#[path = "../../../rust/crates/query/src/sections/read/work/work_step.rs"]
 mod work_step;
 #[path = "../../../rust/crates/query-operators/src/window/window_step.rs"]
 mod window_step;

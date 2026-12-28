@@ -1,7 +1,7 @@
 {
   "summary": "A page for a reader whom a label restricts reads window after window until it is full or its ranges are read. So two databases that differ only in rows which that reader may not read give it the same pages and cursors, wherever the windows of either end.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/read/primary.rs",
+    "rust/crates/query/src/sections/read/primary.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_read.rs",
     "rust/crates/typed-memory/src/memory/source.rs"
   ],
@@ -9,7 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::after_window::after_window": "rust/crates/typed-engine/src/read/after_window.rs",
+    "proof::after_window::after_window": "rust/crates/query/src/sections/read/after_window.rs",
     "proof::laws::page": "verification/verus/page_windows/laws.rs"
   },
   "controls": {
@@ -17,14 +17,14 @@
       "defect": "A window that found only hidden rows ends the page of a restricted reader, and the cursor names the last of them.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/after_window.rs",
+          "file": "rust/crates/query/src/sections/read/after_window.rs",
           "find": "    } else if restricted {\n        AfterWindow::GoesOn",
           "replace": "    } else if restricted {\n        AfterWindow::EndsEarly"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/after_window.rs",
+          "file": "rust/crates/query/src/sections/read/after_window.rs",
           "function": "after_window",
           "category": "postcondition not satisfied"
         }
@@ -34,14 +34,14 @@
       "defect": "A restricted reader's page goes on after its ranges are read.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/after_window.rs",
+          "file": "rust/crates/query/src/sections/read/after_window.rs",
           "find": "if !keys_left {",
           "replace": "if !keys_left && !restricted {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/after_window.rs",
+          "file": "rust/crates/query/src/sections/read/after_window.rs",
           "function": "after_window",
           "category": "postcondition not satisfied"
         }
@@ -51,14 +51,14 @@
       "defect": "The page of a reader who may see every row does not end with its window.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/after_window.rs",
+          "file": "rust/crates/query/src/sections/read/after_window.rs",
           "find": "} else if restricted {",
           "replace": "} else if restricted || keys_left {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/after_window.rs",
+          "file": "rust/crates/query/src/sections/read/after_window.rs",
           "function": "after_window",
           "category": "postcondition not satisfied"
         }

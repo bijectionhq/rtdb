@@ -47,10 +47,10 @@ pub mod index_key {
 
 #[path = "../../../rust/crates/typed-model/src/key_span.rs"]
 pub mod key_span;
-#[path = "../../../rust/crates/typed-engine/src/key_walk.rs"]
+#[path = "../../../rust/crates/query/src/sections/key_walk.rs"]
 pub mod key_walk;
 
-#[path = "../../../rust/crates/typed-engine/src/operators/seek/window.rs"]
+#[path = "../../../rust/crates/query/src/sections/index_seek/window.rs"]
 pub mod window;
 
 #[path = "../../../rust/crates/storage-encoding/src/signed_word.rs"]

@@ -14,7 +14,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "../../proto/rtdb.error.v1.proto",
         "../../proto/rtdb.session.v1.proto",
         "../../proto/rtdb.gateway.v1.proto",
-        "../../proto/v1/sql.proto",
+        "../../proto/v1/basis.proto",
         "../../proto/admin/messages.proto",
         "../../proto/peer/mark.proto",
     ];

@@ -632,12 +632,12 @@ pub fn read_cut(database: DatabaseId, read: &AdapterRows) -> Outcome<proto::Cut>
 /// Columnar answers carry their rows separately and must stay on the Arrow path.
 pub fn aligned_read_page<'a>(
     read: &'a AdapterRows, query: usize, column: &'a str, builder: &'a mut rtdb_storage_encoding::aligned::AlignedFrameBuilder,
-) -> Result<rtdb_typed_engine::read::AlignedBinaryPage<'a>, rtdb_storage_encoding::aligned::FrameError> {
+) -> Result<rtdb_query::sections::read::AlignedBinaryPage<'a>, rtdb_storage_encoding::aligned::FrameError> {
     use rtdb_storage_encoding::aligned::FrameError;
     if read.columnar_answers.contains_key(&query) {
         return Err(FrameError::Projection);
     }
-    rtdb_typed_engine::read::aligned_binary_page(&read.answers, query, column, builder)
+    rtdb_query::sections::read::aligned_binary_page(&read.answers, query, column, builder)
 }
 
 /// Visit a peer's immutable transport lease only after whole-frame admission.
@@ -695,7 +695,6 @@ pub async fn typed_read_page(
         witnessed_lo_micros: None,
         witnessed_hi_micros: None,
         signed_cut: None,
-        join: read.join.as_ref().map(typed_wire::join_answer_to_wire),
     })
 }
 
@@ -757,7 +756,7 @@ pub(crate) fn bounded_read_page(page: proto::ReadPage, limit: u64) -> Outcome<pr
     Ok(page)
 }
 
-pub fn query_work(work: &rtdb_typed_engine::read::QueryWork) -> proto::QueryWork {
+pub fn query_work(work: &rtdb_query::sections::read::QueryWork) -> proto::QueryWork {
     let access = typed_wire::work::access_to_wire(work.access);
     let executor = executor_to_wire(work.executor);
     let exact_fallback = fallback_to_wire(work.exact_fallback);

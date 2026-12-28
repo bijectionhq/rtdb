@@ -241,7 +241,7 @@ fn witnesses_change(event: &StoredEvent, position: u64, row: &[u8]) -> bool {
 }
 
 fn change_address(key: &[u8], through: u64) -> Result<(u64, Vec<u8>)> {
-    let (place, position, id) = rtdb_typed_engine::seek::split_changes_key(key).ok_or_else(invalid_record)?;
+    let (place, position, id) = rtdb_query::sections::seek::split_changes_key(key).ok_or_else(invalid_record)?;
     if !rows_step::change_valid(position, through, place.len(), id.len())
         || index::changes_key(&place, position, id) != key
     {

@@ -2,7 +2,7 @@
   "summary": "Journal replay, Arrow answers, missing erasure evidence, volatile draws, section cursors and instant series admission.",
   "caller_sources": [
     "rust/crates/typed-memory/src/memory/controls.rs",
-    "rust/crates/typed-engine/src/read/arrow_answer.rs",
+    "rust/crates/query/src/sections/read/arrow_answer.rs",
     "rust/crates/erasure/src/settlement/missing.rs",
     "rust/crates/eval/src/run/column/drawn.rs",
     "rust/crates/typed-model/src/query/section.rs",
@@ -26,14 +26,14 @@
     "proof::control_step::raises_floor": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::floor_agrees": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::collection_admitted": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "proof::arrow_answer_step::reserved": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
-    "proof::arrow_answer_step::layout_width": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
-    "proof::arrow_answer_step::declared_name": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
-    "proof::arrow_answer_step::address_width": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
-    "proof::arrow_answer_step::address": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
-    "proof::arrow_answer_step::valid_from": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
-    "proof::arrow_answer_step::complete_scores": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
-    "proof::arrow_answer_step::valid_score": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+    "proof::arrow_answer_step::reserved": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
+    "proof::arrow_answer_step::layout_width": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
+    "proof::arrow_answer_step::declared_name": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
+    "proof::arrow_answer_step::address_width": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
+    "proof::arrow_answer_step::address": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
+    "proof::arrow_answer_step::valid_from": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
+    "proof::arrow_answer_step::complete_scores": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
+    "proof::arrow_answer_step::valid_score": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
     "proof::missing_step::candidate": "rust/crates/erasure/src/settlement/missing_step.rs",
     "proof::missing_step::recovery": "rust/crates/erasure/src/settlement/missing_step.rs",
     "proof::missing_step::files": "rust/crates/erasure/src/settlement/missing_step.rs",
@@ -148,14 +148,14 @@
       "defect": "Lets an origin field through as user data.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
           "find": "    address || temporal || origin\n",
           "replace": "    address || temporal\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
           "function": "reserved",
           "category": "postcondition not satisfied"
         }
@@ -165,14 +165,14 @@
       "defect": "Accepts extra columns after the score.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
           "find": "    if ranked { actual > native && actual - native == 1 } else { actual == native }\n",
           "replace": "    if ranked { actual > native } else { actual == native }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
           "function": "layout_width",
           "category": "postcondition not satisfied"
         }
@@ -182,14 +182,14 @@
       "defect": "Permits a declared field to shadow the score.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
           "find": "    same && !score\n",
           "replace": "    same\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
           "function": "declared_name",
           "category": "postcondition not satisfied"
         }
@@ -199,14 +199,14 @@
       "defect": "Accepts an empty address.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
           "find": "    len != 0 && len <= max\n",
           "replace": "    len <= max\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
           "function": "address_width",
           "category": "postcondition not satisfied"
         }
@@ -216,14 +216,14 @@
       "defect": "Admits a null row address.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
           "find": "    match length { Some(n) => address_width(n, max), None => false }\n",
           "replace": "    match length { Some(n) => address_width(n, max), None => true }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
           "function": "address",
           "category": "postcondition not satisfied"
         }
@@ -233,14 +233,14 @@
       "defect": "Moves the open start to the epoch.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
           "find": "    match start { Some(t) => t, None => i64::MIN }\n",
           "replace": "    match start { Some(t) => t, None => 0 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
           "function": "valid_from",
           "category": "postcondition not satisfied"
         }
@@ -250,14 +250,14 @@
       "defect": "Accepts an entirely null score array.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
           "find": "    nulls == 0\n",
           "replace": "    nulls == rows\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
           "function": "complete_scores",
           "category": "postcondition not satisfied"
         }
@@ -267,14 +267,14 @@
       "defect": "Accepts positive infinity.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
           "find": "    nonnegative && finite\n",
           "replace": "    nonnegative\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/arrow_answer_step.rs",
           "function": "valid_score",
           "category": "postcondition not satisfied"
         }

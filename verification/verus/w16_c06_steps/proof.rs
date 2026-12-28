@@ -10,10 +10,10 @@ mod config_step;
 mod gate_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs"]
 mod restore_step;
-#[path = "../../../rust/crates/typed-engine/src/read/answer_step.rs"]
+#[path = "../../../rust/crates/query/src/sections/read/answer_step.rs"]
 mod answer_step;
 
-#[path = "../../../rust/crates/typed-engine/src/read/page_policy.rs"]
+#[path = "../../../rust/crates/query/src/sections/read/page_policy.rs"]
 mod page_policy;
 
 mod laws;

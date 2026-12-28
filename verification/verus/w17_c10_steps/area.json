@@ -4,7 +4,7 @@
     "rust/crates/budget/src/paid.rs",
     "rust/crates/columnar/src/ipc.rs",
     "rust/crates/typed-engine/src/interest.rs",
-    "rust/crates/typed-engine/src/read.rs",
+    "rust/crates/query/src/sections/read.rs",
     "rust/crates/geometry/src/space.rs",
     "rust/crates/host/src/key_births.rs"
   ],
@@ -45,18 +45,18 @@
     "proof::interest_step::selects": "rust/crates/typed-model/src/interest/interest_step.rs",
     "proof::interest_step::names_prefix": "rust/crates/typed-model/src/interest/interest_step.rs",
     "proof::interest_step::captured_bytes": "rust/crates/typed-model/src/interest/interest_step.rs",
-    "proof::select_step::is_passed": "rust/crates/typed-engine/src/read/select_step.rs",
-    "proof::select_step::with_next": "rust/crates/typed-engine/src/read/select_step.rs",
-    "proof::select_step::together": "rust/crates/typed-engine/src/read/select_step.rs",
-    "proof::select_step::membership_bytes": "rust/crates/typed-engine/src/read/select_step.rs",
-    "proof::select_step::goes_on": "rust/crates/typed-engine/src/read/select_step.rs",
-    "proof::select_step::is_whole_key": "rust/crates/typed-engine/src/read/select_step.rs",
-    "proof::select_step::ends_fit": "rust/crates/typed-engine/src/read/select_step.rs",
-    "proof::select_step::pairs_left": "rust/crates/typed-engine/src/read/select_step.rs",
-    "proof::select_step::sooner": "rust/crates/typed-engine/src/read/select_step.rs",
-    "proof::select_step::shortfall": "rust/crates/typed-engine/src/read/select_step.rs",
-    "proof::select_step::seek_ranges": "rust/crates/typed-engine/src/read/select_step.rs",
-    "proof::select_step::uncounted": "rust/crates/typed-engine/src/read/select_step.rs",
+    "proof::select_step::is_passed": "rust/crates/query/src/sections/read/select_step.rs",
+    "proof::select_step::with_next": "rust/crates/query/src/sections/read/select_step.rs",
+    "proof::select_step::together": "rust/crates/query/src/sections/read/select_step.rs",
+    "proof::select_step::membership_bytes": "rust/crates/query/src/sections/read/select_step.rs",
+    "proof::select_step::goes_on": "rust/crates/query/src/sections/read/select_step.rs",
+    "proof::select_step::is_whole_key": "rust/crates/query/src/sections/read/select_step.rs",
+    "proof::select_step::ends_fit": "rust/crates/query/src/sections/read/select_step.rs",
+    "proof::select_step::pairs_left": "rust/crates/query/src/sections/read/select_step.rs",
+    "proof::select_step::sooner": "rust/crates/query/src/sections/read/select_step.rs",
+    "proof::select_step::shortfall": "rust/crates/query/src/sections/read/select_step.rs",
+    "proof::select_step::seek_ranges": "rust/crates/query/src/sections/read/select_step.rs",
+    "proof::select_step::uncounted": "rust/crates/query/src/sections/read/select_step.rs",
     "proof::space_step::is_positive": "rust/crates/geometry/src/space/space_step.rs",
     "proof::space_step::is_below_one": "rust/crates/geometry/src/space/space_step.rs",
     "proof::space_step::is_geographic": "rust/crates/geometry/src/space/space_step.rs",
@@ -87,14 +87,14 @@
       "defect": "Retains the upper registry bound without charging its bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "find": "let bounds = together(lower, upper);",
           "replace": "let bounds = lower;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "function": "membership_bytes",
           "category": "postcondition not satisfied"
         }
@@ -597,14 +597,14 @@
       "defect": "Passes over each row of a page without a cursor.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "find": "        None => false,\n",
           "replace": "        None => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "function": "is_passed",
           "category": "postcondition not satisfied"
         }
@@ -614,14 +614,14 @@
       "defect": "Never looks past the end of a page.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "find": "if limit < usize::MAX { limit + 1 } else { limit }",
           "replace": "limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "function": "with_next",
           "category": "postcondition not satisfied"
         }
@@ -631,14 +631,14 @@
       "defect": "Drops a charge that no count holds.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "find": "{ usize::MAX } else { one + other }",
           "replace": "{ one } else { one + other }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "function": "together",
           "category": "postcondition not satisfied"
         }
@@ -648,14 +648,14 @@
       "defect": "Goes on from a page without a row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "find": "    left && taken > 0\n",
           "replace": "    left\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "function": "goes_on",
           "category": "postcondition not satisfied"
         }
@@ -665,14 +665,14 @@
       "defect": "Takes a part of a key for a whole one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "find": "    values == columns && fits\n",
           "replace": "    fits\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "function": "is_whole_key",
           "category": "postcondition not satisfied"
         }
@@ -682,14 +682,14 @@
       "defect": "Never looks at the upper end.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "find": "    low && high\n",
           "replace": "    low\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "function": "ends_fit",
           "category": "postcondition not satisfied"
         }
@@ -699,14 +699,14 @@
       "defect": "Never spends the matches of a page.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "find": "Some(left - read)",
           "replace": "Some(left)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "function": "pairs_left",
           "category": "postcondition not satisfied"
         }
@@ -716,14 +716,14 @@
       "defect": "Keeps the first instant, also where the other is earlier.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "find": "if one <= other { Some(one) } else { Some(other) }",
           "replace": "Some(one)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "function": "sooner",
           "category": "postcondition not satisfied"
         }
@@ -733,14 +733,14 @@
       "defect": "Charges again for what is paid.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "find": "Some(needed - paid)",
           "replace": "Some(needed)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "function": "shortfall",
           "category": "postcondition not satisfied"
         }
@@ -750,14 +750,14 @@
       "defect": "Counts a seek that no count holds as one range at each place.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "find": "        None => usize::MAX,\n",
           "replace": "        None => places,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "function": "seek_ranges",
           "category": "postcondition not satisfied"
         }
@@ -767,14 +767,14 @@
       "defect": "Reports each window as uncounted.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "find": "{ windows - counted }",
           "replace": "{ windows }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/select_step.rs",
+          "file": "rust/crates/query/src/sections/read/select_step.rs",
           "function": "uncounted",
           "category": "postcondition not satisfied"
         }

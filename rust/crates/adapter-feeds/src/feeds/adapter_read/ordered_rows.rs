@@ -4,8 +4,8 @@
 use super::*;
 use read_policy::SliceAction;
 use rtdb_index::{encoding::decode_ordered_entry, section::SignedEntry};
-use rtdb_typed_engine::{
-    operators::seek::{OrderedPage, OrderedRun},
+use rtdb_query::sections::{
+    index_seek::{OrderedPage, OrderedRun},
     ordered_merge::{Candidate, OrderedMerge, Steps, order_slices},
     read::{PrimaryColumnarPlan, RowPage, SECTION_PAGE_WORK, empty_columnar_batch, primary_keyset},
     seek::ordered_footprint,

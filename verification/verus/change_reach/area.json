@@ -1,7 +1,7 @@
 {
   "summary": "The key ranges a guard's reads seek: every change entry of a batch after the basis at a place, every entry of a family's members, and every key a prefix begins. A put posts an entry for each unit and for its expiry, where the seeks for them look, and a sweep ends no expiry entry that a visible version needs. The range sought for a filter's expiry comparisons holds the entry of every row that satisfies them, under the meaning the row matcher uses. The entries of a unit at selected places lie in one range for each place, which holds the entry of a row exactly if it stands there, and the ranges follow each other in key order.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/seek.rs",
+    "rust/crates/query/src/sections/seek.rs",
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
     "rust/crates/typed-engine/src/judge.rs"
   ],

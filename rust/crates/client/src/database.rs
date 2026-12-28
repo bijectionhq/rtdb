@@ -8,11 +8,11 @@ use futures::{FutureExt, stream};
 use parking_lot::Mutex;
 use rtdb_adapter_api::{v1::tables as proto, evidence::request::DecisionRequest, requirement::REQUIRE_HEADER, typed};
 use rtdb_client_api::{
-    Database, Decision, Feed, Follow, InterestSource, InterestStream, JoinRequest, JoinedPage, ReadAt, ReadPage, ReadRequest, Schema,
+    Database, Decision, Feed, Follow, InterestSource, InterestStream, ReadAt, ReadPage, ReadRequest, Schema,
     SchemaError, SchemaStatus, SubmitError, Verify, require_log, schema,
 };
 use rtdb_client_api::RaisedFloor;
-use rtdb_typed_model::{query::join_read::JOIN_FEATURE, read::UNWITNESSED_READ_FEATURE, submit::Submit};
+use rtdb_typed_model::{read::UNWITNESSED_READ_FEATURE, submit::Submit};
 use {rtdb_storage_encoding::coord::{Cut, DatabaseId, SpeculativeGeneration, TimedCut, Version}, rtdb_value::{error::{Anomaly, IncorrectKind, Kind, OutcomeEffect, UnsupportedKind}, timestamp::Timestamp}, rtdb_domain::table_versions::VersionExpectation};
 use rtdb_wire::grpc::database::target_database;
 use tonic::{Request, Streaming, metadata::MetadataValue};
@@ -224,7 +224,6 @@ impl HostedDatabase {
             if message.unwitnessed {
                 request.metadata_mut().append(REQUIRE_HEADER, MetadataValue::from_static(UNWITNESSED_READ_FEATURE));
             }
-            if message.join.is_some() { request.metadata_mut().append(REQUIRE_HEADER, MetadataValue::from_static(JOIN_FEATURE)); }
             let mut replies = self.connections.call(lane).read(request).await.map_err(answers::failed)?.into_inner();
             let reply = only(&mut replies).await?;
             answers::from_database(self.config.id, &reply.database_id)?;
@@ -464,19 +463,6 @@ impl Database for HostedDatabase {
         };
         self.read_page(request.at, request.expect_versions.as_ref(), &message, |page| {
             answers::page(self.config.id, request, &message, evidence, page)
-        }).await
-    }
-
-    async fn query_join(&self, request: &JoinRequest) -> Result<JoinedPage, Anomaly> {
-        // Nothing is sent for a join that no database could answer.
-        request.join.check()?;
-        let evidence = self.page_evidence(request.verify)?;
-        let message = rtdb_adapter_api::v1::QueryRequest {
-            join: Some(typed::join_to_wire(&request.join).map_err(|status| answers::invalid(status.message()))?), unwitnessed: true,
-            ..self.read_message(request.at, request.expect_versions.as_ref(), request.verify)
-        };
-        self.read_page(request.at, request.expect_versions.as_ref(), &message, |page| {
-            answers::joined(self.config.id, request, evidence, page)
         }).await
     }
 

@@ -372,14 +372,14 @@ impl ChangeFeedPort for OwnerFeedPort {
     }
 
     async fn admit_witness(
-        &self, _: &Admission<Self::Authority>, _: &[u8], _: bool, _: &rtdb_typed_engine::read::ReadReport,
+        &self, _: &Admission<Self::Authority>, _: &[u8], _: bool, _: &rtdb_query::sections::read::ReadReport,
     ) -> Reply<WatchedWitness> {
         Err(invalid_owner_feed())
     }
 
     async fn admit_indexed_selection(
         &self, _: &Admission<Self::Authority>, _: IndexedSelection, _: u64, _: bool, _: &mut rtdb_budget::memory::MemoryReservation,
-        _: &rtdb_typed_engine::read::ReadReport,
+        _: &rtdb_query::sections::read::ReadReport,
     ) -> Reply<WatchedWitness> {
         Err(invalid_owner_feed())
     }

@@ -37,14 +37,12 @@ pub mod gateway {
 }
 
 pub mod v1 {
-    pub mod sql {
-    include!(concat!(env!("OUT_DIR"), "/rtdb.v1.sql.rs"));
+    include!(concat!(env!("OUT_DIR"), "/rtdb.v1.rs"));
 
     impl From<rtdb_storage_encoding::coord::Cut> for Basis {
         fn from(cut: rtdb_storage_encoding::coord::Cut) -> Self {
             Self { value: cut.to_bytes().to_vec() }
         }
-    }
     }
 }
 

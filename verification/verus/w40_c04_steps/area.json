@@ -5,7 +5,7 @@
     "rust/crates/embedded/src/session.rs",
     "rust/crates/fold-persisted/src/durable_roots.rs",
     "rust/crates/client-api/src/evidence.rs",
-    "rust/crates/typed-engine/src/query/rank_windows.rs",
+    "rust/crates/query/src/sections/query/rank_windows.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",
     "rust/crates/log/src/refusal.rs"
   ],
@@ -25,7 +25,7 @@
     "proof::durable_roots_w40_step::catalog_place": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w40_step.rs",
     "proof::durable_roots_w40_step::last_masked": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w40_step.rs",
     "proof::durable_roots_w40_step::keeps_owed": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w40_step.rs",
-    "proof::rank_windows_w40_step::resumes_at_version": "rust/crates/typed-engine/src/query/rank_windows/rank_windows_w40_step.rs",
+    "proof::rank_windows_w40_step::resumes_at_version": "rust/crates/query/src/sections/query/rank_windows/rank_windows_w40_step.rs",
     "proof::adapter_changes_w40_step::is_passed_over": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w40_step.rs",
     "proof::adapter_changes_w40_step::is_full": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w40_step.rs",
     "proof::refusal_w40_step::told_end": "rust/crates/log/src/refusal/refusal_w40_step.rs",
@@ -161,14 +161,14 @@
       "defect": "Goes on after a version where the read names one instant.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/rank_windows/rank_windows_w40_step.rs",
+          "file": "rust/crates/query/src/sections/query/rank_windows/rank_windows_w40_step.rs",
           "find": "    valid_time && !at_instant\n",
           "replace": "    valid_time\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/rank_windows/rank_windows_w40_step.rs",
+          "file": "rust/crates/query/src/sections/query/rank_windows/rank_windows_w40_step.rs",
           "function": "resumes_at_version",
           "category": "postcondition not satisfied"
         }

@@ -146,7 +146,7 @@ fn reply_of(outcome: Outcome) -> Reply<proto::RowChangePage, proto::ChangesResto
         }
         Outcome::Unregistered(_) | Outcome::AuthorityUnregistered(_)
         | Outcome::IndexedPage(_) | Outcome::RegistryChanged(_)
-        | Outcome::ArrowIpc(_) | Outcome::Trailer(_) | Outcome::ScanRestored(_) => Reply::Unasked,
+        | Outcome::ArrowIpc(_) | Outcome::Trailer(_) => Reply::Unasked,
         Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_) | Outcome::WitnessInvalidated(_)
         | Outcome::AuthorityRegistered(_) | Outcome::AuthorityRenewed(_) => Reply::Quiet,
     }

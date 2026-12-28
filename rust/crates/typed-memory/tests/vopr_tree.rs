@@ -20,7 +20,7 @@ use rtdb_typed_model::{
     purge::ErasureState, query::{Answer, Projection, Query, Shape},
     submit::{EraseScope, Evidence, Instant, Mutation, PutRow, Refusal, Submit, Term},
 };
-use rtdb_typed_engine::read::AnswerWitness;
+use rtdb_query::sections::read::AnswerWitness;
 use rtdb_typed_memory::memory::{MemoryDatabase, ReadOptions};
 use {rtdb_storage_encoding::coord::{DatabaseId, LogId, Version}, rtdb_value::timestamp::Timestamp, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
 

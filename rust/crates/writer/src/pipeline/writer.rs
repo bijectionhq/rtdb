@@ -1258,8 +1258,8 @@ impl WriterHandle {
 
     /// Certifies the exact cut of the writer's applied head under its head lease, or else of the shared fresh round,
     /// under the current writer.
-    pub async fn certify_read_index(&self, scope: Option<rtdb_typed_engine::read::ReadIndexScope>) -> Result<super::ReadIndex> {
-        let leased_scope = scope.as_ref().map(|scope| rtdb_typed_engine::read::ReadIndexScope { epoch: scope.epoch, pool: scope.pool.clone() });
+    pub async fn certify_read_index(&self, scope: Option<rtdb_query::sections::read::ReadIndexScope>) -> Result<super::ReadIndex> {
+        let leased_scope = scope.as_ref().map(|scope| rtdb_query::sections::read::ReadIndexScope { epoch: scope.epoch, pool: scope.pool.clone() });
         let leased = self.leased(|reply| ports::LeasedRead::CertifyReadIndex { scope: leased_scope, reply }).await?;
         if let Some(index) = leased { return Ok(index) }
         let cut = self.fresh_cut().await?;

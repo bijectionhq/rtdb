@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_client_api::{
     AnalyticalReader, Answered, ArrowPage, ArrowScan, Ask, ChangeEvent, ChangePage, Continuation, CutRecord, Database, Decision, Feed,
-    Fetched, Follow, JoinRequest, JoinedPage, ReadAt, ReadPage, ReadRequest, Rebuild, Schema, SchemaError, SchemaStatus, SubmitError,
+    Fetched, Follow, ReadAt, ReadPage, ReadRequest, Rebuild, Schema, SchemaError, SchemaStatus, SubmitError,
     VerifiedCut, Verify, require_log, schema::{self, Awaited, SchemaHost},
 };
 use rtdb_client_api::RaisedFloor;
@@ -14,8 +14,7 @@ use rtdb_typed_model::{
     changes::{ChangeCursor, ChangeGroup, ChangeLimits, Changes, ExpiredFeed, FeedEnd, LastRestore, ReceiptedChange},
     filter::Keyset, query::{Answer, Query, SectionCursor}, read::arrow_rows::answered_batch, submit::Submit,
 };
-use rtdb_typed_engine::{query::join_read::{read_join, JoinPage, JoinPages}, read::AnswerWitness};
-use rtdb_typed_model::workspace::Account;
+use rtdb_query::sections::read::AnswerWitness;
 use rtdb_typed_memory::memory::{MemoryDatabase, MemoryRead, ReadOptions, local_receipt::CutWitness};
 use {rtdb_storage_encoding::{coord::{DatabaseId, TimedCut, Version}, hash::Digest}, rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind}, timestamp::Timestamp}, rtdb_domain::{scope::ScopeFilter, table_versions::{ObservedVersions, VersionExpectation, VersionRefusal}}};
 use tokio::sync::watch;
@@ -205,22 +204,6 @@ impl EmbeddedDatabase {
         Ok(Fetched::Page { page: ArrowPage { cut: read.cut.into(), batches: vec![batch] }, resume })
     }
 
-    /// The whole join holds the database, so every page of it stands at one cut.
-    fn join(&self, request: &JoinRequest) -> Result<JoinedPage, Anomaly> {
-        if request.verify == Verify::Certified { return Err(uncertified()); }
-        let asked = asked(request.at);
-        let mut database = self.shared.core.database.lock();
-        database.resume().map_err(storage)?;
-        require_reached(&database, session_step::least(asked))?;
-        let versions = versions(&database, request.expect_versions.as_ref(), asked)?;
-        let mut pages = HeldPages { database: &mut database, at: session_step::exact(asked), scope: &self.scope, stood: None };
-        let answer = run_inline(read_join(&mut pages, &request.join, Account::default()))
-            .map_err(|suspended| unavailable(&suspended.to_string()))??;
-        let cut = pages.stood.ok_or_else(|| broken("A join read no page"))?;
-        let verified = verified(&database, request.verify, cut)?;
-        Ok(JoinedPage { cut: cut.into(), versions, verified, answer })
-    }
-
     /// What follows the cursor now, or `None` if nothing does.
     fn followed(&self, follow: &Follow) -> Result<Option<Feed>, Anomaly> {
         let snapshot = {
@@ -230,36 +213,6 @@ impl EmbeddedDatabase {
         };
         first_page(&snapshot, follow, &self.scope)
     }
-}
-
-/// The tables under a join, for as long as it holds the database.
-struct HeldPages<'a> {
-    database: &'a mut Standalone,
-    at: Option<u64>,
-    scope: &'a ScopeFilter,
-    /// The cut of the pages and the time that goes with it, once one was read.
-    stood: Option<TimedCut>,
-}
-
-impl JoinPages for HeldPages<'_> {
-    async fn page(&mut self, query: Query) -> Result<JoinPage, Anomaly> {
-        let options = ReadOptions { max_page_bytes: None, witness: AnswerWitness::Unasked };
-        // A page runs to its end here, so its own yields are not counted against those of the join.
-        let read = run_inline(self.database.read(&[query], self.at, self.scope, usize::MAX, options, None))
-            .map_err(|suspended| unavailable(&suspended.to_string()))?
-            .map_err(storage)?
-            .map_err(|refusal| refusal.reason)?;
-        self.stood = Some(read.cut);
-        let answered = read.result.answers.into_iter().next().ok_or_else(|| broken("A page of a join has no answer"))?;
-        let Answer::Rows { rows, resume } = answered.answer else { return Err(broken("A page of a join is not a page of rows")) };
-        Ok(JoinPage { def: answered.def, rows: rows.into_iter().map(|(row, _)| row).collect(), resume })
-    }
-
-    /// The account of the join is its only bound: this process gives reads no memory of their own.
-    fn fund(&mut self, _: u64) -> Result<(), Anomaly> { Ok(()) }
-
-    /// Nobody else runs while a call holds the database.
-    async fn pause(&mut self) {}
 }
 
 fn broken(message: &str) -> Anomaly { Anomaly::from_code(Kind::Fault(FaultKind::Internal).code(), message) }
@@ -410,7 +363,6 @@ impl Database for EmbeddedDatabase {
 
     async fn read(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly> { self.read_bounded(request, usize::MAX) }
 
-    async fn query_join(&self, request: &JoinRequest) -> Result<JoinedPage, Anomaly> { self.join(request) }
 
     async fn changes(&self, follow: &Follow) -> Result<Feed, Anomaly> {
         let mut turned = self.shared.core.turned.subscribe();

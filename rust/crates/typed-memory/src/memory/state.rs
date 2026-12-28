@@ -195,13 +195,6 @@ impl State {
         if let Some(visibility) = visibility { table.visibility = Some(visibility.clone()); }
         Arc::make_mut(&mut self.definitions).insert(def.table.clone(), table.def.clone());
         Self::backfill_definition(table, time, erased, &previous, &mut self.sections, delta);
-        match state_w50_step::stats_action(
-            stats::TableStats::is_eligible(&table.def.def, &table.visibility), table.rows.is_empty(), table.stats.sketches_dropped,
-        ) {
-            state_w50_step::StatsAction::Clear => table.stats.clear_untracked(),
-            state_w50_step::StatsAction::Rebuild => table.stats = stats::TableStats::rebuild(table, erased),
-            state_w50_step::StatsAction::Keep => {}
-        }
         changes.entry(def.table.clone()).or_default().wholesale = Some(Version(at));
     }
 
@@ -279,9 +272,6 @@ impl State {
             Write::Erase { table, key, versions, units, ends_visible, expiries, .. } => {
                 self.end_expiries(table, key, expiries);
                 self.apply_erased_row(table, key, versions, *ends_visible, commit, effects)?;
-                if let Some(table_arc) = self.tables.get_mut(table) {
-                    Arc::make_mut(table_arc).stats.mark_erased();
-                }
                 effects.closed.extend(units.iter().map(|unit| KeyId::of(unit)));
             }
             Write::Define { .. } | Write::Drop(_) | Write::InstantSeries(_) | Write::SetGlobal { .. }

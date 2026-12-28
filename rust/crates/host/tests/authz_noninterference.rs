@@ -31,7 +31,7 @@ use rtdb_database::serving::HostedDatabase;
 use rtdb_plan::SystemCatalog;
 use rtdb_session::serving::Attachment;
 use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime};
-use rtdb_wire::v1::sql as native;
+use rtdb_adapter_api::v1 as native;
 use tokio::task::JoinHandle;
 use tonic::transport::Channel;
 

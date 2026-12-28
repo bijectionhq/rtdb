@@ -1,8 +1,8 @@
 {
   "summary": "Primary byte and signed valid-start order for row/cursor comparison, single-key future slices, typed row liveness and its expiry predicate, Count contributor selection, measured prefix and charge, one frame that either counts or keeps the same bytes, the exact bytes of a whole page, half-open fragment membership and exact cursor advancement through the delivered page.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/count_contributors.rs",
-    "rust/crates/typed-engine/src/read/primary.rs",
+    "rust/crates/query/src/sections/count_contributors.rs",
+    "rust/crates/query/src/sections/read/primary.rs",
     "rust/crates/typed-model/src/filter.rs",
     "rust/crates/typed-model/src/model.rs",
     "rust/crates/query-scan/src/visibility.rs"

@@ -21,8 +21,6 @@ pub enum HostedCase {
     FamilyScopeKeys,
     /// A read whose caller presents no witness; the embedded engine takes it as a read option.
     UnwitnessedRead,
-    /// One join as a cell answers it; the embedded engine answers it through `Database::query_join`.
-    Join,
 }
 
 /// The port a hosted case exercises, with only the probes that port can perform.
@@ -33,16 +31,16 @@ pub enum Probe {
     FamilyScopeKeys,
 }
 
-pub enum ReadProbe { RequestBytes, Selectors, RefusalWork, Unwitnessed, Join }
+pub enum ReadProbe { RequestBytes, Selectors, RefusalWork, Unwitnessed }
 pub enum SubmitProbe { RefusalWork, RecipeBudget }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl HostedCase {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 8] = [
         Self::ReadRequestBytes, Self::ByteBudgetedSelectors, Self::ErasedAddress,
         Self::RefusalQueryWork, Self::RefusalSubmitWork, Self::AnswerRecipeBudget,
         Self::FamilyScopeKeys,
-        Self::UnwitnessedRead, Self::Join,
+        Self::UnwitnessedRead,
     ];
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -54,7 +52,6 @@ impl HostedCase {
                 Probe::Read(ReadProbe::Selectors) => Feature::ByteBudgetedSelectors,
                 Probe::Read(ReadProbe::RefusalWork) => Feature::RefusalQueryWork,
                 Probe::Read(ReadProbe::Unwitnessed) => Feature::UnwitnessedRead,
-                Probe::Read(ReadProbe::Join) => Feature::Join,
                 Probe::Submit(SubmitProbe::RefusalWork) => Feature::RefusalSubmitWork,
                 Probe::Submit(SubmitProbe::RecipeBudget) => Feature::SharedAnswerRecipeBudget,
                 Probe::ErasedAddress => Feature::ChangeErasedAddress,
@@ -67,7 +64,6 @@ impl HostedCase {
             Self::ByteBudgetedSelectors => Probe::Read(ReadProbe::Selectors),
             Self::RefusalQueryWork => Probe::Read(ReadProbe::RefusalWork),
             Self::UnwitnessedRead => Probe::Read(ReadProbe::Unwitnessed),
-            Self::Join => Probe::Read(ReadProbe::Join),
             Self::RefusalSubmitWork => Probe::Submit(SubmitProbe::RefusalWork),
             Self::AnswerRecipeBudget => Probe::Submit(SubmitProbe::RecipeBudget),
             Self::ErasedAddress => Probe::ErasedAddress,
@@ -95,7 +91,6 @@ impl HostedCase {
             Self::AnswerRecipeBudget => &["typed.shared-answer-recipe-budget"],
             Self::FamilyScopeKeys => &["typed.scope-keys"],
             Self::UnwitnessedRead => &["typed.unwitnessed-read"],
-            Self::Join => &["typed.join"],
         }
     }
 }
@@ -114,7 +109,6 @@ pub enum Feature {
     SharedAnswerRecipeBudget,
     FamilyScopeKeys,
     UnwitnessedRead,
-    Join,
 }
 
 // lean-link: hosted_case = RTDB.Serve.HostedCase.requiresFamily
@@ -136,7 +130,6 @@ pub open spec fn features_spec(case: HostedCase) -> Seq<Feature> {
         HostedCase::AnswerRecipeBudget => seq![Feature::SharedAnswerRecipeBudget],
         HostedCase::FamilyScopeKeys => seq![Feature::FamilyScopeKeys],
         HostedCase::UnwitnessedRead => seq![Feature::UnwitnessedRead],
-        HostedCase::Join => seq![Feature::Join],
     }
 }
 
@@ -151,7 +144,6 @@ pub open spec fn feature_name(feature: Feature) -> &'static str {
         Feature::SharedAnswerRecipeBudget => "typed.shared-answer-recipe-budget",
         Feature::FamilyScopeKeys => "typed.scope-keys",
         Feature::UnwitnessedRead => "typed.unwitnessed-read",
-        Feature::Join => "typed.join",
     }
 }
 
@@ -167,7 +159,6 @@ pub proof fn roster_complete(case: HostedCase)
         HostedCase::AnswerRecipeBudget => assert(HostedCase::ALL@[5] == case),
         HostedCase::FamilyScopeKeys => assert(HostedCase::ALL@[6] == case),
         HostedCase::UnwitnessedRead => assert(HostedCase::ALL@[7] == case),
-        HostedCase::Join => assert(HostedCase::ALL@[8] == case),
     }
 }
 

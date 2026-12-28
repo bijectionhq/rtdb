@@ -4,7 +4,7 @@
     "rust/crates/ipc/src/decimal.rs",
     "rust/crates/query/src/join_statistics.rs",
     "rust/crates/telemetry/src/metrics/meter.rs",
-    "rust/crates/typed-engine/src/count_contributors.rs",
+    "rust/crates/query/src/sections/count_contributors.rs",
     "rust/crates/host/src/config/authentication.rs",
     "rust/crates/sql/src/role_membership.rs",
     "rust/crates/lang/src/regex.rs"

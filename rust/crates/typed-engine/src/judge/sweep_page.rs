@@ -4,14 +4,75 @@
 use std::cmp::Ordering;
 
 #[cfg(verus_keep_ghost)]
-use crate::operators::maintained::ranked_key::{a_lawful_order_compares_three, three};
-#[cfg(verus_keep_ghost)]
 use rtdb_scalar::comparison::{comparison, same};
 #[cfg(verus_keep_ghost)]
-use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_ord}, prelude::*};
+use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_ord, obeys_cmp_partial_ord, obeys_partial_cmp_spec_properties}, laws_eq::obeys_eq_spec_properties, prelude::*};
 
 #[cfg(verus_keep_ghost)]
 verus! {
+/// What a lawful order says of three values.
+pub open spec fn three<T: Ord>(a: T, b: T, c: T) -> bool {
+    &&& a.cmp_spec(&a) is Equal
+    &&& (a.cmp_spec(&b) is Less) == (b.cmp_spec(&a) is Greater)
+    &&& (a.cmp_spec(&b) is Greater) == (b.cmp_spec(&a) is Less)
+    &&& (b.cmp_spec(&c) is Less) == (c.cmp_spec(&b) is Greater)
+    &&& (b.cmp_spec(&c) is Greater) == (c.cmp_spec(&b) is Less)
+    &&& (a.cmp_spec(&c) is Less) == (c.cmp_spec(&a) is Greater)
+    &&& (a.cmp_spec(&c) is Greater) == (c.cmp_spec(&a) is Less)
+    &&& !(a.cmp_spec(&b) is Greater) && !(b.cmp_spec(&c) is Greater) ==> !(a.cmp_spec(&c) is Greater)
+        && ((a.cmp_spec(&b) is Less || b.cmp_spec(&c) is Less) ==> a.cmp_spec(&c) is Less)
+}
+
+/// A lawful order compares any three values in every arrangement.
+pub proof fn a_lawful_order_compares_three<T: Ord>(a: T, b: T, c: T)
+    requires obeys_cmp::<T>(),
+    ensures three(a, b, c), three(c, b, a),
+{
+    reveal(obeys_cmp_ord);
+    reveal(obeys_cmp_partial_ord);
+    reveal(obeys_eq_spec_properties);
+    reveal(obeys_partial_cmp_spec_properties);
+    assert forall|x: T, y: T| #[trigger] x.partial_cmp_spec(&y) == Some(x.cmp_spec(&y)) by {}
+    assert forall|x: T, y: T| #[trigger] x.eq_spec(&y) == (x.cmp_spec(&y) is Equal) by {
+        assert(x.partial_cmp_spec(&y) == Some(x.cmp_spec(&y)));
+    }
+    assert forall|x: T, y: T| (#[trigger] x.cmp_spec(&y) is Less) == (y.cmp_spec(&x) is Greater) by {
+        assert(x.partial_cmp_spec(&y) == Some(x.cmp_spec(&y)));
+        assert(y.partial_cmp_spec(&x) == Some(y.cmp_spec(&x)));
+    }
+    assert forall|x: T| #[trigger] x.cmp_spec(&x) is Equal by { assert((x.cmp_spec(&x) is Less) == (x.cmp_spec(&x) is Greater)); }
+    if !(a.cmp_spec(&b) is Greater) && !(b.cmp_spec(&c) is Greater) { not_after(a, b, c); }
+    if !(c.cmp_spec(&b) is Greater) && !(b.cmp_spec(&a) is Greater) { not_after(c, b, a); }
+}
+
+/// What does not rank after a second value, which does not rank after a third, does not rank after the third.
+proof fn not_after<T: Ord>(a: T, b: T, c: T)
+    requires
+        obeys_cmp::<T>(),
+        forall|x: T, y: T| (#[trigger] x.cmp_spec(&y) is Less) == (y.cmp_spec(&x) is Greater),
+        forall|x: T, y: T| #[trigger] x.eq_spec(&y) == (x.cmp_spec(&y) is Equal),
+        forall|x: T, y: T| #[trigger] x.partial_cmp_spec(&y) == Some(x.cmp_spec(&y)),
+        !(a.cmp_spec(&b) is Greater), !(b.cmp_spec(&c) is Greater),
+    ensures
+        !(a.cmp_spec(&c) is Greater),
+        a.cmp_spec(&b) is Less || b.cmp_spec(&c) is Less ==> a.cmp_spec(&c) is Less,
+{
+    reveal(obeys_eq_spec_properties);
+    reveal(obeys_partial_cmp_spec_properties);
+    assert(a.partial_cmp_spec(&b) == Some(a.cmp_spec(&b)) && b.partial_cmp_spec(&a) == Some(b.cmp_spec(&a)));
+    assert(b.partial_cmp_spec(&c) == Some(b.cmp_spec(&c)) && c.partial_cmp_spec(&b) == Some(c.cmp_spec(&b)));
+    assert(a.partial_cmp_spec(&c) == Some(a.cmp_spec(&c)) && c.partial_cmp_spec(&a) == Some(c.cmp_spec(&a)));
+    assert(a.eq_spec(&b) == b.eq_spec(&a) && b.eq_spec(&c) == c.eq_spec(&b) && a.eq_spec(&c) == c.eq_spec(&a));
+    if a.cmp_spec(&c) is Greater {
+        if a.cmp_spec(&b) is Less { assert(c.cmp_spec(&b) is Less); }
+        else if b.cmp_spec(&c) is Less { assert(b.cmp_spec(&a) is Less); }
+        else { assert(a.eq_spec(&b) && b.eq_spec(&c)); }
+    } else if a.cmp_spec(&c) is Equal {
+        if a.cmp_spec(&b) is Less && b.cmp_spec(&c) is Equal { assert(a.eq_spec(&c) && c.eq_spec(&b)); }
+        if a.cmp_spec(&b) is Equal && b.cmp_spec(&c) is Less { assert(b.eq_spec(&a) && a.eq_spec(&c)); }
+    }
+}
+
 /// `run` is some of the rows, and each of them compares equal to the first of these.
 pub(super) open spec fn one_row<K: Ord>(rows: Seq<K>, run: (usize, usize)) -> bool {
     let first = rows[run.0 as int];

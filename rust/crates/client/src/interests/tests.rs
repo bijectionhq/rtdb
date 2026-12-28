@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use bijection_effects::{Entropy, EntropyFailed};
 use futures::{FutureExt, StreamExt, channel::mpsc, join, poll};
 use rtdb_client_api::{
-    COMMANDS_IN_FLIGHT, ChangeEvent, ChangePage, Database, Decision, Feed, Follow, InterestEvent, InterestPage, JoinRequest, JoinedPage,
+    COMMANDS_IN_FLIGHT, ChangeEvent, ChangePage, Database, Decision, Feed, Follow, InterestEvent, InterestPage, 
     ReadPage, ReadRequest, Rebuild, Schema, SchemaError, SchemaStatus, SubmitError,
 };
 use rtdb_client_api::RaisedFloor;
@@ -52,7 +52,6 @@ impl Database for Listed {
             versions: None, verified: None,
         })
     }
-    async fn query_join(&self, _: &JoinRequest) -> Result<JoinedPage, Anomaly> { panic!("not asked") }
     async fn changes(&self, follow: &Follow) -> Result<Feed, Anomaly> {
         self.asked.lock().push(follow.after.0);
         let next = self.feeds.lock().pop_front();

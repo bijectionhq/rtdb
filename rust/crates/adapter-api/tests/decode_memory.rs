@@ -5,7 +5,7 @@ use std::{alloc::{GlobalAlloc, Layout, System}, cell::Cell};
 
 use prost::{Message, Name, bytes::Bytes, encoding::{WireType, encode_key, encode_varint}};
 use rtdb_adapter_api::{operator::v1 as operator, v1::tables as data, evidence::retired_wire::check_request_fields};
-use rtdb_wire::v1::sql as native;
+use rtdb_adapter_api::v1 as native;
 
 thread_local! {
     static HELD: Cell<usize> = const { Cell::new(0) };

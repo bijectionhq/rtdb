@@ -9,7 +9,7 @@ use acknowledge_step::Reach;
 use answer_step::{Met, Next, Progress, proceed, progress, restore_meets, rose};
 use submitted::submit_reply;
 use rtdb_typed_engine::interest::PrefixRows;
-use rtdb_typed_engine::read::ReadReport;
+use rtdb_query::sections::read::ReadReport;
 use rtdb_adapter_api::carried::{self, RestoredForm};
 use rtdb_adapter_api::{status::{field_refused, invalid_request_status}, told::field::present};
 use rtdb_adapter_api::typed as typed_wire;
@@ -1122,7 +1122,7 @@ pub async fn sealed_read(backend: &BoundHeads, request: DecodedSealedRead) -> Re
 }
 
 pub(crate) fn read_refusal_with_work(
-    verb: Verb, reason: proto::Reason, work: &rtdb_typed_engine::read::ReadReport,
+    verb: Verb, reason: proto::Reason, work: &rtdb_query::sections::read::ReadReport,
 ) -> proto::Refusal {
     let mut refusal = proto::Refusal::for_verb(verb, reason, true);
     refusal.work = work.refused().iter().map(crate::protocol::pages::query_work).collect();

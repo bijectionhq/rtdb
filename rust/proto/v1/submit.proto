@@ -7,7 +7,7 @@ import "v1/erasure_and_retention.proto";
 import "v1/evidence.proto";
 import "v1/outcome.proto";
 import "v1/types.proto";
-import "v1/sql.proto";
+import "v1/transaction.proto";
 
 // Match any exact partition key or binary prefix, then evaluate the row filter.
 // A KeyIn filter supplies its own inputs and requires both lists to be empty.
@@ -52,9 +52,9 @@ message Guard {
     // RTDB alone issues and opens one: a caller neither decodes nor builds it.
     bytes witnessed = 3;
     QueryWitness query = 6;
-    .rtdb.v1.sql.Claim claim = 7;
-    .rtdb.v1.sql.Version version = 8;
-    .rtdb.v1.sql.CountAtMost count_at_most = 9;
+    .rtdb.v1.Claim claim = 7;
+    .rtdb.v1.Version version = 8;
+    .rtdb.v1.CountAtMost count_at_most = 9;
   }
 }
 
@@ -160,10 +160,10 @@ message Mutation {
     UniqueCondition require_unique = 11;
     Delete delete_row = 28;
     InstantSeriesEdit instant_series = 29;
-    .rtdb.v1.sql.Put put_rows = 32;
-    .rtdb.v1.sql.Delete delete_rows = 33;
-    .rtdb.v1.sql.Erase erase_rows = 34;
-    .rtdb.v1.sql.Declare declare = 35;
+    .rtdb.v1.Put put_rows = 32;
+    .rtdb.v1.Delete delete_rows = 33;
+    .rtdb.v1.Erase erase_rows = 34;
+    .rtdb.v1.Declare declare = 35;
   }
   reserved 5, 21, 22, 26, 30;
   reserved "add", "observe", "bound_debits", "delta";

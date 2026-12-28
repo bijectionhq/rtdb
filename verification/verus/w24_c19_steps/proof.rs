@@ -8,7 +8,7 @@ mod series_resample_step;
 mod retirement_seals_step;
 #[path = "../../../rust/crates/typed-model/src/changes/transition_step.rs"]
 mod transition_step;
-#[path = "../../../rust/crates/typed-engine/src/read/analytics_step.rs"]
+#[path = "../../../rust/crates/query/src/sections/read/analytics_step.rs"]
 mod analytics_step;
 
 mod laws;

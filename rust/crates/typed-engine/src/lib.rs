@@ -1,4 +1,4 @@
-//! The execution of typed queries and the judgment of typed writes, over the values of `rtdb-typed-model`.
+//! Judgment of table writes, interests and change feeds at the storage boundary.
 //!
 //! A store gives it sections, rows and predecessors through its ports.
 //! It plans index seeks and maintains answers on the caller’s task.
@@ -16,23 +16,7 @@
 pub mod bound;
 pub mod client_write;
 use rtdb_domain::liveness;
-pub mod filter;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod key_walk;
-pub mod operators;
-pub mod ordered_merge;
-mod page_note;
-pub mod query;
-pub mod seek;
 pub mod storage;
-pub mod text;
-pub mod temporal_join;
-pub mod total_basis;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod total_rule;
-pub mod read;
-pub mod query_witness;
 pub mod erase;
 pub mod judge;
 pub mod submit;
@@ -41,5 +25,4 @@ pub mod witness_expiry;
 pub mod interest;
 
 pub mod changes;
-pub mod count_contributors;
 pub mod view;

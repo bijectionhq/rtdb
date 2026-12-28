@@ -22,7 +22,7 @@ use crate::restore_fields;
 use crate::root_fields;
 use crate::row_times;
 use crate::table::{adapter_extensions, excluded_fields, field_at, Outside};
-use crate::v1::{TransactRequest, sql::{CountAtMost, CountRangeConstraint}};
+use crate::v1::{TransactRequest, CountAtMost, CountRangeConstraint};
 use crate::v1::tables::{index_def::Total, read_footprint::Dependency, ChangesOpen, Filter, Retract, SealedRange, Table, ValidSelect};
 use vstd::prelude::*;
 

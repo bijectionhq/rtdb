@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_typed_model::{
     filter::{index_shape, Asked, Column, Filter, Keyset, OrderKey}, interest::Selection, model::Value,
-    query::equijoin::JoinKey,
+    interest::ordered_key::OrderedKey,
 };
 
 #[path = "place_step.rs"]
@@ -15,12 +15,12 @@ mod place_step;
 
 use super::{held_keys::{By, Columns, RowId, Values}, posting_step::{self, Destinations, Postings, only_ids}};
 
-pub(super) type Shape = posting_step::Shape<RowId, Columns, Values, By, JoinKey>;
-pub(super) type TablePostings = posting_step::Table<Vec<u8>, RowId, Columns, Values, By, JoinKey>;
+pub(super) type Shape = posting_step::Shape<RowId, Columns, Values, By, OrderedKey>;
+pub(super) type TablePostings = posting_step::Table<Vec<u8>, RowId, Columns, Values, By, OrderedKey>;
 
 /// The key at one end of a range, or `None` where a value there has a kind without an order, so that no key can hold it.
-fn bound(end: Option<&Keyset>) -> Option<Option<Arc<JoinKey>>> {
-    place_step::range_end(end.is_some(), end.and_then(|end| JoinKey::ordered(end.0.clone())).map(Arc::new))
+fn bound(end: Option<&Keyset>) -> Option<Option<Arc<OrderedKey>>> {
+    place_step::range_end(end.is_some(), end.and_then(|end| OrderedKey::ordered(end.0.clone())).map(Arc::new))
 }
 
 fn field_name(column: &Column) -> Option<&String> {
@@ -38,7 +38,7 @@ pub(super) fn destinations(selection: &Selection) -> Destinations<Vec<u8>> {
 
 /// The row ids that the interests of a place pin, or `None` when one of them can select another row of the place.
 pub(super) fn pinned(
-    postings: &Postings<RowId, Columns, Values, By, JoinKey>,
+    postings: &Postings<RowId, Columns, Values, By, OrderedKey>,
 ) -> Option<impl Iterator<Item = &[u8]>> {
     place_step::pinned(only_ids(postings), postings.by_id.keys().map(Arc::as_ref))
 }
@@ -64,7 +64,7 @@ impl Shape {
         let fields: BTreeMap<_, _> = terms.into_iter()
             .filter_map(|(column, value)| place_step::field_term(field_name(column), value)).collect();
         let (columns, values): (Vec<_>, Vec<_>) = fields.into_iter().map(|(name, value)| (name.clone(), value.clone())).unzip();
-        JoinKey::ordered(values).map(|values| Self::Values { columns: Arc::new(columns), values: Arc::new(values) })
+        OrderedKey::ordered(values).map(|values| Self::Values { columns: Arc::new(columns), values: Arc::new(values) })
     }
 
     fn of_range(order: &[OrderKey], after: Option<&Keyset>, through: Option<&Keyset>) -> Option<Self> {

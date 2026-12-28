@@ -4,7 +4,7 @@
 mod changes_step;
 #[path = "../../../rust/crates/adapter-feeds/src/read_tokens/read_tokens_step.rs"]
 mod read_tokens_step;
-#[path = "../../../rust/crates/typed-engine/src/filter/cells/cells_step.rs"]
+#[path = "../../../rust/crates/query/src/sections/filter/cells/cells_step.rs"]
 mod cells_step;
 #[path = "../../../rust/crates/storage-encoding/src/calendar/calendar_step.rs"]
 mod calendar_step;

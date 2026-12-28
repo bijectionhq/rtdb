@@ -47,7 +47,7 @@ impl DatabaseHandle {
     pub fn require_region(&self) -> Result<RegionServed> { self.writes.require_region() }
 
     /// Certifies a pool read's cut under this database's current writer.
-    pub async fn certify_read_index(&self, scope: Option<rtdb_typed_engine::read::ReadIndexScope>) -> Result<rtdb_storage_encoding::coord::Cut> {
+    pub async fn certify_read_index(&self, scope: Option<rtdb_query::sections::read::ReadIndexScope>) -> Result<rtdb_storage_encoding::coord::Cut> {
         self.writes.certify_read_index(scope).await.map(rtdb_writer::ReadIndex::basis)
     }
 

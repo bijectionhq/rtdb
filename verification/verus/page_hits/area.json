@@ -1,40 +1,40 @@
 {
   "summary": "The window of a ranked page, for text, vector, fused and spatial reads and for the replay of a held answer. Hits come in any order. What the page shows, together with the hits behind its cursor, is all that was offered, in strict order, whether the page ends by its count, by its bytes, by the place where the read stopped or by a combination of them. The hits and the cursor fit in the bytes of the page.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/query/ranked.rs"
+    "rust/crates/query/src/sections/query/ranked.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::page_hits::no_hits": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
-    "proof::page_hits::may_enter": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
-    "proof::page_hits::has_no_room": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
-    "proof::page_hits::turn_away": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
-    "proof::page_hits::take_in": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
-    "proof::page_hits::is_over": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
-    "proof::page_hits::evict_last": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
-    "proof::page_hits::end": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
-    "proof::page_hits::a_page_is_whole": "rust/crates/typed-engine/src/query/ranked/page_hits.rs"
+    "proof::page_hits::no_hits": "rust/crates/query-operators/src/page_hits.rs",
+    "proof::page_hits::may_enter": "rust/crates/query-operators/src/page_hits.rs",
+    "proof::page_hits::has_no_room": "rust/crates/query-operators/src/page_hits.rs",
+    "proof::page_hits::turn_away": "rust/crates/query-operators/src/page_hits.rs",
+    "proof::page_hits::take_in": "rust/crates/query-operators/src/page_hits.rs",
+    "proof::page_hits::is_over": "rust/crates/query-operators/src/page_hits.rs",
+    "proof::page_hits::evict_last": "rust/crates/query-operators/src/page_hits.rs",
+    "proof::page_hits::end": "rust/crates/query-operators/src/page_hits.rs",
+    "proof::page_hits::a_page_is_whole": "rust/crates/query-operators/src/page_hits.rs"
   },
   "controls": {
     "a_hit_past_the_last_is_forgotten": {
       "defect": "A hit leaves the page and nothing says so. The page ends without a cursor and its rows are lost.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "find": "let mut next = Some(position);\n            core::mem::swap(&mut page.next, &mut next);",
           "replace": "let mut next: Option<K> = None;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "function": "evict_last",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "function": "evict_last",
           "category": "postcondition not satisfied"
         }
@@ -44,14 +44,14 @@
       "defect": "The last hits are dropped to fit the bytes of the page, and the page says that it is the last one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "find": "        more = true;\n    }\n}",
           "replace": "    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "function": "end",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -61,14 +61,14 @@
       "defect": "The first hit turned away has the position of the last one shown. The next page begins behind both, so it is never shown.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "find": "if !later(next, &hits[within - 1].position) { return Ended::Repeated; }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "function": "end",
           "category": "invariant not satisfied before loop"
         }
@@ -78,14 +78,14 @@
       "defect": "A hit is turned away and all held ones go with it. The page is empty, and the rows before its cursor are lost.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "find": "if !later(&page.kept[last].position, &position) { break; }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "function": "turn_away",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -95,14 +95,14 @@
       "defect": "A page with room left turns a hit away and ends too early.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "find": "if held >= limit { return true; }",
           "replace": "return true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "function": "has_no_room",
           "category": "postcondition not satisfied"
         }
@@ -112,14 +112,14 @@
       "defect": "A read that stopped early drops the hits that it has found up to there, and its cursor passes over them.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "find": "if !later(&hits[last].position, stop) { break; }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "function": "end",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -129,14 +129,14 @@
       "defect": "no_hits starts with a nonzero byte total.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "find": "pub(super) fn no_hits<K, T>() -> PageHits<K, T> { PageHits { kept: Vec::new(), next: None, bytes: 0 } }",
           "replace": "pub(super) fn no_hits<K, T>() -> PageHits<K, T> { PageHits { kept: Vec::new(), next: None, bytes: 1 } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "function": "no_hits",
           "category": "postcondition not satisfied"
         }
@@ -146,14 +146,14 @@
       "defect": "may_enter admits hits behind the cutoff and refuses hits before it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "find": "                if let Some(next) = page.next { compares(before, position, next); }\n            }\n        }\n    }\n    out\n}",
           "replace": "                if let Some(next) = page.next { compares(before, position, next); }\n            }\n        }\n    }\n    !out\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "function": "may_enter",
           "category": "postcondition not satisfied"
         }
@@ -163,14 +163,14 @@
       "defect": "take_in drops the last hit after inserting, losing one hit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "find": "                    assert(kept[if i < at { i } else { i + 1 }].position == p);\n                }\n            }\n        }\n    }\n}",
           "replace": "                    assert(kept[if i < at { i } else { i + 1 }].position == p);\n                }\n            }\n        }\n    }\n    let _ = page.kept.pop();\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "function": "take_in",
           "category": "postcondition not satisfied"
         }
@@ -180,14 +180,14 @@
       "defect": "is_over treats byte counts below capacity as over capacity.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "find": "    page.kept.len() > limit || match capacity { Some(most) => page.bytes > most as u128, None => false }",
           "replace": "    page.kept.len() > limit || match capacity { Some(most) => page.bytes < most as u128, None => false }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "function": "is_over",
           "category": "postcondition not satisfied"
         }
@@ -197,14 +197,14 @@
       "defect": "PageHits::held returns an empty slice instead of the held hits.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "find": "    pub(super) fn held(&self) -> &[Hit<K, T>] { self.kept.as_slice() }",
           "replace": "    pub(super) fn held(&self) -> &[Hit<K, T>] { &[] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "function": "held",
           "category": "postcondition not satisfied"
         }
@@ -214,14 +214,14 @@
       "defect": "PageHits::next forgets the first position turned away.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "find": "    pub(super) fn next(&self) -> Option<&K> { match &self.next { Some(next) => Some(next), None => None } }",
           "replace": "    pub(super) fn next(&self) -> Option<&K> { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/ranked/page_hits.rs",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
           "function": "next",
           "category": "postcondition not satisfied"
         }

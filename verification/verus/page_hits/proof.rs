@@ -9,11 +9,10 @@ pub mod algebra_cut;
 pub mod algebra_heap;
 pub mod algebra { pub use crate::{algebra_cut as cut, algebra_heap as heap}; }
 
-#[path = "../../../rust/crates/typed-engine/src/read/first_rows.rs"]
+#[path = "../../../rust/crates/query-operators/src/first_rows.rs"]
 pub mod first_rows;
-pub mod read { pub use crate::first_rows; }
 
-#[path = "../../../rust/crates/typed-engine/src/query/ranked/page_hits.rs"]
+#[path = "../../../rust/crates/query-operators/src/page_hits.rs"]
 mod page_hits;
 
 fn main() {}

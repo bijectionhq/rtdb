@@ -251,6 +251,8 @@
 -- A corrupt complete frame or a short device read fails recovery without truncation, including in a checkpoint-covered prefix.
 -- The durable session owns the decoded database and its journal together and exposes observations without a mutable replacement operation.
 -- Its shared observation cannot register the journaled root as a family member or fork a linked child.
+-- A memory snapshot stores table definitions, visibility, generation and row edits without join-planning sketches.
+-- A cut omits a table only when its definition, visibility, generation and definition position agree and there are no row edits.
 -- A detached memory snapshot can fork independently without changing the durable erasure ledger.
 -- Each fork compares conditional writes with its own tag and publishes bytes and version evidence atomically.
 -- A grouped turn may defer its reply once, before the next turn begins and only after folding its pending clock.

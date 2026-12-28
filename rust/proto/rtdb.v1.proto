@@ -3,7 +3,8 @@ package rtdb.v1;
 
 import "rtdb.session.v1.proto";
 import "google/protobuf/empty.proto";
-import "v1/sql.proto";
+import "v1/basis.proto";
+import "v1/transaction.proto";
 import "v1/types.proto";
 import "v1/evidence.proto";
 import "v1/outcome.proto";
@@ -37,7 +38,7 @@ message Capabilities {
 }
 
 message QueryRequest {
-  reserved 1, 2, 7, 13;
+  reserved 1, 2, 7, 13, 24;
   // Omit the selector for a linearizable head read. A pool writer certifies the
   // cut and a follower answers at that exact cut after applying it. Naming a position requires
   // a database id and returns Exact frame evidence while the cut is within
@@ -118,10 +119,6 @@ message QueryRequest {
   // versions and the history window are checked as in every read. Refused InvalidRequest together with request_query_witnesses and
   // with a strict scan, whose answer is a proof. Requires typed.unwitnessed-read: an older server ignores the field.
   bool unwitnessed = 22;
-  // One join of several tables, answered in ReadPage.join. The read then names no query, and is unwitnessed. Refused
-  // InvalidRequest together with a query, request_query_witnesses, report_work, max_page_bytes or the speculative selector.
-  // Requires typed.join.
-  .rtdb.v1.tables.Join join = 24;
   // When present, the read requires these versions at the cut it answers at, which a historical cut checks against its own;
   // a mismatch is refused VersionMismatch, and a hit returns them in ReadPage.versions.
   .rtdb.v1.tables.VersionExpectation expect_versions = 25;
@@ -135,16 +132,35 @@ message QueryRequest {
 
   // Statement inputs share the database and frame stream with structured queries.
   // Mixing statement inputs with a structured selection is invalid.
-  reserved 31;
-  string sql = 32;
+  reserved 31, 32, 41;
   optional bytes params_ipc = 33;
   bool track = 34;
-  .rtdb.v1.sql.Page page = 35;
+  Page page = 35;
   optional bool require_clear_rank_input = 38;
   bool observe_applied_position = 39;
   optional bool verify_ranked_artefacts = 40;
-  .rtdb.v1.sql.RankedIvf ranked_ivf = 41;
   optional bytes scoped_hold = 42;
+}
+
+message Page {
+  uint32 limit = 1;
+  // Resume with the same identity, selector, SQL, parameters and track flag.
+  // Each page runs the SQL again. If the rows sent so far come in another order, the page is refused with
+  // rtdb/page-order-changed. An ORDER BY that tells every row apart avoids that.
+  bytes after = 2;
+}
+
+message QueryTrailer {
+  reserved 5, 6, 7, 9;
+  reserved "receiver_clock", "follower_progress";
+  Basis basis = 1;
+  // The time of the data at basis. An in-place restore takes it back to the time of the cut it restored.
+  sint64 system_time_micros = 2;
+  Claim claim = 3;
+  optional bytes next = 4;
+  // Compare positions only within the same database id and branch.
+  optional uint64 applied_position = 8;
+  reserved 10, 11;
 }
 
 message QueryFrame {
@@ -153,7 +169,7 @@ message QueryFrame {
   bytes database_id = 100;
   oneof outcome {
     bytes arrow_ipc = 31;
-    .rtdb.v1.sql.QueryTrailer trailer = 32;
+    QueryTrailer trailer = 32;
     .rtdb.v1.tables.ReadPage page = 4;
     .rtdb.v1.tables.Refusal refusal = 5;
     .rtdb.v1.tables.LookupRows lookup = 3;
@@ -255,7 +271,7 @@ message TransactRequest {
   // A failed guard selects this branch. A failed prerequisite refuses the entire transaction.
   repeated tables.Mutation otherwise = 62;
   repeated tables.Guard requires = 63;
-  sql.Anchor anchor = 60;
+  Anchor anchor = 60;
   // A pin order is exclusive of every other field.
   tables.HistoryPinOrder history_pin = 61;
 }
@@ -267,7 +283,7 @@ message TxStatusRequest {
   // receipt (SHARD-v1 §7). Absent reads the receipt at Home, as before; a
   // cross-shard transaction's receipt is at its anchor. Another anchor than the
   // key's is refused CONFLICT_RETRY_ANOTHER_PLACE, never answered as a miss.
-  sql.Anchor anchor = 2;
+  Anchor anchor = 2;
   // The database whose receipt is read.
   string database = 3;
   // Typed retry identity whose receipt is read. An answer without a receipt says MAY_HAVE_APPLIED: the write can still
@@ -280,13 +296,13 @@ message Receipt {
   reserved 1, 2, 3, 26;
   tables.Decided publication = 20;
   bytes key = 21;
-  sql.Basis basis = 22;
+  Basis basis = 22;
   sint64 system_time_micros = 23;
   bool replayed = 27;
-  sql.Erasure erasure = 28;
+  Erasure erasure = 28;
   oneof outcome {
     google.protobuf.Empty then = 24;
-    sql.Otherwise otherwise = 25;
+    Otherwise otherwise = 25;
     tables.HistoryPinReceipt history_pin = 29;
     .rtdb.v1.tables.Applied applied = 31;
     .rtdb.v1.tables.Validated validated = 32;
@@ -303,17 +319,33 @@ message Receipt {
   .rtdb.v1.tables.RecordedRefusalEvidence refusal_evidence = 6;
 }
 
+enum Order { ORDER_ASCENDING = 0; ORDER_DESCENDING = 1; }
+enum Images {
+  IMAGES_NONE = 0;
+  IMAGES_KEYS = 1;
+  IMAGES_BEFORE = 2;
+  IMAGES_AFTER = 3;
+  IMAGES_BOTH = 4;
+}
+message ChangesTrailer {
+  reserved 3;
+  // For ascending pages this is the next exclusive lower bound.
+  // For descending pages this is the next inclusive upper bound.
+  Basis through = 1;
+  // The requested interval is covered, up to the captured head when until is absent.
+  bool complete = 2;
+}
 message ChangesScan {
   // A request with a branch is refused rtdb/invalid-request. So is one with 11 (custody_release_evidence).
   reserved 1;
   reserved "branch";
   repeated string tables = 2;
   // Exclusive lower bound. Omission selects the beginning of history.
-  .rtdb.v1.sql.Basis after = 3;
+  Basis after = 3;
   // Inclusive upper bound. Omission selects the available head.
-  .rtdb.v1.sql.Basis until = 4;
-  .rtdb.v1.sql.Order order = 5;
-  .rtdb.v1.sql.Images images = 6;
+  Basis until = 4;
+  Order order = 5;
+  Images images = 6;
   // Maximum number of whole system-time groups.
   uint32 limit = 7;
   optional uint64 wait_millis = 8;
@@ -351,7 +383,7 @@ message ChangesRequest {
 }
 
 message ChangesFrame {
-  reserved 102;
+  reserved 32, 102;
   reserved 12, 13, 14;
   reserved 101;
   reserved "answer_deadline_nanos";
@@ -361,14 +393,13 @@ message ChangesFrame {
   reserved 1, 2;
   oneof outcome {
     bytes arrow_ipc = 30;
-    .rtdb.v1.sql.ChangesTrailer trailer = 31;
-    .rtdb.v1.sql.ChangesRestored scan_restored = 32;
+    ChangesTrailer trailer = 31;
     // The next page starts at the previous page's complete or partial cursor,
     // or at the open's cursor for the first page.
     .rtdb.v1.tables.RowChangePage page = 22;
     // Ends the feed.
     .rtdb.v1.tables.Refusal refusal = 23;
-    // Ends the feed.
+    // Ends a subscription. A bounded scan continues above the restored position.
     .rtdb.v1.tables.ChangesRestored restored = 3;
     .rtdb.v1.tables.InterestRegistered registered = 4;
     .rtdb.v1.tables.InterestRefused interest_refused = 5;

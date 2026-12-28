@@ -3,13 +3,13 @@
   "caller_sources": [
     "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_read.rs",
-    "rust/crates/typed-engine/src/storage/batch.rs"
+    "rust/crates/query/src/sections/batch.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::batch_step::independent_query": "rust/crates/typed-engine/src/storage/batch/batch_step.rs",
+    "proof::batch_step::independent_query": "rust/crates/query/src/sections/batch/batch_step.rs",
     "proof::change_policy::displaced_samples": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
     "proof::change_policy::named_sample": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
     "proof::change_policy::page_receipt": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
@@ -39,7 +39,7 @@
     "proof::read_policy::record_system_from": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
     "proof::read_policy::resume_key": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
     "proof::read_policy::work_boundary": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
-    "proof::batch_step::record_direct": "rust/crates/typed-engine/src/storage/batch/batch_step.rs"
+    "proof::batch_step::record_direct": "rust/crates/query/src/sections/batch/batch_step.rs"
   },
   "controls": {
     "missed_staged_survivor": {
@@ -454,14 +454,14 @@
       "defect": "Membership queries bypass the shared evaluation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/storage/batch/batch_step.rs",
+          "file": "rust/crates/query/src/sections/batch/batch_step.rs",
           "find": "    families == 0 && !membership",
           "replace": "    families == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/storage/batch/batch_step.rs",
+          "file": "rust/crates/query/src/sections/batch/batch_step.rs",
           "function": "independent_query",
           "category": "postcondition not satisfied"
         }
@@ -573,14 +573,14 @@
       "defect": "A direct read records a query whose evidence cannot be reproduced.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/storage/batch/batch_step.rs",
+          "file": "rust/crates/query/src/sections/batch/batch_step.rs",
           "find": "    matches!(eligibility, Some(true))",
           "replace": "    eligibility.is_some()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/storage/batch/batch_step.rs",
+          "file": "rust/crates/query/src/sections/batch/batch_step.rs",
           "function": "record_direct",
           "category": "postcondition not satisfied"
         }

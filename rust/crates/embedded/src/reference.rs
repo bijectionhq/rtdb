@@ -4,7 +4,7 @@ use std::{io, path::PathBuf};
 use rtdb_domain::{scope::{DecisionScope, ScopeFilter}, table_versions::{ObservedVersions, VersionExpectation, VersionRefusal}};
 use rtdb_history::{archive, history_pin::{FeedPinRequest, PinRegister, PinTerms}};
 use rtdb_local_log::Directory;
-use rtdb_typed_engine::read::{AnswerWitness, ReadRefusal, ReadResult, WorkClock};
+use rtdb_query::sections::read::{AnswerWitness, ReadRefusal, ReadResult, WorkClock};
 use rtdb_typed_memory::{
     durable::{LocalDatabase, transitions::reference_observation},
     memory::{MemoryDatabase, MemoryRead, ReadOptions, RegisteredWitness, WitnessVerdict},

@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/lang/src/functions/spatial.rs",
     "rust/crates/lang/src/functions/spatial/execution.rs",
-    "rust/crates/typed-engine/src/query.rs",
+    "rust/crates/query/src/sections/query.rs",
     "rust/crates/typed-model/src/operators/query/tuple_expr.rs"
   ],
   "flags": [

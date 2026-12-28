@@ -3,7 +3,7 @@
 //! `rtdb-embedded` answers [`Database`] from a directory of this process, and `rtdb-client` from a cell over gRPC.
 //! A handle is bound to one database and one authority when it is made, so no call names either.
 //! The `arrow` feature adds `AnalyticalReader` for scanning a table as Arrow batches.
-//! [`Database::query_join`] runs a multi-table read at one cut. [`Database::changes`] follows a selection from that cut.
+//! [`Database::changes`] follows a selection from that cut.
 //! [`evidence`] records what a client has verified.
 //! `dev/architecture/client.md` states the contract. This crate holds no runtime, no clock and no transport.
 #![forbid(unsafe_code)]
@@ -68,7 +68,7 @@ pub use feed::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
 pub use fingerprint::{STORAGE_CONTRACT_VERSION, storage_fingerprint};
 pub use interests::{COMMANDS_IN_FLIGHT, CursorEnd, InterestEvent, InterestPage, InterestSource, InterestStream, Notice};
 pub use lease::{Pin, PinClass, PinLease, PinStore};
-pub use read::{Answered, Ask, Continuation, JoinRequest, JoinedPage, ReadAt, ReadPage, ReadRequest};
+pub use read::{Answered, Ask, Continuation, ReadAt, ReadPage, ReadRequest};
 pub use retry_key::RetryKey;
 pub use schema::{IndexBuild, Schema, SchemaError, SchemaStatus, TableSchema, TableState};
 pub use view::{ViewPage, ViewRequest};
@@ -126,12 +126,6 @@ pub trait Database: Send + Sync {
 
     /// Answers every ask at one cut.
     async fn read(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly>;
-
-    /// Joins several tables at one cut, where the data is, and answers with rows, groups or partitioned windows.
-    ///
-    /// The answer is whole up to its limit, or the call fails: a join that needs more than its share of memory is refused, and
-    /// no part of it passes for the whole. `JoinAnswer::more` tells that rows follow. Nothing of the answer can be guarded.
-    async fn query_join(&self, request: &JoinRequest) -> Result<JoinedPage, Anomaly>;
 
     /// What a maintained view holds for one scope at one cut. The table keeps the view if its schema declares it: see
     /// [`TableSchema::with_views`]. A table that does not keep it is refused, and never read row by row instead.

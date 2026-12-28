@@ -11,7 +11,7 @@ verify = true
 
 [features]
 test-support = ["rtdb-fold-persisted/test-support"]
-verus = ["rtdb-format-keys/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-erase-ledger/verus", "rtdb-fold-core/verus", "rtdb-fold-persisted/verus", "rtdb-format/verus", "rtdb-frame-evidence/verus", "rtdb-history/verus", "rtdb-log/verus", "rtdb-reclaim-ledger/verus", "rtdb-schema-vocab/verus", "rtdb-tx-contract/verus", "rtdb-typed-engine/verus", "rtdb-typed-model/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
+verus = ["rtdb-format-keys/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-erase-ledger/verus", "rtdb-fold-core/verus", "rtdb-fold-persisted/verus", "rtdb-format/verus", "rtdb-frame-evidence/verus", "rtdb-history/verus", "rtdb-log/verus", "rtdb-reclaim-ledger/verus", "rtdb-schema-vocab/verus", "rtdb-tx-contract/verus", "rtdb-query/verus", "rtdb-typed-engine/verus", "rtdb-typed-model/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-scalar.workspace = true
@@ -26,6 +26,7 @@ rtdb-index.workspace = true
 rtdb-index-witness.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-text-epochs.workspace = true
+rtdb-query.workspace = true
 rtdb-typed-engine.workspace = true
 rtdb-typed-model.workspace = true
 rtdb-history.workspace = true
@@ -68,7 +69,7 @@ rtdb-log = { workspace = true, features = ["test-fixtures"] }
 rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
-rtdb-typed-engine = { workspace = true, features = ["test-support"] }
+rtdb-query = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

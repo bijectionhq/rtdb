@@ -5,7 +5,7 @@
     "rust/crates/typed-model/src/series_resample.rs",
     "rust/crates/gc/src/retirement_seals.rs",
     "rust/crates/typed-model/src/changes/transition.rs",
-    "rust/crates/typed-engine/src/read/analytics.rs"
+    "rust/crates/query/src/sections/read/analytics.rs"
   ],
   "flags": [
     "--edition",
@@ -48,16 +48,16 @@
     "proof::transition_step::clear_action": "rust/crates/typed-model/src/changes/transition_step.rs",
     "proof::transition_step::selection_allowed": "rust/crates/typed-model/src/changes/transition_step.rs",
     "proof::transition_step::bindable": "rust/crates/typed-model/src/changes/transition_step.rs",
-    "proof::analytics_step::plus": "rust/crates/typed-engine/src/read/analytics_step.rs",
-    "proof::analytics_step::triple": "rust/crates/typed-engine/src/read/analytics_step.rs",
-    "proof::analytics_step::widest": "rust/crates/typed-engine/src/read/analytics_step.rs",
-    "proof::analytics_step::range_charge": "rust/crates/typed-engine/src/read/analytics_step.rs",
-    "proof::analytics_step::ceiling": "rust/crates/typed-engine/src/read/analytics_step.rs",
-    "proof::analytics_step::field_charge": "rust/crates/typed-engine/src/read/analytics_step.rs",
-    "proof::analytics_step::projectable": "rust/crates/typed-engine/src/read/analytics_step.rs",
-    "proof::analytics_step::append_column": "rust/crates/typed-engine/src/read/analytics_step.rs",
-    "proof::analytics_step::scalar": "rust/crates/typed-engine/src/read/analytics_step.rs",
-    "proof::analytics_step::bitmap_bytes": "rust/crates/typed-engine/src/read/analytics_step.rs",
+    "proof::analytics_step::plus": "rust/crates/query/src/sections/read/analytics_step.rs",
+    "proof::analytics_step::triple": "rust/crates/query/src/sections/read/analytics_step.rs",
+    "proof::analytics_step::widest": "rust/crates/query/src/sections/read/analytics_step.rs",
+    "proof::analytics_step::range_charge": "rust/crates/query/src/sections/read/analytics_step.rs",
+    "proof::analytics_step::ceiling": "rust/crates/query/src/sections/read/analytics_step.rs",
+    "proof::analytics_step::field_charge": "rust/crates/query/src/sections/read/analytics_step.rs",
+    "proof::analytics_step::projectable": "rust/crates/query/src/sections/read/analytics_step.rs",
+    "proof::analytics_step::append_column": "rust/crates/query/src/sections/read/analytics_step.rs",
+    "proof::analytics_step::scalar": "rust/crates/query/src/sections/read/analytics_step.rs",
+    "proof::analytics_step::bitmap_bytes": "rust/crates/query/src/sections/read/analytics_step.rs",
     "proof::laws::duplicates_never_displace_a_record": "verification/verus/w24_c19_steps/laws.rs",
     "proof::laws::absent_kinds_and_full_counters_never_advance": "verification/verus/w24_c19_steps/laws.rs",
     "proof::laws::only_an_observation_has_both_timestamps": "verification/verus/w24_c19_steps/laws.rs",
@@ -634,14 +634,14 @@
       "defect": "Drops a saturated scratch charge.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
+          "file": "rust/crates/query/src/sections/read/analytics_step.rs",
           "find": "    if b > usize::MAX - a { usize::MAX } else { a + b }\n",
           "replace": "    if b > usize::MAX - a { 0 } else { a + b }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
+          "file": "rust/crates/query/src/sections/read/analytics_step.rs",
           "function": "plus",
           "category": "postcondition not satisfied"
         }
@@ -651,14 +651,14 @@
       "defect": "Reserves only two copies of decoded data.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
+          "file": "rust/crates/query/src/sections/read/analytics_step.rs",
           "find": "    plus(plus(bytes, bytes), bytes)\n",
           "replace": "    plus(bytes, bytes)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
+          "file": "rust/crates/query/src/sections/read/analytics_step.rs",
           "function": "triple",
           "category": "postcondition not satisfied"
         }
@@ -668,14 +668,14 @@
       "defect": "Chooses the shorter endpoint.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
+          "file": "rust/crates/query/src/sections/read/analytics_step.rs",
           "find": "    if endpoint > key { endpoint } else { key }\n",
           "replace": "    if endpoint < key { endpoint } else { key }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
+          "file": "rust/crates/query/src/sections/read/analytics_step.rs",
           "function": "widest",
           "category": "postcondition not satisfied"
         }
@@ -685,14 +685,14 @@
       "defect": "Omits the upper bound suffix.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
+          "file": "rust/crates/query/src/sections/read/analytics_step.rs",
           "find": "    let end = widest(high, plus(entry, 1));\n",
           "replace": "    let end = widest(high, entry);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
+          "file": "rust/crates/query/src/sections/read/analytics_step.rs",
           "function": "range_charge",
           "category": "postcondition not satisfied"
         }
@@ -702,14 +702,14 @@
       "defect": "Omits field overhead from the reservation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
+          "file": "rust/crates/query/src/sections/read/analytics_step.rs",
           "find": "    plus(plus(base, fields), triple(entry))\n",
           "replace": "    plus(base, triple(entry))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
+          "file": "rust/crates/query/src/sections/read/analytics_step.rs",
           "function": "ceiling",
           "category": "postcondition not satisfied"
         }
@@ -719,14 +719,14 @@
       "defect": "Counts only one copy of a field.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
+          "file": "rust/crates/query/src/sections/read/analytics_step.rs",
           "find": "    256 + name + 3 * payload\n",
           "replace": "    256 + name + payload\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
+          "file": "rust/crates/query/src/sections/read/analytics_step.rs",
           "function": "field_charge",
           "category": "postcondition not satisfied"
         }
@@ -736,14 +736,14 @@
       "defect": "Projects a non-field reference.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
+          "file": "rust/crates/query/src/sections/read/analytics_step.rs",
           "find": "    vectorized && fields_only\n",
           "replace": "    vectorized\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
+          "file": "rust/crates/query/src/sections/read/analytics_step.rs",
           "function": "projectable",
           "category": "postcondition not satisfied"
         }
@@ -753,14 +753,14 @@
       "defect": "Allows a seventeenth projected field.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
+          "file": "rust/crates/query/src/sections/read/analytics_step.rs",
           "find": "    supported && count < 16\n",
           "replace": "    supported && count <= 16\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
+          "file": "rust/crates/query/src/sections/read/analytics_step.rs",
           "function": "append_column",
           "category": "postcondition not satisfied"
         }
@@ -770,14 +770,14 @@
       "defect": "Projects singletons through Arrow.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
+          "file": "rust/crates/query/src/sections/read/analytics_step.rs",
           "find": "    columns == 0 || rows == 1\n",
           "replace": "    columns == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
+          "file": "rust/crates/query/src/sections/read/analytics_step.rs",
           "function": "scalar",
           "category": "postcondition not satisfied"
         }
@@ -787,14 +787,14 @@
       "defect": "Truncates the final partial bitmap byte.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
+          "file": "rust/crates/query/src/sections/read/analytics_step.rs",
           "find": "    if rows % 8 == 0 { full } else { full + 1 }\n",
           "replace": "    full\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
+          "file": "rust/crates/query/src/sections/read/analytics_step.rs",
           "function": "bitmap_bytes",
           "category": "postcondition not satisfied"
         }

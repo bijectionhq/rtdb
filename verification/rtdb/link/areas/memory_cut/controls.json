@@ -49,17 +49,10 @@
     "theorem": "link_sample_before"
   },
   {
-    "name": "wrong_recount_stats",
-    "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
-    "find": "out == (redefined || visibility_changed)",
-    "replace": "out == (redefined && visibility_changed)",
-    "theorem": "link_recount_stats"
-  },
-  {
     "name": "wrong_omit_table",
     "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
-    "find": "out == (same && !recount && rows_empty && stats_kept)",
-    "replace": "out == (same && recount && rows_empty && stats_kept)",
+    "find": "out == (same && !redefined && !visibility_changed && rows_empty)",
+    "replace": "out == (same && redefined && !visibility_changed && rows_empty)",
     "theorem": "link_omit_table"
   },
   {

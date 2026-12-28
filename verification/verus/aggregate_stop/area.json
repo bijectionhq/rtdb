@@ -1,35 +1,35 @@
 {
   "summary": "What one group takes of the keys that an aggregate page opened, and where the page after it starts. A page looks at no key outside its range, each key belongs to one group, and no key stands between a group and the rest. The cursor finds the entry that the page left, the note names its group, and no key lies between the two pages.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/read.rs"
+    "rust/crates/query/src/sections/read.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::aggregate_stop::next_start": "rust/crates/typed-engine/src/read/aggregate_stop.rs",
-    "proof::aggregate_stop::copied": "rust/crates/typed-engine/src/read/aggregate_stop.rs",
-    "proof::aggregate_stop::group_part": "rust/crates/typed-engine/src/read/aggregate_stop.rs",
-    "proof::aggregate_stop::stopped": "rust/crates/typed-engine/src/read/aggregate_stop.rs"
+    "proof::aggregate_stop::next_start": "rust/crates/query/src/sections/read/aggregate_stop.rs",
+    "proof::aggregate_stop::copied": "rust/crates/query/src/sections/read/aggregate_stop.rs",
+    "proof::aggregate_stop::group_part": "rust/crates/query/src/sections/read/aggregate_stop.rs",
+    "proof::aggregate_stop::stopped": "rust/crates/query/src/sections/read/aggregate_stop.rs"
   },
   "controls": {
     "the_next_page_starts_before_the_bound": {
       "defect": "The next page starts at the group, before the bound of its range.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/aggregate_stop.rs",
+          "file": "rust/crates/query/src/sections/read/aggregate_stop.rs",
           "find": "let from = if inside { start } else { prefix };",
           "replace": "let from = prefix;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/aggregate_stop.rs",
+          "file": "rust/crates/query/src/sections/read/aggregate_stop.rs",
           "function": "next_start",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/typed-engine/src/read/aggregate_stop.rs",
+          "file": "rust/crates/query/src/sections/read/aggregate_stop.rs",
           "function": "next_start",
           "category": "precondition not satisfied"
         }
@@ -39,14 +39,14 @@
       "defect": "The next page starts at the bound of the range, before the group, so keys that neither page notes lie between the two.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/aggregate_stop.rs",
+          "file": "rust/crates/query/src/sections/read/aggregate_stop.rs",
           "find": "let from = if inside { start } else { prefix };",
           "replace": "let from = start;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/aggregate_stop.rs",
+          "file": "rust/crates/query/src/sections/read/aggregate_stop.rs",
           "function": "next_start",
           "category": "assertion failed"
         }
@@ -56,14 +56,14 @@
       "defect": "The part of a group is not cut to the range that the page opened, so rows are counted that the request leaves out.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/aggregate_stop.rs",
+          "file": "rust/crates/query/src/sections/read/aggregate_stop.rs",
           "find": "(intersection(whole, group), rest)",
           "replace": "(group, rest)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/aggregate_stop.rs",
+          "file": "rust/crates/query/src/sections/read/aggregate_stop.rs",
           "function": "group_part",
           "category": "postcondition not satisfied"
         }
@@ -73,14 +73,14 @@
       "defect": "The note names the key at which the next page starts and not the group that this one left.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/aggregate_stop.rs",
+          "file": "rust/crates/query/src/sections/read/aggregate_stop.rs",
           "find": "left: copied(prefix) }",
           "replace": "left: copied(start) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/aggregate_stop.rs",
+          "file": "rust/crates/query/src/sections/read/aggregate_stop.rs",
           "function": "stopped",
           "category": "postcondition not satisfied"
         }
@@ -90,14 +90,14 @@
       "defect": "A group in a range without an end is taken as the last one, and the groups behind it are lost.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/aggregate_stop.rs",
+          "file": "rust/crates/query/src/sections/read/aggregate_stop.rs",
           "find": "group.1.len() == 0 || whole.1.len() != 0 && match",
           "replace": "group.1.len() == 0 || whole.1.len() == 0 || match"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/aggregate_stop.rs",
+          "file": "rust/crates/query/src/sections/read/aggregate_stop.rs",
           "function": "group_part",
           "category": "precondition not satisfied"
         }
@@ -107,14 +107,14 @@
       "defect": "copied returns an empty byte vector instead of copying bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/aggregate_stop.rs",
+          "file": "rust/crates/query/src/sections/read/aggregate_stop.rs",
           "find": "    proof! { assert(copy@ =~= bytes@); }\n    copy",
           "replace": "    proof! { assert(copy@ =~= bytes@); }\n    let _ = copy;\n    Vec::new()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/aggregate_stop.rs",
+          "file": "rust/crates/query/src/sections/read/aggregate_stop.rs",
           "function": "copied",
           "category": "postcondition not satisfied"
         }

@@ -37,7 +37,6 @@ impl Database for Scripted {
         }
     }
     async fn read(&self, _: &ReadRequest) -> Result<ReadPage, Anomaly> { unimplemented!() }
-    async fn query_join(&self, _: &JoinRequest) -> Result<JoinedPage, Anomaly> { unimplemented!() }
     async fn changes(&self, _: &Follow) -> Result<Feed, Anomaly> { unimplemented!() }
     fn history_pins(self: std::sync::Arc<Self>) -> Result<std::sync::Arc<dyn crate::PinStore>, Anomaly> { panic!("not asked") }
     async fn retained_floor(&self) -> Result<Version, Anomaly> { unimplemented!() }

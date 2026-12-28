@@ -12,7 +12,8 @@ mod reads_w40_step;
 use super::*;
 use rtdb_index::read_token::SectionCursorToken;
 use rtdb_typed_model::query::SectionCursor;
-use rtdb_typed_engine::storage::{Redemption, TypedBatch, TypedStoragePort};
+use rtdb_typed_engine::storage::TypedStoragePort;
+use rtdb_query::sections::batch::{Redemption, TypedBatch};
 
 /// Recorded answers either join a memory transaction under the family lock
 /// or leave the evaluator as an uninstalled batch owned by the WAL session.
@@ -95,55 +96,6 @@ impl MemoryDatabase {
         let time = TokenSealer::new(self.id).open::<ReadCutToken>(position, &self.key, &read.cut_token)?;
         if time.as_slice() != cut.system_time.0.to_be_bytes() { return Err(ReadCutToken::invalid()); }
         Ok(AdmittedRead(cut))
-    }
-
-    /// Plan a bounded multiway join order directly against cut-consistent snapshot
-    /// statistics without exposing raw table counts or sketches outside the engine.
-    pub fn plan_join_order(
-        &self,
-        at: Option<u64>,
-        request: &rtdb_typed_model::operators::planning::JoinOrderPlanRequest,
-        scope: &ScopeFilter,
-    ) -> Result<MemoryJoinOrder, read::ReadRefusal> {
-        let report = read::ReadReport::default();
-        let choice = self.plan_at(at, request, scope)
-            .map_err(|reason| report.refusal(reason))?;
-        Ok(MemoryJoinOrder { choice })
-    }
-
-    fn plan_at(
-        &self,
-        at: Option<u64>,
-        request: &rtdb_typed_model::operators::planning::JoinOrderPlanRequest,
-        scope: &ScopeFilter,
-    ) -> Result<rtdb_typed_model::operators::planning::PlanChoice<Vec<usize>>> {
-        self.require_ordinary_history()?;
-        rtdb_typed_model::operators::planning::validate_join_order_request(request)?;
-        let selected = match step::plan_basis(at) {
-            step::Basis::Head => BasisSelector::Head,
-            step::Basis::Exact(version) => BasisSelector::Exact(Version(version)),
-        };
-        let basis = self.open_retained(selected)?;
-        let cut = basis.cut().position();
-        let state = basis.into_coverage().as_ref();
-        let erased = {
-            let family = self.erasures.lock().expect("memory erase ledger");
-            let id = DatabaseId(self.id);
-            family.closed_units(id)
-        };
-        // The refusal names a column and its kind, so it speaks only of a table that this scope reads.
-        request.check_key_types(&|table| {
-            let access = match scope.access() {
-                RowAccess::All => step::Access::Whole,
-                RowAccess::Hidden => step::Access::Hidden,
-            };
-            state.definitions.get(step::definition_key(access, table)?).map(|held| &held.def)
-        })?;
-        let access = request.stats_access(scope);
-        let source = stats::MemorySnapshotStats { cut, state, scope, erased: &erased };
-        let choice = rtdb_typed_model::operators::planning::plan_join_order_from_source(&source, request, access)?;
-        let check = rtdb_typed_model::operators::planning::validate_join_order_choice(request, &choice);
-        step::validated(choice, check)
     }
 
     fn stage_read_answer(
@@ -275,7 +227,7 @@ impl MemoryDatabase {
         now: Timestamp, clock: Option<read::WorkClock<'_>>, report: &read::ReadReport, target: AnswerTarget<'_>,
     ) -> Result<MemoryRead> {
         self.check_fault("read")?;
-        let held = rtdb_typed_engine::count_contributors::redemption(queries, at.is_some())?;
+        let held = rtdb_query::sections::count_contributors::redemption(queries, at.is_some())?;
         let (unwitnessed, recorded) = (options.witness == AnswerWitness::Unasked, options.witness == AnswerWitness::Recorded);
         self.admit_answer_target(&target, recorded, unwitnessed, held.is_some())?;
         let basis = self.evaluation_basis(at, now, held.is_some())?;

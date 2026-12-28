@@ -8,7 +8,7 @@ pub mod liveness;
 mod change_policy;
 #[path = "../../../rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs"]
 mod read_policy;
-#[path = "../../../rust/crates/typed-engine/src/storage/batch/batch_step.rs"]
+#[path = "../../../rust/crates/query/src/sections/batch/batch_step.rs"]
 mod batch_step;
 
 fn main() {}

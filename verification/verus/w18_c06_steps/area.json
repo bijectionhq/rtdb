@@ -4,7 +4,7 @@
     "rust/crates/record-payload/src/lib.rs",
     "rust/crates/cell/src/peer/node.rs",
     "rust/crates/format/src/event_file.rs",
-    "rust/crates/typed-engine/src/read/work.rs",
+    "rust/crates/query/src/sections/read/work.rs",
     "rust/crates/query-operators/src/window.rs",
     "rust/crates/query-operators/src/window/order.rs",
     "rust/crates/query-operators/src/window/top_k.rs"
@@ -32,13 +32,13 @@
     "proof::node_step::offered": "rust/crates/cell/src/peer/node/node_step.rs",
     "proof::event_file_step::lacks_bytes": "rust/crates/format/src/event_file/event_file_step.rs",
     "proof::event_file_step::filled_after": "rust/crates/format/src/event_file/event_file_step.rs",
-    "proof::work_step::added": "rust/crates/typed-engine/src/read/work/work_step.rs",
-    "proof::work_step::counted_nanos": "rust/crates/typed-engine/src/read/work/work_step.rs",
-    "proof::work_step::entries_of": "rust/crates/typed-engine/src/read/work/work_step.rs",
-    "proof::work_step::join_rows": "rust/crates/typed-engine/src/read/work/work_step.rs",
-    "proof::work_step::first_named": "rust/crates/typed-engine/src/read/work/work_step.rs",
-    "proof::work_step::disagree_after": "rust/crates/typed-engine/src/read/work/work_step.rs",
-    "proof::work_step::reason_stands": "rust/crates/typed-engine/src/read/work/work_step.rs",
+    "proof::work_step::added": "rust/crates/query/src/sections/read/work/work_step.rs",
+    "proof::work_step::counted_nanos": "rust/crates/query/src/sections/read/work/work_step.rs",
+    "proof::work_step::entries_of": "rust/crates/query/src/sections/read/work/work_step.rs",
+    "proof::work_step::join_rows": "rust/crates/query/src/sections/read/work/work_step.rs",
+    "proof::work_step::first_named": "rust/crates/query/src/sections/read/work/work_step.rs",
+    "proof::work_step::disagree_after": "rust/crates/query/src/sections/read/work/work_step.rs",
+    "proof::work_step::reason_stands": "rust/crates/query/src/sections/read/work/work_step.rs",
     "proof::window_step::admits_layout": "rust/crates/query-operators/src/window/window_step.rs",
     "proof::window_step::order_storage": "rust/crates/query-operators/src/window/window_step.rs",
     "proof::window_step::storage": "rust/crates/query-operators/src/window/window_step.rs",
@@ -324,14 +324,14 @@
       "defect": "Drops all preceding right pages when accounting for a later join page.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/work/work_step.rs",
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
           "find": "(left, added(right, rows))",
           "replace": "(left, rows)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/work/work_step.rs",
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
           "function": "join_rows",
           "category": "postcondition not satisfied"
         }
@@ -341,14 +341,14 @@
       "defect": "Begins again at zero behind the last number.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/work/work_step.rs",
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
           "find": "if more <= u64::MAX - total { total + more } else { u64::MAX }",
           "replace": "if more <= u64::MAX - total { total + more } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/work/work_step.rs",
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
           "function": "added",
           "category": "postcondition not satisfied"
         }
@@ -358,14 +358,14 @@
       "defect": "Counts a duration that is too long as none.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/work/work_step.rs",
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
           "find": "if nanos <= u64::MAX as u128 { nanos as u64 } else { u64::MAX }",
           "replace": "if nanos <= u64::MAX as u128 { nanos as u64 } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/work/work_step.rs",
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
           "function": "counted_nanos",
           "category": "postcondition not satisfied"
         }
@@ -375,14 +375,14 @@
       "defect": "Counts index entries where no index served the rows.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/work/work_step.rs",
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
           "find": "if indexed { rows } else { 0 }\n",
           "replace": "if indexed { rows } else { rows }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/work/work_step.rs",
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
           "function": "entries_of",
           "category": "postcondition not satisfied"
         }
@@ -392,14 +392,14 @@
       "defect": "Drops the rows of the left page.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/work/work_step.rs",
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
           "find": "if part == 0 { (rows, right) }",
           "replace": "if part == 0 { (left, right) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/work/work_step.rs",
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
           "function": "join_rows",
           "category": "postcondition not satisfied"
         }
@@ -409,14 +409,14 @@
       "defect": "Lets a later part take the place of the first one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/work/work_step.rs",
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
           "find": "        Some(first) => Some(first),\n",
           "replace": "        Some(_) => next,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/work/work_step.rs",
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
           "function": "first_named",
           "category": "postcondition not satisfied"
         }
@@ -426,14 +426,14 @@
       "defect": "Forgets that two parts disagreed before.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/work/work_step.rs",
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
           "find": "        Some(equal) => disagree || !equal,\n",
           "replace": "        Some(equal) => !equal,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/work/work_step.rs",
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
           "function": "disagree_after",
           "category": "postcondition not satisfied"
         }
@@ -443,14 +443,14 @@
       "defect": "Names one reason where the parts have two.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/work/work_step.rs",
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
           "find": "    exact && !disagree\n",
           "replace": "    exact\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/work/work_step.rs",
+          "file": "rust/crates/query/src/sections/read/work/work_step.rs",
           "function": "reason_stands",
           "category": "postcondition not satisfied"
         }

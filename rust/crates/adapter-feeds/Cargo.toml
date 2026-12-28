@@ -27,7 +27,7 @@ verus = [
     "rtdb-keys/verus",
     "rtdb-schema-vocab/verus",
     "rtdb-tx-contract/verus",
-    "rtdb-typed-engine/verus",
+    "rtdb-query/verus", "rtdb-typed-engine/verus",
     "rtdb-typed-model/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-scalar/verus",
@@ -67,6 +67,7 @@ rtdb-keys.workspace = true
 rtdb-log.workspace = true
 rtdb-tx.workspace = true
 rtdb-tx-contract.workspace = true
+rtdb-query.workspace = true
 rtdb-typed-engine.workspace = true
 rtdb-typed-model = { workspace = true, features = ["arrow"] }
 rtdb-unit-store = { workspace = true, features = ["arrow"] }

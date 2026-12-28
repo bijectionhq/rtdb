@@ -10,16 +10,11 @@ publish.workspace = true
 verify = true
 
 [features]
-test-support = ["rtdb-typed-model/test-support"]
 verus = [
-    "rtdb-budget/verus",
     "rtdb-domain/verus",
-    "rtdb-geometry/verus",
-    "rtdb-history/verus",
+    "rtdb-query/verus",
     "rtdb-index-witness/verus",
     "rtdb-index/verus",
-    "rtdb-text-epochs/verus",
-    "rtdb-text/verus",
     "rtdb-typed-model/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-scalar/verus",
@@ -28,23 +23,12 @@ verus = [
 
 [dependencies]
 rtdb-scalar.workspace = true
-arrow-array.workspace = true
-arrow-buffer.workspace = true
-arrow-ord.workspace = true
-arrow-schema.workspace = true
-arrow-select.workspace = true
-async-trait.workspace = true
 bincode.workspace = true
-bytes.workspace = true
 parking_lot.workspace = true
-rtdb-budget.workspace = true
 rtdb-domain.workspace = true
-rtdb-geometry.workspace = true
-rtdb-history.workspace = true
+rtdb-query.workspace = true
 rtdb-index-witness.workspace = true
 rtdb-index.workspace = true
-rtdb-text-epochs.workspace = true
-rtdb-text.workspace = true
 rtdb-typed-model = { workspace = true, features = ["arrow"] }
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true

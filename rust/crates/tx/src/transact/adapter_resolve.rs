@@ -37,11 +37,11 @@ use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed_model::{
     filter::Predicate, model::{self as typed, Defined, TableDef, TableName}, seek::{self as index, Index},
 };
-use rtdb_typed_engine::seek::PartitionSeeks;
+use rtdb_query::sections::seek::PartitionSeeks;
 use crate::erased_units;
 use rtdb_index::section::{SectionKey, SignedEntry};
 use rtdb_index_witness::{footprint::{Effect as Matched, Use}, witness::WitnessEvidence};
-use rtdb_typed_engine::query_witness::QueryReplay;
+use rtdb_query::sections::query_witness::QueryReplay;
 
 /// How long an adapter receipt answers a retry by default, as the lifecycle's retry keys do, and at most.
 pub use rtdb_domain::retry_identity::RECEIPT_RETENTION as ADAPTER_RECEIPT_RETENTION;

@@ -8,17 +8,17 @@
 use rtdb_value::error::public;
 use rtdb_adapter_feeds::feeds::{AdapterReadEvidence, AdapterRows};
 use rtdb_adapter_feeds::read_tokens::ReadTokens;
-use rtdb_database::serving::{CommittedReadOutcome, ReadBody};
+use rtdb_database::serving::CommittedReadOutcome;
 use rtdb_domain::table_versions::{ObservedVersions, VersionExpectation};
 use rtdb_typed_model::query::Query;
 use rtdb_typed_model::read::TypedAnswer;
-use rtdb_typed_engine::query_witness::QueryReplay;
+use rtdb_query::sections::query_witness::QueryReplay;
 
 use bytes::Bytes;
 use rtdb_typed_model::filter::WitnessSelection;
 use rtdb_typed_model::interest::IndexedSelection;
 use rtdb_typed_engine::interest::WitnessInterest;
-use rtdb_typed_engine::read::AnswerWitness;
+use rtdb_query::sections::read::AnswerWitness;
 use rtdb_adapter_api::typed as typed_wire;
 use futures::StreamExt;
 use std::fmt::Debug;
@@ -434,7 +434,7 @@ struct ReadSettings {
     scope: ScopeFilter,
     tokens: ReadTokens,
     until: bijection_effects::Tick,
-    work: rtdb_typed_engine::read::ReadReport,
+    work: rtdb_query::sections::read::ReadReport,
     max_page_bytes: Option<u64>,
     versions: Option<VersionExpectation>,
     witness: AnswerWitness,
@@ -475,7 +475,7 @@ impl ReadCall {
 
     pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_storage_encoding::coord::Cut> {
         self.check_reader_authority().await?;
-        let scope = self.writer_epoch.map(|epoch| rtdb_typed_engine::read::ReadIndexScope {
+        let scope = self.writer_epoch.map(|epoch| rtdb_query::sections::read::ReadIndexScope {
             epoch: WriterEpoch(epoch),
             pool: self.principal.role_session().map(|capability| capability.pool().as_str().to_owned()),
         });
@@ -514,8 +514,8 @@ impl ReadCall {
         ) {
             return Err(Reason::Unauthorized(Default::default()).into());
         }
-        let (queries, join) = (request.queries?, request.join?);
-        self.admit_query_places(&queries, join.as_ref())?;
+        let queries = request.queries?;
+        self.admit_query_places(&queries)?;
         let tokens = self.attachment().read_tokens();
         let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
         let redeems_count = queries.iter().any(|query| matches!(query.shape, rtdb_typed_model::query::Shape::CountContributors(_)));
@@ -526,7 +526,6 @@ impl ReadCall {
         let read_evidence = if request.cut_evidence { AdapterReadEvidence::Exact } else { AdapterReadEvidence::None };
         let until = self.monotonic.now().saturating_add(request.wait);
         let scope = self.reader_scope();
-        let queries = join.map_or_else(|| ReadBody::Queries(queries), |join| ReadBody::Join(Box::new(join)));
         let request = ReadSettings {
             at, scope, tokens, until, work: request.work, max_page_bytes: request.max_page_bytes,
             versions: request.versions, witness: request.witness, redeems_count, read_evidence,
@@ -538,20 +537,19 @@ impl ReadCall {
     }
 
     fn admit_query_places(
-        &self, queries: &[typed_wire::DecodedQuery], join: Option<&rtdb_typed_model::query::join_read::JoinQuery>,
+        &self, queries: &[typed_wire::DecodedQuery],
     ) -> Outcome<()> {
         if queries.iter().any(|query| query.query.is_describe()) {
             self.admit_describe()?;
         }
         self.admit_every_place(queries.iter().filter(|query| !query.query.is_describe()).flat_map(|query| query.query.predicates())
-            .chain(join.iter().flat_map(|join| join.predicates())).any(|predicate| predicate.every_place()))?;
+            .any(|predicate| predicate.every_place()))?;
         Ok(())
     }
 
     async fn capture_read(
-        &self, request: &ReadSettings, queries: ReadBody,
+        &self, request: &ReadSettings, queries: Vec<rtdb_typed_model::query::Query>,
     ) -> Result<CapturedRead, CheckedReadFailure> {
-        use rtdb_typed_model::query::join_read::JOIN_FEATURE;
 
         let database = self.database_id();
         let at = request.at;
@@ -564,8 +562,6 @@ impl ReadCall {
         let outcome = match (&self.database, at) {
             (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {}).into()),
             (Reading::Catalog(_), typed_wire::ReadAt::Speculative) => {
-                let queries = queries.into_queries()
-                    .ok_or_else(|| Reason::Unsupported(proto::Unsupported { feature: JOIN_FEATURE.into() }))?;
                 let (rows, view, generation, position) = self.attachment().adapter_read_speculative_columnar_bounded(
                     queries, self.writer_epoch, self.principal.role_session().map(|capability| capability.pool().as_str()),
                     scope, &self.cancellation, request.work.clone(), request.max_page_bytes,
@@ -650,7 +646,7 @@ impl ReadCall {
         {
             Self::confirm_page(&mut read, tokens, &mut page, fuse_queries, witnesses, request.redeems_count).await?;
         }
-        if request.at == typed_wire::ReadAt::Head && read.answers.is_empty() && read.join.is_none() {
+        if request.at == typed_wire::ReadAt::Head && read.answers.is_empty() {
             page.witnessed_lo_micros = read.witnessed_lo.map(|floor| floor.0);
         }
         self.stamp_page(request, &mut page, observed_versions, speculative).await?;
@@ -3112,7 +3108,7 @@ mod tests {
             let (writer, epoch, seat) = writer(&cell, &registers).await;
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
             define(&writer).await;
-            let scope = rtdb_typed_engine::read::ReadIndexScope { epoch: WriterEpoch(epoch), pool: None };
+            let scope = rtdb_query::sections::read::ReadIndexScope { epoch: WriterEpoch(epoch), pool: None };
             let basis = writer.handle().certify_read_index(Some(scope)).await.unwrap();
             let (newer, _) = writer.adapter_submit(epoch, [0; 32], typed::Submit {
                 blinding: None,

@@ -4,7 +4,7 @@ use rtdb_typed_model::{
     query::{effective_limit, Answer, Projection, Query, ScanPredecessor, SectionCursor, SectionPosition, Shape},
     read::{AccessPath, ReadBinding},
 };
-use rtdb_typed_engine::read::QueryWork;
+use rtdb_query::sections::read::QueryWork;
 use rtdb_domain::cell::CellRange;
 
 use super::*;
@@ -107,7 +107,7 @@ fn scan_start(
 pub async fn read_strict_scan_at(
     head: &CapturedHead, storage: &DatabaseFiles, query: &Query, cut: Cut,
     scope: &ScopeFilter,
-    report: &rtdb_typed_engine::read::ReadReport,
+    report: &rtdb_query::sections::read::ReadReport,
 ) -> Result<AdapterRows> {
     let (cells, project, limit) = strict_shape(query)?;
     let head = &head.read_at(cut);
@@ -158,7 +158,7 @@ pub async fn read_strict_scan_at(
         custody: None,
         witnessed_lo: head.witnessed_lo(),
         cut, incarnation: head.incarnation_at(version.0), local_sections: true,
-        answers, join: None, columnar_answers: BTreeMap::new(), query_dependencies: Vec::new(), fuse_records: Default::default(), frame_digest: None, exact_seal: None, birth: None,
+        answers, columnar_answers: BTreeMap::new(), query_dependencies: Vec::new(), fuse_records: Default::default(), frame_digest: None, exact_seal: None, birth: None,
         read_bindings: vec![scan_binding(head, query, cut, *cells)?],
         scan: Some(ScanPage { window, predecessor }), frame: None,
         work,

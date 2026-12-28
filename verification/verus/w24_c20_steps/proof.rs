@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/typed-memory/src/memory/control_step.rs"]
 mod control_step;
-#[path = "../../../rust/crates/typed-engine/src/read/arrow_answer_step.rs"]
+#[path = "../../../rust/crates/query/src/sections/read/arrow_answer_step.rs"]
 mod arrow_answer_step;
 #[path = "../../../rust/crates/erasure/src/settlement/missing_step.rs"]
 mod missing_step;

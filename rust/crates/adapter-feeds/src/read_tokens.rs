@@ -10,7 +10,7 @@ use {
 use rtdb_index_witness::witness::WitnessEvidence;
 use rtdb_tx::transact::open_query_replay;
 use rtdb_typed_model::{query::SectionCursor, query_witness::QueryWitness};
-use rtdb_typed_engine::query_witness::QueryReplay;
+use rtdb_query::sections::query_witness::QueryReplay;
 use rtdb_token_issuer::{self as tokens, TokenIssuer};
 use rtdb_unit_store::ephemeral::EphemeralCustody;
 use rtdb_reclaim_ledger::held_answers::HeldAnswers;

@@ -3,7 +3,7 @@
 //! The caller owns the samples' meaning: it selects one series at one knowledge cut, applies its retraction and
 //! correction rule, its staged writes, erasure and place admission, and pushes each visible sample once, in strictly
 //! ascending instant order. This module owns the reduction: which window a sample belongs to, and every measure of a
-//! window, with sums exact under [`LinearSum`] as every other typed fold's are. Like [`crate::temporal_join`], it
+//! window, with sums exact under [`LinearSum`] as every other typed fold's are. It
 //! reads nothing and never reconstructs a series from history.
 //!
 //! [`Panes`] cut one read range into consecutive half-open panes, even from an origin or at explicit edges (calendar

@@ -4,7 +4,7 @@
     "rust/crates/client-api/src/schema.rs",
     "rust/crates/typed-model/src/submit.rs",
     "rust/crates/typed-engine/src/operators/maintained/ranked_state.rs",
-    "rust/crates/typed-engine/src/read.rs",
+    "rust/crates/query/src/sections/read.rs",
     "rust/crates/typed-memory/src/memory.rs",
     "rust/crates/typed-memory/src/memory/table_versions.rs",
     "rust/crates/typed-memory/src/memory/points.rs",

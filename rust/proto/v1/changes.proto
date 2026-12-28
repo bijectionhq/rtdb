@@ -7,6 +7,7 @@ import "v1/erasure_and_retention.proto";
 import "v1/evidence.proto";
 import "v1/outcome.proto";
 import "v1/types.proto";
+import "v1/read.proto";
 
 // The rows of one table, under a partition predicate, a change feed selects.
 // Changes bounds the encoded selection registration, and the open of a sealed
@@ -28,12 +29,7 @@ message Selection {
   bool ids_only = 4;
   // Mutually exclusive with ids_only. Omit both for full images.
   // Presence with no names requests the envelope of each readable image.
-  ChangeColumns columns = 6;
-}
-
-message ChangeColumns {
-  // Strictly increasing declared names for both prior and put images.
-  repeated string names = 1;
+  Projection.Columns columns = 6;
 }
 
 // One Arrow stream per (table, projection). System fields remain present.

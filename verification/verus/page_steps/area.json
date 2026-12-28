@@ -1,53 +1,53 @@
 {
   "summary": "A page reads its ranges in steps. A step answers up to the nearest place where the front of a range stopped, and leaves the rest of each range for the next one. Each entry lies in the part that is answered or in the part that is left, and never in both, so the steps give the candidates of the whole ranges. The keys of a step are bounded.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/ordered_merge/steps.rs"
+    "rust/crates/query/src/sections/ordered_merge/steps.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::step_parts::initial_keys": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
-    "proof::step_parts::paired": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
-    "proof::step_parts::nearest": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
-    "proof::step_parts::unless_empty": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
-    "proof::step_parts::parts": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
-    "proof::step_parts::share": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
-    "proof::step_parts::grown": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs"
+    "proof::step_parts::initial_keys": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
+    "proof::step_parts::paired": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
+    "proof::step_parts::nearest": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
+    "proof::step_parts::unless_empty": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
+    "proof::step_parts::parts": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
+    "proof::step_parts::share": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
+    "proof::step_parts::grown": "rust/crates/query/src/sections/ordered_merge/step_parts.rs"
   },
   "controls": {
     "ignore_requested_page_size": {
       "defect": "A first read always takes the minimum even when the requested size fits.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs", "find": "else { rows }", "replace": "else { FIRST_KEYS }"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs", "function": "initial_keys", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs", "find": "else { rows }", "replace": "else { FIRST_KEYS }"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs", "function": "initial_keys", "category": "postcondition not satisfied"}]
     },
     "unpaired_front": {
       "defect": "A stop without a corresponding range disappears in the zip.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs", "find": "{ fronts == runs }", "replace": "{ fronts >= runs }"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs", "function": "paired", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs", "find": "{ fronts == runs }", "replace": "{ fronts >= runs }"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs", "function": "paired", "category": "postcondition not satisfied"}]
     },
     "throw_away_the_share": {
       "defect": "The minimum fits the old upper bound but leaves the rest of the front budget unused.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs", "find": "{ RANGE_KEYS } else { each }", "replace": "{ RANGE_KEYS } else { RANGE_KEYS }"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs", "function": "share", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs", "find": "{ RANGE_KEYS } else { each }", "replace": "{ RANGE_KEYS } else { RANGE_KEYS }"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs", "function": "share", "category": "postcondition not satisfied"}]
     },
     "grow_by_only_two": {
       "defect": "A step makes progress but doubles instead of quadrupling the allotted keys.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs", "find": "else { keys * 4 }", "replace": "else { keys * 2 }"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs", "function": "grown", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs", "find": "else { keys * 4 }", "replace": "else { keys * 2 }"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs", "function": "grown", "category": "postcondition not satisfied"}]
     },
     "a_later_stop_is_taken": {
       "defect": "A step answers up to the first stop that it meets, though another range stopped before it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
           "find": "                    Ordering::Less => true,",
           "replace": "                    Ordering::Less => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
           "function": "nearest",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -57,14 +57,14 @@
       "defect": "The next step skips the entries of the later places that share the suffix of the last one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
           "find": "    Some(out)\n",
           "replace": "    Some((out.0, None))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
           "function": "parts",
           "category": "postcondition not satisfied"
         }
@@ -74,14 +74,14 @@
       "defect": "The next step reads the last entry again.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
           "find": "    Some(out)\n",
           "replace": "    Some((out.0, Some((copied(&run.range.0), copied(&run.range.1)))))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
           "function": "parts",
           "category": "postcondition not satisfied"
         }
@@ -91,14 +91,14 @@
       "defect": "A reverse step answers the entries that it did not look at.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
           "find": "    Some(out)\n}",
           "replace": "    Some(if reverse { (out.1, out.0) } else { out })\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
           "function": "parts",
           "category": "postcondition not satisfied"
         }
@@ -108,14 +108,14 @@
       "defect": "A part that holds keys is dropped as an empty one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
           "find": "if open { Some(range) }",
           "replace": "if !open { Some(range) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
           "function": "unless_empty",
           "category": "postcondition not satisfied"
         }
@@ -125,14 +125,14 @@
       "defect": "A step over many ranges keeps no key of any, so it never gets on.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
           "find": "if each < RANGE_KEYS { RANGE_KEYS }",
           "replace": "if each < RANGE_KEYS { each }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
           "function": "share",
           "category": "postcondition not satisfied"
         }
@@ -142,14 +142,14 @@
       "defect": "A step keeps no more keys than the one before.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
           "find": "else { keys * 4 }",
           "replace": "else { keys }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
           "function": "grown",
           "category": "postcondition not satisfied"
         }
@@ -159,14 +159,14 @@
       "defect": "A range that holds no key is opened. With an empty end the index reads it as one that goes on to its last key.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
           "find": "if open { Some(range) } else { None }",
           "replace": "if true { Some(range) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/step_parts.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/step_parts.rs",
           "function": "unless_empty",
           "category": "postcondition not satisfied"
         }

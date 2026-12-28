@@ -352,7 +352,7 @@ impl<'a> Candidate<'a> {
         &mut self, table: &TableRef, id: &EntityId, valid: Option<ValidTime>, cells: &mut StructFields<Value>, cut: Cut,
     ) -> std::result::Result<(Interval, Option<Timestamp>), NotApplied> {
         // An erase by unit reaches the rows of a dropped table, and posts their changes as any erase does.
-        let definition = if rtdb_typed_engine::seek::is_changes(table) { self.erase_definition(table)? } else { self.write_definition(table)? };
+        let definition = if rtdb_query::sections::seek::is_changes(table) { self.erase_definition(table)? } else { self.write_definition(table)? };
         self.check_adapter_put_visibility(&definition, cells, valid)?;
         let valid = effective_valid(valid, cut.system_time)?;
         cells.sort_keys();

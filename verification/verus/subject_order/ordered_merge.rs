@@ -1,6 +1,6 @@
 //! Shared row comparisons and the engine’s ordered selection share one namespace in this proof.
 
-#[path = "../../../rust/crates/typed-engine/src/ordered_merge/selection.rs"]
+#[path = "../../../rust/crates/query/src/sections/ordered_merge/selection.rs"]
 pub mod selection;
 #[path = "../../../rust/crates/typed-model/src/ordered_merge/page.rs"]
 pub mod page;

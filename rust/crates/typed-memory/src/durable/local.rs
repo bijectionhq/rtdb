@@ -9,7 +9,7 @@ use {rtdb_frame_evidence::{certificate::SealedFrame, decision_log::{Claim, Creat
 use rtdb_typed_model::{
     changes::ChangeCursor, query::Query, submit::{Evidence, Head, Refusal, Submit},
 };
-use rtdb_typed_engine::read::{ReadRefusal, WorkClock};
+use rtdb_query::sections::read::{ReadRefusal, WorkClock};
 use {rtdb_storage_encoding::{coord::{TimedCut, Version}, hash::Digest}, rtdb_value::{codec::read_image, error::Anomaly, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, lapse::WitnessedLower}};
 
 use super::{
@@ -772,7 +772,7 @@ impl LocalDatabase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_engine::read::AnswerWitness;
+    use rtdb_query::sections::read::AnswerWitness;
     use rtdb_typed_model::{model::{ColumnDef, ColumnType, TableDef, TableName}, submit::Mutation};
     use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_domain::retry_identity::RetryIdentity};
 

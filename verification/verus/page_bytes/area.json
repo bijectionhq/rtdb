@@ -2,8 +2,8 @@
   "summary": "A page of rows takes every next row that fits under the caller's ceiling together with the cursor that a page ending there carries. It ends only after a row that it holds, and names the needed bytes of a first row that does not fit.",
   "caller_sources": [
     "rust/crates/typed-model/src/read/answer_charge.rs",
-    "rust/crates/typed-engine/src/read.rs",
-    "rust/crates/typed-engine/src/read/primary.rs"
+    "rust/crates/query/src/sections/read.rs",
+    "rust/crates/query/src/sections/read/primary.rs"
   ],
   "flags": [
     "--no-external-by-default"

@@ -20,7 +20,7 @@ use crate::{
         changes_open, history_window::{End, Start}, index_def::{total::{Bound as BoundOfTotal, Limit}, Total}, instant_series_edit::{span, Span}, sealed_range, valid_time_bound::Bound,
         ChangesOpen, ChangesRestored, Empty, AtomicAdd, HistoryWindow, NamedCut,
         AdvanceRetentionFloorRequest, ReadFootprint, Retract, SealedRange, ValidTimeBound,
-        read_footprint::Dependency, ChangeColumns, Filter, Predicate, Selection, Table, ValidSelect,
+        read_footprint::Dependency, projection::Columns, Filter, Predicate, Selection, Table, ValidSelect,
     },
 };
 
@@ -424,7 +424,7 @@ pub fn selected(wire: &Selection) -> SelectorForm<'_> {
     out.ids_only == ids_only, out.columns == columns,
 ))]
 pub fn selected_message(
-    table: Table, rows: SelectorRow, filter: Option<Filter>, ids_only: bool, columns: Option<ChangeColumns>,
+    table: Table, rows: SelectorRow, filter: Option<Filter>, ids_only: bool, columns: Option<Columns>,
 ) -> Selection {
     let SelectorRow { partition_in, partition_prefixes } = rows;
     Selection { table: Some(table), partition_in, partition_prefixes, filter, ids_only, columns }

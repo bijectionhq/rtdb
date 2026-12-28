@@ -11,7 +11,7 @@ pub mod v1 {
     pub struct TransactRequest {
         pub require: Vec<String>, pub within: Option<tables::HistoryWindow>, pub guards: Vec<tables::Guard>,
         pub mutations: Vec<tables::Mutation>, pub otherwise: Vec<tables::Mutation>, pub requires: Vec<tables::Guard>,
-        pub anchor: Option<sql::Anchor>, pub database: u8, pub retry_identity: Option<tables::RetryKey>,
+        pub anchor: Option<Anchor>, pub database: u8, pub retry_identity: Option<tables::RetryKey>,
         pub conditions: u64, pub rows: u8, pub bound: u8,
         pub basis_generation: u8, pub report_work: u8, pub incarnation: u8,
         pub blinding: u8, pub require_keeper_quorum: u8, pub expect_versions: u8, pub database_id: u8, pub history_pin: u8,
@@ -84,14 +84,14 @@ pub mod v1 {
         pub struct Table { pub schema: String, pub name: String }
         pub struct ValidSelect { pub select: u8 }
         pub struct Filter { pub filter: u8 }
-        pub struct ChangeColumns { pub names: Vec<String> }
+        pub mod projection { pub struct Columns { pub names: Vec<String> } }
         pub struct Predicate {
             pub table: Option<Table>, pub partition_in: Vec<Vec<u8>>, pub partition_prefixes: Vec<Vec<u8>>, pub valid: Option<ValidSelect>,
             pub filter: Option<Filter>,
         }
         pub struct Selection {
             pub table: Option<Table>, pub partition_in: Vec<Vec<u8>>, pub partition_prefixes: Vec<Vec<u8>>, pub filter: Option<Filter>,
-            pub ids_only: bool, pub columns: Option<ChangeColumns>,
+            pub ids_only: bool, pub columns: Option<projection::Columns>,
         }
         pub struct ReadFootprint {
             pub table: Option<Table>, pub partition_in: Vec<Vec<u8>>, pub partition_prefixes: Vec<Vec<u8>>, pub text_statistics_partition_limit: Option<bool>,
@@ -107,38 +107,35 @@ pub mod v1 {
     }
 
     /// The generated code represents `google.protobuf.Empty` as `()`.
-    pub mod sql {
-        /// These four are carried whole.
-        pub struct Anchor { pub group: u8, pub locality: u8 }
-        pub struct Schema { pub arrow_schema_ipc: Vec<u8> }
-        pub struct Ttl { pub duration_micros: Option<u64> }
-        pub struct Visibility { pub column: String }
-        /// Index and constraint payloads go intact to their own decoders.
-        pub struct Index { pub payload: u8 }
-        pub struct Constraint { pub payload: u8 }
-        pub mod declare {
-            pub enum Change {
-                Schema(super::Schema), Index(super::Index), Ttl(super::Ttl), Constraint(super::Constraint),
-                Drop(()), Visibility(super::Visibility), SingleScopePerTx(()), Erasable(()), History(i32),
-            }
+    /// These four are carried whole.
+    pub struct Anchor { pub group: u8, pub locality: u8 }
+    pub struct Schema { pub arrow_schema_ipc: Vec<u8> }
+    pub struct Ttl { pub duration_micros: Option<u64> }
+    pub struct Visibility { pub column: String }
+    /// Index and constraint payloads go intact to their own decoders.
+    pub struct Index { pub payload: u8 }
+    pub struct Constraint { pub payload: u8 }
+    pub mod declare {
+        pub enum Change {
+            Schema(super::Schema), Index(super::Index), Ttl(super::Ttl), Constraint(super::Constraint),
+            Drop(()), Visibility(super::Visibility), SingleScopePerTx(()), Erasable(()), History(i32),
         }
-        /// These two are carried whole.
-        pub struct Cell { pub value: u8 }
-        pub struct Basis { pub value: Vec<u8> }
-        pub struct ValidAt { pub at: Option<valid_at::At> }
-        pub mod valid_at { pub enum At { Micros(i64), TransactionTime(()) } }
-        pub struct CountBound { pub bound: Option<count_bound::Bound> }
-        pub mod count_bound { pub enum Bound { Cell(super::Cell), Unbounded(()) } }
-        pub struct GroupWidth { pub width: Option<group_width::Width> }
-        pub mod group_width { pub enum Width { PrefixBytes(u32), WholeValue(()) } }
-        pub struct CountAtMost {
-            pub table: String, pub index: String, pub n: u64, pub when: i32, pub lower: Option<CountBound>,
-            pub upper: Option<CountBound>, pub valid_at: Option<ValidAt>,
-        }
-        pub struct CountRangeConstraint {
-            pub index: String, pub n: u64, pub lower: Option<CountBound>, pub upper: Option<CountBound>, pub valid_at: Option<ValidAt>,
-        }
-        pub struct ChangesRestored { pub position: Option<Basis>, pub cap_micros: i64, pub at: Option<Basis> }
+    }
+    /// These two are carried whole.
+    pub struct Cell { pub value: u8 }
+    pub struct Basis { pub value: Vec<u8> }
+    pub struct ValidAt { pub at: Option<valid_at::At> }
+    pub mod valid_at { pub enum At { Micros(i64), TransactionTime(()) } }
+    pub struct CountBound { pub bound: Option<count_bound::Bound> }
+    pub mod count_bound { pub enum Bound { Cell(super::Cell), Unbounded(()) } }
+    pub struct GroupWidth { pub width: Option<group_width::Width> }
+    pub mod group_width { pub enum Width { PrefixBytes(u32), WholeValue(()) } }
+    pub struct CountAtMost {
+        pub table: String, pub index: String, pub n: u64, pub when: i32, pub lower: Option<CountBound>,
+        pub upper: Option<CountBound>, pub valid_at: Option<ValidAt>,
+    }
+    pub struct CountRangeConstraint {
+        pub index: String, pub n: u64, pub lower: Option<CountBound>, pub upper: Option<CountBound>, pub valid_at: Option<ValidAt>,
     }
 }
 

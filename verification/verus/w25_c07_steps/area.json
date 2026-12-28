@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/format-keys/src/log_record/scope.rs",
     "rust/crates/aws-dr/src/key_bucket.rs",
-    "rust/crates/typed-engine/src/total_basis.rs",
+    "rust/crates/query/src/sections/total_basis.rs",
     "rust/crates/cell-membership/src/membership/population.rs",
     "rust/crates/database/src/attached/driver.rs"
   ],
@@ -26,9 +26,9 @@
     "proof::key_bucket_step::spans_regions": "rust/crates/aws-dr/src/key_bucket_step.rs",
     "proof::key_bucket_step::serves": "rust/crates/aws-dr/src/key_bucket_step.rs",
     "proof::key_bucket_step::is_symmetric": "rust/crates/aws-dr/src/key_bucket_step.rs",
-    "proof::total_basis_step::is_measured": "rust/crates/typed-engine/src/total_basis_step.rs",
-    "proof::total_basis_step::clock_of": "rust/crates/typed-engine/src/total_basis_step.rs",
-    "proof::total_basis_step::is_open": "rust/crates/typed-engine/src/total_basis_step.rs",
+    "proof::total_basis_step::is_measured": "rust/crates/query/src/sections/total_basis_step.rs",
+    "proof::total_basis_step::clock_of": "rust/crates/query/src/sections/total_basis_step.rs",
+    "proof::total_basis_step::is_open": "rust/crates/query/src/sections/total_basis_step.rs",
     "proof::population_step::is_lapsed": "rust/crates/cell-membership/src/membership/population_step.rs",
     "proof::population_step::standing": "rust/crates/cell-membership/src/membership/population_step.rs",
     "proof::population_step::stood_through": "rust/crates/cell-membership/src/membership/population_step.rs",
@@ -236,14 +236,14 @@
       "defect": "Drops the sums of a total without groups.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/total_basis_step.rs",
+          "file": "rust/crates/query/src/sections/total_basis_step.rs",
           "find": "    groups > 0 || sums > 0\n",
           "replace": "    groups > 0 && sums > 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/total_basis_step.rs",
+          "file": "rust/crates/query/src/sections/total_basis_step.rs",
           "function": "is_measured",
           "category": "postcondition not satisfied"
         }
@@ -253,14 +253,14 @@
       "defect": "Reads a total without a frame at the start of time.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/total_basis_step.rs",
+          "file": "rust/crates/query/src/sections/total_basis_step.rs",
           "find": "None => cut,",
           "replace": "None => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/total_basis_step.rs",
+          "file": "rust/crates/query/src/sections/total_basis_step.rs",
           "function": "clock_of",
           "category": "postcondition not satisfied"
         }
@@ -270,14 +270,14 @@
       "defect": "Counts rows in an empty window.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/total_basis_step.rs",
+          "file": "rust/crates/query/src/sections/total_basis_step.rs",
           "find": "    width > 0\n",
           "replace": "    width >= 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/total_basis_step.rs",
+          "file": "rust/crates/query/src/sections/total_basis_step.rs",
           "function": "is_open",
           "category": "postcondition not satisfied"
         }

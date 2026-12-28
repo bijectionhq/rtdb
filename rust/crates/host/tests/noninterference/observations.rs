@@ -13,7 +13,7 @@ use prost::Message;
 use rtdb_adapter_api::{RtdbClient, v1::tables as data};
 use rtdb_index::{guard_token::GuardToken, read_token::{AnswerReadToken, AnswerRecipeToken, TokenPayload}};
 use rtdb_read_token::TokenSealer;
-use rtdb_wire::v1::sql as native;
+use rtdb_adapter_api::v1 as native;
 use tonic::{Code, Request, Status, metadata::MetadataMap, transport::Channel};
 
 use crate::{MAIN, PASSWORD, wire};
@@ -270,7 +270,7 @@ pub async fn native_query(channel: Channel, user: &str, database: &str, sql: &st
         user,
         rtdb_adapter_api::v1::QueryRequest {
             database: database.into(),
-            sql: sql.into(),
+            queries: vec![rtdb_adapter_api::v1::tables::Query::statement(sql)],
             identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(Default::default())),
             selector: Some(rtdb_adapter_api::v1::query_request::Selector::Latest(Default::default())),
             require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),

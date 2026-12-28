@@ -6,16 +6,10 @@ use vstd::prelude::*;
 pub mod checked;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod scope_admitted;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod join_runs;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod planning_step;
 
-pub use scope_admitted::{RejectionReason, SelectionBasis, StatsProvenance, StatsSource};
-pub use join_runs::{JoinStrategy, Run};
-pub use planning_step::ProbeAccess;
-use join_runs::JoinRuns;
+pub use scope_admitted::{RejectionReason, SelectionBasis};
 use checked::may_list;
 
 /// Maximum rejected alternative entries kept in one [`PlanReceipt`].
@@ -25,30 +19,22 @@ pub const MAX_REJECTED_ALTERNATIVES: usize = 8;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum PlanDomain {
     Scan,
-    JoinAccess,
-    JoinProbe,
-    JoinOrder,
     Group,
     Rank,
-    Window,
 }
 
 impl PlanDomain {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Scan => "scan",
-            Self::JoinAccess => "join_access",
-            Self::JoinProbe => "join_probe",
-            Self::JoinOrder => "join_order",
             Self::Group => "group",
             Self::Rank => "rank",
-            Self::Window => "window",
         }
     }
 }
 
 /// Closed vocabulary of native physical execution strategies across scans,
-/// joins, grouping, and ranking.
+/// grouping and ranking.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum PhysicalStrategy {
     // Scans
@@ -59,25 +45,8 @@ pub enum PhysicalStrategy {
     PrimaryColumnarScan,
     PartitionScan,
     WholeTableScan,
-    // Join access, in-memory probing, and multiway join order
-    JoinExistence,
-    JoinPoints,
-    JoinRuns,
-    JoinBatch,
-    ProbeBatch,
-    ProbeRun,
-    JoinNested,
-    JoinSeek,
-    JoinMerge,
-    JoinSorted,
-    JoinOrderCosted,
-    JoinOrderStatic,
     // Grouping
     GroupIndexOnly,
-    GroupMaintainedDelta,
-    GroupRetainedPages,
-    GroupOrderedSeek,
-    GroupMaterializedFold,
     // Ranking
     RankVectorApproximate,
     RankVectorExact,
@@ -85,70 +54,25 @@ pub enum PhysicalStrategy {
     RankSpatialDistance,
     RankTextBm25,
     RankFused,
-    // Partitioned windows
-    WindowStreamingIndex,
-    WindowTopKPerPartition,
-    WindowMaterializedSort,
 }
 
 impl PhysicalStrategy {
     pub const fn as_str(self) -> &'static str {
-        match self.domain() {
-            PlanDomain::Scan => self.as_str_scan(),
-            PlanDomain::JoinAccess => self.as_str_join_access(),
-            PlanDomain::JoinProbe | PlanDomain::JoinOrder => self.as_str_join_probe_order(),
-            PlanDomain::Group => self.as_str_group(),
-            PlanDomain::Rank => self.as_str_rank(),
-            PlanDomain::Window => self.as_str_window(),
-        }
-    }
-
-    const fn as_str_scan(self) -> &'static str {
         match self {
-            Self::NoAccess => "no_access", Self::PrimaryKeySeek => "primary_key_seek",
-            Self::OrderedIndexSeek => "ordered_index_seek", Self::UnitsSeek => "units_seek",
-            Self::PrimaryColumnarScan => "primary_columnar_scan", Self::PartitionScan => "partition_scan",
-            Self::WholeTableScan => "whole_table_scan", _ => "",
-        }
-    }
-
-    const fn as_str_join_access(self) -> &'static str {
-        match self {
-            Self::JoinExistence => "join_existence", Self::JoinPoints => "join_points",
-            Self::JoinRuns => "join_runs", Self::JoinBatch => "join_batch",
-            Self::ProbeBatch => "probe_batch", Self::ProbeRun => "probe_run", _ => "",
-        }
-    }
-
-    const fn as_str_join_probe_order(self) -> &'static str {
-        match self {
-            Self::JoinNested => "join_nested", Self::JoinSeek => "join_seek",
-            Self::JoinMerge => "join_merge", Self::JoinSorted => "join_sorted",
-            Self::JoinOrderCosted => "join_order_costed", Self::JoinOrderStatic => "join_order_static", _ => "",
-        }
-    }
-
-    const fn as_str_group(self) -> &'static str {
-        match self {
-            Self::GroupIndexOnly => "group_index_only", Self::GroupMaintainedDelta => "group_maintained_delta",
-            Self::GroupRetainedPages => "group_retained_pages", Self::GroupOrderedSeek => "group_ordered_seek",
-            Self::GroupMaterializedFold => "group_materialized_fold", _ => "",
-        }
-    }
-
-    const fn as_str_rank(self) -> &'static str {
-        match self {
-            Self::RankVectorApproximate => "rank_vector_approximate", Self::RankVectorExact => "rank_vector_exact",
-            Self::RankSpatialRegion => "rank_spatial_region", Self::RankSpatialDistance => "rank_spatial_distance",
-            Self::RankTextBm25 => "rank_text_bm25", Self::RankFused => "rank_fused", _ => "",
-        }
-    }
-
-    const fn as_str_window(self) -> &'static str {
-        match self {
-            Self::WindowStreamingIndex => "window_streaming_index",
-            Self::WindowTopKPerPartition => "window_top_k_per_partition",
-            Self::WindowMaterializedSort => "window_materialized_sort", _ => "",
+            Self::NoAccess => "no_access",
+            Self::PrimaryKeySeek => "primary_key_seek",
+            Self::OrderedIndexSeek => "ordered_index_seek",
+            Self::UnitsSeek => "units_seek",
+            Self::PrimaryColumnarScan => "primary_columnar_scan",
+            Self::PartitionScan => "partition_scan",
+            Self::WholeTableScan => "whole_table_scan",
+            Self::GroupIndexOnly => "group_index_only",
+            Self::RankVectorApproximate => "rank_vector_approximate",
+            Self::RankVectorExact => "rank_vector_exact",
+            Self::RankSpatialRegion => "rank_spatial_region",
+            Self::RankSpatialDistance => "rank_spatial_distance",
+            Self::RankTextBm25 => "rank_text_bm25",
+            Self::RankFused => "rank_fused",
         }
     }
 
@@ -157,15 +81,9 @@ impl PhysicalStrategy {
         match self {
             Self::NoAccess | Self::PrimaryKeySeek | Self::OrderedIndexSeek | Self::UnitsSeek
             | Self::PrimaryColumnarScan | Self::PartitionScan | Self::WholeTableScan => PlanDomain::Scan,
-            Self::JoinExistence | Self::JoinPoints | Self::JoinRuns | Self::JoinBatch
-            | Self::ProbeBatch | Self::ProbeRun => PlanDomain::JoinAccess,
-            Self::JoinNested | Self::JoinSeek | Self::JoinMerge | Self::JoinSorted => PlanDomain::JoinProbe,
-            Self::JoinOrderCosted | Self::JoinOrderStatic => PlanDomain::JoinOrder,
-            Self::GroupIndexOnly | Self::GroupMaintainedDelta | Self::GroupRetainedPages
-            | Self::GroupOrderedSeek | Self::GroupMaterializedFold => PlanDomain::Group,
+            Self::GroupIndexOnly => PlanDomain::Group,
             Self::RankVectorApproximate | Self::RankVectorExact | Self::RankSpatialRegion
             | Self::RankSpatialDistance | Self::RankTextBm25 | Self::RankFused => PlanDomain::Rank,
-            Self::WindowStreamingIndex | Self::WindowTopKPerPartition | Self::WindowMaterializedSort => PlanDomain::Window,
         }
     }
 
@@ -186,12 +104,8 @@ impl PhysicalStrategy {
         matches!(
             (domain, self.domain()),
             (PlanDomain::Scan, PlanDomain::Scan)
-                | (PlanDomain::JoinAccess, PlanDomain::JoinAccess)
-                | (PlanDomain::JoinProbe, PlanDomain::JoinProbe)
-                | (PlanDomain::JoinOrder, PlanDomain::JoinOrder)
                 | (PlanDomain::Group, PlanDomain::Group)
                 | (PlanDomain::Rank, PlanDomain::Rank)
-                | (PlanDomain::Window, PlanDomain::Window)
         )
     }
 }
@@ -259,7 +173,6 @@ impl RejectionReason {
             Self::StatisticsUnavailable => "statistics_unavailable",
             Self::UnsupportedShape => "unsupported_shape",
             Self::StatisticsStale => "statistics_stale",
-            Self::NonCommutingJoin => "non_commuting_join",
             _ => "",
         }
     }
@@ -332,74 +245,5 @@ impl PlanReceipt {
                 RejectionReason::HigherEstimatedCost | RejectionReason::SpeculationBudgetExhausted
             ),
         )
-    }
-}
-
-impl StatsProvenance {
-    pub const UNAVAILABLE: Self = Self {
-        source: StatsSource::Unavailable,
-        stats_cut: None,
-        cut_exact: false,
-        committed_only: false,
-        sketches_dropped: false,
-        includes_invisible_versions: false,
-        covers_hidden_rows: false,
-    };
-}
-
-/// How an equality join reads its right relation for one batch of distinct
-/// probes. Every access yields the same pairs in the same left-major,
-/// right-ascending order, observes every probe (absent ones included) and
-/// leaves the same predicate in the read set, so the choice never enters a
-/// cursor, a seal or an answer. Admission and scope admission are the caller's:
-/// it decides the facts in [`JoinAccessInputs`], this chooses the read.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum JoinAccess {
-    /// One grouped read counting matches per probe at the held cut. It
-    /// settles every probe in one window and needs no right row, so only a
-    /// join that emits no right row (semi, anti) may use it.
-    Existence,
-    /// One unique point lookup per probe. A relation that discloses rows one
-    /// at a time admits each point by itself; a unique index holds at most
-    /// one row per probe, so the probes are complete.
-    Points,
-    /// Exact-prefix index reads, one probe at a time. A per-row protected
-    /// relation refuses unordered membership ranges (`anyOf`), so a non-unique
-    /// index or a residual predicate reads each probe's own exact-prefix run
-    /// with ordinary per-row admission, staged overlays and residual filtering.
-    Runs,
-    /// One ordered membership range over the probes, truncated at the
-    /// window. A truncated window settles every probe below its last key.
-    Batch,
-}
-
-impl From<JoinStrategy> for PhysicalStrategy {
-    fn from(strategy: JoinStrategy) -> Self {
-        match strategy {
-            JoinStrategy::Nested => Self::JoinNested,
-            JoinStrategy::Seek => Self::JoinSeek,
-            JoinStrategy::Merge => Self::JoinMerge,
-            JoinStrategy::Sorted => Self::JoinSorted,
-        }
-    }
-}
-
-impl From<JoinAccess> for PhysicalStrategy {
-    fn from(access: JoinAccess) -> Self {
-        match access {
-            JoinAccess::Existence => Self::JoinExistence,
-            JoinAccess::Points => Self::JoinPoints,
-            JoinAccess::Runs => Self::JoinRuns,
-            JoinAccess::Batch => Self::JoinBatch,
-        }
-    }
-}
-
-impl From<ProbeAccess> for PhysicalStrategy {
-    fn from(access: ProbeAccess) -> Self {
-        match access {
-            ProbeAccess::Batch => Self::ProbeBatch,
-            ProbeAccess::Run => Self::ProbeRun,
-        }
     }
 }

@@ -10,7 +10,7 @@ use {
 
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey, front::{RangeFront, Reading}}};
 use rtdb_typed_model::{model::{Defined, Row, TableName, ValidTime}, read::{AdapterRow, OwnerSectionSource, ReadSections}};
-use rtdb_typed_engine::read::{KeyIndex, PrimaryWalk, RowUnits, RowWindow, SectionSource, VectorRouting};
+use rtdb_query::sections::read::{KeyIndex, PrimaryWalk, RowUnits, RowWindow, SectionSource, VectorRouting};
 use rtdb_budget::admission::Admission;
 
 use super::{CarryBook, Event, EventList, MemoryDatabase, State, Table, source_step, visible_slices, visible_slices_of};
@@ -265,7 +265,7 @@ pub(super) fn select_samples(
 }
 
 /// Every query of an embedded read goes to the shared evaluation.
-impl rtdb_typed_engine::storage::TypedReadView for MemorySections<'_> {}
+impl rtdb_query::sections::batch::TypedReadView for MemorySections<'_> {}
 
 impl SectionSource for MemorySections<'_> {
     fn expiry_at(&self) -> Timestamp { self.expiry_at }
@@ -277,12 +277,12 @@ impl SectionSource for MemorySections<'_> {
 
     fn vector_routing(&self) -> VectorRouting { VectorRouting::Exact }
 
-    async fn stage_progress(&self, key: &SectionKey) -> Result<rtdb_typed_engine::read::StageProgress> {
+    async fn stage_progress(&self, key: &SectionKey) -> Result<rtdb_query::sections::read::StageProgress> {
         let table = TableName::new(&key.table.schema, &key.table.table).ok_or_else(|| {
             Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A staged section names an invalid typed table")
         })?;
-        let table = self.state.tables.get(&table).ok_or_else(|| rtdb_typed_engine::read::unknown_table(&table))?;
-        Ok(rtdb_typed_engine::read::StageProgress { coverage: table.coverage(&key.identity, self.cut.system_time.0, self.erased), failure: None })
+        let table = self.state.tables.get(&table).ok_or_else(|| rtdb_query::sections::read::unknown_table(&table))?;
+        Ok(rtdb_query::sections::read::StageProgress { coverage: table.coverage(&key.identity, self.cut.system_time.0, self.erased), failure: None })
     }
 
     fn generation(&self, table: &TableRef) -> u64 {
@@ -315,7 +315,7 @@ impl SectionSource for MemorySections<'_> {
 
     async fn expiries(
         &self, table: &TableName, range: &KeyRange, wanted: std::num::NonZeroUsize, budget: &mut Budget,
-    ) -> Result<rtdb_typed_engine::read::ExpiryWindow> {
+    ) -> Result<rtdb_query::sections::read::ExpiryWindow> {
         let mut found = self.state.expiries_by_table.get(table).into_iter()
             .flat_map(|expiries| expiries.by_place.range(range.0.clone()..))
             .take_while(|key| KeySpan::of(range).holds(key));
@@ -324,7 +324,7 @@ impl SectionSource for MemorySections<'_> {
             budget.charge(key.len() as u64)?;
             entries.push(key.clone());
         }
-        Ok(rtdb_typed_engine::read::ExpiryWindow {
+        Ok(rtdb_query::sections::read::ExpiryWindow {
             last: entries.last().cloned(), examined: entries.len(), exhausted: found.next().is_none(), entries,
         })
     }
@@ -345,7 +345,7 @@ impl SectionSource for MemorySections<'_> {
         Ok(entries.into_iter().collect())
     }
 
-    async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, time: rtdb_typed_engine::read::RowTime, budget: &mut Budget) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
+    async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, time: rtdb_query::sections::read::RowTime, budget: &mut Budget) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
         if rtdb_buggify::buggify!("typed_memory.source.yield_before_rows", 80_000) {
             super::yield_read().await;
         }

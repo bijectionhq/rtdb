@@ -44,7 +44,6 @@
     "typed.held-answer",
     "typed.held-unit-erasure",
     "typed.indexed-sealed-changes",
-    "typed.join",
     "typed.live-section-repair",
     "typed.observation-standing",
     "typed.on-expire-fold",

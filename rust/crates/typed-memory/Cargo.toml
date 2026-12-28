@@ -20,7 +20,7 @@ verus = [
     "rtdb-index/verus",
     "rtdb-index-witness/verus",
     "rtdb-read-token/verus",
-    "rtdb-typed-engine/verus",
+    "rtdb-query/verus", "rtdb-typed-engine/verus",
     "rtdb-typed-model/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
@@ -43,6 +43,7 @@ rtdb-index.workspace = true
 rtdb-index-witness.workspace = true
 rtdb-read-token.workspace = true
 rtdb-scalar.workspace = true
+rtdb-query.workspace = true
 rtdb-typed-engine.workspace = true
 rtdb-typed-model.workspace = true
 rtdb-storage-encoding.workspace = true
@@ -54,7 +55,7 @@ uuid.workspace = true
 [dev-dependencies]
 rtdb-guidance.workspace = true
 rtdb-local-log.workspace = true
-rtdb-typed-engine = { workspace = true, features = ["test-support"] }
+rtdb-query = { workspace = true, features = ["test-support"] }
 bytes.workspace = true
 rtdb-geometry.workspace = true
 

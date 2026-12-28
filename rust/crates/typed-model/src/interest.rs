@@ -1,5 +1,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod scan;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub mod ordered_key;
 pub use scan::told_through;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod interest_step;

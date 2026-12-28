@@ -2,7 +2,7 @@
   "summary": "AWS credential binding, operator cases, recovery cadence, cancellation cuts, log trim prefixes and S3 object prefixes.",
   "caller_sources": [
     "rust/crates/s3/src/aws_credentials/mod.rs",
-    "rust/crates/typed-engine/src/read/operator_cases.rs",
+    "rust/crates/query/src/sections/read/operator_cases.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/assembly.rs",
     "rust/crates/effects/src/cancel.rs",
     "rust/crates/log/src/trim_basis.rs",
@@ -52,13 +52,13 @@
     "proof::prefix_step::without_base": "rust/crates/blob/src/key/prefix_step.rs",
     "proof::prefix_step::with_base": "rust/crates/blob/src/key/prefix_step.rs",
     "proof::prefix_step::plan": "rust/crates/blob/src/key/prefix_step.rs",
-    "proof::operator_cases_step::is_text": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
-    "proof::operator_cases_step::index_column": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
-    "proof::operator_cases_step::scalar_group": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
-    "proof::operator_cases_step::table_modes": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
-    "proof::operator_cases_step::page_limit": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
-    "proof::operator_cases_step::count_predicate": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
-    "proof::operator_cases_step::selection": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
+    "proof::operator_cases_step::is_text": "rust/crates/query/src/sections/read/operator_cases_step.rs",
+    "proof::operator_cases_step::index_column": "rust/crates/query/src/sections/read/operator_cases_step.rs",
+    "proof::operator_cases_step::scalar_group": "rust/crates/query/src/sections/read/operator_cases_step.rs",
+    "proof::operator_cases_step::table_modes": "rust/crates/query/src/sections/read/operator_cases_step.rs",
+    "proof::operator_cases_step::page_limit": "rust/crates/query/src/sections/read/operator_cases_step.rs",
+    "proof::operator_cases_step::count_predicate": "rust/crates/query/src/sections/read/operator_cases_step.rs",
+    "proof::operator_cases_step::selection": "rust/crates/query/src/sections/read/operator_cases_step.rs",
     "proof::laws::the_session_and_expiry_travel_together": "verification/verus/w27_c15_steps/laws.rs",
     "proof::laws::the_ordered_count_uses_a_numeric_index": "verification/verus/w27_c15_steps/laws.rs",
     "proof::laws::buckets_check_the_interval_used_by_holders": "verification/verus/w27_c15_steps/laws.rs",
@@ -684,14 +684,14 @@
       "defect": "Makes numeric columns textual.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
+          "file": "rust/crates/query/src/sections/read/operator_cases_step.rs",
           "find": "    match field { Field::Body => true, Field::Number | Field::Unindexed => false }\n",
           "replace": "    match field { Field::Body => true, Field::Number | Field::Unindexed => true }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
+          "file": "rust/crates/query/src/sections/read/operator_cases_step.rs",
           "function": "is_text",
           "category": "postcondition not satisfied"
         }
@@ -701,14 +701,14 @@
       "defect": "Indexes the scalar grouping column.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
+          "file": "rust/crates/query/src/sections/read/operator_cases_step.rs",
           "find": "    match index { Index::Ordered => Field::Number, Index::Text => Field::Body }\n",
           "replace": "    match index { Index::Ordered => Field::Unindexed, Index::Text => Field::Body }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
+          "file": "rust/crates/query/src/sections/read/operator_cases_step.rs",
           "function": "index_column",
           "category": "postcondition not satisfied"
         }
@@ -718,14 +718,14 @@
       "defect": "Groups on an indexed field.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
+          "file": "rust/crates/query/src/sections/read/operator_cases_step.rs",
           "find": "    Field::Unindexed\n",
           "replace": "    Field::Number\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
+          "file": "rust/crates/query/src/sections/read/operator_cases_step.rs",
           "function": "scalar_group",
           "category": "postcondition not satisfied"
         }
@@ -735,14 +735,14 @@
       "defect": "Disables expiration for the expiry case.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
+          "file": "rust/crates/query/src/sections/read/operator_cases_step.rs",
           "find": "    (false, true)\n",
           "replace": "    (false, false)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
+          "file": "rust/crates/query/src/sections/read/operator_cases_step.rs",
           "function": "table_modes",
           "category": "postcondition not satisfied"
         }
@@ -752,14 +752,14 @@
       "defect": "Requests empty pages.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
+          "file": "rust/crates/query/src/sections/read/operator_cases_step.rs",
           "find": "    10\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
+          "file": "rust/crates/query/src/sections/read/operator_cases_step.rs",
           "function": "page_limit",
           "category": "postcondition not satisfied"
         }
@@ -769,14 +769,14 @@
       "defect": "Excludes the first positive integer from the count.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
+          "file": "rust/crates/query/src/sections/read/operator_cases_step.rs",
           "find": "    (index_column(Index::Ordered), 0)\n",
           "replace": "    (index_column(Index::Ordered), 1)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
+          "file": "rust/crates/query/src/sections/read/operator_cases_step.rs",
           "function": "count_predicate",
           "category": "postcondition not satisfied"
         }
@@ -786,14 +786,14 @@
       "defect": "Reports successful operator selection as a failure.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
+          "file": "rust/crates/query/src/sections/read/operator_cases_step.rs",
           "find": "    match selected { Ok(operator) => Some(operator), Err(_) => None }\n",
           "replace": "    match selected { Ok(_) => None, Err(_) => None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
+          "file": "rust/crates/query/src/sections/read/operator_cases_step.rs",
           "function": "selection",
           "category": "postcondition not satisfied"
         }

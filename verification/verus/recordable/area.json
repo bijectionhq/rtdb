@@ -1,7 +1,7 @@
 {
   "summary": "Which answers may be held and compared again after a commit. The capture of an answer and the opening of a held one ask one function: no answer over a whole table, none that a replay could not give again, and a part of an aggregate only over committed rows of bounded places.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/query_witness.rs"
+    "rust/crates/query/src/sections/query_witness.rs"
   ],
   "flags": [
     "--no-external-by-default"

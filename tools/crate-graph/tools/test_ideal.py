@@ -137,12 +137,12 @@ class Architecture(unittest.TestCase):
         self.assertIn(feeds, ideal.LOGKEEPER_QUARANTINE)
         self.assertTrue(ideal.permits(feeds, 'rtdb-typed-engine', 'normal'))
         self.assertFalse(ideal.permits(feeds, 'rtdb-database', 'normal'))
-        self.assertFalse(ideal.permits('rtdb-database', 'rtdb-query', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-database', 'rtdb-query', 'normal'))
         self.assertFalse(ideal.permits('rtdb-identity-aws', 'rtdb-s3', 'normal'))
         self.assertFalse(ideal.permits('rtdb-s3', 'rtdb-identity', 'normal'))
         self.assertTrue(ideal.permits('rtdb-s3', 'rtdb-identity-records', 'normal'))
         self.assertFalse(ideal.permits('rtdb-trust', 'rtdb-net', 'normal'))
-        self.assertFalse(ideal.permits(feeds, 'rtdb-query', 'normal'))
+        self.assertTrue(ideal.permits(feeds, 'rtdb-query', 'normal'))
         for consumer in ('database', 'session', 'cell', 'adapter-services', 'native-api'):
             self.assertTrue(ideal.permits(f'rtdb-{consumer}', feeds, 'normal'))
         for contract in ('client', 'adapter-api', 'tx-contract'):
@@ -223,6 +223,8 @@ class Architecture(unittest.TestCase):
             self.assertFalse(ideal.permits(f'rtdb-{name}', 'rtdb-typed-engine', 'normal'), name)
         for name in ('tx', 'writer', 'database', 'typed-memory', 'embedded', 'adapter-services'):
             self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-typed-engine', 'normal'), name)
+        for name in ('typed-engine', 'typed-memory', 'embedded', 'adapter-services', 'tx', 'writer'):
+            self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-query', 'normal'), name)
         for name in ('sql', 'query', 'query-operators', 'session', 'resolve'):
             self.assertFalse(ideal.permits(f'rtdb-{name}', 'rtdb-typed-engine', 'normal'), name)
 
@@ -280,7 +282,7 @@ class Architecture(unittest.TestCase):
     def test_only_the_directory_adapter_opens_local_logkeeper(self):
         packages = {name: package() for name in ideal.MAP}
         packages['rtdb-embedded'] = package([
-            ('effects', 'dev'), ('frame-evidence', None), ('history', None), ('journal', None), ('local-log', None), ('typed-engine', None), ('typed-model', None), ('typed-memory', None), ('value', None),
+            ('effects', 'dev'), ('frame-evidence', None), ('history', None), ('journal', None), ('local-log', None), ('query', None), ('typed-engine', None), ('typed-model', None), ('typed-memory', None), ('value', None),
             ('log', None),
             ('typed-memory', 'dev'),
         ])
@@ -388,7 +390,7 @@ class Architecture(unittest.TestCase):
             source = repo / 'lib.rs'
             source.write_text('// maintained views\npub use rtdb_typed_model::query::Query; fn show(maintained: bool) {}')
             self.assertEqual(ideal.module_uses(packages, repo), set())
-            for module in ('operators', 'planning', 'workspace', 'algebra', 'replication', 'maintained'):
+            for module in ('seek', 'planning', 'workspace', 'algebra', 'replication', 'maintained'):
                 source.write_text(f'use rtdb_typed_model as model; pub use model::{{query::Query, {module} as leaked}};')
                 edge = ('module', 'lib.rs', f'rtdb-typed-model::{module}')
                 self.assertEqual(ideal.module_uses(packages, repo), {edge})
@@ -760,6 +762,13 @@ class Architecture(unittest.TestCase):
             deps['rtdb-local-log'].pop()
             deps['logkeeper-local'][0] = dict(name='logkeeper-keeper', kind='build')
             self.assertEqual(ideal.forbidden_edges(*resolved_graph(deps)), {('normal', src, 'logkeeper-keeper')})
+
+    def test_only_the_shared_query_engine_may_bring_an_executor_to_memory(self):
+        src = 'rtdb-typed-memory'
+        deps = {src: ['rtdb-query'], 'rtdb-query': ['rtdb-effects'], 'rtdb-effects': ['tokio'], 'tokio': []}
+        self.assertEqual(ideal.forbidden_edges(*resolved_graph(deps)), set())
+        deps[src].append('rtdb-effects')
+        self.assertIn(('normal', src, 'tokio'), ideal.forbidden_edges(*resolved_graph(deps)))
 
     def test_frame_evidence_may_synchronize_but_cannot_start_a_runtime(self):
         src = 'rtdb-typed-memory'

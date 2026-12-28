@@ -56,7 +56,7 @@ PROTOCOL_CLIENTS = {'client'}
 
 EMBEDDED_USES = {
     'rtdb-client-api', 'rtdb-domain', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-journal', 'rtdb-local-log', 'rtdb-storage-encoding',
-    'rtdb-typed-engine', 'rtdb-typed-memory', 'rtdb-typed-model', 'rtdb-value',
+    'rtdb-query', 'rtdb-typed-engine', 'rtdb-typed-memory', 'rtdb-typed-model', 'rtdb-value',
 }
 # The store of an embedded database: Logkeeper's local log, and the values and ports that it keeps.
 LOCAL_LOG_USES = {
@@ -126,17 +126,18 @@ USES = {
     'store-fs': 'blob',
     'erasure': 'file-rewrite gc',  # It carries out what collection decides.
     'maintenance': 'file-rewrite tx',  # It derives the sections of the typed tables with the derivation of the write path.
-    'writer': 'flush-cut writer-retention writer-index maintenance restore-plan tx typed-engine',  # Its read index scope and the adoption of bindings are judged there.
+    'writer': 'query flush-cut writer-retention writer-index maintenance restore-plan tx typed-engine',  # Its read index scope and the adoption of bindings are judged there.
     'sql': 'lang plan',  # It plans a query of another language through the port of `plan`.
     'xtql': 'lang plan',
     'plan': 'lang',
+    'typed-engine': 'query',  # Interest checks use the same section access as table reads.
     'eval': 'lang plan',
     'query-operators': 'eval lang scratch plan',
     'query-scan': 'blob unit-store plan',
-    'tx': 'typed-engine',  # The judge of typed writes, which the embedded and the hosted database share.
-    'adapter-feeds': 'typed-engine',  # It serves the typed storage port over persisted pages.
-    'database': 'adapter-feeds typed-engine',
-    'typed-memory': 'typed-engine typed-model',  # It serves the typed storage port over retained memory.
+    'tx': 'query typed-engine',  # The judge of typed writes, which the embedded and the hosted database share.
+    'adapter-feeds': 'query typed-engine',  # It serves the typed storage port over persisted pages.
+    'database': 'query adapter-feeds typed-engine',
+    'typed-memory': 'query typed-engine typed-model',  # It serves the typed storage port over retained memory.
     'resolve': 'database eval plan query sql tx unit-store',  # It implements the database's resolution port over the query engine.
     'cell-registers': 'cell-records head-look pool-feed',
     'cell-bridge': 'cell-registers',  # It answers the ports of the write path from the registers.
@@ -146,7 +147,7 @@ USES = {
     'session': 'adapter-feeds database trust',
     'adapter-api': 'trust',  # A client verifies a recovery receipt without key custody or storage.
     'adapter-server': 'grpc wire',
-    'adapter-services': 'pool-feed cell-ingress adapter-feeds adapter-server cell-records cell-registers grpc identity identity-records log net seal-history trust typed-engine',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-services': 'query pool-feed cell-ingress adapter-feeds adapter-server cell-records cell-registers grpc identity identity-records log net seal-history trust typed-engine',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api client-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'grpc grpc-flight lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
@@ -169,7 +170,7 @@ EXCLUSIVE_MODULES = {
     ('log', 'release_evidence'): {'reclaim-ledger'},  # What lets the log destroy records and keys.
 }
 # The SDK names the declarations of typed-model. Only RTDB executes the operators.
-CLIENT_INTERNAL_MODULES = {'algebra', 'maintained', 'operators', 'planning', 'replication', 'workspace'}
+CLIENT_INTERNAL_MODULES = {'algebra', 'maintained', 'planning', 'seek', 'replication', 'workspace'}
 CLIENT_MODULE_REASON = 'The public client declares requests and answers. The database owns operator and publication state.'
 MODULE_REASON = 'What this module makes is trusted unchecked, so only the crate that holds the evidence names it.'
 # What the `rtdb` binary takes: the process that a document names, the acts of an operator and the policies, each behind the crate
@@ -308,7 +309,7 @@ FORBIDDEN = {
     ('rtdb-ffi-sql', 'logkeeper-keeper'): 'Only Logkeeper’s local journal supplies the directory keeper and its key home.',
     ('rtdb-ffi-sql', 'parquet'): 'The directory ABI needs only the embedded engine and its local journal.',
     ('rtdb-restore-plan', 'tokio'): 'Passive decisions and memory reads use the caller’s executor.',
-    ('rtdb-typed-memory', 'tokio'): 'Frame evidence uses Tokio synchronization alone and memory reads use the caller’s executor.',
+    ('rtdb-typed-memory', 'tokio'): 'Only the query engine may bring an executor to memory reads. Frame evidence uses Tokio synchronization alone.',
     ('rtdb-cell-records', 'rustls'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-sql-indexes', 'rtdb-store'): 'Section objects are reached only through the captured section ports.',
     ('rtdb-sql-indexes', 'tokio'): 'Runtime and file access go through ports the host implements.',
@@ -528,6 +529,14 @@ def owned_external_paths(src, requests):
     return set()
 
 
+def runtime_owners(graph, src):
+    # The query engine owns execution. Check every other route from the memory store to a runtime,
+    # including dependencies reached independently by both the store and the engine.
+    if src == 'rtdb-typed-memory' and 'rtdb-query' in graph:
+        return {**graph, 'rtdb-query': dict(graph['rtdb-query'], dependencies=[])}
+    return graph
+
+
 def forbidden_edges(packages, meta=None):
     found = {(dep['kind'] or 'normal', src, dep['name'])
              for src, package in packages.items()
@@ -535,7 +544,7 @@ def forbidden_edges(packages, meta=None):
     # All external bans follow production links through the workspace. Only embedded artifacts
     # also prohibit transitive workspace crates. Direct bans above still cover every dependency kind.
     roots = set(EMBEDDED_ARTIFACTS) | {src for src, dst in FORBIDDEN if dst not in MAP}
-    linked = {src: production_features.closure(packages, src).reached for src in roots & packages.keys()}
+    linked = {src: production_features.closure(runtime_owners(packages, src), src).reached for src in roots & packages.keys()}
     found |= {('normal', src, dst) for src, reached in linked.items() for dst in reached
               if (src, dst) in FORBIDDEN and (src in EMBEDDED_ARTIFACTS or dst not in MAP)}
     if not meta or not meta.get('resolve'):
@@ -569,7 +578,7 @@ def forbidden_edges(packages, meta=None):
             # Dev and build dependencies can request features of their own. They do not
             # enable every optional dependency that some other workspace member uses.
             extra = [dep for dep in package['dependencies'] if dep['kind'] == kind]
-            links = production_features.closure(graph, src, extra_dependencies=extra)
+            links = production_features.closure(runtime_owners(graph, src), src, extra_dependencies=extra)
             paths = owned_external_paths(src, links.requests) if kind == 'normal' else set()
             prefixes = {path[:i] for path in paths for i in range(1, len(path))}
             # A package reached through its owner and through a second consumer must be checked twice.

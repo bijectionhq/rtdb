@@ -16,7 +16,7 @@ use rtdb_tx::typed::cells;
 use rtdb_typed_model::{
     changes::{PutOrigin, WriterChangeCursor}, model::{Defined, TableName},
 };
-use rtdb_typed_engine::read::unknown_table;
+use rtdb_query::sections::read::unknown_table;
 use {
     rtdb_storage_encoding::coord::Version,
     rtdb_value::error::Result,

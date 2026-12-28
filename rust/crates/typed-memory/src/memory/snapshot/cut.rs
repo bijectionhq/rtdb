@@ -15,7 +15,7 @@ use rtdb_typed_model::{
 use {rtdb_storage_encoding::id::TableRef, rtdb_domain::table_versions::TableVersions};
 use serde::{Serialize, de::DeserializeOwned};
 
-use super::{*, stats::StatsStep};
+use super::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_step;
@@ -344,7 +344,6 @@ struct TableEdit<'a> {
     /// Whether its definition is written with it.
     redefined: bool,
     rows: Edits<&'a Vec<u8>, &'a EventList>,
-    stats: StatsStep<'a>,
 }
 
 impl<'a> TableEdit<'a> {
@@ -355,17 +354,11 @@ impl<'a> TableEdit<'a> {
             Some(prior) => Edits::of(&prior.rows.0, &next.rows.0),
             None => Edits { gone: Vec::new(), put: next.rows.iter().collect() },
         };
-        let (redefined, recounted) = Self::renewed(prior, next);
-        let stats = StatsStep::between(prior.filter(|_| !recounted).map(|prior| &prior.stats), &next.stats);
-        let same = prior.is_some_and(|prior| (prior.defined_at, prior.generation) == (next.defined_at, next.generation));
-        if cut_step::omit_table(same, recounted, rows.is_empty(), stats.keeps()) { return None; }
-        Some(Self { name, prior, next, redefined, rows, stats })
-    }
-
-    /// Whether the definition of a table is written with it, and whether its statistics are counted again.
-    fn renewed(prior: Option<&Table>, next: &Table) -> (bool, bool) {
         let redefined = prior.is_none_or(|prior| prior.def != next.def);
-        (redefined, cut_step::recount_stats(redefined, prior.is_none_or(|prior| prior.visibility != next.visibility)))
+        let visibility_changed = prior.is_none_or(|prior| prior.visibility != next.visibility);
+        let same = prior.is_some_and(|prior| (prior.defined_at, prior.generation) == (next.defined_at, next.generation));
+        if cut_step::omit_table(same, redefined, visibility_changed, rows.is_empty()) { return None; }
+        Some(Self { name, prior, next, redefined, rows })
     }
 
     fn encode(&self, out: &mut impl std::io::Write) -> Result<()> {
@@ -375,7 +368,7 @@ impl<'a> TableEdit<'a> {
         for (key, events) in &self.rows.put {
             encode_row(key, self.prior.and_then(|prior| prior.rows.get(key)), events, out)?;
         }
-        self.stats.encode(out)
+        Ok(())
     }
 }
 
@@ -442,9 +435,7 @@ fn decode_table(
         TableSource::Undefined => return Err(invalid()),
     };
     (table.defined_at, table.visibility, table.generation) = (defined_at, visibility, generation);
-    let turned = decode_rows(input, &mut table, cut, closed)?;
-    table.stats = stats::TableStats::default();
-    table.stats = stats::TableStats::decode_step(input, prior.as_ref().map(|prior| &prior.stats), &table, &turned)?;
+    decode_rows(input, &mut table, cut, closed)?;
     if redefined { state.insert_table(name.clone(), table); } else { state.tables.insert(name.clone(), Arc::new(table)); }
     Ok(name)
 }
@@ -457,32 +448,27 @@ fn decode_definition(redefined: bool, name: &TableName, definitions: &mut impl I
     Ok(Some(def))
 }
 
-/// Turns the rows of a table, and returns what each of them held before and holds now.
-fn decode_rows(input: &mut &[u8], table: &mut Table, cut: u64, closed: &BTreeSet<KeyId>) -> Result<Vec<stats::TurnedRow>> {
+fn decode_rows(input: &mut &[u8], table: &mut Table, cut: u64, closed: &BTreeSet<KeyId>) -> Result<()> {
     let (gone, count): (Vec<Vec<u8>>, usize) = snapshot_read!(input);
-    let mut turned = Vec::new();
     for key in gone {
-        let held = table.rows.get(&key).cloned().ok_or_else(invalid)?;
+        if !table.rows.contains_key(&key) { return Err(invalid()); }
         table.forget(&key);
-        turned.push((Some(held), None));
     }
     let mut last: Option<Vec<u8>> = None;
     for _ in 0..count {
-        let (key, prior, events) = decode_row(input, table, cut, closed)?;
-        if !snapshot_step::row_new(events.len(), last.is_some_and(|last| last >= key)) { return Err(invalid()); }
-        turned.push((prior, Some(events)));
+        let (key, event_count) = decode_row(input, table, cut, closed)?;
+        if !snapshot_step::row_new(event_count, last.is_some_and(|last| last >= key)) { return Err(invalid()); }
         last = Some(key);
     }
-    Ok(turned)
+    Ok(())
 }
 
 fn decode_row(
     input: &mut &[u8], table: &mut Table, cut: u64, closed: &BTreeSet<KeyId>,
-) -> Result<(Vec<u8>, Option<EventList>, EventList)> {
+) -> Result<(Vec<u8>, usize)> {
     let (key, purged, gone, changed, added): (Vec<u8>, bool, Vec<usize>, usize, usize) = snapshot_read!(input);
     rtdb_storage_encoding::row_key::split_key(&key).ok_or_else(invalid)?;
-    let prior = table.rows.get(&key).cloned();
-    let mut events = prior.clone().unwrap_or_default();
+    let mut events = table.rows.get(&key).cloned().unwrap_or_default();
     if !cut_w40_step::slots_stand(&gone, events.len()) { return Err(invalid()); }
     decode_changed(input, &key, purged, closed, changed, &mut events)?;
     let rewritten = cut_step::rewrite_prefix(changed, gone.len());
@@ -490,8 +476,9 @@ fn decode_row(
     events.purged = purged;
     let first = cut_w40_step::first_turned(rewritten, events.len());
     for _ in 0..added { decode_added(input, &key, purged, cut, closed, &mut events)?; }
-    if !table.turn_row(&key, events.clone(), first) { return Err(invalid()); }
-    Ok((key, prior, events))
+    let count = events.len();
+    if !table.turn_row(&key, events, first) { return Err(invalid()); }
+    Ok((key, count))
 }
 
 /// Puts the content that an erase left into the versions that it changed.

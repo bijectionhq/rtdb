@@ -259,17 +259,15 @@ message QueryWork {
 // Carries zero raw internal estimates, protected literals, or hidden counts.
 message PlanReceipt {
   enum PlanDomain {
+    reserved 2 to 4, 7;
     PLAN_DOMAIN_UNSPECIFIED = 0;
     SCAN = 1;
-    JOIN_ACCESS = 2;
-    JOIN_PROBE = 3;
-    JOIN_ORDER = 4;
     GROUP = 5;
     RANK = 6;
-    WINDOW = 7;
   }
 
   enum PhysicalStrategy {
+    reserved 8 to 19, 21 to 24, 31 to 33;
     PHYSICAL_STRATEGY_UNSPECIFIED = 0;
     NO_ACCESS = 1;
     PRIMARY_KEY_SEEK = 2;
@@ -278,32 +276,13 @@ message PlanReceipt {
     PRIMARY_COLUMNAR_SCAN = 5;
     PARTITION_SCAN = 6;
     WHOLE_TABLE_SCAN = 7;
-    JOIN_EXISTENCE = 8;
-    JOIN_POINTS = 9;
-    JOIN_RUNS = 10;
-    JOIN_BATCH = 11;
-    PROBE_BATCH = 12;
-    PROBE_RUN = 13;
-    JOIN_NESTED = 14;
-    JOIN_SEEK = 15;
-    JOIN_MERGE = 16;
-    JOIN_SORTED = 17;
-    JOIN_ORDER_COSTED = 18;
-    JOIN_ORDER_STATIC = 19;
     GROUP_INDEX_ONLY = 20;
-    GROUP_MAINTAINED_DELTA = 21;
-    GROUP_RETAINED_PAGES = 22;
-    GROUP_ORDERED_SEEK = 23;
-    GROUP_MATERIALIZED_FOLD = 24;
     RANK_VECTOR_APPROXIMATE = 25;
     RANK_VECTOR_EXACT = 26;
     RANK_SPATIAL_REGION = 27;
     RANK_SPATIAL_DISTANCE = 28;
     RANK_TEXT_BM25 = 29;
     RANK_FUSED = 30;
-    WINDOW_STREAMING_INDEX = 31;
-    WINDOW_TOP_K_PER_PARTITION = 32;
-    WINDOW_MATERIALIZED_SORT = 33;
   }
 
   enum SelectionBasis {
@@ -317,6 +296,7 @@ message PlanReceipt {
   }
 
   enum RejectionReason {
+    reserved 23;
     REJECTION_REASON_UNSPECIFIED = 0;
     DISALLOWED_BY_DISCLOSURE = 1;
     REQUIRES_EXACT_ANSWER = 2;
@@ -340,7 +320,6 @@ message PlanReceipt {
     STATISTICS_UNAVAILABLE = 20;
     UNSUPPORTED_SHAPE = 21;
     STATISTICS_STALE = 22;
-    NON_COMMUTING_JOIN = 23;
   }
 
   message RejectedCandidate {

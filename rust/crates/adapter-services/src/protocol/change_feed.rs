@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use bijection_effects::WallTime;
 use rtdb_database::delivery::cleared::Cleared;
-use rtdb_typed_engine::read::ReadReport;
+use rtdb_query::sections::read::ReadReport;
 
 use super::{
     Verb,
@@ -124,7 +124,7 @@ pub fn answers(reply: &rtdb_adapter_api::v1::ChangesFrame) -> bool {
     change_feed_step::requires_release(match &reply.outcome {
         None => Event::Missing,
         Some(Outcome::Page(_) | Outcome::IndexedPage(_) | Outcome::RegistryChanged(_)
-            | Outcome::ArrowIpc(_) | Outcome::Trailer(_) | Outcome::ScanRestored(_)) => Event::Page,
+            | Outcome::ArrowIpc(_) | Outcome::Trailer(_)) => Event::Page,
         Some(Outcome::Refusal(_)) => Event::Refusal,
         Some(Outcome::Restored(_)) => Event::Restored,
         Some(Outcome::FloorsAdvanced(_)) => Event::FloorsAdvanced,

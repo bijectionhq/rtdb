@@ -2101,7 +2101,7 @@ async fn an_answer_from_before_a_retired_erase_is_an_invalid_witness() -> Result
         filter::{Predicate, ValidSelect}, model::TableDef, query::{Answer, Query, Shape}, read::TypedAnswer,
         submit::{Evidence, Guard, Refusal},
     };
-    use rtdb_typed_engine::query_witness::QueryReplay;
+    use rtdb_query::sections::query_witness::QueryReplay;
 
     let count = Query {
         predicate: Predicate {

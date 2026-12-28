@@ -1,10 +1,10 @@
 //! The values that a live view holds have a lawful order, so its ordered maps answer for them, whatever their types are.
 
-use std::{cmp::Ordering, collections::BTreeMap};
+use std::cmp::Ordering;
 
 use crate::{
-    bags::{adjust, all_held, copies}, bytes_laws::the_bytes_of_a_value_end, comparison::{comparison, same},
-    group_key::said_of, group_laws::{one_group_is_said_once, same_group}, lookup::stands, model::Value,
+    bytes_laws::the_bytes_of_a_value_end,
+    group_key::said_of, group_laws::{one_group_is_said_once, same_group}, model::Value,
     value_bytes::{Said, code, sound}, value_laws::{a_tie_is_one_value, placed, reversed, stored_bytes_sort_as_values},
     value_order::rank_of, written_laws::{the_written_order_is_mirrored, the_written_order_is_transitive},
     written_order::is_ordered, written_value::*,
@@ -13,7 +13,7 @@ use vstd::{
     laws_cmp::{obeys_cmp, obeys_cmp_ord, obeys_cmp_partial_ord, obeys_partial_cmp_spec_properties},
     laws_eq::{obeys_eq, obeys_eq_spec_properties},
     prelude::*,
-    std_specs::{btree::*, cmp::{OrdSpec, PartialEqSpec, PartialOrdSpec}},
+    std_specs::cmp::{OrdSpec, PartialEqSpec, PartialOrdSpec},
 };
 
 verus! {
@@ -115,26 +115,4 @@ fn a_distinct_value_has_one_entry(one: &Value, other: &Value) -> (out: Option<bo
     }
     Some(matches!(left.cmp(&right), Ordering::Equal))
 }
-
-/// WRITTEN-VALUE-3. The bags of a live view ask for a lawful order, and the values that ship have one: a bag that begins empty
-/// and takes one value holds its copies.
-fn a_live_view_holds_its_values_soundly(value: WrittenValue, delta: i64) -> (out: BTreeMap<WrittenValue, i64>)
-    requires delta > 0,
-    ensures stands(&out), all_held(out@), copies(out@, value) == delta,
-{
-    let ghost given = value;
-    let mut out: BTreeMap<WrittenValue, i64> = BTreeMap::new();
-    proof {
-        written_values_are_ordered();
-        comparison::<WrittenValue>();
-        assert(stands(&out));
-        assert(all_held(out@));
-        assert(copies(out@, given) == 0);
-        assert(same(given, given));
-    }
-    let taken = adjust(&mut out, value, delta);
-    assert(taken is Ok);
-    out
-}
-
 }

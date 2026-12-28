@@ -229,7 +229,7 @@ pub fn selection_to_wire(selection: &Selection) -> proto::Selection {
         SelectorRow { partition_in: keys_to_wire(&selection.partition_in), partition_prefixes: keys_to_wire(&selection.partition_prefixes) },
         selection.filter.as_ref().map(filter_to_wire),
         ids_only,
-        columns.map(|names| proto::ChangeColumns { names: names.iter().cloned().collect() }),
+        columns.map(|names| proto::projection::Columns { names: names.iter().cloned().collect() }),
     )
 }
 

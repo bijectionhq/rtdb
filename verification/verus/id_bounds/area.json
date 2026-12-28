@@ -1,8 +1,8 @@
 {
   "summary": "The bounds that a query over rows puts on ids. A read of single rows looks up every row that the terms of its filter can take: each such row has one of the named ids. A page that ended early is held as the whole answer to its query over just the keys that it looked at: the bound adds none and loses none, and it is used only where ids tell how far the page got.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/read.rs",
-    "rust/crates/typed-engine/src/query_witness.rs"
+    "rust/crates/query/src/sections/read.rs",
+    "rust/crates/query/src/sections/query_witness.rs"
   ],
   "flags": [
     "--cfg",
@@ -23,11 +23,11 @@
     "proof::point_ids::one_id": "rust/crates/typed-model/src/read/point_ids.rs",
     "proof::point_ids::point_ids": "rust/crates/typed-model/src/read/point_ids.rs",
     "proof::point_ids::ids_compare": "rust/crates/typed-model/src/read/point_ids.rs",
-    "proof::early_page::ids_tell_how_far": "rust/crates/typed-engine/src/query_witness/early_page.rs",
-    "proof::early_page::through": "rust/crates/typed-engine/src/query_witness/early_page.rs",
-    "proof::early_page::one_place_walks_by_id": "rust/crates/typed-engine/src/query_witness/early_page.rs",
-    "proof::early_page::the_bound_holds_what_was_met": "rust/crates/typed-engine/src/query_witness/early_page.rs",
-    "proof::early_page::a_term_joins": "rust/crates/typed-engine/src/query_witness/early_page.rs"
+    "proof::early_page::ids_tell_how_far": "rust/crates/query/src/sections/query_witness/early_page.rs",
+    "proof::early_page::through": "rust/crates/query/src/sections/query_witness/early_page.rs",
+    "proof::early_page::one_place_walks_by_id": "rust/crates/query/src/sections/query_witness/early_page.rs",
+    "proof::early_page::the_bound_holds_what_was_met": "rust/crates/query/src/sections/query_witness/early_page.rs",
+    "proof::early_page::a_term_joins": "rust/crates/query/src/sections/query_witness/early_page.rs"
   },
   "controls": {
     "a_value_that_is_no_id_is_skipped": {
@@ -68,14 +68,14 @@
       "defect": "A page that ended between two slices of a row is held as if it had shown all of them.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query_witness/early_page.rs",
+          "file": "rust/crates/query/src/sections/query_witness/early_page.rs",
           "find": "Some(at) => at == i64::MAX, None => true",
           "replace": "Some(_) => true, None => true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query_witness/early_page.rs",
+          "file": "rust/crates/query/src/sections/query_witness/early_page.rs",
           "function": "ids_tell_how_far",
           "category": "postcondition not satisfied"
         }
@@ -85,14 +85,14 @@
       "defect": "A page is held by a cursor that names a place outside of its query.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query_witness/early_page.rs",
+          "file": "rust/crates/query/src/sections/query_witness/early_page.rs",
           "find": "places == 1 && named && whole",
           "replace": "places == 1 && whole"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query_witness/early_page.rs",
+          "file": "rust/crates/query/src/sections/query_witness/early_page.rs",
           "function": "ids_tell_how_far",
           "category": "postcondition not satisfied"
         }
@@ -102,14 +102,14 @@
       "defect": "An early page is held for keys that it never looked at.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query_witness/early_page.rs",
+          "file": "rust/crates/query/src/sections/query_witness/early_page.rs",
           "find": "    terms.push(bound);",
           "replace": "    if descending { terms.push(bound); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query_witness/early_page.rs",
+          "file": "rust/crates/query/src/sections/query_witness/early_page.rs",
           "function": "through",
           "category": "precondition not satisfied"
         }
@@ -153,14 +153,14 @@
       "defect": "through returns an empty conjunction instead of the bounded filter.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query_witness/early_page.rs",
+          "file": "rust/crates/query/src/sections/query_witness/early_page.rs",
           "find": "    Filter::And(terms)\n}",
           "replace": "    let _ = terms;\n    Filter::And(Vec::new())\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query_witness/early_page.rs",
+          "file": "rust/crates/query/src/sections/query_witness/early_page.rs",
           "function": "through",
           "category": "postcondition not satisfied"
         }

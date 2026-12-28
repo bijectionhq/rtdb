@@ -165,7 +165,7 @@ pub mod algebra { pub use crate::{algebra_cut as cut, algebra_heap as heap}; }
 #[path = "../../../rust/crates/storage-encoding/src/rows.rs"]
 pub mod rows;
 
-#[path = "../../../rust/crates/typed-engine/src/ordered_merge/selection.rs"]
+#[path = "../../../rust/crates/query/src/sections/ordered_merge/selection.rs"]
 pub mod selection;
 #[path = "../../../rust/crates/typed-model/src/ordered_merge/page.rs"]
 pub mod page;
@@ -176,29 +176,17 @@ pub mod keyset;
 pub mod ordered_merge { pub use crate::{keyset, page, position}; }
 pub mod query {
     pub mod tuple_expr { pub use crate::value_order::{self, compare_values}; }
-    pub mod equijoin { pub use crate::join_key::{self, JoinKey}; }
 }
 
-#[path = "../../../rust/crates/typed-model/src/query/equijoin/join_key.rs"]
+#[path = "../../../rust/crates/typed-model/src/interest/ordered_key.rs"]
 pub mod join_key;
+pub mod interest { pub use crate::join_key as ordered_key; }
 #[path = "../../../rust/crates/scalar/src/comparison.rs"]
 pub mod comparison;
 #[path = "../../../rust/crates/scalar/src/lookup.rs"]
 pub mod lookup;
 #[path = "../../../rust/crates/typed-model/src/maintained/counts.rs"]
 pub mod counts;
-#[path = "../../../rust/crates/typed-engine/src/operators/maintained/bags.rs"]
-pub mod bags;
-#[path = "../../../rust/crates/typed-model/src/maintained/shown.rs"]
-pub mod shown;
-#[path = "../../../rust/crates/typed-engine/src/operators/maintained/keyed_bags.rs"]
-pub mod keyed_bags;
-
-#[path = "../../../rust/crates/typed-model/src/planning/join_runs.rs"]
-pub mod join_runs;
-#[path = "../join_runs/laws.rs"]
-pub mod run_laws;
-
 #[path = "../join_key/laws.rs"]
 pub mod key_laws;
 

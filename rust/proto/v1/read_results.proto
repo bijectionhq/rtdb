@@ -277,16 +277,8 @@ message SpeculativeReadHeader {
   uint64 position = 2;
 }
 
-// The rows of a join, each with a value for every column that the request named.
-message JoinRows {
-  message Row { repeated TypedValue values = 1; }
-  repeated Row rows = 1;
-  // Whether rows follow the last one, because of the limit or of the 8 MiB that one answer holds. The next page skips
-  // the rows that the caller has, at this cut.
-  bool more = 2;
-}
-
 message ReadPage {
+  reserved 24;
   Cut cut = 1;
   // One answer per query, in request order.
   repeated Answer answers = 2;
@@ -331,8 +323,6 @@ message ReadPage {
   // holds no writer signature and omits it; ask for cut evidence there.
   SignedCut signed_cut = 22;
   reserved 23;
-  // Present exactly if the request asked for a join.
-  JoinRows join = 24;
   // Present on the first page when the request carried expect_versions: the versions in force at cut.
   // Absent when expect_versions checked none and the bounded history of the versions no longer reaches back to cut.
   TableVersions versions = 25;
@@ -345,4 +335,3 @@ message LookupRows {
     RetainedFloorReply retained_floor = 6;
   }
 }
-

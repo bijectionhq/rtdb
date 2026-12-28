@@ -1,65 +1,18 @@
-//! The key of a joined row: one rule for a live join and a fresh one, and a lawful order.
-
-use std::{cmp::Ordering, collections::BTreeMap};
+use std::cmp::Ordering;
 
 use crate::{
-    comparison::{comparison, same}, keyed_bags::{copies_at, sound, take}, lookup::stands, shown::{Shown, shown_are_ordered},
-    join_key::*, join_runs::JoinStrategy, keyset::{a_chained_position, a_mirrored_position}, model::Value, page::reversed,
-    position::lawful, run_laws::{every_way_gives_the_join, joined}, seek::term::ordered, value_laws,
+    join_key::*, keyset::{a_chained_position, a_mirrored_position}, model::Value, page::reversed,
+    position::lawful, seek::term::ordered, value_laws,
     value_order::rank_of,
 };
 use vstd::{
     laws_cmp::{obeys_cmp, obeys_cmp_ord, obeys_cmp_partial_ord, obeys_partial_cmp_spec_properties},
     laws_eq::{obeys_eq, obeys_eq_spec_properties},
     prelude::*,
-    std_specs::{btree::*, cmp::{OrdSpec, PartialEqSpec, PartialOrdSpec}},
+    std_specs::cmp::{OrdSpec, PartialEqSpec, PartialOrdSpec},
 };
 
 verus! {
-
-spec fn some_fault<E>(parts: Seq<Result<Value, E>>, count: int) -> bool {
-    exists|at: int| 0 <= at < count && fault_at(#[trigger] parts[at], at) is Some
-}
-
-proof fn the_first_fault_is_found<E>(parts: Seq<Result<Value, E>>, count: int)
-    requires 0 <= count <= parts.len(),
-    ensures first_fault(parts, count) is Some == some_fault(parts, count),
-    decreases count,
-{
-    if count > 0 {
-        the_first_fault_is_found(parts, count - 1);
-        if some_fault(parts, count) {
-            let at = choose|at: int| 0 <= at < count && fault_at(#[trigger] parts[at], at) is Some;
-            if at < count - 1 { assert(some_fault(parts, count - 1)); }
-        }
-        if fault_at(parts[count - 1], count - 1) is Some { assert(some_fault(parts, count)); }
-    }
-}
-
-/// JOIN-KEY-1. Whether a row fails its join depends on no order of the components. Under standard equality a NULL among them
-/// always wins, before the failure or behind it, and the row joins nothing.
-proof fn null_wins_wherever_it_stands<E>(parts: Seq<Result<Value, E>>)
-    requires 0 < parts.len() <= MAX_JOIN_KEYS,
-    ensures
-        said(parts, KeyEquality::Standard) is Err == (!holds_null(parts) && some_fault(parts, parts.len() as int)),
-        said(parts, KeyEquality::Standard) == Ok::<Option<Seq<Value>>, KeyFault<E>>(None) <==> holds_null(parts),
-        said(parts, KeyEquality::Exact) is Err == some_fault(parts, parts.len() as int),
-        said(parts, KeyEquality::Exact) != Ok::<Option<Seq<Value>>, KeyFault<E>>(None),
-{
-    the_first_fault_is_found(parts, parts.len() as int);
-}
-
-/// JOIN-KEY-2. A live join and a fresh one, which compute the same components, give a row the same key or both fail.
-fn a_live_key_is_a_fresh_key<E>(live: Vec<Result<Value, E>>, fresh: Vec<Result<Value, E>>, equality: KeyEquality)
-    -> (out: (Result<Option<JoinKey>, KeyFault<E>>, Result<Option<JoinKey>, KeyFault<E>>))
-    requires live@ == fresh@,
-    ensures
-        out.0 is Err == out.1 is Err,
-        out.0 matches Ok(one) ==> out.1 matches Ok(other) && one is Some == other is Some
-            && (one is Some ==> one->Some_0.parts() == other->Some_0.parts()),
-{
-    (of_row(live, equality), of_row(fresh, equality))
-}
 
 /// Values of different kinds stand by their kinds, and two of a kind without an order tie.
 proof fn kinds_come_first(a: Value, b: Value)
@@ -105,7 +58,7 @@ pub(crate) proof fn values_are_ordered()
     }
 }
 
-proof fn two_keys(a: JoinKey, b: JoinKey)
+proof fn two_keys(a: OrderedKey, b: OrderedKey)
     ensures key_order(a, b) == reversed(key_order(b, a)),
 {
     values_are_ordered();
@@ -114,7 +67,7 @@ proof fn two_keys(a: JoinKey, b: JoinKey)
     a_mirrored_position(in_order(), a.parts(), b.parts());
 }
 
-proof fn three_keys(a: JoinKey, b: JoinKey, c: JoinKey)
+proof fn three_keys(a: OrderedKey, b: OrderedKey, c: OrderedKey)
     requires key_order(a, b) != Ordering::Less, key_order(b, c) != Ordering::Less,
     ensures
         key_order(a, c) != Ordering::Less,
@@ -127,27 +80,25 @@ proof fn three_keys(a: JoinKey, b: JoinKey, c: JoinKey)
     a_chained_position(in_order(), a.parts(), b.parts(), c.parts());
 }
 
-/// JOIN-KEY-3. The order of keys is total, transitive and one with their equality. The proofs over the ways to join ask for
-/// this, and an ordered map does.
 pub proof fn keys_are_ordered()
-    ensures obeys_cmp::<JoinKey>(), obeys_cmp::<&JoinKey>(),
+    ensures obeys_cmp::<OrderedKey>(), obeys_cmp::<&OrderedKey>(),
 {
     reveal(obeys_eq_spec_properties);
     reveal(obeys_partial_cmp_spec_properties);
     reveal(obeys_cmp_partial_ord);
     reveal(obeys_cmp_ord);
-    assert forall|x: JoinKey, y: JoinKey| #[trigger] x.eq_spec(&y) <==> y.eq_spec(&x) by { two_keys(x, y); }
-    assert forall|x: JoinKey, y: JoinKey, z: JoinKey| x.eq_spec(&y) && #[trigger] y.eq_spec(&z)
+    assert forall|x: OrderedKey, y: OrderedKey| #[trigger] x.eq_spec(&y) <==> y.eq_spec(&x) by { two_keys(x, y); }
+    assert forall|x: OrderedKey, y: OrderedKey, z: OrderedKey| x.eq_spec(&y) && #[trigger] y.eq_spec(&z)
         implies #[trigger] x.eq_spec(&z) by {
         three_keys(x, y, z);
     }
-    assert(obeys_eq_spec_properties::<JoinKey>());
-    assert(obeys_eq::<JoinKey>());
-    assert forall|x: JoinKey, y: JoinKey| #[trigger] x.partial_cmp_spec(&y) == Some(Ordering::Less)
+    assert(obeys_eq_spec_properties::<OrderedKey>());
+    assert(obeys_eq::<OrderedKey>());
+    assert forall|x: OrderedKey, y: OrderedKey| #[trigger] x.partial_cmp_spec(&y) == Some(Ordering::Less)
         <==> y.partial_cmp_spec(&x) == Some(Ordering::Greater) by {
         two_keys(x, y);
     }
-    assert forall|x: JoinKey, y: JoinKey, z: JoinKey|
+    assert forall|x: OrderedKey, y: OrderedKey, z: OrderedKey|
         x.partial_cmp_spec(&y) == Some(Ordering::Less) && #[trigger] y.partial_cmp_spec(&z) == Some(Ordering::Less)
         implies #[trigger] x.partial_cmp_spec(&z) == Some(Ordering::Less) by {
         two_keys(x, y);
@@ -155,49 +106,15 @@ pub proof fn keys_are_ordered()
         two_keys(x, z);
         three_keys(z, y, x);
     }
-    assert forall|x: JoinKey, y: JoinKey, z: JoinKey|
+    assert forall|x: OrderedKey, y: OrderedKey, z: OrderedKey|
         x.partial_cmp_spec(&y) == Some(Ordering::Greater) && #[trigger] y.partial_cmp_spec(&z) == Some(Ordering::Greater)
         implies #[trigger] x.partial_cmp_spec(&z) == Some(Ordering::Greater) by {
         three_keys(x, y, z);
     }
-    assert(obeys_partial_cmp_spec_properties::<JoinKey>());
-    assert(obeys_cmp_partial_ord::<JoinKey>());
-    assert(obeys_cmp_ord::<JoinKey>());
+    assert(obeys_partial_cmp_spec_properties::<OrderedKey>());
+    assert(obeys_cmp_partial_ord::<OrderedKey>());
+    assert(obeys_cmp_ord::<OrderedKey>());
     broadcast use vstd::laws_cmp::lemma_ref_obeys_cmp_spec;
-    assert(obeys_cmp::<&JoinKey>());
+    assert(obeys_cmp::<&OrderedKey>());
 }
-
-/// JOIN-KEY-4. By the keys of a query each way to join gives the join, with no premise left.
-fn every_way_joins_by_keys(
-    left: &Vec<Option<JoinKey>>, right: &Vec<Option<JoinKey>>, wanted: JoinStrategy, reached: usize,
-) -> (out: Vec<(usize, usize)>)
-    ensures out@ == joined(left@, right@),
-{
-    proof { keys_are_ordered(); }
-    every_way_gives_the_join(left, right, wanted, reached)
-}
-
-/// JOIN-KEY-5. The sides of a live join ask for lawful orders, and the keys and tuples that ship have them: a side that begins
-/// empty and takes one tuple holds its copies under its key.
-fn a_live_join_holds_its_rows_soundly<T>(key: JoinKey, row: Shown<T>, delta: i64) -> (out: BTreeMap<JoinKey, BTreeMap<Shown<T>, i64>>)
-    requires delta > 0,
-    ensures sound(&out), copies_at(out@, key, row) == delta,
-{
-    let ghost (given, wanted) = (key, row);
-    let mut out: BTreeMap<JoinKey, BTreeMap<Shown<T>, i64>> = BTreeMap::new();
-    proof {
-        keys_are_ordered();
-        shown_are_ordered::<T>();
-        comparison::<JoinKey>();
-        comparison::<Shown<T>>();
-        assert(stands(&out));
-        assert(sound(&out));
-        assert(copies_at(out@, given, wanted) == 0);
-        assert(same(given, given) && same(wanted, wanted));
-    }
-    let taken = take(&mut out, key, row, delta);
-    assert(taken is Ok);
-    out
-}
-
 }

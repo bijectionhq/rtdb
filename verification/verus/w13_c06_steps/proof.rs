@@ -10,7 +10,7 @@ mod ranked_seed_step;
 mod tuple_step;
 #[path = "../../../rust/crates/scalar/src/decimal128/decimal128_step.rs"]
 mod decimal128_step;
-#[path = "../../../rust/crates/typed-engine/src/text/text_step.rs"]
+#[path = "../../../rust/crates/query/src/sections/text/text_step.rs"]
 mod text_step;
 
 mod laws;

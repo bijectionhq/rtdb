@@ -30,10 +30,10 @@
   "caller_sources": [
     "rust/crates/typed-model/src/filter.rs",
     "rust/crates/typed-model/src/filter/leaf.rs",
-    "rust/crates/typed-engine/src/filter/cells.rs",
-    "rust/crates/typed-engine/src/read/primary.rs",
+    "rust/crates/query/src/sections/filter/cells.rs",
+    "rust/crates/query/src/sections/read/primary.rs",
     "rust/crates/typed-model/src/index_projection.rs",
-    "rust/crates/typed-engine/src/operators/seek.rs",
+    "rust/crates/query/src/sections/index_seek.rs",
     "rust/crates/typed-model/src/changes.rs",
     "rust/crates/typed-model/src/filter/operand.rs",
     "rust/crates/typed-model/src/query/tuple_expr.rs"
@@ -85,10 +85,10 @@
     "proof::meaning::one": "rust/crates/typed-model/src/filter/meaning.rs",
     "proof::meaning::decided_and": "rust/crates/typed-model/src/filter/meaning.rs",
     "proof::meaning::decided": "rust/crates/typed-model/src/filter/meaning.rs",
-    "proof::mask::one_more_value": "rust/crates/typed-engine/src/filter/mask.rs",
-    "proof::mask::within": "rust/crates/typed-engine/src/filter/mask.rs",
-    "proof::mask::joined": "rust/crates/typed-engine/src/filter/mask.rs",
-    "proof::mask::masked": "rust/crates/typed-engine/src/filter/mask.rs",
+    "proof::mask::one_more_value": "rust/crates/query/src/sections/filter/mask.rs",
+    "proof::mask::within": "rust/crates/query/src/sections/filter/mask.rs",
+    "proof::mask::joined": "rust/crates/query/src/sections/filter/mask.rs",
+    "proof::mask::masked": "rust/crates/query/src/sections/filter/mask.rs",
     "proof::meaning::compared": "rust/crates/typed-model/src/filter/meaning.rs",
     "proof::meaning::listed": "rust/crates/typed-model/src/filter/meaning.rs",
     "proof::meaning::begun": "rust/crates/typed-model/src/filter/meaning.rs",
@@ -108,18 +108,18 @@
     "proof::meaning::shown": "rust/crates/typed-model/src/filter/meaning.rs",
     "proof::meaning::position": "rust/crates/typed-model/src/filter/meaning.rs",
     "proof::meaning::starts_with": "rust/crates/typed-model/src/filter/meaning.rs",
-    "proof::kernels::one_order": "rust/crates/typed-engine/src/filter/kernels.rs",
-    "proof::kernels::a_row_holds_what_it_lists": "rust/crates/typed-engine/src/filter/kernels.rs",
-    "proof::kernels::present": "rust/crates/typed-engine/src/filter/kernels.rs",
-    "proof::kernels::paired": "rust/crates/typed-engine/src/filter/kernels.rs",
-    "proof::kernels::counted": "rust/crates/typed-engine/src/filter/kernels.rs",
-    "proof::kernels::number": "rust/crates/typed-engine/src/filter/kernels.rs",
-    "proof::kernels::compare": "rust/crates/typed-engine/src/filter/kernels.rs",
-    "proof::kernels::beginnable": "rust/crates/typed-engine/src/filter/kernels.rs",
-    "proof::kernels::beginning": "rust/crates/typed-engine/src/filter/kernels.rs",
-    "proof::kernels::starts_with": "rust/crates/typed-engine/src/filter/kernels.rs",
-    "proof::kernels::lists": "rust/crates/typed-engine/src/filter/kernels.rs",
-    "proof::kernels::contains": "rust/crates/typed-engine/src/filter/kernels.rs",
+    "proof::kernels::one_order": "rust/crates/query/src/sections/filter/kernels.rs",
+    "proof::kernels::a_row_holds_what_it_lists": "rust/crates/query/src/sections/filter/kernels.rs",
+    "proof::kernels::present": "rust/crates/query/src/sections/filter/kernels.rs",
+    "proof::kernels::paired": "rust/crates/query/src/sections/filter/kernels.rs",
+    "proof::kernels::counted": "rust/crates/query/src/sections/filter/kernels.rs",
+    "proof::kernels::number": "rust/crates/query/src/sections/filter/kernels.rs",
+    "proof::kernels::compare": "rust/crates/query/src/sections/filter/kernels.rs",
+    "proof::kernels::beginnable": "rust/crates/query/src/sections/filter/kernels.rs",
+    "proof::kernels::beginning": "rust/crates/query/src/sections/filter/kernels.rs",
+    "proof::kernels::starts_with": "rust/crates/query/src/sections/filter/kernels.rs",
+    "proof::kernels::lists": "rust/crates/query/src/sections/filter/kernels.rs",
+    "proof::kernels::contains": "rust/crates/query/src/sections/filter/kernels.rs",
     "proof::cells::read": "verification/verus/filter_meaning/cells.rs",
     "proof::cells::text": "verification/verus/filter_meaning/cells.rs",
     "proof::cells::bytes": "verification/verus/filter_meaning/cells.rs",
@@ -369,14 +369,14 @@
       "defect": "The answer of joined terms is the one that no term gives.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/filter/mask.rs",
+          "file": "rust/crates/query/src/sections/filter/mask.rs",
           "find": "        }\n    }\n    Ok(acc)\n}",
           "replace": "        }\n    }\n    { let _ = acc; Ok(kernels::filled(page, !every)) }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/filter/mask.rs",
+          "file": "rust/crates/query/src/sections/filter/mask.rs",
           "function": "joined",
           "category": "postcondition not satisfied"
         }
@@ -466,7 +466,7 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/filter/mask.rs",
+          "file": "rust/crates/query/src/sections/filter/mask.rs",
           "function": "masked",
           "category": "postcondition not satisfied"
         },
@@ -491,14 +491,14 @@
       "defect": "NOT IN over a page keeps the rows without the field.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/filter/mask.rs",
+          "file": "rust/crates/query/src/sections/filter/mask.rs",
           "find": "kernels::filled(page, false) } else { kernels::present(page, column) };",
           "replace": "kernels::filled(page, false) } else { kernels::filled(page, true) };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/filter/mask.rs",
+          "file": "rust/crates/query/src/sections/filter/mask.rs",
           "function": "within",
           "category": "invariant not satisfied before loop"
         }
@@ -508,14 +508,14 @@
       "defect": "NOT over a conjunction keeps only the rows on which every term is false.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/filter/mask.rs",
+          "file": "rust/crates/query/src/sections/filter/mask.rs",
           "find": "joined(page, terms, want, want)",
           "replace": "joined(page, terms, want, true)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/filter/mask.rs",
+          "file": "rust/crates/query/src/sections/filter/mask.rs",
           "function": "masked",
           "category": "postcondition not satisfied"
         }
@@ -938,14 +938,14 @@
       "defect": "Every row of a page without the column holds a value for it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/filter/kernels.rs",
+          "file": "rust/crates/query/src/sections/filter/kernels.rs",
           "find": "            None => filled(page, false),\n        },\n    };",
           "replace": "            None => filled(page, true),\n        },\n    };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/filter/kernels.rs",
+          "file": "rust/crates/query/src/sections/filter/kernels.rs",
           "function": "present",
           "category": "assertion failed"
         }
@@ -955,14 +955,14 @@
       "defect": "Arrow compares two decimals of different scales by their coefficients.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/filter/kernels.rs",
+          "file": "rust/crates/query/src/sections/filter/kernels.rs",
           "find": "=> *scale == *given,",
           "replace": "=> *scale <= *given,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/filter/kernels.rs",
+          "file": "rust/crates/query/src/sections/filter/kernels.rs",
           "function": "paired",
           "category": "postcondition not satisfied"
         }
@@ -972,14 +972,14 @@
       "defect": "A text is compared with a number cell by cell.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/filter/kernels.rs",
+          "file": "rust/crates/query/src/sections/filter/kernels.rs",
           "find": "        (Cells::Starts(_), Value::Timestamp(_)) => true,\n        _ => false,",
           "replace": "        (Cells::Starts(_), Value::Timestamp(_)) => true,\n        _ => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/filter/kernels.rs",
+          "file": "rust/crates/query/src/sections/filter/kernels.rs",
           "function": "counted",
           "category": "postcondition not satisfied"
         }
@@ -989,14 +989,14 @@
       "defect": "A row that is valid from the first instant has no start, so it passes no test of it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/filter/kernels.rs",
+          "file": "rust/crates/query/src/sections/filter/kernels.rs",
           "find": "None => Value::Timestamp(i64::MIN),",
           "replace": "None => Value::Null,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/filter/kernels.rs",
+          "file": "rust/crates/query/src/sections/filter/kernels.rs",
           "function": "number",
           "category": "postcondition not satisfied"
         }
@@ -1006,14 +1006,14 @@
       "defect": "A comparison that no kernel answers keeps every row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/filter/kernels.rs",
+          "file": "rust/crates/query/src/sections/filter/kernels.rs",
           "find": "if !counted(&held, value) { return Err(unsupported()); }",
           "replace": "if !counted(&held, value) { return Ok(filled(page, true)); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/filter/kernels.rs",
+          "file": "rust/crates/query/src/sections/filter/kernels.rs",
           "function": "compare",
           "category": "postcondition not satisfied"
         }
@@ -1023,14 +1023,14 @@
       "defect": "A text is taken for a prefix of bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/filter/kernels.rs",
+          "file": "rust/crates/query/src/sections/filter/kernels.rs",
           "find": "        (Cells::Bytes(_), Value::Binary(_)) => true,\n        (Cells::Ids(_), Value::Binary(_)) => true,",
           "replace": "        (Cells::Bytes(_), Value::Utf8(_)) => true,\n        (Cells::Ids(_), Value::Binary(_)) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/filter/kernels.rs",
+          "file": "rust/crates/query/src/sections/filter/kernels.rs",
           "function": "beginnable",
           "category": "postcondition not satisfied"
         }
@@ -1040,14 +1040,14 @@
       "defect": "Every text begins with the prefix.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/filter/kernels.rs",
+          "file": "rust/crates/query/src/sections/filter/kernels.rs",
           "find": "Some(leaf::text_begins(text, prefix.as_str()))",
           "replace": "Some(leaf::text_begins(text, text))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/filter/kernels.rs",
+          "file": "rust/crates/query/src/sections/filter/kernels.rs",
           "function": "beginning",
           "category": "postcondition not satisfied"
         }
@@ -1057,14 +1057,14 @@
       "defect": "A prefix test that no kernel answers keeps every row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/filter/kernels.rs",
+          "file": "rust/crates/query/src/sections/filter/kernels.rs",
           "find": "if !beginnable(&held, prefix) { return Err(unsupported()); }",
           "replace": "if !beginnable(&held, prefix) { return Ok(filled(page, true)); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/filter/kernels.rs",
+          "file": "rust/crates/query/src/sections/filter/kernels.rs",
           "function": "starts_with",
           "category": "postcondition not satisfied"
         }
@@ -1074,14 +1074,14 @@
       "defect": "A row holds each unit that a guard asks for.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/filter/kernels.rs",
+          "file": "rust/crates/query/src/sections/filter/kernels.rs",
           "find": "        i += 1;\n    }\n    false\n}",
           "replace": "        i += 1;\n    }\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/filter/kernels.rs",
+          "file": "rust/crates/query/src/sections/filter/kernels.rs",
           "function": "lists",
           "category": "postcondition not satisfied"
         }
@@ -1091,14 +1091,14 @@
       "defect": "A containment test over another column keeps every row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/filter/kernels.rs",
+          "file": "rust/crates/query/src/sections/filter/kernels.rs",
           "find": "        _ => return Err(unsupported()),\n    };\n    let units",
           "replace": "        _ => return Ok(filled(page, true)),\n    };\n    let units"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/filter/kernels.rs",
+          "file": "rust/crates/query/src/sections/filter/kernels.rs",
           "function": "contains",
           "category": "postcondition not satisfied"
         }

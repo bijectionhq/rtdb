@@ -3,8 +3,7 @@
 //! [`compare_values`] ties 5, 5.0 and 5.00, so a group of rows can hold several forms of its key, and of its least and its
 //! greatest value. Which form an answer shows depends on the rows alone: this order puts an integer before a decimal that
 //! ties with it, and a decimal before one with more places. MIN shows its least value, MAX its greatest, and a group shows
-//! in each column of its key what MIN over that column shows. A query folds its rows by [`takes_over`], in any order, and a
-//! live view keeps the values that it holds in an ordered map by [`super::WrittenValue`]. The Verus area is `written_order`.
+//! in each column of its key what MIN over that column shows. A query folds its rows by [`takes_over`], in any order. The Verus area is `written_order`.
 //!
 //! A vector, a point, a list, a struct and a geometry have no order. Whatever answers which of two values comes first
 //! refuses them by [`in_order`]: MIN, MAX and the terms of an ORDER BY and of a rank. Groups, DISTINCT and partitions

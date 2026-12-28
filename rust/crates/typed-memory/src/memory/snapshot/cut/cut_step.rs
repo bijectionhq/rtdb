@@ -48,16 +48,10 @@ pub(super) fn sample_before(left: i64, right: i64) -> bool {
     left < right
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (redefined || visibility_changed)))]
-// lean-link: memory_cut = RTDB.Recovery.MemoryCut.recountStats
-pub(super) fn recount_stats(redefined: bool, visibility_changed: bool) -> bool {
-    redefined || visibility_changed
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same && !recount && rows_empty && stats_kept)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same && !redefined && !visibility_changed && rows_empty)))]
 // lean-link: memory_cut = RTDB.Recovery.MemoryCut.omitTable
-pub(super) fn omit_table(same: bool, recount: bool, rows_empty: bool, stats_kept: bool) -> bool {
-    same && !recount && rows_empty && stats_kept
+pub(super) fn omit_table(same: bool, redefined: bool, visibility_changed: bool, rows_empty: bool) -> bool {
+    same && !redefined && !visibility_changed && rows_empty
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (version_matches && interval_matches)))]

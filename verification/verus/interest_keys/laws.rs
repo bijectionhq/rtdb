@@ -9,7 +9,7 @@ use crate::{
     id::Iid,
     interval_tree::{self, Ranked, flip},
     iid_order::iids_are_ordered,
-    join_key::{JoinKey, copies, in_order, key_order, key_order_under_is, parts_order_is, placed, under, value_order},
+    join_key::{OrderedKey, copies, in_order, key_order, key_order_under_is, parts_order_is, placed, under, value_order},
     key_laws::{keys_are_ordered, three_values, two_values, values_are_ordered},
     keyset::{a_chained_position, a_mirrored_position, between, shorter},
     model::{Row as Stored, Value},
@@ -50,19 +50,19 @@ fn posting_budget_survives_fanout(destinations: usize) {
 
 /// INTEREST-KEYS-1. The positions of rows serve as the bounds of a range under every order.
 proof fn positions_are_bounds(by: By)
-    ensures interval_tree::lawful::<JoinKey, By>(by),
+    ensures interval_tree::lawful::<OrderedKey, By>(by),
 {
     let keys = under(descending(by@));
     values_are_ordered();
     assert(keys.ord == in_order().ord);
-    assert forall|a: JoinKey, b: JoinKey| #[trigger] by.rank(a, b) == between(keys, a.parts(), b.parts()) by {
+    assert forall|a: OrderedKey, b: OrderedKey| #[trigger] by.rank(a, b) == between(keys, a.parts(), b.parts()) by {
         key_order_under_is(descending(by@), a, b);
     }
     reveal(interval_tree::lawful);
-    assert forall|a: JoinKey, b: JoinKey| #[trigger] by.rank(a, b) == flip(by.rank(b, a)) by {
+    assert forall|a: OrderedKey, b: OrderedKey| #[trigger] by.rank(a, b) == flip(by.rank(b, a)) by {
         a_mirrored_position(keys, a.parts(), b.parts());
     }
-    assert forall|a: JoinKey, b: JoinKey, c: JoinKey|
+    assert forall|a: OrderedKey, b: OrderedKey, c: OrderedKey|
         #[trigger] by.rank(a, b) != Ordering::Greater && #[trigger] by.rank(b, c) != Ordering::Greater implies
             by.rank(a, c) != Ordering::Greater
             && ((by.rank(a, c) == Ordering::Equal) == (by.rank(a, b) == Ordering::Equal && by.rank(b, c) == Ordering::Equal)) by {
@@ -102,24 +102,24 @@ pub(crate) proof fn the_index_files_by_lawful_keys()
     ensures
         obeys_cmp::<Vec<u8>>(), obeys_cmp::<Iid>(), obeys_cmp::<RowId>(), obeys_cmp::<Values>(),
         plain::<Vec<u8>>(), plain::<Iid>(),
-        premises::<RowId, Columns, Values, By, JoinKey>(),
+        premises::<RowId, Columns, Values, By, OrderedKey>(),
 {
     broadcast use group_laws_cmp;
     byte_strings_are_ordered();
     iids_are_ordered();
     row_ids_are_ordered();
     keys_are_ordered();
-    assert(obeys_cmp::<Arc<JoinKey>>());
+    assert(obeys_cmp::<Arc<OrderedKey>>());
     columns_group();
-    assert forall|a: By, b: By, x: JoinKey, y: JoinKey| a.alike(&b) implies #[trigger] a.rank(x, y) == #[trigger] b.rank(x, y) by {
+    assert forall|a: By, b: By, x: OrderedKey, y: OrderedKey| a.alike(&b) implies #[trigger] a.rank(x, y) == #[trigger] b.rank(x, y) by {
         assert(descending(a@) =~= descending(b@));
     }
-    assert forall|by: By| #[trigger] interval_tree::lawful::<JoinKey, By>(by) by { positions_are_bounds(by); }
+    assert forall|by: By| #[trigger] interval_tree::lawful::<OrderedKey, By>(by) by { positions_are_bounds(by); }
 }
 
 /// INTEREST-KEYS-3. A stored row reads alike under columns and orders that say the same.
 pub(crate) proof fn a_row_reads_alike<'a>()
-    ensures reads_alike::<Columns, Values, By, JoinKey, &'a Stored>(),
+    ensures reads_alike::<Columns, Values, By, OrderedKey, &'a Stored>(),
 {
     assert forall|row: &'a Stored, a: Columns, b: Columns, read: Option<Values>| #[trigger] a.alike(&b) && #[trigger] row.tells(a, read)
         implies row.tells(b, read) by {
@@ -127,7 +127,7 @@ pub(crate) proof fn a_row_reads_alike<'a>()
             assert forall|i: int| 0 <= i < a@.len() implies fields(*row, a@)[i] == fields(*row, b@)[i] by { assert(a@[i]@ == b@[i]@); }
         }
     }
-    assert forall|row: &'a Stored, a: By, b: By, read: Option<JoinKey>| #[trigger] a.alike(&b) && #[trigger] row.stands_at(a, read)
+    assert forall|row: &'a Stored, a: By, b: By, read: Option<OrderedKey>| #[trigger] a.alike(&b) && #[trigger] row.stands_at(a, read)
         implies row.stands_at(b, read) by {
         assert(stand(*row, a@) =~= stand(*row, b@)) by {
             assert forall|i: int| 0 <= i < a@.len() + 1 implies stand(*row, a@)[i] == stand(*row, b@)[i] by {
@@ -161,7 +161,7 @@ proof fn equal_steps_settle(steps: Steps, len: int)
 /// INTEREST-KEYS-4. An interest that asks for values is found by every row whose cells tie with them, as the filter compares
 /// them, at every place where it is listed.
 pub(crate) fn a_row_that_ties_is_found(
-    table: Table<Vec<u8>, RowId, Columns, Values, By, JoinKey>, to: Destinations<Vec<u8>>, columns: Columns, values: Values, id: u64,
+    table: Table<Vec<u8>, RowId, Columns, Values, By, OrderedKey>, to: Destinations<Vec<u8>>, columns: Columns, values: Values, id: u64,
     place: Vec<u8>, family: Vec<u8>, name: RowId, row: &Stored,
 )
     requires
@@ -174,7 +174,7 @@ pub(crate) fn a_row_that_ties_is_found(
         a_row_reads_alike();
     }
     let mut table = table;
-    let shape: Shape<RowId, Columns, Values, By, JoinKey> = Shape::Values { columns, values };
+    let shape: Shape<RowId, Columns, Values, By, OrderedKey> = Shape::Values { columns, values };
     enlist(&mut table, &to, &shape, id);
     let mut images: Vec<&Stored> = Vec::new();
     images.push(row);

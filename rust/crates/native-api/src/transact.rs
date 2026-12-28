@@ -13,7 +13,8 @@ use rtdb_session::txn::ClientKey;
 use tonic::Status;
 
 use rtdb_storage_encoding::reach::limit_of;
-use rtdb_wire::{told::field::{present, Refused}, v1::sql as proto};
+use rtdb_wire::told::field::{present, Refused};
+use rtdb_adapter_api::v1 as proto;
 
 use crate::native_fields::{self, CountForm, CountGuardForm, WindowForm, WriteForm};
 
@@ -489,7 +490,7 @@ fn table(name: &str) -> Result<TableRef, Status> {
     TableRef::parse(name).map_err(rtdb_wire::grpc::anomaly)
 }
 
-fn basis(basis: proto::Basis) -> Result<Basis, Status> {
+fn basis(basis: rtdb_wire::v1::Basis) -> Result<Basis, Status> {
     Basis::from_bytes(&basis.value).map_err(rtdb_wire::grpc::anomaly)
 }
 

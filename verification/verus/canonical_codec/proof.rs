@@ -30,7 +30,7 @@ pub mod family_birth;
 pub mod conflict_header;
 #[path = "../../../rust/crates/typed-engine/src/place_census/stored.rs"]
 pub mod census_cursor;
-#[path = "../../../rust/crates/typed-engine/src/text/stored.rs"]
+#[path = "../../../rust/crates/query/src/sections/text/stored.rs"]
 pub mod posting_suffix;
 #[path = "../../../rust/crates/frame-evidence/src/frame_header/decision_kind.rs"]
 pub mod decision_kind;

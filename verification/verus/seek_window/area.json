@@ -1,8 +1,8 @@
 {
   "summary": "The window that a typed seek reads for the comparisons on one column of an ordered index: it holds exactly the present values that satisfy every comparison but the <> ones, no absent value once one of them cuts, and behind an equality prefix no key that the prefix does not begin.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/operators/seek.rs",
-    "rust/crates/typed-engine/src/read.rs"
+    "rust/crates/query/src/sections/index_seek.rs",
+    "rust/crates/query/src/sections/read.rs"
   ],
   "flags": [
     "--cfg",
@@ -16,27 +16,27 @@
     "window"
   ],
   "required_functions": {
-    "proof::window::beside": "rust/crates/typed-engine/src/operators/seek/window.rs",
+    "proof::window::beside": "rust/crates/query/src/sections/index_seek/window.rs",
     "proof::lex::shifted": "rust/crates/scalar/src/lex.rs",
-    "proof::window::edge": "rust/crates/typed-engine/src/operators/seek/window.rs",
-    "proof::window::narrowed": "rust/crates/typed-engine/src/operators/seek/window.rs",
-    "proof::window::of": "rust/crates/typed-engine/src/operators/seek/window.rs",
-    "proof::window::joined": "rust/crates/typed-engine/src/operators/seek/window.rs",
-    "proof::window::under": "rust/crates/typed-engine/src/operators/seek/window.rs"
+    "proof::window::edge": "rust/crates/query/src/sections/index_seek/window.rs",
+    "proof::window::narrowed": "rust/crates/query/src/sections/index_seek/window.rs",
+    "proof::window::of": "rust/crates/query/src/sections/index_seek/window.rs",
+    "proof::window::joined": "rust/crates/query/src/sections/index_seek/window.rs",
+    "proof::window::under": "rust/crates/query/src/sections/index_seek/window.rs"
   },
   "controls": {
     "a_window_forgets_the_lower_cut": {
       "defect": "A window drops the lower cut of a comparison, so it reads rows below the bound.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/window.rs",
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
           "find": "narrow(range, edge(lower_cut(relation), value), edge(upper_cut(relation), value))",
           "replace": "narrow(range, None, edge(upper_cut(relation), value))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/window.rs",
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
           "function": "narrowed",
           "category": "assertion failed"
         }
@@ -46,14 +46,14 @@
       "defect": "A cut after a value lies before it, so `>` keeps the rows equal to its bound and `<=` loses them.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/window.rs",
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
           "find": "        _ => Some(successor(&at)),",
           "replace": "        _ => Some(at),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/window.rs",
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
           "function": "edge",
           "category": "postcondition not satisfied"
         }
@@ -63,14 +63,14 @@
       "defect": "A window with only an upper cut starts at the first key, so it reads the rows without a value.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/window.rs",
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
           "find": "    narrow(range, present, None)",
           "replace": "    range"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/window.rs",
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
           "function": "of",
           "category": "postcondition not satisfied"
         }
@@ -80,14 +80,14 @@
       "defect": "A window without an upper cut has no end behind its prefix either, so a seek at one place reads the next.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/window.rs",
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
           "find": "if range.1.is_empty() { successor(prefix) }",
           "replace": "if range.1.is_empty() { Vec::new() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/window.rs",
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
           "function": "under",
           "category": "assertion failed"
         }
@@ -97,14 +97,14 @@
       "defect": "`joined` always ends with the answer `Vec::new()`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/window.rs",
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
           "find": "key\n}",
           "replace": "Vec::new()\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/operators/seek/window.rs",
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
           "function": "joined",
           "category": "postcondition not satisfied"
         }

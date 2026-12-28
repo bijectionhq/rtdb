@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-engine/src/operators/seek/seek_step.rs"]
+#[path = "../../../rust/crates/query/src/sections/index_seek/seek_step.rs"]
 mod seek_step;
 #[path = "../../../rust/crates/typed-model/src/planning/planning_step.rs"]
 mod planning_step;

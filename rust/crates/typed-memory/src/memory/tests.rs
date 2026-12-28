@@ -11,7 +11,6 @@ use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
 
 mod decided_submits;
 mod erased_everywhere;
-mod relational_reads;
 mod snapshot_edits;
 mod spatial_filters;
 mod spatial_fusion;
@@ -327,7 +326,7 @@ fn visible_rows_borrow_the_event_until_the_read_shape_changes() {
 
 #[test]
 fn an_expired_winner_masks_its_predecessor_without_charging_the_page() {
-    use rtdb_typed_engine::read::SectionSource;
+    use rtdb_query::sections::read::SectionSource;
     use rtdb_budget::admission::Admission;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -1510,9 +1509,9 @@ fn a_unit_read_seeks_retained_members_and_masks_only_its_candidate_rows() {
     let erased = BTreeSet::from([KeyId::of(b"unit/subject")]);
     let source = source::MemorySections::new(&db, db.timed_cut(basis, state), &ScopeFilter::Database, state, &state.carries, &erased);
     let mut budget = source::Budget::new(4096);
-    let range = rtdb_typed_engine::seek::unit_entries(b"unit/subject");
+    let range = rtdb_query::sections::seek::unit_entries(b"unit/subject");
     let keys = complete(read::SectionSource::keys(&source, read::KeyIndex::Units, &table(), vec![range], None, &mut budget)).unwrap();
-    assert_eq!(keys, vec![rtdb_typed_engine::seek::units_key(b"unit/subject", &rtdb_storage_encoding::row_key::row_key(b"one", &[1]))]);
+    assert_eq!(keys, vec![rtdb_query::sections::seek::units_key(b"unit/subject", &rtdb_storage_encoding::row_key::row_key(b"one", &[1]))]);
     let rows = complete(read::SectionSource::rows(
         &source, &state.tables[&table()].def,
         vec![rtdb_typed_model::seek::row_point(&rtdb_storage_encoding::row_key::row_key(b"one", &[1]))], read::RowTime::Cut, &mut budget,
@@ -1576,7 +1575,7 @@ fn a_unit_read_keeps_its_seek_in_a_mixed_batch_and_when_recording_the_answer() {
 
 #[test]
 fn an_answer_is_recorded_over_a_place_whose_rows_do_not_fit_the_memory_of_the_read() {
-    use rtdb_typed_engine::read::SectionSource;
+    use rtdb_query::sections::read::SectionSource;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
@@ -1593,7 +1592,7 @@ fn an_answer_is_recorded_over_a_place_whose_rows_do_not_fit_the_memory_of_the_re
     };
     let (cut, scope, erased) = (db.cut(), ScopeFilter::Database, BTreeSet::new());
     let source = source::MemorySections::new(&db, cut, &scope, &db.state, &db.state.carries, &erased);
-    let place = || vec![rtdb_typed_engine::operators::seek::place_rows(b"one")];
+    let place = || vec![rtdb_query::sections::index_seek::place_rows(b"one")];
     assert!(complete(source.rows(&data.def, place(), read::RowTime::Cut, &mut source::Budget::new(64 << 10))).unwrap_err().is_memory_exhausted());
 
     let recorded = complete(QueryReplay::record(
@@ -4155,7 +4154,7 @@ fn least_budget_of(admits: impl Fn(usize) -> bool) -> usize {
 #[test]
 fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
     use rtdb_typed_model::filter::{Column, Compare, Filter};
-    use rtdb_typed_model::operators::optimizer::{Estimate, Reason};
+    use rtdb_query::sections::read::cost::{Estimate, Reason};
 
     let text_column = |name: &str| ColumnDef { name: name.into(), ty: ColumnType::Utf8, nullable: true, backfill: None };
     let def = TableDef {
@@ -4350,7 +4349,7 @@ fn answer_guards_require_a_signed_membership_dependency() {
     use rtdb_typed_model::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
 
     let mut query = Query { shape: Shape::Count, ..text() };
-    assert!(rtdb_typed_engine::query_witness::can_record(&query));
+    assert!(rtdb_query::sections::query_witness::can_record(&query));
     query.predicate.partition_in.clear();
     query.predicate.partition_prefixes.clear();
     query.predicate.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"one".to_vec(), IndexedMembership {
@@ -7039,7 +7038,7 @@ fn a_new_place_ends_an_answer_over_every_place() {
 
 #[test]
 fn each_page_operator_reaches_a_row_at_a_place_that_no_request_names() {
-    use rtdb_typed_engine::read::operator_cases;
+    use rtdb_query::sections::read::operator_cases;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let def = operator_cases::definition(table());
@@ -8608,228 +8607,6 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
     ]);
 }
 
-mod costed_join_plan_stats {
-    use super::*;
-    use rtdb_typed_model::{
-        algebra::{AccessPredicate, ValidTime as AlgebraValidTime},
-        planning::{PhysicalStrategy, RejectedCandidate, RejectionReason, SelectionBasis}, query::equijoin::Mode,
-    };
-    use rtdb_typed_model::operators::planning::{IndexShape, JoinOrderPlanRequest, JoinOrderStepSpec, JoinOrderTarget};
-
-    fn define_join_table(name: &str, valid_time: bool) -> TableDef {
-        TableDef {
-            table: TableName::new("app", name).unwrap(),
-            columns: vec![
-                ColumnDef { name: "k".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
-                ColumnDef { name: "k2".into(), ty: ColumnType::Int64, nullable: true, backfill: None },
-            ],
-            indexes: vec![IndexDef {
-                name: "by_k".into(),
-                kind: IndexKind::Ordered { columns: vec!["k".into()] },
-            }],
-            valid_mode: valid_time.into(),
-            expires: false,
-            primary_key: vec!["_id".into()], partition_by: None,
-        }
-    }
-
-    fn put_join_row(table: &str, id: u32, k: i64, k2: Option<i64>, unit: Option<&[u8]>) -> Mutation {
-        let mut columns = BTreeMap::from([("k".into(), Term::Value(Value::Int64(k)))]);
-        if let Some(k2) = k2 {
-            columns.insert("k2".into(), Term::Value(Value::Int64(k2)));
-        }
-        Mutation::Put {
-            table: TableName::new("app", table).unwrap(),
-            row: PutRow {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: id.to_be_bytes().to_vec() },
-                units: unit.map_or_else(BTreeSet::new, |u| BTreeSet::from([u.to_vec()])),
-                valid_from: None,
-                valid_to: None,
-                expires: None,
-                columns,
-            },
-        }
-    }
-
-    fn two_step_request(left_col_0: &str, right_0: &str, left_col_1: &str, right_1: &str) -> JoinOrderPlanRequest {
-        let step = |base_col: &str, right_table: &str| JoinOrderStepSpec {
-            parents: vec![0],
-            must_precede_by: Vec::new(),
-            commutes: true,
-            mode: Mode::Inner,
-            unique: false,
-            right_admission: AccessPredicate::PUBLIC,
-            right_valid_time: AlgebraValidTime::Atemporal,
-            staged: false,
-            base_key_column: Some(base_col.into()),
-            target: JoinOrderTarget::Table {
-                table: TableName::new("app", right_table).unwrap(),
-                index: "by_k".into(),
-                key_columns: vec!["k".into()],
-                index_shape: IndexShape::OrderedFullKey,
-                filter_column: None,
-                has_residual_filter: false,
-            },
-        };
-        JoinOrderPlanRequest {
-            base_table: Some(TableName::new("app", "orders").unwrap()),
-            base_admission: AccessPredicate::PUBLIC,
-            base_valid_time: AlgebraValidTime::Atemporal,
-            base_staged: false,
-            protected_order_fixed: false,
-            allow_cost_alternatives: true,
-            steps: vec![step(left_col_0, right_0), step(left_col_1, right_1)],
-        }
-    }
-
-    #[test]
-    fn flipped_distributions_and_historical_cut_choose_cut_consistent_join_orders() {
-        let mut db = MemoryDatabase::create([11; 16], [12; 32]);
-        apply(&mut db, 1, vec![
-            Mutation::Define(define_join_table("orders", false)),
-            Mutation::Define(define_join_table("wide_then_small", false)),
-            Mutation::Define(define_join_table("small_then_wide", false)),
-        ]);
-
-        // Seed 100 orders with distinct keys k = 0..100 and k2 = 0..100.
-        let mut seed_ops = Vec::new();
-        for i in 0..100u32 {
-            seed_ops.push(put_join_row("orders", i, i64::from(i), Some(i64::from(i)), None));
-        }
-        // Cut 2: wide_then_small has 400 rows across 100 keys (4x widening),
-        // small_then_wide has 5 rows across 5 keys (0.05x selective).
-        for i in 0..400u32 {
-            seed_ops.push(put_join_row("wide_then_small", i, i64::from(i % 100), None, None));
-        }
-        for i in 0..5u32 {
-            seed_ops.push(put_join_row("small_then_wide", i, i64::from(i), None, None));
-        }
-        apply(&mut db, 2, seed_ops);
-        let cut_before_flip = db.cut().basis.position();
-
-        let request = two_step_request("k", "wide_then_small", "k2", "small_then_wide");
-        let plan_before = db.plan_join_order(None, &request, &ScopeFilter::Denied).unwrap().choice;
-        assert_eq!(plan_before.plan, vec![1, 0]);
-        assert_eq!(plan_before.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
-        assert_eq!(plan_before.receipt.basis, SelectionBasis::CostEstimated);
-
-        // Cut 3: flip distributions via deletes & inserts so wide_then_small becomes selective (5 rows)
-        // and small_then_wide becomes widening (400 rows).
-        let mut flip_ops = Vec::new();
-        for i in 5..400u32 {
-            flip_ops.push(Mutation::Delete {
-                table: TableName::new("app", "wide_then_small").unwrap(),
-                key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: i.to_be_bytes().to_vec() },
-                units: BTreeSet::new(),
-            });
-        }
-        for i in 5..400u32 {
-            flip_ops.push(put_join_row("small_then_wide", i, i64::from(i % 100), None, None));
-        }
-        apply(&mut db, 3, flip_ops);
-
-        let plan_head = db.plan_join_order(None, &request, &ScopeFilter::Denied).unwrap().choice;
-        assert_eq!(plan_head.plan, vec![0, 1]);
-        assert_eq!(plan_head.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
-
-        // Historical read at `cut_before_flip` MUST still observe the old snapshot statistics (`[1, 0]`).
-        let plan_historical = db.plan_join_order(Some(cut_before_flip), &request, &ScopeFilter::Denied).unwrap().choice;
-        assert_eq!(plan_historical.plan, vec![1, 0]);
-        assert_eq!(plan_historical.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
-        use crate::memory::family::{Families, ForkChild, transition::TerminalRetention};
-        let mut families = Families::default();
-        families.register_root(&db, None).unwrap();
-        let closing = db.family_cut();
-        let child = families.fork(&db, closing.position, ForkChild { id: [13; 16], token_key: [14; 32] }).unwrap();
-        families.seal_successor(db.standalone_writer(), closing, child.standalone_writer(), TerminalRetention::NONE).unwrap();
-        assert!(db.plan_join_order(Some(cut_before_flip), &request, &ScopeFilter::Denied).is_err());
-    }
-
-    #[test]
-    fn heavy_hitter_skew_erase_and_governed_or_temporal_tables_behave_soundly() {
-        let mut db = MemoryDatabase::create([21; 16], [22; 32]);
-        apply(&mut db, 1, vec![
-            Mutation::Define(define_join_table("orders", false)),
-            Mutation::Define(define_join_table("skewed", false)),
-            Mutation::Define(define_join_table("uniform", false)),
-            Mutation::DefineGoverned {
-                def: define_join_table("secret", false),
-                visibility: ScopeTagColumn { column: "_key_prefix".into() },
-            },
-            Mutation::Define(define_join_table("temporal", true)),
-        ]);
-
-        // Both `skewed` and `uniform` have 200 rows and 20 distinct keys;
-        // `skewed` puts 181 rows on key 0 while `uniform` puts 10 rows per key.
-        let mut ops = Vec::new();
-        for i in 0..20u32 {
-            ops.push(put_join_row("orders", i, i64::from(i), Some(i64::from(i)), None));
-        }
-        for i in 0..200u32 {
-            let skew_k = if i < 181 { 0 } else { i64::from(i - 180) };
-            ops.push(put_join_row("skewed", i, skew_k, None, Some(b"unit/skew")));
-            ops.push(put_join_row("uniform", i, i64::from(i % 20), None, None));
-        }
-        apply(&mut db, 2, ops);
-
-        let skew_req = two_step_request("k", "skewed", "k2", "uniform");
-        let skew_plan = db.plan_join_order(None, &skew_req, &ScopeFilter::Denied).unwrap().choice;
-        assert_eq!(skew_plan.plan, vec![1, 0], "heavy-hitter skewed table must be ordered after uniform partner");
-        assert_eq!(skew_plan.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
-
-        // Governed table always withholds stats even if request claims public clear and Unrestricted scope.
-        let governed_req = two_step_request("k", "secret", "k2", "uniform");
-        let governed_plan = db.plan_join_order(None, &governed_req, &ScopeFilter::Database).unwrap().choice;
-        assert_eq!(governed_plan.plan, vec![0, 1]);
-        assert_eq!(governed_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
-        assert_eq!(
-            governed_plan.receipt.rejected,
-            vec![RejectedCandidate::new(
-                PhysicalStrategy::JoinOrderCosted,
-                RejectionReason::DisallowedByScope,
-            )]
-        );
-
-        // Valid-time table withholds table-wide counts even if request claims Atemporal.
-        let temporal_req = two_step_request("k", "temporal", "k2", "uniform");
-        let temporal_plan = db.plan_join_order(None, &temporal_req, &ScopeFilter::Denied).unwrap().choice;
-        assert_eq!(temporal_plan.plan, vec![0, 1]);
-        assert_eq!(temporal_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
-        assert_eq!(
-            temporal_plan.receipt.rejected,
-            vec![RejectedCandidate::new(
-                PhysicalStrategy::JoinOrderCosted,
-                RejectionReason::ValidTimeIncompatible,
-            )]
-        );
-
-        // Erasing a unit in `skewed` drops sketches and triggers `StatisticsStale`.
-        let before_mask = db.cut().basis.position();
-        let erase = Submit {
-            blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(),
-            retry_key: perpetual_key(3), guards: Vec::new(), within: None,
-            ops: vec![erase_unit(b"unit/skew")],
-        };
-        assert!(matches!(db.submit_ordered(
-            &erase, [4; 32], &DecisionScope::unrestricted(), Timestamp(3),
-            &reservation::Order { attempt: None },
-        ), SubmitOrder::Settled(Evidence::Applied { .. })));
-        // Even a historical plan sees today's mask. The temporal fallback
-        // still has exactly the same order and diagnostic receipt.
-        let masked = db.plan_join_order(Some(before_mask), &temporal_req, &ScopeFilter::Denied).unwrap();
-        assert_eq!(masked.choice, temporal_plan);
-        let erased_plan = db.plan_join_order(None, &skew_req, &ScopeFilter::Denied).unwrap().choice;
-        assert_eq!(erased_plan.plan, vec![0, 1]);
-        assert_eq!(erased_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
-        assert_eq!(
-            erased_plan.receipt.rejected,
-            vec![RejectedCandidate::new(
-                PhysicalStrategy::JoinOrderCosted,
-                RejectionReason::StatisticsStale,
-            )]
-        );
-    }
-}
 
 /// A guard of a read at the reader's present is judged at its commit's own instant (Lean
 /// `RTDB.Transaction.GuardAnswers.an_absent_guard_finds_none`). The read at 5 finds nothing. A version stored before the hold that starts at 7
@@ -10498,7 +10275,7 @@ fn a_snapshot_of_another_format_is_refused_by_name_and_opens_nothing() {
     for (bytes, open) in kinds {
         assert!(open([9; 32], &bytes).is_ok());
         let format = u16::from_le_bytes(bytes[8..10].try_into().unwrap());
-        for other in [format - 1, format + 1] {
+        for other in [format - 2, format - 1, format + 1] {
             let mut frame = bytes.clone();
             frame[8..10].copy_from_slice(&other.to_le_bytes());
             assert_eq!(open([9; 32], &frame).err().unwrap().code, rtdb_typed_model::errors::EMBEDDED_FORMAT);

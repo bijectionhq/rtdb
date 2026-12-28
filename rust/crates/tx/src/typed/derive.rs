@@ -1546,7 +1546,7 @@ mod tests {
     use rtdb_index::ranked_sections::RankedSectionsAtPlace;
     use rtdb_index::section::{EraseMask, IndexRead, Section};
     use rtdb_typed_model::{index_projection::{projection, section_key, section_keys}, query::Staged};
-    use rtdb_typed_engine::text::{ScoredText, TextRead};
+    use rtdb_query::sections::text::{ScoredText, TextRead};
     use rtdb_storage_encoding::{position::TxId, time::EventPosition};
     use rtdb_value::{time::Interval, timestamp::Timestamp};
 
@@ -2047,7 +2047,7 @@ mod tests {
     #[test]
     fn text_retractions_respect_valid_slices_expiry_and_erase_masks() {
         use rtdb_typed_model::{filter::ValidSelect, model::TextAnalyzer, query::Staged};
-        use rtdb_typed_engine::text::{Document, TextRead};
+        use rtdb_query::sections::text::{Document, TextRead};
 
         let mut defined = parts();
         let analyzer = TextAnalyzer::try_from("english_stop".to_owned()).unwrap();
@@ -2160,12 +2160,12 @@ mod tests {
 
     #[test]
     fn repaired_rankings_share_the_split_source_across_gaps_and_hidden_replacements() {
-        use rtdb_typed_engine::query::RankQuery;
+        use rtdb_query::sections::query::RankQuery;
         use rtdb_typed_model::{
             filter::{Predicate, ValidSelect}, model::{F32, TextAnalyzer},
             query::{Answer, Nearness, Projection, Query, Shape, SpatialArea}, workspace::Workspace,
         };
-        use rtdb_typed_engine::query::SpatialProbe;
+        use rtdb_query::sections::query::SpatialProbe;
 
         let mut defined = parts();
         defined.def.valid_mode = true.into();
@@ -2234,7 +2234,7 @@ mod tests {
                 &staged, staged.additions(now)).into_ordered();
             let expected = winner.into_iter().chain([second]).collect::<Vec<_>>();
             assert_eq!(hits.iter().map(|hit| match hit.document {
-                rtdb_typed_engine::text::Document::Stored { version, .. } => version,
+                rtdb_query::sections::text::Document::Stored { version, .. } => version,
                 _ => unreachable!(),
             }).collect::<Vec<_>>(), expected);
             assert!(hits.iter().all(|hit| hit.score == hits[0].score));
@@ -2279,7 +2279,7 @@ mod tests {
     #[test]
     fn text_combines_partition_statistics_before_ranking_any_postings() {
         use rtdb_typed_model::{filter::{Column, Compare, Filter, ValidSelect}, model::TextAnalyzer, query::Staged};
-        use rtdb_typed_engine::text::{Document, TextRead};
+        use rtdb_query::sections::text::{Document, TextRead};
 
         let mut defined = parts();
         let analyzer = TextAnalyzer::default();
@@ -2400,7 +2400,7 @@ mod tests {
             filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::F32,
             query::{Projection, Query, Shape, Staged},
         };
-        use rtdb_typed_engine::query::RankQuery;
+        use rtdb_query::sections::query::RankQuery;
 
         let mut defined = parts();
         defined.def.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
@@ -2481,7 +2481,7 @@ mod tests {
     #[test]
     fn text_statistics_include_staged_nonhits_and_exclude_retractions_and_other_places() {
         use rtdb_typed_model::{filter::ValidSelect, model::TextAnalyzer, query::Staged};
-        use rtdb_typed_engine::text::TextRead;
+        use rtdb_query::sections::text::TextRead;
 
         let mut defined = parts();
         let analyzer = TextAnalyzer::default();
@@ -2530,7 +2530,7 @@ mod tests {
     #[test]
     fn an_empty_text_result_witnesses_later_exact_and_previously_unseen_pattern_terms() {
         use rtdb_typed_model::{filter::ValidSelect, model::TextAnalyzer, query::Staged};
-        use rtdb_typed_engine::text::TextRead;
+        use rtdb_query::sections::text::TextRead;
         use rtdb_index_witness::footprint::{Effect, Use};
 
         let mut defined = parts();

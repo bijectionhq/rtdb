@@ -1,7 +1,7 @@
 {
   "summary": "Where a comparison cuts the keys of a column: the lower and the upper cut of every comparison but <> hold exactly the values that it holds for.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/operators/seek.rs",
+    "rust/crates/query/src/sections/index_seek.rs",
     "rust/crates/storage-encoding/src/index_key.rs"
   ],
   "flags": [

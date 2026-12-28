@@ -435,6 +435,8 @@ message Query {
     SpatialJoin spatial_join = 33;
     NearestJoin nearest_join = 34;
     InstantSeries instant_series = 35;
+    // A statement is the sole query at this cut and has no table predicate, staged edits or section cursor.
+    string sql = 37;
   }
   Staged staged = 8;
   SectionCursor section_after = 22;
@@ -449,95 +451,6 @@ message SystemQuery {
     EraseStatusRequest erasure_status = 2;
     RetainedFloorRequest retained_floor = 6;
   }
-}
-
-// Two to eight tables joined by equality at the cut of the read, and answered as rows, groups or windows. The server runs the
-// whole join. What the join would hold beyond its limit refuses it, and it never answers a part as the whole.
-message Join {
-  // Relation 0 is `base`, and relation n is that of the n-th step.
-  message Column {
-    // Required, because 0 is the base.
-    optional uint32 relation = 1;
-    // A declared column, or one of _id, _valid_from, _valid_to and _expires.
-    string field = 2;
-  }
-  enum Mode {
-    MODE_UNSPECIFIED = 0;
-    // A tuple for each match.
-    MODE_INNER = 1;
-    // Also a tuple without a match, whose columns of this relation are null.
-    MODE_LEFT = 2;
-    // A tuple once if it has a match. The relation shows no column.
-    MODE_SEMI = 3;
-    // A tuple if it has no match. The relation shows no column.
-    MODE_ANTI = 4;
-  }
-  message On {
-    // Of an earlier relation that shows its columns.
-    Column left = 1;
-    // Of the relation that the step joins.
-    string right = 2;
-  }
-  message Step {
-    Predicate relation = 1;
-    Mode mode = 2;
-    // 1 to 8, all of which have to be equal. A null equals nothing.
-    repeated On on = 3;
-  }
-  message Columns { repeated Column columns = 1; }
-  message Measure {
-    oneof measure {
-      Empty count = 1;
-      Column sum = 2;
-      Column min = 3;
-      Column max = 4;
-    }
-  }
-  message Groups {
-    repeated Column by = 1;
-    repeated Measure measures = 2;
-  }
-  message Rank {
-    // Keep every copy with rank at most this positive value. Absent keeps all ranks.
-    optional uint32 per_partition_limit = 1;
-  }
-  message Window {
-    repeated Column columns = 1;
-    // Positions in columns. Empty means one global partition.
-    repeated uint32 partition_by = 2;
-    // Positions in columns, nulls last in both directions. The complete projected row breaks ties.
-    repeated Order order = 3;
-    oneof operation {
-      // One winning row per partition.
-      Empty deduplicate = 4;
-      // Append the one-based Int64 competition rank to the projected row.
-      Rank rank = 5;
-    }
-  }
-  // The final answer order puts nulls first where the order ascends.
-  message Order {
-    // Required, because 0 is the first value.
-    optional uint32 output = 1;
-    bool descending = 2;
-  }
-
-  Predicate base = 1;
-  // 1 to 7.
-  repeated Step steps = 2;
-  oneof output {
-    // A row for each tuple.
-    Columns rows = 3;
-    // A row for each group: its key, then its measures. Groups without a measure are the distinct keys.
-    Groups groups = 4;
-    // Evaluate the window before final ordering, skip and limit.
-    Window window = 8;
-  }
-  // The rows go by these values and then by the whole row, so a request has one order at one cut.
-  repeated Order order = 5;
-  // How many rows of that order to leave out.
-  uint32 skip = 6;
-  // 1 to 4096.
-  uint32 limit = 7;
 }
 
 // Internal exchange between authenticated pool members under the caller's authority.

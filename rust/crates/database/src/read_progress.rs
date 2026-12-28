@@ -10,7 +10,7 @@ use rtdb_fold_core::erasure::{EraseBasis, require_within};
 use rtdb_log::{AppliedWatch, FreshProbe, QuorumHead};
 use rtdb_value::error::{public, Anomaly, ConflictKind, Kind, NotFoundKind, Result};
 use rtdb_value::timestamp::Timestamp;
-use rtdb_typed_engine::read::{PageLoss, PageTold, page_told};
+use rtdb_query::sections::read::{PageLoss, PageTold, page_told};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
@@ -215,7 +215,7 @@ pub fn page_refusal(continues: bool, error: Anomaly) -> Anomaly {
 /// The answer of `read`, which admits, captures and reads on its own. It runs once more where an erase outran the masks of its
 /// first run, because nothing of that run left the server. What the first run counted into `report` is dropped.
 pub(crate) async fn read_past_erase<T, F: Future<Output = Result<T>>>(
-    report: Option<&rtdb_typed_engine::read::ReadReport>, read: impl Fn() -> F,
+    report: Option<&rtdb_query::sections::read::ReadReport>, read: impl Fn() -> F,
 ) -> Result<T> {
     let first = read().await;
     let is_erased = first.as_ref().is_err_and(erased_since_basis);

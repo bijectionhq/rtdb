@@ -6,7 +6,7 @@ mod query_step;
 mod conform_step;
 #[path = "../../../rust/crates/format/src/alp/alp_step.rs"]
 mod alp_step;
-#[path = "../../../rust/crates/typed-engine/src/read/bound_step.rs"]
+#[path = "../../../rust/crates/query/src/sections/read/bound_step.rs"]
 mod bound_step;
 
 #[path = "../../../rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs"]

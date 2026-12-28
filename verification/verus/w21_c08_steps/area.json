@@ -6,7 +6,7 @@
     "rust/crates/adapter-api/src/typed/submit_stream.rs",
     "rust/crates/adapter-feeds/src/scope_filter.rs",
     "rust/crates/index-witness/src/footprint.rs",
-    "rust/crates/typed-engine/src/ordered_merge.rs",
+    "rust/crates/query/src/sections/ordered_merge.rs",
     "rust/crates/plan/src/rules/equalities.rs"
   ],
   "flags": [
@@ -47,14 +47,14 @@
     "proof::footprint_step::still_fits": "rust/crates/index-witness/src/footprint/footprint_step.rs",
     "proof::footprint_step::left_band": "rust/crates/index-witness/src/footprint/footprint_step.rs",
     "proof::footprint_step::rechecks": "rust/crates/index-witness/src/footprint/footprint_step.rs",
-    "proof::candidate::entry_count": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
-    "proof::candidate::head_seat": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
-    "proof::candidate::offered": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
-    "proof::candidate::position_of": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
-    "proof::candidate::range_of": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
-    "proof::candidate::suffix": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
-    "proof::candidate::first_of_key": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
-    "proof::candidate::tied": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+    "proof::candidate::entry_count": "rust/crates/query/src/sections/ordered_merge/candidate.rs",
+    "proof::candidate::head_seat": "rust/crates/query/src/sections/ordered_merge/candidate.rs",
+    "proof::candidate::offered": "rust/crates/query/src/sections/ordered_merge/candidate.rs",
+    "proof::candidate::position_of": "rust/crates/query/src/sections/ordered_merge/candidate.rs",
+    "proof::candidate::range_of": "rust/crates/query/src/sections/ordered_merge/candidate.rs",
+    "proof::candidate::suffix": "rust/crates/query/src/sections/ordered_merge/candidate.rs",
+    "proof::candidate::first_of_key": "rust/crates/query/src/sections/ordered_merge/candidate.rs",
+    "proof::candidate::tied": "rust/crates/query/src/sections/ordered_merge/candidate.rs",
     "proof::laws::a_candidate_and_its_source_exist_together": "verification/verus/w21_c08_steps/laws.rs",
     "proof::equality_step::exact_scalar": "rust/crates/plan/src/rules/equalities/equality_step.rs",
     "proof::equality_step::column_first": "rust/crates/plan/src/rules/equalities/equality_step.rs",
@@ -134,14 +134,14 @@
       "defect": "An exhausted range is mistaken for a short index key.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/candidate.rs",
           "find": "None => Ok(None),",
           "replace": "None => Err(ShortKey),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/candidate.rs",
           "function": "offered",
           "category": "postcondition not satisfied"
         }
@@ -151,14 +151,14 @@
       "defect": "The heap stores the place as the ordered suffix.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/candidate.rs",
           "find": "    (suffix, place, range)\n",
           "replace": "    (place, suffix, range)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/candidate.rs",
           "function": "head_seat",
           "category": "postcondition not satisfied"
         }
@@ -168,14 +168,14 @@
       "defect": "The emitted position reverses its place and suffix.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/candidate.rs",
           "find": "Some((suffix, place, _)) => Some((suffix, place))",
           "replace": "Some((suffix, place, _)) => Some((place, suffix))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/candidate.rs",
           "function": "position_of",
           "category": "postcondition not satisfied"
         }
@@ -185,14 +185,14 @@
       "defect": "Each tie advances range zero instead of the range that supplied the entry.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/candidate.rs",
           "find": "Some((_, _, range)) => Some(range)",
           "replace": "Some((_, _, range)) => Some(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/candidate.rs",
           "function": "range_of",
           "category": "postcondition not satisfied"
         }
@@ -202,14 +202,14 @@
       "defect": "The row count omits the first entry.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/candidate.rs",
           "find": "{ 1 + ties }",
           "replace": "{ ties }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+          "file": "rust/crates/query/src/sections/ordered_merge/candidate.rs",
           "function": "entry_count",
           "category": "postcondition not satisfied"
         }

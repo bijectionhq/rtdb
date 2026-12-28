@@ -16,17 +16,6 @@ pub(crate) enum PriorSight {
     Gone,
 }
 
-/// What the statistics of a table do with a new version of a row.
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum CountAction {
-    /// The table keeps no statistics, or dropped them.
-    Skip,
-    DropAll,
-    /// The version takes the place of the slices that it replaces.
-    Replace,
-}
-
 /// The samples that an edit of a series covered: whether one still stands, and whether an erase reached one.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -98,32 +87,6 @@ pub(super) fn within_walk(at: i64, until: Option<i64>) -> bool {
 ))]
 pub(super) fn next_incarnation(held: u64) -> u64 {
     if held < u64::MAX { held + 1 } else { held }
-}
-
-/// Whether a version of a row can carry a closed unit, so that each has to be asked. Without a closure, or without a row under
-/// any unit, none can.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (closures && units),
-))]
-pub(super) fn asks_versions(closures: bool, units: bool) -> bool {
-    closures && units
-}
-
-/// What the statistics do with a new version. An erase that reached the row leaves no image to take out, so they drop all.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Skip <==> !counted,
-        out is DropAll <==> (counted && erased),
-        out is Replace <==> (counted && !erased),
-))]
-pub(super) fn count_action(counted: bool, erased: bool) -> CountAction {
-    if !counted {
-        CountAction::Skip
-    } else if erased {
-        CountAction::DropAll
-    } else {
-        CountAction::Replace
-    }
 }
 
 /// Whether the end of a row by time can change an answer: it is the end that the walk stands at, and the read could take the row.

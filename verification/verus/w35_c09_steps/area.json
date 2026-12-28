@@ -4,7 +4,7 @@
     "rust/crates/host/src/config/authentication.rs",
     "rust/crates/index/src/section.rs",
     "rust/crates/session/src/visibility.rs",
-    "rust/crates/typed-engine/src/text.rs",
+    "rust/crates/query/src/sections/text.rs",
     "rust/crates/storage-encoding/src/aligned.rs"
   ],
   "flags": [
@@ -27,8 +27,8 @@
     "proof::visibility_w35_step::past_stop": "rust/crates/session/src/visibility/visibility_w35_step.rs",
     "proof::visibility_w35_step::is_full": "rust/crates/session/src/visibility/visibility_w35_step.rs",
     "proof::visibility_w35_step::newest_shown": "rust/crates/session/src/visibility/visibility_w35_step.rs",
-    "proof::text_w35_step::document_length": "rust/crates/typed-engine/src/text/text_w35_step.rs",
-    "proof::text_w35_step::lookup_charge": "rust/crates/typed-engine/src/text/text_w35_step.rs",
+    "proof::text_w35_step::document_length": "rust/crates/query/src/sections/text/text_w35_step.rs",
+    "proof::text_w35_step::lookup_charge": "rust/crates/query/src/sections/text/text_w35_step.rs",
     "proof::aligned_w35_step::wire_offset": "rust/crates/storage-encoding/src/aligned_w35_step.rs",
     "proof::aligned_w35_step::relocation": "rust/crates/storage-encoding/src/aligned_w35_step.rs",
     "proof::laws::a_clipped_page_never_ends_before_it_starts": "verification/verus/w35_c09_steps/laws.rs",
@@ -248,14 +248,14 @@
       "defect": "The largest token count is refused.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_w35_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_w35_step.rs",
           "find": "tokens <= u32::MAX as i64 {",
           "replace": "tokens < u32::MAX as i64 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_w35_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_w35_step.rs",
           "function": "document_length",
           "category": "postcondition not satisfied"
         }
@@ -265,14 +265,14 @@
       "defect": "A key too long to count is charged nothing.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_w35_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_w35_step.rs",
           "find": "{ 3 * key + 128 } else { u64::MAX }",
           "replace": "{ 3 * key + 128 } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_w35_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_w35_step.rs",
           "function": "lookup_charge",
           "category": "postcondition not satisfied"
         }

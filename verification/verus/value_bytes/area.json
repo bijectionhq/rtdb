@@ -2,7 +2,7 @@
   "summary": "The bytes of a typed value and of the columns of a row. One table says what the bytes of a value say, and the writer of a contributor's frame and of a live join is held to it. Whatever follows, the bytes end where they end and say one thing. So two rows of a live join have the same bytes exactly where they are alike: the same names, and under each the same kind, numbers, texts and bytes, with every NaN one, the two zeros two, and a decimal by its scale and digits. Premise, stated and left open: each map in a row was built by the order of its names. NOT proved: that the derived `==` of `Value` is this likeness, which a test compares; and the parts of a contributor's frame around its columns (`row.rs`). A writer refuses exactly the values that are nested deeper than it was told, and those for whose bytes the count of the frame has no room. Every other value is written.",
   "caller_sources": [
     "rust/crates/typed-model/src/count_contributors/row.rs",
-    "rust/crates/typed-engine/src/count_contributors.rs",
+    "rust/crates/query/src/sections/count_contributors.rs",
     "rust/crates/typed-engine/src/operators/maintained/relational.rs",
     "rust/crates/typed-model/src/model.rs"
   ],

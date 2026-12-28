@@ -50,9 +50,9 @@ pub(in crate::transact) struct Placing {
     pub(super) placed: bool,
 }
 
-/// A typed batch under construction. A row of an indexed table changes only through [`rtdb_typed_engine::seek::put_row`] and
-/// [`rtdb_typed_engine::seek::remove_row`], which write its change entry in the same step.
-pub(super) type TypedBatch = rtdb_typed_engine::seek::RowBatch<RowEdit, Placing, EngineOp>;
+/// A typed batch under construction. A row of an indexed table changes only through [`rtdb_query::sections::seek::put_row`] and
+/// [`rtdb_query::sections::seek::remove_row`], which write its change entry in the same step.
+pub(super) type TypedBatch = rtdb_query::sections::seek::RowBatch<RowEdit, Placing, EngineOp>;
 
 /// The operations of one typed batch, in order. Only [`lowered`] makes them, from a batch whose changed rows are posted.
 pub(in crate::transact) struct Lowered(Vec<LoweredOp>);
@@ -234,7 +234,7 @@ impl Lowering<'_> {
         } else {
             let valid = ValidTime::Literal(Interval::from_micros(row.valid.from, valid_end(row.valid.to))?);
             let note = Placing { placed: is_placed };
-            rtdb_typed_engine::seek::put_row(batch, table, row, edit(valid, stored), note).ok_or_else(invalid_record)?
+            rtdb_query::sections::seek::put_row(batch, table, row, edit(valid, stored), note).ok_or_else(invalid_record)?
         };
         Ok(batch)
     }
@@ -256,7 +256,7 @@ impl Lowering<'_> {
             batch.other(EngineOp::Bound { row: bound, edit, placed: is_placed })
         } else {
             let note = Placing { placed: is_placed };
-            rtdb_typed_engine::seek::remove_row(batch, table, key, false, units, edit, note).ok_or_else(invalid_record)?
+            rtdb_query::sections::seek::remove_row(batch, table, key, false, units, edit, note).ok_or_else(invalid_record)?
         };
         Ok(batch)
     }
@@ -265,7 +265,7 @@ impl Lowering<'_> {
         &self, mut batch: TypedBatch, table: &TableName, key: &[u8], expiries: &BTreeSet<i64>,
     ) -> TypedBatch {
         let is_placed = self.is_placed(table);
-        for entry in rtdb_typed_engine::seek::expiry_ends(table, key, expiries) {
+        for entry in rtdb_query::sections::seek::expiry_ends(table, key, expiries) {
             batch = batch.entry(entry, Placing { placed: is_placed });
         }
         batch
@@ -282,7 +282,7 @@ pub(super) fn erase_posted(
 ) -> Result<TypedBatch> {
     let versions = versions.iter().map(|version| EraseMark { time: version.system_from, version: version.version, ordinal: version.ordinal }).collect();
     let edit = RowEdit::Erase { versions, ends_visible };
-    rtdb_typed_engine::seek::remove_posted(batch, table, key, true, digests, expiries, edit, Placing { placed }).ok_or_else(invalid_record)
+    rtdb_query::sections::seek::remove_posted(batch, table, key, true, digests, expiries, edit, Placing { placed }).ok_or_else(invalid_record)
 }
 
 /// The operations of a finished batch, one for each step, in order.
@@ -324,7 +324,7 @@ fn engine_op(op: EngineOp) -> LoweredOp {
 }
 
 /// The write of one index entry. An entry of a placed table names the place of its row.
-fn entry_op(entry: rtdb_typed_engine::seek::Entry, note: Placing) -> Result<LoweredOp> {
+fn entry_op(entry: rtdb_query::sections::seek::Entry, note: Placing) -> Result<LoweredOp> {
     let Placing { placed } = note;
     // The row `id` of a placed table, named with the locality value that places it: its key's place.
     let located = |id: &[u8], place: &[u8]| PlacedEntity { id: entity_id(id), locality: entity_id(place) };

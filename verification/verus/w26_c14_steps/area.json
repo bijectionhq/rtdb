@@ -5,7 +5,7 @@
     "rust/crates/deploy/src/providers/head_look.rs",
     "rust/crates/lang/src/declared_integers.rs",
     "rust/crates/tx/src/transact/ended_labels.rs",
-    "rust/crates/typed-engine/src/page_note.rs"
+    "rust/crates/query/src/sections/page_note.rs"
   ],
   "flags": [
     "--edition",
@@ -31,14 +31,14 @@
     "proof::head_look_step::decoded": "rust/crates/deploy/src/providers/head_look_step.rs",
     "proof::head_look_step::bound": "rust/crates/deploy/src/providers/head_look_step.rs",
     "proof::head_look_step::scoped": "rust/crates/deploy/src/providers/head_look_step.rs",
-    "proof::page_note_step::has_work": "rust/crates/typed-engine/src/page_note_step.rs",
-    "proof::page_note_step::boundary": "rust/crates/typed-engine/src/page_note_step.rs",
-    "proof::page_note_step::run_end": "rust/crates/typed-engine/src/page_note_step.rs",
-    "proof::page_note_step::single": "rust/crates/typed-engine/src/page_note_step.rs",
-    "proof::page_note_step::fully_covered": "rust/crates/typed-engine/src/page_note_step.rs",
-    "proof::page_note_step::last_leaf": "rust/crates/typed-engine/src/page_note_step.rs",
-    "proof::page_note_step::nonempty": "rust/crates/typed-engine/src/page_note_step.rs",
-    "proof::page_note_step::intersection": "rust/crates/typed-engine/src/page_note_step.rs",
+    "proof::page_note_step::has_work": "rust/crates/query/src/sections/page_note_step.rs",
+    "proof::page_note_step::boundary": "rust/crates/query/src/sections/page_note_step.rs",
+    "proof::page_note_step::run_end": "rust/crates/query/src/sections/page_note_step.rs",
+    "proof::page_note_step::single": "rust/crates/query/src/sections/page_note_step.rs",
+    "proof::page_note_step::fully_covered": "rust/crates/query/src/sections/page_note_step.rs",
+    "proof::page_note_step::last_leaf": "rust/crates/query/src/sections/page_note_step.rs",
+    "proof::page_note_step::nonempty": "rust/crates/query/src/sections/page_note_step.rs",
+    "proof::page_note_step::intersection": "rust/crates/query/src/sections/page_note_step.rs",
     "proof::laws::expired_reviews_leave_the_gauge": "verification/verus/w26_c14_steps/laws.rs",
     "proof::laws::the_oldest_age_ignores_iteration_order": "verification/verus/w26_c14_steps/laws.rs",
     "proof::laws::a_scoped_client_uses_the_requested_bucket": "verification/verus/w26_c14_steps/laws.rs",
@@ -323,14 +323,14 @@
       "defect": "Treats a single range as an empty read.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/page_note_step.rs",
+          "file": "rust/crates/query/src/sections/page_note_step.rs",
           "find": "    count != 0\n",
           "replace": "    count > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/page_note_step.rs",
+          "file": "rust/crates/query/src/sections/page_note_step.rs",
           "function": "has_work",
           "category": "postcondition not satisfied"
         }
@@ -340,14 +340,14 @@
       "defect": "Forgets the boundary on a nonempty page.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/page_note_step.rs",
+          "file": "rust/crates/query/src/sections/page_note_step.rs",
           "find": "    if has_work(count) { first } else { None }\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/page_note_step.rs",
+          "file": "rust/crates/query/src/sections/page_note_step.rs",
           "function": "boundary",
           "category": "postcondition not satisfied"
         }
@@ -357,14 +357,14 @@
       "defect": "Transposes the suffix and place of the first remaining candidate.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/page_note_step.rs",
+          "file": "rust/crates/query/src/sections/page_note_step.rs",
           "find": "    boundary(count, first)\n",
           "replace": "    match first { Some((suffix, place)) => boundary(count, Some((place, suffix))), None => None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/page_note_step.rs",
+          "file": "rust/crates/query/src/sections/page_note_step.rs",
           "function": "run_end",
           "category": "postcondition not satisfied"
         }
@@ -374,14 +374,14 @@
       "defect": "Treats two ranges as a single leaf range.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/page_note_step.rs",
+          "file": "rust/crates/query/src/sections/page_note_step.rs",
           "find": "    count == 1\n",
           "replace": "    count == 2\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/page_note_step.rs",
+          "file": "rust/crates/query/src/sections/page_note_step.rs",
           "function": "single",
           "category": "postcondition not satisfied"
         }
@@ -391,14 +391,14 @@
       "defect": "Leaves a partially read range intact.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/page_note_step.rs",
+          "file": "rust/crates/query/src/sections/page_note_step.rs",
           "find": "    lo <= hi && hi <= limit\n",
           "replace": "    lo <= hi && lo <= limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/page_note_step.rs",
+          "file": "rust/crates/query/src/sections/page_note_step.rs",
           "function": "fully_covered",
           "category": "postcondition not satisfied"
         }
@@ -408,14 +408,14 @@
       "defect": "Includes leaves after the first one left.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/page_note_step.rs",
+          "file": "rust/crates/query/src/sections/page_note_step.rs",
           "find": "    if hi < limit { hi } else { limit }\n",
           "replace": "    hi\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/page_note_step.rs",
+          "file": "rust/crates/query/src/sections/page_note_step.rs",
           "function": "last_leaf",
           "category": "postcondition not satisfied"
         }
@@ -425,14 +425,14 @@
       "defect": "Drops an inclusive one-cell intersection.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/page_note_step.rs",
+          "file": "rust/crates/query/src/sections/page_note_step.rs",
           "find": "    lo <= hi\n",
           "replace": "    lo < hi\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/page_note_step.rs",
+          "file": "rust/crates/query/src/sections/page_note_step.rs",
           "function": "nonempty",
           "category": "postcondition not satisfied"
         }
@@ -442,14 +442,14 @@
       "defect": "Keeps only the last cell of a clipped range.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/page_note_step.rs",
+          "file": "rust/crates/query/src/sections/page_note_step.rs",
           "find": "    let last = last_leaf(hi, limit);\n    if nonempty(lo, last) { Some((lo, last)) } else { None }\n",
           "replace": "    let last = last_leaf(hi, limit);\n    if nonempty(lo, last) { Some((last, last)) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/page_note_step.rs",
+          "file": "rust/crates/query/src/sections/page_note_step.rs",
           "function": "intersection",
           "category": "postcondition not satisfied"
         }

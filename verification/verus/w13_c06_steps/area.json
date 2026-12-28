@@ -6,7 +6,7 @@
     "rust/crates/typed-model/src/index_projection.rs",
     "rust/crates/typed-engine/src/operators/maintained/ranked_state.rs",
     "rust/crates/typed-model/src/query/tuple_expr.rs",
-    "rust/crates/typed-engine/src/text.rs"
+    "rust/crates/query/src/sections/text.rs"
   ],
   "flags": [
     "--edition",
@@ -68,17 +68,17 @@
     "proof::decimal128_step::precision_valid": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
     "proof::decimal128_step::decimal_fits": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
     "proof::decimal128_step::common_scale": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
-    "proof::text_step::digest_limb": "rust/crates/typed-engine/src/text/text_step.rs",
-    "proof::text_step::key_only": "rust/crates/typed-engine/src/text/text_step.rs",
-    "proof::text_step::extend_coverage": "rust/crates/typed-engine/src/text/text_step.rs",
-    "proof::text_step::prefix_length": "rust/crates/typed-engine/src/text/text_step.rs",
-    "proof::text_step::term_bytes": "rust/crates/typed-engine/src/text/text_step.rs",
-    "proof::text_step::range_bytes": "rust/crates/typed-engine/src/text/text_step.rs",
-    "proof::text_step::place_endpoints": "rust/crates/typed-engine/src/text/text_step.rs",
-    "proof::text_step::scoring_union": "rust/crates/typed-engine/src/text/text_step.rs",
-    "proof::text_step::score_term": "rust/crates/typed-engine/src/text/text_step.rs",
-    "proof::text_step::posting_fields": "rust/crates/typed-engine/src/text/text_step.rs",
-    "proof::text_step::staged_order": "rust/crates/typed-engine/src/text/text_step.rs"
+    "proof::text_step::digest_limb": "rust/crates/query/src/sections/text/text_step.rs",
+    "proof::text_step::key_only": "rust/crates/query/src/sections/text/text_step.rs",
+    "proof::text_step::extend_coverage": "rust/crates/query/src/sections/text/text_step.rs",
+    "proof::text_step::prefix_length": "rust/crates/query/src/sections/text/text_step.rs",
+    "proof::text_step::term_bytes": "rust/crates/query/src/sections/text/text_step.rs",
+    "proof::text_step::range_bytes": "rust/crates/query/src/sections/text/text_step.rs",
+    "proof::text_step::place_endpoints": "rust/crates/query/src/sections/text/text_step.rs",
+    "proof::text_step::scoring_union": "rust/crates/query/src/sections/text/text_step.rs",
+    "proof::text_step::score_term": "rust/crates/query/src/sections/text/text_step.rs",
+    "proof::text_step::posting_fields": "rust/crates/query/src/sections/text/text_step.rs",
+    "proof::text_step::staged_order": "rust/crates/query/src/sections/text/text_step.rs"
   },
   "controls": {
     "w13_c06_consolidate": {
@@ -969,14 +969,14 @@
       "defect": "Break the digest limb rule by returning (previous, carry).",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "find": "pub(crate) fn digest_limb(previous: u64, next: u64, carry: bool) -> (u64, bool) {\n    let wide = previous as u128 + next as u128 + if carry { 1u128 } else { 0u128 };\n    let base = u64::MAX as u128 + 1;\n    if wide >= base { ((wide - base) as u64, true) } else { (wide as u64, false) }\n}",
           "replace": "pub(crate) fn digest_limb(previous: u64, next: u64, carry: bool) -> (u64, bool) {\n    (previous, carry)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "function": "digest_limb",
           "category": "postcondition not satisfied"
         }
@@ -986,14 +986,14 @@
       "defect": "Break the key only rule by returning terms == 0 && dictionary == 0 && documents == 0 && !every.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "find": "pub(crate) fn key_only(terms: usize, dictionary: usize, documents: usize, every: bool) -> bool {\n    terms == 0 && dictionary == 0 && (documents == 0 || !every)\n}",
           "replace": "pub(crate) fn key_only(terms: usize, dictionary: usize, documents: usize, every: bool) -> bool {\n    terms == 0 && dictionary == 0 && documents == 0 && !every\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "function": "key_only",
           "category": "postcondition not satisfied"
         }
@@ -1003,14 +1003,14 @@
       "defect": "Break the extend coverage rule by returning previous && includes_documents.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "find": "pub(crate) fn extend_coverage(previous: bool, includes_documents: bool) -> bool {\n    previous || includes_documents\n}",
           "replace": "pub(crate) fn extend_coverage(previous: bool, includes_documents: bool) -> bool {\n    previous && includes_documents\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "function": "extend_coverage",
           "category": "postcondition not satisfied"
         }
@@ -1020,14 +1020,14 @@
       "defect": "Break the prefix length rule by returning encoded - 1.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "find": "pub(crate) fn prefix_length(encoded: usize) -> usize {\n    encoded - 2\n}",
           "replace": "pub(crate) fn prefix_length(encoded: usize) -> usize {\n    encoded - 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "function": "prefix_length",
           "category": "postcondition not satisfied"
         }
@@ -1037,14 +1037,14 @@
       "defect": "Break the term bytes rule by returning header as u64.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "find": "pub(crate) fn term_bytes(header: usize, token: usize) -> u64 {\n    (header + token) as u64\n}",
           "replace": "pub(crate) fn term_bytes(header: usize, token: usize) -> u64 {\n    header as u64\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "function": "term_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1054,14 +1054,14 @@
       "defect": "Break the range bytes rule by returning prefix + header.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "find": "pub(crate) fn range_bytes(prefix: u64, header: u64) -> u64 {\n    2 * prefix + header\n}",
           "replace": "pub(crate) fn range_bytes(prefix: u64, header: u64) -> u64 {\n    prefix + header\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "function": "range_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1071,14 +1071,14 @@
       "defect": "Break the place endpoints rule by returning bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "find": "pub(crate) fn place_endpoints(bytes: u64) -> u64 {\n    bytes.saturating_mul(2)\n}",
           "replace": "pub(crate) fn place_endpoints(bytes: u64) -> u64 {\n    bytes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "function": "place_endpoints",
           "category": "postcondition not satisfied"
         }
@@ -1088,14 +1088,14 @@
       "defect": "Break the scoring union rule by returning literal && pattern.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "find": "pub(crate) fn scoring_union(literal: bool, pattern: bool) -> bool {\n    literal || pattern\n}",
           "replace": "pub(crate) fn scoring_union(literal: bool, pattern: bool) -> bool {\n    literal && pattern\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "function": "scoring_union",
           "category": "postcondition not satisfied"
         }
@@ -1105,14 +1105,14 @@
       "defect": "Break the score term rule by returning documents >= 0 && scoring.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "find": "pub(crate) fn score_term(documents: i128, scoring: bool) -> bool {\n    documents > 0 && scoring\n}",
           "replace": "pub(crate) fn score_term(documents: i128, scoring: bool) -> bool {\n    documents >= 0 && scoring\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "function": "score_term",
           "category": "postcondition not satisfied"
         }
@@ -1122,14 +1122,14 @@
       "defect": "Break the posting fields rule by returning if payload <= 16 { None } else { Some(payload - 16) }.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "find": "pub(crate) fn posting_fields(payload: usize) -> Option<usize> {\n    if payload < 16 { None } else { Some(payload - 16) }\n}",
           "replace": "pub(crate) fn posting_fields(payload: usize) -> Option<usize> {\n    if payload <= 16 { None } else { Some(payload - 16) }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "function": "posting_fields",
           "category": "postcondition not satisfied"
         }
@@ -1139,14 +1139,14 @@
       "defect": "Break the staged order rule by returning (from, 0, 0, 1).",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "find": "pub(crate) fn staged_order(from: i64) -> (i64, i64, u64, u64) {\n    (from, 0, 0, 0)\n}",
           "replace": "pub(crate) fn staged_order(from: i64) -> (i64, i64, u64, u64) {\n    (from, 0, 0, 1)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/text/text_step.rs",
+          "file": "rust/crates/query/src/sections/text/text_step.rs",
           "function": "staged_order",
           "category": "postcondition not satisfied"
         }

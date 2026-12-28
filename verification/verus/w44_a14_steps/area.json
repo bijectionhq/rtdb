@@ -1,7 +1,7 @@
 {
   "summary": "An expiry scan starts strictly after the live cut, reads through one lookahead and debits every examined posting before resuming.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/read/expiry_rows.rs"
+    "rust/crates/query/src/sections/read/expiry_rows.rs"
   ],
   "flags": [
     "--edition",
@@ -14,26 +14,26 @@
     "proof::laws::resuming_spends_work": "verification/verus/w44_a14_steps/laws.rs",
     "proof::laws::exhausted_budget_cannot_resume": "verification/verus/w44_a14_steps/laws.rs",
     "proof::laws::a_closed_run_stays_closed": "verification/verus/w44_a14_steps/laws.rs",
-    "proof::answer_step::can_resume": "rust/crates/typed-engine/src/read/answer_step.rs",
-    "proof::answer_step::charge": "rust/crates/typed-engine/src/read/answer_step.rs",
-    "proof::answer_step::first_live": "rust/crates/typed-engine/src/read/answer_step.rs",
-    "proof::answer_step::needs_batch": "rust/crates/typed-engine/src/read/answer_step.rs",
-    "proof::answer_step::posting_belongs": "rust/crates/typed-engine/src/read/answer_step.rs",
-    "proof::answer_step::visible": "rust/crates/typed-engine/src/read/answer_step.rs"
+    "proof::answer_step::can_resume": "rust/crates/query/src/sections/read/answer_step.rs",
+    "proof::answer_step::charge": "rust/crates/query/src/sections/read/answer_step.rs",
+    "proof::answer_step::first_live": "rust/crates/query/src/sections/read/answer_step.rs",
+    "proof::answer_step::needs_batch": "rust/crates/query/src/sections/read/answer_step.rs",
+    "proof::answer_step::posting_belongs": "rust/crates/query/src/sections/read/answer_step.rs",
+    "proof::answer_step::visible": "rust/crates/query/src/sections/read/answer_step.rs"
   },
   "controls": {
     "w44-a14-can-resume": {
       "defect": "Resumes a window without spending any work.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/answer_step.rs",
           "find": "    examined != 0 && inside",
           "replace": "    inside"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/answer_step.rs",
           "function": "can_resume",
           "category": "postcondition not satisfied"
         }
@@ -43,14 +43,14 @@
       "defect": "Accepts an expiry window larger than the remaining budget.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/answer_step.rs",
           "find": "left.checked_sub(examined)",
           "replace": "Some(left.saturating_sub(examined))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/answer_step.rs",
           "function": "charge",
           "category": "postcondition not satisfied"
         }
@@ -60,14 +60,14 @@
       "defect": "Starts at the already expired cut.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/answer_step.rs",
           "find": "cut.checked_add(1)",
           "replace": "Some(cut)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/answer_step.rs",
           "function": "first_live",
           "category": "postcondition not satisfied"
         }
@@ -77,14 +77,14 @@
       "defect": "Stops before fetching the lookahead row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/answer_step.rs",
           "find": "held - start <= limit",
           "replace": "held - start < limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/answer_step.rs",
           "function": "needs_batch",
           "category": "postcondition not satisfied"
         }
@@ -94,14 +94,14 @@
       "defect": "An entry for another place enters the point read.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/answer_step.rs",
           "find": "    same_place && inside",
           "replace": "    inside"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/answer_step.rs",
           "function": "posting_belongs",
           "category": "postcondition not satisfied"
         }
@@ -111,14 +111,14 @@
       "defect": "A row tied with the cursor is returned twice.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/answer_step.rs",
           "find": "    current && selected && beyond",
           "replace": "    current && selected"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "file": "rust/crates/query/src/sections/read/answer_step.rs",
           "function": "visible",
           "category": "postcondition not satisfied"
         }

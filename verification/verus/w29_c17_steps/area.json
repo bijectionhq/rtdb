@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/typed-memory/src/durable/local/family.rs",
     "rust/crates/cell/src/lifecycle/seats/fork.rs",
-    "rust/crates/typed-engine/src/read.rs",
+    "rust/crates/query/src/sections/read.rs",
     "rust/crates/typed-engine/src/operators/maintained/ranked_state.rs"
   ],
   "flags": [
@@ -14,10 +14,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::read_w29_step::ranks_slices": "rust/crates/typed-engine/src/read/read_w29_step.rs",
-    "proof::read_w29_step::text_score": "rust/crates/typed-engine/src/read/read_w29_step.rs",
-    "proof::read_w29_step::cosine_bound": "rust/crates/typed-engine/src/read/read_w29_step.rs",
-    "proof::read_w29_step::counts_addition": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+    "proof::read_w29_step::ranks_slices": "rust/crates/query/src/sections/read/read_w29_step.rs",
+    "proof::read_w29_step::text_score": "rust/crates/query/src/sections/read/read_w29_step.rs",
+    "proof::read_w29_step::cosine_bound": "rust/crates/query/src/sections/read/read_w29_step.rs",
+    "proof::read_w29_step::counts_addition": "rust/crates/query/src/sections/read/read_w29_step.rs",
     "proof::family_w29_step::intake_advances": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
     "proof::family_w29_step::retirement_change": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
     "proof::family_w29_step::replaces_payload": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
@@ -33,14 +33,14 @@
     "proof::fork_w29_step::window_is_kept": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
     "proof::fork_w29_step::seal_proves_cut": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
     "proof::fork_w29_step::filter_names_cut": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
-    "proof::read_w29_step::page_lookahead": "rust/crates/typed-engine/src/read/read_w29_step.rs",
-    "proof::read_w29_step::reads_epochs": "rust/crates/typed-engine/src/read/read_w29_step.rs",
-    "proof::read_w29_step::cell_is_required": "rust/crates/typed-engine/src/read/read_w29_step.rs",
-    "proof::read_w29_step::refuses_uncalibrated": "rust/crates/typed-engine/src/read/read_w29_step.rs",
-    "proof::read_w29_step::seek_candidates": "rust/crates/typed-engine/src/read/read_w29_step.rs",
-    "proof::read_w29_step::window_is_contradictory": "rust/crates/typed-engine/src/read/read_w29_step.rs",
-    "proof::read_w29_step::seek_total": "rust/crates/typed-engine/src/read/read_w29_step.rs",
-    "proof::read_w29_step::stops_measuring": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+    "proof::read_w29_step::page_lookahead": "rust/crates/query/src/sections/read/read_w29_step.rs",
+    "proof::read_w29_step::reads_epochs": "rust/crates/query/src/sections/read/read_w29_step.rs",
+    "proof::read_w29_step::cell_is_required": "rust/crates/query/src/sections/read/read_w29_step.rs",
+    "proof::read_w29_step::refuses_uncalibrated": "rust/crates/query/src/sections/read/read_w29_step.rs",
+    "proof::read_w29_step::seek_candidates": "rust/crates/query/src/sections/read/read_w29_step.rs",
+    "proof::read_w29_step::window_is_contradictory": "rust/crates/query/src/sections/read/read_w29_step.rs",
+    "proof::read_w29_step::seek_total": "rust/crates/query/src/sections/read/read_w29_step.rs",
+    "proof::read_w29_step::stops_measuring": "rust/crates/query/src/sections/read/read_w29_step.rs",
     "proof::ranked_state_w29_step::page_is_foreign": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
     "proof::ranked_state_w29_step::served_binding": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
     "proof::ranked_state_w29_step::contradicts_absence": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
@@ -68,14 +68,14 @@
       "defect": "The ordered digest omits slice starts on temporal range reads.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "find": "    temporal && !point",
           "replace": "    temporal && point"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "function": "ranks_slices",
           "category": "postcondition not satisfied"
         }
@@ -85,14 +85,14 @@
       "defect": "A negative finite score enters text ranking.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "find": "    finite && nonnegative",
           "replace": "    finite || nonnegative"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "function": "text_score",
           "category": "postcondition not satisfied"
         }
@@ -102,14 +102,14 @@
       "defect": "A negative or oversized router bound passes one of the comparisons.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "find": "    nonnegative && within_diameter",
           "replace": "    nonnegative || within_diameter"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "function": "cosine_bound",
           "category": "postcondition not satisfied"
         }
@@ -119,14 +119,14 @@
       "defect": "A staged vector counts when it lies outside the requested slice.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "find": "    place && valid\n}",
           "replace": "    place || valid\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "function": "counts_addition",
           "category": "postcondition not satisfied"
         }
@@ -391,14 +391,14 @@
       "defect": "Asks for no entry past the limit, so a page never shows that more are left.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "find": "{ limit + 1 }",
           "replace": "{ limit }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "function": "page_lookahead",
           "category": "postcondition not satisfied"
         }
@@ -408,14 +408,14 @@
       "defect": "Asks for statistics of an empty window.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "find": "    to > from && !no_terms",
           "replace": "    to >= from && !no_terms"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "function": "reads_epochs",
           "category": "postcondition not satisfied"
         }
@@ -425,14 +425,14 @@
       "defect": "Needs one cell more than the calibration says.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "find": "    calibrated > index",
           "replace": "    calibrated >= index"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "function": "cell_is_required",
           "category": "postcondition not satisfied"
         }
@@ -442,14 +442,14 @@
       "defect": "Refuses a small population that needs no router.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "find": "    past_small_bound && awaiting",
           "replace": "    awaiting"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "function": "refuses_uncalibrated",
           "category": "postcondition not satisfied"
         }
@@ -459,14 +459,14 @@
       "defect": "Leaves the static window out of the candidates.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "find": "{ alternatives + 1 }",
           "replace": "{ alternatives }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "function": "seek_candidates",
           "category": "postcondition not satisfied"
         }
@@ -476,14 +476,14 @@
       "defect": "Takes a window with one range for an empty one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "find": "    ranges == 0\n",
           "replace": "    ranges <= 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "function": "window_is_contradictory",
           "category": "postcondition not satisfied"
         }
@@ -493,14 +493,14 @@
       "defect": "Drops the count of a range.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "find": "{ Some(held + more) }",
           "replace": "{ Some(held) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "function": "seek_total",
           "category": "postcondition not satisfied"
         }
@@ -510,14 +510,14 @@
       "defect": "Goes on with a window whose count is unknown.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "find": "if counted { loses } else { true }",
           "replace": "if counted { loses } else { false }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "function": "stops_measuring",
           "category": "postcondition not satisfied"
         }

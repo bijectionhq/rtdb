@@ -2,7 +2,7 @@
 use std::sync::Arc;
 
 use rtdb_typed_model::{
-    model::TableDef, query::{join_read::{JoinAnswer, JoinQuery}, Answer, Query}, read::AdapterRow,
+    model::TableDef, query::{Answer, Query}, read::AdapterRow,
     query_witness::QueryWitness,
 };
 use {rtdb_storage_encoding::coord::Version, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
@@ -76,29 +76,4 @@ pub struct Answered {
     pub answer: Answer<AdapterRow, Continuation, ()>,
     /// Present for an answer of a read that records, where the shape of the query can be recorded.
     pub observation: Option<QueryWitness>,
-}
-
-/// One join of several tables at one cut. The database runs it whole, so no caller pages through a table to join it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct JoinRequest {
-    /// Name the cut of the first page to read the pages after it.
-    pub at: ReadAt,
-    pub join: JoinQuery,
-    /// As [`ReadRequest::expect_versions`].
-    pub expect_versions: Option<VersionExpectation>,
-    /// As [`ReadRequest::verify`].
-    pub verify: Verify,
-}
-
-impl JoinRequest {
-    pub fn new(at: ReadAt, join: JoinQuery) -> Self { Self { at, join, expect_versions: None, verify: Verify::No } }
-}
-
-/// The rows of a join and the cut at which every table of it was read. Its other fields are those of a [`ReadPage`].
-#[derive(Clone, Debug, PartialEq)]
-pub struct JoinedPage {
-    pub cut: crate::Cut,
-    pub versions: Option<ObservedVersions>,
-    pub verified: Option<VerifiedCut>,
-    pub answer: JoinAnswer,
 }

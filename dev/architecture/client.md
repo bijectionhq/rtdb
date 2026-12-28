@@ -17,7 +17,6 @@ A handle is bound to one database and one authority when it is made, so no call 
 | `submit` | Decides one request. The decision is durable before it is returned, and the same request again gets the same decision. |
 | `settle` | Finds out what became of a request whose answer was lost, and closes its key if nothing did. |
 | `read` | Answers every ask at one cut: the head, an exact version, or a version and whatever is newer. |
-| `query_join` | Joins two to eight tables at one cut inside the database, and answers with rows, groups or windows. |
 | `read_view` | What a maintained sum, set of distinct values or top k holds for one scope at one cut. |
 | `changes` | Waits for a commit after the cursor, and returns the first page that follows it, in whole commits. |
 | `pin_lease`, `fresh_pin_lease` | Hold history under an exclusive name chosen by the caller or drawn by the handle. |
@@ -79,39 +78,6 @@ RTDB applies row expiry before answering and keeps keeper policy and clock bound
 Only a head opening can report a witnessed interval for causal ordering.
 `ReadRequest::verify` fails the read unless the record at the cut was verified, and `ReadPage::verified` then holds a `VerifiedCut`.
 `Verify::Record` takes the record of any writer that the handle believes, and `Verify::Certified` only that of a writer that a cell certified.
-
-### Joins
-
-`query_join` takes a `JoinRequest` and answers with a `JoinedPage`. The database runs the join, so no caller pages through a table to put pairs together.
-
-A join has a base and one to seven steps. Each step joins one table to a table before it by one to eight equal columns, as `Inner`, `Left`, `Semi` or `Anti`, and a null equals nothing.
-It answers with columns of the pairs, or with groups and their counts, sums, least and greatest values. Groups without a measure are the distinct keys.
-Every table is read at the cut of the page and under the authority of the handle, so a join shows no row that a read of its table would not show.
-An expired row that no sweep has removed yet is joined, as a read returns it. Name `_expires` in the filter of a table to leave such rows out.
-
-`JoinOutput::Window` applies a `JoinWindow` to the joined tuples before the database orders and pages the answer.
-Project each input column once.
-Use zero-based positions in that projection for up to eight partition keys and sixteen order terms.
-An empty partition key puts every row in the same partition.
-Within a partition, nulls come last in both directions and the complete projected row breaks ties in relation and field name order.
-`WindowOp::Deduplicate` returns the first row per partition.
-`WindowOp::Rank` appends an Int64 rank starting at one.
-Identical rows share a rank and each copy counts toward the next rank.
-A positive `per_partition_limit` keeps every copy with rank at most that limit.
-
-For example, to read the three highest amounts per region, project region and amount, partition by position 0 and order by position 1 descending.
-Set `per_partition_limit` to `Some(3)`.
-The result columns are region, amount and rank.
-Order the final answer by positions 0 and 2 to read each region in rank order.
-Use the outer `limit` to size the page independently of the rank threshold.
-
-The rows go by the order of the request and then by the whole row.
-A page ends at the limit, which is at most 4096 rows, or at 8 MiB, and then says `more`. The next page names the cut of the first and skips the rows that the caller has.
-Each page runs the join again, so a caller that wants all of a large join asks for groups or for a high limit.
-
-Every table but the base is read whole and held while the join runs. What a join holds is at most 64 MiB, and one that needs more is refused for good, as a request over a memory limit.
-Put the largest table first, and give each other table a filter. A join uses no index of a step's column and takes no condition that compares two tables beside its keys.
-A page of a join carries no observation, so no submission can be guarded by it, and it has no form for a speculative read.
 
 ### Scans as Arrow
 

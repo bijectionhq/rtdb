@@ -44,7 +44,7 @@ pub(super) enum WriterControl {
     PublicationBasis(Reply<PublicationBasis>),
         RetirementOwners(Reply<Vec<rtdb_maintenance::jobs::RetirementOwner>>),
     ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<Lsn> },
-    CertifyReadIndex { cut: rtdb_log::FreshCut, scope: Option<rtdb_typed_engine::read::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
+    CertifyReadIndex { cut: rtdb_log::FreshCut, scope: Option<rtdb_query::sections::read::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
     PlannedHead { cut: rtdb_log::FreshCut, reply: Reply<(HeadState, rtdb_fold_core::erasure::LedgerMark)> },
     Leased(LeasedRead),
     TxStatus { key: rtdb_domain::retry_identity::RetryIdentity, reply: Reply<Receipt> },
@@ -200,7 +200,7 @@ pub(super) enum AfterCutControl {
 /// same read through a fresh round.
 pub(super) enum LeasedRead {
     Confirm(Reply<Option<Lsn>>),
-    CertifyReadIndex { scope: Option<rtdb_typed_engine::read::ReadIndexScope>, reply: Reply<Option<super::super::ReadIndex>> },
+    CertifyReadIndex { scope: Option<rtdb_query::sections::read::ReadIndexScope>, reply: Reply<Option<super::super::ReadIndex>> },
     PlannedHead(Reply<Option<(HeadState, rtdb_fold_core::erasure::LedgerMark)>>),
 }
 

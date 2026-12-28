@@ -25,15 +25,10 @@ pub mod row_admission;
 pub mod series_admission;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod row_admission_step;
-pub mod equijoin;
 #[allow(clippy::indexing_slicing, reason = "The order walk proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod group_limits;
 pub mod group_page;
-pub mod join_chain;
-pub mod join_read;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod join_mode;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod binding;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -57,7 +52,6 @@ pub mod spatial;
 mod spatial_join;
 mod staged;
 pub mod tuple_expr;
-pub mod tuple_predicate;
 mod vector;
 
 pub use ranked::{
@@ -731,7 +725,7 @@ impl Query {
 /// The live multiplicity of one admitted prefix: positive and, with every
 /// other live count of the read, totalling below 2^63. A fresh fold reads
 /// a snapshot, so it never sees a retraction or a net-zero group; signed
-/// changes belong to the engine’s maintained groups.
+/// changes require a new read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LiveRows(i64);
 

@@ -4,7 +4,7 @@
     "rust/crates/typed-memory/src/durable/writer.rs",
     "rust/crates/fold-persisted/src/history/text_sample.rs",
     "rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks.rs",
-    "rust/crates/typed-engine/src/read/held.rs",
+    "rust/crates/query/src/sections/read/held.rs",
     "rust/crates/unit-store/src/scoped_path.rs"
   ],
   "flags": [
@@ -41,7 +41,7 @@
     "proof::text_sample_step::history_digest": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
     "proof::text_sample_step::stated_cut": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
     "proof::masks_step::last_cut": "rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks/masks_step.rs",
-    "proof::held_step::last_start": "rust/crates/typed-engine/src/read/held/held_step.rs",
+    "proof::held_step::last_start": "rust/crates/query/src/sections/read/held/held_step.rs",
     "proof::scoped_path_step::begins_with": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
     "proof::scoped_path_step::name_start": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
     "proof::laws::no_answer_leaves_before_its_clock": "verification/verus/w22_c02_steps/laws.rs",
@@ -467,14 +467,14 @@
       "defect": "Answers that no window starts in time.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/read/held/held_step.rs",
+          "file": "rust/crates/query/src/sections/read/held/held_step.rs",
           "find": "{ None } else { Some(low - 1) }",
           "replace": "{ None } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/read/held/held_step.rs",
+          "file": "rust/crates/query/src/sections/read/held/held_step.rs",
           "function": "last_start",
           "category": "postcondition not satisfied"
         }

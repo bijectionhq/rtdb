@@ -17,9 +17,9 @@ mod snapshot_w43_step;
 use snapshot_step::Closing;
 
 const MAGIC: &[u8; 8] = b"RTDBTMEM";
-const FORMAT: u16 = 24;
+const FORMAT: u16 = 26;
 const FULL_MAGIC: &[u8; 8] = b"RTDBTFUL";
-const FULL_FORMAT: u16 = 25;
+const FULL_FORMAT: u16 = 27;
 
 struct SnapshotDigest;
 

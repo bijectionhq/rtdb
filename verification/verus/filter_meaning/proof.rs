@@ -44,7 +44,7 @@ pub mod index_key {
 pub mod algebra_heap;
 pub mod algebra { pub use crate::algebra_heap as heap; }
 
-#[path = "../../../rust/crates/typed-engine/src/ordered_merge/selection.rs"]
+#[path = "../../../rust/crates/query/src/sections/ordered_merge/selection.rs"]
 pub mod selection;
 #[path = "../../../rust/crates/typed-model/src/ordered_merge/page.rs"]
 pub mod page;
@@ -74,7 +74,7 @@ pub mod value_order;
 
 pub mod cells;
 
-#[path = "../../../rust/crates/typed-engine/src/filter/kernels.rs"]
+#[path = "../../../rust/crates/query/src/sections/filter/kernels.rs"]
 pub mod kernels;
 
 /// The declarations that `meaning.rs` reads. Its matches name every filter, so they compile against this declaration and
@@ -122,7 +122,7 @@ pub mod kind;
 #[path = "../../../rust/crates/typed-model/src/filter/meaning.rs"]
 pub mod meaning;
 
-#[path = "../../../rust/crates/typed-engine/src/filter/mask.rs"]
+#[path = "../../../rust/crates/query/src/sections/filter/mask.rs"]
 pub mod mask;
 
 pub mod expiry;

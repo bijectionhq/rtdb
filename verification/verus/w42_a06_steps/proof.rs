@@ -10,7 +10,7 @@ extern crate self as rtdb_typed_model;
 mod read {
     pub(crate) use crate::reader_reach;
 }
-#[path = "../../../rust/crates/typed-engine/src/read/read_w42_step.rs"]
+#[path = "../../../rust/crates/query/src/sections/read/read_w42_step.rs"]
 mod read_w42_step;
 
 use witness_step::Family;

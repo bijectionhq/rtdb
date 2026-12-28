@@ -92,7 +92,6 @@ pub(crate) struct QueryFields {
     pub request_query_witnesses: bool,
     pub signed_cut: bool,
     pub unwitnessed: bool,
-    pub join: bool,
     pub expect_versions: bool,
     pub lookup: bool,
     pub sql: bool,
@@ -102,7 +101,6 @@ pub(crate) struct QueryFields {
     pub require_clear_rank_input: bool,
     pub observe_applied_position: bool,
     pub verify_ranked_artefacts: bool,
-    pub ranked_ivf: bool,
     pub scoped_hold: bool,
 }
 
@@ -111,17 +109,17 @@ verus! {
 pub(crate) open spec fn structured_query(q: QueryFields) -> bool {
     q.queries || q.require_cut_evidence || q.writer_epoch || q.wait_millis != 0 || q.report_work
         || q.require_audit_proof || q.max_page_bytes || q.request_query_witnesses || q.signed_cut
-        || q.unwitnessed || q.join || q.expect_versions || q.lookup
+        || q.unwitnessed || q.expect_versions || q.lookup
 }
 
 pub(crate) open spec fn statement_query(q: QueryFields) -> bool {
     q.sql || q.params_ipc || q.track || q.page || q.require_clear_rank_input
-        || q.observe_applied_position || q.verify_ranked_artefacts || q.ranked_ivf || q.scoped_hold
+        || q.observe_applied_position || q.verify_ranked_artefacts || q.scoped_hold
 }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == Some(QueryProgram::Statement) <==> (statement_query(q) && !structured_query(q)
+    out == Some(QueryProgram::Statement) <==> (q.sql && !structured_query(q)
         && q.selector != Some(Selector::Speculative)),
     out == Some(QueryProgram::Structured) <==> (!statement_query(q)
         && (structured_query(q) || q.identity || q.selector is Some)
@@ -130,13 +128,13 @@ pub(crate) open spec fn statement_query(q: QueryFields) -> bool {
 pub(crate) fn query_program(q: QueryFields) -> Option<QueryProgram> {
     let structured = q.queries || q.require_cut_evidence || q.writer_epoch || q.wait_millis != 0
         || q.report_work || q.require_audit_proof || q.max_page_bytes || q.request_query_witnesses
-        || q.signed_cut || q.unwitnessed || q.join || q.expect_versions || q.lookup;
+        || q.signed_cut || q.unwitnessed || q.expect_versions || q.lookup;
     let statement = q.sql || q.params_ipc || q.track || q.page || q.require_clear_rank_input
-        || q.observe_applied_position || q.verify_ranked_artefacts || q.ranked_ivf || q.scoped_hold;
+        || q.observe_applied_position || q.verify_ranked_artefacts || q.scoped_hold;
     match (structured, statement, q.selector) {
         (true, true, _) | (_, true, Some(Selector::Speculative)) => None,
         (_, false, Some(Selector::Latest | Selector::AsOfMicros)) => None,
-        (false, true, _) => Some(QueryProgram::Statement),
+        (false, true, _) => q.sql.then_some(QueryProgram::Statement),
         (false, false, None) if !q.identity => None,
         (_, false, _) => Some(QueryProgram::Structured),
     }

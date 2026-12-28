@@ -64,7 +64,7 @@ impl<'a> Page<'a> {
         }
         check_basis(at, page, position)?;
         step::witnessed_time(
-            at == ReadAt::Head, tables.len(), page.join.is_some(), page.complete,
+            at == ReadAt::Head, tables.len(), page.complete,
             page.witnessed_lo_micros, page.witnessed_hi_micros,
         ).map_err(|fault| match fault {
             step::TimeFault::Opening => invalid("Only a complete head opening can report witnessed time"),

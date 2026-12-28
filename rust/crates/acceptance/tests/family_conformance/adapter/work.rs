@@ -2,8 +2,7 @@ use bytes::Bytes;
 use rtdb_client_api::{
     filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName, Value},
     query::{
-        equijoin::Mode, join_chain::TupleColumn,
-        join_read::{Join, JoinAnswer, JoinMeasure, JoinOn, JoinOrder, JoinOutput, JoinQuery, JoinWindow, WindowOp}, Query, Shape,
+        Query, Shape,
     },
     submit::{Guard, Mutation, PutRow, Submit, Term},
 };
@@ -114,65 +113,6 @@ impl Adapter {
             answer.witness.as_ref().map_or(0, |w| w.token.len()), answer.witness.as_ref().map_or(0, |w| w.recipe.len())));
         assert!(answer.summary_footprint.iter().all(|footprint|
             matches!(footprint.dependency, Some(Dependency::Unwitnessed(_))) == unwitnessed));
-        Ok(())
-    }
-
-    /// A join answers pairs, windows and groups at one named cut, goes on from the rows that the caller has, and stands alone in its read.
-    pub(super) async fn join(&mut self) -> Result<()> {
-        let table = self.work_table().await?;
-        let notes = Predicate {
-            table, partition_in: [PLACE.to_vec()].into(), partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
-        };
-        let id = |relation| TupleColumn { relation, field: rtdb_client_api::model::ID.into() };
-        let query = JoinQuery {
-            base: notes.clone(),
-            joins: vec![Join {
-                relation: notes, mode: Mode::Inner,
-                on: vec![JoinOn { left: TupleColumn { relation: 0, field: "body".into() }, right: "body".into() }],
-            }],
-            output: JoinOutput::Rows(vec![id(0), id(1)]), order: vec![JoinOrder { output: 1, descending: true }], skip: 0, limit: 3,
-        };
-        let head = rtdb_adapter_api::v1::QueryRequest {
-            database: self.target.name.clone(), identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::copy_from_slice(&self.target.id))),
-            writer_epoch: self.target.writer_epoch, wait_millis: 10_000, unwitnessed: true, join: Some(typed::join_to_wire(&query)?),
-            ..Default::default()
-        };
-        let first = self.read_page(head.clone()).await?;
-        let position = first.cut.as_ref().ok_or("the read page lacks its cut")?.told().map_err(|refused| refused.to_string())?.position;
-        let named = rtdb_adapter_api::v1::QueryRequest { selector: Some(rtdb_adapter_api::v1::query_request::Selector::At(position)), ..head };
-        let answer = async |adapter: &mut Self, query: &JoinQuery| -> Result<JoinAnswer> {
-            let page = adapter.read_page(rtdb_adapter_api::v1::QueryRequest { join: Some(typed::join_to_wire(query)?), ..named.clone() }).await?;
-            assert!(rules::join_only(page.answers.len(), page.definitions.len()));
-            Ok(typed::join_answer(query, page.join.as_ref().ok_or("the read page lacks its join")?)?)
-        };
-        let begun = answer(self, &query).await?;
-        assert_eq!(begun, typed::join_answer(&query, first.join.as_ref().ok_or("the read page lacks its join")?)?);
-        let rest = answer(self, &JoinQuery { skip: 3, ..query.clone() }).await?;
-        assert!(rules::join_pages(begun.rows.len(), begun.more, rest.rows.len(), rest.more));
-        let rows: Vec<_> = begun.rows.into_iter().chain(rest.rows).collect();
-        assert!(rows.is_sorted_by(|one, next| rules::join_order(next[1] < one[1], next[1] == one[1], one[0] < next[0])));
-
-        let best = JoinQuery {
-            output: JoinOutput::Window(JoinWindow {
-                columns: vec![id(0), id(1)], partition_by: vec![0],
-                order: vec![JoinOrder { output: 1, descending: true }], op: WindowOp::Rank { per_partition_limit: Some(1) },
-            }),
-            ..query.clone()
-        };
-        let ranked = answer(self, &best).await?;
-        assert!(!ranked.more);
-        assert_eq!(ranked.rows, rows.iter().take(2).map(|row| {
-            let mut row = row.clone();
-            row.push(Value::Int64(1));
-            row
-        }).collect::<Vec<_>>());
-
-        let counted = JoinQuery { output: JoinOutput::Groups { by: vec![id(0)], measures: vec![JoinMeasure::Count] }, order: vec![], ..query };
-        let groups = answer(self, &counted).await?;
-        assert_eq!(groups.rows.iter().map(|row| &row[1]).collect::<Vec<_>>(), [&Value::Int64(2), &Value::Int64(2)]);
-
-        let refusal = self.read_refusal(rtdb_adapter_api::v1::QueryRequest { request_query_witnesses: true, unwitnessed: false, ..named.clone() }).await?;
-        assert!(rules::invalid_request(refusal.reason()), "received {refusal:?}");
         Ok(())
     }
 

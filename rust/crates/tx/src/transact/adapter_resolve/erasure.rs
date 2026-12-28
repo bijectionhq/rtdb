@@ -31,7 +31,7 @@ pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, D
     use rtdb_typed_engine::erase::parts::{ERASE_PART_BYTES, VERSION_BYTES};
 
     let units = submit.erased_units();
-    let ranges: Vec<KeyRange> = units.iter().map(|unit| rtdb_typed_engine::seek::unit_entries(unit)).collect();
+    let ranges: Vec<KeyRange> = units.iter().map(|unit| rtdb_query::sections::seek::unit_entries(unit)).collect();
     let dropped = dropped_typed_tables(view, definitions);
     let named = carrying_keys(view, definitions, &dropped, &ranges)?;
     let digests = std::sync::Arc::new(units.iter().map(|unit| rtdb_storage_encoding::key_id::KeyId::of(unit).0).collect::<BTreeSet<_>>());

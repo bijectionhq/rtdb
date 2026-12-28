@@ -87,30 +87,14 @@ The hosted reader requires Home frame openings and a place-governed table withou
 Inherited cuts, unavailable exact frames, placed streams, instant series and expiring tables are outside this path.
 The [differential scenario](../../rust/crates/host/tests/typed_engine_equivalence.rs) compares a seated writer with the embedded reader, including erasure after a suffix.
 
-## Embedded relational statements
+## Statement and section execution
 
-[Statement](../../rust/crates/typed-memory/src/memory/relations.rs) owns a passive execution over a borrowed database head with an explicit authorized set of places.
-Its caller binds names, computes authority and chooses which result to present.
-A [join order](../../rust/crates/typed-model/src/query/join_chain.rs) is reusable because it contains only key relationships, independent of literals and protected statistics.
-The statement admits each typed id-ordered page and uses its remaining operator headroom as the page ceiling.
-A retained detail view carries its original places, erasure family, epoch and cut.
-The caller establishes predicate implication before choosing a filtered view as its source.
-[JoinTraversal](../../rust/crates/typed-model/src/operators/query/join_traversal.rs) holds the materialized partners and walks bounded base windows.
-Group requests consume terminal pairs directly without retaining the product.
-A bound scalar residual runs on each admitted terminal tuple before the statement retains it or pushes it into a group.
-Only true passes. An input prefix cannot precede a residual. Fallible operations preserve the checked tuple expression's evaluation order.
-The [row finish operators](../../rust/crates/typed-memory/src/memory/relations/finish.rs) admit integer, text and Boolean scalars and reject incompatible operands even for empty inputs.
-They retain projected columns with leases and charge scalar scratch to the statement.
-A SQL window stably orders each partition by a non-null integer key and scatters results to the original row ordinals.
-Equal keys are peers. Ranking counts preceding rows or peer groups. Navigation uses the same [partition targets](../../rust/crates/scalar/src/window_target.rs) as columnar execution.
-The through-current-key range frame advances the ordinary group accumulators once per row and narrows exact integer sums once per peer group.
-An out-of-range answer refuses the window. This ordered, occurrence-preserving frame differs from complete-row deduplication and compacted rank.
-A [shared account](../../rust/crates/typed-model/src/workspace.rs) funds the retained relational state until the answer drops.
-A mount resolves table definitions from this frozen head through `place_relation`, which requires visibility by place.
-The caller selects permitted fields and indexes from the returned definition.
-The passive `ResultOrder` charges ordinal storage, borrowed sort keys and stable-sort scratch to that account, then applies offset and limit.
-The caller separately funds presentation and materializations retained beyond a statement.
-These results provide no watch observation or replicated certificate.
+A statement occupies one slot of the same query list as a table selection.
+Admission rejects mixed lists before opening a read.
+SQL binds relational joins and windows through the core planner.
+[Section evaluation](../../rust/crates/query/src/sections/batch.rs) takes the same storage port over retained rows or persisted pages.
+The source supplies the admitted cut, scope and budget.
+The executor records dependencies for replay before returning a witnessed result.
 
 ## Admission of projected answers
 
@@ -128,10 +112,6 @@ A consumer holds that value with the opaque transport cursor for the lifetime of
 It checks the returned rows against its own projection and disclosure rules before publishing the next hold.
 
 ## Admission of ranked answers
-
-A maintained watch receives an explicit `RankedChangeEvent::DependencyChanged` in the commit group where its interpretation changed.
-The caller selects the dependencies. The [ranked state](../../rust/crates/typed-model/src/operators/maintained/ranked_state.rs) requests a refill for this event independently of the physical name of a table.
-A schema edit of a watched table and an erasure retain their own invalidation rules.
 
 The [native answer rules](../../rust/crates/typed-model/src/query/answer_admission.rs) govern vector coverage, fused ranks and join continuation.
 A scorer can report coverage without a physical observation.
@@ -556,7 +536,7 @@ The adapter reads typed tables: at most 64 queries answered at one cut (none rea
 A query naming no place and no family selects every place and seeks its table whole as one key range.
 Every-place reads and change-feed selections require the current writer epoch or unrestricted Read over the database.
 Sealed reads and feeds authorize every-place selections using unrestricted Read.
-A query whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries, at every place at once, and reads by key the rows they name at its places (`rtdb_typed_model::operators::seek::predicate_seeks`).
+A query whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries, at every place at once, and reads by key the rows they name at its places (`rtdb_query::sections::index_seek::predicate_seeks`).
 Predicate and Selection admit exact partition keys in `partition_in` and nonempty binary prefixes in `partition_prefixes`.
 The ordered index escapes embedded zeros and omits the terminator for prefix seeks.
 Live feeds match the same prefixes against the unescaped key and deduplicate interest IDs before delivery.
@@ -571,7 +551,7 @@ Equal costs prefer fewer entries then static preference.
 For example, 40 entries in one range beat two entries spread across 42 requested ranges.
 This heuristic can increase row fetches.
 The static seek opens under ordinary read admission, as a plan without alternatives would.
-Each alternative opens under a speculative allowance (`rtdb_typed_model::operators::optimizer::Speculation`) of `SPECULATIVE_RANGES` range slots and `SPECULATIVE_BYTES` cumulative bytes, capped on the read's admission before allocation.
+Each alternative opens under a speculative allowance (`rtdb_query::sections::read::cost::Speculation`) of `SPECULATIVE_RANGES` range slots and `SPECULATIVE_BYTES` cumulative bytes, capped on the read's admission before allocation.
 A losing candidate, the replaced incumbent and a refused alternative release their range buffers and held sections before the winner executes, while their IO stays spent.
 A refusal by the cap or by the read's own admission ends costing and keeps the incumbent, so speculation never refuses a read the static seek answers or changes its answer.
 Peak admission while costing is still the incumbent plus one alternative.
@@ -1266,7 +1246,7 @@ The wire carries those frames unchanged in `CountContributorPage.frames`, and th
 Protobuf and gRPC framing and the `next` position come on top of the cap.
 A page uses the original cut and primary order: the ordered key components, which is storage-key order, then valid start.
 A page resumes strictly after `CountContributors.after`, the `ContributorPosition` the previous page returned as `next`: the last delivered row's storage key, its valid start and the number delivered through it.
-`rtdb_typed_engine::count_contributors::page` walks the selected places (`QueryReplay::selected_places`) from that key through `SectionSource::primary_rows` in windows of 129 live keys (`PrimaryWalk`).
+`rtdb_query::sections::count_contributors::page` walks the selected places (`QueryReplay::selected_places`) from that key through `SectionSource::primary_rows` in windows of 129 live keys (`PrimaryWalk`).
 It stops once the window's settled key and the staged overlay through it hold 129 admitted rows, or when the selection ends.
 Every candidate at or before the settled key is then known, so the page delivers the first 128 in order within 1 MiB and names the last as `next`.
 A page that names `next` must have delivered fewer than the count, and the page that names none must bring the delivered number to exactly the count, so skipping or repeating a row refuses `InvalidReadWitness` before the Count is usable.
@@ -1693,7 +1673,7 @@ An incomplete certified history refuses with `rtdb/basis-unretained`.
 A follower reads under the original caller's scope at its own admitted cut.
 Filtering preserves the existing wire shapes and cut evidence.
 
-The typed reader executes through `rtdb_typed_engine::read::answer` over one pinned section source.
+The typed reader executes through `rtdb_query::sections::read::answer` over one pinned section source.
 The session admits the durable cut and supplies row and section access.
 The typed engine owns query planning, scoring, and continuations.
 Rows, counts, and row aggregates whose predicate requires a unit seek the member unit index and hydrate only the named row keys.
@@ -1875,22 +1855,11 @@ It is empty for a caller admitted without a capability and in a pool that has no
 
 ## Bounded physical planning
 
-`rtdb_typed_model::planning` unifies bounded physical strategy selection across scans (`plan_scan`, `scan_receipt_from_choice`), joins (`plan_join_strategy`, `plan_join_access`, `plan_probe_access`, `plan_join_order`), grouping (`plan_group`, delegating seek legality to `resumable::plan_group_seek_with_receipt`), and ranking (`plan_rank`).
-Every entry point derives legal physical candidates strictly from admitted `rtdb_typed_model::algebra::Properties`, disclosure, order, exactness, staging, and memory bounds before costing any alternative.
-Committed statistics (`RelationStats`) steer multiway join ordering only when all participating inputs are unrestricted, public, clear, non-erasable, non-expiring, and free of staged or stale overlays; otherwise planning falls back deterministically to static widening and declaration order with total-order tie-breaking.
-Every decision returns a `PlanChoice<T>` pairing the typed execution plan with a bounded closed-vocabulary `PlanReceipt` (chosen strategy, selection basis, and up to `MAX_REJECTED_ALTERNATIVES` rejected alternatives).
-`PlanReceipt::sanitize_for_scope` strips all data-dependent rejection reasons and downgrades data-derived selection bases on protected, erasable, expiring, or guard-scoped reads, and `ReadReport::refused` clears `QueryWork::plan` on refused reads.
-Callers can finish a validated `JoinOrderDecision::Static` before dispatch, with no statistics or read authority.
-Competing alternatives still require source admission, including reader scope for materialized counts.
-Only an explicitly snapshot-less read uses `plan_without_snapshot`, with committed table statistics unavailable.
-`rtdb_adapter_feeds::feeds::adapter_read::plan_join_order_at` runs the same `rtdb_typed_model::operators::planning::plan_join_order_from_source` over the durable statistics of one captured head.
-Disclosure and reader-scope checks precede historical cut staleness, active pre-compaction erasure masks fail closed on snapshot statistics, and untrusted `Materialized` counts require unrestricted authority and strict cardinality invariants.
-No RPC asks for a join order: planning belongs to the engine that runs the query, and a caller sees it only as the `PlanReceipt` in the work of its own read.
-A caller that waits for a staged index repeats a `Describe` query of `Read`, whose answer tells the coverage of each stage.
+[Section access](../../rust/crates/plan/src/section_access.rs) selects the scan or rank strategy from eligible inputs.
+The [execution receipt](../../rust/crates/query/src/sections/read/access.rs) withholds cost information where reader scope requires it.
 
-`rtdb_typed_model::operators::planning::plan_join_strategy` compares search costs over the exact lengths and order of two admitted key vectors: direct comparison (`Nested`), binary search of an ordered right vector (`Seek`), one cursor while ordered left keys ascend (`Merge`), or sorting the right ordinals when the workspace fits (`Sorted`).
-These are planning units only, and emission costs up to left times right pairs for every strategy.
-No strategy enters a cursor, so every resumed window chooses again from its own inputs.
+
+A caller that waits for a staged index repeats a `Describe` query of `Read`, whose answer tells the coverage of each stage.
 
 ### Operator state
 
@@ -1898,8 +1867,7 @@ Operators charge the state they hold to one `rtdb_typed_model::read::Admission` 
 RTDB passes one workspace or hierarchical account to the operators of a request.
 `Account` issues owned RAII `Hold` leases that release charged bytes exactly once on completion, refusal, retry or async cancellation, and `RetainedBudget` bounds standing state (retained continuation pages, maintained views) under `RetainedEntry` leases outside any single request future.
 `Admission::headroom` exposes remaining admitted headroom without consulting undisclosed rows so adaptive operators can size windows safely.
-`AggregateFold`, `AggregateMerger` and `JoinReduction` charge each new group's key, map entry, accumulators and finished answer, and each extremum and floating sum as it grows.
-`JoinReduction::window` also charges its matching scratch and returns it when the window is folded.
+Each group charges its keys and accumulators before allocation.
 `RankedWindow` charges before copying and transfers an evicted hit's key charge to the first exclusion.
 The heap holds at most the page and one incoming copy, with one additional excluded key.
 An oversized image or a losing tail needs only the key charge.
@@ -1918,129 +1886,6 @@ An opening and maintenance keep the retryable refusal, and so does a write that 
 A write whose own reads and staged rows are above the limit of unpublished bytes ends with the same code through `end_of_write`, between its decision and its append (`WriterCore::answer_decided`).
 No receipt records that refusal, because the limit is a setting of the node.
 A replay at ordering uses an account that never refuses: its inputs are already held, and its verdict may not depend on capacity.
-
-### Several relationships
-
-`rtdb_typed_model::query::join_chain` composes equality joins over one base relation.
-`order` and `order_dag_with_barriers` choose the deterministic static order (relationships that drop tuples first, then unique left lookups, fan-outs as late as dependents and barriers allow), and `planning::plan_join_order` may cost-reorder independent safe relationships only when all inputs are public clear atemporal unstaged tables with fresh cut-exact statistics.
-A caller holds at most one window of 1024 `Tuples` per relationship, charged to the request's account before it is copied or its fields are renamed, and folds the last relationship through `JoinReduction` without holding its pairs.
-
-`rtdb_typed_model::query::tuple_predicate` tests the composed tuple after matching under SQL's three-valued logic: a comparison with null is unknown, only a true predicate keeps the tuple, and `IsNull` asks for a null.
-It differs from a condition on a relation's own read, which only removes partners, so under a left join the two answer differently.
-`join_chain::stages_for_steps` (shared by fresh physical orders, partitioned windows, and declared-order `MaintainedRelation`) stages safe leading conjuncts as soon as every relation they name is composed and strictly after any join step with a fallible left key or ON predicate.
-Starting at the first fallible conjunct, that conjunct and every subsequent conjunct wait at the final surviving-tuple stage in declared left-to-right order so errors, short-circuiting, left null extensions, and ON versus post-join semantics never depend on physical order.
-When driven directly outside `JoinTraversal`, `JoinReduction::matching` tests the final stage on the last relationship's surviving pairs before a group is admitted or charged; under `JoinTraversal`, the traversal evaluates `on_predicate` and the final staged predicate once before invoking `JoinConsumer` and rejects duplicate predicates on `JoinReduction`.
-An ungrouped join is the reduction by its output columns with one count, which is the bag of joined rows.
-`group_page::order_groups` pages either form, and every page folds the join again at the same cut.
-
-`rtdb_typed_model::operators::planning::probe_access` chooses how a caller reads the right runs of probes that a batched right window did not settle.
-`rtdb_typed_model::operators::planning::adaptive_right_window` sizes a right-side batch or run page from remaining disclosed headroom and observed disclosed row width in the request, always admitting at least one row so wide tables shrink windows instead of failing at a rigid 1,024-row batch while an individually oversized row still refuses `ResourceExhausted`.
-A batched window settles each probe strictly below its last key, so a hot key truncates it.
-An unsettled probe starts a new batched window over the unsettled probes from the least of them in key order, so windows advance in key order whatever the left order and each settles its least probe or proves it hot; a hot probe then reads its run; this happens unless a batch from that probe already settled nothing, which proves its run alone fills a window, or fewer than two probes or two pairs of room remain; then it reads the probe's own run pages.
-After `m` consecutive batches that each settled nothing, the next batch waits for `2^m - 1` runs.
-One hot key therefore costs one batch, its run and one batch for the rest of the window, instead of one read per later probe, and a window of only hot keys adds at most `log2(probes) + 1` batches beyond its runs.
-The choice uses only this request's admitted reads.
-It consults no statistic, so an absent or stale estimate cannot steer it and a scoped reader learns nothing its reads did not return.
-Every access returns a probe's run in right index order, so pairs, their order, positions, refusals and the probes the read set covers are unchanged.
-All keys may coincide, so preserve every right ordinal in its original left slot and apply the logical cursor in that order even after changing build direction.
-
-`rtdb_typed_model::operators::query::join_traversal::JoinTraversal` consolidates the passive bounded DFS traversal across both grouped aggregates (`JoinReduction`) and partitioned windows (`WindowConsumer` / `PartitionWindow`).
-Each intermediate level holds at most one `SIDE_LIMIT`-bounded `Tuples` window under its own `HoldAdmission`, anchors mid-run splits to at most one page of replay, and drops batch holds before descending.
-The terminal relationship streams surviving `(left, right)` pairs directly into the `JoinConsumer` without materializing extended tuples, validating parent and emission order fail-closed on open and evaluating ON predicates before matching and the final staged predicate once after matching.
-
-### One read that joins several tables
-
-`QueryRequest.join` (`typed.join`) asks one join in the place of the queries, and `ReadPage.join` answers it.
-`rtdb_typed_model::query::join_read` holds the question and checks the declared columns and relationships.
-`rtdb_typed_engine::query::join_read` orders the relationships and runs the join over the pages the host supplies through `JoinPages`.
-A window passes each terminal pair to `WindowConsumer` and keeps one `PartitionWindow` across all base pages.
-The engine sorts the finished entries by the requested answer order and expands only the copies on the page.
-The same join account covers the window, rank columns and additional copies.
-The hosted read gives them from `read_typed_at` with one head, one cut, one scope and the report of the read. The embedded database gives them from its own read while it holds the database.
-Admission, labels, masks and epochs are therefore those of a read of each table, and the operator adds no way around them.
-
-The join runs inside the fence of the read. The page takes its erasure evidence after the last table was read, so it covers every table of the join.
-The base passes in pages of 1024 rows, and each other relation is a `MaterializedRight`. All of it draws on one account, and a hosted join also pays for it out of the read memory of the node.
-A join does not name a query, so a head read that carries one does not count as an opening.
-It is refused `InvalidRequest` beside a query, `request_query_witnesses`, `report_work` or `max_page_bytes`, and where it is not `unwitnessed`. A speculative read refuses it.
-
-### Maintained relational delta execution
-
-An owner can clone passive `DeltaJoin` and `Groups` state to stage a fallible batch with other operators. This copies all retained state. Discarding the candidate also discards its pending changes and any hold. The owner swaps in the candidate only after every operator and output conversion succeeds. `Groups::published_group_checked` selects a published group by key under the same whole-answer hold as `live_groups_checked`.
-
-`rtdb_typed_model::operators::maintained::relational::MaintainedRelation` composes up to seven `DeltaJoin` steps over componentwise `JoinKey` (1 to 8 plain or computed `ScalarExpr` left keys, `Standard` or `NullSafe` equality, optional `require_present` outer-flattening guard), staged `TuplePredicate` (including 3-valued `TuplePredicate::Expr`) filters, computed `group_by` dimensions and exact `Groups` accumulators (counts, exact integer/floating `LinearSum`, exact signed 256-bit uniform-scale decimal sums with retractions, and relation-order extrema).
-`rtdb_typed_model::operators::maintained::relational::MaintainedTree` composes `MaintainedRelation` nodes with nested `IntermediateSpec::Query` (including `counted` Z-set multiplicity expansion and constant `extend` fields) and `IntermediateSpec::UnionAll` inputs across bounded depth and branch limits, propagating initial empty-global groups at construction and leaf Z-set batches bottom-up per commit.
-Both sides of every join step stay indexed by join key so reverse lookups from child relations and newly arriving keys match in logarithmic time without rescanning untouched relations.
-`DeltaJoin` tracks unkeyed (null-key) rows per side so invalid retractions refuse `InvalidMultiplicity` without emitting deltas, and `DeltaJoin::apply_batch` consolidates per-side deltas before applying left changes ahead of right changes so `ΔL ⋈ ΔR` fires exactly once.
-`MaintainedRelation::snapshot_groups` / `MaintainedTree::snapshot_groups` and `page` serve the live groups through `group_page::order_groups` so incremental output matches fresh snapshot folding at every cut.
-Exceeding `group_limit`, intermediate `max_rows`, `max_bytes`, fanout, scalar or arithmetic bounds refuses atomically and poisons the instance so callers discard and rebaseline cleanly.
-`apply_batch` answers a `BatchAnswer`, whose cases say whether readers may read (`Applied`, `Restored`), have to wait for a later batch (`Held`), or need a new instance (`Failed`).
-
-### Maintained exact ranked state and bounded joined partner repair
-
-An admitted [typed query](../../rust/crates/typed-engine/src/query.rs) supplies the probe, physical index and entire predicate for each ranked role.
-Use `narrow_vector` at the f64 boundary and `checked_within` for the closed cosine distance.
-The snapshot and maintained rankers exclude zero norm after f32 rounding and compare distances numerically, including equality at either signed zero.
-In fusion every ceiling applies to every candidate of that physical table, even a text-only hit.
-The fused ordering prefix is descending score then ascending table, place and ID.
-Only snapshots need the additional valid-slice tie breaker.
-
-[`VectorLegSpec::from_query`, `TextLegSpec::from_query` and `SpatialLegSpec::from_query`](../../rust/crates/typed-model/src/operators/maintained/ranked_state.rs) consume committed first pages with the corresponding installed column and dimensions or analyzer.
-The enclosing specification supplies the visible projection, window, lookahead and any partner.
-The held-cut reader still checks the declaration, including spatial partition prefixes, and supplies eligible index and corpus metadata.
-An unspecified or approximate vector mode cannot seed an exact watch, except that an explicit recall of one requires exact execution.
-Staging, continuation, indexed membership, temporal selection, dynamic text patterns and unsupported compositions require separate evaluation.
-A maintenance refusal does not invalidate a legal snapshot.
-
-Seed and refill ask the snapshot operator for indexed pages.
-Each leg fixes its own fetch projection and page size across the walk and returns the original continuation to that operator at the same cut.
-A refill starts from the beginning with a new session.
-The reader owns the observation footprint and passes only rows with origins and scores, resume position and metadata as `RankedSeedPage`, plus any vector report.
-The session never synthesizes a public cursor from retained rows.
-A client needing a continuation must get it from the admitted snapshot operation.
-
-[`RankedStateSpec::requirements`](../../rust/crates/typed-model/src/operators/maintained/ranked_state.rs) derives one change interest per physical table and separate ranked and partner payloads for indexed reads.
-The caller must admit the required scope before opening the feed or reading a page.
-Repeated roles must agree on places, families and valid time.
-Their filters combine by disjunction, and a text leg requires the whole admitted corpus before hit filtering.
-Both snapshot and maintained matching require a stored string, even when a negation matches the empty string.
-A missing or null text column contributes a zero-length document to corpus statistics.
-Spatial and vector interests retain their row predicates.
-A partner interest includes matching keys beyond those probed by the seed.
-Seed and refill use the same ranked fetch columns, including every scoring and filter input of repeated legs on that table.
-An indexed partner probe adds the resident key restriction and uses the partner fetch columns.
-`JoinedPartnerSpec.left_key_columns` binds each physical ranked table once, allowing different field names on different tables.
-The admitting caller checks the common logical codec, authority and installed order.
-`JoinKeyColumn::Utf8Id` names an identity whose bytes are text, while `Id` retains opaque native equality.
-For example, a product's text seller key probes the seller ID with `Filter::In` on `Column::Id` and exact `Value::Id` bytes.
-In the reverse direction, a text identity probes a declared text field with `Value::Utf8`.
-No normalization, parsing or conversion of references or binary cells participates.
-A missing or null field has no match and retains its left ordinal.
-`NullableField` also fetches the caller's presence column so the caller can distinguish explicit nulls from missing values when a scalar null is absent from a row batch.
-An unrepresentable key returns `InvalidJoinKey` and requires independent evaluation.
-The same physical keys drive seeding, guard membership, live repair and a fresh refill at the new held cut.
-Complete fused legs can hold rows past their fixed depth.
-Only the ranked window supplies keys, so a promoted lookahead row can require a refill even if its left image was already resident.
-Change images cover the union of both roles, so a full right row can widen a self-join feed without widening another source.
-`JoinedPartnerSpec.project` is the partner's output: inner and left pairs keep and return it, and `All` keeps the whole row.
-Every mode fetches the filter, join and order fields beside it, because admission and repair read them, and the index keeps keys and keysets apart from the payload.
-Semi and anti joins store markers with their index keys.
-A seed or a repaired change stores only the projected copy of a partner row, and charges that copy.
-A projection naming a column the partner lacks fails the describe check with `IndexVersionChanged`, and a fetch omitting an admitted filter or order column is refused by the caller's answer admission, so a narrow partner refuses rather than misses.
-After scoring, ranked payloads retain output, fused vector ceilings and hidden left keys.
-During seed and refill the first occurrence of a repeated table row also keeps the fetched fields missing from that retained image.
-The seed moves these fields out of the page, charges the full image once and reserves overlapping map slots before ingestion.
-Every other occurrence, including a zero-weight leg, must agree on all fetched cells and origin or the seed clears with `FusedRankShift`.
-A self-join fetches both equality inputs in both roles and compares the origin and intersection of their fetched fields before retaining even a partner marker.
-This agreement covers returned rows in the common fetch projection and assumes an admitted held-cut source for omitted identities and columns outside it.
-The setup grant covers physical bindings and per-leg key projections, while the seed and repair grants cover transient key copies and the comparison index.
-A refused grant or cancellation discards the session, including comparison fields and pending partner pages.
-The seed drops its comparison fields before building live state.
-Same-table legs share one `Arc<RankedEntry<Row>>` per `(table, id, place)` with pointer-deduplicated byte accounting.
-Complete snapshots strip private fields, while a guard-only left intermediate keeps the key for the caller's right probe.
-The ranked projection separately records whether origin participates in the answer fingerprint (`include_origin`), and whether the snapshot of a text watch and its fingerprint hold the corpus statistics (`include_statistics`).
-One function builds the snapshot and what the fingerprint reads, and `ranked_answer/layout.rs` writes every field of it.
-`MaintainedRankedJoinState` maintains a bounded partner index keyed by `(join_key, right_keyset)` and `(id, place)` for complete untruncated left rankings across `Inner`, `Left`, `Semi`, and `Anti` modes (`Semi`/`Anti` store zero-payload markers), distinguishing proven quiet mutations, in-place local partner repair, bounded refill on uncached left join keys (`RefillReason::PartnerKeyUncached`), mandatory rebaseline (`PartnerMutation`, `MissingPriorImage`, `MemoryBound`, `IndexVersionChanged`), and honest guard-only fallback when partner fanout or pagination bounds are exceeded.
 
 ### Disaggregated stateless analytical readers
 

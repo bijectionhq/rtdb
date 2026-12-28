@@ -2,21 +2,21 @@
   "summary": "In which order a spatial region meets the entries of its index. The walk takes the first head of all runs, by leaf cell, then id, then place, and refuses a run that goes back. The replay of a recorded page walks its rows by the same step, so both meet the same entries in one order.",
   "caller_sources": [
     "rust/crates/typed-model/src/query/spatial.rs",
-    "rust/crates/typed-engine/src/read.rs",
-    "rust/crates/typed-engine/src/query_witness.rs"
+    "rust/crates/query/src/sections/read.rs",
+    "rust/crates/query/src/sections/query_witness.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::leaf_walk::leaf_ahead": "rust/crates/typed-engine/src/query/leaf_walk.rs",
-    "proof::leaf_walk::stands_ahead": "rust/crates/typed-engine/src/query/leaf_walk.rs",
-    "proof::leaf_walk::same_leaf": "rust/crates/typed-engine/src/query/leaf_walk.rs",
-    "proof::leaf_walk::behind_page": "rust/crates/typed-engine/src/query/leaf_walk.rs",
-    "proof::leaf_walk::sooner": "rust/crates/typed-engine/src/query/leaf_walk.rs",
-    "proof::leaf_walk::begin_walk": "rust/crates/typed-engine/src/query/leaf_walk.rs",
-    "proof::leaf_walk::first_entry": "rust/crates/typed-engine/src/query/leaf_walk.rs",
-    "proof::leaf_walk::take_entry": "rust/crates/typed-engine/src/query/leaf_walk.rs",
+    "proof::leaf_walk::leaf_ahead": "rust/crates/query/src/sections/query/leaf_walk.rs",
+    "proof::leaf_walk::stands_ahead": "rust/crates/query/src/sections/query/leaf_walk.rs",
+    "proof::leaf_walk::same_leaf": "rust/crates/query/src/sections/query/leaf_walk.rs",
+    "proof::leaf_walk::behind_page": "rust/crates/query/src/sections/query/leaf_walk.rs",
+    "proof::leaf_walk::sooner": "rust/crates/query/src/sections/query/leaf_walk.rs",
+    "proof::leaf_walk::begin_walk": "rust/crates/query/src/sections/query/leaf_walk.rs",
+    "proof::leaf_walk::first_entry": "rust/crates/query/src/sections/query/leaf_walk.rs",
+    "proof::leaf_walk::take_entry": "rust/crates/query/src/sections/query/leaf_walk.rs",
     "proof::laws::an_entry_comes_no_earlier_than_the_last": "verification/verus/leaf_walk/laws.rs",
     "proof::laws::two_walks_over_the_same_leaves_agree": "verification/verus/leaf_walk/laws.rs",
     "proof::laws::what_follows_a_full_page_is_behind_it": "verification/verus/leaf_walk/laws.rs"
@@ -26,14 +26,14 @@
       "defect": "A page goes on behind an entry that it has not met.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/leaf_walk.rs",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
           "find": "if a.0 != b.0 { return a.0 < b.0; }",
           "replace": "if a.0 != b.0 { return a.0 > b.0; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/leaf_walk.rs",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
           "function": "leaf_ahead",
           "category": "postcondition not satisfied"
         }
@@ -43,14 +43,14 @@
       "defect": "An entry that stands ahead of the cursor comes behind it, and the next page misses it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/leaf_walk.rs",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
           "find": "if stands_ahead(&next.order, &head.order) { return None; }",
           "replace": "if false { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/leaf_walk.rs",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
           "function": "take_entry",
           "category": "assertion failed"
         }
@@ -60,14 +60,14 @@
       "defect": "A run that has ended hides the entries of the others.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/leaf_walk.rs",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
           "find": "(Some(_), None) => true,",
           "replace": "(Some(_), None) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/leaf_walk.rs",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
           "function": "sooner",
           "category": "postcondition not satisfied"
         }
@@ -77,14 +77,14 @@
       "defect": "Rows with one id at two places are taken as versions of one row, and cost the page no work.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/leaf_walk.rs",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
           "find": " && matches!(lex::compare(a.2, b.2), Ordering::Equal)",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/leaf_walk.rs",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
           "function": "same_leaf",
           "category": "postcondition not satisfied"
         }
@@ -94,14 +94,14 @@
       "defect": "A region that selects no range has no head to look at.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/leaf_walk.rs",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
           "find": "    if heads.is_empty() { heads.push(None); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/leaf_walk.rs",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
           "function": "begin_walk",
           "category": "precondition not satisfied"
         }
@@ -111,14 +111,14 @@
       "defect": "A version that shares the last leaf of a full page is left out, and the next page begins behind it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/leaf_walk.rs",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
           "find": "Some(last) => leaf_ahead(last, order), None => false",
           "replace": "Some(last) => !leaf_ahead(order, last), None => false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/leaf_walk.rs",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
           "function": "behind_page",
           "category": "postcondition not satisfied"
         }
@@ -128,14 +128,14 @@
       "defect": "stands_ahead compares b ahead of a instead of a ahead of b.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/leaf_walk.rs",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
           "find": "    leaf_ahead((a.0, a.1.as_slice(), a.2.as_slice()), (b.0, b.1.as_slice(), b.2.as_slice()))",
           "replace": "    leaf_ahead((b.0, b.1.as_slice(), b.2.as_slice()), (a.0, a.1.as_slice(), a.2.as_slice()))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/leaf_walk.rs",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
           "function": "stands_ahead",
           "category": "postcondition not satisfied"
         }
@@ -145,14 +145,14 @@
       "defect": "begin_walk clears the given run heads before arranging the walk.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/leaf_walk.rs",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
           "find": "    // A walk without a run has ended.\n    if heads.is_empty() { heads.push(None); }",
           "replace": "    heads.clear();\n    heads.push(None);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/leaf_walk.rs",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
           "function": "begin_walk",
           "category": "postcondition not satisfied"
         }
@@ -162,14 +162,14 @@
       "defect": "first_entry reports no next entry even when a run has a head.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/leaf_walk.rs",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
           "find": "    match head {\n        Some(head) => Some((run, head)),\n        None => None,\n    }",
           "replace": "    match head {\n        Some(_) => None,\n        None => None,\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/leaf_walk.rs",
+          "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
           "function": "first_entry",
           "category": "postcondition not satisfied"
         }

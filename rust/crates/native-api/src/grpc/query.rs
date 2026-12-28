@@ -25,11 +25,12 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 use tonic::{Response, Status};
 
-use rtdb_wire::{told::field::{present, Refused}, v1::sql as proto};
+use rtdb_wire::told::field::{present, Refused};
+use rtdb_adapter_api::v1 as proto;
 use rtdb_adapter_api::v1::query_request::{Identity, Selector};
 
 use crate::{
-    capability_names::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF},
+    capability_names::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS},
     grpc::cursor_expired,
     grpc::{
         replica::ExactReplicaAttachment,
@@ -77,6 +78,10 @@ impl RankChecks {
     }
 }
 
+fn statement_text(queries: &[proto::tables::Query]) -> Result<&str, Status> {
+    proto::tables::Query::statement_text(queries).ok_or_else(|| status::incorrect("Expected a single SQL statement"))
+}
+
 fn fingerprint(query: &rtdb_adapter_api::v1::QueryRequest) -> [u8; 32] {
     let mut hash = Sha256::new();
     let target = rtdb_adapter_api::v1::QueryRequest {
@@ -85,7 +90,7 @@ fn fingerprint(query: &rtdb_adapter_api::v1::QueryRequest) -> [u8; 32] {
         ..Default::default()
     };
     hash.update(Sha256::digest(target.encode_to_vec()));
-    hash.update(Sha256::digest(query.sql.as_bytes()));
+    for item in &query.queries { hash.update(Sha256::digest(item.encode_to_vec())); }
     if let Some(params) = &query.params_ipc {
         hash.update(Sha256::digest(params));
     }
@@ -98,10 +103,6 @@ fn fingerprint(query: &rtdb_adapter_api::v1::QueryRequest) -> [u8; 32] {
     }
     if query.verify_ranked_artefacts == Some(true) {
         hash.update(b"ranked-artefact-readiness");
-    }
-    if let Some(ranked) = &query.ranked_ivf {
-        hash.update(b"ranked-ivf");
-        hash.update(Sha256::digest(ranked.encode_to_vec()));
     }
     hash.finalize().into()
 }
@@ -464,7 +465,7 @@ impl NativeService {
             .transpose()?;
         let types = parameters.as_ref().map_or(&[][..], ArgumentBatch::types);
         let scope = uuid::Uuid::from_bytes(replica.target.id);
-        let prepared = self.plans.prepare(scope, &request.sql, &context, types, None)?;
+        let prepared = self.plans.prepare(scope, statement_text(&request.queries)?, &context, types, None)?;
         let (cursor, _) = context
             .execute_query(&prepared, parameters.as_ref(), false)
             .await?;
@@ -594,7 +595,7 @@ impl NativeService {
             .map(|bytes| decode_query_arguments(Buffer::from(call.retain_request_bytes(bytes)), context.memory()))
             .transpose()?;
         let types = parameters.as_ref().map_or(&[][..], ArgumentBatch::types);
-        let prepared = self.plans.prepare(scope, &request.sql, &context, types, shared_plans)?;
+        let prepared = self.plans.prepare(scope, statement_text(&request.queries)?, &context, types, shared_plans)?;
         let (cursor, footprint) = context
             .execute_query(&prepared, parameters.as_ref(), request.track)
             .await?;
@@ -613,7 +614,7 @@ fn catalog_access(
     let lacks_input = query_step::lacks_clear_input(
         checks.clear_input, request.track, matches!(selection, Some(Selector::At(_))),
     );
-    require_rank_proof(query_w29_step::rank_refusal(lacks_input, checks.artefacts, request.ranked_ivf.is_some()))?;
+    require_rank_proof(query_w29_step::rank_refusal(lacks_input, checks.artefacts))?;
     Ok(progress)
 }
 
@@ -645,7 +646,7 @@ fn catalog_trailer(progress: query_step::Progress, view_cut: ReadCut, claim: Opt
         view_cut.basis.position(),
     );
     proto::QueryTrailer {
-        basis: basis.map(Into::into), system_time_micros, claim, next: None, applied_position, ranked_ivf: None,
+        basis: basis.map(Into::into), system_time_micros, claim, next: None, applied_position,
     }
 }
 
@@ -664,7 +665,7 @@ fn replica_selection(request: &rtdb_adapter_api::v1::QueryRequest, checks: RankC
     if !query_step::serves_exact_read(
         matches!(selection, Some(Selector::At(_) | Selector::MinCut(_))),
         request.track, request.scoped_hold.is_some(), request.observe_applied_position,
-        query_w29_step::asks_rank_proof(checks.clear_input, checks.artefacts, request.ranked_ivf.is_some()),
+        query_w29_step::asks_rank_proof(checks.clear_input, checks.artefacts),
     ) {
         return Err(status::unsupported("query.exact-read"));
     }
@@ -677,7 +678,6 @@ fn require_rank_proof(refused: Option<RankRefusal>) -> Result<(), Status> {
         None => Ok(()),
         Some(RankRefusal::ClearInput) => Err(status::unsupported(CLEAR_RANK_INPUT)),
         Some(RankRefusal::Artefacts) => Err(status::unsupported(RANKED_ARTEFACT_READINESS)),
-        Some(RankRefusal::Ivf) => Err(status::unsupported(RANKED_IVF)),
     }
 }
 
@@ -785,7 +785,7 @@ mod tests {
     #[test]
     fn continuation_fingerprint_binds_the_source_and_the_sql_but_not_the_page() {
         let mut request = rtdb_adapter_api::v1::QueryRequest {
-            sql: "SELECT _id FROM items ORDER BY _id".into(),
+            queries: vec![rtdb_adapter_api::v1::tables::Query::statement("SELECT _id FROM items ORDER BY _id")],
             database: "items".into(),
             ..Default::default()
         };
@@ -795,7 +795,7 @@ mod tests {
         request.selector = Some(Selector::At(42));
         assert_ne!(first, fingerprint(&request));
         request.selector = None;
-        request.sql = "SELECT _id FROM items ORDER BY _id DESC".into();
+        request.queries = vec![rtdb_adapter_api::v1::tables::Query::statement("SELECT _id FROM items ORDER BY _id DESC")];
         assert_ne!(first, fingerprint(&request));
     }
 

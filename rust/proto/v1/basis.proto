@@ -1,0 +1,5 @@
+syntax = "proto3";
+package rtdb.v1;
+
+// Opaque cut ordered within the database id that issued it.
+message Basis { bytes value = 1; }

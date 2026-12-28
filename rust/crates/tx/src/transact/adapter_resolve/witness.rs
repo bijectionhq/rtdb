@@ -213,7 +213,7 @@ fn registry_histories<'v>(view: &'v View<'_>, predicate: &Predicate, cut: Cut) -
     }).collect();
     Ok(all_read(registry_places.into_iter().map(|(name, place)| {
         let table = name.table_ref();
-        let range = rtdb_typed_engine::operators::seek::place_rows(place);
+        let range = rtdb_query::sections::index_seek::place_rows(place);
         let rows = if cut == view.cut {
             view.reads.seek(&table, &range.0, &range.1)?.iter().map(|(id, events)| (id.clone(), events.as_slice())).collect()
         } else {
@@ -227,10 +227,10 @@ fn captured_basis(
     view: &View<'_>, basis_definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, cut: Cut,
     scope: &rtdb_domain::scope::ScopeFilter, histories: &RegistryHistories<'_>,
 ) -> Result<IndexedGuardBasis> {
-    use rtdb_typed_engine::read::{membership_dependency, unknown_table};
+    use rtdb_query::sections::read::{membership_dependency, unknown_table};
 
     let mut registry_rows = BTreeMap::new();
-    let mut replay = rtdb_typed_engine::read::RegistryReplay::for_predicate(predicate);
+    let mut replay = rtdb_query::sections::read::RegistryReplay::for_predicate(predicate);
     IndexedGuardBasis::capture(predicate, cut, view.meta().incarnation_at(view.cut.basis.position()), scope, |family, operand| {
         let registry = operand.registry;
         let table = registry.table.table_ref();
@@ -324,7 +324,7 @@ impl AnswerComparison<'_, '_> {
         let members = if memberships.peek().is_some() {
             let mut members = query.predicate.partition_in.clone();
             let mut registry_rows = BTreeMap::new();
-            let mut registry_replay = rtdb_typed_engine::read::RegistryReplay::for_ranges(answer.witness().footprint().memberships());
+            let mut registry_replay = rtdb_query::sections::read::RegistryReplay::for_ranges(answer.witness().footprint().memberships());
             for membership in memberships {
                 let table = &membership.section.table;
                 let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(Membership::Conflict); };
@@ -573,7 +573,7 @@ struct SelectionBasis<'a> {
     access: RowAccess,
     label: Option<&'a str>,
     sections: SectionKinds,
-    total: Option<rtdb_typed_engine::total_basis::TotalBasis<'a>>,
+    total: Option<rtdb_query::sections::total_basis::TotalBasis<'a>>,
 }
 
 fn stale(conflict: Version) -> Result<Option<WitnessPart>> {
@@ -632,7 +632,7 @@ impl WitnessRead<'_, '_> {
         if self.mask_ends(admitted_places, &mut causes) { return stale(self.named(&causes)); }
         let histories = self.changed_histories(admitted_places, visibility, &mut causes)?;
         if guard_ends(self.use_as == Use::Unchanged, !causes.is_empty()) { return stale(Version(self.latest)); }
-        let total = rtdb_typed_engine::total_basis::TotalBasis::of_witness(witness, predicate, &defined.def, generation, access, label);
+        let total = rtdb_query::sections::total_basis::TotalBasis::of_witness(witness, predicate, &defined.def, generation, access, label);
         let basis = SelectionBasis { defined, generation, access, label, sections, total };
         self.judge_rows(&basis, admitted_places, histories, causes)
     }
@@ -942,7 +942,7 @@ impl WitnessRead<'_, '_> {
                 let mut rows = Vec::new();
                 let places: BTreeSet<_> = witness.footprint().summary_places().collect();
                 // The rows as the witness saw them, and not as they stand now.
-                let stood = places.iter().map(|place| rows_since(view, table, &rtdb_typed_engine::operators::seek::place_rows(place), at.basis.version()));
+                let stood = places.iter().map(|place| rows_since(view, table, &rtdb_query::sections::index_seek::place_rows(place), at.basis.version()));
                 for (id, events) in all_read(stood)?.into_iter().flatten() {
                     let history = unmasked_generation(view, table, generation, events);
                     rows.extend(cells::visible_versions(defined, &id, history.iter().map(Cow::as_ref).filter(|event| !event_after(event, at)), |_| true)?

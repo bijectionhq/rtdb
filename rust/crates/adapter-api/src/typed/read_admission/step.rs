@@ -28,19 +28,19 @@ pub(super) enum TimeFault {
 
 /// A head opening may report a lower bound alone. A reported upper bound needs an ordered pair.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == Err(TimeFault::Opening) <==> ((lo is Some || hi is Some) && !(head && tables == 0 && !joined && complete)),
-    out == Err(TimeFault::Interval) <==> (head && tables == 0 && !joined && complete
+    out == Err(TimeFault::Opening) <==> ((lo is Some || hi is Some) && !(head && tables == 0 && complete)),
+    out == Err(TimeFault::Interval) <==> (head && tables == 0 && complete
         && (hi matches Some(end) && !(lo matches Some(start) && start <= end))),
-    out is Ok <==> ((lo is None && hi is None) || (head && tables == 0 && !joined && complete
+    out is Ok <==> ((lo is None && hi is None) || (head && tables == 0 && complete
         && (hi matches Some(end) ==> (lo matches Some(start) && start <= end)))),
 ))]
 pub(super) fn witnessed_time(
-    head: bool, tables: usize, joined: bool, complete: bool, lo: Option<i64>, hi: Option<i64>,
+    head: bool, tables: usize, complete: bool, lo: Option<i64>, hi: Option<i64>,
 ) -> Result<(), TimeFault> {
     if lo.is_none() && hi.is_none() {
         return Ok(());
     }
-    if !head || tables != 0 || joined || !complete {
+    if !head || tables != 0 || !complete {
         return Err(TimeFault::Opening);
     }
     match (lo, hi) {

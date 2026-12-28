@@ -4,7 +4,7 @@ use rtdb_typed_model::{
     filter::{Column, Compare, Filter}, model::F64, query::{MAX_SPATIAL_CANDIDATES, RankedPage, SpatialArea, Staged},
     read::AdapterRow,
 };
-use rtdb_typed_engine::query::{RankQuery, SpatialProbe};
+use rtdb_query::sections::query::{RankQuery, SpatialProbe};
 
 fn point(id: u8, from: i64, to: i64, lon: f64) -> Mutation {
     let Mutation::Put { table, mut row } = put(id, "point", b"unit/subject") else { unreachable!() };

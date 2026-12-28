@@ -226,12 +226,8 @@ macro_rules! plan_domain_tags {
     ($direction:ident, $value:expr) => {
         $direction!($value, PlanDomain, proto::plan_receipt::PlanDomain, {
             Scan => Scan = 1,
-            JoinAccess => JoinAccess = 2,
-            JoinProbe => JoinProbe = 3,
-            JoinOrder => JoinOrder = 4,
             Group => Group = 5,
             Rank => Rank = 6,
-            Window => Window = 7,
         })
     };
 }
@@ -258,32 +254,13 @@ macro_rules! physical_strategy_tags {
             PrimaryColumnarScan => PrimaryColumnarScan = 5,
             PartitionScan => PartitionScan = 6,
             WholeTableScan => WholeTableScan = 7,
-            JoinExistence => JoinExistence = 8,
-            JoinPoints => JoinPoints = 9,
-            JoinRuns => JoinRuns = 10,
-            JoinBatch => JoinBatch = 11,
-            ProbeBatch => ProbeBatch = 12,
-            ProbeRun => ProbeRun = 13,
-            JoinNested => JoinNested = 14,
-            JoinSeek => JoinSeek = 15,
-            JoinMerge => JoinMerge = 16,
-            JoinSorted => JoinSorted = 17,
-            JoinOrderCosted => JoinOrderCosted = 18,
-            JoinOrderStatic => JoinOrderStatic = 19,
             GroupIndexOnly => GroupIndexOnly = 20,
-            GroupMaintainedDelta => GroupMaintainedDelta = 21,
-            GroupRetainedPages => GroupRetainedPages = 22,
-            GroupOrderedSeek => GroupOrderedSeek = 23,
-            GroupMaterializedFold => GroupMaterializedFold = 24,
             RankVectorApproximate => RankVectorApproximate = 25,
             RankVectorExact => RankVectorExact = 26,
             RankSpatialRegion => RankSpatialRegion = 27,
             RankSpatialDistance => RankSpatialDistance = 28,
             RankTextBm25 => RankTextBm25 = 29,
             RankFused => RankFused = 30,
-            WindowStreamingIndex => WindowStreamingIndex = 31,
-            WindowTopKPerPartition => WindowTopKPerPartition = 32,
-            WindowMaterializedSort => WindowMaterializedSort = 33,
         })
     };
 }
@@ -350,7 +327,6 @@ macro_rules! rejection_reason_tags {
             StatisticsUnavailable => StatisticsUnavailable = 20,
             UnsupportedShape => UnsupportedShape = 21,
             StatisticsStale => StatisticsStale = 22,
-            NonCommutingJoin => NonCommutingJoin = 23,
         })
     };
 }
@@ -403,6 +379,13 @@ mod tests {
         assert_eq!(exact_fallback_from_wire(0).unwrap(), None);
         assert!(executor_from_wire(-1).is_err());
         assert!(exact_fallback_from_wire(-1).is_err());
+        for retired in (8..=19).chain(21..=24).chain(31..=33) {
+            assert!(physical_strategy_from_wire(retired).is_err());
+            assert!(work_step::strategy_class(retired).is_none());
+        }
+        for retired in [2, 3, 4, 7] {
+            assert!(plan_domain_from_wire(retired).is_err());
+        }
         for bad in [0, -1] {
             assert!(plan_domain_from_wire(bad).is_err());
             assert!(physical_strategy_from_wire(bad).is_err());
@@ -483,7 +466,6 @@ mod tests {
         for (access, chosen, exact, joined, accepted) in [
             (AccessPath::Total, Strategy::GroupIndexOnly, true, false, true),
             (AccessPath::Total, Strategy::OrderedIndexSeek, true, false, false),
-            (AccessPath::Total, Strategy::GroupOrderedSeek, true, false, false),
             (AccessPath::Spatial, Strategy::RankSpatialDistance, false, true, true),
             (AccessPath::Spatial, Strategy::RankSpatialDistance, false, false, false),
             (AccessPath::Spatial, Strategy::RankSpatialRegion, false, true, false),
@@ -571,32 +553,13 @@ mod tests {
             PhysicalStrategy::PrimaryColumnarScan,
             PhysicalStrategy::PartitionScan,
             PhysicalStrategy::WholeTableScan,
-            PhysicalStrategy::JoinExistence,
-            PhysicalStrategy::JoinPoints,
-            PhysicalStrategy::JoinRuns,
-            PhysicalStrategy::JoinBatch,
-            PhysicalStrategy::ProbeBatch,
-            PhysicalStrategy::ProbeRun,
-            PhysicalStrategy::JoinNested,
-            PhysicalStrategy::JoinSeek,
-            PhysicalStrategy::JoinMerge,
-            PhysicalStrategy::JoinSorted,
-            PhysicalStrategy::JoinOrderCosted,
-            PhysicalStrategy::JoinOrderStatic,
             PhysicalStrategy::GroupIndexOnly,
-            PhysicalStrategy::GroupMaintainedDelta,
-            PhysicalStrategy::GroupRetainedPages,
-            PhysicalStrategy::GroupOrderedSeek,
-            PhysicalStrategy::GroupMaterializedFold,
             PhysicalStrategy::RankVectorApproximate,
             PhysicalStrategy::RankVectorExact,
             PhysicalStrategy::RankSpatialRegion,
             PhysicalStrategy::RankSpatialDistance,
             PhysicalStrategy::RankTextBm25,
             PhysicalStrategy::RankFused,
-            PhysicalStrategy::WindowStreamingIndex,
-            PhysicalStrategy::WindowTopKPerPartition,
-            PhysicalStrategy::WindowMaterializedSort,
         ];
         let bases = [
             SelectionBasis::OnlyLegalCandidate,
@@ -637,7 +600,6 @@ mod tests {
             RejectionReason::StatisticsUnavailable,
             RejectionReason::UnsupportedShape,
             RejectionReason::StatisticsStale,
-            RejectionReason::NonCommutingJoin,
         ];
         for chunk in reasons.chunks(MAX_REJECTED_ALTERNATIVES) {
             let receipt = PlanReceipt::with_rejected(

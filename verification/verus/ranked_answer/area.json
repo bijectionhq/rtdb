@@ -6,7 +6,7 @@
     "rust/crates/typed-engine/src/operators/maintained/ranked_answer/leaf.rs",
     "rust/crates/typed-engine/src/operators/maintained/fused_top_k.rs",
     "rust/crates/typed-engine/src/operators/maintained/top_k.rs",
-    "rust/crates/typed-engine/src/read.rs",
+    "rust/crates/query/src/sections/read.rs",
     "rust/crates/typed-model/src/model.rs",
     "rust/crates/text/src/score/stability.rs"
   ],

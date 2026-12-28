@@ -6,7 +6,6 @@ const WIRE_PACKAGES: &[(&str, &str)] = &[
     ("rtdb.session.v1", "::rtdb_wire::session::v1"),
     ("rtdb.peer.v1", "::rtdb_wire::idle_owner::v1"),
     ("rtdb.admin.v1", "::rtdb_wire::admin::v1"),
-    ("rtdb.v1.sql", "::rtdb_wire::v1::sql"),
     ("rtdb.error.v1", "::rtdb_wire::error::v1"),
 ];
 
@@ -18,6 +17,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (package, module) in WIRE_PACKAGES {
         config.extern_path(format!(".{package}"), *module);
     }
+    config.extern_path(".rtdb.v1.Basis", "::rtdb_wire::v1::Basis");
     config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
     config.bytes([".rtdb.v1.QueryRequest.database_id", ".rtdb.v1.QueryRequest.identity.database_id", ".rtdb.v1.QueryFrame", ".rtdb.v1.ChangesFrame", ".rtdb.v1.TransactRequest", ".rtdb.v1.Receipt.database_id", ".rtdb.v1.tables", ".rtdb.peer.observation.v1", ".rtdb.peer.directory.v1"]);
     config.enable_type_names();
@@ -31,9 +31,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     // The adapter and wire size tables are read together. Wire owns the well-known
-    // types imported by its session schema.
+    // types imported by its session schema and the basis shared with database administration.
     let mut adapter = files.clone();
-    adapter.file.retain(|file| file.package() != "google.protobuf");
+    adapter.file.retain(|file| file.package() != "google.protobuf" && file.name() != "v1/basis.proto");
     rtdb_wire_build::write(&adapter, &out, |package| {
         WIRE_PACKAGES.iter().find_map(|(name, module)| (*name == package).then(|| module.to_string()))
             .unwrap_or_else(|| format!("crate::{}", package.trim_start_matches("rtdb.").replace('.', "::")))

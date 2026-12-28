@@ -43,7 +43,7 @@ impl Table {
             for digest in event.posted() { self.unit_keys.remove(&rtdb_typed_model::seek::posted_key(&digest, key)); }
         }
         let Some((place, _)) = rtdb_storage_encoding::row_key::split_key(key) else { return };
-        let range = rtdb_typed_engine::operators::seek::place_rows(&place);
+        let range = rtdb_query::sections::index_seek::place_rows(&place);
         let next = self.rows.range::<Vec<u8>, _>(&range.0..).next();
         if next.is_none_or(|(held, _)| !rtdb_storage_encoding::index_key::KeySpan::of(&range).reaches(held)) {
             self.place_directory.remove(&rtdb_typed_model::seek::places_key(&place));

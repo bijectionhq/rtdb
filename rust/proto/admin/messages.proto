@@ -1,7 +1,7 @@
 syntax = "proto3";
 package rtdb.admin.v1;
 
-import "v1/sql.proto";
+import "v1/basis.proto";
 
 message CreateDatabaseRequest {
   // Born parked under this name, at the tier's default history window.
@@ -14,7 +14,7 @@ message CreateDatabaseRequest {
 message NamedDatabase {
   string name = 1;
   // Absent: a created database has committed nothing, and a forked one stands at the version that its request named.
-  rtdb.v1.sql.Basis basis = 2;
+  rtdb.v1.Basis basis = 2;
   // The database id confirmed by CreateDatabase or ForkDatabase.
   bytes database_id = 3;
 }

@@ -4,17 +4,16 @@
 //! bounds of a page, the account of the work and the order of the steps are here once, so both answer a question in the same
 //! way. A store captures its cut, checks its own retention and seals its own tokens.
 
-pub mod batch;
 pub mod feed;
 
-pub use batch::{DirectAnswer, DirectRead, Evaluated, Redemption, TypedBatch, TypedReadView};
+use rtdb_query::sections::batch::{self, Evaluated, Redemption, TypedBatch, TypedReadView};
 pub use feed::{FeedSpan, TypedChangeStream};
 
 use rtdb_typed_model::{query::Query, read::OwnerSectionSource};
 use rtdb_value::error::Result;
 use std::future::Future;
 
-use crate::read::ReadResult;
+use rtdb_query::sections::read::ReadResult;
 
 /// The captured views of one store. An operation names a store and takes the view that it needs, so no store has an
 /// evaluation or a page of its own.

@@ -1,12 +1,6 @@
 use super::*;
-use rtdb_typed_engine::operators::maintained::{
-    FusedLegSpec, FusedLegSpecKind, MaintainedRankedState, RankedChangeEvent, RankedChangePage, RankedCommitGroup,
-    RankedEntry, RankedProjection, RankedSeedSession, RankedSeedStep, RankedSnapshot, RankedStateSpec, RankedStateStep,
-    SpatialLegSpec, TextLegSpec, VectorLegSpec,
-};
 use rtdb_typed_model::{
     model::{F32, F64, Row, ValidTime}, query::{FuseComponent, FuseRank, Nearness, SpatialArea, Staged},
-    read::AdapterOrigin,
 };
 
 fn database() -> MemoryDatabase {
@@ -141,72 +135,3 @@ fn shared_fusion_replays_the_spatial_window_against_signed_sections() {
     apply(&mut db, 5, vec![point(2, 0.0)]);
     assert!(matches!(judge(&mut db, 6), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
 }
-
-fn seed(db: &MemoryDatabase, query: &Query) -> MaintainedRankedState {
-    let Shape::Fuse { components, limit, .. } = &query.shape else { unreachable!() };
-    let legs = components.iter().zip(query.fuse_queries().unwrap()).map(|(leg, probe)| FusedLegSpec {
-        weight: leg.weight,
-        kind: match &leg.rank {
-            FuseRank::Text { .. } => FusedLegSpecKind::Text(TextLegSpec::from_query(probe, "body", Default::default()).unwrap()),
-            FuseRank::Vector { .. } => FusedLegSpecKind::Vector(VectorLegSpec::from_query(probe, "emb", 2, true).unwrap()),
-            FuseRank::Spatial { .. } => FusedLegSpecKind::Spatial(SpatialLegSpec::from_query(probe, "point").unwrap()),
-        },
-    }).collect();
-    let spec = RankedStateSpec::Fused {
-        legs, limit: *limit as usize, lookahead: 2, require_all: false,
-        projection: RankedProjection::columns(["body".into()].into()),
-    };
-    let mut session = RankedSeedSession::new(spec, 1 << 24).unwrap();
-    while let RankedSeedStep::Read { leg_index, query, .. } = session.next_step() {
-        let result = read(db, &query);
-        let (page, served) = match &result.result.answers[0].answer {
-            Answer::Ranked(page) => (page, None),
-            Answer::Nearest { page, served } => (page, Some(*served)),
-            _ => panic!(),
-        };
-        session.ingest_ranked_page(leg_index, page.clone(), served).unwrap();
-    }
-    session.finish().unwrap()
-}
-
-#[test]
-fn maintained_text_vector_and_spatial_ranks_match_fresh_reads_when_a_point_moves_and_leaves() {
-    let mut db = database();
-    let first = doc(1, "fox", 0.001, [1.0, 0.0]);
-    let mut second = doc(2, "fox", 0.002, [0.0, 1.0]);
-    apply(&mut db, 2, vec![put_scoped_vector(first), put_scoped_vector(second.clone())]);
-    let area = SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(300.0) };
-    let query = fusion([(words(), 1.0), (vector(None), 1.0), (spatial(area), 3.0)], Staged::default(), 2);
-    let mut state = seed(&db, &query);
-    let check = |db: &MemoryDatabase, state: &MaintainedRankedState, winner: u8| {
-        let result = read(db, &query);
-        let Answer::Fused { page, truncated, .. } = &result.result.answers[0].answer else { panic!() };
-        let RankedSnapshot::Fused { entries, leg_served, leg_truncated, .. } = state.snapshot_answer() else { panic!() };
-        assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0].id, [winner]);
-        assert_eq!(&leg_truncated, truncated);
-        assert!(matches!(leg_served.as_slice(), [None, Some(_), None]));
-        assert_eq!(page.rows.len(), entries.len());
-        for (entry, (hit, score)) in entries.iter().zip(&page.rows) {
-            assert_eq!(entry.row.row, hit.row.0);
-            assert_eq!(entry.ranks, hit.ranks);
-            assert_eq!(entry.score, *score);
-        }
-    };
-    check(&db, &state, 1);
-    for (time, lon, winner) in [(3, 0.0, 2), (4, 0.01, 1)] {
-        let before = second.clone();
-        second.columns.insert("point".into(), Value::Point { lon: F64(lon), lat: F64(0.0) });
-        apply(&mut db, time, vec![put_scoped_vector(second.clone())]);
-        let origin = AdapterOrigin::Committed { database: None, position: db.cut().basis.position() };
-        let event = RankedChangeEvent::Put {
-            table: table(), before: vec![before], after: RankedEntry { row: second.clone(), origin },
-        };
-        let step = state.step_page(&RankedChangePage {
-            restored: false, groups: vec![RankedCommitGroup { erasure_clear: true, events: vec![event] }],
-        });
-        assert!(matches!(step, RankedStateStep::Changed { .. }));
-        check(&db, &state, winner);
-    }
-}
-

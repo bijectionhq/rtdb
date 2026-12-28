@@ -49,7 +49,6 @@ fn kept_table(before: Option<(&Arc<Table>, &Arc<Table>)>, table: &Table) -> Tabl
         }
     }
     next.place_directory = table.place_directory.clone();
-    next.stats = table.stats.clone();
     next
 }
 

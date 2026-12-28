@@ -245,7 +245,7 @@ pub(super) enum Access {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Choice {
     Empty, Place, Key, Columnar, Seek, Grouped, Units, Scan, Text, ExactVector, ApproximateVector,
-    Region, Distance, Fusion, OtherOperator,
+    Region, Distance, Fusion,
 }
 
 /// The access and strategy tags of evidence.proto are pinned by the codec tables.
@@ -299,7 +299,7 @@ pub(super) fn executor_access(tag: i32, executor: Option<Requirement>) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> 1 <= tag && tag <= 33,
+    out is Some <==> (1 <= tag && tag <= 7 || tag == 20 || 25 <= tag && tag <= 30),
     out == Some(Choice::Empty) <==> (tag == 1),
     out == Some(Choice::Key) <==> (tag == 2),
     out == Some(Choice::Seek) <==> (tag == 3),
@@ -307,9 +307,6 @@ pub(super) fn executor_access(tag: i32, executor: Option<Requirement>) -> bool {
     out == Some(Choice::Columnar) <==> (tag == 5),
     out == Some(Choice::Place) <==> (tag == 6),
     out == Some(Choice::Scan) <==> (tag == 7),
-    out == Some(Choice::OtherOperator) <==> (
-        (8 <= tag && tag <= 19) || (21 <= tag && tag <= 24) || (31 <= tag && tag <= 33)
-    ),
     out == Some(Choice::Grouped) <==> (tag == 20),
     out == Some(Choice::ApproximateVector) <==> (tag == 25),
     out == Some(Choice::ExactVector) <==> (tag == 26),
@@ -327,7 +324,6 @@ pub(super) fn strategy_class(tag: i32) -> Option<Choice> {
         5 => Some(Choice::Columnar),
         6 => Some(Choice::Place),
         7 => Some(Choice::Scan),
-        8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 21 | 22 | 23 | 24 | 31 | 32 | 33 => Some(Choice::OtherOperator),
         20 => Some(Choice::Grouped),
         25 => Some(Choice::ApproximateVector),
         26 => Some(Choice::ExactVector),
@@ -355,7 +351,6 @@ pub(super) open spec fn supports(access: Access, choice: Choice) -> bool {
         Choice::ApproximateVector => access is ApproximateVector,
         Choice::Region | Choice::Distance => access is Spatial,
         Choice::Fusion => access is Fusion,
-        Choice::OtherOperator => false,
     }
 }
 }

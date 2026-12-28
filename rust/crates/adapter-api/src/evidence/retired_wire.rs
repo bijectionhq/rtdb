@@ -228,12 +228,14 @@ mod tests {
         refused::<crate::v1::QueryRequest>(4, &[3, 27]);
 
         // It asked only for evidence beside the same rows.
-        refused::<crate::v1::QueryRequest>(8, &[]);
+        for tag in [8, 24, 31, 32, 41] {
+            refused::<crate::v1::QueryRequest>(tag, &[]);
+        }
     }
 
     #[test]
     fn a_native_write_is_checked_as_a_typed_one_is() {
-        use rtdb_wire::v1::sql as native;
+        use crate::v1 as native;
         let checked = check_request_fields::<crate::v1::TransactRequest>;
         let put = crate::v1::tables::Mutation { op: Some(crate::v1::tables::mutation::Op::PutRows(native::Put { table: "docs".into(), ..Default::default() })) };
         let request = crate::v1::TransactRequest { mutations: vec![put], ..Default::default() }.encode_to_vec();

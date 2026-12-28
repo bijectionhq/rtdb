@@ -41,13 +41,16 @@ use rtdb_typed_model::{
     read::{self, AdapterOrigin, AdapterRow, OwnerSectionSource, TypedAnswer},
     submit::columnar::arrow_value_at,
 };
-use rtdb_typed_engine::read as engine_read;
-use rtdb_typed_model::operators::planning::ShownReceipt;
+use rtdb_query::sections::read as engine_read;
+use rtdb_query::sections::read::access::ShownReceipt;
 use rtdb_typed_engine::{
     interest::{RegistrySnapshot, WitnessInterest},
+    storage::TypedStoragePort,
+};
+use rtdb_query::sections::{
     read::{KeyIndex, PrimaryWalk, RowWindow, SectionSource, QueryWork, StageProgress, unknown_table},
     query_witness::QueryReplay,
-    storage::{DirectAnswer, DirectRead, Evaluated, Redemption, TypedBatch, TypedReadView, TypedStoragePort},
+    batch::{DirectAnswer, DirectRead, Evaluated, Redemption, TypedBatch, TypedReadView},
 };
 use {
     rtdb_storage_encoding::{coord::{Cut as Basis, TimedCut as Cut}, id::{Iid, Place}, index_key::{KeyRange, KeyRanges, ordered_component, prefix_range}, row_key::{row_key, split_key}, time::{EventHeader, EventOp}},
@@ -71,8 +74,6 @@ pub struct AdapterRows {
     /// One owner can supply complete ordered commit evidence for this cut.
     pub local_sections: bool,
     pub answers: Vec<TypedAnswer>,
-    /// The answer of a read that asked for a join. Such a read has no other answer.
-    pub join: Option<rtdb_typed_model::query::join_read::JoinAnswer>,
     /// Zero-copy columnar Arrow row pages (by query index) for eligible primary/scan queries.
     pub columnar_answers: BTreeMap<usize, rtdb_typed_model::read::ColumnarRows>,
     pub query_dependencies: Vec<Option<QueryReplay>>,
@@ -142,7 +143,7 @@ impl AdapterRows {
     }
 
     pub async fn hold_answer(
-        &mut self, tokens: &crate::read_tokens::ReadTokens, answer: &rtdb_typed_engine::query_witness::QueryReplay,
+        &mut self, tokens: &crate::read_tokens::ReadTokens, answer: &rtdb_query::sections::query_witness::QueryReplay,
     ) -> Result<rtdb_typed_model::query_witness::QueryWitness> {
         use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
         let admission = self.custody.as_mut().ok_or_else(AnswerReadToken::invalid)?;
@@ -309,7 +310,7 @@ async fn read_typed_at_mode_inner(
     let storage = observation.as_ref().map_or(storage, |(files, _)| files);
     let mut admission = storage.read_budget()?;
     let current_incarnation = head.incarnation_at(head.cut().basis.position());
-    let mut redemption = match rtdb_typed_engine::count_contributors::redemption(queries, tokens.is_some())? {
+    let mut redemption = match rtdb_query::sections::count_contributors::redemption(queries, tokens.is_some())? {
         Some((query, request)) => {
             let tokens = tokens.ok_or_else(AnswerReadToken::invalid)?;
             let observation = tokens.open_count_answer(request, &mut admission).await?;
@@ -340,7 +341,7 @@ async fn read_typed_at_mode_inner(
         custody: None,
         witnessed_lo: head.witnessed_lo(),
         cut, incarnation, local_sections: true,
-        answers: result.answers, join: None, columnar_answers, query_dependencies, fuse_records, frame_digest: None, exact_seal: None, birth: None, frame: None, work: result.work,
+        answers: result.answers, columnar_answers, query_dependencies, fuse_records, frame_digest: None, exact_seal: None, birth: None, frame: None, work: result.work,
         read_bindings: Vec::new(), scan: None,
         memory: Arc::new(admission),
     })
@@ -1348,236 +1349,6 @@ async fn registered(captured: &OrderedRanges<'_>, admission: &mut ReadBudget) ->
         definitions.insert(defined.def.table.clone(), defined);
     }
     Ok(definitions)
-}
-
-/// Durable snapshot statistics source backed by `TableCatalog::metadata` + live segments +
-/// HLL column sketches at the exact captured head cut. Never leaks counts or sketches outside
-/// the engine and fails closed on historical cuts (`cut != head`), denied reads,
-/// valid-time/expiry tables, or dropped/invalidated sketches.
-struct DurableSnapshotStats<'a> {
-    head: &'a CapturedHead,
-    cut: u64,
-    definitions: Option<&'a BTreeMap<TableName, Defined>>,
-    scope: &'a ScopeFilter,
-}
-
-impl DurableSnapshotStats<'_> {
-    fn has_active_erasure(&self, table_ref: &TableRef) -> bool {
-        let snapshot = self.head.fold().snapshot();
-        let erasures = snapshot.lineage_erasures();
-        match adapter_read_step::active_erasure_fast_path(
-            erasures.names_rows_of(table_ref),
-            erasures.inherits_erase_of(table_ref),
-            erasures.has_inherited_unit_masks(),
-            erasures.has_closed_units(),
-            snapshot.iter_segments(table_ref).next().is_some(),
-        ) {
-            adapter_read_step::ActiveErasureCheck::Active => true,
-            adapter_read_step::ActiveErasureCheck::Inactive => false,
-            adapter_read_step::ActiveErasureCheck::CheckTries => {
-                snapshot.trie_catalog().iter_tries(table_ref).any(|trie| {
-                    trie.may_contain_units(
-                        table_ref,
-                        erasures.closed_units().map(rtdb_storage_encoding::key_id::KeyId),
-                    )
-                    .unwrap_or(true)
-                })
-            }
-        }
-    }
-
-    fn hll_distinct(
-        sketches: &BTreeMap<String, Vec<u8>>,
-        column: &str,
-        flushed: u64,
-        live: u64,
-        total_rows: u64,
-    ) -> Option<u64> {
-        match adapter_read_step::hll_distinct_gate(total_rows, flushed, live) {
-            adapter_read_step::HllDistinctGate::Zero => return Some(0),
-            adapter_read_step::HllDistinctGate::Stale => return None,
-            adapter_read_step::HllDistinctGate::Estimate => {}
-        }
-        let bytes = sketches.get(column)?;
-        let est = rtdb_storage_encoding::hll::Hll::from_bytes(bytes.clone()).ok()?.estimate().round();
-        if !est.is_finite() || est < 0.0 {
-            return None;
-        }
-        Some(adapter_read_step::clamp_hll_estimate(est as u64, total_rows))
-    }
-
-    fn snapshot_row_counts(&self, table_ref: &TableRef, meta_row_count: Option<i64>) -> Option<(Option<u64>, u64, u64)> {
-        let flushed = match meta_row_count {
-            Some(count) => Some(u64::try_from(count).ok()?),
-            None => None,
-        };
-        let live: u64 = self.head.fold().snapshot()
-            .iter_segments(table_ref)
-            .try_fold(0u64, |acc, seg| acc.checked_add(u64::from(seg.row_count())))?;
-        if !adapter_read_step::column_distinct_counts_available(flushed.is_some(), live, self.definitions.is_some()) {
-            return None;
-        }
-        let total_rows = plan_page_step::flushed_rows(flushed).checked_add(live)?;
-        Some((flushed, live, total_rows))
-    }
-
-    /// Why a reader with `access` gets no statistics of a table, if they get none.
-    fn withheld(&self, table: &TableName, table_ref: &TableRef, access: RowAccess) -> Option<plan_page_step::Withheld> {
-        let snapshot = self.head.fold().snapshot();
-        let expires = snapshot.table_catalog().metadata(table_ref)
-            .is_some_and(|m| m.column_types.get(rtdb_typed_model::model::EXPIRES).is_some());
-        // The answer is none where definitions are known and do not have the table.
-        let temporal = self.table_has_temporal_or_expiry(table);
-        // The scope filter takes strict precedence over cut staleness (`F07-02`).
-        plan_page_step::withheld(
-            access == RowAccess::All,
-            self.scope.access() != RowAccess::All,
-            temporal == Some(true) || expires,
-            self.cut == self.head.cut().basis.position(),
-            temporal.is_some(),
-        )
-    }
-
-    /// The statistics of a table of which nothing is withheld.
-    fn counted_stats(
-        &self, probe: &rtdb_typed_model::operators::planning::RelationStatsProbe<'_>, table_ref: &TableRef, access: RowAccess,
-    ) -> rtdb_typed_model::operators::planning::RelationStats {
-        use rtdb_typed_model::operators::planning::RelationStats;
-
-        let dropped = || RelationStats::from_catalog_sketch(self.cut, 0, None, probe.index_shape, None, true);
-        if self.has_active_erasure(table_ref) {
-            return dropped();
-        }
-        let snapshot = self.head.fold().snapshot();
-        let meta = snapshot.table_catalog().metadata(table_ref);
-        let Some((flushed, live, rows)) = self.snapshot_row_counts(table_ref, meta.map(|m| m.row_count)) else {
-            return RelationStats::UNAVAILABLE;
-        };
-        if !plan_page_step::holds_rows(flushed.is_some(), live) {
-            return RelationStats::from_catalog_sketch(self.cut, 0, Some(0), probe.index_shape, None, false);
-        }
-        let sketches = snapshot.column_sketches(table_ref);
-        if meta.is_some_and(|m| plan_page_step::lost_sketches(m.row_count, sketches.is_some(), m.sketches_dropped.is_some(), m.hlls.is_empty())) {
-            return dropped();
-        }
-        let distinct_keys = Self::distinct_keys(probe, sketches, plan_page_step::flushed_rows(flushed), live, rows);
-        RelationStats::from_catalog_sketch(self.cut, rows, distinct_keys, probe.index_shape, self.selectivity(probe, access), false)
-    }
-
-    /// How many keys the index of `probe` tells apart among the `rows` of its table.
-    fn distinct_keys(
-        probe: &rtdb_typed_model::operators::planning::RelationStatsProbe<'_>, sketches: Option<&BTreeMap<String, Vec<u8>>>,
-        flushed: u64, live: u64, rows: u64,
-    ) -> Option<u64> {
-        use plan_page_step::DistinctKeys;
-
-        let first = probe.key_columns.first();
-        let by_id = first.is_some_and(|column| column == ID);
-        let unique = matches!(probe.index_shape, rtdb_typed_model::operators::planning::IndexShape::UniqueExactKey);
-        match plan_page_step::distinct_keys(probe.key_columns.len(), by_id, rows, unique) {
-            DistinctKeys::Unknown => None,
-            DistinctKeys::Zero => Some(0),
-            DistinctKeys::Rows => Some(rows),
-            DistinctKeys::Sketch => Self::hll_distinct(sketches?, first?, flushed, live, rows),
-        }
-    }
-
-    /// The share of its rows that a filter of `probe` on one column selects.
-    fn selectivity(&self, probe: &rtdb_typed_model::operators::planning::RelationStatsProbe<'_>, access: RowAccess) -> Option<u16> {
-        use rtdb_typed_model::operators::planning::SnapshotStatsSource;
-
-        let distinct = self.table_column_distinct(probe.table, probe.filter_column?, access)?;
-        plan_page_step::has_values(distinct).then(|| adapter_read_step::selectivity_bps_from_ndv(distinct))
-    }
-
-    fn table_has_temporal_or_expiry(&self, table: &TableName) -> Option<bool> {
-        match self.definitions {
-            Some(defs) => {
-                let defined = defs.get(table)?;
-                Some(defined.def.valid_time() || defined.def.expires)
-            }
-            None => Some(false),
-        }
-    }
-}
-
-impl rtdb_typed_model::operators::planning::SnapshotStatsSource for DurableSnapshotStats<'_> {
-    fn snapshot_cut(&self) -> u64 {
-        self.cut
-    }
-
-    fn relation_stats(
-        &self,
-        probe: &rtdb_typed_model::operators::planning::RelationStatsProbe<'_>,
-        access: RowAccess,
-    ) -> rtdb_typed_model::operators::planning::RelationStats {
-        use plan_page_step::Withheld;
-        use rtdb_typed_model::operators::planning::RelationStats;
-
-        let table_ref = probe.table.table_ref();
-        match self.withheld(probe.table, &table_ref, access) {
-            Some(Withheld::Scope) => RelationStats::withheld_by_scope(),
-            Some(Withheld::Temporal) => RelationStats::withheld_for_temporal_versions(),
-            Some(Withheld::Stale) => RelationStats::stale_for_cut(Some(self.head.cut().basis.position())),
-            Some(Withheld::Undefined) => RelationStats::UNAVAILABLE,
-            None => self.counted_stats(probe, &table_ref, access),
-        }
-    }
-
-    fn table_column_distinct(
-        &self,
-        table: &TableName,
-        column: &str,
-        access: RowAccess,
-    ) -> Option<u64> {
-        let table_ref = table.table_ref();
-        let has_temporal = self.table_has_temporal_or_expiry(table)?;
-        let snapshot = self.head.fold().snapshot();
-        let meta = snapshot.table_catalog().metadata(&table_ref);
-        let eligible = adapter_read_step::column_distinct_eligible(
-            access == RowAccess::All,
-            self.scope.access() != RowAccess::All,
-            has_temporal,
-            meta.is_some_and(|m| m.column_types.get(rtdb_typed_model::model::EXPIRES).is_some()),
-            self.cut == self.head.cut().basis.position(),
-            self.has_active_erasure(&table_ref),
-        );
-        if !eligible {
-            return None;
-        }
-        let (flushed, live, total_rows) = self.snapshot_row_counts(&table_ref, meta.map(|m| m.row_count))?;
-        if column == ID {
-            return Some(total_rows);
-        }
-        let meta = meta?;
-        let sketches = snapshot.column_sketches(&table_ref)?;
-        if !adapter_read_step::column_distinct_sketches_usable(meta.sketches_dropped.is_some(), meta.hlls.is_empty()) {
-            return None;
-        }
-        Self::hll_distinct(sketches, column, plan_page_step::flushed_rows(flushed), live, total_rows)
-    }
-}
-
-/// Plan a bounded multiway join order against durable snapshot statistics at `cut`
-/// using the single authoritative RTDB planner (`rtdb_typed_model::operators::planning::plan_join_order_from_source`).
-pub fn plan_join_order_at(
-    head: &CapturedHead,
-    cut: u64,
-    definitions: Option<&BTreeMap<TableName, Defined>>,
-    request: &rtdb_typed_model::operators::planning::JoinOrderPlanRequest,
-    scope: &ScopeFilter,
-) -> Result<rtdb_typed_model::operators::planning::PlanChoice<Vec<usize>>> {
-    if let Some(definitions) = definitions {
-        // The refusal names a column and its kind, so it speaks only of a table that this scope reads.
-        request.check_key_types(&|table| {
-            (scope.access() != RowAccess::Hidden).then(|| definitions.get(table))?.map(|held| &held.def)
-        })?;
-    }
-    let access = request.stats_access(scope);
-    let source = DurableSnapshotStats { head, cut, definitions, scope };
-    let choice = rtdb_typed_model::operators::planning::plan_join_order_from_source(&source, request, access)?;
-    rtdb_typed_model::operators::planning::validate_join_order_choice(request, &choice)?;
-    Ok(choice)
 }
 
 /// The defined `table` at the head, under which the typed change feed reads its rows.
@@ -2678,8 +2449,8 @@ struct TypedCoveringPlan {
     descriptor: rtdb_index::coverage::IndexCoverageDescriptor,
     plan: rtdb_index::coverage::IndexCoveragePlan,
     predicate_in_ranges: bool,
-    window: Option<rtdb_typed_engine::operators::seek::OrderedWindow>,
-    ordered_page: Option<rtdb_typed_engine::operators::seek::OrderedPage>,
+    window: Option<rtdb_query::sections::index_seek::OrderedWindow>,
+    ordered_page: Option<rtdb_query::sections::index_seek::OrderedPage>,
     /// True when the query is a single-place primary-ordered Rows request served via a fully-pinned
     /// ordered index (so its `resume` cursor must use the physical primary storage-key format).
     use_primary_resume: bool,
@@ -2884,11 +2655,11 @@ enum CoveringWalk {
     Count {
         index: String,
         columns: Vec<String>,
-        window: rtdb_typed_engine::operators::seek::OrderedWindow,
+        window: rtdb_query::sections::index_seek::OrderedWindow,
         predicate_in_ranges: bool,
     },
     Rows {
-        page: rtdb_typed_engine::operators::seek::OrderedPage,
+        page: rtdb_query::sections::index_seek::OrderedPage,
         columns: Vec<String>,
         primary: bool,
         shape: rtdb_index::coverage::CoverageQueryShape,
@@ -2898,7 +2669,7 @@ enum CoveringWalk {
 fn covering_count(
     defined: &Defined, query: &Query, visibility: Option<&ScopeTagColumn>, access: RowAccess, place_access: bool,
 ) -> Option<CoveringWalk> {
-    use rtdb_typed_engine::operators::seek;
+    use rtdb_query::sections::index_seek as seek;
 
     if !access.is_allowed() { return None; }
     let Some(agg) = seek::aggregate_index(&defined.def, query) else {
@@ -2913,8 +2684,8 @@ fn covering_count(
 
 fn ordered_count(defined: &Defined, query: &Query) -> Option<CoveringWalk> {
     use rtdb_typed_model::model::IndexKind;
-    use rtdb_typed_engine::operators::seek;
-    use rtdb_typed_engine::operators::seek::ReadSeek;
+    use rtdb_query::sections::index_seek as seek;
+    use rtdb_query::sections::index_seek::ReadSeek;
 
     let ReadSeek::Ordered { index, window, .. } = seek::read_seek(&defined.def, query.predicate.row_filter()) else {
         return None;
@@ -2959,7 +2730,7 @@ fn covering_walk(
     place_access: bool, has_fork_ancestry: bool, request_query_witnesses: bool,
 ) -> Option<CoveringWalk> {
     use rtdb_typed_model::{model::IndexKind, query::Shape};
-    use rtdb_typed_engine::operators::seek;
+    use rtdb_query::sections::index_seek as seek;
 
     let Shape::Rows { project, order, limit, after } = &query.shape else {
         return match query.shape {
@@ -3114,7 +2885,7 @@ fn zone_pruned<'a>(
 }
 
 /// The key ranges of a count, in ascending order.
-fn counted_ranges(query: &Query, window: &rtdb_typed_engine::operators::seek::OrderedWindow, budget: &mut ReadBudget) -> Result<Vec<KeyRange>> {
+fn counted_ranges(query: &Query, window: &rtdb_query::sections::index_seek::OrderedWindow, budget: &mut ReadBudget) -> Result<Vec<KeyRange>> {
     let mut ranges = Vec::new();
     for range in query.predicate.partition_in.iter().flat_map(|place| window.ranges(place)) {
         budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
@@ -3656,7 +3427,7 @@ mod columnar_read_tests {
             filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, Defined, TableDef, TableName, ValidTime},
             query::{Answer, Projection, Query, Shape},
         };
-        use rtdb_typed_engine::read::ReadReport;
+        use rtdb_query::sections::read::ReadReport;
         use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};
         use rtdb_storage_encoding::{
             coord::{Cut as Basis, Lsn, SpaceId, Version},
@@ -4083,7 +3854,7 @@ mod covering_scan_tests {
         model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value as TV},
         query::{Answer, Projection, Query, Shape, Staged},
     };
-    use rtdb_typed_engine::read::ReadReport;
+    use rtdb_query::sections::read::ReadReport;
     use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};
     use rtdb_storage_encoding::{
         coord::{Cut as Basis, Lsn, SpaceId, Version},
@@ -4867,9 +4638,9 @@ mod covering_scan_tests {
         let (source, defs) = open_typed_sections(
             &at, &files, &scope, &BTreeSet::from([def.table.clone()]), head.expiry_at(res_out.cut), &mut budget,
         ).await.unwrap();
-        let us = || vec![rtdb_typed_engine::operators::seek::place_rows(b"us")];
+        let us = || vec![rtdb_query::sections::index_seek::place_rows(b"us")];
         let (mut whole, mut light) = (files.read_budget().unwrap(), files.read_budget().unwrap());
-        let rows = source.rows(&defs[&def.table], us(), rtdb_typed_engine::read::RowTime::Cut, &mut whole).await.unwrap().remove(0);
+        let rows = source.rows(&defs[&def.table], us(), rtdb_query::sections::read::RowTime::Cut, &mut whole).await.unwrap().remove(0);
         assert!(!rows.is_empty());
         assert_eq!(source.row_units(&defs[&def.table], us(), &mut light).await.unwrap(), rows.into_iter()
             .map(|(version, (row, _))| engine_read::RowUnits { version, valid: row.valid, units: row.units }).collect::<Vec<_>>());
@@ -5779,264 +5550,6 @@ mod covering_scan_tests {
         let after_erasure = storage_pool.budget().decoded_cache_stats();
         assert_eq!(after_erasure.entry_count, 0);
         assert_eq!(after_erasure.resident_bytes, 0);
-    }
-
-    #[test]
-    fn durable_plan_join_order_uses_head_catalog_sketches_and_fails_closed_on_historical_or_dropped_or_temporal() {
-        use rtdb_catalog::TableMeta;
-        use rtdb_storage_encoding::hll::Hll;
-        use rtdb_typed_model::{
-            algebra::{AccessPredicate, ValidTime as AlgebraValidTime},
-            planning::{PhysicalStrategy, RejectedCandidate, RejectionReason, SelectionBasis}, query::equijoin::Mode,
-        };
-        use rtdb_typed_model::operators::planning::{IndexShape, JoinOrderPlanRequest, JoinOrderStepSpec, JoinOrderTarget};
-
-        let make_hll = |distinct: u32| -> Vec<u8> {
-            let mut hll = Hll::default();
-            for i in 0..distinct {
-                let h = i.wrapping_mul(2_654_435_761) ^ (i >> 16);
-                hll.insert_hash(h as i32);
-            }
-            hll.into_bytes()
-        };
-        let make_meta = |rows: i64, k_ndv: u32, k2_ndv: Option<u32>| -> TableMeta {
-            let mut hlls = BTreeMap::new();
-            hlls.insert("k".into(), make_hll(k_ndv));
-            if let Some(d2) = k2_ndv {
-                hlls.insert("k2".into(), make_hll(d2));
-            }
-            TableMeta {
-                column_types: Default::default(),
-                declared_columns: Default::default(),
-                row_count: rows,
-                hlls,
-                sketches_dropped: None,
-                sketched: Default::default(),
-            }
-        };
-
-        let db_id = [44; 16];
-        let store_backend = rtdb_unit_store::memory::writer();
-        let lineage = rtdb_keys::memory::lineage_keys();
-        let empty = HeadState::empty(
-            SpaceId([7; 32]),
-            DbHead::genesis(db_id),
-            &store_backend,
-            PageCache::new(MemoryBudget::new(8 << 20)),
-            TrieConfig::default(),
-            lineage.clone(),
-        );
-        let t_orders = TableName::new("app", "orders").unwrap();
-        let t_wide = TableName::new("app", "wide").unwrap();
-        let t_small = TableName::new("app", "small").unwrap();
-        let t_dropped = TableName::new("app", "dropped").unwrap();
-
-        let mut delta = BTreeMap::new();
-        delta.insert(t_orders.table_ref(), make_meta(1_000, 1_000, Some(1_000)));
-        delta.insert(t_wide.table_ref(), make_meta(5_000, 1_000, None));
-        delta.insert(t_small.table_ref(), make_meta(20, 20, None));
-        delta.insert(t_dropped.table_ref(), make_meta(500, 100, None));
-
-        let table_catalog = empty
-            .catalog()
-            .table_catalog()
-            .with_entries_for([
-                t_orders.table_ref(),
-                t_wide.table_ref(),
-                t_small.table_ref(),
-                t_dropped.table_ref(),
-            ])
-            .unwrap()
-            .fold(&delta)
-            .unwrap()
-            .with_sketches_dropped(&t_dropped.table_ref(), Version(5), Timestamp(50));
-        let catalog = empty.catalog().with_table_catalog(Arc::new(table_catalog)).unwrap();
-        let cut5 = Cut { basis: Basis::new(db_id, 5), system_time: Timestamp(50) };
-        let meta = Arc::new(empty.meta.advance(cut5).unwrap());
-        let live = LiveIndex::new(None, TrieConfig::default());
-        let head = CapturedHead::from(
-            HeadState::from_parts(catalog, meta, live, lineage).unwrap(),
-        );
-
-        let def_of = |table: &TableName, valid_time: bool| {
-            Defined::fresh(TableDef {
-                table: table.clone(),
-                columns: vec![
-                    ColumnDef { name: "k".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
-                    ColumnDef { name: "k2".into(), ty: ColumnType::Int64, nullable: true, backfill: None },
-                ],
-                indexes: vec![IndexDef {
-                    name: "by_k".into(),
-                    kind: IndexKind::Ordered { columns: vec!["k".into()] },
-                }],
-                valid_mode: valid_time.into(),
-                expires: false,
-                primary_key: vec!["_id".into()], partition_by: None,
-            })
-        };
-        let defs = BTreeMap::from([
-            (t_orders.clone(), def_of(&t_orders, false)),
-            (t_wide.clone(), def_of(&t_wide, false)),
-            (t_small.clone(), def_of(&t_small, false)),
-            (t_dropped.clone(), def_of(&t_dropped, false)),
-        ]);
-
-        let step = |base_col: &str, right: &TableName| JoinOrderStepSpec {
-            parents: vec![0],
-            must_precede_by: Vec::new(),
-            commutes: true,
-            mode: Mode::Inner,
-            unique: false,
-            right_admission: AccessPredicate::PUBLIC,
-            right_valid_time: AlgebraValidTime::Atemporal,
-            staged: false,
-            base_key_column: Some(base_col.into()),
-            target: JoinOrderTarget::Table {
-                table: right.clone(),
-                index: "by_k".into(),
-                key_columns: vec!["k".into()],
-                index_shape: IndexShape::OrderedFullKey,
-                filter_column: None,
-                has_residual_filter: false,
-            },
-        };
-        let req = JoinOrderPlanRequest {
-            base_table: Some(t_orders.clone()),
-            base_admission: AccessPredicate::PUBLIC,
-            base_valid_time: AlgebraValidTime::Atemporal,
-            base_staged: false,
-            protected_order_fixed: false,
-            allow_cost_alternatives: true,
-            steps: vec![step("k", &t_wide), step("k2", &t_small)],
-        };
-
-        // 1. Exact head cut uses catalog + HLL sketches and chooses `[1, 0]`.
-        let head_plan = plan_join_order_at(&head, 5, Some(&defs), &req, &ScopeFilter::Denied).unwrap();
-        assert_eq!(head_plan.plan, vec![1, 0]);
-        assert_eq!(head_plan.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
-        assert_eq!(head_plan.receipt.basis, SelectionBasis::CostEstimated);
-
-        // 2. Flipped step order picks `[0, 1]`.
-        let flipped_req = JoinOrderPlanRequest {
-            steps: vec![step("k2", &t_small), step("k", &t_wide)],
-            ..req.clone()
-        };
-        let flipped_plan = plan_join_order_at(&head, 5, Some(&defs), &flipped_req, &ScopeFilter::Denied).unwrap();
-        assert_eq!(flipped_plan.plan, vec![0, 1]);
-        assert_eq!(flipped_plan.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
-
-        // 3. Historical cut (`cut = 4 < head = 5`) fails closed with `StatisticsStale`.
-        let historical = plan_join_order_at(&head, 4, Some(&defs), &req, &ScopeFilter::Denied).unwrap();
-        assert_eq!(historical.plan, vec![0, 1]);
-        assert_eq!(historical.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
-        assert_eq!(
-            historical.receipt.rejected,
-            vec![RejectedCandidate::new(
-                PhysicalStrategy::JoinOrderCosted,
-                RejectionReason::StatisticsStale,
-            )]
-        );
-
-        // 4. Table with dropped sketches fails closed with `StatisticsStale`.
-        let dropped_req = JoinOrderPlanRequest {
-            steps: vec![step("k", &t_dropped), step("k2", &t_small)],
-            ..req.clone()
-        };
-        let dropped_plan = plan_join_order_at(&head, 5, Some(&defs), &dropped_req, &ScopeFilter::Denied).unwrap();
-        assert_eq!(dropped_plan.plan, vec![0, 1]);
-        assert_eq!(dropped_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
-        assert_eq!(
-            dropped_plan.receipt.rejected,
-            vec![RejectedCandidate::new(
-                PhysicalStrategy::JoinOrderCosted,
-                RejectionReason::StatisticsStale,
-            )]
-        );
-
-        // A key whose type has no order is refused by the name of its column.
-        let mut listed_defs = defs.clone();
-        listed_defs.get_mut(&t_small).unwrap().def.columns[0].ty = ColumnType::List(Box::new(ColumnType::Utf8));
-        let refused = plan_join_order_at(&head, 5, Some(&listed_defs), &req, &ScopeFilter::Denied).unwrap_err();
-        assert!(refused.to_string().contains(&format!("{t_small}.k")), "{refused}");
-
-        // 5. Valid-time table definition fails closed with `ValidTimeIncompatible`.
-        let mut temporal_defs = defs.clone();
-        temporal_defs.insert(t_small.clone(), def_of(&t_small, true));
-        let temporal_plan = plan_join_order_at(&head, 5, Some(&temporal_defs), &req, &ScopeFilter::Denied).unwrap();
-        assert_eq!(temporal_plan.plan, vec![0, 1]);
-        assert_eq!(temporal_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
-        assert_eq!(
-            temporal_plan.receipt.rejected,
-            vec![RejectedCandidate::new(
-                PhysicalStrategy::JoinOrderCosted,
-                RejectionReason::ValidTimeIncompatible,
-            )]
-        );
-
-        // 6. Active pre-compaction erasure mask on `t_small` fails closed with `StatisticsStale`
-        //    even while `meta.sketches_dropped` is still `None` (`F07-02`).
-        let mut active_erasure = rtdb_fold_core::erasure::LineageErasures::default();
-        active_erasure.add(&rtdb_fold_core::erasure::ErasedSubjects {
-            t_e: Timestamp(50),
-            version: 5,
-            tables: BTreeMap::from([(t_small.table_ref(), BTreeMap::from([(Iid([7; 16]), u64::MAX)]))]),
-            versions: BTreeMap::new(),
-        });
-        let erased_head = CapturedHead::from(
-            head.fold().with_lineage_erasures(Arc::new(active_erasure)),
-        );
-        let erased_plan = plan_join_order_at(&erased_head, 5, Some(&defs), &req, &ScopeFilter::Database).unwrap();
-        assert_eq!(erased_plan.plan, vec![0, 1]);
-        assert_eq!(erased_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
-        assert_eq!(
-            erased_plan.receipt.rejected,
-            vec![RejectedCandidate::new(
-                PhysicalStrategy::JoinOrderCosted,
-                RejectionReason::StatisticsStale,
-            )]
-        );
-
-        // 7. Untrusted (`Denied`) caller with `Materialized` counts cannot steer costed order,
-        //    and invalid materialized counts refuse (`F07-02`).
-        let mut mat_req = req.clone();
-        mat_req.steps[1].target = JoinOrderTarget::Materialized {
-            rows: 5,
-            distinct_keys: Some(5),
-            max_key_fanout: Some(1),
-            index_shape: IndexShape::MaterializedKeyed,
-        };
-        let untrusted_mat = plan_join_order_at(&head, 5, Some(&defs), &mat_req, &ScopeFilter::Denied).unwrap();
-        assert_eq!(untrusted_mat.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
-        assert_eq!(
-            untrusted_mat.receipt.rejected,
-            vec![RejectedCandidate::new(
-                PhysicalStrategy::JoinOrderCosted,
-                RejectionReason::DisallowedByScope,
-            )]
-        );
-        let trusted_mat = plan_join_order_at(&head, 5, Some(&defs), &mat_req, &ScopeFilter::Database).unwrap();
-        assert_eq!(trusted_mat.plan, vec![1, 0]);
-        assert_eq!(trusted_mat.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
-
-        let mut bad_mat = mat_req.clone();
-        bad_mat.steps[1].target = JoinOrderTarget::Materialized {
-            rows: 5,
-            distinct_keys: Some(9),
-            max_key_fanout: Some(1),
-            index_shape: IndexShape::MaterializedKeyed,
-        };
-        assert!(plan_join_order_at(&head, 5, Some(&defs), &bad_mat, &ScopeFilter::Database).is_err());
-
-        // 8. Historical cut over a valid-time table reports `ValidTimeIncompatible`, not `StatisticsStale` (`F07-02`).
-        let historical_temporal = plan_join_order_at(&head, 4, Some(&temporal_defs), &req, &ScopeFilter::Database).unwrap();
-        assert_eq!(historical_temporal.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
-        assert_eq!(
-            historical_temporal.receipt.rejected,
-            vec![RejectedCandidate::new(
-                PhysicalStrategy::JoinOrderCosted,
-                RejectionReason::ValidTimeIncompatible,
-            )]
-        );
     }
 
     /// Regression test for Iteration 1D:
@@ -7103,5 +6616,3 @@ mod covering_scan_tests {
         }
     }
 }
-
-

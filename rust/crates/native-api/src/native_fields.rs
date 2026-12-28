@@ -11,8 +11,8 @@ use vstd::prelude::*;
 
 use rtdb_storage_encoding::reach::Reach;
 use rtdb_adapter_api::v1::{TransactRequest, tables::{Guard, Mutation, RetryKey, HistoryWindow, history_window::{End, Start}}};
-use rtdb_wire::v1::sql::{
-    self as proto, declare::Change, count_bound, group_width, valid_at, Anchor, Basis, Cell, ChangesRestored,
+use rtdb_adapter_api::v1::{
+    self as proto, declare::Change, count_bound, group_width, valid_at, Anchor, Cell,
     CountAtMost, CountBound, CountRangeConstraint, GroupWidth, ValidAt,
 };
 
@@ -30,15 +30,6 @@ pub(crate) struct CountGuardForm {
     pub(crate) table: String,
     pub(crate) range: CountForm,
     pub(crate) when: i32,
-}
-
-/// A restore of the database, as a feed tells it.
-pub(crate) struct RestoredForm {
-    /// The batch that the restore went back to.
-    pub(crate) position: Basis,
-    pub(crate) cap_micros: i64,
-    /// The record of the restore.
-    pub(crate) at: Basis,
 }
 
 /// The times between which a write may commit. An end that was left out is `None`, and one without a limit says so.
@@ -159,15 +150,6 @@ pub(crate) fn count_guard(wire: CountAtMost) -> CountGuardForm {
 pub(crate) fn count_constraint(wire: CountRangeConstraint) -> CountForm {
     let CountRangeConstraint { index, n, lower, upper, valid_at: time } = wire;
     CountForm { index, n, lower: bound(lower), upper: bound(upper), valid_at: valid_at(time) }
-}
-
-/// The one place that makes the message of a restore.
-#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
-    out.position == Some(mark.position), out.cap_micros == mark.cap_micros, out.at == Some(mark.at),
-))]
-pub(crate) fn restored_message(mark: RestoredForm) -> ChangesRestored {
-    let RestoredForm { position, cap_micros, at } = mark;
-    ChangesRestored { position: Some(position), cap_micros, at: Some(at) }
 }
 
 #[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures out == window_says(wire)))]
