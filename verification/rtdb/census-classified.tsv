@@ -36750,6 +36750,7 @@ rust/crates/typed-engine/src/read.rs	ordered_row_plan	shell	thin guard or option
 rust/crates/typed-model/src/operators/seek.rs	ordered_rows_admitted	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-engine/src/read.rs	ordered_seeks	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-engine/src/read.rs	page_candidates	shell	offers each row to first_rows; select_step::is_passed decides which come before the page
+rust/crates/typed-engine/src/read.rs	page_evaluation	shell	Selects the recorded clock or the captured expiry floor for page and probe bindings.
 rust/crates/typed-engine/src/read.rs	page_order	shell	one projection of the shape
 rust/crates/typed-engine/src/read.rs	page_rows	shell	copies the rows that page_bytes takes
 rust/crates/typed-engine/src/read.rs	page_takes	shell	thin constructor or default accessor returning a fixed structural value

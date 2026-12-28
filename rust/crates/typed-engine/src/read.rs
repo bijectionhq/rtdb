@@ -1226,6 +1226,15 @@ impl SpatialCursors {
     }
 }
 
+/// Ranked reads and widened join continuations must bind the same evaluation clock.
+fn page_evaluation(def: &TableDef, cut: Cut, expiry_at: Timestamp) -> Cut {
+    if def.expires || def.instant_series() {
+        Cut { system_time: expiry_at.max(cut.system_time), ..cut }
+    } else {
+        cut
+    }
+}
+
 /// The right page of one spatial probe that was given `remaining` pairs of the join's `limit`.
 fn spatial_right_page(side: Option<TypedAnswer>, probe: &Query, cut: Cut, remaining: usize, limit: u32) -> Result<RankedPage<AdapterRow>> {
     let Some(Answer::Ranked(mut page)) = side.map(|answer| answer.answer) else {
@@ -1250,7 +1259,7 @@ fn check_join_bytes(bytes: &AnswerCharge, max_page_bytes: Option<u64>) -> Result
 #[allow(clippy::too_many_arguments)]
 async fn spatial_right_read<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, probe: Option<&Query>,
-    predicate: &Predicate, (remaining, limit): (usize, u32), cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64,
+    predicate: &Predicate, (remaining, limit): (usize, u32), cut: Cut, evaluation: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64,
     clock: Option<WorkClock<'_>>, remaining_bytes: Option<u64>, max_page_bytes: Option<u64>,
     parts: &mut Vec<QueryWork>,
 ) -> Result<RankedPage<AdapterRow>> {
@@ -1260,7 +1269,7 @@ async fn spatial_right_read<S: SectionSource>(
     let side = join_side(
         captured, admission, definitions, probe, cut, scope, erasures, incarnation, clock, remaining_bytes, max_page_bytes, parts,
     ).await?;
-    spatial_right_page(side, probe, cut, remaining, limit)
+    spatial_right_page(side, probe, evaluation, remaining, limit)
 }
 
 fn charge_spatial_pairs(
@@ -1285,6 +1294,7 @@ async fn join_answer<S: SectionSource>(
     let right_def = &definitions.get(&right.predicate.table).ok_or_else(|| unknown_table(&right.predicate.table))?.def;
     let binding = spatial_binding(captured, query, (left_def, right_def), cut, scope, erasures, incarnation)?;
     let column = spatial_column(left_def, index)?;
+    let evaluation = page_evaluation(right_def, cut, captured.expiry_at());
     let mut bytes = AnswerCharge::new(max_page_bytes);
     check_join_bytes(&bytes, max_page_bytes)?;
     let mut answer = join_side(
@@ -1307,7 +1317,7 @@ async fn join_answer<S: SectionSource>(
         let projected = project.apply(row.0);
         if max_page_bytes.is_some() { bytes.hold(rtdb_typed_model::query::checked_row_page_bytes(&projected)); }
         let right_page = spatial_right_read(
-            captured, admission, definitions, probe.as_ref(), &right.predicate, (remaining, *limit), cut, scope, erasures, incarnation,
+            captured, admission, definitions, probe.as_ref(), &right.predicate, (remaining, *limit), cut, evaluation, scope, erasures, incarnation,
             clock, bytes.remaining(), max_page_bytes, parts,
         ).await?;
         remaining = charge_spatial_pairs(&mut bytes, &right_page, remaining, max_page_bytes)?;
@@ -1608,7 +1618,7 @@ async fn answer_at<S: SectionSource>(
     for (table_idx, &name) in names.iter().enumerate() {
         let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
         let page_cut = SectionPageCut {
-            cut: if defined.def.expires || defined.def.instant_series() { evaluation } else { cut },
+            cut: page_evaluation(&defined.def, cut, expiry_at),
             scope: scope_key, erasures, incarnation,
         };
         let visibility = table_vis[table_idx];

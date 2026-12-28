@@ -579,3 +579,39 @@ fn joins_charge_only_emitted_left_projections_even_when_resuming_with_a_skip() {
     assert_eq!((left.rows.len(), right.len()), (2, 2));
     assert!(resume.is_some());
 }
+
+#[test]
+fn narrowed_dense_probe_resumes_at_the_expiring_tables_later_evaluation_time() {
+    use rtdb_typed_model::query::{JoinRight, SpatialRelation};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let mut def = definition_with_locations(true);
+    def.expires = true;
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    apply(&mut db, 2, (1..=3).map(|id| put_scoped_vector(location(id, 0.0, "fox", 1, b"a"))).collect());
+    let cut = db.cut();
+    apply(&mut db, 8, vec![put_scoped_vector(location(4, 0.0, "fox", 1, b"a"))]);
+    assert!(db.order_time().unwrap().timestamp() > cut.system_time);
+    let page = |after| {
+        let request = Query {
+            shape: Shape::SpatialJoin {
+                index: "geo".into(), area: SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) },
+                right: JoinRight { predicate: text().predicate, index: "geo".into(), project: Projection::All, staged: Staged::default() },
+                relation: SpatialRelation::Intersects, distance_m: None, project: Projection::All, limit: 4, after,
+            },
+            ..text()
+        };
+        let mut read = complete(db.read(&[request], Some(cut.basis.position()), &ScopeFilter::Unrestricted, 1 << 24, Timestamp(20), None)).unwrap();
+        let Answer::Joined { left, right, resume, .. } = read.result.answers.remove(0).answer else { panic!("joined page") };
+        let pairs = left.rows.iter().zip(right).flat_map(|(((row, _), _), page)| {
+            page.rows.into_iter().map(move |((other, _), _)| (row.id[0], other.id[0]))
+        }).collect::<Vec<_>>();
+        (pairs, resume)
+    };
+    let (first, next) = page(None);
+    assert_eq!(first, [(1, 1), (1, 2), (1, 3), (2, 1)]);
+    assert!(next.as_ref().is_some_and(|c| c.skip == 1 && c.right.is_some()));
+    let (second, next) = page(next);
+    assert_eq!(second, [(2, 2), (2, 3), (3, 1), (3, 2)]);
+    assert_eq!(page(next), (vec![(3, 3)], None));
+}

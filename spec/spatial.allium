@@ -254,6 +254,8 @@ rule TypedSpatialJoinPairsEachLeftFactWithItsRightMatches {
     -- Each side keeps its cover, its exact predicate, its once-per-read shape, its visibility, staged edits, valid time and erasure, and its own derived footprint.
     -- Pairs follow the left page's order, then each right read's leaf order, and a page holds at most its limit of pairs.
     -- A page that fills inside a left fact's matches resumes that fact's right read; otherwise it resumes after the left facts it completed, or after the left page when every one is complete.
+    -- When a dense right probe resumes with the full pair limit, its ranking retains the right table's evaluation time.
+    -- For expiring and instant-series tables this is the later of the recorded cut time and the captured expiry floor.
     -- The join cursor names the join's cut and reader generation, so a cursor holding only a skip resumes the same left page; its ranked cursors name the same cut. A join names no indexed place set on either side and seals no selection witness or recorded answer.
     -- Bind both selections, overlays, projections, relation, distance, limit, index identities, scope, incarnation, erase mask and nested positions to the timed cut.
     -- A skip or pending probe identifies an existing left fact including origin and valid slice, never the end of its page.
