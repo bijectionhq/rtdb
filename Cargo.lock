@@ -4622,6 +4622,8 @@ dependencies = [
  "rtdb-dr-recovery",
  "rtdb-erase-ledger",
  "rtdb-fold-persisted",
+ "rtdb-frame-evidence",
+ "rtdb-history",
  "rtdb-log",
  "rtdb-observe",
  "rtdb-recovery-proof",
