@@ -77085,9 +77085,7 @@
         "rtdb_maintenance::compact::cold_tier::cold_tier_step::trie_level": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
         "rtdb_maintenance::compact::cold_tier::cold_tier_step::warm_micros": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
         "rtdb_maintenance::compact::cold_tier::cold_tier_step::warm_rows": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-        "rtdb_maintenance::compact::decision_step::advance": "rust/crates/maintenance/src/compact/decision_step.rs",
         "rtdb_maintenance::compact::decision_step::emission": "rust/crates/maintenance/src/compact/decision_step.rs",
-        "rtdb_maintenance::compact::decision_step::erase_masks": "rust/crates/maintenance/src/compact/decision_step.rs",
         "rtdb_maintenance::compact::fate_step::CellsSeen::current_until": "rust/crates/maintenance/src/compact/fate_step.rs",
         "rtdb_maintenance::compact::fate_step::CellsSeen::none": "rust/crates/maintenance/src/compact/fate_step.rs",
         "rtdb_maintenance::compact::fate_step::CellsSeen::with": "rust/crates/maintenance/src/compact/fate_step.rs",
@@ -77712,12 +77710,6 @@
           "find": "run.historical && !run.warm && settled && !run.below_floor && !run.lapsing && !run.owes_section",
           "replace": "run.historical && settled && !run.below_floor && !run.lapsing && !run.owes_section"
         },
-        "accept_duplicate": {
-          "function": "rtdb_maintenance::compact::decision_step::advance",
-          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-          "find": "prior.3 < current.3",
-          "replace": "prior.3 <= current.3"
-        },
         "an_empty_output_takes_nothing": {
           "function": "rtdb_maintenance::compact::neighbour_step::takes_another_task",
           "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
@@ -77825,18 +77817,6 @@
           "file": "rust/crates/maintenance/src/job_step.rs",
           "find": "if len == 0 { 0 } else { (turn % len as u64) as usize }",
           "replace": "0"
-        },
-        "ignore_erase_before_bound": {
-          "function": "rtdb_maintenance::compact::decision_step::erase_masks",
-          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-          "find": "Some(bound) => position < bound,",
-          "replace": "Some(_) => true,"
-        },
-        "ignore_ordinal": {
-          "function": "rtdb_maintenance::compact::decision_step::advance",
-          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-          "find": "prior.2 > current.2",
-          "replace": "false"
         },
         "judge_counts_a_part_too_many": {
           "function": "rtdb_maintenance::compact::row_fate::judge",

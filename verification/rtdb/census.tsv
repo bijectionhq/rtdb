@@ -3626,7 +3626,7 @@ rust/crates/maintenance/src/compact/archive_step.rs	rust/crates/maintenance	kern
 rust/crates/maintenance/src/compact/cohort_step.rs	rust/crates/maintenance	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w23_c20_steps;w26_c02_steps;w27_c02_steps
 rust/crates/maintenance/src/compact/cold_tier.rs	rust/crates/maintenance	kernel+test	23	0	0	1	0	11	0	3	7	1	0	0	-
 rust/crates/maintenance/src/compact/cold_tier_step.rs	rust/crates/maintenance	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w20_c13_steps
-rust/crates/maintenance/src/compact/decision_step.rs	rust/crates/maintenance	kernel	5	1	2	0	0	0	0	0	0	2	3	0	compaction_step
+rust/crates/maintenance/src/compact/decision_step.rs	rust/crates/maintenance	kernel	2	0	1	0	0	0	0	0	0	1	1	0	compaction_step
 rust/crates/maintenance/src/compact/decision_step/differential.rs	rust/crates/maintenance	test	3	0	0	0	0	0	0	0	3	0	0	0	-
 rust/crates/maintenance/src/compact/decision_step/stream.rs	rust/crates/maintenance	test	6	0	0	0	0	0	0	0	6	0	0	0	-
 rust/crates/maintenance/src/compact/fate_step.rs	rust/crates/maintenance	kernel+test	7	1	3	0	0	0	0	0	3	0	4	0	compaction_step

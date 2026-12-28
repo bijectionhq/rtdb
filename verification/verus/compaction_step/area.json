@@ -1,5 +1,5 @@
 {
-  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason, and a publication retires a file, or the tail of a flush, only from the evidence that its files record every row kept. A record closes only when each source does and its files record what was kept, so where the catalog's own counts agree with it, the files record the rows the catalog held, those a split added and none left out. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells. A version behind an erase is left out and the erase stays. A row of one time loses an instant only to a newer row of that time. One function decides the fate of a row at each step of a rewrite and counts it, so the counts are those of the fates, and a row goes only for a reason that was found of it. Over all the questions of a merge, every row is written in merge order or left out for a reason that one of its own answers gives, and outputs of as many rows as were kept hold each of them. A rebuild of a whole state counts each row of every file and of the live index it reads, and its new file is accepted only when each source was read whole, each row left out has a reason that such a rebuild may have, and the file holds as many rows as were kept. A masked version reads alike under every later mask, and a rewrite publishes only where the ledgers count exactly what it applied. A publication takes its place only where its horizon is at or below every time still read and it was planned after the last restore. The history floor rises or stays with every record and every image, so no rewrite of the files a catalog holds dropped a version from its floor on. Only a merge that takes every live file of its table has a horizon, so no unread file holds half of a pair that it leaves out. The cells of a version tell at each instant of it when a newer version ended it, and a visit is silent exactly behind an erase, so a merge of the versions of one entity keeps what a read can show without a premise on its cells. The outputs hold exactly the rows kept, each in the one output it was dealt to.",
+  "summary": "The compaction predicates elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason, and a publication retires a file, or the tail of a flush, only from the evidence that its files record every row kept. A record closes only when each source does and its files record what was kept, so where the catalog's own counts agree with it, the files record the rows the catalog held, those a split added and none left out. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells. A version behind an erase is left out and the erase stays. A row of one time loses an instant only to a newer row of that time. One function decides the fate of a row at each step of a rewrite and counts it, so the counts are those of the fates, and a row goes only for a reason that was found of it. Over all the questions of a merge, every row is written in merge order or left out for a reason that one of its own answers gives, and outputs of as many rows as were kept hold each of them. A rebuild of a whole state counts each row of every file and of the live index it reads, and its new file is accepted only when each source was read whole, each row left out has a reason that such a rebuild may have, and the file holds as many rows as were kept. A masked version reads alike under every later mask, and a rewrite publishes only where the ledgers count exactly what it applied. A publication takes its place only where its horizon is at or below every time still read and it was planned after the last restore. The history floor rises or stays with every record and every image, so no rewrite of the files a catalog holds dropped a version from its floor on. Only a merge that takes every live file of its table has a horizon, so no unread file holds half of a pair that it leaves out. The cells of a version tell at each instant of it when a newer version ended it, and a visit is silent exactly behind an erase, so a merge of the versions of one entity keeps what a read can show without a premise on its cells. The outputs hold exactly the rows kept, each in the one output it was dealt to.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/catalog/pages/publication_view.rs"
   ],
@@ -41,8 +41,6 @@
     "40"
   ],
   "required_functions": {
-    "proof::decision_step::advance": "rust/crates/maintenance/src/compact/decision_step.rs",
-    "proof::decision_step::erase_masks": "rust/crates/maintenance/src/compact/decision_step.rs",
     "proof::decision_step::emission": "rust/crates/maintenance/src/compact/decision_step.rs",
     "proof::horizon_step::system_cell_closed": "rust/crates/maintenance/src/compact/horizon_step.rs",
     "proof::horizon_step::last_prunable": "rust/crates/maintenance/src/compact/horizon_step.rs",
@@ -51,9 +49,6 @@
     "proof::laws::a_merge_with_a_horizon_reads_every_file": "verification/verus/compaction_step/laws.rs",
     "proof::kept_date::kept": "rust/crates/maintenance/src/compact/kept_date.rs",
     "proof::kept_date::KeptDate::bound": "rust/crates/maintenance/src/compact/kept_date.rs",
-    "proof::laws::strict_key_is_total": "verification/verus/compaction_step/laws.rs",
-    "proof::laws::ordered_keys_are_transitive": "verification/verus/compaction_step/laws.rs",
-    "proof::laws::duplicate_leaves_the_prior_key_unchanged": "verification/verus/compaction_step/laws.rs",
     "proof::account::Accounted::none": "rust/crates/catalog/src/account.rs",
     "proof::account::Accounted::settle": "rust/crates/catalog/src/account.rs",
     "proof::account::Accounted::kept": "rust/crates/catalog/src/account.rs",
@@ -505,40 +500,6 @@
         }
       ]
     },
-    "ignore_ordinal": {
-      "defect": "Distinct same-time events ignore their ordinal when determining order.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-          "find": "prior.2 > current.2",
-          "replace": "false"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-          "function": "advance",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "accept_duplicate": {
-      "defect": "Equal keys reuse the last fragment as a new occurrence.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-          "find": "prior.3 < current.3",
-          "replace": "prior.3 <= current.3"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-          "function": "advance",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "route_erase_to_history": {
       "defect": "A retained erase can be placed in a historical output.",
       "mutate": [
@@ -552,23 +513,6 @@
         {
           "file": "rust/crates/maintenance/src/compact/decision_step.rs",
           "function": "emission",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "ignore_erase_before_bound": {
-      "defect": "A bounded erase drops eligible rows at or above its exclusive history position.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-          "find": "Some(bound) => position < bound,",
-          "replace": "Some(_) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-          "function": "erase_masks",
           "category": "postcondition not satisfied"
         }
       ]

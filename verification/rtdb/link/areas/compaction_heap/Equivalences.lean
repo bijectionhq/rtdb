@@ -1,4 +1,5 @@
 import RTDB.Link.Generated
+import RTDB.Repr.Events
 import RTDB.Repr.Heap
 
 namespace RTDB.Link.compaction_heap
@@ -25,6 +26,15 @@ theorem link_all_heads [Nonempty Item] (active : List Item) (acceptable : Item �
     rw [indexed_head active index nonnegative present]
     exact checked _ (List.getElem_mem present)
 
+theorem link_key_before (leftIid : Nat) (leftSystem : Int) (leftOrdinal : Nat) (leftValid : Int)
+    (rightIid : Nat) (rightSystem : Int) (rightOrdinal : Nat) (rightValid : Int) :
+    key_before leftIid leftSystem leftOrdinal leftValid rightIid rightSystem rightOrdinal rightValid ↔
+      RTDB.Repr.keyFieldsBefore leftIid ⟨leftSystem, leftOrdinal⟩ leftValid
+        rightIid ⟨rightSystem, rightOrdinal⟩ rightValid := by
+  simp only [key_before, RTDB.Repr.keyFieldsBefore, RTDB.Repr.Prec.before, RTDB.Repr.Prec.mk.injEq,
+    eq_comm (a := rightSystem), and_or_left, and_assoc, or_assoc] <;> rfl
+
 #print axioms link_all_heads
+#print axioms link_key_before
 
 end RTDB.Link.compaction_heap

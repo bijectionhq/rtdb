@@ -3,18 +3,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(any(test, verus_keep_ghost))]
-pub type Key = (u128, i64, u64, i64);
-
-#[cfg(any(test, verus_keep_ghost))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum KeyAdvance {
-    Accept(Key),
-    DuplicateKey(Key),
-    Unsorted(Key),
-}
-
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Disposition {
@@ -27,83 +15,10 @@ pub enum Disposition {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    // lean-link: compaction_step = RTDB.Repr.keyFieldsBefore
-    pub open spec fn precedes(
-        left_iid: nat, left_system: int, left_ordinal: nat, left_valid: int,
-        right_iid: nat, right_system: int, right_ordinal: nat, right_valid: int,
-    ) -> bool {
-        left_iid < right_iid || (left_iid == right_iid &&
-            (left_system > right_system || (left_system == right_system &&
-                (left_ordinal > right_ordinal ||
-                    (left_ordinal == right_ordinal && left_valid < right_valid)))))
-    }
-
-    pub open spec fn before(left: Key, right: Key) -> bool {
-        precedes(left.0 as nat, left.1 as int, left.2 as nat, left.3 as int,
-            right.0 as nat, right.1 as int, right.2 as nat, right.3 as int)
-    }
-
     // lean-link: compaction_step = RTDB.Repr.Merge.markerWithinFloor
     pub open spec fn marker_may_elide(pos: nat, bound: nat) -> bool {
         pos <= bound
     }
-
-    // lean-link: compaction_step = RTDB.Repr.Prec.before
-    pub open spec fn earlier(event_time: int, event_ordinal: nat, erase_time: int, erase_ordinal: nat) -> bool {
-        event_time < erase_time || (event_time == erase_time && event_ordinal < erase_ordinal)
-    }
-
-    // lean-link: compaction_step = RTDB.Repr.Exec.MergeStream.belowErasePosition
-    pub open spec fn below_erase_position(position: nat, bound: nat) -> bool {
-        position < bound
-    }
-}
-
-#[cfg(any(test, verus_keep_ghost))]
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == match previous {
-            None => KeyAdvance::Accept(current),
-            Some(prior) => if before(prior, current) { KeyAdvance::Accept(current) }
-                else if prior == current { KeyAdvance::DuplicateKey(prior) }
-                else { KeyAdvance::Unsorted(prior) },
-        },
-))]
-pub fn advance(previous: Option<Key>, current: Key) -> KeyAdvance {
-    let Some(prior) = previous else {
-        return KeyAdvance::Accept(current);
-    };
-    let ordered = if prior.0 != current.0 {
-        prior.0 < current.0
-    } else if prior.1 != current.1 {
-        prior.1 > current.1
-    } else if prior.2 != current.2 {
-        prior.2 > current.2
-    } else {
-        prior.3 < current.3
-    };
-    if ordered {
-        KeyAdvance::Accept(current)
-    } else if prior == current {
-        KeyAdvance::DuplicateKey(prior)
-    } else {
-        KeyAdvance::Unsorted(prior)
-    }
-}
-
-#[cfg(any(test, verus_keep_ghost))]
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (earlier(event.0 as int, event.1 as nat, erase.0 as int, erase.1 as nat)
-            && (bound is None || below_erase_position(position as nat, bound->Some_0 as nat))),
-))]
-pub fn erase_masks(event: (i64, u64), erase: (i64, u64), position: u64, bound: Option<u64>) -> bool {
-    let earlier = event.0 < erase.0 || (event.0 == erase.0 && event.1 < erase.1);
-    earlier
-        && match bound {
-            Some(bound) => position < bound,
-            None => true,
-        }
 }
 
 /// `prune_through` is a bound already authorized by the table floor and complete input coverage.

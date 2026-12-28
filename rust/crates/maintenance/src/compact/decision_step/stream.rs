@@ -2,10 +2,10 @@ use std::{fmt::Debug, str::FromStr};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::temporal::AdmittedPolygonCalculator;
-use rtdb_storage_encoding::{time::{EventHeader, EventOp, EventPosition}, id::Iid, position::TxId};
+use rtdb_storage_encoding::{time::{EventHeader, EventOp, EventPosition, row_rank::precedes}, id::Iid, position::TxId};
 use rtdb_value::{time::Interval, timestamp::Timestamp};
 
-use super::{Disposition, KeyAdvance, advance, emission, erase_masks};
+use super::{Disposition, emission};
 use crate::compact::horizon_step::system_cell_closed;
 
 const FIXTURE: &str = include_str!(concat!(
@@ -95,26 +95,6 @@ impl Row {
         before: &[Self],
         resolver: &mut AdmittedPolygonCalculator,
     ) -> (Disposition, u8, Option<i64>) {
-        let Operation::Write(op) = self.operation else {
-            let disposition = emission(true, self.position, self.prune, false, None);
-            return if disposition == Disposition::MarkerBelow {
-                (disposition, 0, None)
-            } else {
-                (disposition, 0b11_1111, Some(i64::MAX))
-            };
-        };
-        let masked = before.iter().any(|marker| {
-            marker.iid == self.iid
-                && matches!(marker.operation, Operation::Erase(bound)
-                if erase_masks(self.order, marker.order, self.position, bound))
-        });
-        if masked {
-            return (
-                emission(false, self.position, self.prune, true, None),
-                0,
-                None,
-            );
-        }
         let header = EventHeader {
             position: Some(EventPosition {
                 transaction: TxId(self.position.try_into().unwrap()),
@@ -124,9 +104,32 @@ impl Row {
             system_from: Timestamp(self.order.0),
             commit_position: 0,
             valid_time: self.valid,
-            op,
+            op: match self.operation {
+                Operation::Write(op) => op,
+                Operation::Erase(_) => EventOp::Erase,
+            },
         };
-        let (coverage, recency) = resolver
+        if let Operation::Erase(bound) = self.operation {
+            if bound.is_none() {
+                resolver.visit(&header, |_| Ok(())).unwrap();
+            }
+            let disposition = emission(true, self.position, self.prune, false, None);
+            return if disposition == Disposition::MarkerBelow {
+                (disposition, 0, None)
+            } else {
+                (disposition, 0b11_1111, Some(i64::MAX))
+            };
+        }
+        let masked = (emission(false, self.position, self.prune, true, None), 0, None);
+        // No event of a merge has a bound, so the rule of the model is stated here. The rows of an entity come newest first.
+        let inherited = before.iter().any(|marker| {
+            marker.iid == self.iid
+                && matches!(marker.operation, Operation::Erase(Some(bound)) if self.position < bound)
+        });
+        if inherited {
+            return masked;
+        }
+        let Some((coverage, recency)) = resolver
             .visit(&header, |polygon| {
                 let mut coverage = 0;
                 let mut recency = None::<i64>;
@@ -145,7 +148,9 @@ impl Row {
                 Ok((coverage, recency.map(|recency| recency.max(self.order.0))))
             })
             .unwrap()
-            .unwrap();
+        else {
+            return masked;
+        };
         (
             emission(false, self.position, self.prune, false, recency),
             coverage,
@@ -162,8 +167,8 @@ fn refinement_checks_merge_stream_dispositions_and_coverage_against_lean() {
         let mut resolver = AdmittedPolygonCalculator::new(None, MemoryBudget::new(1 << 20));
         let mut previous = None;
         for (index, row) in seed.iter().enumerate() {
-            let key = (row.iid, row.order.0, row.order.1, row.valid.lower().0);
-            assert_eq!(advance(previous, key), KeyAdvance::Accept(key));
+            let key = (row.iid, row.order.0, (0, row.order.1), 0, 0, 0);
+            assert!(previous.is_none_or(|previous| precedes(previous, key)));
             previous = Some(key);
             assert_eq!(
                 row.observed(&seed[..index], &mut resolver),

@@ -1,6 +1,5 @@
 use crate::account::{Accounted, Grants, Reason, Tally, Written, closed, count_of, granted, kept_of_first, settled};
 use crate::coord::DatabaseId;
-use crate::decision_step::{Key, KeyAdvance, advance, before};
 use crate::fate_step::{all_closed, date_holds, end_of, CellsSeen};
 use crate::floor_step::{CatalogFloor, trailing};
 use crate::horizon_step::{cell_closed_by_horizon, horizon_of_whole};
@@ -33,25 +32,6 @@ fn publication_omissions(
     if let Some(below) = claim {
         assert(generations && position < below ==> (dead matches Some(stop) && position < stop));
     }
-}
-
-pub proof fn strict_key_is_total(left: Key, right: Key)
-    ensures
-        !before(left, left),
-        left != right <==> (before(left, right) || before(right, left)),
-        before(left, right) ==> !before(right, left),
-{
-}
-
-pub proof fn ordered_keys_are_transitive(first: Key, second: Key, third: Key)
-    requires before(first, second), before(second, third),
-    ensures before(first, third),
-{
-}
-
-pub fn duplicate_leaves_the_prior_key_unchanged(key: Key) {
-    let outcome = advance(Some(key), key);
-    assert(outcome == KeyAdvance::DuplicateKey(key));
 }
 
 /// A merge drops a version only when each of its cells is closed. `horizon` is the last time before the first readable

@@ -1,7 +1,7 @@
 use crate::production::{Head, Key, from_pages, initialized, minimum, ordered_from,
     ordered_pages, ordered_rows, rank, readable, readable_lengths, remaining_heads,
     take_minimum, valid_heads};
-use rtdb_storage_encoding::time::row_rank::{no_later, precedes};
+use rtdb_storage_encoding::time::row_rank::{RowRank, no_later, one_version, precedes};
 use vstd::{multiset::{Multiset, axiom_multiset_sub, lemma_insert_other_elements_unchanged}, prelude::*};
 
 verus! {
@@ -29,6 +29,28 @@ pub fn equal_assertions_prefer_the_earlier_scan_source(iid: u128, time: i64, pos
     let chosen = precedes((iid, time, position, first, usize::MAX, usize::MAX), (iid, time, position, last, 0, 0));
     let reverse = precedes((iid, time, position, last, 0, 0), (iid, time, position, first, usize::MAX, usize::MAX));
     assert(chosen && !reverse);
+}
+
+/// The key of one stored piece comes before that of another: by row, then the newest version first, then by valid time.
+// lean-link: compaction_heap = RTDB.Repr.keyFieldsBefore
+pub open spec fn key_before(
+    left_iid: nat, left_system: int, left_ordinal: nat, left_valid: int,
+    right_iid: nat, right_system: int, right_ordinal: nat, right_valid: int,
+) -> bool {
+    left_iid < right_iid || (left_iid == right_iid &&
+        (left_system > right_system || (left_system == right_system &&
+            (left_ordinal > right_ordinal ||
+                (left_ordinal == right_ordinal && left_valid < right_valid)))))
+}
+
+/// A merge reads two versions in the order of their keys, whatever valid times they start at. A key has no transaction, so
+/// the two are of one.
+pub fn two_versions_are_read_in_key_order(left: RowRank, right: RowRank, left_valid: i64, right_valid: i64)
+    requires left.2.0 == right.2.0, !one_version(left, right),
+{
+    let chosen = precedes(left, right);
+    assert(chosen == key_before(left.0 as nat, left.1 as int, left.2.1 as nat, left_valid as int,
+        right.0 as nat, right.1 as int, right.2.1 as nat, right_valid as int));
 }
 
 // LAW COMP-1-HEAP-INITIAL-HEADS.

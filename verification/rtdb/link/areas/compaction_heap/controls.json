@@ -5,5 +5,12 @@
     "find": "0 <= i < active.len()",
     "replace": "0 <= i && i < active.len() as int - 1",
     "theorem": "link_all_heads"
+  },
+  {
+    "name": "lower_precedence_first",
+    "file": "verification/verus/compaction_heap/laws.rs",
+    "find": "left_ordinal > right_ordinal",
+    "replace": "left_ordinal < right_ordinal",
+    "theorem": "link_key_before"
   }
 ]
