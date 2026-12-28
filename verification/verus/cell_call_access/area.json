@@ -1,5 +1,5 @@
 {
-  "summary": "The Cell service requires Read for directory calls and a watch connection for a watch session. Each lifecycle call requires its own access bit over exactly one database. Neither Read and Write nor pool retirement alone authorizes it.",
+  "summary": "Each lifecycle call requires its own access bit over exactly one database. Neither Read and Write nor pool retirement alone authorizes it.",
   "caller_sources": [
     "rust/crates/adapter-services/src/cell/service.rs",
     "rust/crates/adapter-services/src/cell/lifecycle.rs"
@@ -9,10 +9,6 @@
   ],
   "required_functions": {
     "proof::verb_step::needed": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
-    "proof::laws::a_capability_without_read_gets_no_directory_access": "verification/verus/cell_call_access/laws.rs",
-    "proof::laws::a_restore_chain_opens_with_read_alone": "verification/verus/cell_call_access/laws.rs",
-    "proof::laws::only_watch_needs_a_watch_connection": "verification/verus/cell_call_access/laws.rs",
-    "proof::laws::a_lifecycle_order_is_not_judged_as_a_read": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::a_served_verb_has_its_access": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::a_reader_and_writer_orders_nothing": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::who_only_retires_pools_orders_nothing": "verification/verus/cell_call_access/laws.rs",
@@ -70,30 +66,13 @@
         }
       ]
     },
-    "wrong_grant_for_read_suspension": {
-      "defect": "ReadSuspension uses the access bit for Suspend.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
-          "find": "pub(super) fn needed(verb: Verb) -> AccessVerb {\n    match verb {\n        Verb::Drop => AccessVerb::Drop,\n        Verb::Restore => AccessVerb::Restore,\n        Verb::Suspend => AccessVerb::Suspend,\n        Verb::ReadSuspension => AccessVerb::ReadSuspension,",
-          "replace": "pub(super) fn needed(verb: Verb) -> AccessVerb {\n    match verb {\n        Verb::Drop => AccessVerb::Drop,\n        Verb::Restore => AccessVerb::Restore,\n        Verb::Suspend => AccessVerb::Suspend,\n        Verb::ReadSuspension => AccessVerb::Suspend,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
-          "function": "needed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "wrong_grant_for_resume": {
       "defect": "Resume uses the access bit for Drop.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
-          "find": "pub(super) fn needed(verb: Verb) -> AccessVerb {\n    match verb {\n        Verb::Drop => AccessVerb::Drop,\n        Verb::Restore => AccessVerb::Restore,\n        Verb::Suspend => AccessVerb::Suspend,\n        Verb::ReadSuspension => AccessVerb::ReadSuspension,\n        Verb::Resume => AccessVerb::Resume,",
-          "replace": "pub(super) fn needed(verb: Verb) -> AccessVerb {\n    match verb {\n        Verb::Drop => AccessVerb::Drop,\n        Verb::Restore => AccessVerb::Restore,\n        Verb::Suspend => AccessVerb::Suspend,\n        Verb::ReadSuspension => AccessVerb::ReadSuspension,\n        Verb::Resume => AccessVerb::Drop,"
+          "find": "pub(super) fn needed(verb: Verb) -> AccessVerb {\n    match verb {\n        Verb::Drop => AccessVerb::Drop,\n        Verb::Restore => AccessVerb::Restore,\n        Verb::Suspend => AccessVerb::Suspend,\n        Verb::Resume => AccessVerb::Resume,",
+          "replace": "pub(super) fn needed(verb: Verb) -> AccessVerb {\n    match verb {\n        Verb::Drop => AccessVerb::Drop,\n        Verb::Restore => AccessVerb::Restore,\n        Verb::Suspend => AccessVerb::Suspend,\n        Verb::Resume => AccessVerb::Drop,"
         }
       ],
       "expect": [

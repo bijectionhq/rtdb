@@ -1,5 +1,5 @@
 {
-  "summary": "When a Drop may end a head that no writer can park. An erase ledger that only fails now is no reason, unless the owner's statement gives up what a writer could still tell. Over a head that nobody can suspend, an order names the epoch of the head and no fence, and it is void as soon as that epoch may have committed. A restore that somebody may still finish keeps its database. The record of an End over the last segment is read only with the order for the very incident that it carries.",
+  "summary": "When a Drop may end a head that no writer can park. An erase ledger that only fails now is no reason, unless the owner's statement gives up what a writer could still tell. Over a head that nobody can suspend, a scoped order is void as soon as that epoch may have committed. A restore that somebody may still finish keeps its database. The record of an End over the last segment is read only with the order for the very incident that it carries.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/pool_heads.rs"
   ],
@@ -11,7 +11,6 @@
     "proof::drop_judge_step::is_of_ledger": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
     "proof::drop_judge_step::takes_no_suspension": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
     "proof::drop_judge_step::drop_epoch_for": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
-    "proof::drop_judge_step::names_no_freeze": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
     "proof::drop_judge_step::may_precede_commits": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
     "proof::drop_judge_step::under_restore": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
     "proof::drop_judge_step::fits_incident": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
@@ -90,30 +89,13 @@
         }
       ]
     },
-    "an_order_with_a_lost_fence_passes": {
-      "defect": "An order that carries the fence of an ended suspension passes over a head that nobody froze.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
-          "find": "!suspended && (names_other_epoch || names_fence)\n}",
-          "replace": "!suspended && names_other_epoch\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
-          "function": "names_no_freeze",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "an_earlier_segment_is_forgotten": {
       "defect": "The epoch committed in a segment before this one, and the order that may precede those commits passes.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
-          "find": "read_holds && !suspended && (tail || rolled)\n}",
-          "replace": "read_holds && !suspended && tail\n}"
+          "find": "scoped && !suspended && (tail || rolled)\n}",
+          "replace": "scoped && !suspended && tail\n}"
         }
       ],
       "expect": [

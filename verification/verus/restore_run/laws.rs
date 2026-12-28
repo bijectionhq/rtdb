@@ -12,14 +12,12 @@ proof fn a_repeat_hears_of_its_own_restore<R, S, E>(order: Order, receipt: R)
 {
 }
 
-/// What undoes commits was admitted, had no receipt before, and goes to a cut that the head holds. Where it would undo
-/// nothing, it ends no suspension.
+/// A restore that undoes commits has an admitted frontier strictly above its target.
 proof fn only_an_admitted_order_undoes<R, S, E>(order: Order, sealed: S, receipt: Option<R>)
     requires true_of::<R, S, E>(order, Ok(Answer::Restored(sealed, receipt))),
     ensures
         unrecorded(),
-        exists|frontier: u64, ends: bool| #[trigger] admitted(frontier, ends)
-            && order.target <= frontier && (order.target == frontier ==> order.custody && !ends),
+        exists|frontier: u64| #[trigger] admitted(frontier) && order.target < frontier,
 {
 }
 

@@ -40,12 +40,12 @@
       ]
     },
     "a_cut_past_the_head_is_ordered": {
-      "defect": "A cut one position past the head goes to the writer.",
+      "defect": "A cut one beyond the frontier goes to the writer.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/restoration/restore_run.rs",
-          "find": "    if order.target > frontier {\n        Way::PastHead { greatest: if stamps_suspended",
-          "replace": "    if order.target > frontier && order.target - frontier > 1 {\n        Way::PastHead { greatest: if stamps_suspended"
+          "find": "pub fn way(order: Order, frontier: u64) -> Way {\n    if order.target > frontier {",
+          "replace": "pub fn way(order: Order, frontier: u64) -> Way {\n    if order.target > frontier && order.target - frontier > 1 {"
         }
       ],
       "expect": [
@@ -56,13 +56,13 @@
         }
       ]
     },
-    "the_greatest_cut_is_refused_too": {
-      "defect": "The refusal names the head itself, where the same order is refused again.",
+    "the_refusal_overstates_the_frontier": {
+      "defect": "The refusal reports the requested cut as the frontier.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/restoration/restore_run.rs",
-          "find": "greatest: if stamps_suspended && frontier > 0 { frontier - 1 } else { frontier }",
-          "replace": "greatest: frontier"
+          "find": "pub fn way(order: Order, frontier: u64) -> Way {\n    if order.target > frontier {\n        Way::PastHead { greatest: frontier }",
+          "replace": "pub fn way(order: Order, frontier: u64) -> Way {\n    if order.target > frontier {\n        Way::PastHead { greatest: order.target }"
         }
       ],
       "expect": [
@@ -73,13 +73,13 @@
         }
       ]
     },
-    "a_stamp_ends_a_suspension": {
-      "defect": "An order that undoes nothing goes to the writer to end a suspension.",
+    "a_rewind_changes_nothing": {
+      "defect": "A proper rewind is reported as unchanged.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/restoration/restore_run.rs",
-          "find": "} else if order.target == frontier && stamps_suspended {",
-          "replace": "} else if order.target == frontier && stamps_suspended && order.keeps {"
+          "find": "pub fn way(order: Order, frontier: u64) -> Way {\n    if order.target > frontier {\n        Way::PastHead { greatest: frontier }\n    } else if order.target == frontier {",
+          "replace": "pub fn way(order: Order, frontier: u64) -> Way {\n    if order.target > frontier {\n        Way::PastHead { greatest: frontier }\n    } else if order.target < frontier {"
         }
       ],
       "expect": [
@@ -90,13 +90,13 @@
         }
       ]
     },
-    "a_stamp_is_left_out": {
-      "defect": "An order with a custody dependency at the head is told as done without its record.",
+    "a_restore_at_the_head_is_recorded": {
+      "defect": "A restore at the current head writes a record.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/restoration/restore_run.rs",
-          "find": "} else if order.target == frontier && !order.custody {\n        Way::Unchanged\n    } else {\n        Way::Record\n    }\n}\n\n#[cfg_attr",
-          "replace": "} else if order.target == frontier {\n        Way::Unchanged\n    } else {\n        Way::Record\n    }\n}\n\n#[cfg_attr"
+          "find": "pub fn way(order: Order, frontier: u64) -> Way {\n    if order.target > frontier {\n        Way::PastHead { greatest: frontier }\n    } else if order.target == frontier {",
+          "replace": "pub fn way(order: Order, frontier: u64) -> Way {\n    if order.target > frontier {\n        Way::PastHead { greatest: frontier }\n    } else if order.target > frontier {"
         }
       ],
       "expect": [

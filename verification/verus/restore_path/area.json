@@ -106,13 +106,13 @@
         }
       ]
     },
-    "a_stamp_needs_no_keeper": {
-      "defect": "The receipt of a stamp is taken as its end, although its segment can be open.",
+    "a_missing_word_decides": {
+      "defect": "A missing word is taken as a final decision.",
       "mutate": [
         {
           "file": "rust/crates/restore-plan/src/path_step.rs",
           "find": "KeyWord::Rewind | KeyWord::GivenUp)",
-          "replace": "KeyWord::Rewind | KeyWord::Stamp | KeyWord::GivenUp)"
+          "replace": "KeyWord::Rewind | KeyWord::Absent | KeyWord::GivenUp)"
         }
       ],
       "expect": [
@@ -157,13 +157,13 @@
         }
       ]
     },
-    "an_open_stamp_is_taken_as_parked": {
-      "defect": "The stamp's segment is open, and its order is not read from the record.",
+    "an_open_segment_is_ignored": {
+      "defect": "An open segment is ignored when the word is absent.",
       "mutate": [
         {
           "file": "rust/crates/restore-plan/src/path_step.rs",
-          "find": "(KeyWord::Stamp, false) => LeftOrder::ParkedStamp,\n        (KeyWord::Stamp | KeyWord::Absent, true) =>",
-          "replace": "(KeyWord::Stamp, _) => LeftOrder::ParkedStamp,\n        (KeyWord::Absent, true) =>"
+          "find": "(KeyWord::Absent, true) => LeftOrder::Record,",
+          "replace": "(KeyWord::Absent, true) => LeftOrder::Unknown,"
         }
       ],
       "expect": [
@@ -259,13 +259,13 @@
         }
       ]
     },
-    "a_stamp_is_said_to_be_given_up": {
-      "defect": "The law asks the word of a stamp, which decides nothing alone.",
+    "the_caller_reads_no_refusal": {
+      "defect": "The caller tests an absent word in place of the recorded refusal.",
       "mutate": [
         {
           "file": "verification/verus/restore_path/laws.rs",
           "find": "(decided(KeyWord::GivenUp), left",
-          "replace": "(decided(KeyWord::Stamp), left"
+          "replace": "(decided(KeyWord::Absent), left"
         }
       ],
       "expect": [

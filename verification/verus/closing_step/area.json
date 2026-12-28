@@ -1,5 +1,5 @@
 {
-  "summary": "A staged leg with an end is published only before it. The deadline of an erase runs from the request and from the commit at the latest.",
+  "summary": "A staged leg with an end is published only at a known moment before that end.",
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
   ],
@@ -7,8 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::closing_step::is_leg_live": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
-    "proof::closing_step::runs_from": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs"
+    "proof::closing_step::is_leg_live": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs"
   },
   "controls": {
     "a_leg_is_published_at_its_end": {
@@ -41,40 +40,6 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
           "function": "is_leg_live",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_deadline_runs_from_a_later_request": {
-      "defect": "A request that names a later time puts off the deadline.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
-          "find": "if asked < commit { asked } else { commit }",
-          "replace": "asked"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
-          "function": "runs_from",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_deadline_forgets_the_request": {
-      "defect": "The deadline runs from the commit although the erase was asked for before.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
-          "find": "if asked < commit { asked } else { commit }",
-          "replace": "commit"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
-          "function": "runs_from",
           "category": "postcondition not satisfied"
         }
       ]

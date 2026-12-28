@@ -148,8 +148,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/record_shape.rs",
-          "find": "erases && deadline >= from",
-          "replace": "deadline >= from"
+          "find": "erases && deadline >= committed",
+          "replace": "deadline >= committed"
         }
       ],
       "expect": [
@@ -160,13 +160,13 @@
         }
       ]
     },
-    "a_deadline_runs_from_the_later_time": {
-      "defect": "A deadline is held to the commit although the erase was asked for earlier.",
+    "an_equal_deadline_is_refused": {
+      "defect": "A deadline at the commit itself is refused.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/record_shape.rs",
-          "find": "Some(at) if at < committed => at,",
-          "replace": "Some(at) if at < committed => committed,"
+          "find": "erases && deadline >= committed",
+          "replace": "erases && deadline > committed"
         }
       ],
       "expect": [
@@ -216,7 +216,7 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/record_shape.rs",
-          "find": "        !out ==> (stated is Some) != erases || (stated matches Some(deadline) && deadline < runs_from(committed, asked)),\n",
+          "find": "        !out ==> (stated is Some) != erases || (stated matches Some(deadline) && deadline < committed),\n",
           "replace": ""
         }
       ],

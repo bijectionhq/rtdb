@@ -10,7 +10,7 @@ proof fn an_unknown_order_left_nothing<E>()
     requires
         <AnswerRun as Law<Ask, Told<E>, Result<Shown, Refusal<E>>>>::meets((), Ok(Shown::Nothing)),
     ensures
-        !stamped(), !rewound(),
+        !rewound(),
 {
 }
 

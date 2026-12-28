@@ -1,5 +1,5 @@
 {
-  "summary": "What the repeat of a restore order is told. A rewind is answered only with the timers of its head in step, where this pool keeps them, and that there is no such restore is said only when both kinds of record were read. That the head shows what the records name stays with the callers.",
+  "summary": "What the repeat of a restore order is told. A rewind is answered only with the timers of its head in step, where this pool keeps them, and that there is no such restore is said only when the rewind record was checked. That the head shows what the records name stays with the callers.",
   "flags": [
     "--cfg",
     "cell_model",
@@ -19,11 +19,11 @@
   },
   "controls": {
     "a_repeat_begins_with_the_timers": {
-      "defect": "The timers are touched before anybody read what the order did.",
+      "defect": "The repeat skips the rewind check and goes straight to the timers.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/restore/answer_run.rs",
-          "find": "Next::Ask(Ask::Stamp, AnswerRun { stage: Stage::Stamp })",
+          "find": "Next::Ask(Ask::Rewind, AnswerRun { stage: Stage::Rewind })",
           "replace": "Next::Ask(Ask::Timers, AnswerRun { stage: Stage::Timers })"
         }
       ],
@@ -35,13 +35,13 @@
         }
       ]
     },
-    "a_rewind_is_not_looked_for": {
-      "defect": "No stamp is recorded, and the caller hears that there was no such restore.",
+    "a_rewind_is_ignored": {
+      "defect": "A recorded rewind is reported as absent.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/restore/answer_run.rs",
-          "find": "(Stage::Stamp, Told::Yes(false)) => Next::Ask(Ask::Rewind, AnswerRun { stage: Stage::Rewind }),",
-          "replace": "(Stage::Stamp, Told::Yes(false)) => Next::Done(Ok(Shown::Nothing)),"
+          "find": "(Stage::Rewind, Told::Yes(true)) => Next::Ask(Ask::Keeps, AnswerRun { stage: Stage::Keeps }),",
+          "replace": "(Stage::Rewind, Told::Yes(true)) => Next::Done(Ok(Shown::Nothing)),"
         }
       ],
       "expect": [

@@ -161,13 +161,13 @@
         }
       ]
     },
-    "a_stamp_needs_no_keepers": {
-      "defect": "The stamp's segment is open, and whoever settles it is told that it can.",
+    "a_given_up_restore_is_lost": {
+      "defect": "A restore that was given up is reported as lost.",
       "mutate": [
         {
           "file": "rust/crates/restore-plan/src/judge_step.rs",
-          "find": "StoredWord::Stamp => if parked { HiddenVerdict::Settles } else { HiddenVerdict::NeedsKeepers },",
-          "replace": "StoredWord::Stamp => HiddenVerdict::Settles,"
+          "find": "StoredWord::GivenUp => HiddenVerdict::Settles,",
+          "replace": "StoredWord::GivenUp => HiddenVerdict::Lost,"
         }
       ],
       "expect": [

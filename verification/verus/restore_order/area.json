@@ -18,8 +18,8 @@
       "mutate": [
         {
           "file": "rust/crates/restore-plan/src/order_step.rs",
-          "find": "(false, _, false) => RestoreOrder::Unrooted,",
-          "replace": "(false, _, false) => RestoreOrder::Nothing,"
+          "find": "(false, false) => RestoreOrder::Unrooted,",
+          "replace": "(false, false) => RestoreOrder::Nothing,"
         }
       ],
       "expect": [
@@ -52,8 +52,8 @@
       "mutate": [
         {
           "file": "rust/crates/restore-plan/src/order_step.rs",
-          "find": "(false, _, true) => RestoreOrder::Rewind(cut),",
-          "replace": "(false, _, true) => RestoreOrder::Rewind(head),"
+          "find": "(false, true) => RestoreOrder::Rewind(cut),",
+          "replace": "(false, true) => RestoreOrder::Rewind(head),"
         }
       ],
       "expect": [
