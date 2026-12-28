@@ -1973,8 +1973,8 @@ class ReadShellTests(ShellCase):
              "Value::Timestamp { value, unit: *unit, timezone: timezone.clone() }"),
             ("a cast of a value narrows by the one judge", "narrowed(value, Width::W64)?",
              "value as i64"),
-            ("an overflow of a number has one code", "fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::OVERFLOW_ERROR,",
-             "fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::NUMBER_FORMAT,"),
+            ("an overflow of a number has one code", "fn overflow() -> Anomaly { Anomaly::from_code(rtdb_value::errors::OVERFLOW_ERROR,",
+             "fn overflow() -> Anomaly { Anomaly::from_code(rtdb_value::errors::NUMBER_FORMAT,"),
         ):
             with self.subTest(law=law):
                 self.check_rejected_replacements("one-refusal", law, original, (mutant,))
