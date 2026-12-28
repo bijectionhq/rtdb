@@ -23335,16 +23335,19 @@ rust/crates/local-log/src/site.rs	sighted	shell	reads the name, the kind and the
 rust/crates/local-log/src/site.rs	take	shell	Rechecks readiness under the image lock and syncs the site and image directories.
 rust/crates/local-log/src/site.rs	unless	shell	reads the kind of a failure; site_step::must_stop decides
 rust/crates/log/src/append_capacity.rs	acknowledge	shell	records demand and passes one timestamp and the same claim to the totals, window and pacing steps under the state lock
+rust/crates/log/src/append_capacity.rs	can_dispatch	shell	Passes the caller’s in-flight group and byte counts to Pace::admits under the capacity lock.
 rust/crates/log/src/append_capacity.rs	claim	shell	takes both locks and wraps an admitted Occupied claim in the permit that owns it
 rust/crates/log/src/append_capacity.rs	demand	shell	reads RecentCounts for the current second under the state lock
 rust/crates/log/src/append_capacity.rs	drop	shell	releases the claim under the occupancy lock and notifies waiters
 rust/crates/log/src/append_capacity.rs	estimate	shell	wraps the sample window estimate for the clock reading and locked limits
+rust/crates/log/src/append_capacity.rs	has_room	shell	Reads occupancy under the capacity and counts locks and passes both counts to Pace::admits.
 rust/crates/log/src/append_capacity.rs	new	shell	assembles the clock origin, default counts and empty window with the limits from Pace::new
 rust/crates/log/src/append_capacity.rs	now	shell	reads the monotonic duration since the origin and passes its seconds and subsecond nanoseconds to pacing_time
 rust/crates/log/src/append_capacity.rs	of	shell	copies totals, estimates and grouping into their public structs and uses reported_duration for each clock field
 rust/crates/log/src/append_capacity.rs	ready	shell	Enables the release notification before rechecking has_room and awaits it while the seat is full.
 rust/crates/log/src/append_capacity.rs	reported_duration	shell	constructs a standard Duration from the whole seconds and normalized fraction returned by duration_parts
 rust/crates/log/src/append_capacity.rs	try_totals	shell	copies the totals if the lock is free
+rust/crates/log/src/append_capacity.rs	unknown	shell	Forwards the original round claim to Pace::unknown under the state lock.
 rust/crates/log/src/contract.rs	exercise_registers	shell	the fixed script of puts and reads of the register contract suite, which only tests call
 rust/crates/log/src/contract.rs	put	shell	sends one conditional put and asserts the answer that contract_step::lands expects
 rust/crates/log/src/contract.rs	read	shell	reads the register and asserts the version that contract_step::held_after left
@@ -23535,6 +23538,7 @@ rust/crates/log/src/database_scope/head_acts.rs	seal	shell	passes the call to th
 rust/crates/log/src/database_scope/head_acts.rs	set_annex	shell	passes the call to the inner heads
 rust/crates/log/src/database_scope/pool_clocks.rs	of	shell	updates nothing
 rust/crates/log/src/database_scope/pool_clocks.rs	update	shell	changes the envelope of a pool under the lock; wider keeps the shared rate
+rust/crates/log/src/database_scope/pool_clocks.rs	wall_rate	shell	Reads the retained rate under the pool lock and delegates the rate bound to wider.
 rust/crates/log/src/database_scope/retirement.rs	attest_store_destroyed	shell	forwards the signed store destruction statement to maintenance
 rust/crates/log/src/database_scope/retirement.rs	certify_unreadable	shell	requests the inclusive range from maintenance and checks that the proof covers it on this log
 rust/crates/log/src/database_scope/retirement.rs	dispose	shell	requires the recorded end and settled children before calling dispose_log
@@ -23637,6 +23641,7 @@ rust/crates/log/src/keeper/read_keys.rs	create	shell	act_of decides; answers the
 rust/crates/log/src/keeper/read_keys.rs	delete	shell	act_of decides; answers the refusal
 rust/crates/log/src/keeper/read_keys.rs	denied	shell	act_of decides; words the refusal of a key operation
 rust/crates/log/src/keeper/read_keys.rs	follow_retirement	shell	act_of decides; answers the refusal
+rust/crates/log/src/keeper/read_keys.rs	for_reader	shell	Wraps the supplied segment key port in ReadKeys.
 rust/crates/log/src/keeper/read_keys.rs	get	shell	passes the lease on
 rust/crates/log/src/keeper/read_keys.rs	inspect_live	shell	act_of decides; answers the refusal
 rust/crates/log/src/keeper/read_keys.rs	lease	shell	one call of the key port
@@ -23650,10 +23655,12 @@ rust/crates/log/src/keeper/read_keys.rs	retirement_candidates	shell	act_of decid
 rust/crates/log/src/keeper/read_keys.rs	retirement_log	shell	Delegates the reader's retirement inventory refusal to no_repair for OwingDatabase.
 rust/crates/log/src/keeper/read_only.rs	call	shell	sends only a read to the inner port and refuses the rest; certificate-role holds this text
 rust/crates/log/src/keeper/read_only.rs	call_member	shell	sends only a read to the member and refuses the rest; certificate-role holds this text
+rust/crates/log/src/keeper/read_only.rs	for_reader	shell	Wraps the supplied head store in ReadHeads.
 rust/crates/log/src/keeper/read_only.rs	get	shell	passes the call to the inner port
 rust/crates/log/src/keeper/read_only.rs	get_if_changed	shell	passes the call to the inner port
 rust/crates/log/src/keeper/read_only.rs	key	shell	forwards the identity digest from the wrapped port
 rust/crates/log/src/keeper/read_only.rs	node	shell	forwards the node id from the wrapped port
+rust/crates/log/src/keeper/read_only.rs	put_if	shell	Returns a denied Put for the supplied object key without dispatching a write.
 rust/crates/log/src/keeper/read_only.rs	read_only	shell	wraps both ports; the client of a local keeper builds its own transport; certificate-role holds the two wraps
 rust/crates/log/src/keeper/read_only.rs	refused	shell	boxes the fixed out-of-scope reply
 rust/crates/log/src/keeper/read_only.rs	sign	shell	refuses every signature; certificate-role holds this text
@@ -23667,6 +23674,7 @@ rust/crates/log/src/keeper/tier.rs	log	shell	locks the client slot and binds the
 rust/crates/log/src/keeper/tier.rs	log_config	shell	installs the tier budgets and selected pipeline depth
 rust/crates/log/src/keeper/tier.rs	monotonic	shell	hands out the clock of its ports
 rust/crates/log/src/keeper/tier.rs	new	shell	checks the zones or the configuration and builds the value
+rust/crates/log/src/keeper/tier.rs	node_ports	shell	Clones the monotonic clock, entropy and wall clock ports from the supplied effects.
 rust/crates/log/src/keeper/tier.rs	port	shell	Clones the configured keeper port or connects the local identity over loopback.
 rust/crates/log/src/keeper/tier.rs	refresh_keepers	shell	maps the placement to discovery and asks the directory for a refresh
 rust/crates/log/src/keeper/tier.rs	replication_in	shell	names the replication of the boundary once the step takes its scope
@@ -23746,6 +23754,7 @@ rust/crates/log/src/recovery_history.rs	ship	shell	Checks ship_step::payload bef
 rust/crates/log/src/recovery_history.rs	stands	shell	projects presence, emptiness and equality for ship_step
 rust/crates/log/src/recovery_history/segments.rs	chunk	shell	Formats the first log position under the segment's chunk prefix and passes it to ObjectKey.
 rust/crates/log/src/recovery_history/segments.rs	chunks	shell	Maps the shared ship_step extent and each take_chunk result to an iterator of Lsn pairs.
+rust/crates/log/src/recovery_history/segments.rs	manifest	shell	Formats the manifest below the segment prefix and delegates key validation to ObjectKey::new.
 rust/crates/log/src/recovery_history/segments.rs	manifest_bytes	shell	writes the tag, the end, the chain, the genesis behind its checked length and the fence, in that order
 rust/crates/log/src/recovery_history/segments.rs	new	shell	Wraps a keeper inspection port and history bucket or formats the database and segment prefix.
 rust/crates/log/src/recovery_history/segments.rs	publish	shell	ships each chunk that ship_step::supply, exported and export_slot accept, and the manifest after the last one, in the order bound by kept-evidence
@@ -24504,6 +24513,7 @@ rust/crates/log/src/staging.rs	latest_seal	shell	requests the latest seal of the
 rust/crates/log/src/staging.rs	live_head	shell	reads the bounded sequence of heads and retries when live_mark has no current stage
 rust/crates/log/src/staging.rs	live_mark	shell	Passes manifest and release replies through mark_reply_step and releases only the closed stage selected by on_mark.
 rust/crates/log/src/staging.rs	mark	shell	returns the turn input or conditionally writes the base mark and reads its stage, reporting a lost race as no claim
+rust/crates/log/src/staging.rs	marked	shell	Passes the live register bytes to restore::decode to read the pending restore.
 rust/crates/log/src/staging.rs	not_staged	shell	returns the invalid basis refusal for maintenance outside a restore
 rust/crates/log/src/staging.rs	open	shell	uses the native client for an ending turn and opens a client over the staged register otherwise
 rust/crates/log/src/staging.rs	open_votes	shell	passes the link bound to the selected log when reading votes
@@ -24632,6 +24642,7 @@ rust/crates/log/src/wall_gap.rs	beyond_reach	shell	loads the rejected round coun
 rust/crates/log/src/wall_gap.rs	clock_behind	shell	loads the slow clock counter
 rust/crates/log/src/wall_gap.rs	end	shell	updates the atomic samples and reports incidents selected by witness_step::wall_error and lag
 rust/crates/log/src/wall_gap.rs	new	shell	installs the wall port and initializes counters and unread samples
+rust/crates/log/src/wall_gap.rs	passed	shell	Reads the last known sample under the lock and wraps its microseconds as a Timestamp.
 rust/crates/log/src/wall_gap.rs	reaches	shell	reads the last round and passes elapsed bounds to witness_step::in_reach
 rust/crates/log/src/wall_gap.rs	reading	shell	loads both counters and delegates incomplete samples to witness_step::reading
 rust/crates/log/src/wall_gap.rs	take	shell	records the round or reports the refusal selected by witness_step::reference and taken under the lock
