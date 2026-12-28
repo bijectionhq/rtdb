@@ -22244,9 +22244,10 @@ rust/crates/local-log/src/log.rs	gap	shell	words the refusal of a log with a hol
 rust/crates/local-log/src/log.rs	goes_on	shell	compares the tip that an opening names with the one of the replay
 rust/crates/local-log/src/log.rs	hand_on	shell	Frame::follows judges the decision; this hands it on
 rust/crates/local-log/src/log.rs	install_root	shell	rolls to the proved root before retiring the covered segments and restoring the tenure
+rust/crates/local-log/src/log.rs	local_port	shell	Checks the writer belongs to the local log and supplies the frame opening decoder to WriterPort::local.
 rust/crates/local-log/src/log.rs	log_ref	shell	names the log by the id of its database
 rust/crates/local-log/src/log.rs	new	shell	authenticates the image and retains its lock and sampled head
-rust/crates/local-log/src/log.rs	offer	shell	offers the records again while log_w33_step::unsent says to wait
+rust/crates/local-log/src/log.rs	offer	shell	Offers the same checked batch while log_w33_step::unsent permits another wait.
 rust/crates/local-log/src/log.rs	open	shell	connects the client and prepares the exclusive image view
 rust/crates/local-log/src/log.rs	read_one	shell	reads one record and compares its position
 rust/crates/local-log/src/log.rs	rekey	shell	checks the writer under the image lock and drops the tenure when the key replacement is uncertain
@@ -22259,8 +22260,8 @@ rust/crates/local-log/src/log.rs	resume_retirement	shell	drops the keys of every
 rust/crates/local-log/src/log.rs	retire	shell	has the keeper confirm a checkpoint and erase what it covers
 rust/crates/local-log/src/log.rs	roll	shell	reseals the segment and begins the next one
 rust/crates/local-log/src/log.rs	root_below	shell	maps the signed predecessor to a root after log_w33_step::covers_end checks its coverage
-rust/crates/local-log/src/log.rs	said	shell	maps an error of the log to the four answers that log_w33_step knows
-rust/crates/local-log/src/log.rs	send	shell	awaits the reply through bijection_effects::within and sends failures to log_w33_step::failure
+rust/crates/local-log/src/log.rs	said	shell	Projects a refused submission or required roll into the input of log_w33_step::unsent.
+rust/crates/local-log/src/log.rs	send	shell	Builds the local batch, waits once for an offered commit and passes unacknowledged outcomes to failed.
 rust/crates/local-log/src/log.rs	settle	shell	maps the settlement of the log; Claim::admitted_tip judges the batch
 rust/crates/local-log/src/log.rs	settle_append	shell	maps the outcome of one send; log_w33_step::grown counts the bytes
 rust/crates/local-log/src/log.rs	spans_below	shell	log_w33_step::reach decides for each segment, and first_uncovered where the oldest one begins

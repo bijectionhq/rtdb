@@ -15,7 +15,7 @@ use {logkeeper_proto::{
     Cause as LogRefusal, SealEnvelope, SegmentReads as _, SegmentRef, WriteFailure, Writer,
 }, logkeeper_contract::{Checkpoint, HeadVersion, LogId, LogRef, Lsn, MAX_APPEND_BYTES, MAX_APPEND_RECORDS, Record, SegmentId, root_digest}, logkeeper_primitives::Key32};
 use logkeeper_local::{InstallationId, LocalLog};
-use rtdb_log::{AppendOutcome, NotSubmitted, RtdbLog, StorageRefusal, WriterPort};
+use rtdb_log::{AppendBatch, AppendOutcome, NotSubmitted, PendingCommit, RtdbLog, StorageRefusal, WriterPort};
 use rtdb_frame_evidence::{certificate::SealedFrame, decision_log::{Claim, Decision, DecisionLog, Refusal, Replay, ReplayLog, ReplayedLog, Settled, Tip}, frame_header::{DecisionKind, FrameOpening, LocalPlace}};
 use zeroize::Zeroizing;
 
@@ -267,25 +267,47 @@ fn local_port<'a>(log: &'a LocalLog, writer: &'a dyn Writer) -> Result<WriterPor
     })
 }
 
-async fn send(log: &LocalLog, writer: &dyn Writer, expected: &AppendExpectation, records: Vec<Record>) -> Sent {
-    let Ok(port) = local_port(log, writer) else { return Sent::Refused(Refusal::NotSent) };
-    let Ok(batch) = port.local_batch(expected, records) else { return Sent::Refused(Refusal::NotSent) };
+fn said(error: NotSubmitted) -> Said {
+    match error {
+        NotSubmitted::Refused(StorageRefusal::Busy) => Said::Busy,
+        NotSubmitted::Refused(StorageRefusal::Superseded(_)) => Said::Fenced,
+        NotSubmitted::Refused(_) | NotSubmitted::NeedsRoll(_) => Said::Refused,
+    }
+}
+
+/// Only a refusal before submission can send the same batch back to the writer.
+async fn offer(port: &WriterPort<'_>, batch: &AppendBatch) -> Result<PendingCommit, Refusal> {
     let mut attempts = 0;
-    let pending = loop {
-        let said = match port.submit(&batch) {
-            Ok(pending) => break pending,
-            Err(NotSubmitted::Refused(StorageRefusal::Busy)) => Said::Busy,
-            Err(NotSubmitted::Refused(StorageRefusal::Superseded(_))) => Said::Fenced,
-            Err(NotSubmitted::Refused(_) | NotSubmitted::NeedsRoll(_)) => Said::Refused,
+    loop {
+        let error = match port.submit(batch) {
+            Ok(pending) => return Ok(pending),
+            Err(error) => error,
         };
-        match step::unsent(said, attempts, ATTEMPTS) {
+        match step::unsent(said(error), attempts, ATTEMPTS) {
             Unsent::Wait => {
                 attempts += 1;
                 port.ready().await;
             }
-            Unsent::Superseded => return Sent::Refused(Refusal::Superseded),
-            Unsent::NotSent => return Sent::Refused(Refusal::NotSent),
+            Unsent::Superseded => return Err(Refusal::Superseded),
+            Unsent::NotSent => return Err(Refusal::NotSent),
         }
+    }
+}
+
+fn failed(said: Said) -> Sent {
+    match step::failure(said) {
+        Failure::Superseded => Sent::Refused(Refusal::Superseded),
+        Failure::Excluded => Sent::Refused(Refusal::Excluded),
+        Failure::Unknown => Sent::Unknown,
+    }
+}
+
+async fn send(log: &LocalLog, writer: &dyn Writer, expected: &AppendExpectation, records: Vec<Record>) -> Sent {
+    let Ok(port) = local_port(log, writer) else { return Sent::Refused(Refusal::NotSent) };
+    let Ok(batch) = port.local_batch(expected, records) else { return Sent::Refused(Refusal::NotSent) };
+    let pending = match offer(&port, &batch).await {
+        Ok(pending) => pending,
+        Err(refusal) => return Sent::Refused(refusal),
     };
     let answer = bijection_effects::within(log.log().monotonic().as_ref(), ANSWER, pending.resolve()).await;
     let said = match answer {
@@ -294,11 +316,7 @@ async fn send(log: &LocalLog, writer: &dyn Writer, expected: &AppendExpectation,
         Some(AppendOutcome::Refused(_) | AppendOutcome::NeedsRoll(_)) => Said::Refused,
         Some(AppendOutcome::Unknown(..)) | None => Said::Unknown,
     };
-    match step::failure(said) {
-        Failure::Superseded => Sent::Refused(Refusal::Superseded),
-        Failure::Excluded => Sent::Refused(Refusal::Excluded),
-        Failure::Unknown => Sent::Unknown,
-    }
+    failed(said)
 }
 
 fn read_one(client: &Client, segment: &SegmentRef, at: Lsn) -> io::Result<Frame> {
@@ -718,6 +736,17 @@ mod tests {
 
     const ID: [u8; 16] = [8; 16];
     const KEY: [u8; 32] = [5; 32];
+
+    #[test]
+    fn only_a_busy_unsubmitted_batch_waits_for_room() {
+        let busy = || said(NotSubmitted::Refused(StorageRefusal::Busy));
+        assert!(matches!(step::unsent(busy(), ATTEMPTS - 1, ATTEMPTS), Unsent::Wait));
+        assert!(matches!(step::unsent(busy(), ATTEMPTS, ATTEMPTS), Unsent::NotSent));
+        let roll = said(NotSubmitted::NeedsRoll(rtdb_log::RollReason::Expired));
+        assert!(matches!(step::unsent(roll, 0, ATTEMPTS), Unsent::NotSent));
+        assert!(matches!(failed(Said::Refused), Sent::Refused(Refusal::Excluded)));
+        assert!(matches!(failed(Said::Unknown), Sent::Unknown));
+    }
 
     #[test]
     fn the_last_seal_attempt_never_sleeps() {
