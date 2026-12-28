@@ -293,36 +293,36 @@ fn head_access_step_invariants_hold(in_force: u64, current_floor: u64) {
     let sg_bad = head_access_step::signed_binding_terms_valid(true, true, false);
     let rt_bad = head_access_step::route_confirmation_matches(true, true, true, false);
     let pf_no = head_access_step::pool_feed_matches_pool(true, false);
+    let foreign_end = head_access_step::floor_action(false, true);
+    let local_end = head_access_step::floor_action(true, true);
+    let local_live = head_access_step::floor_action(true, false);
+    assert(foreign_end is Departure && local_end is Ended && local_live is Read);
     assert(fs_end is None && fs_q matches Some(feed_standing_step::FeedStandingTag::Quarantined));
     assert(ol_b is SignedBirth && ol_n is None);
     assert(jh_end is ReadEnded && jh_unk is Unknown && jh_err is PropagateError && !of_no && of_ok);
     assert(!rc_no && !sb_no && qe_yes && (af <==> in_force > current_floor) && !un_no && !sg_bad && !rt_bad && !pf_no);
 }
 
-/// Birth steps require fresh first-claim unbound names for `Fresh` admission,
-/// reject self-forks and timeless filtered forks, require every prepared-record
-/// field to match, and block prepare whenever discard/end owns the reservation.
-fn birth_step_invariants_hold() {
-    let ba_fr = birth_step::birth_admission_kind(true, false);
-    let ba_rp = birth_step::birth_admission_kind(true, true);
+/// Only a first claim on an unbound name is fresh.
+/// A child preserves its parent's access restrictions and distinguishes retryable outcomes from failures.
+fn birth_step_invariants_hold(first_claim: bool, bound: bool) {
+    let admission = birth_step::birth_admission_kind(first_claim, bound);
+    assert((admission is Fresh) <==> (first_claim && !bound));
+    assert((admission is Replay) <==> (!first_claim || bound));
     let ct_no = birth_step::clear_unbound_timer_needed(true, false);
     let pw_ok = birth_step::post_birth_wake_needed(true, true);
     let bh_lost = birth_step::bound_head_kind(birth_step::StandingBoundTag::Lost);
     let sp_ig = birth_step::standing_publish_ignores_error(false, true);
     let fb_cl = birth_step::finish_birth_conflict_returns_false(false, true);
     let ia_hid = birth_step::inherited_access_kind(birth_step::AttachmentAccessTag::ClosedOrAbsent);
-    let fp_same = birth_step::fork_precheck(true, true, false);
-    let fp_time = birth_step::fork_precheck(false, true, false);
-    let fp_ok = birth_step::fork_precheck(false, false, false);
-    let pr_bad = birth_step::prepared_record_matches(true, true, true, true, true, true, false);
-    let pc_no = birth_step::prepared_conflict_is_fork(false, true);
-    let fd_act = birth_step::fork_disposition_blocks_prepare(birth_step::ForkDispositionTag::Active);
-    let fd_exp = birth_step::fork_disposition_blocks_prepare(birth_step::ForkDispositionTag::Expired);
+    let restricted = birth_step::inherited_access_kind(birth_step::AttachmentAccessTag::Restricted);
     let ub_over = birth_step::unborn_error_kind(birth_step::UnbornTag::Over);
-    let ud_att = birth_step::undiscarded_error_kind(birth_step::UndoneTag::Attached);
-    assert(ba_fr is Fresh && ba_rp is Replay && !ct_no && pw_ok && bh_lost is Lost);
-    assert(sp_ig && fb_cl && ia_hid is Hidden && fp_same is SameDatabase && fp_time is MissingCutTime && fp_ok is Admitted);
-    assert(!pr_bad && !pc_no && !fd_act && fd_exp && ub_over is LifecycleConflict && ud_att is AttachSelected);
+    let moving = birth_step::unborn_error_kind(birth_step::UnbornTag::Moving);
+    let unsettled = birth_step::unborn_error_kind(birth_step::UnbornTag::Unsettled);
+    let failed = birth_step::unborn_error_kind(birth_step::UnbornTag::Failed);
+    assert(!ct_no && pw_ok && bh_lost is Lost && sp_ig && fb_cl);
+    assert(ia_hid is Hidden && restricted is Restricted);
+    assert(ub_over is LifecycleConflict && moving is ActOutcome && unsettled is ActOutcome && failed is Propagate);
 }
 
 /// Swap steps raise closed floors strictly, clamp tight leases below the chosen

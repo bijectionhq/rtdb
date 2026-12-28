@@ -1,4 +1,4 @@
-//! Which forks an order may ask for, and which plan a repeated order follows.
+//! Which plan a repeated order follows.
 //!
 //! `verification/verus/w41_c04_steps` mounts this file, and `rust/crates/cell` verifies it in place.
 

@@ -2,9 +2,7 @@
 //!
 //! Covers birth admission classification, unbound-timer cleanup and post-birth wake
 //! gating, bound-head standing projection, standing-publication error suppression,
-//! finish-birth conflict handling, inherited tenant access mapping, fork preparation
-//! prechecks, prepared-record equality and conflict classification, prepare-blocking
-//! disposition filtering, unborn error routing, and undiscarded error routing.
+//! finish-birth conflict handling, inherited tenant access mapping, and unborn error routing.
 //!
 //! `verification/verus/w12_csde_steps` mounts this file and `rust/crates/cell` verifies it in place.
 

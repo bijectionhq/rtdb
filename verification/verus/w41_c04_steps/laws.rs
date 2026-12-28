@@ -1,4 +1,4 @@
-//! Composition laws for the decisions of votes, fork orders, heads, roots, versions and receipts.
+//! Composition laws for the decisions of votes, order plans, heads, roots, versions and receipts.
 
 use crate::{
     admission_w41_step, cut_evidence_w41_step, recovery_w41_step, table_versions_w41_step, terminal_segments_w41_step,
@@ -17,13 +17,11 @@ proof fn votes_reach_every_earlier_batch(voted: u64, sealed: u64, earlier: u64)
 {
 }
 
-/// A filtered fork that is admitted is another database than its parent, and the parent keeps its duties.
-proof fn a_filtered_fork_leaves_its_parent_in_place(same: bool, continues: bool)
-    requires admission_w41_step::shaped(same, true, continues) is Admissible,
-    ensures
-        !same,
-        !continues,
-{
+/// A receipt with no database prevents a repeated order from choosing one.
+fn a_receipt_without_a_plan_blocks_a_new_choice(proposed: u64) {
+    let held = admission_w41_step::standing_plan(Some(None), Some(proposed));
+    let fresh = admission_w41_step::standing_plan(None, Some(proposed));
+    assert(held is None && fresh == Some(proposed));
 }
 
 /// However often an order is repeated, it follows the plan of its first receipt, also where that one names no database.

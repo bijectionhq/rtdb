@@ -1,9 +1,7 @@
 //! Pure verified decision steps and state machines for `rtdb-cell::lifecycle::seats::fork`.
 //!
-//! Covers keeper-anchored cleanup and fork-edge deadlines, non-negative wall clamping,
-//! move-fence cut frontier admission, fixed-parent head selection, closed fork-disposition
-//! and ended-head adoption guards, prepared fork cut/image/filtered matching, existing fork
-//! replay matching (published, cold, and lineage), and fork-reader mode selection.
+//! Covers keeper-anchored deadlines, non-negative wall clamping, move-fence cut admission,
+//! fixed-parent head selection, and fork-reader mode selection.
 //!
 //! `verification/verus/w11_cchb_steps` mounts this file and `rust/crates/cell` verifies it in place.
 

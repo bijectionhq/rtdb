@@ -248,15 +248,15 @@ fn terminal_step_invariants_hold(epoch: u64, retired: u64) {
     assert(imp_ret && !loss_no && !unb_drop && !qe_bad && !held_no);
 }
 
-/// Fork steps clamp cleanup deadlines to keeper upper bounds without overflow,
-/// compute monotonic moving-parent cut frontiers, reject declared-loss images
-/// during prepared-fork replay, and select exact fork-reader modes.
+/// A moving parent admits cuts reached by application or inheritance.
+/// Moving and ended parents use fixed heads, with reader mode determined by the end and its root.
 fn fork_step_invariants_hold(
     wall_ms: i64,
     hi_ms: i64,
     bound_ms: i64,
     applied_ver: u64,
     inh_ver: Option<u64>,
+    requested: u64,
 ) {
     if bound_ms >= 0i64 {
         let dl = fork_step::cleanup_deadline_ms(wall_ms, hi_ms, bound_ms);
@@ -268,25 +268,23 @@ fn fork_step_invariants_hold(
     }
     let nn = fork_step::non_negative_wall_ms(wall_ms);
     let fr = fork_step::move_fence_cut_frontier(applied_ver, inh_ver);
-    let adm = fork_step::move_fence_cut_admitted(applied_ver, fr);
-    assert(nn >= 0i64 && fr >= applied_ver && adm);
+    let admitted = fork_step::move_fence_cut_admitted(requested, fr);
+    assert(nn >= 0i64 && fr >= applied_ver);
+    match inh_ver {
+        Some(inherited) => {
+            assert(admitted <==> (requested <= applied_ver || requested <= inherited));
+        }
+        None => {
+            assert(admitted <==> requested <= applied_ver);
+        }
+    }
     let fix_no = fork_step::fork_parent_uses_fixed_head(false, false);
     let fix_mv = fork_step::fork_parent_uses_fixed_head(true, false);
-    let disp_cl = fork_step::adopt_disposition_closed(fork_step::ForkDispositionTag::Closed);
-    let disp_op = fork_step::adopt_disposition_closed(fork_step::ForkDispositionTag::Open);
-    let hd_end = fork_step::adopted_head_is_ended(true);
-    let cut_loss = fork_step::prepared_fork_cut_matches(fork_step::ForkCutTag::DeclaredLoss, 1u64, 1u64, 1i64, 1u64, None);
-    let cut_hd = fork_step::prepared_fork_cut_matches(fork_step::ForkCutTag::Head, 5u64, 0u64, 0i64, 5u64, None);
-    let img_bad = fork_step::prepared_fork_image_matches(true, true, true, true, true, true, false);
-    let filt_bad = fork_step::prepared_filtered_image_matches(true, true, true, false);
-    let pub_bad = fork_step::published_fork_branch_matches(true, true, true, true, false);
-    let cold_bad = fork_step::cold_fork_exact_matches(true, true, true, true, false);
-    let lin_bad = fork_step::lineage_child_birth_matches(true, 5u64, 5u64, true, false);
+    let fix_end = fork_step::fork_parent_uses_fixed_head(false, true);
     let rd_seal = fork_step::fork_reader_mode(true, true);
     let rd_mem = fork_step::fork_reader_mode(true, false);
     let rd_act = fork_step::fork_reader_mode(false, true);
-    assert(!fix_no && fix_mv && disp_cl && !disp_op && hd_end && !cut_loss && cut_hd);
-    assert(!img_bad && !filt_bad && !pub_bad && !cold_bad && !lin_bad);
+    assert(!fix_no && fix_mv && fix_end);
     assert(rd_seal is SealedEnd && rd_mem is EndedMember && rd_act is ActiveOrCold);
 }
 

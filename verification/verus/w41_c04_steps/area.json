@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for stored votes, fork orders and their plans, given-up heads, replaced roots, versions in effect and the receipts of session writes.",
+  "summary": "Pure decisions for stored votes, order plans, given-up heads, replaced roots, versions in effect and the receipts of session writes.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/cut_evidence.rs",
     "rust/crates/cell/src/lifecycle/desk/admission.rs",
@@ -26,7 +26,7 @@
     "proof::write_retry_w41_step::after_receipt": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
     "proof::write_retry_w41_step::probe": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
     "proof::laws::votes_reach_every_earlier_batch": "verification/verus/w41_c04_steps/laws.rs",
-    "proof::laws::a_filtered_fork_leaves_its_parent_in_place": "verification/verus/w41_c04_steps/laws.rs",
+    "proof::laws::a_receipt_without_a_plan_blocks_a_new_choice": "verification/verus/w41_c04_steps/laws.rs",
     "proof::laws::a_repeated_order_keeps_its_first_plan": "verification/verus/w41_c04_steps/laws.rs",
     "proof::laws::only_absence_is_an_answer": "verification/verus/w41_c04_steps/laws.rs",
     "proof::laws::a_failed_read_is_not_told_as_a_missing_genesis": "verification/verus/w41_c04_steps/laws.rs",
