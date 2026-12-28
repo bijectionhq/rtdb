@@ -86938,6 +86938,7 @@
         "rtdb_reclaim_ledger::collection::register::RootRegister::hold": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
         "rtdb_reclaim_ledger::collection::register::RootRegister::holds": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
         "rtdb_reclaim_ledger::collection::register::RootRegister::keeps_newest": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::RootRegister::newest_cut": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
         "rtdb_reclaim_ledger::collection::register::RootRegister::park": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
         "rtdb_reclaim_ledger::collection::register::RootRegister::pending_slot": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
         "rtdb_reclaim_ledger::collection::register::RootRegister::permits": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
@@ -87033,6 +87034,30 @@
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::valid_pack_name": "rust/crates/reclaim-ledger/src/seal_archive_step.rs"
       },
       "controls": {
+        "a_failed_marker_fill_counts_as_held": {
+          "function": "rtdb_reclaim_ledger::held_answers::hold_run::HoldRun::step",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
+          "find": "(_, Told::Failed(error)) => Next::Done(Err(Refusal::Failed(error))),",
+          "replace": "(_, Told::Failed(_)) => Next::Done(Ok(())),"
+        },
+        "a_lost_lease_write_counts_as_stored": {
+          "function": "rtdb_reclaim_ledger::collection::lease_edit_run::LeaseEditRun::step",
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        match answer { Told::Moved => Next::Done(Ok(())), other => self.on(other) }\n"
+        },
+        "a_reservation_returns_the_admission_fence": {
+          "function": "rtdb_reclaim_ledger::held_answers::reserve_run::ReserveRun::step",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/reserve_run.rs",
+          "find": "return Next::Done(Ok(fence));",
+          "replace": "return Next::Done(Ok(wanted.admitted));"
+        },
+        "a_single_covered_cut_is_ignored": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::newest_cut",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "if n == 0 { None } else { Some(self.covered[n - 1].root.0) }",
+          "replace": "if n <= 1 { None } else { Some(self.covered[n - 1].root.0) }"
+        },
         "a_basis_is_never_given": {
           "function": "rtdb_reclaim_ledger::collection::basis::Selected::basis",
           "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
