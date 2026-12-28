@@ -6981,7 +6981,6 @@ dependencies = [
  "rtdb-buggify",
  "rtdb-crypto",
  "rtdb-domain",
- "rtdb-dr-recovery",
  "rtdb-effects",
  "rtdb-format",
  "rtdb-format-keys",

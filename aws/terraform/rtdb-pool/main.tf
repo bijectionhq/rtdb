@@ -170,19 +170,21 @@ locals {
 
   environment = {
     node = {
-      RTDB_ADVERTISE = "1"
-      RTDB_ENGINE    = local.node_configuration_secret == null ? "${local.node_settings}${var.cell.storage.domain_storage}" : null
-      # Every node's `authn` is the cell's one access policy, the value Control records (pool contract). The launcher
-      # appends it after the engine settings, rendered or a secret's, so no engine secret replaces it.
-      RTDB_AUTHN     = "authn: ${indent(2, var.cell.process.configured_access)}"
+      RTDB_ADVERTISE      = "1"
+      # Every node's `diskCache`, `domainStorage` and `authn` come from the pool and cell contracts. The launcher
+      # appends them after any `RTDB_ENGINE` secret, so duplicate-key YAML decoding refuses a secret that tries to
+      # override them.
+      RTDB_DISK_CACHE     = local.node_settings
+      RTDB_DOMAIN_STORAGE = var.cell.storage.domain_storage
+      RTDB_AUTHN          = "authn: ${indent(2, var.cell.process.configured_access)}"
     }
     worker = {
-      RTDB_ADVERTISE = "1"
-      RTDB_ENGINE    = var.cell.storage.domain_storage
+      RTDB_ADVERTISE      = "1"
+      RTDB_DOMAIN_STORAGE = var.cell.storage.domain_storage
     }
     follower = {
-      RTDB_ADVERTISE = "1"
-      RTDB_ENGINE    = var.cell.storage.domain_storage
+      RTDB_ADVERTISE      = "1"
+      RTDB_DOMAIN_STORAGE = var.cell.storage.domain_storage
     }
   }
 

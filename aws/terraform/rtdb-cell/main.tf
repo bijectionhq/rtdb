@@ -80,7 +80,7 @@ locals {
         %{endif}metrics: {namespace: rtdb.metrics}
   YAML
 
-  # The engine's `domainStorage` settings every storage-backed process of every pool reads (node, worker); the media
+  # The engine's `domainStorage` settings every storage-backed process of every pool reads (node, worker, follower); the media
   # are the deployment's.
   domain_storage = <<-YAML
     domainStorage:
@@ -97,10 +97,12 @@ locals {
   YAML
 
   # Run as `sh -ec SCRIPT rtdb`. It writes the trust anchor to a private directory, then the configuration document:
-  # the deployment, the process section with the task's address and zone filled in, and the engine settings indented
-  # under the process section's `engine`, followed by the node's `authn` section from the cell's one access policy
-  # (`RTDB_AUTHN`) and the `modules` section of a pool that sends its metrics to the cell's workspace (`RTDB_MODULES`).
-  # Engine settings that also state one of these repeat the key, and the process refuses the document. Every process of the cell, the pools' included, runs it.
+  # the deployment, the process section with the task's address and zone filled in, and the optional engine settings
+  # indented under the process section's `engine` (`RTDB_ENGINE`), followed by the pool's node disk cache
+  # (`RTDB_DISK_CACHE`), the cell's storage regime (`RTDB_DOMAIN_STORAGE`), the node's `authn` section from the cell's
+  # one access policy (`RTDB_AUTHN`) and the `modules` section of a pool that sends its metrics to the cell's workspace
+  # (`RTDB_MODULES`). Engine settings that also state one of these repeat the key, and the process refuses the document.
+  # Every process of the cell, the pools' included, runs it.
   s3_primary = "s3.${local.region}.${local.aws_suffix}"
   s3_replica = "s3.${var.recovery_region}.${local.aws_suffix}"
   # The designated recovery node's serving-region recovery bucket, and a partner Cell's source buckets and its
@@ -149,11 +151,17 @@ locals {
     {
       printf '%s\n' "$RTDB_DEPLOYMENT"
       printf '%s\n' "$RTDB_PROCESS" | sed -e "s/@ADVERTISE_HOST@/$address/" -e "s/@ZONE@/$zone/"
-      if [ -n "$${RTDB_ENGINE:-}$${RTDB_AUTHN:-}$${RTDB_MODULES:-}" ]; then
+      if [ -n "$${RTDB_ENGINE:-}$${RTDB_DISK_CACHE:-}$${RTDB_DOMAIN_STORAGE:-}$${RTDB_AUTHN:-}$${RTDB_MODULES:-}" ]; then
         printf '    engine:\n'
       fi
       if [ -n "$${RTDB_ENGINE:-}" ]; then
         printf '%s\n' "$RTDB_ENGINE" | sed 's/^/      /'
+      fi
+      if [ -n "$${RTDB_DISK_CACHE:-}" ]; then
+        printf '%s\n' "$RTDB_DISK_CACHE" | sed 's/^/      /'
+      fi
+      if [ -n "$${RTDB_DOMAIN_STORAGE:-}" ]; then
+        printf '%s\n' "$RTDB_DOMAIN_STORAGE" | sed 's/^/      /'
       fi
       if [ -n "$${RTDB_AUTHN:-}" ]; then
         printf '%s\n' "$RTDB_AUTHN" | sed 's/^/      /'
@@ -162,7 +170,7 @@ locals {
         printf '%s\n' "$RTDB_MODULES" | sed 's/^/      /'
       fi
     } > config.yaml
-    unset RTDB_TRUST RTDB_DEPLOYMENT RTDB_PROCESS RTDB_ENGINE RTDB_AUTHN RTDB_MODULES
+    unset RTDB_TRUST RTDB_DEPLOYMENT RTDB_PROCESS RTDB_ENGINE RTDB_DISK_CACHE RTDB_DOMAIN_STORAGE RTDB_AUTHN RTDB_MODULES
     exec /usr/local/bin/rtdb run --config "$PWD/config.yaml"
   SH
 

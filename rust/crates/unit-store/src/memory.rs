@@ -22,8 +22,6 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 #[cfg(feature = "key-home")]
 use crate::unit_store::{PlaintextTier, RecoveryDigest};
-#[cfg(feature = "key-home")]
-use rtdb_dr_recovery::family_head::recovery::image::CertifiedImage;
 use rtdb_keys::names::LineageId;
 #[cfg(any(test, feature = "test-support"))]
 use rtdb_keys::keyrings::UnitKeyrings;
@@ -65,27 +63,38 @@ pub fn units_of(leaf: &Arc<MemoryBlobStore>, keyrings: Arc<UnitKeyrings>) -> Uni
     UnitStore::open_provider(&std::env::temp_dir(), opened, keyrings, PlaintextTier::Off).expect("a unit store opens over a memory leaf").0
 }
 
+/// One authenticated unit of a recovery image to stage on an isolated memory leaf.
+#[cfg(feature = "key-home")]
+pub struct RecoveryUnit<'a> {
+    pub name: &'a str,
+    pub sealed_digest: [u8; 32],
+    pub bytes: &'a [u8],
+}
+
 /// Stages an authenticated source image on its own memory leaf using temporary keys.
 /// Source sealed references are translated only on this reader, against the digests the image certifies.
 #[cfg(feature = "key-home")]
-pub async fn stage_recovery_image(destination: &UnitStore, image: &CertifiedImage, lineage: LineageId) -> rtdb_value::error::Result<Arc<UnitStore>> {
-    let source = image.database();
+pub async fn stage_recovery_image(
+    destination: &UnitStore,
+    source: uuid::Uuid,
+    lineage: LineageId,
+    units: &[RecoveryUnit<'_>],
+) -> rtdb_value::error::Result<Arc<UnitStore>> {
     let runtime = destination.keys().runtime()?;
     let keyrings = rtdb_keys::memory::memory_keyrings_on(rtdb_keys::keyrings::key_lease_time(&runtime), runtime)?;
     let leaf = MemoryBlobStore::new(memory_step::leaf_namespace(true));
     let (opened, _) = leaf.open_with_retirement(Arc::clone(keyrings.monotonic()), Arc::clone(keyrings.entropy()), &StorageRoot::root())?;
-    let (units, _) = UnitStore::open_provider(destination.scratch_parent(), opened, keyrings, PlaintextTier::Off)?;
-    let staged = units.confined_to(lineage);
+    let (store, _) = UnitStore::open_provider(destination.scratch_parent(), opened, keyrings, PlaintextTier::Off)?;
+    let staged = store.confined_to(lineage);
     let (keys, writer) = staged.publication(UploadTag::writer(staged.store(), source, WriterEpoch::GENESIS));
-    let units = &image.base().units;
     let mut digests = BTreeMap::new();
     let mut next = memory_step::first_unit(units.len());
     while let Some(at) = next {
         #[allow(clippy::indexing_slicing, reason = "Both cursor steps return only indices below the unchanged unit count.")]
         let unit = &units[at];
-        let key = ObjectKey::new(unit.name.as_str())?;
+        let key = ObjectKey::new(unit.name)?;
         let name = UnitName::new(key.clone())?;
-        let stored = writer.put_unit(&name, &rtdb_storage_encoding::page_layout::FIXED, Bytes::from(memory_step::image_bytes(&unit.bytes))).await?;
+        let stored = writer.put_unit(&name, &rtdb_storage_encoding::page_layout::FIXED, Bytes::from(memory_step::image_bytes(unit.bytes))).await?;
         let (source, staged) = memory_step::recovery_seals(unit.sealed_digest, stored.sha256);
         digests.insert(key, RecoveryDigest { source, staged });
         next = memory_step::following_unit(at, units.len());
@@ -211,6 +220,29 @@ mod tests {
             (key.clone(), RecoveryDigest { source: source.sha256, staged: [0; 32] }),
         ]));
         assert!(matches!(conflicting.read_object(&key, ObjectRead::Sealed(&source)).await, Err(Error::CorruptUnit { .. })));
+    }
+
+    #[cfg(feature = "key-home")]
+    #[tokio::test]
+    async fn stage_recovery_image_seals_units_on_an_isolated_leaf_under_source_digests() {
+        use rtdb_blob::error::Error;
+        use rtdb_store::ExpectedObject;
+
+        let destination = units();
+        let key = ObjectKey::new("catalog/recovery/base").unwrap();
+        let plaintext = b"certified base page";
+        let source_digest = [9; 32];
+        let staged = stage_recovery_image(
+            &destination,
+            uuid::Uuid::from_u128(1),
+            WRITER_LINEAGE,
+            &[RecoveryUnit { name: key.as_str(), sealed_digest: source_digest, bytes: plaintext }],
+        ).await.unwrap();
+        let expected = ExpectedObject { sha256: source_digest, length: Some(plaintext.len() as u64) };
+        assert_eq!(staged.read_object(&key, ObjectRead::Sealed(&expected)).await.unwrap(), Bytes::from_static(plaintext));
+        let wrong = ExpectedObject { sha256: [1; 32], length: Some(plaintext.len() as u64) };
+        assert!(matches!(staged.read_object(&key, ObjectRead::Sealed(&wrong)).await, Err(Error::CorruptUnit { .. })));
+        assert!(destination.read_object(&key, ObjectRead::Whole).await.is_err());
     }
 
     #[tokio::test]

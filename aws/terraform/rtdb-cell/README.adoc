@@ -102,7 +102,7 @@ Leave it null when client VPCs join and leave on their own: each `modules/store-
 Use one of the two, because the cell module removes any role its list does not name.
 A null `ingress.dns.zone_id` publishes no direct wildcard, for a cell whose clients all use endpoints.
 | `node_configuration_secret`, `secrets_kms_key_arns` | Optional node engine settings for every pool, read by the node execution role.
-They state no `authn`: the launcher appends the node's `authn` from `configured_access`, and a node whose secret repeats the key refuses to start.
+They state no `diskCache`, `domainStorage`, `authn` or `modules`: the launcher appends each from the pool and cell contracts, and a node whose secret repeats any of those keys refuses to start.
 | `allow_domain_rebind` | Break-glass: let the control role delete any pool's storage-domain binding.
 |===
 
@@ -151,7 +151,7 @@ Keep `rtdb.<cell>.<pool>.follower` within the IAM role name limit.
 | `class` | The pool's class, a key of `pool_classes`, for the pool's life.
 | `limits` | A node's `quota_bytes`, `max_record_bytes` and `max_open_per_node`; each one not given is the class's.
 | `node`, `worker` | Each service's CPU target tracking range (`min`, `max`) and task size (`cpu`, `memory`); each one not given is the class's. The node service's `max` is the pool's node bound.
-A `node` also has `disk_cache_max_size_bytes`, the budget of its disk cache. State the same `diskCache.maxSizeBytes` in an engine configuration secret.
+A `node` also has `disk_cache_max_size_bytes`, the budget of its disk cache.
 | `image` | The image of this pool alone, to replace the pools of a cell one at a time. Without it the pool runs the cell's `image`.
 | `pgwire` | `served` (the default) or `off`, for a pool that its clients reach by typed gRPC alone.
 |===
@@ -307,7 +307,7 @@ member_accounts = {
 
 The cell creates the account's security groups, its routes to the gateway and its ECS cluster, and runs each pool there as `m-<account>-<name>`.
 That full name is what `bind-pool-domain`, `retired_pools`, `health_outputs.pools` and clients use.
-State a `node_configuration_secret` of the account, and `secrets_kms_key_arns` if reading it needs a key, where the cell states a secret of its own. It states no `authn`.
+State a `node_configuration_secret` of the account, and `secrets_kms_key_arns` if reading it needs a key, where the cell states a secret of its own. It states no `diskCache`, `domainStorage`, `authn` or `modules`.
 The account's execution roles must be able to pull `image` from the serving region.
 What the network owner prepares in the member VPC is in link:../rtdb-pool/README.adoc#member-network[the member network's section].
 

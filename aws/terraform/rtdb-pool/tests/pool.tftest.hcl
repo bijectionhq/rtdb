@@ -669,3 +669,36 @@ run "a_node_cache_that_fargate_has_no_disk_for_is_refused" {
   }
   expect_failures = [aws_ecs_task_definition.unit]
 }
+
+run "a_node_configuration_secret_keeps_pool_disk_cache_and_cell_domain_storage" {
+  command = apply
+  variables {
+    node = { disk_cache_max_size_bytes = 17179869184 }
+    cell = merge(var.cell, { process = merge(var.cell.process, {
+      node_configuration_secret = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:node-engine-fixture"
+    }) })
+  }
+  assert {
+    condition = (
+      { for entry in jsondecode(aws_ecs_task_definition.unit["node"].container_definitions)[0].secrets : entry.name => entry.valueFrom } ==
+      { RTDB_ENGINE = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:node-engine-fixture" } &&
+      !contains([for entry in jsondecode(aws_ecs_task_definition.unit["node"].container_definitions)[0].environment : entry.name], "RTDB_ENGINE") &&
+      strcontains(one([for entry in jsondecode(aws_ecs_task_definition.unit["node"].container_definitions)[0].environment :
+        entry.value if entry.name == "RTDB_DISK_CACHE"]), "maxSizeBytes: 17179869184") &&
+      one([for entry in jsondecode(aws_ecs_task_definition.unit["node"].container_definitions)[0].environment :
+        entry.value if entry.name == "RTDB_DOMAIN_STORAGE"]) == var.cell.storage.domain_storage &&
+      one([for entry in jsondecode(aws_ecs_task_definition.unit["node"].container_definitions)[0].environment :
+        entry.value if entry.name == "RTDB_AUTHN"]) == "authn: ${indent(2, var.cell.process.configured_access)}"
+    )
+    error_message = "A node configuration secret supplies RTDB_ENGINE without stripping RTDB_DISK_CACHE, RTDB_DOMAIN_STORAGE or RTDB_AUTHN."
+  }
+  assert {
+    condition = alltrue([for role in ["worker", "follower"] : (
+      length(jsondecode(aws_ecs_task_definition.unit[role].container_definitions)[0].secrets) == 0 &&
+      !contains([for entry in jsondecode(aws_ecs_task_definition.unit[role].container_definitions)[0].environment : entry.name], "RTDB_ENGINE") &&
+      one([for entry in jsondecode(aws_ecs_task_definition.unit[role].container_definitions)[0].environment :
+        entry.value if entry.name == "RTDB_DOMAIN_STORAGE"]) == var.cell.storage.domain_storage
+    )])
+    error_message = "Workers and followers receive RTDB_DOMAIN_STORAGE consistently and carry no RTDB_ENGINE secret."
+  }
+}

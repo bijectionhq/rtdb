@@ -49,27 +49,54 @@ def free_port():
         return listener.getsockname()[1]
 
 
+def local_configuration(directory, port, certs_dir=None):
+    base = directory.resolve()
+    certs = certs_dir.resolve() if certs_dir is not None else base / "certs"
+    authn = '!SingleRootUser {password: "commit-bench"}'
+    return (
+        "deployment:\n"
+        "  local:\n"
+        f"    directory: {json.dumps(str(base / 'cell'))}\n"
+        f"    trust: {json.dumps(str(certs / 'ca.pem'))}\n"
+        "    identity:\n"
+        f"      certificate: {json.dumps(str(certs / 'node.pem'))}\n"
+        f"      privateKey: {json.dumps(str(certs / 'node.key'))}\n"
+        "    keepers: {zones: [local], quietMs: 10000}\n"
+        "    domain: main\n"
+        f"    keys: {{directory: {json.dumps(str(base / 'keys'))}}}\n"
+        "process:\n"
+        "  local:\n"
+        "    controlIdentity:\n"
+        f"      certificate: {json.dumps(str(certs / 'control.pem'))}\n"
+        f"      privateKey: {json.dumps(str(certs / 'control.key'))}\n"
+        "    control:\n"
+        "      peer: '[::1]:0'\n"
+        "      operator: '[::1]:0'\n"
+        "      legalErasureBound: P2D\n"
+        f"      configuredAccess: {authn}\n"
+        "    node:\n"
+        "      peer: '[::1]:0'\n"
+        f"      cache: {json.dumps(str(base / 'cache'))}\n"
+        "      quotaBytes: 1073741824\n"
+        "      maxRecordBytes: 1048576\n"
+        "      pgwire: off\n"
+        "      local:\n"
+        f"        grpc: '127.0.0.1:{port}'\n"
+        "      engine:\n"
+        f"        authn: {authn}\n"
+    )
+
+
 @contextlib.contextmanager
-def server(binary, directory, stderr):
+def server(binary, directory, stderr, certs_dir=None):
     port = free_port()
-    config = directory / "node.yaml"
-    config.write_text(f"""server:
-  port: -1
-flightSql:
-  host: 127.0.0.1
-  port: {port}
-  ownedNativeActions: true
-log: !Local
-  path: {json.dumps(str(directory / "log"))}
-storage: !Local
-  path: {json.dumps(str(directory / "storage"))}
-authn: !SingleRootUser
-  password: commit-bench
-""")
+    config = directory / "config.yaml"
+    ready_file = directory / "ready.json"
+    config.write_text(local_configuration(directory, port, certs_dir), encoding="utf-8")
     with (
         stderr.open("w") as output,
         subprocess.Popen(
-            [str(binary), "node", "--file", str(config)],
+            [str(binary), "run", "--config", str(config), "--ready-file", str(ready_file)],
             stdout=output,
             stderr=subprocess.STDOUT,
         ) as process,
@@ -77,11 +104,12 @@ authn: !SingleRootUser
         try:
             deadline = time.monotonic() + 45
             while process.poll() is None and time.monotonic() < deadline:
-                try:
-                    with socket.create_connection(("127.0.0.1", port), timeout=0.1):
-                        break
-                except OSError:
-                    time.sleep(0.05)
+                if ready_file.exists():
+                    payload = json.loads(ready_file.read_text(encoding="utf-8"))
+                    if payload.get("localGrpc"):
+                        port = int(payload["localGrpc"].rsplit(":", 1)[1])
+                    break
+                time.sleep(0.05)
             else:
                 raise RuntimeError(f"RTDB failed to listen. See {stderr}")
             yield port, process.pid
@@ -157,7 +185,7 @@ def verify(port, keys):
 def measure(args, clients):
     log = args.output / f"rtdb-{clients}.log"
     with tempfile.TemporaryDirectory(prefix=f"run-{clients}-", dir=args.output) as temporary:
-        with server(args.binary, pathlib.Path(temporary), log) as (port, pid):
+        with server(args.binary, pathlib.Path(temporary), log, args.certs_dir) as (port, pid):
             print(f"{clients} clients, RTDB pid {pid}", flush=True, file=sys.stderr)
             start, end = [0.0], [0.0]
             sample = None
@@ -206,11 +234,14 @@ def main():
     parser.add_argument("--seconds", type=float, default=10)
     parser.add_argument("--warmup", type=float, default=2)
     parser.add_argument("--sample-seconds", type=int, help="Run the macOS sample profiler")
+    parser.add_argument("--certs-dir", type=pathlib.Path, help="Local cell certificate directory (ca.pem, node/control .pem/.key)")
     args = parser.parse_args()
     if args.seconds <= 0 or args.warmup < 0 or any(count <= 0 for count in args.clients):
         parser.error("clients and measurement seconds must be positive, and warmup must be nonnegative")
     args.binary = args.binary.resolve()
     args.output = args.output.resolve()
+    if args.certs_dir is not None:
+        args.certs_dir = args.certs_dir.resolve()
     args.output.mkdir(parents=True, exist_ok=True)
     for count in args.clients:
         print(json.dumps(measure(args, count)), flush=True)

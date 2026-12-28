@@ -1080,9 +1080,12 @@ run "the_cell_renders_node_metrics_beside_secret_engine_settings" {
   assert {
     condition = (
       local.pool_contract.process.node_configuration_secret == var.node_configuration_secret &&
-      yamldecode(local.pool_contract.process.deployment).deployment.cloud.metrics.namespace == "rtdb.metrics"
+      yamldecode(local.pool_contract.process.deployment).deployment.cloud.metrics.namespace == "rtdb.metrics" &&
+      strcontains(local.pool_contract.process.launcher, "RTDB_DISK_CACHE") &&
+      strcontains(local.pool_contract.process.launcher, "RTDB_DOMAIN_STORAGE") &&
+      strcontains(local.pool_contract.process.launcher, "unset RTDB_TRUST RTDB_DEPLOYMENT RTDB_PROCESS RTDB_ENGINE RTDB_DISK_CACHE RTDB_DOMAIN_STORAGE RTDB_AUTHN RTDB_MODULES")
     )
-    error_message = "The cell renders the node's CloudWatch destination in the deployment document even when its engine settings come from a secret."
+    error_message = "The cell renders the node's CloudWatch destination and appends RTDB_DISK_CACHE and RTDB_DOMAIN_STORAGE beside secret engine settings."
   }
 }
 

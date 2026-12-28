@@ -24,7 +24,7 @@ The cell reserves `control` and `ingress` for its services.
 Keep `rtdb.<cell>.<pool>.follower` within the IAM role name limit.
 | `cell_account_cluster_arn` | The ECS cluster that the cell created in the member account. Null for a home pool.
 | `cell_account_network` | The `network` output of the member network module, required alongside the member ECS cluster. Null for a home pool.
-| `cell_account_node_configuration_secret`, `cell_account_secrets_kms_key_arns` | Account-local engine settings and the optional keys for reading them. Supply a local secret if the home contract uses one. The secret states no `authn`.
+| `cell_account_node_configuration_secret`, `cell_account_secrets_kms_key_arns` | Account-local engine settings and the optional keys for reading them. Supply a local secret if the home contract uses one. The secret states no `diskCache`, `domainStorage`, `authn` or `modules`.
 | `image` | The `rtdb` image the pool's nodes, workers and followers run, by digest, as the release manifest names it.
 | `class` | The pool's class, a key of `pool_classes`. It gives every limit and node and worker size the pool does not state; see link:../rtdb-cell/README.adoc#classes[pool classes].
 | `pool_classes` | The deployment's pool classes by name, each with optional `limits`, `node` and `worker`. The default is one class, `default`, with RTDB's published defaults; see link:../rtdb-cell/README.adoc#classes[pool classes].
@@ -32,7 +32,6 @@ Keep `rtdb.<cell>.<pool>.follower` within the IAM role name limit.
 | `pgwire` | `served` (the default) or `off`: whether the pool's nodes serve pgwire beside Flight SQL, rendered as `process.node.pgwire`. Off, a node runs no pgwire server and binds no pgwire listener; a pool reached only by typed gRPC sets it off.
 | `node`, `worker` | Each service's CPU target tracking range (`min`, `max`) and task size (`cpu`, `memory`); each one not given is the class's. The node service's `max` is the pool's node bound (`maxNodes`), published with its `limits` in the pool envelope (`rtdb.cell.v1` `Cell.PoolEnvelope`).
 A `node` also has `disk_cache_max_size_bytes`, the budget of its disk cache.
-Use the same `diskCache.maxSizeBytes` when providing the engine configuration in a secret.
 | `tags` | Resource tags.
 |===
 

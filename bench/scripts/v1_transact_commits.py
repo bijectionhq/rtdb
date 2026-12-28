@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Measure rtdb.v1 Transact commits: the write path's throughput baseline (W14, P6).
 
-The rtdb.v1 port of placed_commits.py. Each client commits distinct-key single-row
-`Put`s through the `rtdb.v1.Rtdb/Transact` gRPC call and waits for its receipt. The
-benchmark reports commits per second and latency percentiles per client count, then
-checks every acknowledged key with `rtdb.v1.Rtdb/TxStatus` and verifies distinct
-opaque bases. Given the official `rtdb` binary it starts `rtdb dev` (Default mode).
-Use `--endpoint` for a separately prepared local topology, such as a Multi cell's
-ingress, and label it with `--mode`.
+Each client commits distinct-key single-row `Put`s through the `rtdb.v1.Rtdb/Transact`
+gRPC call and waits for its receipt. The benchmark reports commits per second and
+latency percentiles per client count, then checks every acknowledged key with
+`rtdb.v1.Rtdb/TxStatus` and verifies distinct opaque bases. Given the official `rtdb`
+binary it runs `rtdb run --config` with a `process.local` document. Use `--endpoint`
+for a separately prepared local topology, such as a cell's ingress, and label it with
+`--mode`.
 
 Requires PyArrow and grpcio. Request bodies are hand-encoded protobuf for
 rust/proto/rtdb.v1.proto, so no generated stubs are needed.
@@ -21,7 +21,6 @@ import contextlib
 import ipaddress
 import json
 import pathlib
-import re
 import struct
 import subprocess
 import tempfile
@@ -289,24 +288,66 @@ def verify(connect, acknowledged):
         client.close()
 
 
+def local_configuration(data, certs_dir=None):
+    base = data.resolve()
+    certs = certs_dir.resolve() if certs_dir is not None else base / "certs"
+    authn = "!SingleRootUser {insecureLocal: true}"
+    return (
+        "deployment:\n"
+        "  local:\n"
+        f"    directory: {json.dumps(str(base / 'cell'))}\n"
+        f"    trust: {json.dumps(str(certs / 'ca.pem'))}\n"
+        "    identity:\n"
+        f"      certificate: {json.dumps(str(certs / 'node.pem'))}\n"
+        f"      privateKey: {json.dumps(str(certs / 'node.key'))}\n"
+        "    keepers: {zones: [local], quietMs: 10000}\n"
+        "    domain: main\n"
+        f"    keys: {{directory: {json.dumps(str(base / 'keys'))}}}\n"
+        "process:\n"
+        "  local:\n"
+        "    controlIdentity:\n"
+        f"      certificate: {json.dumps(str(certs / 'control.pem'))}\n"
+        f"      privateKey: {json.dumps(str(certs / 'control.key'))}\n"
+        "    control:\n"
+        "      peer: '[::1]:0'\n"
+        "      operator: '[::1]:0'\n"
+        "      legalErasureBound: P2D\n"
+        f"      configuredAccess: {authn}\n"
+        "    node:\n"
+        "      peer: '[::1]:0'\n"
+        f"      cache: {json.dumps(str(base / 'cache'))}\n"
+        "      quotaBytes: 1073741824\n"
+        "      maxRecordBytes: 1048576\n"
+        "      pgwire: off\n"
+        "      local:\n"
+        "        grpc: '127.0.0.1:0'\n"
+        "      engine:\n"
+        f"        authn: {authn}\n"
+    )
+
+
 @contextlib.contextmanager
-def native_deployment(binary, data, logs):
-    command = [str(binary), "dev", "--data", str(data), "--flight-sql-port", "0", "--port", "0"]
+def native_deployment(binary, data, logs, certs_dir=None):
+    data.mkdir(parents=True, exist_ok=True)
+    config = data / "config.yaml"
+    ready_file = data / "ready.json"
+    config.write_text(local_configuration(data, certs_dir), encoding="utf-8")
+    command = [str(binary), "run", "--config", str(config), "--ready-file", str(ready_file)]
     logs.mkdir(parents=True, exist_ok=True)
     logfile = logs / "node.log"
     with logfile.open("w") as log, subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT) as process:
         try:
             deadline = time.monotonic() + 45
             while process.poll() is None and time.monotonic() < deadline:
-                status = logfile.read_text(errors="replace")
-                bound = re.search(r"^RTDB listeners bound: .*?\bgrpc: Some\((127\.0\.0\.1:[0-9]+)\)",
-                                  status, re.MULTILINE)
-                if bound:
-                    break
+                if ready_file.exists():
+                    payload = json.loads(ready_file.read_text(encoding="utf-8"))
+                    bound = payload.get("localGrpc")
+                    if bound:
+                        break
                 time.sleep(0.05)
             else:
                 raise RuntimeError(f"RTDB failed to listen. See {logfile}")
-            yield f"grpc://{bound.group(1)}"
+            yield f"grpc://{bound}"
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -347,7 +388,9 @@ def main():
     parser.add_argument("--password-file", type=pathlib.Path)
     parser.add_argument("--ca-file", type=pathlib.Path)
     parser.add_argument("--mode", choices=["multi", "default"], default="default",
-                        help="the mode of the --endpoint topology; rtdb dev runs Default")
+                        help="the mode of the --endpoint topology; local process runs default")
+    parser.add_argument("--certs-dir", type=pathlib.Path,
+                        help="local cell certificate directory (ca.pem, node/control .pem/.key)")
     parser.add_argument("--clients", type=int, nargs="+", default=[1, 4, 16, 32, 64])
     parser.add_argument("--seconds", type=float, default=10)
     parser.add_argument("--warmup", type=float, default=2)
@@ -360,15 +403,16 @@ def main():
     if args.endpoint is None and any((args.database, args.user, args.password_file, args.ca_file)):
         parser.error("database, credentials and CA options require --endpoint")
     if args.endpoint is None and args.mode == "multi":
-        parser.error("rtdb dev has no Multi mode: run a Multi cell and pass its ingress as --endpoint")
+        parser.error("local process launch has no Multi mode: run a cell and pass its ingress as --endpoint")
     if (args.user is None) != (args.password_file is None):
         parser.error("provide --user and --password-file together")
     password = args.password_file.read_bytes().rstrip(b"\r\n") if args.password_file else None
     ca = args.ca_file.read_bytes() if args.ca_file else None
+    certs_dir = args.certs_dir.resolve() if args.certs_dir is not None else None
     args.output.mkdir(parents=True, exist_ok=True)
     with (args.output / "results.jsonl").open("a") as results, tempfile.TemporaryDirectory(dir=args.output) as scratch:
         deployment = (contextlib.nullcontext(args.endpoint) if args.endpoint else native_deployment(
-            args.binary.resolve(), pathlib.Path(scratch) / "data", args.output / "logs"))
+            args.binary.resolve(), pathlib.Path(scratch) / "data", args.output / "logs", certs_dir))
         with deployment as endpoint:
             connect = connector(endpoint, args.database, args.user, password, ca)
             for count in args.clients:
@@ -379,7 +423,7 @@ def main():
                     require_transact(client, trial, table)
                 finally:
                     client.close()
-                row = dict(mode=args.mode, topology="existing" if args.endpoint else "native-dev",
+                row = dict(mode=args.mode, topology="existing" if args.endpoint else "local-process",
                            **measure(connect, trial, table, count, args.seconds, args.warmup, args.rate))
                 print(json.dumps(row), flush=True)
                 results.write(json.dumps(row) + "\n")

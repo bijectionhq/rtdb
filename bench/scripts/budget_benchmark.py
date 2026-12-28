@@ -369,10 +369,13 @@ def start_ready(process):
     raise TimeoutError("server did not become ready")
 
 
-def config_command(role, args, config, spill):
+def config_command(role, args, config, spill, *, ready_file=None):
     environment = {"PATH": os.defpath, "LANG": "C.UTF-8", "TZ": "UTC", "TMPDIR": str(spill)}
     binary = args.baseline if role == "baseline" else args.candidate
-    return [str(binary), "node", "--file", str(config), "--memory-limit", str(ENGINE_BYTES)], environment
+    command = [str(binary), "run", "--config", str(config)]
+    if ready_file is not None:
+        command.extend(["--ready-file", str(ready_file)])
+    return command, environment
 
 
 def execute_cases(connection, process, role, cases, spill, report):
@@ -410,7 +413,13 @@ def invocation(args, role, scale, cases, directory, config, *, seed_data=seed, e
                     probe.bind(("127.0.0.1", port))
             spill = data / "tmp"
             spill.mkdir()
-            command, environment = config_command(role, args, config, spill)
+            run_config = data / "config.yaml"
+            run_config.write_text(
+                server_configuration(data, certs_dir=getattr(args, "certs_dir", None)),
+                encoding="utf-8",
+            )
+            ready_file = data / "ready.json"
+            command, environment = config_command(role, args, run_config, spill, ready_file=ready_file)
             report.update(argv=command, environment=environment, configuration_sha256=digest(config))
             with (directory / "server.log").open("xb") as log:
                 process = subprocess.Popen(command, env=environment, cwd=data, stdin=subprocess.DEVNULL,
@@ -534,7 +543,10 @@ def matched_inputs(args, plan, sources):
         configurations = {}
         for role in ROLES:
             path = args.output / f"{role}.yaml"
-            path.write_text(server_configuration(), encoding="utf-8")
+            path.write_text(
+                server_configuration(args.output / f"{role}-layout", certs_dir=getattr(args, "certs_dir", None)),
+                encoding="utf-8",
+            )
             configurations[role] = path
             retained.append(path)
         inputs = artifact_inputs + input_receipt(retained)
@@ -591,9 +603,12 @@ def benchmark_cli(description, run_benchmark):
         help="Maximum acceptable candidate/baseline median latency ratio",
     )
     parser.add_argument("--output", type=Path, required=True, help="New directory outside the source checkout")
+    parser.add_argument("--certs-dir", type=Path, help="Local cell certificate directory (ca.pem, node/control .pem/.key)")
     args = parser.parse_args()
     for name in ("baseline", "candidate", "output"):
         setattr(args, name, getattr(args, name).resolve())
+    if args.certs_dir is not None:
+        args.certs_dir = args.certs_dir.resolve()
     args.output_created = False
     try:
         return run_benchmark(args)

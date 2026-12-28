@@ -137,7 +137,14 @@ impl WriterCore {
 
         // Stage the base closure under the inherited lineage, as the source's own pages and files.
         // Its own memory key home seals the staged copy, so no staging keyring reaches this Cell's key home.
-        let staged = rtdb_unit_store::memory::stage_recovery_image(&self.catalogs.store, image, self.options.units.lineage()).await?;
+        let recovery_units: Vec<_> = image.base().units.iter().map(|unit| rtdb_unit_store::memory::RecoveryUnit {
+            name: unit.name.as_str(),
+            sealed_digest: unit.sealed_digest,
+            bytes: unit.bytes.as_slice(),
+        }).collect();
+        let staged = rtdb_unit_store::memory::stage_recovery_image(
+            &self.catalogs.store, image.database(), self.options.units.lineage(), &recovery_units,
+        ).await?;
         let cache = PageCache::new(Arc::clone(&self.catalogs.memory));
         drop(rtdb_effects::task::spawn(cache.ageing(Arc::clone(&self.catalogs.monotonic))));
         let catalogs = rtdb_tx::replay::ReplayCatalogs {

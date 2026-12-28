@@ -1,7 +1,9 @@
 """Workload inputs and memory budget constants for paired RTDB budget benchmarks."""
 
 import datetime as dt
+import json
 import random
+from pathlib import Path
 
 BENCHMARK_PASSWORD = "rtdb-budget-fixture"
 
@@ -62,13 +64,49 @@ def dataset(scale):
     return customers, accounts
 
 
-def server_configuration():
+def server_configuration(
+    root=None,
+    *,
+    certs_dir=None,
+    pgwire_port=35432,
+    grpc_port=33000,
+    memory_limit_bytes=ENGINE_BYTES,
+):
+    base = Path(root).resolve() if root is not None else Path("/var/lib/rtdb")
+    certs = Path(certs_dir).resolve() if certs_dir is not None else base / "certs"
+    authn = f"!SingleRootUser {{password: {json.dumps(BENCHMARK_PASSWORD)}}}"
     return (
-        "server: {host: 127.0.0.1, port: 35432}\n"
-        "grpc: {host: 127.0.0.1, port: 33000}\n"
-        f"authn: !SingleRootUser {{password: {BENCHMARK_PASSWORD}}}\n"
-        "defaultTz: UTC\n"
-        "log: !Local {path: log}\n"
-        "storage: !Local {path: storage}\n"
-        f"memoryCache: {{maxSizeBytes: {NATIVE_CACHE_BYTES}}}\n"
+        "deployment:\n"
+        "  local:\n"
+        f"    directory: {json.dumps(str(base / 'cell'))}\n"
+        f"    trust: {json.dumps(str(certs / 'ca.pem'))}\n"
+        "    identity:\n"
+        f"      certificate: {json.dumps(str(certs / 'node.pem'))}\n"
+        f"      privateKey: {json.dumps(str(certs / 'node.key'))}\n"
+        "    keepers: {zones: [local], quietMs: 10000}\n"
+        "    domain: main\n"
+        f"    keys: {{directory: {json.dumps(str(base / 'keys'))}}}\n"
+        "process:\n"
+        "  local:\n"
+        "    controlIdentity:\n"
+        f"      certificate: {json.dumps(str(certs / 'control.pem'))}\n"
+        f"      privateKey: {json.dumps(str(certs / 'control.key'))}\n"
+        "    control:\n"
+        "      peer: '[::1]:0'\n"
+        "      operator: '[::1]:0'\n"
+        "      legalErasureBound: P2D\n"
+        f"      configuredAccess: {authn}\n"
+        "    node:\n"
+        "      peer: '[::1]:0'\n"
+        f"      cache: {json.dumps(str(base / 'cache'))}\n"
+        "      quotaBytes: 1073741824\n"
+        "      maxRecordBytes: 1048576\n"
+        f"      memoryLimitBytes: {memory_limit_bytes}\n"
+        "      local:\n"
+        f"        pgwire: '127.0.0.1:{pgwire_port}'\n"
+        f"        grpc: '127.0.0.1:{grpc_port}'\n"
+        "      engine:\n"
+        f"        authn: {authn}\n"
+        "        defaultTz: UTC\n"
+        f"        memoryCache: {{maxSizeBytes: {NATIVE_CACHE_BYTES}}}\n"
     )

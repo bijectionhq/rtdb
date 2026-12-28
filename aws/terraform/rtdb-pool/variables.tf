@@ -90,7 +90,7 @@ variable "cell_account_network" {
 }
 
 variable "cell_account_node_configuration_secret" {
-  description = "The member account's node engine secret, required there when home uses a node engine secret. It states no `authn`: every node takes the cell's `configured_access`."
+  description = "The member account's node engine secret, required there when home uses a node engine secret. It states no `diskCache`, `domainStorage`, `authn` or `modules`: the launcher appends each from the pool and cell contracts."
   type        = string
   default     = null
 }
@@ -219,7 +219,7 @@ variable "pgwire" {
 }
 
 variable "node" {
-  description = "The node service's CPU target tracking range and task size, and the budget of a node's disk cache in bytes; each one not given is the class's. Use the same diskCache.maxSizeBytes in an engine configuration secret."
+  description = "The node service's CPU target tracking range and task size, and the budget of a node's disk cache in bytes; each one not given is the class's."
   type = object({
     min                       = optional(number)
     max                       = optional(number)

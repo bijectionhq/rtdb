@@ -1,10 +1,12 @@
 import unittest
 
 from budget_benchmark import (
-    REPETITIONS, ROLES, compare_repetitions, expected_limits, matches, parse_allocator_limits,
+    REPETITIONS, ROLES, compare_repetitions, config_command, expected_limits, matches, parse_allocator_limits,
     result_summary, row_digest, rows,
 )
-from budget_fixture import CASES, COHORTS, ENGINE_BYTES, NATIVE_CACHE_BYTES, QUERY_BYTES, SAMPLES, WARMUPS, dataset
+from budget_fixture import (
+    CASES, COHORTS, ENGINE_BYTES, NATIVE_CACHE_BYTES, QUERY_BYTES, SAMPLES, WARMUPS, dataset, server_configuration,
+)
 
 
 class BudgetBenchmarkTest(unittest.TestCase):
@@ -88,6 +90,23 @@ class BudgetBenchmarkTest(unittest.TestCase):
         comparison["E1"]["candidate"].pop()
         self.assertFalse(compare_repetitions(comparison)["E1"]["qualifies"])
         self.assertNotIn("candidate_to_baseline_latency_ratio", compare_repetitions(comparison)["E1"])
+
+    def test_configuration_and_command_use_current_local_process_document(self):
+        from pathlib import Path
+        from types import SimpleNamespace
+
+        yaml_text = server_configuration(Path("/tmp/rtdb-bench"), certs_dir=Path("/tmp/rtdb-certs"))
+        self.assertIn("deployment:\n  local:\n", yaml_text)
+        self.assertIn("process:\n  local:\n", yaml_text)
+        self.assertIn(f"memoryLimitBytes: {ENGINE_BYTES}", yaml_text)
+        self.assertIn(f"memoryCache: {{maxSizeBytes: {NATIVE_CACHE_BYTES}}}", yaml_text)
+        for retired in ("log: !Local", "storage: !Local", "server:", "grpc: {"):
+            self.assertNotIn(retired, yaml_text)
+        args = SimpleNamespace(baseline=Path("/bin/rtdb-base"), candidate=Path("/bin/rtdb-cand"))
+        command, _ = config_command("candidate", args, Path("/tmp/config.yaml"), Path("/tmp/spill"),
+                                    ready_file=Path("/tmp/ready.json"))
+        self.assertEqual(command, ["/bin/rtdb-cand", "run", "--config", "/tmp/config.yaml",
+                                   "--ready-file", "/tmp/ready.json"])
 
 
 if __name__ == "__main__":

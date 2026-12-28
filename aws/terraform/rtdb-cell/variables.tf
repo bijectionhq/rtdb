@@ -576,7 +576,7 @@ variable "ingress_tasks" {
 }
 
 variable "node_configuration_secret" {
-  description = "Optional node engine settings for every pool (the `engine` mapping of a node's configuration document), as a Secrets Manager selector or SSM parameter ARN that the cell's node execution role reads. Keep its `domainStorage` section equal to the one the cell renders; it names no medium. It states no `authn`: nodes take `configured_access`, and a node whose secret also states `authn` refuses to start."
+  description = "Optional node engine settings for every pool (the `engine` mapping of a node's configuration document), as a Secrets Manager selector or SSM parameter ARN that the cell's node execution role reads. It names no medium, and states no `diskCache`, `domainStorage`, `authn` or `modules`: the launcher appends each from the pool and cell contracts, and a node whose secret repeats any of those keys refuses to start."
   type        = string
   default     = null
 }
