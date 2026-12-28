@@ -726,6 +726,9 @@ class Architecture(unittest.TestCase):
                         'dst-engine', 'fault-sites')
         ]) for src in ('rtdb-domain', 'rtdb-net', 'rtdb-testkit')}
         self.assertEqual(ideal.quarantined_edges(packages) | ideal.inversions(packages), set())
+        for src, package in packages.items():
+            for dep in package['dependencies']:
+                self.assertTrue(ideal.permits(src, dep['name'], 'normal'))
 
     def test_key_custody_stays_out_of_query(self):
         packages = {'rtdb-query': dict(dependencies=[dict(name='keyhome', kind=None)])}

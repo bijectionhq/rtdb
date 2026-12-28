@@ -12723,6 +12723,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - [ ] refactor(cell-registers): report missing probe answers independently of keeper refusals (Wave 37 Lane 5, unverified)
   - [ ] Check cell-registers and custody integration, run probe tests and recheck probe contracts. The LogHealth trait still needs a coordinated change with the cell-custody implementation to return RTDB readiness.
 
+- [ ] fix(crate-graph): recognize shared foundation libraries in direct permission checks (Wave 37 Lane 5, unverified)
+  - [ ] Run the direct permission and graph regression tests and static gates. Check the restricted local and embedded dependency lists independently.
+
 - [ ] dev(crate-graph): enforce the Band 2 Logkeeper boundary (Wave 37 Lane 5, unverified)
   - [ ] Run the crate-graph unit suite, both metadata and manifest checks, and the static gates after the adapter and consumer cutovers.
     Check normal, dev, renamed, optional and build dependencies, including the shared libraries from the same Git repository.
