@@ -19,10 +19,6 @@ use super::certificate::{AppliedOpening, exact_frame_at, required, told_cut};
 use crate::admin::observation::v1 as cell;
 use crate::v1::tables as proto;
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-#[allow(dead_code)]
-mod reply_w45_step;
-
 const _: () = assert!(
     proto::refusal::Effect::NotApplied as i32 == step::NOT_APPLIED
         && proto::refusal::Effect::MayHaveApplied as i32 == step::MAY_HAVE_APPLIED

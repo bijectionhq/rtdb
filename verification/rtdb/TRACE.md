@@ -2347,7 +2347,7 @@ The table says what is registered. A run record says what passed.
 | [`w45_a17_steps`](../verus/w45_a17_steps/area.json) | 7 | 4 | `rust/crates/client/src/evidence/verifier/verifier_w45_step.rs`, `rust/crates/client/src/hedge/hedge_w45_step.rs` |
 | [`w45_a19_steps`](../verus/w45_a19_steps/area.json) | 4 | 2 | `rust/crates/typed-model/src/filter/leaf/leaf_w45_step.rs` |
 | [`w45_a20_steps`](../verus/w45_a20_steps/area.json) | 6 | 3 | `rust/crates/typed-model/src/maintained_w45_step.rs` |
-| [`w45_c02_steps`](../verus/w45_c02_steps/area.json) | 8 | 3 | `rust/crates/adapter-api/src/evidence/reply/reply_w45_step.rs`, `rust/crates/frame-evidence/src/ended/ended_w45_step.rs` |
+| [`w45_c02_steps`](../verus/w45_c02_steps/area.json) | 4 | 1 | `rust/crates/frame-evidence/src/ended/ended_w45_step.rs` |
 | [`w45_c04_steps`](../verus/w45_c04_steps/area.json) | 9 | 4 | `rust/crates/adapter-services/src/data/service/feed_codec/feed_codec_w45_step.rs`, `rust/crates/format/src/batch_ipc/slice/slice_w45_step.rs` |
 | [`w45_c07_steps`](../verus/w45_c07_steps/area.json) | 5 | 2 | `rust/crates/adapter-api/src/proof/proof_w45_step.rs` |
 | [`w45_c10_steps`](../verus/w45_c10_steps/area.json) | 8 | 4 | `rust/crates/cell-registers/src/records/domain_media/domain_media_w45_step.rs`, `rust/crates/query/src/catalog_relation/catalog_relation_w45_step.rs` |

@@ -151,8 +151,6 @@
         "rtdb_adapter_api::evidence::recovery_certificate_step::writer_fence_loss_matches": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_envelope::recovery_envelope_step::is_restorable": "rust/crates/adapter-api/src/evidence/recovery_envelope_step.rs",
         "rtdb_adapter_api::evidence::recovery_envelope::recovery_envelope_step::log_standing": "rust/crates/adapter-api/src/evidence/recovery_envelope_step.rs",
-        "rtdb_adapter_api::evidence::reply::reply_w45_step::opens_named": "rust/crates/adapter-api/src/evidence/reply/reply_w45_step.rs",
-        "rtdb_adapter_api::evidence::reply::reply_w45_step::terminal_form": "rust/crates/adapter-api/src/evidence/reply/reply_w45_step.rs",
         "rtdb_adapter_api::evidence::reply_step::birth_form_matches": "rust/crates/adapter-api/src/evidence/reply_step.rs",
         "rtdb_adapter_api::evidence::reply_step::erased_form": "rust/crates/adapter-api/src/evidence/reply_step.rs",
         "rtdb_adapter_api::evidence::reply_step::is_decided_at": "rust/crates/adapter-api/src/evidence/reply_step.rs",
@@ -3428,20 +3426,6 @@
           "find": "Cause::Busy(None) => Outcome::Transient,",
           "replace": "Cause::Busy(None) => Outcome::Permanent,",
           "defect": "Treats an unstated busy refusal as a permanent failure."
-        },
-        "w45-c02-reply-opens-named": {
-          "function": "rtdb_adapter_api::evidence::reply::reply_w45_step::opens_named",
-          "file": "rust/crates/adapter-api/src/evidence/reply/reply_w45_step.rs",
-          "find": "        Some(position) => position == opened,\n",
-          "replace": "        Some(position) => position <= opened,\n",
-          "defect": "Takes a frame of a later version for the one that the receipt names."
-        },
-        "w45-c02-reply-terminal-form": {
-          "function": "rtdb_adapter_api::evidence::reply::reply_w45_step::terminal_form",
-          "file": "rust/crates/adapter-api/src/evidence/reply/reply_w45_step.rs",
-          "find": "        Some(at) if at == 0 && bare => Terminal::Empty,\n",
-          "replace": "        Some(_) if bare => Terminal::Empty,\n",
-          "defect": "Takes the version of a nonempty database without a signed frame."
         },
         "w45-c07-batch-empty-genesis": {
           "function": "rtdb_adapter_api::proof::proof_w45_step::batch_fits",

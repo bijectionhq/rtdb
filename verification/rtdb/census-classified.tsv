@@ -273,7 +273,6 @@ rust/crates/adapter-api/src/evidence/reply.rs	inherited_page	shell	inherited_pag
 rust/crates/adapter-api/src/evidence/reply.rs	keeper_quorum	shell	projects the checked keeper variant into proof_suffices with the strict requirement and maps rejection to Downgrade
 rust/crates/adapter-api/src/evidence/reply.rs	refused	shell	checks same_database and decodes the recorded class and evidence for decision
 rust/crates/adapter-api/src/evidence/reply.rs	registry_comparison_base	shell	requires registry_comparison_frame and admit_writer before a signed origin can replace the cursor
-rust/crates/adapter-api/src/evidence/reply.rs	terminal_version	shell	compares both names with same_database, takes the arm of terminal_form, opens a signed frame under admit_writer and asks opens_named for its version
 rust/crates/adapter-api/src/evidence/reply.rs	unrecorded	shell	maps unsigned_header, unrecorded_refusal, judged_by_writer and is_fence_answer and projects the position only after same_database
 rust/crates/adapter-api/src/evidence/reply.rs	unrecorded_detail	shell	Lowers the wire refusal through unrecorded_refusal and writer_effect before rendering the admitted answer.
 rust/crates/adapter-api/src/evidence/request.rs	signed_key	shell	Decodes the wire key and refuses what whole_key does not return.
@@ -518,7 +517,6 @@ rust/crates/adapter-api/src/typed.rs	near_geometry	shell	Copies the WKB and opti
 rust/crates/adapter-api/src/typed.rs	nearness	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	of_component	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	order	shell	thin wire-codec wrapper delegating pure validation to typed_step
-rust/crates/adapter-api/src/typed.rs	place_selector	shell	Projects an admitted family or list of places into the selector oneof.
 rust/crates/adapter-api/src/typed.rs	predicate	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	projection	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	queries	shell	thin wire-codec wrapper delegating pure validation to typed_step
