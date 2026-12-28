@@ -96,6 +96,16 @@ pub fn config_bounds_valid(
         && !has_empty_accepted
 }
 
+/// A nonempty client list replaces the configured client as the source of admission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        empty_list ==> out == configured,
+        !empty_list ==> out == listed,
+))]
+pub fn client_admitted(empty_list: bool, listed: bool, configured: bool) -> bool {
+    if empty_list { configured } else { listed }
+}
+
 /// Whether an issuer URL has neither a query component nor a fragment component.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
@@ -218,17 +228,18 @@ pub fn retry_backoff_secs(leaves_unjudged: bool, pause_secs: u64) -> u64 {
     }
 }
 
-/// Normalizes the device-authorization wait interval, defaulting `0` to `5` seconds.
+/// Omission and zero take the default. A present field that failed to decode is refused.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == if raw_interval == 0u64 { DEFAULT_DEVICE_INTERVAL_SECS } else { raw_interval },
-        out >= 1u64,
+        out is None <==> field == Some(None),
+        field is None || field == Some(Some(0u64)) ==> out == Some(DEFAULT_DEVICE_INTERVAL_SECS),
+        field matches Some(Some(seconds)) ==> (seconds > 0 ==> out == Some(seconds)),
+        out matches Some(seconds) ==> seconds > 0,
 ))]
-pub fn device_interval_secs(raw_interval: u64) -> u64 {
-    if raw_interval == 0 {
-        DEFAULT_DEVICE_INTERVAL_SECS
-    } else {
-        raw_interval
+pub fn device_interval_secs(field: Option<Option<u64>>) -> Option<u64> {
+    match field {
+        None | Some(Some(0)) => Some(DEFAULT_DEVICE_INTERVAL_SECS),
+        Some(seconds) => seconds,
     }
 }
 

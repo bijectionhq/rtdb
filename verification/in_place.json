@@ -7534,6 +7534,7 @@
         "oidc"
       ],
       "required": {
+        "rtdb_auth::oidc::oidc_step::client_admitted": "rust/crates/auth/src/oidc/oidc_step.rs",
         "rtdb_auth::password::password_step::verified_digest": "rust/crates/auth/src/password/password_step.rs",
         "rtdb_auth::token::token_step::access_field": "rust/crates/auth/src/token/token_step.rs",
         "rtdb_auth::login_step::development_place": "rust/crates/auth/src/login_step.rs",
@@ -7637,6 +7638,20 @@
         "rtdb_auth::token::token_step::within_limit": "rust/crates/auth/src/token/token_step.rs"
       },
       "controls": {
+        "auth_configured_client_bypasses_list": {
+          "function": "rtdb_auth::oidc::oidc_step::client_admitted",
+          "file": "rust/crates/auth/src/oidc/oidc_step.rs",
+          "find": "if empty_list { configured } else { listed }",
+          "replace": "configured || listed",
+          "defect": "Admit the configured client even when an explicit client list excludes it."
+        },
+        "auth_invalid_interval_defaults": {
+          "function": "rtdb_auth::oidc::oidc_step::device_interval_secs",
+          "file": "rust/crates/auth/src/oidc/oidc_step.rs",
+          "find": "Some(seconds) => seconds,",
+          "replace": "Some(None) => Some(DEFAULT_DEVICE_INTERVAL_SECS),\n        Some(seconds) => seconds,",
+          "defect": "Treat a malformed polling interval as an omitted one."
+        },
         "auth_cache_failed_check": {
           "function": "rtdb_auth::password::password_step::verified_digest",
           "file": "rust/crates/auth/src/password/password_step.rs",
@@ -8141,8 +8156,8 @@
         "w12_oidc_step_device_interval_secs_keeps_zero": {
           "function": "rtdb_auth::oidc::oidc_step::device_interval_secs",
           "file": "rust/crates/auth/src/oidc/oidc_step.rs",
-          "find": "    if raw_interval == 0 {\n        DEFAULT_DEVICE_INTERVAL_SECS\n    } else {\n        raw_interval\n    }",
-          "replace": "    raw_interval",
+          "find": "None | Some(Some(0)) => Some(DEFAULT_DEVICE_INTERVAL_SECS),",
+          "replace": "None => Some(DEFAULT_DEVICE_INTERVAL_SECS),",
           "defect": "device_interval_secs allows 0-second wait interval."
         },
         "w12_oidc_step_device_slow_down_interval_no_increment": {

@@ -310,11 +310,6 @@ impl Provider {
         let discovery_url = Self::discovery_url(&exchange, &config.issuer_url)?;
         let discovery = exchange.request(&exchange.admit(&discovery_url)?, HttpMethod::Get);
         let discovered = Self::discover_endpoints(&exchange, discovery, &config).await?;
-        let accepted_client_credentials = if config.accepted_client_credentials.is_empty() {
-            [config.client_id.clone()].into()
-        } else {
-            config.accepted_client_credentials
-        };
         Ok(Arc::new(Self {
             issuer: config.issuer_url,
             audience,
@@ -326,7 +321,7 @@ impl Provider {
             client_id: config.client_id,
             client_secret: config.client_secret,
             max_proof_age: config.max_proof_age,
-            accepted_client_credentials,
+            accepted_client_credentials: config.accepted_client_credentials,
             rules: config.rules,
             grants: config.grants,
             monotonic,
@@ -568,7 +563,11 @@ impl Provider {
         id: &str,
         secret: &str,
     ) -> Result<ProvedAccount> {
-        if !self.accepted_client_credentials.contains(id) {
+        if !oidc_step::client_admitted(
+            self.accepted_client_credentials.is_empty(),
+            self.accepted_client_credentials.contains(id),
+            id == self.client_id.as_str(),
+        ) {
             return Err(proof_refused());
         }
         let (started_at, response) = self.token(fields([
@@ -609,10 +608,8 @@ impl Provider {
             return Err(Anomaly::from_code(crate::errors::FAILED, format!("Failed to obtain device info from {}", endpoint.0.authority()))
                 .with_context("status", response.status.into()));
         }
-        let interval = match response.body.get("interval") {
-            None => oidc_step::DEFAULT_DEVICE_INTERVAL_SECS,
-            Some(interval) => interval.as_u64().ok_or_else(|| invalid("OIDC device polling interval is invalid"))?,
-        };
+        let interval = oidc_step::device_interval_secs(response.body.get("interval").map(Value::as_u64))
+            .ok_or_else(|| invalid("OIDC device polling interval is invalid"))?;
         let url = string(&response.body, "verification_uri_complete")?;
         let code = string(&response.body, "device_code")?;
         let expires_at = expires_at(&response.body, started_at)?;
@@ -625,7 +622,7 @@ impl Provider {
             provider: Arc::clone(self),
             url: Url::parse(url).map_err(|_| invalid("OIDC verification URL is invalid"))?,
             code: Secret::new(code),
-            interval: Duration::from_secs(oidc_step::device_interval_secs(interval)),
+            interval: Duration::from_secs(interval),
             _reservation: reservation,
             expires_at,
             user: user.to_owned(),
@@ -810,6 +807,22 @@ mod issuer_exchange_tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn an_explicit_list_can_exclude_the_configured_client() {
+        assert!(oidc_step::client_admitted(true, false, true));
+        assert!(!oidc_step::client_admitted(true, false, false));
+        assert!(!oidc_step::client_admitted(false, false, true));
+        assert!(oidc_step::client_admitted(false, true, false));
+    }
+
+    #[test]
+    fn an_invalid_poll_interval_is_distinct_from_an_omitted_one() {
+        assert_eq!(oidc_step::device_interval_secs(None), Some(5));
+        assert_eq!(oidc_step::device_interval_secs(Some(None)), None);
+        assert_eq!(oidc_step::device_interval_secs(Some(Some(0))), Some(5));
+        assert_eq!(oidc_step::device_interval_secs(Some(Some(u64::MAX))), Some(u64::MAX));
+    }
 
     #[test]
     fn json_reservation_counts_containers_keys_and_nested_values_without_wrapping() {

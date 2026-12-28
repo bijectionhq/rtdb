@@ -23,6 +23,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::oidc_step::client_admitted": "rust/crates/auth/src/oidc/oidc_step.rs",
     "proof::memory_step::next_version": "rust/crates/blob/src/memory_step.rs",
     "proof::memory_step::readable": "rust/crates/blob/src/memory_step.rs",
     "proof::memory_step::active_hold": "rust/crates/blob/src/memory_step.rs",
@@ -153,6 +154,40 @@
     "proof::laws::directory_naming_slots_and_balance_sound": "verification/verus/w12_aigabw_steps/laws.rs"
   },
   "controls": {
+    "auth_configured_client_bypasses_list": {
+      "defect": "Admit the configured client even when an explicit client list excludes it.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/oidc_step.rs",
+          "find": "if empty_list { configured } else { listed }",
+          "replace": "configured || listed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/oidc_step.rs",
+          "function": "client_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "auth_invalid_interval_defaults": {
+      "defect": "Treat a malformed polling interval as an omitted one.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/oidc_step.rs",
+          "find": "Some(seconds) => seconds,",
+          "replace": "Some(None) => Some(DEFAULT_DEVICE_INTERVAL_SECS),\n        Some(seconds) => seconds,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/oidc_step.rs",
+          "function": "device_interval_secs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "unplaced_data_certificate": {
       "defect": "Admit a data process certificate without its storage domain.",
       "mutate": [
@@ -770,8 +805,8 @@
       "mutate": [
         {
           "file": "rust/crates/auth/src/oidc/oidc_step.rs",
-          "find": "    if raw_interval == 0 {\n        DEFAULT_DEVICE_INTERVAL_SECS\n    } else {\n        raw_interval\n    }",
-          "replace": "    raw_interval"
+          "find": "None | Some(Some(0)) => Some(DEFAULT_DEVICE_INTERVAL_SECS),",
+          "replace": "None => Some(DEFAULT_DEVICE_INTERVAL_SECS),"
         }
       ],
       "expect": [

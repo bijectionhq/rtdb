@@ -2977,7 +2977,7 @@ rust/crates/auth/src/lib.rs	verify_client_credentials	shell	Asks the provider to
 rust/crates/auth/src/lib.rs	verify_password	shell	Passes the account returned by prove_password to configured_proved for test callers.
 rust/crates/auth/src/oidc.rs	admit	shell	Passes each endpoint through the pinned egress policy and wraps the admitted destination or reports discovery failure.
 rust/crates/auth/src/oidc.rs	audience_matches	shell	Projects a scalar or array into members and folds audience_member, stopping on non-text and accepting only Some(true).
-rust/crates/auth/src/oidc.rs	authenticate_client_credentials	shell	Looks up the client in the accepted set, exchanges its credentials, reserves client_credentials_bytes and sends the parsed token and grant to authenticate_token.
+rust/crates/auth/src/oidc.rs	authenticate_client_credentials	shell	Supplies client list membership and the configured ID comparison to client_admitted before exchange, reservation and authenticate_token.
 rust/crates/auth/src/oidc.rs	authenticate_password	shell	Submits the password grant and uses http_status_ok before parsing and authenticating the returned token.
 rust/crates/auth/src/oidc.rs	authenticate_token	shell	Binds the subject returned by prove to the issuer and retains the token and grant for revalidation.
 rust/crates/auth/src/oidc.rs	await_login	shell	Polls under cancellation until the device deadline or an outcome from step_device_response.
@@ -2986,7 +2986,7 @@ rust/crates/auth/src/oidc.rs	bind	shell	Captures the configured egress policy, p
 rust/crates/auth/src/oidc.rs	body_limit	shell	Constructs the RESPONSE_TOO_LARGE refusal for an exchange over budget.
 rust/crates/auth/src/oidc.rs	client_for	shell	Borrows the configured client for password grants or the client identifier retained in the credentials grant.
 rust/crates/auth/src/oidc.rs	configured_policy	shell	Uses grant_subject to scope the grant lookup to this issuer and supplies the result to AccessPolicy::for_account.
-rust/crates/auth/src/oidc.rs	device	shell	Posts the device request, parses the verification URL and reserves device_memory_bytes before storing the normalized polling interval.
+rust/crates/auth/src/oidc.rs	device	shell	Posts the device request, decodes the optional polling field through device_interval_secs and reserves device_memory_bytes for the retained authorization.
 rust/crates/auth/src/oidc.rs	discover_endpoints	shell	Checks status with http_status_ok and issuer with is_text, then sends advertised URLs to the bound exchange for admission.
 rust/crates/auth/src/oidc.rs	discovery_failed	shell	Wraps discovery diagnostics in OIDC_DISCOVERY.
 rust/crates/auth/src/oidc.rs	discovery_url	shell	Admits and parses the issuer URL, applies issuer_url_clean and appends the discovery path.
@@ -2999,7 +2999,7 @@ rust/crates/auth/src/oidc.rs	form_component	shell	Uses the URL form serializer t
 rust/crates/auth/src/oidc.rs	invalid	shell	Wraps a provider response diagnostic in INVALID_RESPONSE.
 rust/crates/auth/src/oidc.rs	json_bytes	shell	Walks the parsed tree and passes container capacities, key sizes and recursive totals to json_storage and json_member.
 rust/crates/auth/src/oidc.rs	jwt_claims	shell	Uses read_header to distinguish opaque tokens, fetches the configured key set for signed tokens and delegates signature validation to verified_claims.
-rust/crates/auth/src/oidc.rs	open	shell	Validates configuration, binds the issuer exchange and stores the discovered endpoints and accepted clients, defaulting an empty client set to the configured client.
+rust/crates/auth/src/oidc.rs	open	shell	Validates configuration, binds the issuer exchange and stores the discovered endpoints and the original client list for client_admitted.
 rust/crates/auth/src/oidc.rs	parse	shell	Reads token fields, applies expires_at and refresh_secret and reserves token_memory_bytes before storing the secrets.
 rust/crates/auth/src/oidc.rs	post_form	shell	Reserves form_encoded_capacity over form_capacity_step, serializes the fields and transfers the reservation with the request body.
 rust/crates/auth/src/oidc.rs	proof_deadline	shell	Applies time_left to the decoded times and caps the monotonic deadline at the proof limit.
