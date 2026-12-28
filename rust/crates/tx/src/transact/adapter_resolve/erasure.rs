@@ -8,7 +8,7 @@ use erasure_step as step;
 #[path = "erasure_w33_step.rs"]
 mod erasure_w33_step;
 
-use super::{*, lowering::{EngineOp, TypedBatch, erase_posted, lower_onto, lowered}, part_room::{charge_versions, history_probe, may_limit_history, retire_numbered_posting, row_complete, rows_to_read, units_left, versions_that_fit}};
+use super::{*, lowering::{EngineOp, TypedBatch, erase_posted, lower_onto, lowered}, part_room::{charge_versions, history_limit, history_probe, retire_numbered_posting, row_complete, rows_to_read, units_left, versions_that_fit}};
 use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, Told};
 use rtdb_typed_model::submit::RowEnds;
 use rtdb_storage_encoding::key_id::KeyId;
@@ -41,8 +41,7 @@ pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, D
     let named = all_read(named.into_iter().flat_map(|(name, _, keys)| keys.into_keys().map(move |key| (name.clone(), key))).map(|row| {
         let table = row.0.table_ref();
         let iid = view.reads.entity_iid(&table, &entity_id(&row.1))?;
-        let within = may_limit_history(changed.contains(&row));
-        let most = if within { part } else { usize::MAX };
+        let most = history_limit(changed.contains(&row), part);
         let units = std::sync::Arc::clone(&digests);
         Ok((row, view.reads.carriers(CarrierRead { table, iid, units, told: Told::Sought, emptied: false, most })?))
     }));

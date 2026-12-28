@@ -9,9 +9,9 @@
   "required_functions": {
     "proof::laws::retirement_checks_both_suffixes": "verification/verus/erase_part/laws.rs",
     "proof::part_room::retire_numbered_posting": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
-    "proof::laws::history_limit_requires_an_ordinary_row": "verification/verus/erase_part/laws.rs",
+    "proof::laws::changed_rows_keep_every_version": "verification/verus/erase_part/laws.rs",
     "proof::laws::a_part_finishes_only_the_entire_row": "verification/verus/erase_part/laws.rs",
-    "proof::part_room::image_required": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+    "proof::part_room::history_limit": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
     "proof::part_room::may_limit_history": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
     "proof::part_room::row_complete": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
     "proof::part_room::versions_that_fit": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
@@ -26,6 +26,23 @@
     "proof::part_room::remove_posting": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs"
   },
   "controls": {
+    "forget_the_change_at_the_probe": {
+      "defect": "Supply the unchanged status for every probed row.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_part/laws.rs",
+          "find": "crate::part_room::history_limit(changed, probe)",
+          "replace": "crate::part_room::history_limit(false, probe)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_part/laws.rs",
+          "function": "changed_rows_keep_every_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "another_digest_supplies_the_carrier_bit": {
       "defect": "The first digest authorizes removal of a different unit that a later version needs.",
       "mutate": [{
@@ -39,19 +56,19 @@
         "category": "postcondition not satisfied"
       }]
     },
-    "wrong_image_required": {
-      "defect": "A hold without a lift reads only names.",
+    "wrong_history_limit": {
+      "defect": "Truncate a changed row at the part probe.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
-          "find": "    hold || copies",
-          "replace": "    hold && copies"
+          "find": "if may_limit_history(changed) { probe } else { usize::MAX }",
+          "replace": "if may_limit_history(changed) { probe } else { probe }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
-          "function": "image_required",
+          "function": "history_limit",
           "category": "postcondition not satisfied"
         }
       ]

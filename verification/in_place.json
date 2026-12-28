@@ -110040,7 +110040,7 @@
         "rtdb_tx::transact::adapter_resolve::page_step::sweeps": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
         "rtdb_tx::transact::adapter_resolve::part_room::charge_versions": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
         "rtdb_tx::transact::adapter_resolve::part_room::history_probe": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
-        "rtdb_tx::transact::adapter_resolve::part_room::image_required": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+        "rtdb_tx::transact::adapter_resolve::part_room::history_limit": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
         "rtdb_tx::transact::adapter_resolve::part_room::may_limit_history": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
         "rtdb_tx::transact::adapter_resolve::part_room::remove_posting": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
         "rtdb_tx::transact::adapter_resolve::part_room::retire_numbered_posting": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
@@ -110899,11 +110899,11 @@
           "find": "{ count as usize + 1 }",
           "replace": "{ count as usize }"
         },
-        "erase_part_wrong_image_required": {
-          "function": "rtdb_tx::transact::adapter_resolve::part_room::image_required",
+        "erase_part_wrong_history_limit": {
+          "function": "rtdb_tx::transact::adapter_resolve::part_room::history_limit",
           "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
-          "find": "    hold || copies",
-          "replace": "    hold && copies"
+          "find": "if may_limit_history(changed) { probe } else { usize::MAX }",
+          "replace": "if may_limit_history(changed) { probe } else { probe }"
         },
         "erase_part_wrong_may_limit_history": {
           "function": "rtdb_tx::transact::adapter_resolve::part_room::may_limit_history",

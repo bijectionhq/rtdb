@@ -230,9 +230,9 @@ pub(super) fn units_left(carried: &[Vec<usize>], later: &[usize], named: usize, 
 #[cfg(verus_keep_ghost)]
 verus! {
 
-// lean-link: erase_part = RTDB.Erase.PartRead.imageRequired
-pub open spec fn image_required_spec(copies: bool, hold: bool) -> bool {
-    copies || hold
+// lean-link: erase_part = RTDB.Erase.PartRead.historyLimit
+pub open spec fn history_limit_spec(changed: bool, probe: usize, full: usize) -> usize {
+    if changed { full } else { probe }
 }
 
 // lean-link: erase_part = RTDB.Erase.PartRead.mayLimitHistory
@@ -255,10 +255,12 @@ pub open spec fn row_complete_spec(named: usize, loaded: usize, beyond: usize) -
 
 }
 
-/// Holding a copy and lifting it both require the row image.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == image_required_spec(copies, hold)))]
-pub(super) fn image_required(copies: bool, hold: bool) -> bool {
-    hold || copies
+/// A row changed by this submission must expose its entire carrier history.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == history_limit_spec(changed, probe, usize::MAX),
+))]
+pub(super) fn history_limit(changed: bool, probe: usize) -> usize {
+    if may_limit_history(changed) { probe } else { usize::MAX }
 }
 
 /// Only a names-only read of an unchanged application row can defer versions.
@@ -301,6 +303,14 @@ mod tests {
         assert!(!remove_posting(None));
         assert!(!remove_posting(Some(true)));
         assert!(remove_posting(Some(false)));
+    }
+
+    #[test]
+    fn changed_rows_read_past_the_probe() {
+        let probe = history_probe(64, 32);
+        assert_eq!(history_limit(false, probe), 3);
+        assert_eq!(history_limit(true, probe), usize::MAX);
+        assert_eq!(history_limit(false, usize::MAX), usize::MAX);
     }
 
     #[test]

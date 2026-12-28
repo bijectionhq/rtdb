@@ -1091,7 +1091,7 @@ The table says what is registered. A run record says what passed.
 | [`erase_mark`](../verus/erase_mark/area.json) | 29 | 32 | `rust/crates/erase-ledger/src/masking_mark/decision.rs` |
 | [`erase_notice`](../verus/erase_notice/area.json) | 19 | 13 | `rust/crates/query/src/changes/past_restore.rs`, `rust/crates/typed-model/src/changes/erase_notice.rs` |
 | [`erase_only`](../verus/erase_only/area.json) | 3 | 4 | `rust/crates/adapter-services/src/protocol/native/erasure.rs`, `rust/crates/query/src/submit/erase_only.rs` |
-| [`erase_part`](../verus/erase_part/area.json) | 17 | 19 | `rust/crates/tx/src/transact/adapter_resolve/part_room.rs` |
+| [`erase_part`](../verus/erase_part/area.json) | 17 | 20 | `rust/crates/tx/src/transact/adapter_resolve/part_room.rs` |
 | [`erase_relatives`](../verus/erase_relatives/area.json) | 19 | 16 | `rust/crates/erase-ledger/src/retirement/head_step.rs`, `rust/crates/unit-store/src/lineage/beside_loss.rs` |
 | [`erase_search`](../verus/erase_search/area.json) | 6 | 4 | `rust/crates/erasure/src/passes/erasure/plan/search_step.rs` |
 | [`erase_turn`](../verus/erase_turn/area.json) | 6 | 4 | `rust/crates/typed-memory/src/memory/erase_turn.rs` |

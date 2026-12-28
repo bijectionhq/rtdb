@@ -42,11 +42,11 @@
     "theorem": "link_dropped_with_index"
   },
   {
-    "name": "skip_the_image_when_only_copies_remain",
+    "name": "truncate_a_changed_row",
     "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
-    "find": "    copies || hold",
-    "replace": "hold",
-    "theorem": "link_image_required_spec"
+    "find": "    if changed { full } else { probe }",
+    "replace": "    probe",
+    "theorem": "link_history_limit_spec"
   },
   {
     "name": "limit_a_changed_history",
@@ -77,11 +77,11 @@
     "theorem": "link_count_debt_spec"
   },
   {
-    "name": "a_lift_skips_the_image",
+    "name": "discard_the_unchanged_row_probe",
     "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
-    "find": "    copies || hold",
-    "replace": "    copies || (hold && copies)",
-    "theorem": "link_image_required_spec"
+    "find": "    if changed { full } else { probe }",
+    "replace": "    full",
+    "theorem": "link_history_limit_spec"
   },
   {
     "name": "never_limit_an_unchanged_history",

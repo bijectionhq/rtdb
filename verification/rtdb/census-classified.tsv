@@ -34078,7 +34078,7 @@ rust/crates/tx/src/transact/adapter_resolve/erasure.rs	lower_erased	shell	Lowers
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	name_versions	shell	Projects the versions, ends and remainder that one bounded history holds.
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	named_ops	shell	Reads the rows of one part, each through its own definition, and passes them on to lower_erased.
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	names	shell	Looks up the name of an event in the named versions.
-rust/crates/tx/src/transact/adapter_resolve/erasure.rs	part_versions	shell	Seeks the posted rows of the named units or of one copy, and passes them on with what fill_part asks of each history.
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	part_versions	shell	Seeks the named digests in live and dropped tables and passes each row and its posting digests to fill_part.
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	read	shell	Reads the history of one row and passes the ended event, the slices and the untold columns to expiry_source and settled_rows.
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	read_posted	shell	Reads the bounded history of each posted row in one round, in the order of the rows.
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	resolution_ops	shell	Passes the unit set, cut and byte budget to named_ops
@@ -34086,7 +34086,7 @@ rust/crates/tx/src/transact/adapter_resolve/erasure.rs	settle_ended	shell	Feeds 
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	slices	shell	Leaves to counts_slices whether slices are settled, and projects the visible slices that the erase names.
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	take	shell	Numbers the units of the versions in their order and passes the counts to version_charge, versions_that_fit, row_complete, units_left, charge_versions and retire_numbered_posting.
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	unerased_carriers	shell	Stops at the erase marker and retains operations selected by carries_units
-rust/crates/tx/src/transact/adapter_resolve/erasure.rs	unit_versions	shell	Reads the image_required partition in full and requests a bounded history only for may_limit_history rows, forwarding failed reads, ends and beyond counts. The erased-units shell binds the partition and limits.
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	unit_versions	shell	Projects changed row membership and the part probe into history_limit, reads matching carriers, and forwards each history to name_versions.
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	untold	shell	Passes the event on to untold with its own table.
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	version_at	shell	Projects the name of a stored version.
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	versions	shell	Looks up the supplied row key in bound evidence and returns EvidenceUnavailable on a miss

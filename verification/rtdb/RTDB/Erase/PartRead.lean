@@ -1,16 +1,15 @@
 namespace RTDB.Erase.PartRead
 
-def imageRequired (copies hold : Bool) : Prop := copies = true ∨ hold = true
+def historyLimit (changed : Bool) (probe full : Nat) : Nat := if changed then full else probe
 
-def mayLimitHistory (changed system : Bool) : Prop := changed = false ∧ system = false
+def mayLimitHistory (changed : Bool) : Prop := changed = false
 
 def rowComplete (named loaded beyond : Nat) : Prop := named = loaded ∧ beyond = 0
 
-theorem a_limited_read_is_ordinary {copies hold changed system : Bool}
-    (names : ¬ imageRequired copies hold) (limited : mayLimitHistory changed system) :
-    copies = false ∧ hold = false ∧ changed = false ∧ system = false := by
-  simp [imageRequired] at names
-  exact ⟨names.1, names.2, limited⟩
+theorem a_short_read_requires_an_unchanged_row (changed : Bool) {probe full : Nat}
+    (short : historyLimit changed probe full < full) :
+    mayLimitHistory changed ∧ historyLimit changed probe full = probe := by
+  cases changed <;> simp [historyLimit, mayLimitHistory] at *
 
 theorem a_completed_row_names_all_versions {named loaded beyond : Nat}
     (done : rowComplete named loaded beyond) : named = loaded + beyond := by

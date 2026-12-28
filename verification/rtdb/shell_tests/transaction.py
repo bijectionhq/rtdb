@@ -790,13 +790,13 @@ class TransactionShellTests(ShellCase):
 
     def test_an_erase_by_unit_reaches_the_rows_that_no_live_table_shows(self):
         for shell, law, original, mutants in (
-            ("erased-units", "carrier images respect the generation and a put supplies its own written basis",
-             "step::put_definition(old, defined)", ("step::put_definition(false, defined)",)),
-            ("erased-units", "carrier images respect the generation and a put supplies its own written basis",
-             "None => (cells::attached_units(stored, name)?, None, Some(event.as_ref()))",
-             ("None => (BTreeSet::new(), None, Some(event.as_ref()))", "None => (cells::attached_units(stored, name)?, None, None)")),
-            ("erased-units", "carrier images respect the generation and a put supplies its own written basis",
-             "step::carrier_origin(written, version.version)", ("step::carrier_origin(None, version.version)", "step::carrier_origin(written, 0)")),
+            ("erased-units", "only a selected put at the erase cut supplies the ended row and its stored interval",
+             "versions.contains(&VersionAt { system_from: event.system_from,", ("versions.contains(&VersionAt { system_from: at,",)),
+            ("erased-units", "only a selected put at the erase cut supplies the ended row and its stored interval",
+             "event.header().ordinal() }))", ("0 }))",)),
+            ("erased-units", "only a selected put at the erase cut supplies the ended row and its stored interval",
+             "cells::erased_row(self.defined, self.key, event.valid_time, stored, &self.untold(event))",
+             ("cells::erased_row(self.defined, self.key, event.valid_time, stored, &BTreeSet::new())",)),
             ("erased-units", "only complete ended rows supply expiry groups and damaged erased rows are checked for count debt",
              "step::expiry_source(defined.def.expires, lacks.len(), ended)",
              ("step::expiry_source(defined.def.expires, 0, ended)", "step::expiry_source(true, lacks.len(), ended)")),
@@ -805,15 +805,15 @@ class TransactionShellTests(ShellCase):
             ("erased-units", "each digest checks its own carrier bit across both suffixes",
              "retire_numbered_posting(&left, *number)", ("retire_numbered_posting(&left, 0)", "true")),
             ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
-             "image_required(copies, name.is_retention_hold())", ("image_required(copies, false)", "image_required(false, name.is_retention_hold())")),
+             "told: Told::Sought, emptied: false, most", ("told: Told::Sought, emptied: true, most",)),
             ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
              "row_complete(room, versions.len(), *beyond)", ("row_complete(room, versions.len(), 0)", "row_complete(room, room, *beyond)")),
             ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
              ".chain(dropped.iter().map(|name| (name, None)))", ("",)),
             ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
-             "let within = may_limit_history(changed.contains(&row),", ("let within = may_limit_history(false,",)),
+             "history_limit(changed.contains(&row), part)", ("history_limit(false, part)", "history_limit(true, part)")),
             ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
-             "unerased_carriers(unmasked_generation(view, &table, 0, events))", ("unerased_carriers(unmasked(view, &table, events))",)),
+             "step::dropped_with_index(definitions.contains_key(name),", ("step::dropped_with_index(false,",)),
             ("erased-units", "an erase by unit seeks its postings and versions from version zero, also below a drop",
              "Reader::new(head, storage, at, memory)?.from_valid(valid_from);",
              ("Reader::new(head, storage, at, memory)?.from_valid(valid_from).showing_from(1);",)),
@@ -829,9 +829,9 @@ class TransactionShellTests(ShellCase):
     def test_member_resolution_requires_an_exact_attachment_digest(self):
         law = "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)"
         for original, mutants in (
-            ("units.iter().map(index::digest_entries).collect::<Vec<KeyRange>>()", ("Vec::new()",)),
-            ("Names::Copies(unit) => ([*unit].into(), Told::Every)", ("Names::Copies(_) => (BTreeSet::new(), Told::Every)",)),
-            ("matches!(names, Names::Units(_));", ("false;",)),
+            ("names.iter().map(index::digest_entries).collect()", ("Vec::new()",)),
+            ("std::sync::Arc::new(names.clone())", ("std::sync::Arc::new(BTreeSet::new())",)),
+            ("told: Told::Sought, emptied: true,", ("told: Told::Sought, emptied: false,",)),
             ("left.take(key.len(), carriers, found)", ("left.take(key.len(), carriers, &BTreeSet::new())",)),
             ("if !whole { return Ok((part, true)); }", ("if !whole { return Ok((part, false)); }",)),
         ):

@@ -5,12 +5,12 @@ namespace RTDB.Link.erase_part
 
 open RTDB.Erase
 
-theorem link_image_required_spec (copies hold : Bool) :
-    image_required_spec copies hold ↔ PartRead.imageRequired copies hold := by
-  cases copies <;> cases hold <;> simp [image_required_spec, PartRead.imageRequired]
+theorem link_history_limit_spec (changed : Bool) (probe full : Nat) :
+    history_limit_spec changed probe full = PartRead.historyLimit changed probe full := by
+  cases changed <;> simp [history_limit_spec, PartRead.historyLimit]
 
 theorem link_may_limit_history_spec (changed : Bool) :
-    may_limit_history_spec changed ↔ PartRead.mayLimitHistory changed false := by
+    may_limit_history_spec changed ↔ PartRead.mayLimitHistory changed := by
   cases changed <;> simp [may_limit_history_spec, PartRead.mayLimitHistory]
 
 theorem link_row_complete_spec (named loaded beyond : Nat) :
@@ -48,7 +48,8 @@ theorem link_count_debt_spec (missing erased : Nat) :
 #print axioms PartRead.later_units_keep_the_match
 #print axioms PartRead.inherited_sample_keeps_its_writer
 #print axioms link_remove_posting_spec
-#print axioms link_image_required_spec
+#print axioms link_history_limit_spec
+#print axioms PartRead.a_short_read_requires_an_unchanged_row
 #print axioms link_may_limit_history_spec
 #print axioms link_row_complete_spec
 

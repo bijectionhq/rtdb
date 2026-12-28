@@ -18,11 +18,16 @@ fn retirement_checks_both_suffixes(
     assert(retired <==> (unit < units && !carried_from(carried@, named as int, unit) && !later@.contains(unit)));
 }
 
-/// Only ordinary, unchanged rows can take the bounded names-only path.
-fn history_limit_requires_an_ordinary_row(copies: bool, hold: bool, changed: bool, system: bool) {
-    let image = crate::part_room::image_required(copies, hold);
-    let limited = crate::part_room::may_limit_history(changed, system);
-    assert(!image && limited ==> !copies && !hold && !changed && !system);
+/// Even a zero budget cannot truncate the history of a changed row.
+fn changed_rows_keep_every_version(changed: bool, budget: u64, each: u64) -> (limit: usize)
+    requires each > 0,
+    ensures
+        limit > 0,
+        changed ==> limit == usize::MAX,
+        !changed && budget < each ==> limit == 1,
+{
+    let probe = crate::part_room::history_probe(budget, each);
+    crate::part_room::history_limit(changed, probe)
 }
 
 /// Taking every loaded version still leaves a continuation if the reader reported a suffix.
