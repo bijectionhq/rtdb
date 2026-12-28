@@ -247,7 +247,7 @@ fn joins_reject_extra_left_columns_bad_right_order_scores_and_continuations() {
     assert!(!admits(&query, false, region, Some(cursor(2, cell, 0.0))));
     query.shape = Shape::NearestJoin {
         left: Box::new(Shape::Spatial { index: "geo".into(), area, project, limit: 1, after: None }),
-        origin: "location".into(), right, per: 2, radius_m: F64(10.0), after: None,
+        origin: "location".into(), right, per: 2, radius_m: Some(F64(10.0)), after: None,
     };
     let nearest = vec![hit(2, 1.0), hit(3, 2.0)];
     assert!(admits(&query, false, nearest.clone(), Some(cursor(3, 0, 2.0))));
@@ -257,6 +257,18 @@ fn joins_reject_extra_left_columns_bad_right_order_scores_and_continuations() {
     assert!(!admits(&query, false, vec![hit(2, 1.0)], Some(cursor(2, 0, 1.0))));
     assert!(!admits(&query, false, nearest.clone(), Some(cursor(2, 0, 1.0))));
     assert!(!admits(&query, false, nearest, Some(cursor(3, cell, 2.0))));
+
+    let Shape::NearestJoin { radius_m, .. } = &mut query.shape else { unreachable!() };
+    *radius_m = None;
+    let far = vec![hit(2, 0.0), hit(3, 5_000_000.0)];
+    assert!(admits(&query, false, far.clone(), Some(cursor(3, 0, 5_000_000.0))));
+    assert!(!admits(&query, false, far.clone(), Some(cursor(2, 0, 0.0))));
+    assert!(!admits(&query, false, vec![hit(3, 11.0), hit(2, 1.0)], None));
+    assert!(!admits(&query, false, vec![hit(3, 11.0)], Some(cursor(3, 0, 11.0))));
+    for score in [-1.0, f64::INFINITY, f64::NAN] {
+        assert!(!admits(&query, false, vec![hit(2, score)], None));
+        assert!(!admits(&query, false, far.clone(), Some(cursor(3, 0, score))));
+    }
 }
 
 #[test]
@@ -284,7 +296,7 @@ fn nearest_rows_admit_only_the_projected_order_and_its_matching_keyset() {
             project: Projection::Columns(["text".into()].into()), limit: 2, after: None,
         }),
         right: JoinRight { predicate: query.predicate.clone(), index: "geo".into(), project: Projection::All, staged: Default::default() },
-        origin: "location".into(), per: 2, radius_m: F64(10.0), after: Some(cursor("z", 1)),
+        origin: "location".into(), per: 2, radius_m: Some(F64(10.0)), after: Some(cursor("z", 1)),
     };
     let hit = |text: &str, id| {
         let row = Row {

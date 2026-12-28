@@ -284,7 +284,10 @@
 -- Even when the projection hides an ordered field, the returned keyset must retain the final row's identity and applicable ties.
 -- The v1 adapter reserves the left Text index U+0000 followed by rtdb.rows.v1 for Rows, with the JSON OrderKey list in query and the ordinary projection and limit fields.
 -- A row position uses the same tag in the left cursor ranking and a protobuf Keyset in primary_key, with no other nested fields.
--- A nearest join lists for each left row its nearest right rows, up to its count or all within the radius. Rows at one distance are ordered by the rest of their position, so ties at the count are decided the same way on every read.
+-- A nearest join lists up to its count of nearest eligible right rows for each left row.
+-- The optional v1 radius field distinguishes no ceiling from a closed zero-metre ceiling.
+-- Scores and continuation distances must be finite, nonnegative and within any supplied ceiling.
+-- Rows at one distance are ordered by the rest of their position, so ties at the count are decided the same way on every read.
 -- A byte ceiling that would cut such a list short refuses the page, because no page reads the rest of it.
 -- Spatial and nearest joins share one byte ceiling across the left page and all right pages, including the footprints of empty probes.
 -- A join that exceeds the ceiling refuses before the next query runs, even when its left page has no rows.

@@ -1444,15 +1444,21 @@ fn nearest_rows_preserve_order_projection_and_the_outer_keyset_through_protobuf(
                     OrderKey { column: Column::Field("name".into()), descending: true },
                 ],
             }),
-            origin: "pickup".into(), radius_m: F64(10_000.0), per: 5, after,
+            origin: "pickup".into(), radius_m: Some(F64(10_000.0)), per: 5, after,
             right: JoinRight {
                 predicate: selection_predicate(), index: "geo".into(), project: Projection::All, staged: Default::default(),
             },
         },
     };
-    for asked in [request(None), request(Some(cursor.clone()))] {
-        let wire = protobuf(query_to_wire(&asked, None).unwrap());
-        assert_eq!(query(&wire).unwrap().query, asked);
+    for radius in [None, Some(0.0), Some(10_000.0)] {
+        for mut asked in [request(None), request(Some(cursor.clone()))] {
+            let Shape::NearestJoin { radius_m, .. } = &mut asked.shape else { unreachable!() };
+            *radius_m = radius.map(F64);
+            let wire = protobuf(query_to_wire(&asked, None).unwrap());
+            let Some(proto::query::Shape::NearestJoin(join)) = &wire.shape else { unreachable!() };
+            assert_eq!(join.radius_m, radius);
+            assert_eq!(query(&wire).unwrap().query, asked);
+        }
     }
     let mut wire = protobuf(encode::join_cursor_to_wire(&cursor));
     assert_eq!(join_cursor(&wire).unwrap(), cursor);

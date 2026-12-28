@@ -348,7 +348,7 @@ fn both_joins_share_one_ceiling_across_the_left_and_two_right_pages() {
         },
         Shape::NearestJoin {
             left: Box::new(Shape::Spatial { index: "geo".into(), area, project: Projection::All, limit: 2, after: None }),
-            origin: "location".into(), right, radius_m: F64(100.0), per: 2, after: None,
+            origin: "location".into(), right, radius_m: Some(F64(100.0)), per: 2, after: None,
         },
     ] {
         let request = Query { shape, ..text() };
@@ -391,7 +391,7 @@ fn nearest_location() -> Query {
         project: Projection::All, limit: 1, after: None,
     };
     Query {
-        shape: Shape::NearestJoin { left: Box::new(left), origin: "location".into(), right, radius_m: F64(1.0), per: 1, after: None },
+        shape: Shape::NearestJoin { left: Box::new(left), origin: "location".into(), right, radius_m: Some(F64(1.0)), per: 1, after: None },
         ..text()
     }
 }
@@ -507,7 +507,7 @@ fn joins_charge_only_emitted_left_projections_even_when_resuming_with_a_skip() {
     let nearest = Query {
         shape: Shape::NearestJoin {
             left: Box::new(Shape::Spatial { index: "geo".into(), area, project, limit: 2, after: None }),
-            origin: "location".into(), right, radius_m: F64(100.0), per: 1, after: None,
+            origin: "location".into(), right, radius_m: Some(F64(100.0)), per: 1, after: None,
         },
         ..text()
     };
@@ -644,3 +644,50 @@ fn ordered_nearest_pages_filtered_rows_without_a_left_spatial_index_and_charges_
     assert_eq!(result.result.work[0].join.unwrap().right_probes, 0);
 }
 
+
+#[test]
+fn unbounded_ordered_nearest_expands_from_a_point_or_the_nearest_part_of_a_line() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let mut orders = definition_with_locations(false);
+    orders.columns.push(ColumnDef { name: "route".into(), ty: ColumnType::Geometry, nullable: true, backfill: None });
+    let mut drivers = definition_with_locations(true);
+    drivers.table = TableName::new("app", "drivers").unwrap();
+    apply(&mut db, 1, vec![Mutation::Define(orders), Mutation::Define(drivers.clone())]);
+    let driver = |id, lon| {
+        let Mutation::Put { row, .. } = put_scoped_vector(location(id, lon, "free", 1, b"a")) else { unreachable!() };
+        Mutation::Put { table: drivers.table.clone(), row }
+    };
+    let mut order = location(1, 0.0, "open", 1, b"a");
+    let line = Geometry::new(Kind::LineString, Coords::Points(vec![[0.0, 0.0], [10.0, 0.0]]), GeometrySpace::wgs84_xy());
+    order.columns.insert("route".into(), Value::Geometry(line.wkb()));
+    apply(&mut db, 2, vec![
+        put_scoped_vector(order), put_scoped_vector(location(2, 20.0, "open", 2, b"a")),
+        driver(7, -2.0), driver(8, 11.0), driver(9, 20.0),
+    ]);
+    for (column, expected) in [("location", [7, 8]), ("route", [8, 7])] {
+        let mut request = ordered_nearest(1);
+        let Shape::NearestJoin { origin, radius_m, per, .. } = &mut request.shape else { unreachable!() };
+        *origin = column.into();
+        *radius_m = None;
+        *per = 2;
+        let first = read(&db, request.clone(), &ScopeFilter::Database);
+        let Answer::Joined { left, right, resume: Some(next), .. } = &first.result.answers[0].answer else { panic!("first page") };
+        assert_eq!(left.rows[0].0.0.key.suffix, [1]);
+        assert!(!left.rows[0].0.0.columns.contains_key(column));
+        assert_eq!(right[0].rows.iter().map(|((row, _), _)| row.key.suffix[0]).collect::<Vec<_>>(), expected);
+        assert!(right[0].rows[0].1.0 > 100_000.0 && right[0].rows[0].1.0 < right[0].rows[1].1.0);
+        assert!(right[0].resume.is_some() && next.right.is_none() && next.skip == 0);
+        let Shape::NearestJoin { after, .. } = &mut request.shape else { unreachable!() };
+        *after = Some(next.clone());
+        let last = read(&db, request.clone(), &ScopeFilter::Database);
+        let Answer::Joined { right, resume: None, .. } = &last.result.answers[0].answer else { panic!("last page") };
+        if column == "route" {
+            assert!(right[0].rows.is_empty());
+        } else {
+            assert_eq!(right[0].rows[0].1, F64(0.0));
+        }
+        let Shape::NearestJoin { radius_m, .. } = &mut request.shape else { unreachable!() };
+        *radius_m = Some(F64(0.0));
+        assert!(complete(db.read(&[request], None, &ScopeFilter::Database, 1 << 24, Timestamp(20), None)).is_err());
+    }
+}

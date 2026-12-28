@@ -1077,7 +1077,7 @@ fn decode_nearest_join_shape(join: &proto::query::NearestJoin) -> Result<Shape, 
     Ok(Shape::NearestJoin {
         left: Box::new(left), origin: join.origin.clone(),
         right: join_right(join.right.as_ref().ok_or_else(|| invalid("a correlated nearest read names its right side"))?)?,
-        radius_m: said("nearest_join.radius_m", join.radius_m)?, per: join.per,
+        radius_m: join.radius_m.map(F64), per: join.per,
         after: join.after.as_ref().map(join_cursor).transpose()?,
     })
 }

@@ -290,7 +290,7 @@ fn left_page_fault(left: LeftPage, rows: u32) -> Option<LeftFault> {
     ensures out == match left_issue(left, rows) {
         Some(issue) => Some(NearestFault::Left(issue)),
         None => if per == 0 || per > cap { Some(NearestFault::Per) }
-            else if !admission::valid_distance_spec(radius) { Some(NearestFault::Radius) }
+            else if !sound_distance(radius) { Some(NearestFault::Radius) }
             else if scope.section_cursor { Some(NearestFault::Section) }
             else if scope.left_membership || scope.right_membership { Some(NearestFault::Membership) }
             else if inside(cursor) { Some(NearestFault::Cursor) }
@@ -298,11 +298,11 @@ fn left_page_fault(left: LeftPage, rows: u32) -> Option<LeftFault> {
     },
 ))]
 pub(super) fn nearest_fault(
-    left: LeftPage, rows: u32, per: u32, cap: u32, radius: u64, scope: Scope, cursor: Option<(u32, bool)>,
+    left: LeftPage, rows: u32, per: u32, cap: u32, radius: Option<u64>, scope: Scope, cursor: Option<(u32, bool)>,
 ) -> Option<NearestFault> {
     if let Some(issue) = left_page_fault(left, rows) { return Some(NearestFault::Left(issue)); }
     if !admission::join_limit(per, cap) { return Some(NearestFault::Per); }
-    if !distance_is_sound(Some(radius)) { return Some(NearestFault::Radius); }
+    if !distance_is_sound(radius) { return Some(NearestFault::Radius); }
     if scope.section_cursor { return Some(NearestFault::Section); }
     if !names_places(scope) { return Some(NearestFault::Membership); }
     if is_inside(cursor) { return Some(NearestFault::Cursor); }
@@ -383,8 +383,12 @@ mod tests {
 
     #[test]
     fn a_nearest_join_requires_a_whole_left_ranking_and_completes_every_probe() {
-        let ask = |left, cursor| nearest_fault(left, 32, 64, 64, (-0.0f64).to_bits(), NAMED, cursor);
+        let ask = |left, cursor| nearest_fault(left, 32, 64, 64, Some((-0.0f64).to_bits()), NAMED, cursor);
         assert!(ask(LeftPage::Ranked(32), Some((0, false))).is_none());
+        assert!(nearest_fault(LeftPage::Ranked(1), 32, 1, 64, None, NAMED, None).is_none());
+        for radius in [f64::INFINITY, f64::NAN, -1.0] {
+            assert!(matches!(nearest_fault(LeftPage::Ranked(1), 32, 1, 64, Some(radius.to_bits()), NAMED, None), Some(NearestFault::Radius)));
+        }
         assert!(matches!(ask(LeftPage::Ranked(32), Some((0, true))), Some(NearestFault::Cursor)));
         assert!(matches!(ask(LeftPage::Ranked(1), Some((1, false))), Some(NearestFault::Cursor)));
         assert!(matches!(ask(LeftPage::Ranked(0), None), Some(NearestFault::Left(LeftFault::Limit))));

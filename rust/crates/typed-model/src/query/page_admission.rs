@@ -149,10 +149,10 @@ impl<'a, R> JoinPage<'a, R> {
         ) && JoinCursor::admits_progress(area, after, self.resume, pending, self.right.len(), pairs, limit)
     }
 
-    pub fn nearest(&self, after: Option<&JoinCursor>, exact: bool, limit: u32, per: u32, radius: F64) -> bool {
+    pub fn nearest(&self, after: Option<&JoinCursor>, exact: bool, limit: u32, per: u32, radius: Option<F64>) -> bool {
         let clean = |c: &JoinCursor| bounds::nearest_cursor_clean(c.skip, c.right.is_some());
         bounds::admits_nearest_join_bounds(
-            exact, limit, JOIN_LEFT_ROWS, per, NEAREST_PER, step::radius_admitted(radius.0.is_finite(), radius.0 >= 0.0),
+            exact, limit, JOIN_LEFT_ROWS, per, NEAREST_PER, radius.is_none_or(|r| step::radius_admitted(r.0.is_finite(), r.0 >= 0.0)),
             self.left_len, self.right.len(),
         ) && step::nearest_continues(
             self.left_resume.is_some(), after.map(clean), self.resume.map(|next| (clean(next), next.left.is_some())),

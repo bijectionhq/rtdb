@@ -632,7 +632,7 @@ fn join_shape(query: &Query) -> Result<Option<proto::query::Shape>, Status> {
             left: Some(nearest_left_to_wire(query, left)?),
             origin: origin.clone(),
             right: Some(join_right_to_wire(right)?),
-            radius_m: Some(radius_m.0),
+            radius_m: radius_m.map(|radius| radius.0),
             per: *per,
             after: after.as_ref().map(join_cursor_to_wire),
         }),

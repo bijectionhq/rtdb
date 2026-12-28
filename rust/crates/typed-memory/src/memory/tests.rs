@@ -3655,7 +3655,7 @@ fn a_nearest_join_lists_each_ranked_facts_nearest_right_facts_at_one_cut_and_res
                     project: Projection::Columns(["body".to_owned()].into_iter().collect()),
                     staged: Default::default(),
                 },
-                radius_m: F64(radius_m), per, after: None,
+                radius_m: Some(F64(radius_m)), per, after: None,
             },
             ..text()
         }
@@ -3744,7 +3744,7 @@ fn a_nearest_join_lists_each_ranked_facts_nearest_right_facts_at_one_cut_and_res
         let mut altered = next.clone();
         let Shape::NearestJoin { right, radius_m, per, after: Some(cursor), .. } = &mut altered.shape else { unreachable!() };
         match change {
-            0 => *radius_m = F64(4_000.0),
+            0 => *radius_m = Some(F64(4_000.0)),
             1 => *per = 1,
             2 => right.project = Projection::All,
             3 => right.staged = rtdb_typed_model::query::Staged::new(vec![], vec![(b"two".to_vec(), vec![12])]).unwrap(),

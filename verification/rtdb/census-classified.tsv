@@ -38633,7 +38633,7 @@ rust/crates/typed-model/src/query/spatial_join.rs	check_join	shell	join_fault of
 rust/crates/typed-model/src/query/spatial_join.rs	check_nearest	shell	nearest_fault of spatial_join_step decides; hands each side to its own check
 rust/crates/typed-model/src/query/spatial_join.rs	check_spatial_index	shell	looks up one index and words its absence
 rust/crates/typed-model/src/query/spatial_join.rs	check_stored_point	shell	Attaches the source row to a stored geometry refusal when point rejects the coordinates.
-rust/crates/typed-model/src/query/spatial_join.rs	geometry_origin	shell	Decodes stored WKB, skips empty geometries and selects Near for a point or NearGeometry for another shape.
+rust/crates/typed-model/src/query/spatial_join.rs	geometry_origin	shell	Decodes stored WKB, skips empty geometries and selects nearest_point for a point or NearGeometry for another shape.
 rust/crates/typed-model/src/query/spatial_join.rs	join_left	shell	Copies the admitted spatial selector and staged edits, projecting all columns with the left continuation and JOIN_LEFT_ROWS bound.
 rust/crates/typed-model/src/query/spatial_join.rs	join_predicates	shell	Borrows the left and right predicates from either join shape.
 rust/crates/typed-model/src/query/spatial_join.rs	join_refusal	shell	words each fault of a spatial join
@@ -38642,6 +38642,7 @@ rust/crates/typed-model/src/query/spatial_join.rs	join_scope	shell	Projects sect
 rust/crates/typed-model/src/query/spatial_join.rs	left_ranking	shell	Projects ordered and ranked selection bounds for nearest_fault and borrows any index.
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_left	shell	Replaces the left projection with all columns for probing after resolving the outer position.
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_left_index	shell	Borrows the index from left_ranking on the nearest join shape.
+rust/crates/typed-model/src/query/spatial_join.rs	nearest_point	shell	Maps the presence of a point radius to Near or Knn.
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_refusal	shell	words each fault of a correlated nearest read
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_right	shell	Builds the nearest probe from geometry_origin or scalar_origin and checks any point against the stored row.
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_selection	shell	Restores the outer continuation while retaining the caller’s projection for admission.

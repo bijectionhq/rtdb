@@ -1358,7 +1358,7 @@ fn nearest_binding<S: SectionSource>(
     let left_index = query.nearest_left_index().map(|name| selection(left_def, name)).transpose()?;
     let indexes = (left_generation, left_index, selection(right_def, &right.index)?);
     let evaluation = page_evaluation(left_def, cut, captured.expiry_at());
-    let mut binding = rtdb_typed_model::Sha256Writer::with_prefix(b"rtdb.typed-nearest-join.cursor.v2\0");
+    let mut binding = rtdb_typed_model::Sha256Writer::with_prefix(b"rtdb.typed-nearest-join.cursor.v3\0");
     binding.update(&before_request(&[], incarnation.to_be_bytes(), scope.read_fingerprint(), erasures));
     binding.value(&(
         (cut.basis, cut.system_time.0, evaluation.system_time.0, indexes),
@@ -1456,8 +1456,8 @@ fn nearest_right_page(
 
 /// One correlated nearest page: its left page, then for each left fact, in page order, the distance read of
 /// the right facts nearest its origin, at one cut. Every read is ordinary, with its own labels, staged overlay,
-/// footprint and work bound. Each right read lists its `per` nearest facts or all within the radius, so the page
-/// resumes its left page alone; a right page's cursor only says that more facts lie within the radius. A list that the
+/// footprint and work bound. Each right read lists up to `per` neighbours subject to any radius.
+/// The page resumes its left page alone. A right cursor indicates more neighbours. A list that the
 /// byte ceiling would cut short refuses the page (Lean `RTDB.Read.JoinPages`).
 #[allow(clippy::too_many_arguments)]
 async fn nearest_answer<S: SectionSource>(

@@ -18,7 +18,7 @@
 //! A correlated nearest read (`Shape::NearestJoin`) composes the same way
 //! over an ordered row page or a text, exact vector or spatial ranking.
 //! It keeps the left page's order and reads, for each left fact, the right facts nearest the
-//! point or geometry in its origin column within a radius, as a distance read
+//! point or geometry in its origin column within an optional radius, as a distance read
 //! of at most [`NEAREST_PER`] facts. Each right read is complete, so a page
 //! always ends after its last left fact and resumes the left page alone.
 
@@ -175,7 +175,17 @@ fn check_stored_point(row: &Row, lon: F64, lat: F64, detail: &'static str) -> Re
     Err(of_row(rtdb_value::error::Anomaly::from_code(crate::errors::STORED_GEOMETRY, detail), row))
 }
 
-fn scalar_origin(value: Option<&Value>, radius_m: F64) -> ReadResult<Option<SpatialArea>> {
+impl SpatialArea {
+    /// A point distance ranking, with an optional closed radius in metres.
+    pub fn nearest_point(lon: F64, lat: F64, radius_m: Option<F64>) -> Self {
+        match radius_m {
+            Some(radius_m) => Self::Near { lon, lat, radius_m },
+            None => Self::Knn { lon, lat },
+        }
+    }
+}
+
+fn scalar_origin(value: Option<&Value>, radius_m: Option<F64>) -> ReadResult<Option<SpatialArea>> {
     let origin = value.map(|value| match value {
         Value::Null => Origin::Null,
         Value::Point { lon, lat } => Origin::Point(*lon, *lat),
@@ -183,15 +193,15 @@ fn scalar_origin(value: Option<&Value>, radius_m: F64) -> ReadResult<Option<Spat
     });
     let coordinates = spatial_join_step::origin_point(origin)
         .map_err(|()| crate::read::invalid_predicate("A correlated nearest origin is a point or geometry column"))?;
-    Ok(coordinates.map(|(lon, lat)| SpatialArea::Near { lon, lat, radius_m }))
+    Ok(coordinates.map(|(lon, lat)| SpatialArea::nearest_point(lon, lat, radius_m)))
 }
 
-fn geometry_origin(wkb: &[u8], radius_m: F64, work: &mut GeometryWork) -> ReadResult<Option<SpatialArea>> {
+fn geometry_origin(wkb: &[u8], radius_m: Option<F64>, work: &mut GeometryWork) -> ReadResult<Option<SpatialArea>> {
     let Some(origin) = stored_region(wkb, work)? else { return Ok(None) };
     if let Coords::Point([lon, lat]) = origin.coords {
-        return Ok(Some(SpatialArea::Near { lon: F64(lon), lat: F64(lat), radius_m }));
+        return Ok(Some(SpatialArea::nearest_point(F64(lon), F64(lat), radius_m)));
     }
-    Ok(Some(SpatialArea::NearGeometry { wkb: wkb.to_vec(), radius_m: Some(radius_m) }))
+    Ok(Some(SpatialArea::NearGeometry { wkb: wkb.to_vec(), radius_m }))
 }
 
 /// Prepare the stored operand with the same work allowance as its right probe.
@@ -290,13 +300,12 @@ impl Query {
         Ok(query)
     }
 
-    /// The right read of the `per` facts nearest one left fact's origin within the radius. Its window looks one
-    /// fact ahead, so its cursor is set exactly when another fact lies within the radius. None when the origin
-    /// is null or an empty geometry (such as `POINT EMPTY`). A point origin uses [`SpatialArea::Near`]; a non-point
-    /// geometry origin uses [`SpatialArea::NearGeometry`], measuring geodesic distance from its nearest part.
+    /// A complete nearest list, looking one hit ahead for evidence of more.
+    /// Null and empty origins skip the probe. For a non-point origin the
+    /// distance is measured from its nearest part.
     pub fn nearest_right(&self, row: &Row) -> ReadResult<Option<Query>> {
         let Shape::NearestJoin { origin, right, radius_m, per, .. } = &self.shape else { return Err(super::other_shape()) };
-        if !admission::valid_distance(radius_m.0.to_bits()) {
+        if !spatial_join_step::distance_is_sound(radius_m.map(|r| r.0.to_bits())) {
             return Err(crate::read::invalid_predicate("Invalid nearest radius"));
         }
         let area = match row.columns.get(origin) {
@@ -305,7 +314,7 @@ impl Query {
             other => scalar_origin(other, *radius_m)?,
         };
         let Some(area) = area else { return Ok(None) };
-        if let SpatialArea::Near { lon, lat, .. } = &area {
+        if let SpatialArea::Near { lon, lat, .. } | SpatialArea::Knn { lon, lat } = &area {
             check_stored_point(row, *lon, *lat, "A stored nearest origin lies outside WGS84")?;
         }
         Ok(Some(right.probe(area, *per, None)))
@@ -320,7 +329,7 @@ impl Query {
         let page = ranking.as_ref().map_or(LeftPage::Unsupported, |ranking| ranking.page);
         let cursor = after.as_ref().map(|after| (after.skip, after.right.is_some()));
         if let Some(fault) = spatial_join_step::nearest_fault(
-            page, JOIN_LEFT_ROWS, *per, NEAREST_PER, radius_m.0.to_bits(), self.join_scope(right), cursor,
+            page, JOIN_LEFT_ROWS, *per, NEAREST_PER, radius_m.map(|r| r.0.to_bits()), self.join_scope(right), cursor,
         ) {
             return Err(nearest_refusal(fault));
         }
@@ -334,7 +343,7 @@ impl Query {
         } else {
             selection.check(left_def)?;
         }
-        let area = SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: *radius_m };
+        let area = SpatialArea::nearest_point(F64(0.0), F64(0.0), *radius_m);
         right.probe(area, *per, None).check(right_def)
     }
 
@@ -413,7 +422,7 @@ fn a_stored_origin_that_exhausts_probe_preparation_is_not_a_bad_request() {
             panic!("stored region exceeded its allowance");
         };
         assert!(refused.is(&limit));
-        let refused = geometry_origin(&wkb, F64(10.0), &mut GeometryWork::with_limits(steps, bytes)).unwrap_err();
+        let refused = geometry_origin(&wkb, Some(F64(10.0)), &mut GeometryWork::with_limits(steps, bytes)).unwrap_err();
         assert!(refused.is(&limit));
     }
 }

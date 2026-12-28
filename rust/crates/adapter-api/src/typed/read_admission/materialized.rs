@@ -256,9 +256,9 @@ fn geometry_cell(
     Some(rank.cell)
 }
 
-fn nearest_page(cut: Cut, side: &JoinRight, page: &RankedPage<AdapterRow, Bytes>, per: u32, radius_m: F64) -> bool {
+fn nearest_page(cut: Cut, side: &JoinRight, page: &RankedPage<AdapterRow, Bytes>, per: u32, radius_m: Option<F64>) -> bool {
     // Only the radius and rank kind affect admission, even for an unprojected origin.
-    let area = SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m };
+    let area = SpatialArea::nearest_point(F64(0.0), F64(0.0), radius_m);
     rtdb_typed_model::request_limit::is_whole_list(page.rows.len(), page.resume.is_some(), per as usize)
         && RankedSelection::Spatial(&area).admits(per, None,
             page.rows.iter().map(|(row, score)| key(row, *score, None)), page.resume.as_ref())

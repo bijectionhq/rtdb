@@ -233,11 +233,11 @@ pub enum Shape {
         after: Option<JoinCursor>,
     },
     /// For each fact in a left page of 1 to 32 ordered `Rows`, `Text`, exact `Vector` or `Spatial` hits,
-    /// with the embedded `after` unset, at most `per` facts of the right spatial index nearest the point or geometry in its `origin` column, within
-    /// `radius_m` closed geodesic metres, nearest first. Each right read is complete: its cursor says only that more
-    /// facts lie within the radius. `after` resumes the left page; it never holds a skip or a right cursor.
+    /// return at most `per` right facts nearest its `origin` point or geometry.
+    /// A supplied radius is a closed bound in geodesic metres. Omit it for unbounded kNN.
+    /// Right cursors indicate more matches. Only the outer `after` resumes the left page.
     NearestJoin {
-        left: Box<Shape>, origin: String, right: JoinRight, radius_m: F64, per: u32, after: Option<JoinCursor>,
+        left: Box<Shape>, origin: String, right: JoinRight, radius_m: Option<F64>, per: u32, after: Option<JoinCursor>,
     },
 }
 
@@ -1230,7 +1230,7 @@ mod tests {
         });
         let nearest = query(Shape::NearestJoin {
             left: Box::new(Shape::Spatial { index: "by_point".into(), area, project: Projection::All, limit: 1, after: None }),
-            origin: "shape".into(), right, radius_m: F64(500.0), per: 1, after: None,
+            origin: "shape".into(), right, radius_m: Some(F64(500.0)), per: 1, after: None,
         });
         (join, nearest)
     }
@@ -1265,6 +1265,30 @@ mod tests {
             };
             assert_eq!(area, expected);
         }
+    }
+
+    #[test]
+    fn unbounded_nearest_uses_knn_for_both_point_encodings_and_the_whole_line_otherwise() {
+        use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
+
+        let (_, mut nearest) = spatial_joins();
+        let Shape::NearestJoin { radius_m, .. } = &mut nearest.shape else { unreachable!() };
+        *radius_m = None;
+        let (mut left, _) = row(b"a", b"p", 1, "");
+        let point = Geometry::new(Kind::Point, Coords::Point([1.0, 2.0]), GeometrySpace::wgs84_xy()).wkb();
+        let line = Geometry::new(Kind::LineString, Coords::Points(vec![[1.0, 2.0], [3.0, 4.0]]), GeometrySpace::wgs84_xy()).wkb();
+        let knn = SpatialArea::Knn { lon: F64(1.0), lat: F64(2.0) };
+        for (value, expected) in [
+            (Value::Point { lon: F64(1.0), lat: F64(2.0) }, knn.clone()),
+            (Value::Geometry(point), knn),
+            (Value::Geometry(line.clone()), SpatialArea::NearGeometry { wkb: line, radius_m: None }),
+        ] {
+            left.columns.insert("shape".into(), value);
+            let probe = nearest.nearest_right(&left).unwrap().unwrap();
+            assert!(matches!(probe.shape, Shape::Spatial { area, limit: 1, after: None, .. } if area == expected));
+        }
+        left.columns.insert("shape".into(), Value::Point { lon: F64(181.0), lat: F64(0.0) });
+        assert!(nearest.nearest_right(&left).unwrap_err().code.is(&crate::errors::STORED_GEOMETRY));
     }
 
     #[test]
