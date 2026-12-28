@@ -12393,6 +12393,10 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run `cargo test --locked -p rtdb-fold-persisted row_groups` and `cargo check --locked --all-targets -p rtdb-writer-index -p rtdb-cell -p rtdb-client -p rtdb-typed-engine -p rtdb-head-look -p rtdb-native-api -p rtdb-pgwire -p rtdb-host -p rtdb-columnar -p rtdb-frame-evidence -p rtdb-cell-custody -p rtdb-adapter-services -p rtdb-catalog -p rtdb-erase-ledger -p rtdb-file-rewrite -p rtdb-format -p rtdb-keys -p rtdb-log -p rtdb-reclaim-ledger -p rtdb-session -p rtdb-sql`.
     Check the manually updated lock edges against Cargo resolution.
 
+- fix(gates): follow the trust policy cutover (unverified)
+  - [ ] Run `cargo check --locked -p rtdb-trust --all-targets` after the database policy cutover.
+    Confirm the removed root rotation codes and RootRef variants have no active wire consumers.
+
 - refactor(log): keep stream discovery at process roots (unverified)
   - [ ] Run `cargo check --locked -p rtdb-log -p rtdb-cell-custody` in isolation from the host, `cargo test --locked -p rtdb-cell-custody logkeeper_logs` and `cargo check --locked -p rtdb-host --features servers`.
 

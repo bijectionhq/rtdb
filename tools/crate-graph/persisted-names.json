@@ -1696,8 +1696,6 @@
    "rtdb.tracing/task",
    "rtdb.tracing/unavailable",
    "rtdb.trie/invalid-iid-filter",
-   "rtdb.trust/root-rotation-signatures",
-   "rtdb.trust/root-rotation-stale",
    "rtdb.tx/allocation-overflow",
    "rtdb.tx/argument-schema",
    "rtdb.tx/byte-reservation",
@@ -8286,7 +8284,6 @@
    "RetiredObject=snake_case",
    "RetryIdentityWire=snake_case",
    "Right=kebab-case",
-   "RootRef=snake_case",
    "RouteChange=snake_case",
    "RouteEvent=snake_case",
    "RouteNameBinding=snake_case",
@@ -8332,7 +8329,6 @@
    "Request=operation",
    "RetiredObject=kind",
    "RetryIdentityWire=lifetime",
-   "RootRef=kind",
    "TenantAccess=state",
    "Term=kind",
    "VerticalReference=kind"
@@ -9705,8 +9701,6 @@
    "Right::read-protected",
    "Right::retire-pool",
    "Right::write",
-   "RootRef::operator",
-   "RootRef::pool_signer",
    "RouteChange::claimed",
    "RouteChange::gone",
    "RouteChange::move_aborted",
@@ -24319,6 +24313,17 @@
     "serde.variant Unfinishable::lost_stamp"
    ],
    "reason": "The custody stamp and the restore outcome for a lost stamp have been retired."
+  },
+  {
+   "names": [
+    "error.code rtdb.trust/root-rotation-signatures",
+    "error.code rtdb.trust/root-rotation-stale",
+    "serde.rename_all RootRef=snake_case",
+    "serde.tag RootRef=kind",
+    "serde.variant RootRef::operator",
+    "serde.variant RootRef::pool_signer"
+   ],
+   "reason": "Direct authentication and database policy replaced root rotation and RootRef in the trust cutover."
   }
  ]
 }
