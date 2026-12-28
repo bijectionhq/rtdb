@@ -5770,7 +5770,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a head tells of a drop only where its End is one",
              "HeadEnd::Split { .. } => EndKind::Split,", "HeadEnd::Split { .. } => EndKind::Terminal { named: false },"),
             ("what is recorded of an end has the kind that the head states",
-             "HeadEnd::Decided(_) | HeadEnd::Split { .. } => Some(DatabaseEnd::Ended),", "HeadEnd::Decided(_) | HeadEnd::Split { .. } => Some(DatabaseEnd::Dropped),"),
+             "HeadEnd::Decided(_) => Some(DatabaseEnd::Ended),", "HeadEnd::Decided(_) => Some(DatabaseEnd::Dropped),"),
             ("a sealed read of a lost database tells of the loss",
              "return Err(SealedChangesError::Gone(gone));", "return Err(SealedChangesError::Gone(NameGone::Dropped));"),
             ("a sealed read of a database that ended elsewhere tells what its head says",
@@ -5786,6 +5786,26 @@ class ControlPlaneShellTests(ShellCase):
              "head.version.0, seals_at)", "head.version.0, Some(0))"),
             ("a declared loss checks confirmed operator evidence before sealing",
              "self.admit_loss(db, version, successor, &order.evidence).await?;", "self.observe(db).await?;"),
+        ):
+            self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
+
+    def test_scoped_head_uses_the_observed_revision(self):
+        for law, original, replacement in (
+            ("routing and standing use the same head classification",
+             "Head::Sealed { .. } => Revision::Sealed,", "Head::Sealed { .. } => Revision::Ended,"),
+            ("routing and standing use the same head classification",
+             "life: head_life(head)", "life: HeadLife::Live"),
+            ("the movement check and annex read use the revision passed to standing admission",
+             "log.require_not_moving(head).await.map_err(log_error)?;", ""),
+            ("the movement check and annex read use the revision passed to standing admission",
+             "version: head.version.0, position: head.value.recorded().0", "version: 0, position: head.value.recorded().0"),
+            ("head scope validates pool, standing and epoch from the same head",
+             "require_reader_scope(&log.db, observed.writer_epoch, asked_epoch)",
+             "require_reader_scope(&log.db, observed.writer_epoch, observed.writer_epoch.0)"),
+            ("a scoped head reply compares the epoch of its remote observation",
+             "head_life(&observed.head) == HeadLife::Live", "head_life(&observed.head) == HeadLife::Ended"),
+            ("what is recorded of an end has the kind that the head states",
+             "head_loss(records, cell, db, &end).await?.map(DatabaseEnd::Lost)", "Some(DatabaseEnd::Dropped)"),
         ):
             self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
 
