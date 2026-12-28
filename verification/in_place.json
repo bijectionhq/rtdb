@@ -135571,6 +135571,8 @@
         "rtdb_wire::fields_rule::memory_of": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::merge_walks": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::nested_frame": "rust/crates/wire/src/fields_rule.rs",
+        "rtdb_wire::grpc::timeout_step::timeout_parts": "rust/crates/wire/src/grpc/timeout_step.rs",
+        "rtdb_wire::grpc::timeout_step::unit_letter": "rust/crates/wire/src/grpc/timeout_step.rs",
         "rtdb_wire::pool_relay::pool_relay_step::same_path": "rust/crates/wire/src/pool_relay_step.rs",
         "rtdb_wire::pool_relay::pool_relay_w44_step::in_directory": "rust/crates/wire/src/pool_relay/pool_relay_w44_step.rs",
         "rtdb_wire::pool_rule::check_sole_header": "rust/crates/wire/src/pool_rule.rs",
@@ -135896,6 +135898,27 @@
           "file": "rust/crates/wire/src/fields_rule.rs",
           "find": "(next, next > most)",
           "replace": "(next, next >= most)"
+        },
+        "timeout_told_in_a_coarser_unit": {
+          "function": "rtdb_wire::grpc::timeout_step::timeout_parts",
+          "file": "rust/crates/wire/src/grpc/timeout_step.rs",
+          "find": "((total / 1_000) as u32, TimeoutUnit::Microsecond)",
+          "replace": "((total / 1_000) as u32, TimeoutUnit::Millisecond)",
+          "defect": "A count of microseconds is told as milliseconds, so the peer waits a thousand times as long."
+        },
+        "timeout_past_the_last_hour_is_zero": {
+          "function": "rtdb_wire::grpc::timeout_step::timeout_parts",
+          "file": "rust/crates/wire/src/grpc/timeout_step.rs",
+          "find": "(MOST, TimeoutUnit::Hour)",
+          "replace": "(0, TimeoutUnit::Hour)",
+          "defect": "A wait past the largest count of hours leaves the peer no time."
+        },
+        "timeout_minute_reads_as_millisecond": {
+          "function": "rtdb_wire::grpc::timeout_step::unit_letter",
+          "file": "rust/crates/wire/src/grpc/timeout_step.rs",
+          "find": "TimeoutUnit::Minute => 'M',",
+          "replace": "TimeoutUnit::Minute => 'm',",
+          "defect": "A minute is written with the letter of a millisecond."
         }
       },
       "features": [

@@ -1,7 +1,8 @@
 {
-  "summary": "Pure wire decision rules of rtdb-wire: protobuf field memory estimation and traversal depth/count/saturation bounds (fields_rule), authority arms, authority position round trips and fixed-width byte extraction (admission_rule), and database selector cardinality (pool_rule).",
+  "summary": "Pure wire decision rules of rtdb-wire: protobuf field memory estimation and traversal depth/count/saturation bounds (fields_rule), authority arms, authority position round trips and fixed-width byte extraction (admission_rule), database selector cardinality (pool_rule), and the count and unit of a gRPC timeout (timeout_step).",
   "caller_sources": [
     "rust/crates/wire/src/fields.rs",
+    "rust/crates/wire/src/grpc.rs",
     "rust/crates/wire/src/grpc/database.rs",
     "rust/crates/adapter-api/src/data_rules.rs",
     "rust/crates/adapter-api/src/evidence/limit.rs",
@@ -19,6 +20,8 @@
     "admission_rule",
     "--verify-module",
     "pool_rule",
+    "--verify-module",
+    "timeout_step",
     "--verify-module",
     "laws"
   ],
@@ -76,7 +79,10 @@
     "proof::admission_rule::identifies": "rust/crates/wire/src/admission_rule.rs",
     "proof::laws::identifier_round_trip": "verification/verus/wire_rules/laws.rs",
     "proof::laws::route_reencodes": "verification/verus/wire_rules/laws.rs",
-    "proof::admission_rule::route_identifier": "rust/crates/wire/src/admission_rule.rs"
+    "proof::admission_rule::route_identifier": "rust/crates/wire/src/admission_rule.rs",
+    "proof::timeout_step::timeout_parts": "rust/crates/wire/src/grpc/timeout_step.rs",
+    "proof::timeout_step::unit_letter": "rust/crates/wire/src/grpc/timeout_step.rs",
+    "proof::laws::written_timeout_never_outlasts": "verification/verus/wire_rules/laws.rs"
   },
   "controls": {
     "source_as_sequence": {
@@ -1098,6 +1104,74 @@
           "file": "rust/crates/wire/src/admission_rule.rs",
           "function": "route_identifier",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "timeout_told_in_a_coarser_unit": {
+      "defect": "A count of microseconds is told as milliseconds, so the peer waits a thousand times as long.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/grpc/timeout_step.rs",
+          "find": "((total / 1_000) as u32, TimeoutUnit::Microsecond)",
+          "replace": "((total / 1_000) as u32, TimeoutUnit::Millisecond)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/grpc/timeout_step.rs",
+          "function": "timeout_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "timeout_past_the_last_hour_is_zero": {
+      "defect": "A wait past the largest count of hours leaves the peer no time.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/grpc/timeout_step.rs",
+          "find": "(MOST, TimeoutUnit::Hour)",
+          "replace": "(0, TimeoutUnit::Hour)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/grpc/timeout_step.rs",
+          "function": "timeout_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "timeout_minute_reads_as_millisecond": {
+      "defect": "A minute is written with the letter of a millisecond.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/grpc/timeout_step.rs",
+          "find": "TimeoutUnit::Minute => 'M',",
+          "replace": "TimeoutUnit::Minute => 'm',"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/grpc/timeout_step.rs",
+          "function": "unit_letter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "timeout_contract_loses_its_bound": {
+      "defect": "The contract lets the written timeout last longer than the caller asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/grpc/timeout_step.rs",
+          "find": "    lasting(out.0 as int, out.1) <= asked(secs, nanos),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "written_timeout_never_outlasts",
+          "category": "assertion failed"
         }
       ]
     }

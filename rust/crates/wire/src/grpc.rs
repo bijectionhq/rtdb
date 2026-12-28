@@ -8,6 +8,8 @@ use tonic::{Code, Status, metadata::MetadataValue};
 use crate::{error::v1::Error, error_codec};
 
 pub mod database;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod timeout_step;
 
 /// Database name requested by a Flight SQL session.
 pub const DATABASE_HEADER: &str = "x-rtdb-database";
@@ -16,29 +18,8 @@ pub const TIMEOUT_HEADER: &str = "grpc-timeout";
 
 /// Formats `timeout` as a gRPC HTTP/2 `grpc-timeout` value (up to 8 decimal digits plus unit).
 pub fn encode_timeout(timeout: std::time::Duration) -> String {
-    const MAX_VALUE: u128 = 99_999_999;
-    let nanos = timeout.as_nanos();
-    if nanos <= MAX_VALUE {
-        return format!("{nanos}n");
-    }
-    let micros = timeout.as_micros();
-    if micros <= MAX_VALUE {
-        return format!("{micros}u");
-    }
-    let millis = timeout.as_millis();
-    if millis <= MAX_VALUE {
-        return format!("{millis}m");
-    }
-    let secs = u128::from(timeout.as_secs());
-    if secs <= MAX_VALUE {
-        return format!("{secs}S");
-    }
-    let mins = secs / 60;
-    if mins <= MAX_VALUE {
-        return format!("{mins}M");
-    }
-    let hours = (secs / 3_600).min(MAX_VALUE);
-    format!("{hours}H")
+    let (count, unit) = timeout_step::timeout_parts(timeout.as_secs(), timeout.subsec_nanos());
+    format!("{count}{}", timeout_step::unit_letter(unit))
 }
 
 /// Attaches `grpc-timeout` metadata formatted from `timeout` to `request`.
@@ -260,6 +241,10 @@ mod tests {
         assert_eq!(encode_timeout(Duration::from_secs(200_000)), "200000S");
         assert_eq!(encode_timeout(Duration::from_secs(200_000_000)), "3333333M");
         assert_eq!(encode_timeout(Duration::MAX), "99999999H");
+
+        assert_eq!(encode_timeout(Duration::from_nanos(99_999_999)), "99999999n");
+        assert_eq!(encode_timeout(Duration::from_nanos(100_000_999)), "100000u");
+        assert_eq!(encode_timeout(Duration::from_secs(99_999_999 * 3_600 + 3_599)), "99999999H");
 
         let mut request = tonic::Request::new(());
         set_timeout(&mut request, Duration::from_secs(5));

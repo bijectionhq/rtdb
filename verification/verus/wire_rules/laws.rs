@@ -1,5 +1,5 @@
 //! Laws for the pure wire rules of `rtdb-wire`: field memory estimation, schema traversal bounds,
-//! authority evidence, fixed-width byte extraction, and database selector cardinality.
+//! authority evidence, fixed-width byte extraction, database selector cardinality, and the gRPC timeout.
 
 use crate::admission_rule::AuthorityArm;
 use crate::admission_rule::{cell_delivery, delivery_limit, row_delivery, Delivery, DeliveryLimit, LimitClass, Malformed};
@@ -10,9 +10,18 @@ use crate::admission_rule::{AuthorityForm, authority_form, read_authority};
 use crate::fields_rule::{charge_bytes, charge_each, count_step, descend_depth, field_kind_of, memory_of, WireFieldKind};
 use crate::fields_rule::{admission_input, nested_frame, FrameFault};
 use crate::pool_rule::{check_sole_header, SoleHeaderFault};
+use crate::timeout_step::{asked, lasting, timeout_parts, unit_letter, unit_read};
 use vstd::prelude::*;
 
 verus! {
+
+/// What the peer reads from the count and the letter ends no later than the caller asked.
+fn written_timeout_never_outlasts(secs: u64, nanos: u32) {
+    let (count, unit) = timeout_parts(secs, nanos);
+    let letter = unit_letter(unit);
+    assert(unit_read(letter) == Some(unit));
+    assert(lasting(count as int, unit) <= asked(secs, nanos));
+}
 
 /// M59. A written database or fence actor reopens as exactly that identity.
 fn identifier_round_trip<const N: usize>(id: &[u8; N]) {

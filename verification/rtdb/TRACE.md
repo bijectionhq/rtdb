@@ -2317,7 +2317,7 @@ The table says what is registered. A run record says what passed.
 | [`window_opening`](../verus/window_opening/area.json) | 7 | 5 | `rust/crates/tx/src/time_window/opening.rs` |
 | [`window_rows`](../verus/window_rows/area.json) | 5 | 4 | `rust/crates/query/src/sections/read/window_rows.rs` |
 | [`window_target`](../verus/window_target/area.json) | 9 | 11 | `rust/crates/scalar/src/window_target.rs` |
-| [`wire_rules`](../verus/wire_rules/area.json) | 54 | 56 | `rust/crates/wire/src/admission_rule.rs`, `rust/crates/wire/src/fields_rule.rs`, `rust/crates/wire/src/pool_rule.rs` |
+| [`wire_rules`](../verus/wire_rules/area.json) | 57 | 60 | `rust/crates/wire/src/admission_rule.rs`, `rust/crates/wire/src/fields_rule.rs`, `rust/crates/wire/src/grpc/timeout_step.rs`, `rust/crates/wire/src/pool_rule.rs` |
 | [`witness_fence`](../verus/witness_fence/area.json) | 13 | 20 | `rust/crates/reclaim-ledger/src/held_answers/hold_run.rs`, `rust/crates/reclaim-ledger/src/held_answers/reserve_run.rs`, `rust/crates/unit-store/src/ephemeral/fence_step.rs` |
 | [`witness_line`](../verus/witness_line/area.json) | 11 | 10 | `rust/crates/tx/src/transact/adapter_resolve/witness_line.rs` |
 | [`witness_recheck`](../verus/witness_recheck/area.json) | 16 | 12 | `rust/crates/adapter-services/src/protocol/interests/recheck_step.rs` |

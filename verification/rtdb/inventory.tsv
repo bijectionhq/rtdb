@@ -11597,8 +11597,10 @@ rust/crates/wire/src/fields.rs	told	verus	keep	r-w11-adapter	Reject placed certi
 rust/crates/wire/src/fields.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: caller of fields_rule (Verus wire_rules)	design	active
 rust/crates/wire/src/fields_rule.rs	analytical_admission	verus	keep	r-w11-adapter	The nested walk contributes both count and allocation to analytical page admission (analytical_admission)	design	active
 rust/crates/wire/src/fields_rule.rs	wire_rules	verus	keep	r-w11-adapter	Protobuf field memory, shared saturated occurrence bounds and M59 consecutive frame and callback byte preservation (Verus wire_rules, Link wire_evidence)	design	active
+rust/crates/wire/src/grpc.rs	wire_rules	verus	keep	r-w11-adapter	The written timeout is the count and the letter that the verified step gives (wire_rules)	design	active
 rust/crates/wire/src/grpc/database.rs	ingress_route	verus	keep	r-w11-adapter	The ingress accepts at most one database id selector before route resolution	design	active
 rust/crates/wire/src/grpc/database.rs	wire_rules	verus	keep	r-w11-adapter	The selector preserves the database id and optional route generation (wire_rules)	design	active
+rust/crates/wire/src/grpc/timeout_step.rs	wire_rules	verus	keep	r-w11-adapter	A gRPC timeout is told in the finest unit that fits eight digits, never longer than asked, and only a wait past the largest count of hours is cut (wire_rules)	design	active
 rust/crates/wire/src/pool_relay.rs	ingress_route	verus	keep	r-w11-adapter	Only owner feeds and member exchanges may name a home on a client call (ingress_route)	design	active
 rust/crates/wire/src/pool_relay.rs	w25_c16_steps	verus	keep	r-w1-core	W25-C16: Pure decisions for page refusals, parking, recovery certificates, missed units, writer admission and relay path separation. (w25_c16_steps)	inferred	active
 rust/crates/wire/src/pool_relay.rs	w44_a17_steps	verus	keep	r-w1-core	W44-A17: Ingress-only directory reads match complete path bytes using the relay comparator. (w44_a17_steps)	inferred	active

@@ -38997,14 +38997,10 @@ rust/crates/wire/src/analytical.rs	routing	shell	Borrows the configured coordina
 rust/crates/wire/src/basis.rs	decode	shell	reads a message behind its prefix; canonical::is_encoding decides whether it stands
 rust/crates/wire/src/basis.rs	decode_time_basis	shell	reads the times of each database
 rust/crates/wire/src/basis.rs	decode_tx_basis	shell	Wraps the decoded transaction identifiers as TxId in each database entry.
-rust/crates/wire/src/basis.rs	decode_tx_basis	shell	reads the transactions of each database
 rust/crates/wire/src/basis.rs	encode	shell	Base64-encodes the prost bytes and attaches the supplied token prefix.
-rust/crates/wire/src/basis.rs	encode	shell	writes a message behind its prefix
 rust/crates/wire/src/basis.rs	encode_time_basis	shell	puts the times of each database on the wire
 rust/crates/wire/src/basis.rs	encode_tx_basis	shell	Projects each database and its transaction identifiers into the transaction basis message.
-rust/crates/wire/src/basis.rs	encode_tx_basis	shell	puts the transactions of each database on the wire
 rust/crates/wire/src/basis.rs	invalid	shell	Renders the supplied basis error with the invalid-basis code.
-rust/crates/wire/src/basis.rs	invalid	shell	names the refusal of a basis
 rust/crates/wire/src/basis.rs	read_time	shell	reads an instant; basis_step::read_nanos and Instant::new refuse
 rust/crates/wire/src/basis.rs	supported	shell	refuses a second for which basis_step::is_supported does not stand
 rust/crates/wire/src/basis.rs	write_time	shell	puts an instant on the wire; basis_step::written_nanos gives its nanoseconds
@@ -39022,7 +39018,6 @@ rust/crates/wire/src/error_codec.rs	native_duration	shell	passes prost Duration 
 rust/crates/wire/src/error_codec.rs	native_remedy	shell	passes prost Remedy fields to verified table::optional_exact32 and table::remedy_told
 rust/crates/wire/src/error_codec.rs	proto_duration	shell	passes Duration parts to verified table::duration_to_wire
 rust/crates/wire/src/error_codec.rs	wire_remedy	shell	packs table::remedy_form and the optional bytes from table::restore_field into prost WireRemedy
-rust/crates/wire/src/error_codec.rs	wire_route	shell	maps table::RouteForm into prost RouteRefusal oneof
 rust/crates/wire/src/fields.rs	admit_message	shell	invokes the selected admission_input callback on exactly the returned frame and maps its typed refusal
 rust/crates/wire/src/fields.rs	charge_field	shell	counts the occurrence through record_limit and adds its fixed charge through verified fields_rule::merge_walks
 rust/crates/wire/src/fields.rs	check	shell	walks each field through verified field_at, field_route and nested_frame and stops at the first fault; the crate entry drops the memory of that walk
@@ -39041,17 +39036,17 @@ rust/crates/wire/src/grpc.rs	anomaly_with_details	shell	Attaches protocol detail
 rust/crates/wire/src/grpc.rs	as_status	shell	pairs grpc_code of the kind with the detail
 rust/crates/wire/src/grpc.rs	decode_status_anomaly	shell	extracts rtdb-error-bin metadata and calls decode_error_bytes
 rust/crates/wire/src/grpc.rs	detail	shell	passes the anomaly to encode_anomaly
+rust/crates/wire/src/grpc.rs	encode_timeout	shell	writes the count of timeout_step::timeout_parts and the letter of timeout_step::unit_letter
 rust/crates/wire/src/grpc.rs	foreign_anomaly	shell	passes the number of the status to foreign_kind and keeps the message
 rust/crates/wire/src/grpc.rs	grpc_code	shell	passes Kind to verified error_codec::table::grpc_code_number and tonic::Code::from_i32
+rust/crates/wire/src/grpc.rs	set_timeout	shell	puts the text of encode_timeout into one metadata entry; digits and a letter are always a valid value
 rust/crates/wire/src/grpc.rs	with_error_detail	shell	writes the encoded detail into one metadata entry
 rust/crates/wire/src/grpc/database.rs	take_database_target	shell	checks one canonical database selector with check_sole_header and exact_bytes before consuming it
 rust/crates/wire/src/grpc/database.rs	target_database	shell	encodes the id and the told generation into the request metadata
 rust/crates/wire/src/lib.rs	from	shell	copies the encoded cut into the message
-rust/crates/wire/src/pool_relay.rs	authorized_pool_feature	shell	Supplies the owner and family feature strings to pool_feature for the exact path
-rust/crates/wire/src/pool_relay.rs	family_exchange_path	shell	classifies the path and asks family_exchange
+rust/crates/wire/src/pool_relay.rs	authorized_pool_feature	shell	names the owner relay feature for the path that owner_feed_path admits
 rust/crates/wire/src/pool_relay.rs	ingress_only_path	shell	Passes the directory and request as complete byte slices to in_directory.
-rust/crates/wire/src/pool_relay.rs	owner_feed_path	shell	Passes the full path through rpc and owner_feed
-rust/crates/wire/src/pool_relay.rs	rpc	shell	Passes the complete path bytes and the three compile-time checked pairs to route_step::classify
+rust/crates/wire/src/pool_relay.rs	owner_feed_path	shell	passes the full path and the feed path to pool_relay_step::same_path
 rust/crates/wire/src/status/plain.rs	anomaly	shell	code_of decides; encodes an anomaly and keeps it beside its status
 rust/crates/wire/src/status/plain.rs	anomaly_with_details	shell	puts the given details in place of those of anomaly
 rust/crates/wire/src/status/plain.rs	cancelled	shell	names the code Cancelled and hands the text to new
