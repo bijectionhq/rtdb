@@ -2,6 +2,8 @@
 
 #[path = "../../../rust/crates/client-api/src/decision/decision_step.rs"]
 mod decision_step;
+#[path = "../../../rust/crates/client/src/credentials/token_step.rs"]
+mod token_step;
 #[path = "../../../rust/crates/served/src/served/journal/replay/replay_step.rs"]
 mod replay_step;
 

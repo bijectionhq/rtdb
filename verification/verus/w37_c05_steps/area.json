@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for publication claims and their settlement, the answers of a retry key, the length of a capability chain and the replay of a served log.",
+  "summary": "Pure decisions for publication claims and their settlement, the answers of a retry key, the wire shape of a database bearer token and the replay of a served log.",
   "caller_sources": [
     "rust/crates/client-api/src/decision.rs",
     "rust/crates/client/src/credentials.rs",
@@ -13,6 +13,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::token_step::token_byte": "rust/crates/client/src/credentials/token_step.rs",
+    "proof::token_step::token_shape": "rust/crates/client/src/credentials/token_step.rs",
     "proof::decision_step::settles": "rust/crates/client-api/src/decision/decision_step.rs",
     "proof::decision_step::closes": "rust/crates/client-api/src/decision/decision_step.rs",
     "proof::decision_step::recovery": "rust/crates/client-api/src/decision/decision_step.rs",
@@ -24,6 +26,40 @@
     "proof::laws::each_record_leaves_one_fewer": "verification/verus/w37_c05_steps/laws.rs"
   },
   "controls": {
+    "client_token_byte": {
+      "defect": "Allow padding instead of the URL-safe underscore.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/credentials/token_step.rs",
+          "find": "|| byte == b'-' || byte == b'_'",
+          "replace": "|| byte == b'-' || byte == b'='"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/credentials/token_step.rs",
+          "function": "token_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "client_token_shape": {
+      "defect": "Reject a token exactly at the encoded length bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/credentials/token_step.rs",
+          "find": "token.len() > limit",
+          "replace": "token.len() >= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/credentials/token_step.rs",
+          "function": "token_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w37_c05_decision_settles": {
       "defect": "Takes the refusal of one send for a decision of the key.",
       "mutate": [

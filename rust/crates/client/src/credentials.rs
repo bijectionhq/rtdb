@@ -3,6 +3,12 @@ use async_trait::async_trait;
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind};
 use tonic::{Request, metadata::AsciiMetadataValue};
 
+#[allow(clippy::indexing_slicing, reason = "The token loop bounds its index by the byte length.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod token_step;
+
+const MAX_TOKEN_TEXT: usize = rtdb_trust::capability::MAX_TOKEN_BYTES * 4 / 3 + 2;
+
 #[derive(Clone)]
 pub struct BearerToken(AsciiMetadataValue);
 
@@ -14,11 +20,7 @@ impl BearerToken {
     /// Accepts the unpadded base64url representation of one signed database token.
     pub fn new(token: &str) -> Result<Self, Anomaly> {
         let invalid = || Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid database token");
-        if token.is_empty() || token.len() > rtdb_trust::capability::MAX_TOKEN_BYTES * 4 / 3 + 2
-            || !token.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-        {
-            return Err(invalid());
-        }
+        if !token_step::token_shape(token.as_bytes(), MAX_TOKEN_TEXT) { return Err(invalid()); }
         let mut value = AsciiMetadataValue::try_from(format!("Bearer {token}").as_str()).map_err(|_| invalid())?;
         value.set_sensitive(true);
         Ok(Self(value))
@@ -59,6 +61,15 @@ mod tests {
         assert_eq!(header.as_bytes(), b"Bearer c2VjcmV0");
         assert!(header.is_sensitive());
         assert_eq!(request.metadata().len(), 1);
+    }
+
+    #[test]
+    fn token_shape_accepts_the_exact_limit_and_only_unpadded_url_bytes() {
+        assert!(BearerToken::new(&"a".repeat(MAX_TOKEN_TEXT)).is_ok());
+        assert!(BearerToken::new(&"a".repeat(MAX_TOKEN_TEXT + 1)).is_err());
+        for byte in u8::MIN..=u8::MAX {
+            assert_eq!(token_step::token_shape(&[b'A', byte], 2), byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
+        }
     }
 
     #[test]

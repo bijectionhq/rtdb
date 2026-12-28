@@ -20247,6 +20247,8 @@
     },
     "rust/crates/client": {
       "required": {
+        "rtdb_client::credentials::token_step::token_byte": "rust/crates/client/src/credentials/token_step.rs",
+        "rtdb_client::credentials::token_step::token_shape": "rust/crates/client/src/credentials/token_step.rs",
         "rtdb_client::interests::interests_step::refresh_floor": "rust/crates/client/src/interests/interests_step.rs",
         "rtdb_client::interests::interests_step::live_interval": "rust/crates/client/src/interests/interests_step.rs",
         "rtdb_client::interests::interests_step::admits_view": "rust/crates/client/src/interests/interests_step.rs",
@@ -20393,6 +20395,20 @@
         "rtdb_client::window_step::registration": "rust/crates/client/src/window_step.rs"
       },
       "controls": {
+        "client_token_byte": {
+          "function": "rtdb_client::credentials::token_step::token_byte",
+          "file": "rust/crates/client/src/credentials/token_step.rs",
+          "find": "|| byte == b'-' || byte == b'_'",
+          "replace": "|| byte == b'-' || byte == b'='",
+          "defect": "Allow padding instead of the URL-safe underscore."
+        },
+        "client_token_shape": {
+          "function": "rtdb_client::credentials::token_step::token_shape",
+          "file": "rust/crates/client/src/credentials/token_step.rs",
+          "find": "token.len() > limit",
+          "replace": "token.len() >= limit",
+          "defect": "Reject a token exactly at the encoded length bound."
+        },
         "client_refresh_floor": {
           "function": "rtdb_client::interests::interests_step::refresh_floor",
           "file": "rust/crates/client/src/interests/interests_step.rs",

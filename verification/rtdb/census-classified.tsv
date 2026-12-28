@@ -8162,8 +8162,8 @@ rust/crates/client/src/connections.rs	system	shell	Borrows the host clock and en
 rust/crates/client/src/connections.rs	tls	shell	opens the endpoint and sets its TLS; is_https decides
 rust/crates/client/src/connections.rs	tls_at	shell	Forwards the network, address, server name, TLS settings and injected clock to GrpcOrigin::tls_at and wraps the returned origin.
 rust/crates/client/src/connections.rs	turn	shell	draws the next number
-rust/crates/client/src/credentials.rs	admit	shell	puts the chain, if there is one, into its header
-rust/crates/client/src/credentials.rs	new	shell	refuses the length that measured refuses, then marks the header value as sensitive
+rust/crates/client/src/credentials.rs	admit	shell	Copies the optional bearer header into the outgoing request metadata.
+rust/crates/client/src/credentials.rs	new	shell	Checks the encoded bytes with token_shape and marks the constructed authorization header sensitive.
 rust/crates/client/src/database.rs	address	shell	routes a request and names the features that it requires
 rust/crates/client/src/database.rs	admitted	shell	attaches the credential chain and the address to a message
 rust/crates/client/src/database.rs	apply_schema	shell	passes the schema to schema::apply
