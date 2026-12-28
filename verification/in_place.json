@@ -95224,14 +95224,19 @@
         "rtdb_sql_indexes::search::search_step::version_charge": "rust/crates/sql-indexes/src/search/search_step.rs",
         "rtdb_sql_indexes::search::term_walk::posting_of": "rust/crates/sql-indexes/src/search/term_walk.rs",
         "rtdb_sql_indexes::search::term_walk::terms_met": "rust/crates/sql-indexes/src/search/term_walk.rs",
+        "rtdb_sql_indexes::spatial::spatial_step::claim_header_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::coverable": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::encoding_name_length": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+        "rtdb_sql_indexes::spatial::spatial_step::equality_operand_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::geometry_column": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::literal_kind": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::literal_tag": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::may_equal": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+        "rtdb_sql_indexes::spatial::spatial_step::membership_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::names_radius": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::option_verdict": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+        "rtdb_sql_indexes::spatial::spatial_step::posting_id_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+        "rtdb_sql_indexes::spatial::spatial_step::posting_atom_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::posting_kind": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::read_whole": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::registered_scalar": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
@@ -95253,6 +95258,41 @@
         "rtdb_sql_indexes::vector::vector_step::vector_column": "rust/crates/sql-indexes/src/vector_step.rs"
       },
       "controls": {
+        "spatial_claim_header_step_defect": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::claim_header_step",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "radius > 1 || encoding > 1",
+          "replace": "radius > 1 || encoding > 2",
+          "defect": "Accepts an unknown spatial encoding."
+        },
+        "spatial_equality_operand_step_defect": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::equality_operand_step",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "if names_left { return Some(right); }",
+          "replace": "if names_left { return Some(left); }",
+          "defect": "Uses the indexed column as its own bound."
+        },
+        "spatial_membership_step_defect": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::membership_step",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "if named && !negated && count != 0",
+          "replace": "if named && count != 0",
+          "defect": "Treats exclusion as membership."
+        },
+        "spatial_posting_id_step_defect": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::posting_id_step",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "same && read_whole(trailing)",
+          "replace": "read_whole(trailing)",
+          "defect": "Accepts a posting that names another entity."
+        },
+        "spatial_posting_atom_step_defect": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::posting_atom_step",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "may_equal(stored_null || bound_null, same_family && bound, equal)",
+          "replace": "may_equal(stored_null, same_family && bound, equal)",
+          "defect": "Allows a null bound to pass a family mismatch."
+        },
         "a_second_slice_puts_a_version_out": {
           "function": "rtdb_sql_indexes::search::term_walk::terms_met",
           "file": "rust/crates/sql-indexes/src/search/term_walk.rs",

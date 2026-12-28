@@ -31279,11 +31279,14 @@ rust/crates/sql-indexes/src/search.rs	text	shell	the text of a query that has on
 rust/crates/sql-indexes/src/search.rs	validate	shell	refuses a bad name, columns or partition, and encodes the options
 rust/crates/sql-indexes/src/search.rs	validate_columns	shell	hands the counts of the columns to `columns_fit`
 rust/crates/sql-indexes/src/search.rs	version_scores	shell	sums the scores of each version
-rust/crates/sql-indexes/src/spatial.rs	alternatives	shell	builds a claim or cover where spatial_step admits one
+rust/crates/sql-indexes/src/spatial.rs	alternatives	shell	Walks every disjunct and binds operands accepted by equality_operand_step and membership_step.
+rust/crates/sql-indexes/src/spatial.rs	atom_matches	shell	Projects nulls, family, exactness and equality into posting_atom_step.
 rust/crates/sql-indexes/src/spatial.rs	bind_filters	shell	builds a claim or cover where spatial_step admits one
+rust/crates/sql-indexes/src/spatial.rs	check_posting_key	shell	Decodes the marker and identity, checking posting_kind and posting_id_step.
 rust/crates/sql-indexes/src/spatial.rs	contains	shell	constructs or looks up one registry value
+rust/crates/sql-indexes/src/spatial.rs	corrupt_posting	shell	Constructs the spatial posting corruption anomaly.
 rust/crates/sql-indexes/src/spatial.rs	cover	shell	builds a claim or cover where spatial_step admits one
-rust/crates/sql-indexes/src/spatial.rs	decode	shell	claim codec over the literal tags of spatial_step
+rust/crates/sql-indexes/src/spatial.rs	decode	shell	Reads the probe and optional radius described by claim_header_step, then checks complete consumption.
 rust/crates/sql-indexes/src/spatial.rs	decode_operand	shell	claim codec over the literal tags of spatial_step
 rust/crates/sql-indexes/src/spatial.rs	default	shell	constructs or looks up one registry value
 rust/crates/sql-indexes/src/spatial.rs	distance_probe	shell	extracts an indexed spatial column and constant target from a distance call
@@ -31297,7 +31300,7 @@ rust/crates/sql-indexes/src/spatial.rs	inline_filters	shell	extracts inline side
 rust/crates/sql-indexes/src/spatial.rs	into_owned	shell	claim codec over the literal tags of spatial_step
 rust/crates/sql-indexes/src/spatial.rs	kind	shell	constructs or looks up one registry value
 rust/crates/sql-indexes/src/spatial.rs	location	shell	resolves a tagged spatial binary or ST_GeomFromWKB parameter at execution time
-rust/crates/sql-indexes/src/spatial.rs	matches_posting	shell	walks postings of the kinds and covers that spatial_step names
+rust/crates/sql-indexes/src/spatial.rs	matches_posting	shell	Checks the key before walking inline fields and requiring a complete payload.
 rust/crates/sql-indexes/src/spatial.rs	nominate	shell	walks postings of the kinds and covers that spatial_step names
 rust/crates/sql-indexes/src/spatial.rs	of	shell	builds a claim or cover where spatial_step admits one
 rust/crates/sql-indexes/src/spatial.rs	operand	shell	claim codec over the literal tags of spatial_step

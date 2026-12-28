@@ -176,3 +176,44 @@ pub(crate) fn read_whole(rest: usize) -> bool {
 pub(crate) fn registered_scalar(matching: bool, distance: bool) -> bool {
     matching || distance
 }
+
+/// The claim header carries a version, a radius flag and the encoding of the probe.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (version == 4 && radius <= 1 && encoding <= 1),
+    out matches Some((capped, wkb)) ==> capped == (radius == 1) && wkb == (encoding == 1),
+))]
+pub(super) fn claim_header_step(version: u8, radius: u8, encoding: u8) -> Option<(bool, bool)> {
+    if version != 4 || radius > 1 || encoding > 1 { return None; }
+    Some((radius != 0, encoding != 0))
+}
+
+/// Equality constrains the indexed column by the opposite operand.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if names_left { Some(right) } else if names_right { Some(left) } else { None },
+))]
+pub(super) fn equality_operand_step<T>(left: T, right: T, names_left: bool, names_right: bool) -> Option<T> {
+    if names_left { return Some(right); }
+    if names_right { Some(left) } else { None }
+}
+
+/// An empty list would encode an unrestricted field.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (named && !negated && count > 0),
+))]
+pub(super) fn membership_step(named: bool, negated: bool, count: usize) -> Option<()> {
+    if named && !negated && count != 0 { Some(()) } else { None }
+}
+
+/// A posting must end with the exact identity from the signed version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (same && trailing == 0)))]
+pub(super) fn posting_id_step(same: bool, trailing: usize) -> bool {
+    same && read_whole(trailing)
+}
+
+/// A null on either side cannot match. A non-bound or a mixed family needs the residual comparison.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (!stored_null && !bound_null && ((same_family && bound) ==> equal)),
+))]
+pub(super) fn posting_atom_step(stored_null: bool, bound_null: bool, same_family: bool, bound: bool, equal: bool) -> bool {
+    may_equal(stored_null || bound_null, same_family && bound, equal)
+}

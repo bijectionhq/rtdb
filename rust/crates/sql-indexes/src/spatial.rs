@@ -196,7 +196,10 @@ fn decode_operand(bytes: &mut &[u8]) -> Result<Operand> {
 /// A necessary equality or membership test on one declared field.
 /// SQL lowers short IN lists to OR, so every branch must constrain the same column.
 fn alternatives(expr: &Expr, column: &str, context: &ClaimContext<'_>) -> Option<Vec<Fixed<Atom>>> {
-    let names = |expr: &Expr| matches!(expr, Expr::Column { id, .. } if context.column_name(*id) == Some(column));
+    let names = |expr: &Expr| match expr {
+        Expr::Column { id, .. } => context.column_name(*id) == Some(column),
+        _ => false,
+    };
     let mut pending = vec![expr];
     let mut values = Vec::new();
     while let Some(expr) = pending.pop() {
@@ -206,10 +209,11 @@ fn alternatives(expr: &Expr, column: &str, context: &ClaimContext<'_>) -> Option
                 pending.push(left);
             }
             Expr::Binary { op: BinaryOp::Eq, left, right } => {
-                let other = if names(left) { right } else if names(right) { left } else { return None };
+                let other = spatial_step::equality_operand_step(left, right, names(left), names(right))?;
                 values.push(fixed_operand(other, Atom::of)?);
             }
-            Expr::In { expr, values: items, negated: false } if names(expr) && !items.is_empty() => {
+            Expr::In { expr, values: items, negated } => {
+                spatial_step::membership_step(names(expr), *negated, items.len())?;
                 for item in items { values.push(fixed_operand(item, Atom::of)?); }
             }
             _ => return None,
@@ -289,16 +293,10 @@ impl SpatialClaimPayload {
     }
 
     fn decode(mut bytes: &[u8], width: usize) -> Result<Self> {
-        let has_radius = match read_array::<2>(&mut bytes)? {
-            [4, 0] => false,
-            [4, 1] => true,
-            _ => return Err(invalid_claim()),
-        };
-        let region = match read_array::<1>(&mut bytes)? {
-            [0] => Region::Tagged(decode_operand(&mut bytes)?),
-            [1] => Region::Wkb(decode_operand(&mut bytes)?),
-            _ => return Err(invalid_claim()),
-        };
+        let [version, radius, encoding] = read_array::<3>(&mut bytes)?;
+        let (has_radius, wkb) = spatial_step::claim_header_step(version, radius, encoding).ok_or_else(invalid_claim)?;
+        let probe = decode_operand(&mut bytes)?;
+        let region = if wkb { Region::Wkb(probe) } else { Region::Tagged(probe) };
         let operation = decode_operand(&mut bytes)?;
         let radius = if has_radius { Some(decode_operand(&mut bytes)?) } else { None };
         let mut filters = Vec::new();
@@ -526,38 +524,47 @@ fn spatial_entries<'read, 'section>(
     place_entries(read, places, bounds, now, move |place| spatial_ranges(place, cover))
 }
 
+fn corrupt_posting() -> Anomaly {
+    Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid SQL spatial posting")
+}
+
+fn atom_matches(stored: &Atom, bound: AtomRef<'_>) -> bool {
+    spatial_step::posting_atom_step(
+        matches!(stored, Atom::Null), matches!(bound, AtomRef::Null),
+        stored.family() == bound.family(), bound.is_bound(),
+        stored.borrowed() == bound,
+    )
+}
+
+fn check_posting_key(entry: &SignedEntry) -> Result<()> {
+    let (marker, posting) = posting_key(entry)?.split_first().ok_or_else(corrupt_posting)?;
+    let id = match spatial_step::posting_kind(*marker, GEOMETRY_RESIDUAL, COVERING_GEOMETRY) {
+        PostingKind::Residual => posting,
+        PostingKind::Covering => split_instant(posting).ok_or_else(corrupt_posting)?.1,
+        PostingKind::Corrupt => return Err(corrupt_posting()),
+    };
+    let (iid, rest) = split_ordered_place_cow(id).ok_or_else(corrupt_posting)?;
+    if !spatial_step::posting_id_step(iid.as_ref() == entry.version.iid.as_slice(), rest.len()) { return Err(corrupt_posting()); }
+    Ok(())
+}
+
 /// The seek has already established cover membership. Check the posting frame and
 /// its inline SQL atoms before admitting the first matching version of an IID.
 fn matches_posting(entry: &SignedEntry, filters: &[Vec<AtomRef<'_>>]) -> Result<bool> {
-    let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid SQL spatial posting");
-    let (marker, posting) = posting_key(entry)?.split_first().ok_or_else(corrupt)?;
-    let id = match spatial_step::posting_kind(*marker, GEOMETRY_RESIDUAL, COVERING_GEOMETRY) {
-        PostingKind::Residual => posting,
-        PostingKind::Covering => split_instant(posting).ok_or_else(corrupt)?.1,
-        PostingKind::Corrupt => return Err(corrupt()),
-    };
-    let (iid, rest) = split_ordered_place_cow(id).ok_or_else(corrupt)?;
-    if iid.as_ref() != entry.version.iid.as_slice() || !spatial_step::read_whole(rest.len()) { return Err(corrupt()); }
-
-    let (mut payload, _) = entry.payload.split_last_chunk::<8>().ok_or_else(corrupt)?;
+    check_posting_key(entry)?;
+    let (mut payload, _) = entry.payload.split_last_chunk::<8>().ok_or_else(corrupt_posting)?;
     for filter in filters {
         if filter.is_empty() {
             payload = skip_ordered_field(payload).or_else(|| split_wide_field(payload).map(|(_, rest)| rest))
-                .ok_or_else(corrupt)?;
+                .ok_or_else(corrupt_posting)?;
             continue;
         }
-        let stored = KeyCodec::decode_atom(&mut payload).map_err(|_| corrupt())?;
-        if !filter.iter().any(|&bound| {
-            spatial_step::may_equal(
-                matches!(stored, Atom::Null) || matches!(bound, AtomRef::Null),
-                stored.family() == bound.family() && bound.is_bound(),
-                stored.borrowed() == bound,
-            )
-        }) {
+        let stored = KeyCodec::decode_atom(&mut payload).map_err(|_| corrupt_posting())?;
+        if !filter.iter().any(|&bound| atom_matches(&stored, bound)) {
             return Ok(false);
         }
     }
-    if !spatial_step::read_whole(payload.len()) { return Err(corrupt()); }
+    if !spatial_step::read_whole(payload.len()) { return Err(corrupt_posting()); }
     Ok(true)
 }
 

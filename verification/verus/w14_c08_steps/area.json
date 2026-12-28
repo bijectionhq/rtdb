@@ -76,6 +76,11 @@
     "proof::spatial_step::posting_kind": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
     "proof::spatial_step::read_whole": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
     "proof::spatial_step::registered_scalar": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::claim_header_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::equality_operand_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::membership_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::posting_id_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+    "proof::spatial_step::posting_atom_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
     "proof::laws::opposite_quadrants_negate_both": "verification/verus/w14_c08_steps/laws.rs",
     "proof::laws::a_sweep_reaches_every_shard": "verification/verus/w14_c08_steps/laws.rs",
     "proof::laws::unlinking_undoes_linking": "verification/verus/w14_c08_steps/laws.rs",
@@ -87,6 +92,91 @@
     "proof::laws::literal_tags_read_back": "verification/verus/w14_c08_steps/laws.rs"
   },
   "controls": {
+    "spatial_claim_header_step_defect": {
+      "defect": "Accepts an unknown spatial encoding.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "radius > 1 || encoding > 1",
+          "replace": "radius > 1 || encoding > 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "claim_header_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_equality_operand_step_defect": {
+      "defect": "Uses the indexed column as its own bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "if names_left { return Some(right); }",
+          "replace": "if names_left { return Some(left); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "equality_operand_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_membership_step_defect": {
+      "defect": "Treats exclusion as membership.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "if named && !negated && count != 0",
+          "replace": "if named && count != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "membership_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_posting_id_step_defect": {
+      "defect": "Accepts a posting that names another entity.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "same && read_whole(trailing)",
+          "replace": "read_whole(trailing)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "posting_id_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_posting_atom_step_defect": {
+      "defect": "Allows a null bound to pass a family mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "may_equal(stored_null || bound_null, same_family && bound, equal)",
+          "replace": "may_equal(stored_null, same_family && bound, equal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "function": "posting_atom_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "tx_consistent_refusal": {
       "defect": "A refusal of uncertain prior use becomes a durable answer.",
       "mutate": [
