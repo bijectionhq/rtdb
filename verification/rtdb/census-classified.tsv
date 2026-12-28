@@ -7994,7 +7994,6 @@ rust/crates/client-api/src/view.rs	selection	shell	Passes the scoped view query 
 rust/crates/client-api/src/view.rs	top	shell	goes on reading at the first cut until the pages end or is_filled says that the view has its rows
 rust/crates/client/src/admin.rs	addressed	shell	addresses a message to the target of its session
 rust/crates/client/src/admin.rs	admit	shell	Copies the sensitive login value into the request authorization header.
-rust/crates/client/src/admin.rs	caller	shell	asks the entry pool once for the capabilities of the account
 rust/crates/client/src/admin.rs	create_database	shell	sends a create to the entry pool; messages::named judges the answer
 rust/crates/client/src/admin.rs	database_status	shell	Orders the addressed status request on the database session and passes the reply to messages::status.
 rust/crates/client/src/admin.rs	delete_database	shell	sends a delete to its database; messages::deleted judges the answer
@@ -8106,7 +8105,6 @@ rust/crates/client/src/credentials.rs	new	shell	Checks the encoded bytes with to
 rust/crates/client/src/database.rs	address	shell	routes a request and names the features that it requires
 rust/crates/client/src/database.rs	admitted	shell	attaches the credential chain and the address to a message
 rust/crates/client/src/database.rs	apply_schema	shell	passes the schema to schema::apply
-rust/crates/client/src/database.rs	caller	shell	reads the rights in the offer of a cell
 rust/crates/client/src/database.rs	capabilities	shell	reads the features in the offer of a cell
 rust/crates/client/src/database.rs	changes	shell	follows once in each turn; FeedRecovery::broken decides whether and when to go on
 rust/crates/client/src/database.rs	commit_proof	shell	wraps the certified page evidence and calls verify_commit before returning the proof
