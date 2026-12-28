@@ -5045,7 +5045,7 @@ rust/crates/tx/src/transact/adapter_resolve/part_room.rs	rust/crates/tx	kernel+t
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	rust/crates/tx	kernel+test	69	0	0	10	0	0	0	56	1	2	0	0	-
 rust/crates/tx/src/transact/adapter_resolve/predecessor/predecessor_w41_step.rs	rust/crates/tx	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	w41_c07_steps
 rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs	rust/crates/tx	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w10_wte_steps
-rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs	rust/crates/tx	kernel+test	16	5	4	0	0	0	0	0	5	2	9	0	predecessor_step
+rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs	rust/crates/tx	kernel+test	17	5	5	0	0	0	0	0	5	2	10	0	predecessor_step
 rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs	rust/crates/tx	kernel+test	16	11	0	0	0	0	0	0	5	0	11	0	read_pieces
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	rust/crates/tx	kernel+test	6	0	0	0	0	0	0	4	2	0	0	0	-
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs	rust/crates/tx	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c17_steps
@@ -5079,7 +5079,7 @@ rust/crates/tx/src/transact/answer_replay/ranked.rs	rust/crates/tx	kernel	17	0	0
 rust/crates/tx/src/transact/answer_replay/ranked/ranked_w35_step.rs	rust/crates/tx	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w35_c04_steps
 rust/crates/tx/src/transact/answer_replay/ranked/replay_step.rs	rust/crates/tx	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w20_c03_steps
 rust/crates/tx/src/transact/answer_writer.rs	rust/crates/tx	kernel	15	2	13	0	0	0	0	0	0	0	15	0	receipt_lifetime;receipt_visibility
-rust/crates/tx/src/transact/candidate.rs	rust/crates/tx	kernel+test	122	0	0	7	0	0	0	104	9	2	0	0	-
+rust/crates/tx/src/transact/candidate.rs	rust/crates/tx	kernel+test	123	0	0	7	0	0	0	104	10	2	0	0	-
 rust/crates/tx/src/transact/candidate/counted_row.rs	rust/crates/tx	kernel	1	0	1	0	0	0	0	0	0	0	1	0	-
 rust/crates/tx/src/transact/candidate/segment_steps.rs	rust/crates/tx	kernel	1	1	0	0	0	0	0	0	0	0	1	0	segment_steps
 rust/crates/tx/src/transact/candidate/tally.rs	rust/crates/tx	kernel+test	34	0	0	0	0	0	0	20	14	0	0	0	-
@@ -5146,7 +5146,7 @@ rust/crates/tx/src/transact/state.rs	rust/crates/tx	kernel+test	216	0	0	21	0	0	0
 rust/crates/tx/src/transact/state/rebind_step.rs	rust/crates/tx	kernel+test	23	20	0	0	0	0	0	0	3	0	20	0	w41_c10_steps
 rust/crates/tx/src/transact/state/state_w41_step.rs	rust/crates/tx	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w41_c10_steps
 rust/crates/tx/src/transact/state/state_w47_step.rs	rust/crates/tx	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w47_a10_steps
-rust/crates/tx/src/transact/state_step.rs	rust/crates/tx	kernel	32	32	0	0	0	0	0	0	0	0	32	0	w8_tx_steps
+rust/crates/tx/src/transact/state_step.rs	rust/crates/tx	kernel	34	32	2	0	0	0	0	0	0	0	34	0	w8_tx_steps
 rust/crates/tx/src/transact/stated.rs	rust/crates/tx	kernel	1	1	0	0	0	0	0	0	0	0	1	0	header_commitment
 rust/crates/tx/src/transact/system_tables.rs	rust/crates/tx	kernel+test	14	0	0	1	0	0	0	12	1	0	0	0	-
 rust/crates/tx/src/transact/system_tables_step.rs	rust/crates/tx	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c17_steps
