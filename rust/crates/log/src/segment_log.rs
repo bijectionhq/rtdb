@@ -2545,7 +2545,7 @@ fn encode_entry(
     let rows: Vec<_> = witnessed.iter()
         .map(|folded| folded.wire_bounds().map(|(lo, hi)| (folded.through.0, lo, hi)))
         .collect::<Option<_>>().ok_or_else(invalid_entry)?;
-    record_frame::encode(masking, epoch, &rows, |row| *row, record, compressed).ok_or_else(invalid_entry)
+    record_frame::encode(masking, epoch, &rows, record, compressed).ok_or_else(invalid_entry)
 }
 
 fn invalid_entry() -> Anomaly {
@@ -4046,6 +4046,21 @@ mod tests {
         let rewritten = log_record_regressed(Lsn(50));
         assert_eq!(rewritten.code.name, "rtdb/log-regressed");
         assert!(rewritten.message.unwrap().contains("position 50"));
+    }
+
+    #[test]
+    fn entry_replay_keeps_witness_order_and_refuses_a_bad_interval_before_inflation() {
+        let rows = [(9, 20, 25), (11, 30, 42)];
+        let raw = record_frame::encode(true, 7, &rows, b"record", None).unwrap();
+        let entry = unframe_payload(&raw).unwrap();
+        assert!(entry.masking);
+        assert_eq!(entry.epoch, WriterEpoch(7));
+        assert_eq!(entry.witnessed.iter().map(|w| (w.through, w.wire_bounds())).collect::<Vec<_>>(),
+            vec![(Lsn(9), Some((20, 25))), (Lsn(11), Some((30, 42)))]);
+
+        let invalid = [(9, 20, 25), (11, 42, 30)];
+        let packed = record_frame::encode(false, 7, &invalid, b"record", Some(b"x")).unwrap();
+        assert_eq!(unframe_payload(&packed).unwrap_err().code, crate::errors::LOG_ENTRY);
     }
 
     #[test]

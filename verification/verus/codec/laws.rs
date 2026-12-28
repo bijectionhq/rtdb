@@ -51,9 +51,7 @@ pub(crate) fn entry_round_trip<F: Fn(&[u8], usize) -> Option<Vec<u8>>>(
             (expand(body@, raw@.len() as usize) matches Some(decoded) && decoded@ == raw@)),
     ensures out@ == raw@,
 {
-    let wire = |w: &Witness| -> (v: Witness) ensures v == *w { *w };
-    let encoded = #[verus_spec(with Ghost(|w: Witness| w))]
-        entry::encode(masking, epoch, witnesses, wire, raw, candidate);
+    let encoded = entry::encode(masking, epoch, witnesses, raw, candidate);
     assert(encoded is Some);
     let Some(bytes) = encoded else { return Vec::new() };
     let ghost start = (17 + 24 * witnesses@.len()) as int;
@@ -85,8 +83,9 @@ pub(crate) fn entry_round_trip<F: Fn(&[u8], usize) -> Option<Vec<u8>>>(
             assert(big_endian::value32(body) == raw@.len());
         }
     }
-    let decoded = #[verus_spec(with Ghost(restore), Ghost(expand))]
-        entry::decode(bytes.as_slice(), project, inflate);
+    assert(entry::restores_as(project, restore));
+    assert(entry::inflates_as(inflate, expand));
+    let decoded = entry::decode(bytes.as_slice(), project, inflate);
     assert(entry::readable(bytes@, restore));
     assert(entry::record(bytes@, expand) == Some(raw@));
     assert(decoded is Ok);
@@ -310,8 +309,9 @@ fn framed_replay<T, F: Fn(Witness) -> Option<T>, G: Fn(&[u8], usize) -> Option<V
     assert(readback@ =~= opened@);
     let Some((charge, h, bytes)) = charge::accepted(readback.as_slice()) else { return None };
     assert(h@ == header@ && bytes@ == plain@ && charge == price);
-    let replayed = #[verus_spec(with Ghost(project), Ghost(expand))]
-        entry::decode(bytes, restore, inflate);
+    assert(entry::restores_as(restore, project));
+    assert(entry::inflates_as(inflate, expand));
+    let replayed = entry::decode(bytes, restore, inflate);
     let Ok((masking, epoch, items, record)) = replayed else { return None };
     Some((masking, epoch, items, record, charge))
 }

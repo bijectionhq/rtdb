@@ -31,8 +31,6 @@ pub(super) enum Issue {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(super) type Project<T> = spec_fn(T) -> Witness;
-
 pub(super) open spec fn count(data: Seq<u8>) -> int {
     big_endian::value32(data.subrange(13, 17)) as int
 }
@@ -139,21 +137,17 @@ proof fn last_row(data: Seq<u8>, n: int, w: Witness)
 /// Build the entry once, including exactly the compressed length word when it pays for itself.
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(project): Ghost<Project<T>>
-    requires
-        forall |w: &T| #[trigger] wire.requires((w,)),
-        forall |w: &T, row: Witness| #[trigger] wire.ensures((w,), row) ==> row == project(*w),
     ensures
         (out is Some) == fits(witnesses@.len() as int, raw@, candidate),
         out matches Some(data) ==> {
             &&& header(data@, masking, epoch, witnesses@.len() as int, smaller(raw@, candidate))
-            &&& forall |i: int| 0 <= i < witnesses@.len() ==> #[trigger] row(data@, i) == project(witnesses@[i])
+            &&& forall |i: int| 0 <= i < witnesses@.len() ==> #[trigger] row(data@, i) == witnesses@[i]
             &&& data@.skip(start(witnesses@.len() as int)) == payload(raw@, candidate)
             &&& data@.len() == start(witnesses@.len() as int) + payload(raw@, candidate).len()
         },
 ))]
-pub(super) fn encode<T, F: Fn(&T) -> Witness>(
-    masking: bool, epoch: u64, witnesses: &[T], wire: F, raw: &[u8], candidate: Option<&[u8]>,
+pub(super) fn encode(
+    masking: bool, epoch: u64, witnesses: &[Witness], raw: &[u8], candidate: Option<&[u8]>,
 ) -> Option<Vec<u8>> {
     let n = witnesses.len();
     if n > u32::MAX as usize || raw.len() > MAX_DECODED_RECORD_BYTES { return None; }
@@ -185,15 +179,13 @@ pub(super) fn encode<T, F: Fn(&T) -> Witness>(
             data@[4] == mask_byte(masking),
             big_endian::value(data@.subrange(5, 13)) == epoch,
             count(data@) == n,
-            forall |w: &T| #[trigger] wire.requires((w,)),
-            forall |w: &T, row: Witness| #[trigger] wire.ensures((w,), row) ==> row == project(*w),
-            forall |j: int| 0 <= j < i ==> #[trigger] row(data@, j) == project(witnesses@[j]),
+            forall |j: int| 0 <= j < i ==> #[trigger] row(data@, j) == witnesses@[j],
         decreases n - i,
     ))]
     while i < n {
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost prior = data@; }
-        let witness = wire(&witnesses[i]);
+        let witness = witnesses[i];
         data.extend_from_slice(&big_endian::encode(witness.0));
         data.extend_from_slice(&big_endian::encode(witness.1 as u64));
         data.extend_from_slice(&big_endian::encode(witness.2 as u64));
@@ -202,7 +194,6 @@ pub(super) fn encode<T, F: Fn(&T) -> Witness>(
             assert(data@.take(prior.len() as int) =~= prior);
             keep_prefix(prior, data@, i as int);
             last_row(prior, i as int, witness);
-            assert(witness == project(witnesses@[i as int]));
         };
         i += 1;
     }
@@ -222,6 +213,10 @@ pub(super) fn encode<T, F: Fn(&T) -> Witness>(
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(super) type Restore<T> = spec_fn(Witness) -> Option<T>;
+
+pub(super) open spec fn restores_as<T, F: Fn(Witness) -> Option<T>>(restore: F, project: Restore<T>) -> bool {
+    forall |w: Witness, v: Option<T>| #[trigger] restore.ensures((w,), v) ==> v == project(w)
+}
 
 pub(super) open spec fn can_store<T>(n: int) -> bool {
     let width = vstd::layout::size_of::<T>() as int;
@@ -280,22 +275,22 @@ fn select_frame(plain: bool, rest: &[u8]) -> Option<Frame<'_>> {
 
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(project): Ghost<Restore<T>>
     requires
         forall |w: Witness| #[trigger] restore.requires((w,)),
-        forall |w: Witness, v: Option<T>| #[trigger] restore.ensures((w,), v) ==> v == project(w),
-    ensures
-        (out is Ok) == (readable(data@, project) && bounded(data@)),
-        (out == Err(Issue::Entry)) == !readable(data@, project),
-        (out == Err(Issue::Compression)) == (readable(data@, project) && !bounded(data@)),
-        out matches Ok((masking, epoch, items, frame)) ==> {
+        exists |project: Restore<T>| #[trigger] restores_as(restore, project),
+    ensures forall |project: Restore<T>| #[trigger] restores_as(restore, project) ==> {
+        &&& (out is Ok) == (readable(data@, project) && bounded(data@))
+        &&& (out == Err(Issue::Entry)) == !readable(data@, project)
+        &&& (out == Err(Issue::Compression)) == (readable(data@, project) && !bounded(data@))
+        &&& out matches Ok((masking, epoch, items, frame)) ==> {
             &&& data@.len() >= 17
             &&& data@[4] == mask_byte(masking)
             &&& epoch == big_endian::value(data@.subrange(5, 13))
             &&& items@.len() == count(data@)
             &&& forall |i: int| 0 <= i < items@.len() ==> project(row(data@, i)) == Some(#[trigger] items@[i])
             &&& describes(data@, frame)
-        },
+        }
+    },
 ))]
 fn split<'a, T, F: Fn(Witness) -> Option<T>>(
     data: &'a [u8], restore: F,
@@ -334,8 +329,8 @@ fn split<'a, T, F: Fn(Witness) -> Option<T>>(
             start(n as int) <= data@.len(),
             rest@ == data@.skip(start(items@.len() as int)),
             forall |w: Witness| #[trigger] restore.requires((w,)),
-            forall |w: Witness, v: Option<T>| #[trigger] restore.ensures((w,), v) ==> v == project(w),
-            forall |i: int| 0 <= i < items@.len() ==> project(row(data@, i)) == Some(#[trigger] items@[i]),
+            forall |project: Restore<T>| #[trigger] restores_as(restore, project) ==>
+                forall |i: int| 0 <= i < items@.len() ==> project(row(data@, i)) == Some(#[trigger] items@[i]),
         decreases n - items@.len(),
     ))]
     while items.len() < n {
@@ -348,13 +343,16 @@ fn split<'a, T, F: Fn(Witness) -> Option<T>>(
             let i = items@.len() as int;
             let p = start(i);
             assert(next@ =~= data@.skip(p + 24));
-            assert(item == project(row(data@, i))) by {
+            assert(row(data@, i) == (at, lo as i64, hi as i64)) by {
                 assert(lo_bytes@ =~= data@.skip(p + 8));
                 assert(hi_bytes@ =~= data@.skip(p + 16));
                 field(data@, p, at);
                 field(data@, p + 8, lo);
                 field(data@, p + 16, hi);
             }
+            assert(restore.ensures((row(data@, i),), item));
+            assert forall |project: Restore<T>| #[trigger] restores_as(restore, project) implies
+                item == project(row(data@, i)) by {}
         };
         let Some(item) = item else { return Err(Issue::Entry) };
         items.push(item);
@@ -362,8 +360,10 @@ fn split<'a, T, F: Fn(Witness) -> Option<T>>(
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert forall |i: int| 0 <= i < n implies #[trigger] project(row(data@, i)) is Some by {
-            assert(project(row(data@, i)) == Some(items@[i]));
+        assert forall |project: Restore<T>| #[trigger] restores_as(restore, project) implies readable(data@, project) by {
+            assert forall |i: int| 0 <= i < n implies #[trigger] project(row(data@, i)) is Some by {
+                assert(project(row(data@, i)) == Some(items@[i]));
+            }
         }
     };
     let Some(frame) = select_frame(plain, rest) else { return Err(Issue::Compression) };
@@ -373,15 +373,18 @@ fn split<'a, T, F: Fn(Witness) -> Option<T>>(
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(super) type Inflate = spec_fn(Seq<u8>, usize) -> Option<Vec<u8>>;
+
+pub(super) open spec fn inflates_as<F: Fn(&[u8], usize) -> Option<Vec<u8>>>(inflate: F, expand: Inflate) -> bool {
+    forall |bytes: &[u8], n: usize, v: Option<Vec<u8>>|
+        #[trigger] inflate.ensures((bytes, n), v) ==> v == expand(bytes@, n)
+}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(project): Ghost<Inflate>
     requires
         forall |bytes: &[u8], n: usize| #[trigger] inflate.requires((bytes, n)),
-        forall |bytes: &[u8], n: usize, v: Option<Vec<u8>>|
-            #[trigger] inflate.ensures((bytes, n), v) ==> v == project(bytes@, n),
-    ensures match frame {
+        exists |project: Inflate| #[trigger] inflates_as(inflate, project),
+    ensures forall |project: Inflate| #[trigger] inflates_as(inflate, project) ==> match frame {
         Frame::Plain(bytes) => out matches Some(body) && body@ == bytes@,
         Frame::Compressed { bytes, length } => out == match project(bytes@, length) {
             Some(body) => if body@.len() == length { Some(body) } else { None },
@@ -424,31 +427,30 @@ pub(super) open spec fn record(data: Seq<u8>, expand: Inflate) -> Option<Seq<u8>
 
 /// An entry error precedes any body error. Return the original wire order of the restored witnesses.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(project): Ghost<Restore<T>>, Ghost(expand): Ghost<Inflate>
     requires
         forall |w: Witness| #[trigger] restore.requires((w,)),
-        forall |w: Witness, v: Option<T>| #[trigger] restore.ensures((w,), v) ==> v == project(w),
+        exists |project: Restore<T>| #[trigger] restores_as(restore, project),
         forall |bytes: &[u8], n: usize| #[trigger] inflate.requires((bytes, n)),
-        forall |bytes: &[u8], n: usize, v: Option<Vec<u8>>|
-            #[trigger] inflate.ensures((bytes, n), v) ==> v == expand(bytes@, n),
-    ensures
-        (out is Ok) == (readable(data@, project) && record(data@, expand) is Some),
-        (out == Err(Issue::Entry)) == !readable(data@, project),
-        (out == Err(Issue::Compression)) == (readable(data@, project) && record(data@, expand) is None),
-        out matches Ok((masking, epoch, items, bytes)) ==> {
-            &&& data@[4] == mask_byte(masking)
-            &&& epoch == big_endian::value(data@.subrange(5, 13))
-            &&& items@.len() == count(data@)
-            &&& forall |i: int| 0 <= i < items@.len() ==> project(row(data@, i)) == Some(#[trigger] items@[i])
-            &&& record(data@, expand) == Some(bytes@)
+        exists |expand: Inflate| #[trigger] inflates_as(inflate, expand),
+    ensures forall |project: Restore<T>, expand: Inflate|
+        #![trigger restores_as(restore, project), inflates_as(inflate, expand)]
+        restores_as(restore, project) && inflates_as(inflate, expand) ==> {
+            &&& (out is Ok) == (readable(data@, project) && record(data@, expand) is Some)
+            &&& (out == Err(Issue::Entry)) == !readable(data@, project)
+            &&& (out == Err(Issue::Compression)) == (readable(data@, project) && record(data@, expand) is None)
+            &&& out matches Ok((masking, epoch, items, bytes)) ==> {
+                &&& data@[4] == mask_byte(masking)
+                &&& epoch == big_endian::value(data@.subrange(5, 13))
+                &&& items@.len() == count(data@)
+                &&& forall |i: int| 0 <= i < items@.len() ==> project(row(data@, i)) == Some(#[trigger] items@[i])
+                &&& record(data@, expand) == Some(bytes@)
+            }
         },
 ))]
 pub(super) fn decode<T, F: Fn(Witness) -> Option<T>, G: Fn(&[u8], usize) -> Option<Vec<u8>>>(
     data: &[u8], restore: F, inflate: G,
 ) -> Result<(bool, u64, Vec<T>, Vec<u8>), Issue> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(project)))]
     let (masking, epoch, items, frame) = split(data, restore)?;
-    #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(expand)))]
     let body = unpack(frame, inflate);
     let Some(bytes) = body else { return Err(Issue::Compression); };
     Ok((masking, epoch, items, bytes))
