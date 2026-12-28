@@ -1186,6 +1186,8 @@ class ReclamationShellTests(ShellCase):
              "head_step::publication(prior.birth, evidence, opening)", "head_step::publication(&[], evidence, opening)"),
             ("the scoped birth proof is installed independently of the archive",
              "head.log_ref == *db,", "true,"),
+            ("the scoped birth proof is installed independently of the archive",
+             "head_step::publication_reply_step(reply).map_err(read_error)?", "true"),
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
 

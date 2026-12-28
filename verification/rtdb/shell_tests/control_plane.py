@@ -383,6 +383,8 @@ class ControlPlaneShellTests(ShellCase):
              "self.store.put_if(key, stored.clone(), condition).await?"),
             ("scoped-head-cas", "only a create-only gate can start provisioning and ambiguity requires the exact published head",
              "if observed == initial => Ok(tag),", "=> Ok(tag),"),
+            ("scoped-head-cas", "only a create-only gate can start provisioning and ambiguity requires the exact published head",
+             "RegisterError::Busy => FinishError::Refused(error),", "RegisterError::Busy => FinishError::Failed,"),
             ("scoped-head-cas", "a helper creates only generation markers and activates their tags under the same birth",
              "let bytes = marker(generation);", "let bytes = marker(0);"),
             ("scoped-head-cas", "a helper creates only generation markers and activates their tags under the same birth",
