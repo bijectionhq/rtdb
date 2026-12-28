@@ -34,6 +34,7 @@ mod window_step;
 use crate::{
     errors::{INVALID_PREDICATE, SCALAR_OVERFLOW}, model::Value, ordered_merge::keyset::{absent_last, componentwise},
     planning::{PhysicalStrategy, PlanDomain, PlanReceipt, RejectedCandidate, RejectionReason, SelectionBasis},
+    query::join_read::{MAX_WINDOW_ORDERS, MAX_WINDOW_PARTITIONS, WindowOp},
     query::tuple_expr::{compare_values, compare_written, in_order, NoOrder, ScalarError, ScalarExpr},
     workspace::{checked_add_bytes, entry_bytes},
 };
@@ -49,12 +50,6 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     mem::size_of,
 };
-
-/// Maximum partition expressions one partitioned window may declare.
-pub const MAX_WINDOW_PARTITIONS: usize = 8;
-
-/// Maximum intra-partition ordering terms one partitioned window may declare.
-pub const MAX_WINDOW_ORDERS: usize = 16;
 
 fn invalid(detail: &'static str) -> Anomaly {
     Anomaly::from_code(INVALID_PREDICATE, detail)
@@ -111,17 +106,6 @@ pub fn compare_window_keys(a: &[Value], b: &[Value]) -> Ordering {
 /// on physical scan order.
 fn compare_raw_representation(a: &[Value], b: &[Value]) -> Ordering {
     componentwise(a, b, compare_written)
-}
-
-/// Window operation (`ties: complete_row`).
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WindowOp {
-    /// Emit exactly one canonical representative (`copies = 1`) per non-empty partition.
-    Deduplicate,
-    /// Compute 1-based competition `RANK()` within each partition (`ties: complete_row`).
-    /// When `per_partition_limit` is `Some(k)` (`k >= 1`), retain every copy of every
-    /// distinct complete row with `rank <= k`.
-    Rank { per_partition_limit: Option<u32> },
 }
 
 /// One intra-partition ordering term of a partitioned window.

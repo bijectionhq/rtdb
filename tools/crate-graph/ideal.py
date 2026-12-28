@@ -96,7 +96,7 @@ USES = {
     'writer-retention': 'tx',
     'writer-index': 'tx',
     'cell-custody': 'pool-feed cell-membership cell-registers',
-    'client-api': 'typed-model',  # Typed contracts and passive operators over admitted inputs.
+    'client-api': 'domain frame-evidence history index typed-model value',  # Database requests, answers and evidence.
     'cell-ingress': 'cell-records',
     'tx-contract': 'typed-model',  # A submission carries the typed request that it states.
     'catalog': 'fold-core',
@@ -169,6 +169,9 @@ EXCLUSIVE = {
 EXCLUSIVE_MODULES = {
     ('log', 'release_evidence'): {'reclaim-ledger'},  # What lets the log destroy records and keys.
 }
+# The SDK names the declarations of typed-model. Only RTDB executes the operators.
+CLIENT_INTERNAL_MODULES = {'algebra', 'maintained', 'operators', 'planning', 'replication', 'workspace'}
+CLIENT_MODULE_REASON = 'The public client declares requests and answers. The database owns operator and publication state.'
 MODULE_REASON = 'What this module makes is trusted unchecked, so only the crate that holds the evidence names it.'
 # What the `rtdb` binary takes: the process that a document names, the acts of an operator and the policies, each behind the crate
 # that owns it, and the wire contract that it prints.
@@ -176,7 +179,7 @@ CLI_USES = {'adapter-api', 'deploy', 'deploy-config', 'effects', 'host', 'iam', 
 # Everything that the simulation facade links. Another repository tests against it, so it exposes the client interface over the
 # embedded database and nothing of a server. The cluster simulation beside it is a test, which takes any crate.
 SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'typed-model', 'value'}
-# Consumers name storage evidence and passive operators through the public client facade.
+# Consumers name database requests, answers and storage evidence through the public client facade.
 INTERNAL = {
     'rtdb-budget', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-typed-engine', 'rtdb-typed-memory', 'rtdb-typed-model',
 }
@@ -186,6 +189,10 @@ PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOC
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
 FORBIDDEN = {
+    ('rtdb-client-api', 'rtdb-budget'): 'The database owns planning, execution and operator memory.',
+    ('rtdb-client-api', 'rtdb-plan'): 'The database owns planning, execution and operator memory.',
+    ('rtdb-client-api', 'rtdb-query-operators'): 'The database owns planning, execution and operator memory.',
+    ('rtdb-client-api', 'rtdb-typed-engine'): 'The database owns planning, execution and operator memory.',
     ('rtdb-cell-custody', 'rtdb-cell'): 'Custody implements pool contracts without depending on the lifecycle executor.',
     ('rtdb-pool-feed', 'rtdb-cell'): 'A subscription follows keeper evidence without access to control or lifecycle state.',
     ('rtdb-flush-cut', 'rtdb-writer'): 'A frozen table cut writes files without reaching a live writer.',
@@ -353,6 +360,8 @@ def permits(src_crate, dst_crate, kind):
         return False
     source, target = MAP[src_crate], MAP[dst_crate]
     src, dst = src_crate.removeprefix('rtdb-'), dst_crate.removeprefix('rtdb-')
+    if src == 'client-api':
+        return kind == 'normal' and dst in USES[src]
     if src == 'adapter-server':
         return dst in USES[src]  # Charged dispatch takes only bindings and transport.
     if src == 'deploy-config':
@@ -386,7 +395,7 @@ def permits(src_crate, dst_crate, kind):
         return src in EXCLUSIVE[dst]
     if points_upward(src_crate, dst_crate):
         return kind == 'dev' and (src_crate, dst_crate) in UPWARD_TEST_USES
-    if src in {'client-api', 'typed-memory'}:
+    if src == 'typed-memory':
         return target == 'Foundation' or dst in USES[src]
     if dst in BACKENDS:
         return source in ROOTS
@@ -575,6 +584,9 @@ def module_uses(packages, repo):
         crate = Path(package['manifest_path']).parent.resolve()
         guarded = {(owner, module): re.compile(rf'\b{module}\b') for (owner, module), users in EXCLUSIVE_MODULES.items()
                    if name.removeprefix('rtdb-') not in users | {owner}}
+        if name == 'rtdb-client-api':
+            for module in CLIENT_INTERNAL_MODULES:
+                guarded['typed-model', module] = re.compile(rf'(?:\buse\s+[^;]*?\b|\bmod\s+|::\s*){module}\b')
         for source in crate.rglob('*.rs') if guarded else ():
             raw = source.read_text(encoding='utf-8')
             for (owner, module), pattern in guarded.items():
@@ -587,7 +599,7 @@ def outright_reason(entry):
     """Why no allowlist entry can exempt this edge, or None if one can."""
     kind, src, dst = entry
     if kind == 'module':
-        return MODULE_REASON
+        return CLIENT_MODULE_REASON if dst.startswith('rtdb-typed-model::') else MODULE_REASON
     if src in LOGKEEPER_QUARANTINE and dst in LOGKEEPER_INTERFACE and kind != 'dev':
         return QUARANTINE_REASON
     return FORBIDDEN.get((src, dst))

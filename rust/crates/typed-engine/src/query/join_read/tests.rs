@@ -1,6 +1,6 @@
 use rtdb_typed_model::{
-    filter::ValidSelect, model::{ColumnDef, TableName, ValidTime},
-    query::join_read::{Join, JoinAnswer, JoinMeasure, JoinOn, JoinOrder, JoinOutput, JoinQuery, MAX_JOIN_ROWS},
+    errors::INVALID_PREDICATE, filter::ValidSelect, model::{ColumnDef, TableName, ValidTime},
+    query::{join_mode::Mode, join_read::{JoinOn, MAX_JOIN_ROWS}},
 };
 use std::{collections::VecDeque, future::ready, pin::pin, task::{Context, Poll, Waker}};
 
@@ -55,6 +55,8 @@ fn table(name: &str, columns: &[(&str, ColumnType)], rows: &[(&str, &[Value])]) 
     }).collect();
     (Arc::new(def), rows)
 }
+
+fn int(value: i64) -> Value { Value::Int64(value) }
 
 fn text(value: &str) -> Value { Value::Utf8(value.into()) }
 
@@ -150,6 +152,52 @@ fn groups_without_a_measure_are_distinct_and_one_without_a_key_counts_nothing_to
     empty.tables[0].1.clear();
     let count = JoinQuery { output: JoinOutput::Groups { by: vec![], measures: vec![JoinMeasure::Count] }, ..sales(Mode::Inner) };
     assert_eq!(ask(&mut empty, &count).unwrap().rows, [vec![int(0)]]);
+}
+
+#[test]
+fn a_window_ranks_after_the_last_join_and_before_the_page_limit() {
+    let output = |op| JoinOutput::Window(JoinWindow {
+        columns: vec![of(2, "name"), of(0, "amount")], partition_by: vec![0],
+        order: vec![JoinOrder { output: 1, descending: true }], op,
+    });
+    let query = JoinQuery {
+        output: output(WindowOp::Rank { per_partition_limit: Some(1) }),
+        order: vec![JoinOrder { output: 1, descending: false }], ..sales(Mode::Inner)
+    };
+    for page in [1, 2, 5] {
+        assert_eq!(ask(&mut shop(page), &query).unwrap().rows, [
+            vec![text("south"), int(7), int(1)], vec![text("north"), int(10), int(1)],
+        ]);
+    }
+    let dedup = JoinQuery { output: output(WindowOp::Deduplicate), ..query.clone() };
+    assert_eq!(ask(&mut shop(1), &dedup).unwrap().rows, [vec![text("south"), int(7)], vec![text("north"), int(10)]]);
+    let all = JoinQuery { output: output(WindowOp::Rank { per_partition_limit: None }), limit: 1, ..query };
+    let first = ask(&mut shop(1), &all).unwrap();
+    assert_eq!(first.rows, [vec![text("north"), int(5), int(2)]]);
+    assert!(first.more);
+}
+
+#[test]
+fn equal_joined_rows_share_rank_and_can_straddle_pages() {
+    let mut query = JoinQuery {
+        output: JoinOutput::Window(JoinWindow {
+            columns: vec![of(1, "region")], partition_by: vec![],
+            order: vec![JoinOrder { output: 0, descending: false }], op: WindowOp::Rank { per_partition_limit: None },
+        }),
+        order: vec![JoinOrder { output: 1, descending: false }], limit: 1, ..sales(Mode::Inner)
+    };
+    let north = vec![text("north"), int(1)];
+    for (skip, row) in [(0, north.clone()), (1, north), (2, vec![text("south"), int(3)])] {
+        query.skip = skip;
+        assert_eq!(ask(&mut shop(1), &query).unwrap(), JoinAnswer { rows: vec![row], more: skip < 2 });
+    }
+    query.skip = 0;
+    query.limit = 3;
+    let JoinOutput::Window(window) = &mut query.output else { panic!() };
+    window.op = WindowOp::Rank { per_partition_limit: Some(1) };
+    let answer = ask(&mut shop(2), &query).unwrap();
+    assert_eq!(answer.rows, [vec![text("north"), int(1)], vec![text("north"), int(1)]]);
+    assert!(!answer.more);
 }
 
 #[test]

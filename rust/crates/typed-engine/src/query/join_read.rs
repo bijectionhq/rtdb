@@ -8,11 +8,11 @@
 //! is charged to one [`Account`], and a join that needs more is refused. It never answers a part and calls it whole.
 
 use rtdb_typed_model::{
-    errors::{INVALID_PREDICATE, JOIN_STATE}, filter::{Keyset, Predicate},
+    errors::JOIN_STATE, filter::{Keyset, Predicate},
     model::{ColumnType, EXPIRES, ID, Row, TableDef, VALID_FROM, VALID_TO, Value},
     query::{
-        equijoin::{JoinedRow, KeyEquality, Mode}, join_chain::{self, TupleColumn},
-        join_read::{invalid, join_read_step, Join, JoinAnswer, JoinMeasure, JoinOrder, JoinOutput, JoinQuery},
+        equijoin::{JoinedRow, KeyEquality}, join_chain::{self, DagRelationship, TupleColumn},
+        join_read::{invalid, join_read_step, Join, JoinAnswer, JoinMeasure, JoinOrder, JoinOutput, JoinQuery, JoinWindow, WindowOp},
         tuple_expr::{compare_values, compare_written, written_order::in_order, ScalarExpr}, tuple_predicate::TuplePredicate, AggregateFold,
         LiveRows, NULL, Projection, Query, Shape,
     },
@@ -23,8 +23,9 @@ use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}, future::Future, sync
 use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_typed_model::operators::query::{
-    equijoin::{Fold, MaterializedRight, SIDE_LIMIT},
-    join_traversal::{JoinConsumer, JoinTraversal, StepPartner, TraversalAction, TraversalPlan, TraversalStepSpec},
+    equijoin::{Column, Fold, MaterializedRight, SIDE_LIMIT, Side},
+    join_traversal::{JoinConsumer, JoinTraversal, StepPartner, TraversalAction, TraversalPlan, TraversalStepSpec, WindowConsumer},
+    window::{PartitionWindow, WindowOrder, WindowSpec},
 };
 use rtdb_typed_model::workspace::{checked_fields_bytes, Account, Hold};
 use rtdb_budget::admission::Admission;
@@ -126,26 +127,11 @@ impl Scan<'_> {
 }
 
 /// Where a column of the answer stands once the last join has matched a pair: in the tuple so far, or in the last partner.
-enum Cell {
-    Tuple(String),
-    Partner(String),
-}
-
-impl Cell {
-    fn of(column: &TupleColumn, last: Option<usize>) -> Self {
-        if join_read_step::is_of_partner(column.relation, last) {
-            Self::Partner(column.field.clone())
-        } else {
-            Self::Tuple(join_chain::column(column.relation, &column.field))
-        }
-    }
-
-    fn read<'r>(&self, left: &'r JoinedRow, right: Option<&'r JoinedRow>) -> &'r Value {
-        let held = match self {
-            Self::Tuple(name) => left.get(name),
-            Self::Partner(name) => right.and_then(|row| row.get(name)),
-        };
-        held.unwrap_or(&NULL)
+fn cell(column: &TupleColumn, last: Option<usize>) -> Column {
+    if join_read_step::is_of_partner(column.relation, last) {
+        Column { side: Side::Right, name: column.field.clone() }
+    } else {
+        Column { side: Side::Left, name: join_chain::column(column.relation, &column.field) }
     }
 }
 
@@ -157,7 +143,7 @@ fn row_bytes<'v>(mut values: impl Iterator<Item = &'v Value>) -> Result<u64> {
 
 /// The rows of a join, of which only those that the answer can still hold are kept.
 struct Kept<'a> {
-    cells: Vec<Cell>,
+    cells: Vec<Column>,
     order: &'a [JoinOrder],
     /// The rows up to the end of the answer, and one more, which says whether any follow.
     wanted: usize,
@@ -178,7 +164,7 @@ impl Kept<'_> {
 
 impl JoinConsumer for Kept<'_> {
     fn accept(&mut self, left: &JoinedRow, right: Option<&JoinedRow>, budget: &mut impl Admission) -> Result<Fold<()>> {
-        let row: Vec<&Value> = self.cells.iter().map(|cell| cell.read(left, right)).collect();
+        let row: Vec<&Value> = self.cells.iter().map(|cell| cell.of(left, right)).collect();
         require_ordered(self.order, |at| row.get(at).copied())?;
         budget.charge(row_bytes(row.iter().copied())?)?;
         self.rows.push(row.into_iter().cloned().collect());
@@ -190,13 +176,13 @@ impl JoinConsumer for Kept<'_> {
 /// The groups of a join. No pair is held.
 struct Grouped<'a> {
     /// The columns that the fold reads, by the names that it reads them under.
-    cells: BTreeMap<String, Cell>,
+    cells: BTreeMap<String, Column>,
     fold: AggregateFold<'a>,
 }
 
 impl JoinConsumer for Grouped<'_> {
     fn accept(&mut self, left: &JoinedRow, right: Option<&JoinedRow>, budget: &mut impl Admission) -> Result<Fold<()>> {
-        let fields = self.cells.iter().map(|(name, cell)| (name.clone(), cell.read(left, right).clone())).collect();
+        let fields = self.cells.iter().map(|(name, cell)| (name.clone(), cell.of(left, right).clone())).collect();
         self.fold.push_repeated(&fields, LiveRows::ONE, budget)?;
         Ok(Fold::Folded(()))
     }
@@ -217,20 +203,42 @@ fn compare(order: &[JoinOrder], left: &[Value], right: &[Value]) -> Ordering {
 
 fn sort(rows: &mut [Vec<Value>], order: &[JoinOrder]) { rows.sort_unstable_by(|left, right| compare(order, left, right)); }
 
-/// The page of `rows` that the query asks for.
-fn page(query: &JoinQuery, mut rows: Vec<Vec<Value>>) -> Result<JoinAnswer> {
-    sort(&mut rows, &query.order);
+/// Page an ordered bag without expanding skipped copies or copies beyond this page.
+fn page(query: &JoinQuery, rows: impl Iterator<Item = (Vec<Value>, u64)>, budget: &mut impl Admission) -> Result<JoinAnswer> {
     let mut answer = JoinAnswer::default();
     let mut bytes = 0;
-    for row in rows.into_iter().skip(query.skip as usize) {
-        bytes = checked_add_bytes(bytes, row_bytes(row.iter())?)?;
-        if join_read_step::ends_answer(bytes, JOIN_ANSWER_BYTES, answer.rows.len(), query.limit as usize) {
-            answer.more = true;
-            break;
+    let mut skip = u64::from(query.skip);
+    for (row, copies) in rows {
+        let wanted = copies.saturating_sub(skip);
+        skip = skip.saturating_sub(copies);
+        if wanted == 0 { continue; }
+        let size = row_bytes(row.iter())?;
+        for remaining in (1..=wanted).rev() {
+            bytes = checked_add_bytes(bytes, size)?;
+            if join_read_step::ends_answer(bytes, JOIN_ANSWER_BYTES, answer.rows.len(), query.limit as usize) {
+                answer.more = true;
+                return Ok(answer);
+            }
+            if remaining == 1 {
+                answer.rows.push(row);
+                break;
+            }
+            budget.charge(size)?;
+            answer.rows.push(row.clone());
         }
-        answer.rows.push(row);
     }
     Ok(answer)
+}
+
+/// Use the same terminal pair as plain rows and groups. No intermediate joined table is materialized.
+fn window_spec(asked: &JoinWindow, expressions: &[ScalarExpr<Column>]) -> Result<WindowSpec<Column>> {
+    let at = |index: usize| expressions.get(index).cloned().ok_or_else(|| invalid("Window key outside its projection"));
+    let partition = asked.partition_by.iter().map(|&index| at(index)).collect::<Result<_>>()?;
+    let order = asked.order.iter().map(|key| {
+        Ok(WindowOrder { expr: at(key.output)?, descending: key.descending })
+    }).collect::<Result<_>>()?;
+    let output_names = asked.columns.iter().map(|column| join_chain::column(column.relation, &column.field)).collect();
+    Ok(WindowSpec { partition, order, output_names, op: asked.op, max_output_rows: usize::MAX })
 }
 
 /// The host's pages, and whether the host was the one that refused.
@@ -271,13 +279,35 @@ pub async fn read_join(pages: &mut impl JoinPages, query: &JoinQuery, account: A
 fn over_account() -> Anomaly { Anomaly::from_code(JOIN_STATE, "The join holds more than one join may hold") }
 
 async fn answer(pages: &mut impl JoinPages, query: &JoinQuery, account: Account) -> Result<JoinAnswer> {
-    let order = query.run_order()?;
+    let edges: Vec<_> = query.joins.iter().map(|join| DagRelationship {
+        parents: join.on.iter().map(|on| on.left.relation).collect(), mode: join.mode, unique: false,
+    }).collect();
+    let order = join_chain::order_dag(&edges)?;
     let last = order.last().map(|&step| join_read_step::relation_of(step));
     let mut budget = account.scoped_admission();
-    let rows = match &query.output {
+    let mut rows = match &query.output {
+        JoinOutput::Window(asked) => {
+            let expressions: Vec<_> = asked.columns.iter().map(|column| ScalarExpr::Column(cell(column, last))).collect();
+            let mut window = PartitionWindow::new(window_spec(asked, &expressions)?)?;
+            let mut consumer = WindowConsumer { window: &mut window, dim_exprs: &expressions };
+            drive(pages, query, &order, &account, &mut consumer, &mut budget).await?;
+            let Fold::Folded(finished) = window.finish(&mut budget)? else { return Err(over_account()) };
+            let mut entries = finished.into_entries();
+            for entry in &mut entries {
+                if matches!(asked.op, WindowOp::Rank { .. }) {
+                    budget.charge(size_of::<Value>() as u64)?;
+                    entry.row.push(Value::Int64(entry.rank));
+                }
+                require_ordered(&query.order, |at| entry.row.get(at))?;
+            }
+            entries.sort_unstable_by(|a, b| compare(&query.order, &a.row, &b.row));
+            let answer = page(query, entries.into_iter().map(|entry| (entry.row, entry.copies)), &mut budget)?;
+            pages.fund(account.peak())?;
+            return Ok(answer);
+        }
         JoinOutput::Rows(columns) => {
             let wanted = join_read_step::wanted(query.skip as usize, query.limit as usize);
-            let cells = columns.iter().map(|column| Cell::of(column, last)).collect();
+            let cells = columns.iter().map(|column| cell(column, last)).collect();
             let mut kept = Kept { cells, order: &query.order, wanted, rows: Vec::new() };
             drive(pages, query, &order, &account, &mut kept, &mut budget).await?;
             kept.rows
@@ -286,7 +316,7 @@ async fn answer(pages: &mut impl JoinPages, query: &JoinQuery, account: Account)
             let name = |at: &TupleColumn| join_chain::column(at.relation, &at.field);
             let keys: Vec<_> = by.iter().map(name).collect();
             let measures: Vec<_> = measures.iter().map(JoinMeasure::named).collect();
-            let cells = query.output.columns().map(|column| (name(column), Cell::of(column, last))).collect();
+            let cells = query.output.columns().map(|column| (name(column), cell(column, last))).collect();
             let mut grouped = Grouped { cells, fold: AggregateFold::new(&keys, &measures) };
             drive(pages, query, &order, &account, &mut grouped, &mut budget).await?;
             let rows: Vec<Vec<Value>> = grouped.fold.finish().into_iter()
@@ -295,7 +325,8 @@ async fn answer(pages: &mut impl JoinPages, query: &JoinQuery, account: Account)
             rows
         }
     };
-    page(query, rows)
+    sort(&mut rows, &query.order);
+    page(query, rows.into_iter().map(|row| (row, 1)), &mut budget)
 }
 
 /// Holds each joined relation, then takes the base through them page by page.

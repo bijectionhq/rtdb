@@ -255,6 +255,19 @@ mod tests {
     use crate::workspace::Workspace;
 
     #[test]
+    fn rejected_fragment_preserves_the_count_and_the_callers_charge() {
+        let mut budget = Workspace::new(8);
+        budget.charge(6).unwrap();
+        let shape = Shape::CompleteCount;
+        let mut merger = AggregateMerger::new(&shape).unwrap();
+        merger.push(AggregateFragment::Count(7), &mut budget).unwrap();
+        assert!(merger.push(AggregateFragment::Groups(Vec::new()), &mut budget).is_err());
+        merger.push(AggregateFragment::Count(5), &mut budget).unwrap();
+        assert_eq!(merger.finish(), MergedAggregate::Count(12));
+        assert_eq!(budget.charged(), 6);
+    }
+
+    #[test]
     fn admission_and_a_first_merge_agree_on_each_measure_domain() {
         use crate::query::MeasureFragment::{IntegerSum, Value as Scalar};
         for measure in [Measure::Count, Measure::Sum("n".into()), Measure::Min("n".into()), Measure::Max("n".into())] {

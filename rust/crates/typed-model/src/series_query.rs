@@ -111,7 +111,7 @@ impl Reduction {
         }
     }
 
-    pub fn begin<'a>(
+    pub(crate) fn begin<'a>(
         &'a self, grid: &'a mut Option<Instants>, support: (i64, i64), memory: &mut impl Admission,
     ) -> Result<Accumulator<'a>> {
         let frames = (self.input == Input::Frames).then(|| FrameWalk::new(support.0, support.1));

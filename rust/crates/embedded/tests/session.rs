@@ -4,15 +4,18 @@ use std::{future::Future, pin::pin, sync::Arc, task::{Context, Poll, Waker}};
 
 use arrow_array::{Array, StringArray, TimestampMicrosecondArray};
 use futures::StreamExt;
-use rtdb_client_api::{AnalyticalReader, ArrowScan, ChangeEvent, CutRecord, CutWriter, Database, Decision, Feed, Follow, JoinRequest, ReadAt, ReadRequest, Schema, Settlement, SubmitError, TableSchema, TableState, ViewRequest, Verify, read_arrow_stream};
 use rtdb_embedded::{EmbeddedConfig, EmbeddedDatabase};
-use rtdb_typed_model::{
+use rtdb_client_api::{
+    AnalyticalReader, ArrowScan, ChangeEvent, CutRecord, CutWriter, Database, Decision, Feed, Follow, JoinRequest,
+    ReadAt, ReadRequest, Schema, Settlement, SubmitError, TableSchema, TableState, ViewRequest, Verify, read_arrow_stream,
     changes::ChangeAction, filter::{Predicate, ValidSelect}, interest::{ChangeProjection, Selection},
-    model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value},
     query::{
         equijoin::Mode, join_chain::TupleColumn,
-        join_read::{Join, JoinMeasure, JoinOn, JoinOrder, JoinOutput, JoinQuery}, Answer, Projection, Query, Shape,
+        join_read::{Join, JoinMeasure, JoinOn, JoinOrder, JoinOutput, JoinQuery, JoinWindow, WindowOp}, Answer, Projection, Query, Shape,
     },
+};
+use rtdb_typed_model::{
+    model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value},
     read::{arrow_read_schema_with_system_from, ARROW_SYSTEM_FROM}, submit::{EraseUnits, Mutation, Refusal, Term},
     view::{DistinctValue, ViewContent, ViewDef, ViewKind},
 };
@@ -248,6 +251,29 @@ fn a_join_reads_every_table_at_the_cut_that_it_names() {
     assert_eq!(ids(ReadAt::Head), [pair(3, 1), pair(3, 3), pair(2, 2), pair(1, 1), pair(1, 3)]);
     let page = wait(session.query_join(&pairs(ReadAt::Exact(before)))).unwrap();
     assert_eq!((page.cut.basis.version(), page.answer.more), (before, false));
+}
+
+#[test]
+fn a_ranked_join_can_be_read_again_at_the_end_of_a_change_page() {
+    let (_parent, session) = open();
+    commit(&session, 1, vec![define()]);
+    commit(&session, 2, vec![put(1, "same")]);
+    let mut request = pairs(ReadAt::Head);
+    request.join.output = JoinOutput::Window(JoinWindow {
+        columns: [0, 1].map(|relation| TupleColumn { relation, field: "_id".into() }).into(),
+        partition_by: vec![0], order: vec![JoinOrder { output: 1, descending: true }],
+        op: WindowOp::Rank { per_partition_limit: Some(1) },
+    });
+    let first = wait(session.query_join(&request)).unwrap();
+    let row = |a, b| vec![Value::Id(vec![a]), Value::Id(vec![b]), Value::Int64(1)];
+    assert_eq!(first.answer.rows, [row(1, 1)]);
+    let through = commit(&session, 3, vec![put(2, "same")]);
+    commit(&session, 4, vec![put(3, "same")]);
+    let Feed::Page(page) = wait(session.changes(&follow(first.cut.basis.version(), 1))).unwrap() else { panic!() };
+    assert_eq!(page.through.basis.version(), through);
+    request.at = ReadAt::Exact(page.through.basis.version());
+    let next = wait(session.query_join(&request)).unwrap();
+    assert_eq!(next.answer.rows, [row(2, 2), row(1, 2)]);
 }
 
 #[test]

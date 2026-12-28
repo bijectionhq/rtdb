@@ -262,6 +262,13 @@
 -- Under standard equality any null key component matches nothing; under null-safe exact equality null equals null in every key position, and a presence-guarded child join never probes from an absent outer partner.
 -- Computed scalar expressions over joined tuples evaluate under exact relation IR semantics: a comparison with null is unknown and two present operands compare in the canonical order, membership over zero or more literals is unknown for a null and for an unmatched value beside a null literal (empty membership is false), three-valued logical connectives, short-circuiting coalesce and case, checked integer and decimal arithmetic refusing overflow or rounding, integer division truncating toward zero and refusing a zero divisor as SQL's does (spec/sql.allium), and null on non-finite floating results.
 -- One read can ask one join of two to eight tables in the place of its queries. Every table is read at the cut, under the scope and with the erasure masks of that read.
+-- A join can partition its projected tuples by zero to eight positions and order each partition by zero to sixteen terms.
+-- The window projects distinct visible columns, and neither its partition keys nor its order terms may name an appended rank.
+-- Nulls sort last within a partition in either direction and the complete row in logical column name order breaks ties.
+-- Deduplication returns one first row per nonempty partition.
+-- Ranking appends one plus the number of preceding copies of other rows in that partition, as an Int64.
+-- A positive rank threshold retains all copies at or below it, even where one rank crosses a page boundary.
+-- Window selection precedes final answer ordering, byte limits, skip and limit.
 -- Its rows go by the asked order and then by the whole row, so a request has one order at one cut, and pages that skip the rows before them give every row once.
 -- An answer ends at its limit or at its bytes and then says that rows follow. A join that would hold more than its account is refused, and no part passes for the whole.
 -- The erasure evidence of its page covers every table that the join read. Such a read is unwitnessed: it records nothing and nothing of it can be presented.
