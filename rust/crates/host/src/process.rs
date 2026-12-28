@@ -1995,7 +1995,7 @@ mod tests {
                 home_account: None,
                 assignment_root: None,
                 genesis_databases: Vec::new(),
-                clock_bounds: logkeeper_law::ClockBounds::DEFAULT,
+                clock_bounds: rtdb_domain::lapse::ClockBounds::DEFAULT,
                 legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
                 modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
             }),

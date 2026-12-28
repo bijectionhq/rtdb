@@ -207,22 +207,22 @@ fn key_homes(
 impl MemoryMedia {
     /// Fresh media on `effects`, every keeper started at `Skew::NONE`.
     pub fn new(scratch_parent: &std::path::Path, effects: Effects) -> Result<Self> {
-        Self::with_clock_bounds(scratch_parent, effects, logkeeper_law::ClockBounds::DEFAULT)
+        Self::with_clock_bounds(scratch_parent, effects, rtdb_domain::lapse::ClockBounds::DEFAULT)
     }
 
-    /// Fresh media on `effects` with explicit X-7 [`logkeeper_law::ClockBounds`] on the in-process keepers.
-    pub fn with_clock_bounds(scratch_parent: &std::path::Path, effects: Effects, clock_bounds: logkeeper_law::ClockBounds) -> Result<Self> {
+    /// Fresh media on `effects` with explicit X-7 [`rtdb_domain::lapse::ClockBounds`] on the in-process keepers.
+    pub fn with_clock_bounds(scratch_parent: &std::path::Path, effects: Effects, clock_bounds: rtdb_domain::lapse::ClockBounds) -> Result<Self> {
         Self::open_with_keepers(effects, clock_bounds, Keepers::OnDisk(scratch_parent))
     }
 
     #[cfg(feature = "sim")]
     /// Fresh media on `effects` backed by pure virtual-clock, zero-thread, single-task deterministic
     /// in-process keepers (for paused-clock deterministic simulation).
-    pub fn simulated(effects: Effects, clock_bounds: logkeeper_law::ClockBounds) -> Result<Self> {
+    pub fn simulated(effects: Effects, clock_bounds: rtdb_domain::lapse::ClockBounds) -> Result<Self> {
         Self::open_with_keepers(effects, clock_bounds, Keepers::Simulated)
     }
 
-    fn open_with_keepers(effects: Effects, clock_bounds: logkeeper_law::ClockBounds, keepers: Keepers<'_>) -> Result<Self> {
+    fn open_with_keepers(effects: Effects, clock_bounds: rtdb_domain::lapse::ClockBounds, keepers: Keepers<'_>) -> Result<Self> {
         let cell = CellName::try_from(MEMORY_CELL.to_owned())?;
         let (set, ports) = match keepers {
             Keepers::OnDisk(parent) => {
@@ -364,7 +364,7 @@ impl MemoryMedia {
                 home_account: None,
                 assignment_root: None,
                 genesis_databases: Vec::new(),
-                clock_bounds: logkeeper_law::ClockBounds::DEFAULT,
+                clock_bounds: rtdb_domain::lapse::ClockBounds::DEFAULT,
                 legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
             }),
         }

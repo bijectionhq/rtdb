@@ -12,8 +12,8 @@ impl HostHandle {
         }
     }
 
-    /// Samples the active segment and applied physical LSN. A later append can race the sample.
-    pub async fn simulated_writer(&self, attachment: &Attachment) -> Result<(logkeeper_proto::SegmentRef, logkeeper_contract::Lsn)> {
+    /// Samples the installed writer's progress. A later append can race the sample.
+    pub async fn simulated_writer(&self, attachment: &Attachment) -> Result<rtdb_cell::lifecycle::seats::WriterProgress> {
         let result = self.simulated_seats(attachment)?.simulated_writer(attachment.serving_scope()).await?;
         self.simulated_seats(attachment)?;
         Ok(result)

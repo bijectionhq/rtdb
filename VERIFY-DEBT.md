@@ -12711,6 +12711,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - [ ] refactor(cell-registers): judge standing and routing on observed RTDB state (Wave 37 Lane 5, unverified)
   - [ ] Reconcile the lockfile and check cell-registers, cell and host builds and lints. Exercise the terminal annex guard, stale routes, quarantine and move, restore, handoff and follower tests. Refresh scoped-delivery, family-member-probe, route-journal, pool-due-move, sql-pinned-capture and hold-private-rewind shell bindings and mutation cases outside this lane. Recheck w11_cchb_steps.
 
+- [ ] refactor(host): report progress relative to the installed writer (Wave 37 Lane 5, unverified)
+  - [ ] Check host and cell builds and lints with test-support and sim. Exercise the memory attachment and replay tests. Check the entrypoint and verification censuses. Host fault-law and protocol fixtures still depend on Logkeeper dev packages.
+
 - [ ] dev(crate-graph): enforce the Band 2 Logkeeper boundary (Wave 37 Lane 5, unverified)
   - [ ] Run the crate-graph unit suite, both metadata and manifest checks, and the static gates after the adapter and consumer cutovers.
     Check normal, dev, renamed, optional and build dependencies, including the shared libraries from the same Git repository.

@@ -311,6 +311,15 @@ pub struct Seats {
     refused_opens: refused_open::RefusedOpens,
 }
 
+/// A sample of progress relative to the installed writer's opening.
+#[cfg(feature = "test-support")]
+#[derive(Debug)]
+pub struct WriterProgress {
+    pub database: DatabaseId,
+    /// Absent if the applied frontier still precedes this writer.
+    pub applied_since_open: Option<u64>,
+}
+
 impl Seats {
     pub fn new(parts: SeatsParts) -> Self {
         let SeatsParts { cell, pool, node, me, own, databases, registers, residency } = parts;
@@ -402,13 +411,16 @@ impl Seats {
         observed.head.value.segment().ok_or_else(|| not_held(db))
     }
 
-    /// Samples the held writer's physical progress without reserving its next append.
+    /// Samples progress without reserving the next append.
     #[cfg(feature = "test-support")]
-    pub async fn simulated_writer(&self, scope: &ServingScope) -> Result<(SegmentRef, Lsn)> {
+    pub async fn simulated_writer(&self, scope: &ServingScope) -> Result<WriterProgress> {
         let seat = self.writer_for(scope.r#ref.database_id)?;
         let segment = self.observed_seat(scope, &seat).await?;
         let through = seat.writer().watch_applied().position();
-        Ok((segment, through))
+        Ok(WriterProgress {
+            database: DatabaseId::from_log_number(segment.genesis.log_ref.log.0),
+            applied_since_open: through.0.checked_sub(segment.genesis.predecessor_end().0),
+        })
     }
 
     /// The parts in which the attached writer's state differs from a replay of its own log.
