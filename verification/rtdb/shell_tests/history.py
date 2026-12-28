@@ -445,6 +445,9 @@ class HistoryShellTests(ShellCase):
              "db.read_erases_once().await?;\n                    db.require_prefix()", "db.require_prefix()"),
         ):
             self.check_rejected_replacements("captured-erasure", law, original, (mutant,))
+        self.check_rejected_replacements(
+            "captured-erasure", "SQL reserves stored attachments after normalization and before binding a declaration",
+            "rtdb_storage_encoding::key_id::require_application_column(&name)?;", ("",))
         declarations = "typed declarations exclude the engine prefix and share the stored attachment name"
         for check in (
             "self.columns.iter().any(|column| !declared_column(&column.name))",

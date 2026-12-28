@@ -313,7 +313,7 @@
         "rust/crates/sql/src/bind.rs"
       ],
       "require": {
-        "SQL reserves stored attachments after normalization and before binding a declaration": "ast::Statement::CreateTable\\(ct\\) => \\{[\\s\\S]*?let name = identifier\\(&col\\.name\\)\\.normalized\\(\\);\\s*rtdb_value::key_id::require_application_column\\(&name\\)\\?;[\\s\\S]*?Ok\\(Statement::Ddl\\(Ddl::CreateTable"
+        "SQL reserves stored attachments after normalization and before binding a declaration": "ast::Statement::CreateTable\\(ct\\) => \\{\\s*self\\.bind_create_table\\(ct\\)\\s*\\}[\\s\\S]*?fn bind_create_table\\([\\s\\S]*?let name = identifier\\(&col\\.name\\)\\.normalized\\(\\);\\s*rtdb_storage_encoding::key_id::require_application_column\\(&name\\)\\?;[\\s\\S]*?validate_create_column\\(col, &name, duplicate, keyed\\)\\?;[\\s\\S]*?Ok\\(Statement::Ddl\\(Ddl::CreateTable"
       }
     },
     {
