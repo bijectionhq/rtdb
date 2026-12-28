@@ -207,3 +207,27 @@ fn dependent_claims_preserve_join_kind_restrictions_and_cost_ties() {
     assert!(cost_step(Some(5), 5));
     assert!(!cost_step(Some(4), 5));
 }
+
+/// Only an inner join allows a second attempt with the inputs reversed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires kind is Inner ==> call_requires(probe, ()),
+    ensures
+        kind is Inner ==> call_ensures(probe, (), out),
+        !(kind is Inner) ==> out == Ok::<Option<T>, E>(None),
+))]
+pub(super) fn reverse_step<T, E, F: FnOnce() -> Result<Option<T>, E>>(
+    kind: crate::JoinKind, probe: F,
+) -> Result<Option<T>, E> {
+    match kind {
+        crate::JoinKind::Inner => probe(),
+        _ => Ok(None),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn reversal_preserves_refusals_and_never_probes_the_preserved_side() {
+    assert_eq!(reverse_step(crate::JoinKind::Left, || -> Result<Option<u8>, u8> { panic!() }), Ok(None));
+    assert_eq!(reverse_step(crate::JoinKind::Inner, || Err::<Option<u8>, _>(7)), Err(7));
+    assert_eq!(reverse_step(crate::JoinKind::Inner, || Ok::<_, u8>(Some(8))), Ok(Some(8)));
+}

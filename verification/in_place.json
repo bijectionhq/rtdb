@@ -75384,6 +75384,11 @@
         "rtdb_plan::backfill_span::retyped_bytes": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::the_lower_version_comes_first": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::versions_stand_as_their_bytes": "rust/crates/plan/src/backfill_span.rs",
+        "rtdb_plan::bound_reach::rebind_step": "rust/crates/plan/src/bound_reach.rs",
+        "rtdb_plan::bound_reach::reuse_let_step": "rust/crates/plan/src/bound_reach.rs",
+        "rtdb_plan::bound_reach::filter_step": "rust/crates/plan/src/bound_reach.rs",
+        "rtdb_plan::bound_reach::sort_limit_step": "rust/crates/plan/src/bound_reach.rs",
+        "rtdb_plan::bound_reach::positive_fetch_step": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::beneath": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::bounded_sort_step": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::child_order": "rust/crates/plan/src/bound_reach.rs",
@@ -75725,6 +75730,7 @@
         "rtdb_plan::rules_step::selection_movable": "rust/crates/plan/src/rules_step.rs",
         "rtdb_plan::rules_step::split_selection_eligible": "rust/crates/plan/src/rules_step.rs",
         "rtdb_plan::selection_step::moves_below": "rust/crates/plan/src/selection_step.rs",
+        "rtdb_plan::side_index::spatial_step::reverse_step": "rust/crates/plan/src/side_index/spatial_step.rs",
         "rtdb_plan::side_index::spatial_step::cost_step": "rust/crates/plan/src/side_index/spatial_step.rs",
         "rtdb_plan::side_index::spatial_step::partition_step": "rust/crates/plan/src/side_index/spatial_step.rs",
         "rtdb_plan::side_index::spatial_step::key_step": "rust/crates/plan/src/side_index/spatial_step.rs",
@@ -75879,6 +75885,41 @@
           "file": "rust/crates/plan/src/backfill/backfill_step.rs",
           "find": "if columns == 1 { parts }",
           "replace": "if columns >= 1 { parts }"
+        },
+        "plan_shadow_redirect": {
+          "function": "rtdb_plan::bound_reach::rebind_step",
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "!unchanged && (identical || equal())",
+          "replace": "!unchanged && (identical || !equal())",
+          "defect": "A reference is redirected to an unrelated same-name binding."
+        },
+        "plan_reuse_stale_body": {
+          "function": "rtdb_plan::bound_reach::reuse_let_step",
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "    definition_reused && body_reused\n",
+          "replace": "    definition_reused\n",
+          "defect": "An unchanged definition discards a rewritten body."
+        },
+        "plan_volatile_filter_reaches_scan": {
+          "function": "rtdb_plan::bound_reach::filter_step",
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "    if volatile { None } else { Some(predicate) }\n",
+          "replace": "    Some(predicate)\n",
+          "defect": "A volatile predicate is offered to a scan provider."
+        },
+        "plan_parameter_order_lost": {
+          "function": "rtdb_plan::bound_reach::sort_limit_step",
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "if (parameter || positive) && count.is_none() {",
+          "replace": "if positive && count.is_none() {",
+          "defect": "A parameterized fetch loses its bounded ordering."
+        },
+        "plan_empty_fetch_binds": {
+          "function": "rtdb_plan::bound_reach::positive_fetch_step",
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "Some(n) if n > 0 => Some(n),",
+          "replace": "Some(n) if n >= 0 => Some(n),",
+          "defect": "Zero fetch becomes an index prefix request."
         },
         "bound_reach_maximum_count_refused": {
           "function": "rtdb_plan::bound_reach::row_count",
@@ -76486,6 +76527,13 @@
           "file": "rust/crates/plan/src/relation/aggregate_op.rs",
           "find": "matches!(self, Self::Count |",
           "replace": "matches!(self, Self::CountStar | Self::Count |"
+        },
+        "spatial_reverse_outer": {
+          "function": "rtdb_plan::side_index::spatial_step::reverse_step",
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "crate::JoinKind::Inner => probe(),",
+          "replace": "crate::JoinKind::Inner | crate::JoinKind::Left => probe(),",
+          "defect": "Reversal puts a left join's preserved rows on the dependent side."
         },
         "spatial_reject_tie": {
           "function": "rtdb_plan::side_index::spatial_step::cost_step",

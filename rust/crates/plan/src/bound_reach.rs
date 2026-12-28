@@ -244,3 +244,81 @@ pub(crate) fn projected_order_step<K>(translated: Option<K>) -> OrderStep<K> {
         None => OrderStep::Stop,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match fetch { Some(n) => if n > 0 { Some(n) } else { None }, None => None },
+))]
+pub(crate) fn positive_fetch_step(fetch: Option<i128>) -> Option<i128> {
+    match fetch {
+        Some(n) if n > 0 => Some(n),
+        _ => None,
+    }
+}
+
+/// A parameter or a positive fetch with an unresolved offset still requests bounded ordering.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if (parameter || positive) && count is None {
+        OrderStep::BoundedWithoutCount(keys)
+    } else {
+        OrderStep::Sort(keys, count)
+    },
+))]
+pub(crate) fn sort_limit_step<K>(keys: K, parameter: bool, positive: bool, count: Option<usize>) -> OrderStep<K> {
+    if (parameter || positive) && count.is_none() {
+        OrderStep::BoundedWithoutCount(keys)
+    } else {
+        OrderStep::Sort(keys, count)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if volatile { None } else { Some(predicate) },
+))]
+pub(crate) fn filter_step<T>(predicate: T, volatile: bool) -> Option<T> {
+    if volatile { None } else { Some(predicate) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (definition_reused && body_reused),
+))]
+pub(crate) fn reuse_let_step(definition_reused: bool, body_reused: bool) -> bool {
+    definition_reused && body_reused
+}
+
+/// A name match alone cannot redirect a reference to a shadowing definition.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !unchanged && !identical ==> call_requires(equal, ()),
+    ensures
+        unchanged ==> !out,
+        !unchanged && identical ==> out,
+        !unchanged && !identical ==> call_ensures(equal, (), out),
+))]
+pub(crate) fn rebind_step<F: FnOnce() -> bool>(unchanged: bool, identical: bool, equal: F) -> bool {
+    !unchanged && (identical || equal())
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn unknown_bounds_preserve_sort_intent_and_volatile_filters_stay_local() {
+    assert_eq!(positive_fetch_step(Some(0)), None);
+    assert_eq!(positive_fetch_step(Some(-1)), None);
+    assert_eq!(positive_fetch_step(Some(3)), Some(3));
+    assert!(matches!(sort_limit_step(1, true, false, None), OrderStep::BoundedWithoutCount(1)));
+    assert!(matches!(sort_limit_step(2, false, true, None), OrderStep::BoundedWithoutCount(2)));
+    assert!(matches!(sort_limit_step(3, false, true, Some(4)), OrderStep::Sort(3, Some(4))));
+    assert!(matches!(sort_limit_step(4, false, false, None), OrderStep::Sort(4, None)));
+    assert_eq!(filter_step(5, true), None);
+    assert_eq!(filter_step(5, false), Some(5));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn unchanged_bindings_skip_equality_and_shadowing_requires_a_matching_definition() {
+    assert!(!rebind_step(true, false, || panic!()));
+    assert!(rebind_step(false, true, || panic!()));
+    assert!(rebind_step(false, false, || true));
+    assert!(!rebind_step(false, false, || false));
+    assert!(reuse_let_step(true, true));
+    assert!(!reuse_let_step(true, false));
+    assert!(!reuse_let_step(false, true));
+}

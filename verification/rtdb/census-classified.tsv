@@ -25683,7 +25683,7 @@ rust/crates/plan/src/rules/presence.rs	projection_sources	shell	Collects presenc
 rust/crates/plan/src/rules/presence.rs	scan_nullness	shell	Returns the unchanged input for an empty request and guards recursion into scan_nullness_at
 rust/crates/plan/src/rules/presence.rs	scan_nullness_at	shell	Walks filters and direct copies via presence_serves and presence_source, then retypes the plain scan fields selected by scan_field.
 rust/crates/plan/src/side_index.rs	attach_claims	shell	Requests claim selection over the supplied providers and declarations without additional catalog restrictions.
-rust/crates/plan/src/side_index.rs	attach_claims_inner	shell	Carries order and filters to scans, plans each lexical definition once, rebinds its references and projects reversed inner probes into the original schema.
+rust/crates/plan/src/side_index.rs	attach_claims_inner	shell	Dispatches lexical definitions, references, eligible scans and recursive children on a grown stack.
 rust/crates/plan/src/side_index.rs	attach_claims_where	shell	Starts the traversal with the captured scan eligibility check and no enclosing order or row bound.
 rust/crates/plan/src/side_index.rs	bind_probe	shell	Rewrites outer fields into arguments starting at first_slot_step using slot_step and follows projected scan identities.
 rust/crates/plan/src/side_index.rs	can_bind_probe	shell	Inspects the predicate and source for volatile evaluation, correlated depth references and whole-row copies.
@@ -25691,13 +25691,18 @@ rust/crates/plan/src/side_index.rs	captured_region	shell	Projects geometry argum
 rust/crates/plan/src/side_index.rs	claim_scan	shell	Offers scan predicates or a reaching filter and the scan_rows bound to providers and installs only changed claims.
 rust/crates/plan/src/side_index.rs	column_name	shell	Looks up the field name by column identifier
 rust/crates/plan/src/side_index.rs	fixed_operand	shell	Recognizes a literal or a parameter available when opening a probe.
-rust/crates/plan/src/side_index.rs	literal_top_k	shell	Converts literal expressions to machine counts for bound_reach::literal_rows
+rust/crates/plan/src/side_index.rs	literal_top_k	shell	Projects literal and parameter fetches into positive_fetch_step, literal_rows and sort_limit_step.
 rust/crates/plan/src/side_index.rs	orient_match	shell	Normalizes the distance argument order and applies inverse_step when the indexed column is second.
 rust/crates/plan/src/side_index.rs	partition_keys	shell	Pairs equality conjuncts with key_step slots and resolves the corresponding stored field names.
+rust/crates/plan/src/side_index.rs	plan_binding	shell	Walks the definition outside its own scope, restores the binding stack before propagating errors and applies reuse_let_step.
+rust/crates/plan/src/side_index.rs	plan_children	shell	Carries child_order, bounded_sort_step and filter_step through projections before considering a join.
+rust/crates/plan/src/side_index.rs	plan_join	shell	Tries the original orientation before reverse_step and restores the prepared schema for a reversed probe.
+rust/crates/plan/src/side_index.rs	plan_reference	shell	Checks only the nearest same-name binding through rebind_step before rewriting its reference.
 rust/crates/plan/src/side_index.rs	positional_base	shell	Collects positional projection layers in order until the first non-projection node.
 rust/crates/plan/src/side_index.rs	probe_call	shell	Selects the measured operand of a bounded comparison through distance_step or borrows a standalone call.
 rust/crates/plan/src/side_index.rs	probe_column	shell	Follows the first matching column identity once per positional projection.
 rust/crates/plan/src/side_index.rs	probe_source	shell	Returns the positional base and declarations only for a scan admitted by scan_step and the captured catalog.
+rust/crates/plan/src/side_index.rs	projected_filter	shell	Rewrites filter columns through the first matching expression of a positional projection.
 rust/crates/plan/src/side_index.rs	propose_join	shell	Restricts a provider without inline filtering to the joining probes.
 rust/crates/plan/src/side_index.rs	select_claim	shell	Requests ordinary scan proposals for selection by select_proposals.
 rust/crates/plan/src/side_index.rs	select_proposals	shell	Checks each proposal with declared_claim and applies claim_order across eligible providers.

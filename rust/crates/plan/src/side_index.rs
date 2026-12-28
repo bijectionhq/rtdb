@@ -130,16 +130,19 @@ pub fn attach_claims_where(
     declarations: &BTreeMap<crate::QualifiedTable, Vec<IndexDeclaration>>,
     eligible: &impl Fn(&crate::Scan) -> bool,
 ) -> Result<Arc<Relation>> {
-    attach_claims_inner(relation, providers, declarations, eligible, ClaimRequest::default(), &mut Vec::new())
+    ClaimPlanner { providers, declarations, eligible, bindings: Vec::new() }
+        .attach_claims_inner(&relation, ClaimRequest::default())
 }
 
-fn literal_top_k(offset: Option<&Expr>, fetch: Option<&Expr>) -> Option<usize> {
+fn literal_top_k<'a>(keys: &'a [SortExpr], offset: Option<&Expr>, fetch: Option<&Expr>) -> OrderStep<&'a [SortExpr]> {
     let rows = |expr: &Expr| match expr {
         Expr::Literal(value) => rtdb_storage_encoding::numeric::integer(value),
         _ => None,
     };
-    let fetch = fetch.and_then(rows).filter(|&count| count > 0);
-    literal_rows(offset.map(rows), fetch)
+    let parameter = matches!(fetch, Some(Expr::Parameter { .. }));
+    let positive = crate::bound_reach::positive_fetch_step(fetch.and_then(rows));
+    let count = literal_rows(offset.map(rows), positive);
+    crate::bound_reach::sort_limit_step(keys, parameter, positive.is_some(), count)
 }
 
 #[derive(Clone, Copy, Default)]
@@ -149,120 +152,120 @@ struct ClaimRequest<'a> {
     filter: Option<&'a Expr>,
 }
 
-fn attach_claims_inner(
-    relation: Arc<Relation>,
-    providers: &[&dyn ClaimProvider],
-    declarations: &BTreeMap<crate::QualifiedTable, Vec<IndexDeclaration>>,
-    eligible: &impl Fn(&crate::Scan) -> bool,
-    request: ClaimRequest<'_>,
-    bindings: &mut Vec<(Arc<MaterializedBinding>, Arc<MaterializedBinding>)>,
-) -> Result<Arc<Relation>> {
-    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || {
-        let ClaimRequest { order, bounded_sort, filter } = request;
-        let translated;
-        let mut predicate = None;
-        let step = match relation.node() {
-            RelationNode::Sort { order_by, .. } => OrderStep::Sort(order_by.as_slice(), None),
-            RelationNode::SortLimit { order_by, offset, fetch, .. } => {
-                let count = literal_top_k(offset.as_ref(), fetch.as_ref());
-                let has_fetch = match fetch {
-                    Some(Expr::Parameter { .. }) => true,
-                    Some(Expr::Literal(value)) => rtdb_storage_encoding::numeric::integer(value).is_some_and(|n| n > 0),
-                    _ => false,
-                };
-                if has_fetch && count.is_none() {
-                    OrderStep::BoundedWithoutCount(order_by.as_slice())
-                } else {
-                    OrderStep::Sort(order_by.as_slice(), count)
-                }
-            }
-            // Materialized definitions bypass selection pushdown. Offer the nearest filter
-            // to the scan while leaving its exact evaluation and the EXPLAIN edges in place.
-            RelationNode::Filter { predicate: test, .. } => {
-                if !test.is_volatile() { predicate = Some(test.clone()); }
-                OrderStep::Filter
-            }
-            RelationNode::Project { expressions, .. } | RelationNode::Extend { expressions, .. }
-            | RelationNode::Rename { expressions, .. } => {
-                if let Some(test) = filter && expressions.iter().all(NamedExpr::is_positional) {
-                    let mut test = test.clone();
-                    test.rewrite(&mut |expr| {
-                        if let Expr::Column { id, .. } = expr
-                            && let Some(named) = expressions.iter().find(|named| named.field.id == *id)
-                        {
-                            *expr = named.expr.clone();
-                        }
-                    });
-                    predicate = Some(test);
-                }
-                translated = order.map(|(keys, _)| translate_order(keys, expressions));
-                crate::bound_reach::projected_order_step(translated.as_deref())
-            }
-            RelationNode::Let { binding, body } => {
-                // A definition sees the enclosing scope. Only its body sees the new binding.
-                let definition = attach_claims_inner(
-                    Arc::clone(&binding.relation), providers, declarations, eligible, ClaimRequest::default(), bindings,
-                )?;
-                let updated = if Arc::ptr_eq(&definition, &binding.relation) {
-                    Arc::clone(binding)
-                } else {
-                    Arc::new(MaterializedBinding { name: binding.name.clone(), relation: definition })
-                };
-                bindings.push((Arc::clone(binding), Arc::clone(&updated)));
-                let planned = attach_claims_inner(
-                    Arc::clone(body), providers, declarations, eligible, ClaimRequest::default(), bindings,
-                );
-                bindings.pop();
-                let planned = planned?;
-                if Arc::ptr_eq(binding, &updated) && Arc::ptr_eq(body, &planned) {
-                    return Ok(Arc::clone(&relation));
-                }
-                return Ok(Arc::new(Relation::new(relation.schema().clone(), RelationNode::Let {
-                    binding: updated, body: planned,
-                })?));
-            }
-            RelationNode::Reference { binding } => {
-                if let Some((original, updated)) = bindings.iter().rev().find(|(old, _)| old.name == binding.name)
-                    && !Arc::ptr_eq(original, updated)
-                    && (Arc::ptr_eq(original, binding) || original == binding)
-                {
-                    return Ok(Arc::new(Relation::new(relation.schema().clone(), RelationNode::Reference {
-                        binding: Arc::clone(updated),
-                    })?));
-                }
-                return Ok(Arc::clone(&relation));
-            }
+fn projected_filter(filter: Option<&Expr>, expressions: &[NamedExpr]) -> Option<Expr> {
+    let test = filter?;
+    if !expressions.iter().all(NamedExpr::is_positional) { return None; }
+    let mut test = test.clone();
+    test.rewrite(&mut |expr| {
+        if let Expr::Column { id, .. } = expr
+            && let Some(named) = expressions.iter().find(|named| named.field.id == *id)
+        {
+            *expr = named.expr.clone();
+        }
+    });
+    Some(test)
+}
+
+struct ClaimPlanner<'a, F> {
+    providers: &'a [&'a dyn ClaimProvider],
+    declarations: &'a BTreeMap<crate::QualifiedTable, Vec<IndexDeclaration>>,
+    eligible: &'a F,
+    bindings: Vec<(Arc<MaterializedBinding>, Arc<MaterializedBinding>)>,
+}
+
+impl<F: Fn(&crate::Scan) -> bool> ClaimPlanner<'_, F> {
+    fn attach_claims_inner(&mut self, relation: &Arc<Relation>, request: ClaimRequest<'_>) -> Result<Arc<Relation>> {
+        stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match relation.node() {
+            RelationNode::Let { binding, body } => self.plan_binding(relation, binding, body),
+            RelationNode::Reference { binding } => self.plan_reference(relation, binding),
             RelationNode::Scan(scan) => {
-                let declared = declarations.get(&scan.table.name).filter(|_| eligible(scan)).map(Vec::as_slice);
-                return claim_scan(&relation, scan, providers, declared, request);
+                let declared = self.declarations.get(&scan.table.name).filter(|_| (self.eligible)(scan)).map(Vec::as_slice);
+                claim_scan(relation, scan, self.providers, declared, request)
             }
-            RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. }
+            RelationNode::Sort { .. } | RelationNode::SortLimit { .. } | RelationNode::Filter { .. }
+            | RelationNode::Project { .. } | RelationNode::Extend { .. } | RelationNode::Rename { .. }
+            | RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. }
             | RelationNode::List { .. } | RelationNode::ColumnTable { .. } | RelationNode::Ordinality { .. }
             | RelationNode::Join { .. } | RelationNode::Apply { .. } | RelationNode::Mark { .. } | RelationNode::Aggregate { .. }
             | RelationNode::Window { .. } | RelationNode::Limit { .. } | RelationNode::Distinct { .. }
             | RelationNode::Set { .. } | RelationNode::Unnest { .. } | RelationNode::PatchGaps { .. }
-            | RelationNode::Effect { .. } => OrderStep::Stop,
+            | RelationNode::Effect { .. } => self.plan_children(relation, request),
+        })
+    }
+
+    fn plan_children(&mut self, relation: &Arc<Relation>, request: ClaimRequest<'_>) -> Result<Arc<Relation>> {
+        let ClaimRequest { order, bounded_sort, filter } = request;
+        let translated;
+        let rewritten;
+        let (step, predicate) = match relation.node() {
+            RelationNode::Sort { order_by, .. } => (OrderStep::Sort(order_by.as_slice(), None), None),
+            RelationNode::SortLimit { order_by, offset, fetch, .. } => {
+                (literal_top_k(order_by, offset.as_ref(), fetch.as_ref()), None)
+            }
+            // Offer the nearest stable filter without removing its exact evaluation.
+            RelationNode::Filter { predicate, .. } => {
+                (OrderStep::Filter, crate::bound_reach::filter_step(predicate, predicate.is_volatile()))
+            }
+            RelationNode::Project { expressions, .. } | RelationNode::Extend { expressions, .. }
+            | RelationNode::Rename { expressions, .. } => {
+                rewritten = projected_filter(filter, expressions);
+                translated = order.map(|(keys, _)| translate_order(keys, expressions));
+                (crate::bound_reach::projected_order_step(translated.as_deref()), rewritten.as_ref())
+            }
+            _ => (OrderStep::Stop, None),
         };
         let bounded_sort = crate::bound_reach::bounded_sort_step(&step, bounded_sort);
-        let request = ClaimRequest { order: child_order(order, step), bounded_sort, filter: predicate.as_ref() };
-        let planned = crate::with_children(&relation, |child| {
-            attach_claims_inner(Arc::clone(child), providers, declarations, eligible, request, bindings)
-        })?;
-        if let RelationNode::Join { left, right, kind, condition: Some(condition) } = planned.node() {
-            if let Some(probe) = spatial_join(left, right, *kind, condition, providers, declarations, eligible)? {
-                return Ok(probe);
-            }
-            if *kind == JoinKind::Inner
-                && let Some(probe) = spatial_join(right, left, *kind, condition, providers, declarations, eligible)?
-            {
-                let outputs = planned.schema().fields().iter().map(|field| NamedExpr {
-                    field: field.clone(), expr: field.expression(),
-                }).collect();
-                return Ok(Arc::new(probe.project(outputs)?));
-            }
+        let request = ClaimRequest { order: child_order(order, step), bounded_sort, filter: predicate };
+        let planned = crate::with_children(relation, |child| self.attach_claims_inner(child, request))?;
+        self.plan_join(planned)
+    }
+
+    fn plan_binding(
+        &mut self, relation: &Arc<Relation>, binding: &Arc<MaterializedBinding>, body: &Arc<Relation>,
+    ) -> Result<Arc<Relation>> {
+        // The definition sees the enclosing scope. Only the body sees the new binding.
+        let definition = self.attach_claims_inner(&binding.relation, ClaimRequest::default())?;
+        let updated = if Arc::ptr_eq(&definition, &binding.relation) {
+            Arc::clone(binding)
+        } else {
+            Arc::new(MaterializedBinding { name: binding.name.clone(), relation: definition })
+        };
+        self.bindings.push((Arc::clone(binding), Arc::clone(&updated)));
+        let planned = self.attach_claims_inner(body, ClaimRequest::default());
+        self.bindings.pop();
+        let planned = planned?;
+        if crate::bound_reach::reuse_let_step(Arc::ptr_eq(binding, &updated), Arc::ptr_eq(body, &planned)) {
+            return Ok(Arc::clone(relation));
+        }
+        Ok(Arc::new(Relation::new(relation.schema().clone(), RelationNode::Let { binding: updated, body: planned })?))
+    }
+
+    fn plan_reference(&self, relation: &Arc<Relation>, binding: &Arc<MaterializedBinding>) -> Result<Arc<Relation>> {
+        let nearest = self.bindings.iter().rev().find(|(old, _)| old.name == binding.name);
+        if let Some((original, updated)) = nearest
+            && crate::bound_reach::rebind_step(Arc::ptr_eq(original, updated), Arc::ptr_eq(original, binding), || original == binding)
+        {
+            return Ok(Arc::new(Relation::new(relation.schema().clone(), RelationNode::Reference {
+                binding: Arc::clone(updated),
+            })?));
+        }
+        Ok(Arc::clone(relation))
+    }
+
+    fn plan_join(&self, planned: Arc<Relation>) -> Result<Arc<Relation>> {
+        let RelationNode::Join { left, right, kind, condition: Some(condition) } = planned.node() else {
+            return Ok(planned);
+        };
+        let probe = |outer, inner| spatial_join(outer, inner, *kind, condition, self.providers, self.declarations, self.eligible);
+        if let Some(direct) = probe(left, right)? { return Ok(direct); }
+        if let Some(reversed) = spatial_step::reverse_step(*kind, || probe(right, left))? {
+            let outputs = planned.schema().fields().iter().map(|field| NamedExpr {
+                field: field.clone(), expr: field.expression(),
+            }).collect();
+            return Ok(Arc::new(reversed.project(outputs)?));
         }
         Ok(planned)
-    })
+    }
 }
 
 type Projection<'a> = (&'a Arc<Relation>, &'a [NamedExpr]);
