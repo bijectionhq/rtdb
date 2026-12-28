@@ -58700,6 +58700,9 @@
       }
     },
     "rust/crates/host": {
+      "features": [
+        "servers"
+      ],
       "required": {
         "rtdb_host::assemble::assemble_step::analytical": "rust/crates/host/src/assemble_step.rs",
         "rtdb_host::assemble::assemble_step::cold_tier": "rust/crates/host/src/assemble_step.rs",

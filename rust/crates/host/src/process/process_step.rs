@@ -14,7 +14,7 @@ pub open spec fn compacting(threads: usize) -> bool { threads > 0 }
 }
 
 /// A policy version or digest can be checked only against its own cell's roots.
-#[cfg(not(feature = "servers"))]
+#[cfg_attr(feature = "servers", allow(dead_code, reason = "Only a host without client servers implements CellTrustRoots."))]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (requested@ == served@),
 ))]

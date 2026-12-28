@@ -93,6 +93,7 @@ verus = ["rtdb-identity-records/verus", "rtdb-format-keys/verus", "bijection-obj
     "rtdb-wire/verus",
     "rtdb-writer/verus",
     "rtdb-frame-evidence/verus",
+    "rtdb-grpc?/verus",
 ]
 
 [dependencies]
