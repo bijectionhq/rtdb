@@ -520,3 +520,41 @@ fn sweep_expired_recomputes_next_expiry_past_full_page() {
     assert_eq!(second.next, None);
     assert_eq!(texts(&database), Vec::<String>::new());
 }
+
+#[test]
+fn a_sweep_that_starts_over_names_the_next_expiry_without_the_passed_row() {
+    let parent = tempfile::tempdir().unwrap();
+    let dial = Dial::at(START);
+    let mut database = Standalone::open_local(parent.path().join("db"), at(&dial)).unwrap();
+    decide(&mut database, &request(1, vec![
+        define(), put_until(1, "passed", START + MINUTE), put_until(2, "later", START + HOUR),
+    ]));
+    dial.set(START + 2 * MINUTE);
+    database.resumed().unwrap().local.pass_expiry(Timestamp(START + MINUTE)).unwrap();
+
+    let Lifetime::Done(Ok(passed)) = database.sweep().unwrap() else { panic!("nothing is due behind the passed row") };
+    assert!(passed.cut.is_none());
+    assert_eq!(passed.next, Some(Timestamp(START + HOUR)));
+
+    let Lifetime::Done(Ok(again)) = database.sweep().unwrap() else { panic!("the sweep starts over") };
+    assert!(again.cut.is_some());
+    assert_eq!(again.next, Some(Timestamp(START + HOUR)));
+    assert_eq!(texts(&database), ["later"]);
+}
+
+#[test]
+fn a_sweep_that_starts_over_still_names_a_due_row_before_the_passed_one() {
+    let parent = tempfile::tempdir().unwrap();
+    let dial = Dial::at(START);
+    let mut database = Standalone::open_local(parent.path().join("db"), at(&dial)).unwrap();
+    decide(&mut database, &request(1, vec![
+        define(), put_until(1, "before", START + MINUTE), put_until(2, "passed", START + MINUTE + 1),
+        put_until(3, "later", START + HOUR),
+    ]));
+    dial.set(START + 2 * MINUTE);
+    database.resumed().unwrap().local.pass_expiry(Timestamp(START + MINUTE + 1)).unwrap();
+
+    let Lifetime::Done(Ok(passed)) = database.sweep().unwrap() else { panic!("nothing is due behind the passed row") };
+    assert!(passed.cut.is_none());
+    assert_eq!(passed.next, Some(Timestamp(START + MINUTE)));
+}

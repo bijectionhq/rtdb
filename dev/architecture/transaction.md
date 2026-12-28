@@ -430,6 +430,8 @@ A bound limits the quantity of the stored rows at every valid instant, past ones
 The scheduler supplies a witnessed cutoff and fresh entropy to `LocalDatabase::sweep_expired`.
 The native expiry index selects a single page and `Submit::sweep` rechecks its versions at execution.
 An installed page returns its decision and the next pending expiry, so the caller can yield before scheduling another turn.
+A sweep goes on behind an entry that alone fits no record or no memory, and the next sweep starts over once nothing due is left there.
+The next pending expiry never names the entry that was just passed, but it names a due row that lies before it.
 The standalone and hosted writers share `maintenance_key` and the sweep principal.
 Installation adapters supply a frame projection and collection policy through the same local publication path.
 

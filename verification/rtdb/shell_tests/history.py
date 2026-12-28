@@ -2535,8 +2535,8 @@ class HistoryShellTests(ShellCase):
             ("shared time selectors return logical versions",
              "asked::written_at(first.map(|at| at.0), head.cut().basis.version().0)", "asked::written_at(first.map(|at| at.0), 0)"),
             ("shared time selectors return logical versions",
-             "pub async fn batch_written_at(head: &crate::HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version>",
-             "pub async fn batch_written_at(head: &crate::HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Lsn>"),
+             "pub async fn batch_written_at(head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version>",
+             "pub async fn batch_written_at(head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Lsn>"),
         ):
             self.check_rejected_replacements("version-time", law, original, (mutant,))
 

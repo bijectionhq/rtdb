@@ -1,6 +1,6 @@
 //! The tags, extents and counts of a stored series value, and what its fields cost before they are copied.
 //!
-//! `verification/verus/w40_c06_steps` mounts this file and `rust/crates/typed-model` verifies it in place.
+//! `verification/verus/w40_c06_steps` mounts this file and `rust/crates/series` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

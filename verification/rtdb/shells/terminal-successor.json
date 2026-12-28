@@ -114,11 +114,18 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/node_heads.rs",
+        "rust/crates/cell/src/lifecycle/node_heads.rs"
+      ],
+      "require": {
+        "the owed counters of a Drop are unknown only where nobody opens the head or the read can not pass": "async fn owed_counters\\([\\s\\S]*?if self\\.heads\\.never_opens\\(db, version, ledgers\\)\\.await\\? \\{ return Ok\\(None\\); \\}[\\s\\S]*?Err\\(error\\) if !can_pass\\(&error\\) => \\{[\\s\\S]*?Ok\\(None\\)\\s*\\}\\s*told => told,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "a Drop waits for the owed counters only where the read passes and somebody can deliver them": "async fn owed_counters\\([\\s\\S]*?if self\\.heads\\.never_opens\\(db, version, ledgers\\)\\.await\\? \\{ return Ok\\(None\\); \\}[\\s\\S]*?Err\\(error\\) if !can_pass\\(&error\\) => \\{[\\s\\S]*?Ok\\(None\\)\\s*\\}\\s*told => told,[\\s\\S]*?DropEvidence::Named \\{ record, \\.\\. \\} => !record\\.counters\\.abandoned,"
+        "an ordered Drop waits for the owed counters until its owner gives them up": "pub\\(super\\) fn waits_for_counters\\(evidence: &super::acts::DropEvidence\\) -> bool \\{\\s*match evidence \\{\\s*super::acts::DropEvidence::Named \\{ record, \\.\\. \\} => !record\\.counters\\.abandoned,\\s*super::acts::DropEvidence::Unbound \\{ \\.\\. \\} => false,\\s*\\}\\s*\\}"
       }
     },
     {

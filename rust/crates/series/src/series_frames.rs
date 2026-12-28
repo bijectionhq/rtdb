@@ -61,6 +61,9 @@ impl Frame {
         Ok(Self { at, samples, spacing, columns })
     }
 
+    /// The instant of the first sample.
+    pub fn at(&self) -> i64 { self.at }
+
     pub fn samples(&self) -> usize { self.samples }
 
     /// The bytes the frame holds, or nothing where no word counts them.

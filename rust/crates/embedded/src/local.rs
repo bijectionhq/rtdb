@@ -358,6 +358,13 @@ impl Local {
         Ok(Ok(raised))
     }
 
+    /// Puts the sweep behind the last entry due at `through`, as if that entry alone fitted no record.
+    #[cfg(test)]
+    pub fn pass_expiry(&mut self, through: Timestamp) -> Result<(), Anomaly> {
+        self.stuck_expiry = inline(self.db.expiries(through.0, None))?.pop();
+        Ok(())
+    }
+
     pub fn sweep_expired(&mut self, now: Timestamp, nonce: [u8; 24]) -> io::Result<Result<Swept, SweepFailure>> {
         self.witness_time(now)?;
         let (mut deadlines, mut next, page_full) = if let Some(stuck) = self.stuck_expiry.clone() {
@@ -366,9 +373,10 @@ impl Local {
                 Err(error) => return Ok(Err(SweepFailure::Database(error))),
             };
             if due_after.is_empty() {
+                // The next sweep starts over. The entry that this one passed asks for none, but a row before it does.
                 self.stuck_expiry = None;
                 let next = match inline(self.db.expiries(i64::MAX, None)) {
-                    Ok(rows) => rows.first().map(|entry| Timestamp(entry.at_micros)),
+                    Ok(rows) => rows.iter().find(|entry| **entry != stuck).map(|entry| Timestamp(entry.at_micros)),
                     Err(error) => return Ok(Err(SweepFailure::Database(error))),
                 };
                 return Ok(Ok(Swept { cut: None, next }));

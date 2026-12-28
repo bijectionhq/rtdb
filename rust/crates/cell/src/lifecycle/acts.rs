@@ -38,7 +38,7 @@ use crate::decide::{LossEvidence, Place};
 use crate::lifecycle::desk::{HeadView, IdClaim, LostErases};
 use rtdb_storage_encoding::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use rtdb_cell_records::restore_points::RestorePoints;
-use super::seat_types::{Handed, KeptLook, Reopening, Rolled};
+use super::seat_types::{KeptLook, Reopening, Rolled};
 use crate::lifecycle::started::StartedActs;
 use crate::lifecycle::tenure::Permit;
 use crate::peer::node::lifecycle_read::HostLifecycleRead;
