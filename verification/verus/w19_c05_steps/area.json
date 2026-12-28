@@ -87,6 +87,7 @@
     "proof::anomaly_step::names_pins": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::class_number": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::cut_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+    "proof::anomaly_step::suspension_cut": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::restore_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::limit_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::root_versions": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
@@ -112,6 +113,23 @@
     "proof::status_admission::unread_detail": "rust/crates/adapter-api/src/status/admission/step.rs"
   },
   "controls": {
+    "w19_c05_anomaly_suspension_cut": {
+      "defect": "Drops the time of a decided suspension fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "Some((db, cut_told(position, time)))",
+          "replace": "Some((db, cut_told(position, None)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "function": "suspension_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "status_detail_validates_itself": {
       "defect": "A present detail counts as a decoded reply even when decoding failed.",
       "mutate": [

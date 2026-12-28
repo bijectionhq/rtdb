@@ -392,7 +392,7 @@ rust/crates/adapter-api/src/status/anomaly.rs	scope_told	shell	copies the scope 
 rust/crates/adapter-api/src/status/anomaly.rs	service_refusal	shell	Renders service_leaf and copies the calibration bound only for VectorUncalibrated.
 rust/crates/adapter-api/src/status/anomaly.rs	serving_scope	shell	copies a scope
 rust/crates/adapter-api/src/status/anomaly.rs	signs	shell	asks the anomaly for each sign
-rust/crates/adapter-api/src/status/anomaly.rs	suspended	shell	cut_told decides the fence; builds the refusal
+rust/crates/adapter-api/src/status/anomaly.rs	suspended	shell	Renders the held scope and the database-bound fence selected by anomaly_step::suspension_cut.
 rust/crates/adapter-api/src/status/anomaly.rs	unauthorized	shell	root_versions decides the versions; builds the refusal
 rust/crates/adapter-api/src/status/anomaly.rs	unknown_table	shell	Copies a valid table name when the anomaly carries one.
 rust/crates/adapter-api/src/status/anomaly.rs	unsupported	shell	names the feature, or else the code

@@ -99,7 +99,7 @@ fn conflict_refusal(error: &Anomaly, kind: &ConflictKind) -> Option<Reason> {
 fn writer_conflict(error: &Anomaly, leaf: refusal_step::WriterConflict) -> Option<Reason> {
     use refusal_step::WriterConflict as Leaf;
     Some(match leaf {
-        Leaf::Suspended => suspended(error).unwrap_or_else(|| Reason::Suspended(Suspended::default())),
+        Leaf::Suspended => suspended(error),
         Leaf::HeadMoved => return head_moved(error),
         Leaf::CutUndone => return cut_undone(error),
         Leaf::Fenced => Reason::Fenced(Fenced {
@@ -370,11 +370,13 @@ fn head_moved(error: &Anomaly) -> Option<Reason> {
     }))
 }
 
-fn suspended(error: &Anomaly) -> Option<Reason> {
-    let scope = error.held_scope()?;
-    let fence_cut = error.suspension_fence()
-        .map(|(position, time_micros)| wire_cut(scope.database, anomaly_step::cut_told(position, time_micros)));
-    Some(Reason::Suspended(Suspended { scope: Some(serving_scope(&scope)), fence_cut }))
+fn suspended(error: &Anomaly) -> Reason {
+    let scope = error.held_scope();
+    let fence = anomaly_step::suspension_cut(scope.as_ref().map(|held| held.database), error.suspension_fence());
+    Reason::Suspended(Suspended {
+        scope: scope.as_ref().map(serving_scope),
+        fence_cut: fence.map(|(database, cut)| wire_cut(database, cut)),
+    })
 }
 
 fn cut_undone(error: &Anomaly) -> Option<Reason> {
@@ -636,6 +638,14 @@ mod tests {
         let unfenced_genesis = suspended(Some((0, None)));
         let Some(Reason::Suspended(at_zero)) = anomaly_refusal(&unfenced_genesis) else { panic!("Suspended") };
         assert_eq!(at_zero.fence_cut.map(|cut| (cut.position, cut.time_micros)), Some((Some(0), None)));
+    }
+
+    #[test]
+    fn a_fence_without_a_complete_scope_still_reports_suspension_but_no_cut() {
+        let mut error = Anomaly::suspended(&held_scope([7; 16]), Some((40, Some(4_000))));
+        assert!(error.context.remove("writer-epoch").is_some());
+        assert!(error.suspension_fence().is_some());
+        assert_eq!(anomaly_refusal(&error), Some(Reason::Suspended(Suspended::default())));
     }
 
     #[test]

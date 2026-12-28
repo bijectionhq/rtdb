@@ -145,6 +145,21 @@ pub(super) fn cut_told(position: u64, time: Option<i64>) -> (Option<u64>, Option
     (Some(position), time)
 }
 
+/// A decided fence belongs only to the database of a complete held scope.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (database is Some && fence is Some),
+    out matches Some((db, cut)) ==> database == Some(db)
+        && (fence matches Some((position, time)) && cut == told(position, time)),
+))]
+pub(super) fn suspension_cut(
+    database: Option<[u8; 16]>, fence: Option<(u64, Option<i64>)>,
+) -> Option<([u8; 16], (Option<u64>, Option<i64>))> {
+    match (database, fence) {
+        (Some(db), Some((position, time))) => Some((db, cut_told(position, time))),
+        (None, _) | (Some(_), None) => None,
+    }
+}
+
 /// The cuts of the restore that undid a position: its marker and its cap, both at the time of the cap.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out.0 == told(marker, cap_time), out.1 == told(cap, cap_time),
