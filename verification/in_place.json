@@ -111884,6 +111884,7 @@
         "rtdb_value::gather::gather": "rust/crates/value/src/gather.rs",
         "rtdb_value::gather::run_folds": "rust/crates/value/src/gather.rs",
         "rtdb_value::gather::runs_agree": "rust/crates/value/src/gather.rs",
+        "rtdb_value::hash::ValueHash::catalog_oid": "rust/crates/value/src/hash.rs",
         "rtdb_value::hash::ValueHash::hash_bytes_64": "rust/crates/value/src/hash.rs",
         "rtdb_value::hash::hash_step::append_byte": "rust/crates/value/src/hash_step.rs",
         "rtdb_value::hash::hash_step::catalog_id": "rust/crates/value/src/hash_step.rs",
@@ -118332,6 +118333,13 @@
           "find": "Some(stop) => Some(stop.as_slice())",
           "replace": "Some(stop) => None",
           "defect": "Erases a present upper endpoint."
+        },
+        "catalog_flips_last_bit": {
+          "function": "rtdb_value::hash::ValueHash::catalog_oid",
+          "file": "rust/crates/value/src/hash.rs",
+          "find": "hash_step::catalog_id(h)",
+          "replace": "hash_step::catalog_id(h) ^ 1",
+          "defect": "Changes the low bit of the projected catalog identifier."
         }
       }
     },

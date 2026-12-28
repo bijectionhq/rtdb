@@ -41362,7 +41362,6 @@ rust/crates/value/src/exact_sum/wide.rs	quotient	shell	divides by one num_bigint
 rust/crates/value/src/exact_sum/wide.rs	remainder	shell	takes the remainder by one num_bigint call; the exact_sum area states its result as trusted
 rust/crates/value/src/exact_sum/wide.rs	shifted	shell	shifts by one num_bigint call; the exact_sum area states its result as trusted
 rust/crates/value/src/format_tag.rs	named	shell	Turns the verified tag check into compile-time assertions and returns the original bytes.
-rust/crates/value/src/hash.rs	catalog_oid	shell	Threads each length-bound catalog component through the byte hash and projects the final catalog_id.
 rust/crates/value/src/hashing.rs	finish	shell	Takes the SHA-256 digest from sha2. The area reply_inputs states its contract on a stand-in.
 rust/crates/value/src/hashing.rs	new	shell	Begins a SHA-256 hash of sha2 with the domain. The area reply_inputs states its contract on a stand-in.
 rust/crates/value/src/hashing.rs	part	shell	Hands the bytes to sha2 unchanged. The area reply_inputs states its contract on a stand-in.
