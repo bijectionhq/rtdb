@@ -32,7 +32,7 @@
         "rust/crates/database/src/attached.rs"
       ],
       "require": {
-        "a reopen wait is bound to the same placement throughout": "(?s)pub async fn reopen_settled\\(&self, name: &str, placement: &AttachmentGeneration, deadline: tokio::time::Instant\\) -> bool \\{.*?if !self\\.reopens\\(name, placement\\) \\{ return waited; \\}",
+        "a reopen wait is bound to the same placement throughout": "(?s)pub async fn reopen_settled\\(&self, name: &str, placement: &AttachmentGeneration, clock: &dyn bijection_effects::Monotonic, deadline: bijection_effects::Tick\\) -> bool \\{\\s*let mut waited = false;\\s*loop \\{\\s*let notified = self\\.reopened\\.notified\\(\\);\\s*tokio::pin!\\(notified\\);\\s*notified\\.as_mut\\(\\)\\.enable\\(\\);\\s*if !self\\.reopens\\(name, placement\\) \\{ return waited; \\}\\s*waited = true;\\s*tokio::select! \\{\\s*biased;\\s*_ = notified => \\{\\}\\s*_ = clock\\.sleep_until\\(deadline\\) => return false,",
         "replacing and releasing a reopen notify the waiters under an exact claim": "(?s)self\\.reopening\\.lock\\(\\)\\.insert\\(name\\.to_owned\\(\\), Arc::clone\\(&reopening\\)\\);\\s*self\\.reopened\\.notify_waiters\\(\\);.*?fn end_reopen.*?if current\\.get\\(name\\)\\.is_some_and\\(\\|active\\| Arc::ptr_eq\\(active, reopening\\)\\) \\{\\s*current\\.remove\\(name\\);\\s*self\\.reopened\\.notify_waiters\\(\\);"
       }
     },

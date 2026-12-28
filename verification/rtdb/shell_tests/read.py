@@ -36,6 +36,9 @@ class ReadShellTests(ShellCase):
             ("view-cache", release, "self.0.turn_free.notify_waiters();", "self.0.turn_free.notify_one();"),
             ("view-cache", refresh, "return refresh(extra).await;", "return refresh(false).await;"),
             ("view-cache", refresh, "let result = refresh(round.extra).await;", "let result = refresh(extra).await;"),
+            ("view-cache", "the placed handle watches the database applied head",
+             "AppliedProgress::follow(self.monotonic(), followed.replica.watch_head())",
+             "AppliedProgress::watch(self.writes.watch_applied())"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
