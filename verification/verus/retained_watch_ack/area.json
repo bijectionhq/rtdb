@@ -274,13 +274,13 @@
     "proof::order::Queue::next_position": "rust/crates/writer/src/speculation/order.rs"
   },
   "controls": {
-    "a_fenced_read_prepares_an_open_time": {
-      "defect": "A request that reads a fence prepares a time without the ordered fence check.",
+    "a_publication_prepares_an_open_time": {
+      "defect": "A staged publication prepares an open time before ordering.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
-          "find": "ordinary && !(publication || fence || raw_start || raw_end || effective_start)",
-          "replace": "ordinary && !(publication || raw_start || raw_end || effective_start)"
+          "find": "ordinary && !(publication || raw_start || raw_end || effective_start)",
+          "replace": "ordinary && !(raw_start || raw_end || effective_start)"
         }
       ],
       "expect": [

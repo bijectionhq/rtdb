@@ -92,7 +92,6 @@
     "proof::decision_step::reserve_wait_continues": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::erase_memory_fault_kind": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::resolution_retry_action": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-    "proof::decision_step::enrich_group_needed": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::preresolved_eligible": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::parallel_wave_workers": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::serial_answer_is_recorded": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
@@ -1313,23 +1312,6 @@
         }
       ]
     },
-    "w9_decisions_enrich_group_drops_fences": {
-      "defect": "enrich_group_needed ignores needs_fences.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-          "find": "pub fn enrich_group_needed(needs_erasure: bool, needs_fences: bool) -> bool {\n    needs_erasure || needs_fences\n}",
-          "replace": "pub fn enrich_group_needed(needs_erasure: bool, needs_fences: bool) -> bool {\n    needs_erasure\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-          "function": "enrich_group_needed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w9_decisions_preresolved_ignores_mark": {
       "defect": "preresolved_eligible ignores same_mark.",
       "mutate": [
@@ -1768,6 +1750,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
           "function": "member_moment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prepared_without_resolution": {
+      "defect": "Preparation substitutes for resolution at a matching mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "    has_prepared && has_resolved && same_mark\n}",
+          "replace": "    has_prepared && same_mark\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "function": "preresolved_eligible",
           "category": "postcondition not satisfied"
         }
       ]

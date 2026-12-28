@@ -36,7 +36,6 @@
     "proof::decisions_w30_step::takes_prepared": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
     "proof::decisions_w30_step::shares_basis": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
     "proof::decisions_w30_step::joins_wave": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
-    "proof::decisions_w30_step::needs_rewrite": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
     "proof::decisions_w30_step::room_after": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
     "proof::decisions_w30_step::needs_live_seat": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs"
   },
@@ -432,23 +431,6 @@
         }
       ]
     },
-    "w30_c07_decisions_needs_rewrite": {
-      "defect": "Decides a fenced request as it was sent.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
-          "find": "pub(super) fn needs_rewrite(erases: bool, fenced: bool) -> bool {\n    erases || fenced\n}",
-          "replace": "pub(super) fn needs_rewrite(erases: bool, fenced: bool) -> bool {\n    erases\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
-          "function": "needs_rewrite",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w30_c07_decisions_room_after": {
       "defect": "Lends the room that the evidence takes.",
       "mutate": [
@@ -547,6 +529,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
           "function": "may_keep_interests",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shared_cut_hides_generation_change": {
+      "defect": "A matching cut hides a changed generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "    generation && cut\n}",
+          "replace": "    cut\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "function": "shares_basis",
           "category": "postcondition not satisfied"
         }
       ]

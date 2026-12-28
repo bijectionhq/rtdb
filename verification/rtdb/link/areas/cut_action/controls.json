@@ -2,8 +2,8 @@
   {
     "name": "a_raw_upper_bound_is_ignored",
     "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
-    "find": "ordinary && !publication && !fence && !raw_start && !raw_end && !effective_start",
-    "replace": "ordinary && !publication && !fence && !raw_start && !effective_start",
+    "find": "ordinary && !publication && !raw_start && !raw_end && !effective_start",
+    "replace": "ordinary && !publication && !raw_start && !effective_start",
     "theorem": "link_may_probe_spec"
   },
   {

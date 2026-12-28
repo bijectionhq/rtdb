@@ -121736,7 +121736,6 @@
         "rtdb_writer::pipeline::writer::cut_slot::CutTask::phase": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
         "rtdb_writer::pipeline::writer::cut_slot::cut_phase": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::census_source": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-        "rtdb_writer::pipeline::writer::decisions::decision_step::enrich_group_needed": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::erase_memory_fault_kind": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::grant_expired": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::lags_an_erase_error": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
@@ -121754,7 +121753,6 @@
         "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::joins_wave": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::may_keep_interests": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::needs_live_seat": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
-        "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::needs_rewrite": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::opening_stands": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::room_after": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::shares_basis": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
@@ -122027,7 +122025,6 @@
         "rtdb_writer::pipeline::writer::submission::intake_step::mutation_cost": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
         "rtdb_writer::pipeline::writer::submission::intake_step::nonempty_window": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
         "rtdb_writer::pipeline::writer::submission::intake_step::refresh_priority": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
-        "rtdb_writer::pipeline::writer::submission::intake_step::requires_individual": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
         "rtdb_writer::pipeline::writer::submission::intake_step::start_refresh": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
         "rtdb_writer::pipeline::writer::submission::receipt_span::Examined::covers": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
         "rtdb_writer::pipeline::writer::submission::receipt_span::Examined::untouched": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
@@ -122302,12 +122299,6 @@
           "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
           "find": "(fenced || unknown) || (now_fenced || now_unknown)",
           "replace": "fenced || now_fenced || now_unknown"
-        },
-        "a_fenced_read_prepares_an_open_time": {
-          "function": "rtdb_writer::pipeline::writer::witness_time::may_probe",
-          "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
-          "find": "ordinary && !(publication || fence || raw_start || raw_end || effective_start)",
-          "replace": "ordinary && !(publication || raw_start || raw_end || effective_start)"
         },
         "a_later_reader_raises_the_time": {
           "function": "rtdb_writer::pipeline::read_pins::pin_step::join",
@@ -122994,9 +122985,9 @@
         "w11_speculation_step_parallel_placement_and_room_ok_ignores_placed": {
           "function": "rtdb_writer::speculation::speculation_step::parallel_placement_and_room_ok",
           "file": "rust/crates/writer/src/speculation/speculation_step.rs",
-          "find": ") -> bool {\n    !placed && catalog_matches && all_home && all_keys_present && fits_room && !uses_erasure && !has_pub_or_fence\n}",
-          "replace": ") -> bool {\n    catalog_matches && all_home && all_keys_present && fits_room && !uses_erasure && !has_pub_or_fence\n}",
-          "defect": "parallel_placement_and_room_ok admits placed heads."
+          "find": "!placed && catalog_matches && all_home && all_keys_present && fits_room && !uses_erasure && !has_publication\n}",
+          "replace": "catalog_matches && all_home && all_keys_present && fits_room && !uses_erasure && !has_publication\n}",
+          "defect": "Speculation admits a placed head."
         },
         "w11_speculation_step_parallel_window_and_context_ok_ignores_bounds": {
           "function": "rtdb_writer::speculation::speculation_step::parallel_window_and_context_ok",
@@ -124905,13 +124896,6 @@
           "replace": "pub(super) fn needs_live_seat(validates: bool, replayed: bool) -> bool {\n    !validates\n}",
           "defect": "Asks a replay for a live seat."
         },
-        "w30_c07_decisions_needs_rewrite": {
-          "function": "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::needs_rewrite",
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
-          "find": "pub(super) fn needs_rewrite(erases: bool, fenced: bool) -> bool {\n    erases || fenced\n}",
-          "replace": "pub(super) fn needs_rewrite(erases: bool, fenced: bool) -> bool {\n    erases\n}",
-          "defect": "Decides a fenced request as it was sent."
-        },
         "w30_c07_decisions_opening_stands": {
           "function": "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::opening_stands",
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
@@ -125269,12 +125253,6 @@
           "find": "    at <= through && past_cursor\n",
           "replace": "    at < through && past_cursor\n",
           "defect": "Skips a row that expires exactly at the keeper clock bound."
-        },
-        "w9_decisions_enrich_group_drops_fences": {
-          "function": "rtdb_writer::pipeline::writer::decisions::decision_step::enrich_group_needed",
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-          "find": "pub fn enrich_group_needed(needs_erasure: bool, needs_fences: bool) -> bool {\n    needs_erasure || needs_fences\n}",
-          "replace": "pub fn enrich_group_needed(needs_erasure: bool, needs_fences: bool) -> bool {\n    needs_erasure\n}"
         },
         "w9_decisions_grant_expired_strict": {
           "function": "rtdb_writer::pipeline::writer::decisions::decision_step::grant_expired",
@@ -125841,12 +125819,6 @@
           "find": "    if bytes > charged { bytes } else { charged }\n}",
           "replace": "    charged\n}"
         },
-        "writer_requires_individual_wrong_result": {
-          "function": "rtdb_writer::pipeline::writer::submission::intake_step::requires_individual",
-          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
-          "find": "    publication || fence\n}",
-          "replace": "    publication && fence\n}"
-        },
         "writer_reservation_expired": {
           "function": "rtdb_writer::pipeline::writer::decisions::member_step::reservation_expired",
           "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
@@ -126016,6 +125988,12 @@
           "file": "rust/crates/writer/src/recovery/recovery_step.rs",
           "find": "{ end > given_up }",
           "replace": "{ end >= given_up }"
+        },
+        "a_publication_prepares_an_open_time": {
+          "function": "rtdb_writer::pipeline::writer::witness_time::may_probe",
+          "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+          "find": "ordinary && !(publication || raw_start || raw_end || effective_start)",
+          "replace": "ordinary && !(raw_start || raw_end || effective_start)"
         }
       }
     },

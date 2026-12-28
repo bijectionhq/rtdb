@@ -16,7 +16,6 @@
     "proof::intake_step::burst_drained": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
     "proof::intake_step::intake_open": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
     "proof::intake_step::can_fill": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
-    "proof::intake_step::requires_individual": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
     "proof::intake_step::bypasses_refresh": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
     "proof::intake_step::refresh_priority": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
     "proof::intake_step::start_refresh": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
@@ -153,23 +152,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
           "function": "can_fill",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "writer_burst_requires_individual": {
-      "defect": "Require both a publication and a fence to isolate a request.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
-          "find": "    publication || fence\n}",
-          "replace": "    publication && fence\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
-          "function": "requires_individual",
           "category": "postcondition not satisfied"
         }
       ]
@@ -493,6 +475,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
           "function": "boundary_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "individual_work_bypasses_refresh": {
+      "defect": "An individual request bypasses refresh when the batch has room.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    !pinned && !individual && batchable\n}",
+          "replace": "    !pinned && batchable\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "function": "bypasses_refresh",
           "category": "postcondition not satisfied"
         }
       ]

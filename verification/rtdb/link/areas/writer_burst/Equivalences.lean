@@ -40,11 +40,6 @@ theorem link_can_fill_spec (queued limit : Nat) (full barrier priority : Bool) :
   unfold can_fill_spec Burst.canFill
   grind
 
-theorem link_requires_individual_spec (publication fence : Bool) :
-    requires_individual_spec publication fence ↔ Burst.requiresIndividual publication fence := by
-  unfold requires_individual_spec Burst.requiresIndividual
-  grind
-
 theorem link_bypasses_refresh_spec (pinned individual batchable : Bool) :
     bypasses_refresh_spec pinned individual batchable ↔ Burst.bypassesRefresh pinned individual batchable := by
   unfold bypasses_refresh_spec Burst.bypassesRefresh

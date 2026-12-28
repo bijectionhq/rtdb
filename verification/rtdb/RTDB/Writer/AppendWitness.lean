@@ -44,8 +44,8 @@ def MayConsume (same raw effective : Bool) : Prop :=
 
 def Current (coverage : Option Bool) : Prop := coverage = some true
 
-def mayProbe (ordinary publication fence rawStart rawEnd effectiveStart : Bool) : Prop :=
-  ordinary = true ∧ publication = false ∧ fence = false ∧
+def mayProbe (ordinary publication rawStart rawEnd effectiveStart : Bool) : Prop :=
+  ordinary = true ∧ publication = false ∧
     rawStart = false ∧ rawEnd = false ∧ effectiveStart = false
 
 def receiptAbsent {T E : Type} (lookup : Except E (Option T)) : Prop :=
@@ -54,14 +54,14 @@ def receiptAbsent {T E : Type} (lookup : Except E (Option T)) : Prop :=
 /-- Every prepared open time starts with a complete read of an absent receipt.
 The effective upper bound remains for the interval check at append. -/
 theorem open_time_requires_a_miss {T E : Type} {lookup : Except E (Option T)}
-    {ordinary publication fence rawStart rawEnd effectiveStart same : Bool}
+    {ordinary publication rawStart rawEnd effectiveStart same : Bool}
     (sameOpening : same = true)
-    (eligible : mayProbe ordinary publication fence rawStart rawEnd effectiveStart)
+    (eligible : mayProbe ordinary publication rawStart rawEnd effectiveStart)
     (miss : receiptAbsent lookup) :
-    lookup = .ok none ∧ ordinary = true ∧ publication = false ∧ fence = false ∧
+    lookup = .ok none ∧ ordinary = true ∧ publication = false ∧
       MayConsume same rawStart effectiveStart ∧ rawEnd = false := by
-  obtain ⟨order, plain, unfenced, lower, upper, effective⟩ := eligible
-  exact ⟨miss, order, plain, unfenced, ⟨sameOpening, lower, effective⟩, upper⟩
+  obtain ⟨order, plain, lower, upper, effective⟩ := eligible
+  exact ⟨miss, order, plain, ⟨sameOpening, lower, effective⟩, upper⟩
 
 /-- A cache hit at the live seat preserves the exact challenge and its opening.
 The epoch check and the projection of opening identity are the caller's. -/

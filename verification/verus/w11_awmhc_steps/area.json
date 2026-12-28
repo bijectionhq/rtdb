@@ -1691,12 +1691,12 @@
       ]
     },
     "w11_speculation_step_parallel_placement_and_room_ok_ignores_placed": {
-      "defect": "parallel_placement_and_room_ok admits placed heads.",
+      "defect": "Speculation admits a placed head.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/speculation/speculation_step.rs",
-          "find": ") -> bool {\n    !placed && catalog_matches && all_home && all_keys_present && fits_room && !uses_erasure && !has_pub_or_fence\n}",
-          "replace": ") -> bool {\n    catalog_matches && all_home && all_keys_present && fits_room && !uses_erasure && !has_pub_or_fence\n}"
+          "find": "!placed && catalog_matches && all_home && all_keys_present && fits_room && !uses_erasure && !has_publication\n}",
+          "replace": "catalog_matches && all_home && all_keys_present && fits_room && !uses_erasure && !has_publication\n}"
         }
       ],
       "expect": [

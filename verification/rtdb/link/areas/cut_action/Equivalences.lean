@@ -64,9 +64,9 @@ theorem production_cut_step {Value : Type} {backend : RTDB.System.Compose.Backen
 `may_probe_spec` and `receipt_absent_spec`, the contracts of `may_probe` and `receipt_absent`, are Lean
 `RTDB.Writer.AppendWitness.{mayProbe, receiptAbsent}`. -/
 
-theorem link_may_probe_spec (ordinary publication fence rawStart rawEnd effectiveStart : Bool) :
-    may_probe_spec ordinary publication fence rawStart rawEnd effectiveStart ↔
-      AppendWitness.mayProbe ordinary publication fence rawStart rawEnd effectiveStart := by
+theorem link_may_probe_spec (ordinary publication rawStart rawEnd effectiveStart : Bool) :
+    may_probe_spec ordinary publication rawStart rawEnd effectiveStart ↔
+      AppendWitness.mayProbe ordinary publication rawStart rawEnd effectiveStart := by
   simp [may_probe_spec, AppendWitness.mayProbe, and_assoc]
 
 theorem link_receipt_absent_spec {T E : Type} [Nonempty T] [Nonempty E]

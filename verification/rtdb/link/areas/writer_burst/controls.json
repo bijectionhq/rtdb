@@ -49,11 +49,11 @@
     "theorem": "link_can_fill_spec"
   },
   {
-    "name": "requires_individual_wrong_result",
+    "name": "individual_requests_skip_refresh",
     "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
-    "find": "pub open spec fn requires_individual_spec(publication: bool, fence: bool) -> bool {\n    !(!publication && !fence)",
-    "replace": "pub open spec fn requires_individual_spec(publication: bool, fence: bool) -> bool {\n    publication && fence",
-    "theorem": "link_requires_individual_spec"
+    "find": "batchable && !(pinned || individual)\n}",
+    "replace": "batchable && !pinned\n}",
+    "theorem": "link_bypasses_refresh_spec"
   },
   {
     "name": "bypasses_refresh_wrong_result",
