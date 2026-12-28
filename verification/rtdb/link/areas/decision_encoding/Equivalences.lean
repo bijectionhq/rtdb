@@ -81,6 +81,18 @@ theorem link_joined_layout {α : Type} (f : Code α) (items : List α) :
     joined_layout ((items.map f.enc).map lift) = lift (body f items) := by
   rw [joined_bytes, body_flatten]
 
+theorem link_owner_layout (domain : List Byte) (fields : List (List Byte)) :
+    owner_layout (lift domain) ((fields.map framed.enc).map lift) =
+      lift (RTDB.Transaction.ReplyHashes.ownerBytes domain fields) := by
+  rw [owner_layout, link_joined_layout, RTDB.Transaction.ReplyHashes.ownerBytes, lift_append]
+
+theorem owner_inputs_bind (domain : List Byte) (as bs : List (List Byte))
+    (ha : ∀ a ∈ as, framed.ok a) (hb : ∀ b ∈ bs, framed.ok b)
+    (same : owner_layout (lift domain) ((as.map framed.enc).map lift) =
+      owner_layout (lift domain) ((bs.map framed.enc).map lift)) : as = bs := by
+  rw [link_owner_layout, link_owner_layout] at same
+  exact RTDB.Transaction.ReplyHashes.owner_bytes_bind ha hb (lift_inj same)
+
 theorem link_many_layout {α : Type} (f : Code α) (items : List α) :
     many_layout ((items.map f.enc).map lift) = lift (f.many.enc items) := by
   simp only [many_layout, link_joined_layout, link_count_layout, Code.many, lift_append, List.length_map]
@@ -206,6 +218,8 @@ theorem link_salted_layout (salt hidden : List Byte) :
 #print axioms link_statement_layout
 #print axioms production_binds
 #print axioms link_receipt_layout
+#print axioms link_owner_layout
+#print axioms owner_inputs_bind
 #print axioms link_lead
 #print axioms link_message_layout
 #print axioms link_commit_layout

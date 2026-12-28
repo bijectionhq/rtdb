@@ -167,13 +167,7 @@ pub struct OwnerId([u8; 32]);
 
 impl OwnerId {
     fn identity(fields: &[&[u8]]) -> Self {
-        use sha2::{Digest, Sha256};
-        let mut hash = Sha256::new_with_prefix(b"rtdb.db/receipt-owner/v1\0");
-        for field in fields {
-            hash.update((field.len() as u64).to_be_bytes());
-            hash.update(field);
-        }
-        Self(hash.finalize().into())
+        Self(layout::of_owner(b"rtdb.db/receipt-owner/v1\0", fields))
     }
 
     pub fn account(name: &str, incarnation: &[u8; 16]) -> Self {

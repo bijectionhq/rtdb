@@ -1,18 +1,18 @@
 //! The bytes that the digests over an actor hash.
 //!
-//! Each name follows its length, each list its count, and an identity is told by `rtdb_domain::tenant::layout`. A grant and an
+//! Each name follows its length and an identity is told by `rtdb_domain::tenant::layout`. A grant and an
 //! authority are hashed under domains of their own. The Verus area is `reply_inputs`.
 
 #![allow(unexpected_cfgs)]
 
 use rtdb_domain::tenant::layout::{Identity, put_identity};
 use rtdb_storage_encoding::{hash::Digest, hashing::Hashing};
-use rtdb_value::framing::Framing;
+use rtdb_value::{big_endian, framing::Framing};
 
 #[cfg(all(verus_keep_ghost, reply_inputs_model))]
 use rtdb_domain::tenant::layout::identity_bytes;
 #[cfg(all(verus_keep_ghost, reply_inputs_model))]
-use {rtdb_storage_encoding::hashing::sha256, rtdb_value::framing::{framed_layout, tagged_layout}};
+use {rtdb_storage_encoding::hashing::sha256, rtdb_value::framing::{all, count_word, each, each_push, framed_layout, joined_layout, tagged_layout}};
 #[cfg(all(verus_keep_ghost, reply_inputs_model))]
 use vstd::prelude::*;
 
@@ -34,6 +34,15 @@ pub(super) enum Authority<'a> {
 
 #[cfg(all(verus_keep_ghost, reply_inputs_model))]
 verus! {
+
+// lean-link: decision_encoding = RTDB.Transaction.ReplyHashes.ownerBytes
+pub open spec fn owner_layout(domain: Seq<u8>, framed_fields: Seq<Seq<u8>>) -> Seq<u8> {
+    domain + joined_layout(framed_fields)
+}
+
+pub(super) open spec fn field_bytes<'a>() -> spec_fn(&'a [u8]) -> Seq<u8> {
+    |field: &'a [u8]| framed_layout(field@)
+}
 
 pub(super) open spec fn grant_layout(grant: Grant<'_>) -> Seq<u8> {
     identity_bytes()(grant.actor) + framed_layout(grant.database@)
@@ -57,6 +66,37 @@ pub(super) fn of_actor(domain: &[u8], actor: &Identity<'_>) -> Digest {
     put_identity(&mut input, actor);
     let bytes = input.into_bytes();
     Hashing::new(bytes.as_slice()).finish()
+}
+
+/// The first field is the owner kind. Every field, including an empty one, has its own length.
+#[cfg_attr(all(verus_keep_ghost, reply_inputs_model), verus_spec(out =>
+    ensures out@ == sha256(owner_layout(domain@, all(fields@, field_bytes()))),
+))]
+pub(super) fn of_owner(domain: &[u8], fields: &[&[u8]]) -> Digest {
+    let mut hash = Hashing::new(domain);
+    let mut i = 0usize;
+    #[cfg(all(verus_keep_ghost, reply_inputs_model))]
+    proof! { assert(hash@ =~= domain@ + joined_layout(each(fields@, field_bytes(), 0))); }
+    #[cfg_attr(all(verus_keep_ghost, reply_inputs_model), verus_spec(
+        invariant
+            i <= fields@.len(),
+            hash@ == domain@ + joined_layout(each(fields@, field_bytes(), i as nat)),
+        decreases fields@.len() - i,
+    ))]
+    while i < fields.len() {
+        let field = fields[i];
+        let length = big_endian::encode(field.len() as u64);
+        hash.part(&length);
+        hash.part(field);
+        #[cfg(all(verus_keep_ghost, reply_inputs_model))]
+        proof! {
+            count_word(field@.len() as u64);
+            each_push(fields@, field_bytes(), i as nat);
+            assert(hash@ =~= domain@ + joined_layout(each(fields@, field_bytes(), i as nat + 1)));
+        }
+        i += 1;
+    }
+    hash.finish()
 }
 
 /// The digest of a grant. Its account, its database key and all its contents count.

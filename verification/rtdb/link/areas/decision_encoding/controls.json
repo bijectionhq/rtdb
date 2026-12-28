@@ -68,5 +68,12 @@
     "find": "tagged_layout(2u8, framed_layout(cell) + digest)",
     "replace": "tagged_layout(1u8, framed_layout(cell) + digest)",
     "theorem": "link_key_member_layout"
+  },
+  {
+    "name": "owner_domain_omitted",
+    "file": "rust/crates/trust/src/actor/layout.rs",
+    "find": "domain + joined_layout(framed_fields)",
+    "replace": "joined_layout(framed_fields)",
+    "theorem": "link_owner_layout"
   }
 ]

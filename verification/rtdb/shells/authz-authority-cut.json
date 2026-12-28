@@ -119,7 +119,7 @@
         "rust/crates/trust/src/actor.rs"
       ],
       "require": {
-        "a configured grant id commits the account, key and contents": "(?s)layout::of_grant\\(CONFIGURED_GRANT, &Grant \\{\\s*actor: actor\\.identity\\(\\), database: database_key\\.as_bytes\\(\\), rights: rights\\.bits\\(\\), control,\\s*labels: match labels \\{\\s*LabelCoverage::All => Labels::All,\\s*LabelCoverage::Only\\(scope\\) => Labels::Only \\{\\s*read: scope\\.read\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\.collect\\(\\), write: scope\\.write\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\.collect\\(\\),"
+        "a configured grant id commits the account, key and contents": "layout::of_grant\\(CONFIGURED_GRANT, &Grant \\{\\s*actor: actor\\.identity\\(\\), database: database_key\\.as_bytes\\(\\), rights: rights\\.bits\\(\\), control,\\s*\\}\\)"
       }
     },
     {

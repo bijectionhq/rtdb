@@ -1,5 +1,5 @@
 {
-  "summary": "The bytes hashed for a reply besides its decision. The receipt key hashes its domain, the principal, a zero and the whole retry key, and keeps the first bytes of that key, which say its class and horizon. A receipt namespace hashes its owner under the domain of its kind, with every name after its length, and a request digest hashes its domain and the encoded request. A frame commitment hashes the digest of the encoded header, then the record leaf. The digest that a birth signs hashes its audience: every identity after its kind, every ceiling with its two rights, and both lists after their counts. The birth signs that digest under a salt, and whoever knows the salt learns the digest from it. Every digest over an actor hashes its identity by the same layout as an audience. A configured grant hashes its account, its database key, its rights, its labels and whether it controls, and a revoked authority hashes its kind, its cell and its id. The hash is any function of the bytes. Lean RTDB.Transaction.ReplyHashes and RTDB.Cell.AudienceBytes have the same byte strings, and the link area decision_encoding equates them.",
+  "summary": "The bytes hashed for a reply besides its decision. The receipt key hashes its domain, the principal, a zero and the whole retry key, and keeps the first bytes of that key, which say its class and horizon. A receipt namespace hashes its owner under one domain, with the kind and every field after its length, and a request digest hashes its domain and the encoded request. A frame commitment hashes the digest of the encoded header, then the record leaf. The digest that a birth signs hashes its audience: every identity after its kind, every ceiling with its two rights, and both lists after their counts. The birth signs that digest under a salt, and whoever knows the salt learns the digest from it. Every digest over an actor hashes its identity by the same layout as an audience. A configured grant hashes its account, its database key, its rights and whether it controls, and a revoked authority hashes its kind, its cell and its id. The hash is any function of the bytes. Lean RTDB.Transaction.ReplyHashes and RTDB.Cell.AudienceBytes have the same byte strings, and the link area decision_encoding equates them.",
   "flags": [
     "--edition",
     "2024",
@@ -40,10 +40,9 @@
     "proof::audience::under_salt": "rust/crates/history/src/identity/audience/layout.rs",
     "proof::salted_binds": "verification/verus/reply_inputs/proof.rs",
     "proof::actor::of_actor": "rust/crates/trust/src/actor/layout.rs",
-    "proof::actor::put_label_set": "rust/crates/trust/src/actor/layout.rs",
-    "proof::actor::put_labels": "rust/crates/trust/src/actor/layout.rs",
     "proof::actor::of_grant": "rust/crates/trust/src/actor/layout.rs",
-    "proof::actor::of_authority": "rust/crates/trust/src/actor/layout.rs"
+    "proof::actor::of_authority": "rust/crates/trust/src/actor/layout.rs",
+    "proof::actor::of_owner": "rust/crates/trust/src/actor/layout.rs"
   },
   "controls": {
     "no_identity_is_signed": {
@@ -318,23 +317,6 @@
         }
       ]
     },
-    "grant_write_labels_unhashed": {
-      "defect": "The id of a grant leaves out the labels that it may write.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/actor/layout.rs",
-          "find": "            put_label_set(to, write.as_slice());\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/actor/layout.rs",
-          "function": "put_labels",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "authority_kind_unhashed": {
       "defect": "A role and a configured grant of one id share a revocation.",
       "mutate": [
@@ -369,19 +351,53 @@
         }
       ]
     },
-    "each_label_is_written_as_the_first": {
-      "defect": "Every label of a set is hashed as the first one, so grants over different labels share a digest.",
+    "grant_control_unhashed": {
+      "defect": "Changing control leaves the input unchanged.",
       "mutate": [
         {
           "file": "rust/crates/trust/src/actor/layout.rs",
-          "find": "to.bytes(items[i]);",
-          "replace": "to.bytes(items[0]);"
+          "find": "input.tag(if grant.control { 1 } else { 0 });",
+          "replace": "input.tag(0);"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/trust/src/actor/layout.rs",
-          "function": "put_label_set",
+          "function": "of_grant",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "grant_database_unhashed": {
+      "defect": "Ignores the configured database key.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/actor/layout.rs",
+          "find": "input.bytes(grant.database);",
+          "replace": "input.bytes(&[]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/actor/layout.rs",
+          "function": "of_grant",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "owner_field_unframed": {
+      "defect": "Omits the length of every owner field.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/actor/layout.rs",
+          "find": "        hash.part(&length);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/actor/layout.rs",
+          "function": "of_owner",
           "category": "assertion failed"
         }
       ]

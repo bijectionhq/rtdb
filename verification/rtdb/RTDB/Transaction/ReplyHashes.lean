@@ -13,7 +13,7 @@ link area `decision_encoding` equates its layouts with the definitions here.
 | Lean | Rust |
 | --- | --- |
 | `receiptBytes`, `lead` | `RetryIdentity::receipt` in `value/src/retry_identity/receipt.rs`, called by `rtdb_typed_model::submit::receipt_key` |
-| `account`, `oidc`, `member`, `credential` | `receipt_owner::layout::digest` in `auth/src/receipt_owner/layout.rs` |
+| `ownerBytes` | `layout::of_owner` in `trust/src/actor/layout.rs` |
 | `messageBytes` | `domain_hash::of` in `value/src/domain_hash.rs`, called by `submit_digest` and the frame commitment |
 | `commitBytes` | `plain_commitment::of` in `history/src/frame_header/plain_commitment.rs`, called by `FrameHeader::commitment` |
 -/
@@ -41,19 +41,36 @@ theorem receipt_bytes_bind {domain p q k l : List Byte} (hp : p.length = 32) (hq
 
 /-! ## The receipt namespace
 
-An actor's fields follow its tag under the actors' domain, a credential's follow the credentials' domain. -/
+The kind is the first field, followed by the account or key coordinates.
+Each field starts with its eight-byte length, including the kind and any empty subject. -/
 
-/-- A local account, under tag 3: its name, and its incarnation where the configuration lists it. -/
-abbrev account := framed.pair (fixed 16).opt
+def ownerBytes (domain : List Byte) (fields : List (List Byte)) : List Byte :=
+  domain ++ body framed fields
 
-/-- An OIDC subject, under tag 1: its issuer and its name there. -/
-abbrev oidc := framed.pair framed
+private theorem fields_bind : ∀ (as bs : List (List Byte)),
+    (∀ a ∈ as, framed.ok a) → (∀ b ∈ bs, framed.ok b) →
+    body framed as = body framed bs → as = bs
+  | [], [], _, _, _ => rfl
+  | [], b :: bs, _, _, h => by
+    have size := congrArg List.length h
+    simp only [body, framed, List.length_nil, List.length_append, RTDB.Core.Values.big_endian_length] at size
+    omega
+  | a :: as, [], _, _, h => by
+    have size := congrArg List.length h
+    simp only [body, framed, List.length_nil, List.length_append, RTDB.Core.Values.big_endian_length] at size
+    omega
+  | a :: as, b :: bs, ha, hb, h => by
+    obtain ⟨same, rest⟩ := framed.sep a b (body framed as) (body framed bs)
+      (ha a List.mem_cons_self) (hb b List.mem_cons_self) h
+    have tail := fields_bind as bs (fun c m => ha c (List.mem_cons_of_mem a m))
+      (fun c m => hb c (List.mem_cons_of_mem b m)) rest
+    rw [same, tail]
 
-/-- A member key, under tag 2: its cell and the digest of the key. -/
-abbrev member := framed.pair (fixed 32)
-
-/-- A credential that names no actor: the pool or the operator that issued it, and its subject key. -/
-abbrev credential := (Code.either 0 1 (by decide) framed framed).pair (fixed 32)
+/-- Equality of the inputs to the receipt owner hash determines every field in order. -/
+theorem owner_bytes_bind {domain : List Byte} {as bs : List (List Byte)}
+    (ha : ∀ a ∈ as, framed.ok a) (hb : ∀ b ∈ bs, framed.ok b)
+    (h : ownerBytes domain as = ownerBytes domain bs) : as = bs :=
+  fields_bind as bs ha hb (List.append_cancel_left h)
 
 /-! ## A message under a domain -/
 
