@@ -112904,8 +112904,8 @@
         "w18_c09_frame_rises": {
           "function": "rtdb_tx::adapter::frame::frame_step::rises",
           "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "if previous >= next {",
-          "replace": "if previous > next {"
+          "find": "return false;\n        }",
+          "replace": "return true;\n        }"
         },
         "w18_c09_frame_applied_lists": {
           "function": "rtdb_tx::adapter::frame::frame_step::applied_lists",

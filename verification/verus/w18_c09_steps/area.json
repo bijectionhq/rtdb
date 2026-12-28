@@ -204,12 +204,12 @@
       ]
     },
     "w18_c09_frame_rises": {
-      "defect": "Accept duplicate add ordinals or erasure identifiers.",
+      "defect": "Accept a repeated or descending key at the first ordering failure.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "if previous >= next {",
-          "replace": "if previous > next {"
+          "find": "return false;\n        }",
+          "replace": "return true;\n        }"
         }
       ],
       "expect": [
@@ -522,6 +522,40 @@
         {
           "file": "rust/crates/database/src/attached/catalog_step.rs",
           "function": "supersedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c09_frame_put_coverage": {
+      "defect": "Pass the add count in place of the available puts.",
+      "mutate": [
+        {
+          "file": "verification/verus/w18_c09_steps/laws.rs",
+          "find": "frame_step::applied_lists(puts, adds.len(), ordered, ordered_erasures)",
+          "replace": "frame_step::applied_lists(adds.len(), adds.len(), ordered, ordered_erasures)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w18_c09_steps/laws.rs",
+          "function": "additions_need_puts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c09_frame_empty_companion": {
+      "defect": "Ignore the erasures when deciding whether a companion is necessary.",
+      "mutate": [
+        {
+          "file": "verification/verus/w18_c09_steps/laws.rs",
+          "find": "frame_step::is_effectless(writes, adds, erasures)",
+          "replace": "frame_step::is_effectless(writes, adds, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w18_c09_steps/laws.rs",
+          "function": "an_empty_application_needs_a_companion",
           "category": "postcondition not satisfied"
         }
       ]

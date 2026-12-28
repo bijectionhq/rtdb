@@ -14,26 +14,28 @@ proof fn every_node_has_a_slot(memory: u64, footprint: u64, most: usize)
 }
 
 /// Each add has a distinct ordinal and a slot among the available puts.
-proof fn additions_need_puts<T, K: Fn(&T) -> u128>(
-    puts: usize, adds: Seq<T>, count: usize, key: K, ordered_erasures: bool, i: int, j: int,
-)
-    requires
-        count == adds.len(),
-        frame_step::lists_stand(puts, count, frame_step::rising(adds, key, count as int), ordered_erasures),
-        0 <= i < j < adds.len(),
+fn additions_need_puts<T, K: Fn(&T) -> u128>(
+    puts: usize, adds: &[T], key: K, ordered_erasures: bool, i: usize, j: usize,
+) -> (accepted: bool)
+    requires frame_step::projection::<T, K>(key),
     ensures
-        j < puts,
-        frame_step::value(key, adds[i]) != frame_step::value(key, adds[j]),
+        accepted <==> (adds@.len() <= puts && ordered_erasures
+            && frame_step::rising(adds@, key, adds@.len() as int)),
+        accepted && i < j < adds@.len() ==> j < puts
+            && frame_step::value(key, adds@[i as int]) != frame_step::value(key, adds@[j as int]),
 {
-    assert(frame_step::value(key, adds[i]) < frame_step::value(key, adds[j]));
+    let ordered = frame_step::rises(adds, key);
+    frame_step::applied_lists(puts, adds.len(), ordered, ordered_erasures)
 }
 
 /// An empty application needs a manifest or a metadata binding.
-proof fn an_empty_application_needs_a_companion(manifest: bool, metadata: bool)
-    ensures
-        frame_step::justified(true, manifest, metadata) <==> manifest || metadata,
-        frame_step::justified(false, manifest, metadata),
+fn an_empty_application_needs_a_companion(
+    writes: usize, adds: usize, erasures: usize, manifest: bool, metadata: bool,
+) -> (justified: bool)
+    ensures justified <==> (writes > 0 || adds > 0 || erasures > 0 || manifest || metadata),
 {
+    let empty = frame_step::is_effectless(writes, adds, erasures);
+    !frame_step::needs_order(empty, manifest, metadata)
 }
 
 /// A segment goes on from one position only.
