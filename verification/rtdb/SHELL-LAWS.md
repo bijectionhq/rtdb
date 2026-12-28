@@ -397,7 +397,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`share-row-addresses`](shells/share-row-addresses.json) | 3 | 0 | - | `tx-contract`, `tx` |
 | [`shared-reach`](shells/shared-reach.json) | 93 | 1 | - | `blob`, `erase-ledger`, `erasure`, `gc`, `reclaim-ledger`, `unit-store`, `writer` |
 | [`signed-slice-replacement`](shells/signed-slice-replacement.json) | 6 | 0 | - | `index`, `maintenance` |
-| [`sim-turns`](shells/sim-turns.json) | 9 | 0 | - | `sim` |
+| [`sim-turns`](shells/sim-turns.json) | 18 | 0 | - | `sim` |
 | [`slice-handoff`](shells/slice-handoff.json) | 1 | 1 | - | `tx` |
 | [`sort-cutoff`](shells/sort-cutoff.json) | 13 | 1 | - | `query-operators`, `sql-indexes`, `text` |
 | [`span-admission`](shells/span-admission.json) | 1 | 0 | - | `adapter-services` |

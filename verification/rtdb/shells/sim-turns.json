@@ -12,7 +12,10 @@
         "initial creation completes before disk faults and the open event": "let session = machine\\.open\\(WhenAbsent::Create\\)\\?;\\s*machine\\.disk\\.set_faults\\(config\\.faults\\.disk\\.on_disk\\(\\)\\);\\s*\\{\\s*let mut state = machine\\.state\\.lock\\(\\);\\s*let kind = opened_effect\\(&mut state\\.running, session\\);\\s*machine\\.record\\(&mut state, kind\\);",
         "the disk receives the installed rates before the profile event under the same lock": "let mut state = self\\.machine\\.state\\.lock\\(\\);\\s*let \\(rates, kind\\) = profile_effect\\(&mut state\\.faults, faults\\);\\s*self\\.machine\\.disk\\.set_faults\\(rates\\);\\s*self\\.machine\\.record\\(&mut state, kind\\);",
         "restart detaches the old session and restores faults even when reopening fails": "state\\.running = None;\\s*if machine\\.disk\\.lost_power\\(\\) \\{ machine\\.disk\\.crash\\(\\); \\}\\s*machine\\.disk\\.set_faults\\(DiskFaults::NONE\\);\\s*let opened = machine\\.open\\(WhenAbsent::Refuse\\);\\s*machine\\.disk\\.set_faults\\(state\\.faults\\.disk\\.on_disk\\(\\)\\);\\s*let kind = restart_effect\\(&mut state\\.running, opened\\)\\?;\\s*machine\\.record\\(&mut state, kind\\);\\s*machine\\.turned\\.send_replace\\(\\(\\)\\);",
-        "maintenance records even a rejected attempt before checking power and waking followers": "let session = state\\.running\\.as_ref\\(\\)\\.ok_or\\(SimError::Down\\)\\?;\\s*let \\(work, version\\) = Machine::worked\\(session, EmbeddedDatabase::tend\\);\\s*let \\(done, kind\\) = tend_effect\\(work\\.map_err\\(SimError::Failed\\), SimError::ClockHeldBack, version\\);\\s*machine\\.record\\(state, kind\\);\\s*machine\\.notice_power_loss\\(state\\);\\s*machine\\.turned\\.send_replace\\(\\(\\)\\);\\s*done\\s*\\}"
+        "maintenance records even a rejected attempt before checking power and waking followers": "let session = state\\.running\\.as_ref\\(\\)\\.ok_or\\(SimError::Down\\)\\?;\\s*let \\(work, version\\) = Machine::worked\\(session, EmbeddedDatabase::tend\\);\\s*let \\(done, kind\\) = tend_effect\\(work\\.map_err\\(SimError::Failed\\), SimError::ClockHeldBack, version\\);\\s*machine\\.record\\(state, kind\\);\\s*machine\\.notice_power_loss\\(state\\);\\s*machine\\.turned\\.send_replace\\(\\(\\)\\);\\s*done\\s*\\}",
+        "the head comes from the same session after work": "let done = work\\(session\\);\\s*let version = session\\.head\\(\\)\\.ok\\(\\)\\.map\\(\\|cut\\| cut\\.basis\\.version\\(\\)\\.0\\);\\s*\\(done, version\\)",
+        "only the power event from the current disk reading is recorded": "if let Some\\(kind\\) = power_effect\\(&mut state\\.running, self\\.disk\\.lost_power\\(\\)\\) \\{\\s*self\\.record\\(state, kind\\);\\s*\\}",
+        "cleanup runs under forced power loss and the configured rates govern the disk crash": "machine\\.disk\\.set_faults\\(profile\\.at_crash\\(\\)\\.on_disk\\(\\)\\);\\s*let kind = crash_effect\\(&mut state\\.running\\);\\s*machine\\.disk\\.set_faults\\(profile\\.on_disk\\(\\)\\);\\s*machine\\.disk\\.crash\\(\\);\\s*machine\\.record\\(&mut state, kind\\);\\s*machine\\.turned\\.send_replace\\(\\(\\)\\);"
       }
     },
     {
@@ -20,7 +23,10 @@
         "rust/crates/sim/src/handle.rs"
       ],
       "require": {
-        "the follower marks the turn before looking and waits only after a pending look": "turned\\.mark_unchanged\\(\\);\\s*if let Some\\(feed\\) = self\\.machine\\.follow\\(\\|session\\| now\\(self\\.seat\\(session\\)\\.changes\\(follow\\)\\)\\)\\? \\{ return feed; \\}\\s*turned\\.changed\\(\\)\\.await\\.map_err\\(\\|_\\| Lost::Unreachable\\)\\?;"
+        "the follower marks the turn before looking and waits only after a pending look": "turned\\.mark_unchanged\\(\\);\\s*if let Some\\(feed\\) = self\\.machine\\.follow\\(\\|session\\| now\\(self\\.seat\\(session\\)\\.changes\\(follow\\)\\)\\)\\? \\{ return feed; \\}\\s*turned\\.changed\\(\\)\\.await\\.map_err\\(\\|_\\| Lost::Unreachable\\)\\?;",
+        "only uncertain loss marks prior use unknown on the anomaly": "if link::prior_use_unknown\\(lost\\) \\{\\s*unavailable\\(\"[^\"]+\"\\)\\.with_prior_use_unknown\\(\\)\\s*\\} else \\{\\s*unavailable\\(\"[^\"]+\"\\)\\s*\\}",
+        "submission uncertainty uses the same loss decision as the anomaly": "if link::prior_use_unknown\\(lost\\) \\{ Self::Unknown\\(lost\\.into\\(\\)\\) \\} else \\{ Self::NotApplied\\(lost\\.into\\(\\)\\) \\}",
+        "only a retryable schema wait advances the virtual clock": "let retry = link::retry_after_pause\\(awaited\\);\\s*if retry \\{ self\\.machine\\.pass\\(pause\\); \\}\\s*retry\\s*\\}"
       }
     },
     {
@@ -28,7 +34,9 @@
         "rust/crates/sim/src/clock.rs"
       ],
       "require": {
-        "the sleeper map splits at the installed boundary and wakes after unlocking": "let boundary = step::wake_boundary\\(line\\.now, to\\);\\s*line\\.now = boundary\\.0;\\s*let later = line\\.sleepers\\.split_off\\(&boundary\\);\\s*std::mem::replace\\(&mut line\\.sleepers, later\\)\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*for waker in due\\.into_values\\(\\) \\{ waker\\.wake\\(\\); \\}"
+        "the sleeper map splits at the installed boundary and wakes after unlocking": "let boundary = step::wake_boundary\\(line\\.now, to\\);\\s*line\\.now = boundary\\.0;\\s*let later = line\\.sleepers\\.split_off\\(&boundary\\);\\s*std::mem::replace\\(&mut line\\.sleepers, later\\)\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*for waker in due\\.into_values\\(\\) \\{ waker\\.wake\\(\\); \\}",
+        "registration uses the current deadline and preserves the pending seat": "let seat = match step::registration\\(line\\.now\\.as_nanos\\(\\), self\\.deadline\\.as_nanos\\(\\), self\\.seat, &mut line\\.seats\\) \\{\\s*Wait::Ready => return Poll::Ready\\(\\(\\)\\),\\s*Wait::Pending\\(seat\\) => seat,\\s*(?:#\\[[^\\n]*\\]\\s*)?Wait::Exhausted => panic!\\(\"[^\"]+\"\\),\\s*\\};\\s*line\\.sleepers\\.insert\\(\\(self\\.deadline, seat\\), context\\.waker\\(\\)\\.clone\\(\\)\\);\\s*drop\\(line\\);\\s*self\\.seat = Some\\(seat\\);\\s*Poll::Pending",
+        "dropping a sleep removes its own deadline and seat": "if let Some\\(seat\\) = self\\.seat \\{ self\\.clock\\.line\\.lock\\(\\)\\.sleepers\\.remove\\(&\\(self\\.deadline, seat\\)\\); \\}"
       }
     }
   ]
