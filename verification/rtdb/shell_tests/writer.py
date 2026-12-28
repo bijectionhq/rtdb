@@ -684,7 +684,7 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', 'a terminal seal ends a pending restore before it reads the head',
              'self.settle_hidden_restore(db).await?;\n        let (version, lsn, current)', ('let (version, lsn, current)',)),
             ('hold-private-rewind', 'a fork ends a pending restore of its parent before the birth',
-             'self.settle_hidden_restore(parent).await?;\n            self.fork_kept_by(', ('self.fork_kept_by(',)),
+             'self.settle_hidden_restore(parent).await?;\n            self.fork_under_turn(', ('self.fork_under_turn(',)),
             ('hold-private-rewind', 'a prepared fork ends a pending restore of its parent before it takes the turn of the child',
              'self.settle_hidden_restore(parent).await?;\n            let tenancy = self.residency.tenancy(child);', ('let tenancy = self.residency.tenancy(child);',)),
             ('hold-private-rewind', 'a restore arms its due after it read the head and before it hides it',
@@ -1223,7 +1223,7 @@ class WriterShellTests(ShellCase):
             ("a decision takes its grant only at the granted position, aligned with the next log position",
              "if position != grant.version {", "if false {"),
             ("every seated write is witnessed by the keepers",
-             "writer.keeper_time.witness().await.map(Some)", "Ok(None)"),
+             "writer.log.time_window().await.map(Some)", "Ok(None)"),
             ("a single witnessed write decides at its witnessed grant's frame",
              one, one.replace("grant.frame()", "Frame::at(grant.version)")),
             ("a single witnessed write decides at its witnessed grant's frame",
@@ -1280,7 +1280,7 @@ class WriterShellTests(ShellCase):
              "SpeculationDecision::NotYet { retry_after } => return Err(rtdb_tx::time_window::window_pending(retry_after)),\n        SpeculationDecision::NeedReads",
              "SpeculationDecision::NotYet { retry_after } => { writer.take_grant(grant, writer.next); return Err(rtdb_tx::time_window::window_pending(retry_after)) },\n        SpeculationDecision::NeedReads"),
             ("every write is witnessed by the keepers",
-             "writer.keeper_time.witness().await.map(Some)",
+             "writer.log.time_window().await.map(Some)",
              "Ok(None)"),
             (one, one_now, one_now.replace("witnessed.lower()", "(self.database.clock)()")),
             (one, one_now, one_now.replace("witnessed.lower()", "witnessed.upper()")),
@@ -3809,7 +3809,7 @@ class WriterShellTests(ShellCase):
             ("takeover binds this database's verified batch at its signed positions",
              "|frame| frame.opening.header.digest()", "|_| [0; 32]"),
             ("takeover binds this database's verified batch at its signed positions",
-             "Backfill::Conflict(at) => Err(log_record_regressed(Lsn(at)))", "Backfill::Conflict(_) => Ok(None)"),
+             "Backfill::Conflict(at) => Err(rtdb_log::errors::record_changed(Lsn(at)))", "Backfill::Conflict(_) => Ok(None)"),
             ("a missing digest window reads the entire range from the log",
              "state.frame_digests(from, target)", "state.frame_digests(from, from)"),
             ("a missing digest window reads the entire range from the log",
@@ -4264,10 +4264,10 @@ class WriterShellTests(ShellCase):
             ("routers_step::request_tag(self.kind())", "routers_step::request_tag(ChangeKind::Activate)"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
-        law = "only resolution held copies and erasing router changes have the kernel erasure kind"
+        law = "only resolution and erasing router changes have the kernel erasure kind"
         for original, replacement in (
             ("Self::Write(_) => RequestKind::Write,", "Self::Write(_) => RequestKind::Erasure,"),
-            ("Self::Resolve(_) | Self::HeldCopies(_) => RequestKind::Erasure,", "Self::Resolve(_) | Self::HeldCopies(_) => RequestKind::Write,"),
+            ("Self::Resolve(_) => RequestKind::Erasure,", "Self::Resolve(_) => RequestKind::Write,"),
             ("if router.erases() => RequestKind::Erasure", "if !router.erases() => RequestKind::Erasure"),
             ("Self::RouterCalibration(_) => RequestKind::Write", "Self::RouterCalibration(_) => RequestKind::Erasure"),
         ):

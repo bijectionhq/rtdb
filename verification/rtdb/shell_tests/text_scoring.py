@@ -55,8 +55,8 @@ class TextScoringShellTests(ShellCase):
             (route, "self.score_inline(width, visit)", "self.score_inline(0, visit)"),
             (inline, "tally_step::tally(&mut counts, width, query.exact_operand(token));",
              "tally_step::tally(&mut counts, width, None);"),
-            (inline, "tally_step::frequencies(&counts, width)", "&counts"),
-            (inline, "tally_step::frequencies(&counts, width), length", "tally_step::frequencies(&counts, width), 0"),
+            (inline, "document_step::active_counts(&counts, width)", "&counts"),
+            (inline, "document_step::active_counts(&counts, width), length", "document_step::active_counts(&counts, width), 0"),
         ):
             self.check_rejected_replacements("text-scoring", rule, original, (mutant,))
         law = "exact scoring counts the operand of each visited token and uses the same document length"

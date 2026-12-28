@@ -37,7 +37,7 @@
     {
       "paths": ["rust/crates/adapter-services/src/data/adapter.rs"],
       "require": {
-        "The serving log admits valid bounds and requires them on capability routes": "fn validate_read_clock\\(&self\\) -> Outcome<\\(\\)> \\{\\s*match self\\.database\\.serving\\(\\)\\.fleet_clock_bounds\\(\\) \\{\\s*Some\\(bounds\\) if bounds\\.is_valid\\(\\) => Ok\\(\\(\\)\\),\\s*None if self\\.principal\\.capability\\(\\)\\.is_none\\(\\) => Ok\\(\\(\\)\\),\\s*_ => Err\\(Reason::Unavailable\\(proto::Empty \\{\\}\\)\\),"
+        "The serving log admits valid bounds and requires them on capability routes": "fn validate_read_clock\\(&self\\) -> Outcome<\\(\\)> \\{\\s*match self\\.database\\.serving\\(\\)\\.fleet_clock_bounds\\(\\) \\{\\s*Some\\(bounds\\) if bounds\\.is_valid\\(\\) => Ok\\(\\(\\)\\),\\s*None if self\\.principal\\.role_session\\(\\)\\.is_none\\(\\) => Ok\\(\\(\\)\\),\\s*_ => Err\\(Reason::Unavailable\\(proto::Empty \\{\\}\\)\\),"
       }
     },
     {

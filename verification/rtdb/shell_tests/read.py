@@ -693,7 +693,7 @@ class ReadShellTests(ShellCase):
             ("the feed exposes exact admission only when the selected event remains visible",
              "touch.admission.as_ref().filter(|_| touch.visible && !touch.withheld)", "touch.admission.as_ref()"),
             ("erased address markers never read stored admission",
-             "writer_receipt(at, key, None)", "writer_receipt(at, key, admission)"),
+             "writer_receipt(at, key)", "writer_receipt(at, key, admission)"),
         ):
             self.check_rejected_replacements("authz-feed-admission", law, original, (mutant,))
 
@@ -779,7 +779,7 @@ class ReadShellTests(ShellCase):
             ("log review waits for every original and subsequently claimed member",
              "leaves_a_member(&evidence, &settlement),", ("false,",)),
             ("a receipt states the assurance of the key custody that the settling store opened",
-             "evidence.erasure_assurance = self.store.keys().lineages().erasure_assurance().await?;", ("",)),
+             "evidence.erasure_assurance = self.store.keys().lineages()?.erasure_assurance().await?;", ("",)),
         ):
             self.check_rejected_replacements("purge-receipt", law, original, mutants)
         self.check_rejected_replacements(

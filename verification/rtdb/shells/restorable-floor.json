@@ -264,7 +264,7 @@
         "rust/crates/reclaim-ledger/src/collection.rs"
       ],
       "require": {
-        "a root register goes only with its database's stored ending": "pub async fn delete_root_register\\(&self, ended: &StoredEnding, time: &rtdb_log::KeeperTime\\) -> Result<\\(\\)> \\{\\s*let database = ended\\.database\\(\\);"
+        "a root register goes only with its database's stored ending": "pub async fn delete_root_register\\(&self, ended: &StoredEnding, time: &dyn crate::deadline::RetirementClock\\) -> Result<\\(\\)> \\{\\s*let database = ended\\.database\\(\\);"
       }
     },
     {

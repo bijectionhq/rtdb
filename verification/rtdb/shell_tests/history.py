@@ -1136,7 +1136,7 @@ class HistoryShellTests(ShellCase):
              'EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?, settings.legal_erasure_bound,',
              ('EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?, rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,',)),
             ("the removal job is judged on the keepers' witness of its pool, never this node's clock (K11, X20)",
-             'Arc::new(rtdb_writer::erasure_time::KeeperErasureTime::over(own_log.clone())),',
+             'Arc::new(rtdb_writer::erasure_time::ErasureTime(own_log.log.clone())),',
              ('Arc::clone(&settings.wall),',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
@@ -1234,7 +1234,7 @@ class HistoryShellTests(ShellCase):
             ("a relay hop judges the carried keeper witness and counts only the time left within it at the slowest clock rate",
              "step::positive(available_us(remaining)?)", ("available_us(remaining)", "step::positive(remaining)")),
             ("a relay hop carries the witness forward by the most true time its count can stand for",
-             "bijection_effects::rate_max_elapsed_us(micros_up(counted), HOST_SLOWEST_RATE_PPM)",
+             "crate::lapse::elapsed_ceiling_us(micros_up(counted), HOST_SLOWEST_RATE_PPM)",
              ("Some(micros_up(counted))",)),
             ("the relay uses the shared host rate",
              "pub use crate::lapse::HOST_SLOWEST_RATE_PPM;", ("pub const HOST_SLOWEST_RATE_PPM: u32 = 0;",)),
@@ -3705,8 +3705,8 @@ class HistoryShellTests(ShellCase):
     def test_disposal_paging_uses_the_keeper_interval_upper_bound(self):
         law = "the disposal incident uses the keeper interval upper bound or pages unwitnessed"
         self.check_rejected_replacements(
-            "predicate-erasure", law, "deadline::pages(Some(paging_from(erase_by).0), time.witness_scope().await.ok().map(|now| now.upper().0))",
-            ("deadline::pages(Some(paging_from(erase_by).0), time.witness_scope().await.ok().map(|now| now.lower().0))",
+            "predicate-erasure", law, "deadline::pages(Some(paging_from(erase_by).0), time.observe().await.ok().map(|now| now.upper().0))",
+            ("deadline::pages(Some(paging_from(erase_by).0), time.observe().await.ok().map(|now| now.lower().0))",
              "deadline::pages(Some(paging_from(erase_by).0), Some(erase_by.0))",),
         )
 
@@ -4243,8 +4243,8 @@ class HistoryShellTests(ShellCase):
              "pub fn with_retirement_windows(mut self, windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>) -> Self {",
              ("pub fn with_retirement_windows(mut self, windows: Option<rtdb_erase_ledger::retirement::Windows>) -> Self {",)),
             ("only checked retirement authority can make an entry eligible to publish",
-             "archive: Option<&ArchivedPurge>,\n    enabled: EnabledRetirement, now: Witnessed",
-             ("archive: Option<&ArchivedPurge>,\n    enabled: Windows, now: Witnessed",)),
+             "archive: Option<&ArchivedPurge>,\n    enabled: EnabledRetirement, now: WitnessedLower",
+             ("archive: Option<&ArchivedPurge>,\n    enabled: Windows, now: WitnessedLower",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

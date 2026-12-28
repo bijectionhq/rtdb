@@ -434,7 +434,7 @@
         "the public count preserves the converted duration including zero": "pub fn counted_within\\(true_us: u64\\) -> Option<Duration> \\{\\s*available_us\\(true_us\\)\\.map\\(Duration::from_micros\\)\\s*\\}",
         "the relay release counts only a positive joint margin": "pub fn release_allowance\\(witness: &RelayWitness, counted: Duration, fence_us: i64\\) -> Option<Duration> \\{\\s*let joint = witness\\.release_margin_us\\(elapsed_bound_us\\(counted\\)\\?, fence_us\\)\\?;\\s*step::positive\\(available_us\\(joint\\)\\?\\)\\.map\\(Duration::from_micros\\)\\s*\\}",
         "a relay hop judges the carried keeper witness and counts only the time left within it at the slowest clock rate": "pub fn hop_allowance\\(witness: &RelayWitness, counted: Duration\\) -> Option<Duration> \\{\\s*let remaining = witness\\.left_us\\(elapsed_bound_us\\(counted\\)\\?\\)\\?;\\s*step::positive\\(available_us\\(remaining\\)\\?\\)\\.map\\(Duration::from_micros\\)\\s*\\}",
-        "a relay hop carries the witness forward by the most true time its count can stand for": "pub fn elapsed_bound_us\\(counted: Duration\\) -> Option<u64> \\{\\s*bijection_effects::rate_max_elapsed_us\\(micros_up\\(counted\\), HOST_SLOWEST_RATE_PPM\\)\\s*\\}",
+        "a relay hop carries the witness forward by the most true time its count can stand for": "pub fn elapsed_bound_us\\(counted: Duration\\) -> Option<u64> \\{\\s*crate::lapse::elapsed_ceiling_us\\(micros_up\\(counted\\), HOST_SLOWEST_RATE_PPM\\)\\s*\\}",
         "the relay uses the shared host rate": "pub use crate::lapse::HOST_SLOWEST_RATE_PPM;"
       }
     },

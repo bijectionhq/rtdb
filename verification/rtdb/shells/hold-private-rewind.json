@@ -180,7 +180,7 @@
         "rust/crates/cell/src/lifecycle/acts/birth.rs"
       ],
       "require": {
-        "a fork ends a pending restore of its parent before the birth": "let\\s+forked\\s+=\\s+async\\s+\\{\\s+self\\.settle_hidden_restore\\(parent\\)\\.await\\?;\\s+self\\.fork_kept_by\\(parent,",
+        "a fork ends a pending restore of its parent before the birth": "let\\s+forked\\s+=\\s+async\\s+\\{\\s+self\\.settle_hidden_restore\\(parent\\)\\.await\\?;\\s+self\\.fork_under_turn\\(parent,",
         "a prepared fork ends a pending restore of its parent before it takes the turn of the child": "self\\.settle_hidden_restore\\(parent\\)\\.await\\?;\\s+let\\s+tenancy\\s+=\\s+self\\.residency\\.tenancy\\(child\\);\\s+let\\s+_turn\\s+=\\s+tenancy\\.lock_turn\\(\\)\\.await;\\s+self\\.prepare_fork_under_turn\\("
       }
     },

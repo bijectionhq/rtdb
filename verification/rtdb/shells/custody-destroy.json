@@ -15,7 +15,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "the disposal incident uses the keeper interval upper bound or pages unwitnessed": "deadline::pages\\(Some\\(paging_from\\(erase_by\\)\\.0\\), time\\.witness_scope\\(\\)\\.await\\.ok\\(\\)\\.map\\(\\|now\\| now\\.upper\\(\\)\\.0\\)\\)"
+        "the disposal incident uses the keeper interval upper bound or pages unwitnessed": "deadline::pages\\(Some\\(paging_from\\(erase_by\\)\\.0\\), time\\.observe\\(\\)\\.await\\.ok\\(\\)\\.map\\(\\|now\\| now\\.upper\\(\\)\\.0\\)\\)"
       }
     },
     {

@@ -101,7 +101,7 @@
       "rust/crates/erasure/src/settlement.rs"
     ],
     "require": {
-      "a receipt states the assurance of the key custody that the settling store opened": "evidence\\.erasure_assurance = self\\.store\\.keys\\(\\)\\.lineages\\(\\)\\.erasure_assurance\\(\\)\\.await\\?;\\s*evidence\\.lost_regions = lost\\.destroyed;"
+      "a receipt states the assurance of the key custody that the settling store opened": "evidence\\.erasure_assurance = self\\.store\\.keys\\(\\)\\.lineages\\(\\)\\?\\.erasure_assurance\\(\\)\\.await\\?;\\s*evidence\\.lost_regions = lost\\.destroyed;"
     }
   },
   {

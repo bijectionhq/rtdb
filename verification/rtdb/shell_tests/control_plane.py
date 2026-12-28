@@ -1797,7 +1797,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "route-journal", "every route listing page is authorised",
-            "-> Reply<(proto::RouteSnapshotPage, AnswerRelease)> {\n        self.reads_the_cell()?;", ("-> Reply<(proto::RouteSnapshotPage, AnswerRelease)> {",),
+            "-> Reply<proto::RouteSnapshotPage> {\n        self.reads_the_cell()?;", ("-> Reply<proto::RouteSnapshotPage> {",),
         )
 
     def test_route_journal_calls_dispatch_decoded_requests(self):
@@ -2635,8 +2635,8 @@ class ControlPlaneShellTests(ShellCase):
     def test_pool_envelope_preserves_the_cell_gate_and_the_published_estimates(self):
         self.check_rejected_replacements(
             "membership", "the serving envelope checks the principal before reading its publication",
-            "CellRead::Envelope, self.principal.capability(), false",
-            ("CellRead::Envelope, None, false", "CellRead::Journal, self.principal.capability(), false"),
+            "CellRead::Envelope, self.principal.role_session(), false",
+            ("CellRead::Envelope, None, false", "CellRead::Journal, self.principal.role_session(), false"),
         )
         self.check_rejected_replacements(
             "membership", "writer estimates and headroom come from one published pool",
@@ -4353,7 +4353,7 @@ class ControlPlaneShellTests(ShellCase):
             ("both admissions of a write ask what a region loss would cost",
              "        self.require_covered(request, ahead)?;\n", ("",)),
             ("a wave counts the members admitted before each one",
-             "Some(prepared), candidates.len())", ("Some(prepared), 0)",)),
+             "Some(prepared), prefix.candidates.len())", ("Some(prepared), 0)",)),
             ("the distance starts at the newest decided version, and only an erase-only write passes without a judgment",
              "let head = writer.pipeline.predecessor().basis.version().0;",
              ("let head = writer.pipeline.durable().head().cut().basis.version().0;",)),
@@ -4538,7 +4538,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a record that owes a deadline counts as an erase",
              "self.transaction().is_some_and(|tx| tx.receipt().erasure.is_some())", ("false",)),
             ("the due before an erase asks for its writer",
-             "Some(reporter) => reporter.arm_held_copies(self.database.options.database).await,", ("Some(_) => Ok(()),",)),
+             "Some(reporter) => reporter.arm_finish_erase(self.database.options.database).await,", ("Some(_) => Ok(()),",)),
             ("the due of an erase looks at the log only over a settled prefix",
              "Err(error) if error.code == crate::errors::FLUSH_UNSETTLED => Ok(false),",
              ("Err(error) if error.code == crate::errors::FLUSH_UNSETTLED => Ok(true),",)),
@@ -5755,7 +5755,7 @@ class ControlPlaneShellTests(ShellCase):
             ("owner-archive-passive", "OP2 clipped erase markers require a signed routing cell",
              "|| cells.is_some_and(|cells| !cells.contains(row.cell))", ("|| false",)),
             ("owner-archive-passive", "OP2 the archive rechecks custody and lineage before emitting a page",
-             "let response = archive.clear_family(report, SealedChangeResponse::Rows(response)).await.map_err(|error| refusal(&error))?;", ("",)),
+             "let response = archive.clear_family(SealedChangeResponse::Rows(response)).await.map_err(|error| refusal(&error))?;", ("",)),
             ("owner-page-routing", "OP1 a scoped archive refuses a writer epoch",
              'at_epoch: writer_epoch.is_some(),',
              ('at_epoch: false,',)),

@@ -14,7 +14,7 @@
       ],
       "require": {
         "both admissions of a write ask what a region loss would cost": "fn admit\\(&self, request: &GuardedWrite\\) -> Result<Admission> \\{[^}]*self\\.require_covered\\(request, 0\\)\\?;[^}]*\\}[\\s\\S]*?fn admit_prepared\\([^{]*\\{[^{]*self\\.require_covered\\(request, ahead\\)\\?;",
-        "a wave counts the members admitted before each one": "admit_prepared\\(request, Some\\(prepared\\), candidates\\.len\\(\\)\\)",
+        "a wave counts the members admitted before each one": "admit_prepared\\(request, Some\\(prepared\\), prefix\\.candidates\\.len\\(\\)\\)",
         "the distance starts at the newest decided version, and only an erase-only write passes without a judgment": "if matches!\\(transact_kind\\(request\\), RequestKind::Erasure\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*let writer = self\\.database\\.seat\\.phase\\.serving\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*let head = writer\\.pipeline\\.predecessor\\(\\)\\.basis\\.version\\(\\)\\.0;\\s*let covered = coverage\\.covered\\.unwrap_or_else\\(\\|\\| inherited\\(writer\\.pipeline\\.meta\\(\\)\\)\\);\\s*if rtdb_log::uncovered::admits_uncovered\\(head, ahead as u64, covered, limit\\) \\{ return Ok\\(\\(\\)\\); \\}"
       }
     },

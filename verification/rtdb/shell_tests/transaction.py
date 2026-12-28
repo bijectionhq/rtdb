@@ -412,7 +412,7 @@ class TransactionShellTests(ShellCase):
             ("the lineage row coordinate and stored iid use the same derived key",
              "self.0.ids.iid.row_coordinate(table, key)", ("0",)),
             ("the locator's cell is the placer's cell of the place it locates",
-             "Some((name, _)) => cell_in(self.head.snapshot().lineage_keys(), table, self.place(table, name), key),",
+             "Some((name, _)) => cell_in(self.head.snapshot().lineage_keys(), table, self.place(table, &name), key),",
              ("Some((name, _)) => cell_in(self.head.snapshot().lineage_keys(), table, Place::Home, key),",)),
             ("a declared row's cell is the placer's cell of its declared place",
              "Some((name, _)) => cell_in(snapshot.lineage_keys(), table, declared_place(head, table, &name), key),",
@@ -2325,8 +2325,8 @@ class TransactionShellTests(ShellCase):
             "self.merge(fresh)?;", ("",))
         self.check_rejected_replacements(
             shell, "unrecorded index building has a retryable decision kind",
-            "Evidence::Unrecorded(cause) if matches!(cause.site_and_cause().1, Refusal::IndexBuilding { .. }) =>\n            Outcome::Refused { error: index_building() }",
-            ("Evidence::Unrecorded(cause) if matches!(cause.site_and_cause().1, Refusal::IndexBuilding { .. }) => Outcome::Then",))
+            "Evidence::Unrecorded(cause) if matches!(cause, Refusal::IndexBuilding { .. }) =>\n            Outcome::Refused { error: index_building() }",
+            ("Evidence::Unrecorded(cause) if matches!(cause, Refusal::IndexBuilding { .. }) => Outcome::Then",))
         self.check_rejected_replacements(
             shell, "local coverage includes speculative rows",
             "let overlay = u64::from(!snapshot.covers_overlay_sections(key));",
@@ -4152,10 +4152,10 @@ class TransactionShellTests(ShellCase):
     def test_native_decisions_refuse_unreadable_versions(self):
         for law, original, replacement in (
             ("a native point guard checks version visibility before deciding",
-             "require_version(visibility, rows.meta(), table, version)?;\n                }",
+             "require_version(visibility, version)?;\n                }",
              "let _ = version;\n                }"),
             ("an OCC conflict checks visibility before judging changes in the history",
-             "require_version(visibility, rows.meta(), table, version)?;\n        }",
+             "require_version(visibility, version)?;\n        }",
              "let _ = version;\n        }"),
             ("native transactions carry the admitted principal scope",
              "ports.principal.decision_visibility(ports.database.name())",
