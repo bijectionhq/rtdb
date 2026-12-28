@@ -18266,21 +18266,12 @@ rust/crates/frame-evidence/src/decision_log.rs	new	shell	Builds a decision betwe
 rust/crates/frame-evidence/src/decision_log.rs	proposed_tip	shell	sequence_after decides the sequence; the header of the last decision gives the version and the ordinal
 rust/crates/frame-evidence/src/decision_log.rs	signed_commitment	shell	compares the commitment of the last record with that of its opening
 rust/crates/frame-evidence/src/ended.rs	from_head	shell	projects the last record and the checkpoint of an ended head into is_end_of
-rust/crates/frame-evidence/src/fence_evidence.rs	admit	shell	dispatches on the fence that a discard brings
 rust/crates/frame-evidence/src/fence_evidence.rs	anchor	shell	Reads the segment and through position from a verified checkpoint.
 rust/crates/frame-evidence/src/fence_evidence.rs	bind	shell	Decodes the Logkeeper checkpoint, projects its coordinates into checkpoint_matches and maps the refusal.
 rust/crates/frame-evidence/src/fence_evidence.rs	binds_head	shell	Passes the root and a lazy checkpoint encoder to head_matches.
 rust/crates/frame-evidence/src/fence_evidence.rs	cell	shell	logkeeper_contract::Checkpoint field accessor and RootBasis binding wrapper
-rust/crates/frame-evidence/src/fence_evidence.rs	digests	shell	hashes the fields of an order in their fixed sequence
 rust/crates/frame-evidence/src/fence_evidence.rs	durable_point_bytes	shell	Projects the Logkeeper variant into point_bytes with the canonical checkpoint when present.
-rust/crates/frame-evidence/src/fence_evidence.rs	ended_birth	shell	projects the birth that a fence tells
-rust/crates/frame-evidence/src/fence_evidence.rs	names_fork	shell	compares two identities; fence_evidence_w29_step::names_fork decides
-rust/crates/frame-evidence/src/fence_evidence.rs	require_claim	shell	compares a claim; fence_evidence_w29_step::claim_answers decides
-rust/crates/frame-evidence/src/fence_evidence.rs	require_ended	shell	refuses a fork that birth::ended_as_ordered does not accept
-rust/crates/frame-evidence/src/fence_evidence.rs	resolve	shell	compares the target; fence_evidence_w29_step::resolves decides
-rust/crates/frame-evidence/src/fence_evidence.rs	stands	shell	compares the fields of an order; fence_evidence_w29_step::order_stands decides
 rust/crates/frame-evidence/src/fence_evidence.rs	verify	shell	FencedCheckpoint::bind decides the coordinates, and Logkeeper authenticates the evidence of the bound checkpoint in the cell asked for.
-rust/crates/frame-evidence/src/fence_evidence.rs	verify_unborn	shell	Opens the canonical Logkeeper unborn fence and compares its identity and both commitments with the order.
 rust/crates/frame-evidence/src/frame_facts.rs	birth	shell	require_aligned decides; open callees: require_aligned (this file), birth (history/src/certificate.rs or history/src/frame_header.rs)
 rust/crates/frame-evidence/src/frame_facts.rs	clock	shell	FrameHeader projection wrapper delegating extension and coordinate checks to frame_header::{header,coordinates}
 rust/crates/frame-evidence/src/frame_facts.rs	fence_time	shell	FrameHeader projection wrapper delegating extension and coordinate checks to frame_header::{header,coordinates}
@@ -18376,7 +18367,6 @@ rust/crates/frame-evidence/src/writer_evidence.rs	before_first_batch	shell	SHA-2
 rust/crates/frame-evidence/src/writer_evidence.rs	cell	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	decode	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	decode_history	shell	Binds the decoded segment to the requested cell and database with admit_segment and authenticates the original writer under certificate::verify_writer.
-rust/crates/frame-evidence/src/writer_evidence.rs	feed_key	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	genesis	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	genesis_chain	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	open_frame	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
