@@ -130,4 +130,4 @@ TOTAL	-	110251	23808	2312	5868	978	2473	402	39912	28239	6259	42.23	25994	34.31	2
 # RTDB: covered 31988/75753 in scope = 42.23% [contract with a planted error 25994/75753 = 34.31%; decisions covered 31988/35841 = 89.25%; shells reviewed 39912/75753 = 52.69%] (verified 23808, linked 2312, glue 5868; trusted 978, open 2473, schedule 402, reviewed shell 39912; out of scope 28239; types 6259); kernel tier 31988/74776 = 42.78%; assumed of our own code 22; beside the total, in packages that a rule keeps out of every production build (rust/crates/conformance, rust/crates/sim): 345 functions, covered 144, open 0
 # Unit totals aggregate the checked-in census.tsv snapshot.
 # This partial refresh reconciles file moves and direct step contracts with their controls. It records no new proof runs.
-# Previous full census, trust that is in no row: axioms 2 (in shipped files 2, in files of the proofs 0); external bodies in stand-ins 22, in 4 files; assumed contracts of library functions 1
+# Source audit of trust outside the rows found 2 shipped axioms, 0 proof axioms, 0 external bodies in stand-ins and 2 assumed contracts for the same library function.
