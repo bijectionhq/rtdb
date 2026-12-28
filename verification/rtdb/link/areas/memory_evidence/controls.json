@@ -21,6 +21,13 @@
     "theorem": "link_can_install_spec"
   },
   {
+    "name": "memory_evidence_commit_effects",
+    "file": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+    "find": "Some(stamp) => Some((withheld, if erases { Some(stamp) } else { None }))",
+    "replace": "Some(stamp) => Some((withheld, if withheld { Some(stamp) } else { None }))",
+    "theorem": "link_commit_effects_spec"
+  },
+  {
     "name": "memory_evidence_admission",
     "file": "rust/crates/typed-memory/src/memory/evidence_step.rs",
     "find": "else if occupied { Admission::Conflict }",

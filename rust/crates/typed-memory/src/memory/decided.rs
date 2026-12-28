@@ -256,7 +256,7 @@ impl MemoryDatabase {
         let carries = family.reflect(id, &self.state).map_err(unavailable)?;
         let advance = version_change(decided.applied_writes(), decided.erases());
         let (state, effects) = self.stage(decided, &advance, carries, &erased)?;
-        self.commit(decided, state, effects, &mut family, &erased)?;
+        self.commit(decided, state, effects, &mut family)?;
         self.settle_pins(&decided.principal, &decided.request.retry_key, decided.applied());
         Ok(decided.answer())
     }
@@ -324,13 +324,14 @@ impl MemoryDatabase {
     }
 
     pub(super) fn commit(
-        &mut self, decided: &DecidedSubmit, mut state: State, mut effects: Effects, family: &mut purge::Family,
-        erased: &BTreeSet<KeyId>,
+        &mut self, decided: &DecidedSubmit, state: State, mut effects: Effects, family: &mut purge::Family,
     ) -> Result<(), Refusal> {
         let head = decided.head();
         let position = head.cut.through;
-        let time = head.time.ok_or(Refusal::EvidenceUnavailable)?;
         let erasures = decided.own_erasures();
+        let (redact, settle_at) = evidence_step::commit_effects(
+            head.time.map(|time| time.0), erasures.is_some(), decided.withheld,
+        ).ok_or(Refusal::EvidenceUnavailable)?;
         let own_closed = match erasures {
             Some(erasures) => self.record_erase(decided, &state, &mut effects, family, erasures)?,
             None => BTreeSet::new(),
@@ -338,7 +339,7 @@ impl MemoryDatabase {
         self.publish(position.0, state, effects, &Step::Decided {
             receipt: &decided.receipt_key(), fingerprint: &decided.fingerprint, applied: decided.applied(),
         });
-        let receipt = if decided.withheld {
+        let receipt = if redact {
             MemoryReceipt::Redacted { position }
         } else {
             MemoryReceipt::Comparable {
@@ -349,7 +350,7 @@ impl MemoryDatabase {
             }
         };
         self.receipts.insert(decided.receipt_key(), receipt);
-        if erasures.is_some() { self.settle_issued(family, position, time); }
+        if let Some(time) = settle_at { self.settle_issued(family, position, Timestamp(time)); }
         Ok(())
     }
 }

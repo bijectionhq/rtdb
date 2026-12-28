@@ -35,6 +35,12 @@ theorem link_can_install_spec (adjacent : Bool) (later : Bool) (predecessor : Bo
 
 #print axioms link_can_install_spec
 
+theorem link_commit_effects_spec (time : Option Int) (erases withheld : Bool) :
+    commit_effects_spec time erases withheld = RTDB.Writer.MemoryEvidence.commitEffects time erases withheld := by
+  cases time <;> cases erases <;> rfl
+
+#print axioms link_commit_effects_spec
+
 theorem link_contribution (own namesKeys : Bool) :
     contribution own namesKeys = RTDB.Writer.MemoryEvidence.contribution own namesKeys := by
   cases own <;> cases namesKeys <;> rfl

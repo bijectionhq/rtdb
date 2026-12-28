@@ -1,5 +1,5 @@
 {
-  "summary": "Log identity, refusal precedence and exact succession after erase resolution during decided replay.",
+  "summary": "Log identity, refusal precedence and exact succession during replay, receipt redaction and issuer settlement at the decision time.",
   "caller_sources": [
     "rust/crates/typed-memory/src/memory/decided.rs"
   ],
@@ -16,7 +16,8 @@
     "proof::evidence_step::can_install": "rust/crates/typed-memory/src/memory/evidence_step.rs",
     "proof::laws::installation_advances": "verification/verus/memory_evidence/laws.rs",
     "proof::evidence_step::admission": "rust/crates/typed-memory/src/memory/evidence_step.rs",
-    "proof::laws::collision_cannot_mask_wrong_log": "verification/verus/memory_evidence/laws.rs"
+    "proof::laws::collision_cannot_mask_wrong_log": "verification/verus/memory_evidence/laws.rs",
+    "proof::evidence_step::commit_effects": "rust/crates/typed-memory/src/memory/evidence_step.rs"
   },
   "controls": {
     "memory_evidence_same_log": {
@@ -83,6 +84,57 @@
         {
           "file": "rust/crates/typed-memory/src/memory/evidence_step.rs",
           "function": "admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "memory_evidence_commit_missing_time": {
+      "defect": "Publishes an untimed decision without settling the issuer.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+          "find": "let Some(stamp) = time else { return None; };",
+          "replace": "let Some(stamp) = time else { return Some((withheld, None)); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+          "function": "commit_effects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "memory_evidence_commit_redaction": {
+      "defect": "Retains a comparable receipt for a withheld decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+          "find": "Some((withheld, settle_at))",
+          "replace": "Some((false, settle_at))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+          "function": "commit_effects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "memory_evidence_commit_settlement": {
+      "defect": "Leaves the issuing member unsettled when its receipt is redacted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+          "find": "let settle_at = if erases { Some(stamp) } else { None };",
+          "replace": "let settle_at = if erases && !withheld { Some(stamp) } else { None };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+          "function": "commit_effects",
           "category": "postcondition not satisfied"
         }
       ]

@@ -368,7 +368,7 @@ impl MemoryDatabase {
         if let Some(until) = check.defer(&effects.changes, &effects.delta) {
             return Ok(OrderedDecision::Deferred { until });
         }
-        self.commit(&decided, state, effects, &mut family, &erased)?;
+        self.commit(&decided, state, effects, &mut family)?;
         Ok(OrderedDecision::Decided(decided))
     }
 

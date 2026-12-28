@@ -107903,6 +107903,7 @@
         "rtdb_typed_memory::memory::erase_turn::erase_turn": "rust/crates/typed-memory/src/memory/erase_turn.rs",
         "rtdb_typed_memory::memory::evidence_step::admission": "rust/crates/typed-memory/src/memory/evidence_step.rs",
         "rtdb_typed_memory::memory::evidence_step::can_install": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+        "rtdb_typed_memory::memory::evidence_step::commit_effects": "rust/crates/typed-memory/src/memory/evidence_step.rs",
         "rtdb_typed_memory::memory::evidence_step::same_log": "rust/crates/typed-memory/src/memory/evidence_step.rs",
         "rtdb_typed_memory::memory::evidence_step::successor": "rust/crates/typed-memory/src/memory/evidence_step.rs",
         "rtdb_typed_memory::memory::family::family_w30_step::bore": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
@@ -108957,6 +108958,27 @@
           "find": "    predecessor && adjacent && later\n",
           "replace": "    adjacent && later\n",
           "defect": "Allows a decision from another history."
+        },
+        "memory_evidence_commit_missing_time": {
+          "function": "rtdb_typed_memory::memory::evidence_step::commit_effects",
+          "file": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+          "find": "let Some(stamp) = time else { return None; };",
+          "replace": "let Some(stamp) = time else { return Some((withheld, None)); };",
+          "defect": "Publishes an untimed decision without settling the issuer."
+        },
+        "memory_evidence_commit_redaction": {
+          "function": "rtdb_typed_memory::memory::evidence_step::commit_effects",
+          "file": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+          "find": "Some((withheld, settle_at))",
+          "replace": "Some((false, settle_at))",
+          "defect": "Retains a comparable receipt for a withheld decision."
+        },
+        "memory_evidence_commit_settlement": {
+          "function": "rtdb_typed_memory::memory::evidence_step::commit_effects",
+          "file": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+          "find": "let settle_at = if erases { Some(stamp) } else { None };",
+          "replace": "let settle_at = if erases && !withheld { Some(stamp) } else { None };",
+          "defect": "Leaves the issuing member unsettled when its receipt is redacted."
         },
         "memory_evidence_same_log": {
           "function": "rtdb_typed_memory::memory::evidence_step::same_log",

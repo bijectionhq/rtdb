@@ -237,6 +237,24 @@ fn a_record_that_leaves_out_one_effect_does_not_leave_the_live_state() {
 }
 
 #[test]
+fn issuing_an_erase_settles_the_unit_even_when_the_receipt_is_withheld() {
+    for withheld in [false, true] {
+        let mut request = submission(vec![erase_unit(b"unit/kept")]);
+        if withheld { request.guards.push(Guard::Absent { predicate: filtered_at(b"one", "other") }); }
+        let mut live = seated();
+        let mut replay = live.fork_snapshot();
+        let decided = record(&mut live, &request);
+        replay.install_decided(&DecidedSubmit::decode(&decided.encode().unwrap()).unwrap()).unwrap();
+        let key = receipt_key(&PRINCIPAL, &request.retry_key);
+        for db in [&live, &replay] {
+            assert_eq!(matches!(db.receipts[&key], MemoryReceipt::Redacted { .. }), withheld);
+            let family = db.erasures.lock().unwrap();
+            assert!(family.settled_closed_units(DatabaseId(db.id)).contains(&KeyId::of(b"unit/kept")));
+        }
+    }
+}
+
+#[test]
 fn an_erase_of_a_unit_only_the_denied_arm_had_redacts_the_receipt() {
     let request = denied_by_capacity();
     let mut db = seated();

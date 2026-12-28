@@ -42,6 +42,14 @@ pub(super) open spec fn can_install_spec(adjacent: bool, later: bool, predecesso
     adjacent && later && predecessor
 }
 
+// lean-link: memory_evidence = RTDB.Writer.MemoryEvidence.commitEffects
+pub(super) open spec fn commit_effects_spec(time: Option<i64>, erases: bool, withheld: bool) -> Option<(bool, Option<i64>)> {
+    match time {
+        None => None,
+        Some(stamp) => Some((withheld, if erases { Some(stamp) } else { None })),
+    }
+}
+
 }
 
 /// A receipt collision matters only for a live member and its own decision log.
@@ -66,4 +74,12 @@ pub(super) fn successor(head: u64, through: u64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == can_install_spec(adjacent, later, predecessor)))]
 pub(super) fn can_install(adjacent: bool, later: bool, predecessor: bool) -> bool {
     predecessor && adjacent && later
+}
+
+/// A timed decision publishes a receipt and settles its own erases even when the receipt is redacted.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == commit_effects_spec(time, erases, withheld)))]
+pub(super) fn commit_effects(time: Option<i64>, erases: bool, withheld: bool) -> Option<(bool, Option<i64>)> {
+    let Some(stamp) = time else { return None; };
+    let settle_at = if erases { Some(stamp) } else { None };
+    Some((withheld, settle_at))
 }

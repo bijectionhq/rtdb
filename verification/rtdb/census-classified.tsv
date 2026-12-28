@@ -36956,6 +36956,7 @@ rust/crates/typed-memory/src/memory/decided.rs	applied	shell	Projects the Applie
 rust/crates/typed-memory/src/memory/decided.rs	applied_writes	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
 rust/crates/typed-memory/src/memory/decided.rs	check_pin_fence	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
 rust/crates/typed-memory/src/memory/decided.rs	coherent	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
+rust/crates/typed-memory/src/memory/decided.rs	commit	shell	Uses commit_effects to require a timestamp, records any erasures before publication, stores the selected receipt and settles the issuer at the returned time.
 rust/crates/typed-memory/src/memory/decided.rs	decode	shell	Checks the form, reads both parts to the end and hands the record to decided_coherent.
 rust/crates/typed-memory/src/memory/decided.rs	encode	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
 rust/crates/typed-memory/src/memory/decided.rs	erases	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
