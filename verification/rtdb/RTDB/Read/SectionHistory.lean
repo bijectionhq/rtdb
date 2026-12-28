@@ -461,6 +461,13 @@ def trainsAgain (now : Int) (taken : Option Int) (pause : Nat) : Bool :=
   | some at_ => decide ((pause : Int) ≤ now ∧ at_ ≤ now - pause)
   | none => true
 
+/-- A place may train again exactly from the end of the pause.
+If the removal predates time zero, the pause starts at zero. -/
+theorem retraining_threshold (now taken : Int) (pause : Nat) :
+    trainsAgain now (some taken) pause = true ↔ max 0 taken + (pause : Int) ≤ now := by
+  simp only [trainsAgain, decide_eq_true_eq, Int.max_def]
+  split <;> omega
+
 /-- A row that an erase takes whole and that was a sample of a model. A model of the
 standing definition took its samples at its place. For one of an earlier definition the place of the row is not known. -/
 theorem no_erased_sample_keeps_its_model {byUnit lostRow sameGeneration samePlace : Bool} (lost : lostRow = true)
@@ -528,6 +535,7 @@ theorem a_backfill_with_an_older_mask_is_refused :
 #print axioms an_activated_index_is_served
 #print axioms no_erased_sample_keeps_its_model
 #print axioms no_model_outlives_a_removed_row
+#print axioms retraining_threshold
 #print axioms the_chosen_serves
 #print axioms the_newest_router_is_chosen
 

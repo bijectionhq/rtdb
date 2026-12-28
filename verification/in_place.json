@@ -60784,6 +60784,12 @@
           "find": "if part.whole(slices.len()) {",
           "replace": "if part.start == 0 {"
         },
+        "a_retraining_pause_starts_before_zero": {
+          "function": "rtdb_index::activation_step::trains_again",
+          "file": "rust/crates/index/src/activation_step.rs",
+          "find": "Some(at) => now >= pause as i64 && now - pause as i64 >= at,",
+          "replace": "Some(at) => now as i128 - pause as i128 >= at as i128,"
+        },
         "a_stage_lives_at_its_deadline": {
           "function": "rtdb_index::router_rules::before_deadline",
           "file": "rust/crates/index/src/router_rules.rs",

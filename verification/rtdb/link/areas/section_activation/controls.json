@@ -29,5 +29,12 @@
     "find": "            Some(at) => old < at,\n",
     "replace": "            Some(at) => true,\n",
     "theorem": "link_takes_over_spec"
+  },
+  {
+    "name": "retraining_excludes_the_end_of_the_pause",
+    "file": "rust/crates/index/src/activation_step.rs",
+    "find": "(now as int) - (pause as int) >= (at as int)",
+    "replace": "(now as int) - (pause as int) > (at as int)",
+    "theorem": "link_trains_again_spec"
   }
 ]
