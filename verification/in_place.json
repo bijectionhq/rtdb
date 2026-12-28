@@ -245,7 +245,7 @@
         "rtdb_adapter_api::status::refusal_step::absence": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::absent_database": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::busy_class": "rust/crates/adapter-api/src/status/refusal_step.rs",
-        "rtdb_adapter_api::status::refusal_step::availability": "rust/crates/adapter-api/src/status/refusal_step.rs",
+        "rtdb_adapter_api::status::refusal_step::service_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::conflict_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::evidence_feature": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::fallback": "rust/crates/adapter-api/src/status/refusal_step.rs",
@@ -548,11 +548,25 @@
           "replace": "if !matches!(kind, Kind::Unsupported(_)) { Some(name) }",
           "defect": "Expose a diagnostic code as a missing feature on an ordinary refusal."
         },
-        "adapter_missing_key_as_replication": {
-          "function": "rtdb_adapter_api::status::refusal_step::availability",
+        "adapter_withdrawal_cancelled": {
+          "function": "rtdb_adapter_api::status::refusal_step::service_leaf",
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
-          "find": "Kind::Unavailable(UnavailableKind::KeyMissing) => Some(Availability::KeyMissing),",
-          "replace": "Kind::Unavailable(UnavailableKind::KeyMissing) => Some(Availability::ReplicationDiffers),",
+          "find": "Kind::Interrupted(InterruptedKind::Withdrawn) => Some(ServiceLeaf::Withdrawn),",
+          "replace": "Kind::Interrupted(InterruptedKind::Withdrawn) => None,",
+          "defect": "Let a withdrawn decision fall through to ordinary cancellation."
+        },
+        "adapter_unrecordable_withdrawn": {
+          "function": "rtdb_adapter_api::status::refusal_step::service_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Kind::Fault(FaultKind::UnrecordableDecision) => Some(ServiceLeaf::UnrecordableDecision),",
+          "replace": "Kind::Fault(FaultKind::UnrecordableDecision) => Some(ServiceLeaf::Withdrawn),",
+          "defect": "Report a recording failure as a discarded speculative decision."
+        },
+        "adapter_missing_key_as_replication": {
+          "function": "rtdb_adapter_api::status::refusal_step::service_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Kind::Unavailable(UnavailableKind::KeyMissing) => Some(ServiceLeaf::KeyMissing),",
+          "replace": "Kind::Unavailable(UnavailableKind::KeyMissing) => Some(ServiceLeaf::ReplicationDiffers),",
           "defect": "Report a missing key as a replication policy mismatch."
         },
         "adapter_discloses_claimed_id": {

@@ -1,7 +1,7 @@
 //! Typed Data refusal choices before protobuf encoding.
 
 use rtdb_value::error::public;
-use rtdb_value::error::{BusyKind, ConflictKind, ForbiddenKind, IncorrectKind, Kind, LimitKind, NotFoundKind, Overload, RouteRefusal, UnavailableKind};
+use rtdb_value::error::{BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, NotFoundKind, Overload, RouteRefusal, UnavailableKind};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -440,20 +440,28 @@ pub(super) fn forbidden_leaf(kind: ForbiddenKind, detail: Option<public::Detail>
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Availability {
-    KeyMissing, ReplicationDiffers, VectorUncalibrated,
+pub(super) enum ServiceLeaf {
+    Withdrawn,
+    UnrecordableDecision,
+    KeyMissing,
+    ReplicationDiffers,
+    VectorUncalibrated,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == Some(Availability::KeyMissing) <==> *kind == Kind::Unavailable(UnavailableKind::KeyMissing),
-    out == Some(Availability::ReplicationDiffers) <==> *kind == Kind::Unavailable(UnavailableKind::ReplicationDiffers),
-    out == Some(Availability::VectorUncalibrated) <==> *kind == Kind::Unavailable(UnavailableKind::VectorUncalibrated),
+    out == Some(ServiceLeaf::Withdrawn) <==> *kind == Kind::Interrupted(InterruptedKind::Withdrawn),
+    out == Some(ServiceLeaf::UnrecordableDecision) <==> *kind == Kind::Fault(FaultKind::UnrecordableDecision),
+    out == Some(ServiceLeaf::KeyMissing) <==> *kind == Kind::Unavailable(UnavailableKind::KeyMissing),
+    out == Some(ServiceLeaf::ReplicationDiffers) <==> *kind == Kind::Unavailable(UnavailableKind::ReplicationDiffers),
+    out == Some(ServiceLeaf::VectorUncalibrated) <==> *kind == Kind::Unavailable(UnavailableKind::VectorUncalibrated),
 ))]
-pub(super) fn availability(kind: &Kind) -> Option<Availability> {
+pub(super) fn service_leaf(kind: &Kind) -> Option<ServiceLeaf> {
     match kind {
-        Kind::Unavailable(UnavailableKind::KeyMissing) => Some(Availability::KeyMissing),
-        Kind::Unavailable(UnavailableKind::ReplicationDiffers) => Some(Availability::ReplicationDiffers),
-        Kind::Unavailable(UnavailableKind::VectorUncalibrated) => Some(Availability::VectorUncalibrated),
+        Kind::Interrupted(InterruptedKind::Withdrawn) => Some(ServiceLeaf::Withdrawn),
+        Kind::Fault(FaultKind::UnrecordableDecision) => Some(ServiceLeaf::UnrecordableDecision),
+        Kind::Unavailable(UnavailableKind::KeyMissing) => Some(ServiceLeaf::KeyMissing),
+        Kind::Unavailable(UnavailableKind::ReplicationDiffers) => Some(ServiceLeaf::ReplicationDiffers),
+        Kind::Unavailable(UnavailableKind::VectorUncalibrated) => Some(ServiceLeaf::VectorUncalibrated),
         _ => None,
     }
 }
@@ -479,9 +487,9 @@ mod tests {
     fn specific_diagnostics_leave_other_requests_to_their_family() {
         assert!(matches!(incorrect_leaf(Some(public::NOT_A_FOUNDER)), IncorrectLeaf::NotAFounder));
         assert!(matches!(incorrect_leaf(Some(public::INVALID_PREDICATE)), IncorrectLeaf::Query));
-        assert!(matches!(availability(&Kind::Unavailable(UnavailableKind::VectorUncalibrated)), Some(Availability::VectorUncalibrated)));
-        assert!(availability(&Kind::Unavailable(UnavailableKind::Stopping)).is_none());
-        assert!(availability(&Kind::Busy(BusyKind::Busy)).is_none());
+        assert!(matches!(service_leaf(&Kind::Unavailable(UnavailableKind::VectorUncalibrated)), Some(ServiceLeaf::VectorUncalibrated)));
+        assert!(service_leaf(&Kind::Unavailable(UnavailableKind::Stopping)).is_none());
+        assert!(service_leaf(&Kind::Busy(BusyKind::Busy)).is_none());
     }
 
     #[test]

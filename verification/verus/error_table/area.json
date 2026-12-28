@@ -20,7 +20,7 @@
     "laws"
   ],
   "required_functions": {
-    "proof::refusal_step::availability": "rust/crates/adapter-api/src/status/refusal_step.rs",
+    "proof::refusal_step::service_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::conflict_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::pressure": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::forbidden_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
@@ -136,14 +136,14 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
-          "find": "Kind::Unavailable(UnavailableKind::KeyMissing) => Some(Availability::KeyMissing),",
-          "replace": "Kind::Unavailable(UnavailableKind::KeyMissing) => Some(Availability::ReplicationDiffers),"
+          "find": "Kind::Unavailable(UnavailableKind::KeyMissing) => Some(ServiceLeaf::KeyMissing),",
+          "replace": "Kind::Unavailable(UnavailableKind::KeyMissing) => Some(ServiceLeaf::ReplicationDiffers),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
-          "function": "availability",
+          "function": "service_leaf",
           "category": "postcondition not satisfied"
         }
       ]

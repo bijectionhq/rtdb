@@ -363,7 +363,6 @@ rust/crates/adapter-api/src/status/admission.rs	select_route	shell	Projects the 
 rust/crates/adapter-api/src/status/anomaly.rs	absent_reason	shell	Renders refusal_step::absence and preserves the missing kind for the invalid request class.
 rust/crates/adapter-api/src/status/anomaly.rs	administration_conflict	shell	Renders the administration payload selected by refusal_step::conflict_leaf.
 rust/crates/adapter-api/src/status/anomaly.rs	anomaly_refusal	shell	gives a busy kind to busy_refusal and every other to non_busy_anomaly_refusal
-rust/crates/adapter-api/src/status/anomaly.rs	availability_refusal	shell	Renders availability and copies the calibration bound only for VectorUncalibrated.
 rust/crates/adapter-api/src/status/anomaly.rs	birth_conflict	shell	Renders the birth payload selected by refusal_step::conflict_leaf.
 rust/crates/adapter-api/src/status/anomaly.rs	busy_refusal	shell	Renders the exact pressure variant and uses overload_number only for its typed dimension.
 rust/crates/adapter-api/src/status/anomaly.rs	conflict	shell	builds the wire conflict of a whole request from what stands
@@ -390,6 +389,7 @@ rust/crates/adapter-api/src/status/anomaly.rs	reason_for_anomaly	shell	Renders t
 rust/crates/adapter-api/src/status/anomaly.rs	request_fallback	shell	Renders the request category selected by fallback using the original diagnostic.
 rust/crates/adapter-api/src/status/anomaly.rs	row_conflict	shell	Renders the row payload selected by refusal_step::conflict_leaf.
 rust/crates/adapter-api/src/status/anomaly.rs	scope_told	shell	copies the scope that the anomaly holds
+rust/crates/adapter-api/src/status/anomaly.rs	service_refusal	shell	Renders service_leaf and copies the calibration bound only for VectorUncalibrated.
 rust/crates/adapter-api/src/status/anomaly.rs	serving_scope	shell	copies a scope
 rust/crates/adapter-api/src/status/anomaly.rs	signs	shell	asks the anomaly for each sign
 rust/crates/adapter-api/src/status/anomaly.rs	suspended	shell	cut_told decides the fence; builds the refusal

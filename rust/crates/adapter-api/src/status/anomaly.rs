@@ -4,8 +4,8 @@ use rtdb_value::error::public;
 use rtdb_domain::pool::need::{PoolNeed, PoolWork};
 use rtdb_history::history_pin::{earliest_until, latest_until};
 use rtdb_value::error::{
-    Anomaly, AnomalyCategory, BusyKind, ConflictKind, FaultKind, ForbiddenKind, HeldScope, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
-    InterruptedKind, Remedy, RouteRefusal,
+    Anomaly, AnomalyCategory, BusyKind, ConflictKind, ForbiddenKind, HeldScope, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
+    Remedy, RouteRefusal,
 };
 use rtdb_wire::error_codec::table::{self, RemedyForm};
 
@@ -80,9 +80,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Incorrect(kind) => incorrect_refusal(error, kind),
         Kind::Forbidden(kind) => return forbidden_refusal(error, kind),
         Kind::NotFound(missing) => return missing_refusal(error, missing),
-        Kind::Interrupted(InterruptedKind::Withdrawn) => Reason::Withdrawn(Empty {}),
-        Kind::Fault(FaultKind::UnrecordableDecision) => Reason::UnrecordableDecision(Empty {}),
-        _ => return availability_refusal(error),
+        _ => return service_refusal(error),
     })
 }
 
@@ -230,12 +228,14 @@ fn missing_refusal(error: &Anomaly, missing: NotFoundKind) -> Option<Reason> {
     })
 }
 
-fn availability_refusal(error: &Anomaly) -> Option<Reason> {
-    use refusal_step::Availability;
-    Some(match refusal_step::availability(&error.kind)? {
-        Availability::KeyMissing => Reason::KeyMissing(Empty {}),
-        Availability::ReplicationDiffers => Reason::ReplicationDiffers(Empty {}),
-        Availability::VectorUncalibrated => Reason::VectorUncalibrated(VectorUncalibrated {
+fn service_refusal(error: &Anomaly) -> Option<Reason> {
+    use refusal_step::ServiceLeaf;
+    Some(match refusal_step::service_leaf(&error.kind)? {
+        ServiceLeaf::Withdrawn => Reason::Withdrawn(Empty {}),
+        ServiceLeaf::UnrecordableDecision => Reason::UnrecordableDecision(Empty {}),
+        ServiceLeaf::KeyMissing => Reason::KeyMissing(Empty {}),
+        ServiceLeaf::ReplicationDiffers => Reason::ReplicationDiffers(Empty {}),
+        ServiceLeaf::VectorUncalibrated => Reason::VectorUncalibrated(VectorUncalibrated {
             expected_calibration_bound: error.expected_calibration_bound(),
         }),
     })
@@ -446,7 +446,7 @@ fn request_fallback(error: &Anomaly, request: refusal_step::RequestFallback) -> 
 mod tests {
     use super::*;
     use rtdb_wire::error::v1::OverloadDimension;
-    use rtdb_value::error::{Code, HeldSuspension, MovedHead, Overload, UnavailableKind, UnsupportedKind};
+    use rtdb_value::error::{Code, FaultKind, HeldSuspension, InterruptedKind, MovedHead, Overload, UnavailableKind, UnsupportedKind};
 
     #[test]
     fn terminal_publication_conflicts_keep_the_deciding_position() {
@@ -505,6 +505,20 @@ mod tests {
         assert!(matches!(reason_for_anomaly(&decoded), Reason::RowPageUnbounded(_)));
         let name_only = public::INVALID_PREDICATE.named(row.name);
         assert!(matches!(reason_for_anomaly(&Anomaly::from_code(name_only, row.name)), Reason::InvalidPredicate(_)));
+    }
+
+    #[test]
+    fn only_withdrawal_and_unrecordable_decisions_override_cancelled_and_internal() {
+        for (kind, specific, expected) in [
+            (Kind::Interrupted(InterruptedKind::Withdrawn), true, Reason::Withdrawn(Empty {})),
+            (Kind::Interrupted(InterruptedKind::Cancelled), false, Reason::Cancelled(Empty {})),
+            (Kind::Fault(FaultKind::UnrecordableDecision), true, Reason::UnrecordableDecision(Empty {})),
+            (Kind::Fault(FaultKind::Internal), false, Reason::Internal(Empty {})),
+        ] {
+            let error = Anomaly::from_code(kind.code(), "refused");
+            assert_eq!(anomaly_refusal(&error).as_ref(), specific.then_some(&expected));
+            assert_eq!(reason_for_anomaly(&error), expected);
+        }
     }
 
     #[test]
