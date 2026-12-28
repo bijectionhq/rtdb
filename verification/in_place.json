@@ -65609,6 +65609,34 @@
           "replace": "        Failure::Other(_) => Ok(absent),\n    }\n}",
           "defect": "Treats a definitive secondary error as evidence of absence."
         },
+        "stored_order_skips_second_comparison": {
+          "function": "rtdb_keys::keyrings::keyring::stored::precedes_on",
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": "requires precedes(a, b), precedes(b, c),",
+          "replace": "requires precedes(a, b),",
+          "defect": "Infers the order of the endpoints without comparing the middle entry to the last."
+        },
+        "stored_self_comparison_drops_tail": {
+          "function": "rtdb_keys::keyrings::keyring::stored::not_before_itself",
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": "ensures !precedes(a, a),",
+          "replace": "ensures !precedes((a.0, a.1, Seq::empty()), a),",
+          "defect": "Discards the left tail when checking that an entry cannot precede itself."
+        },
+        "stored_last_entry_written_first": {
+          "function": "rtdb_keys::keyrings::keyring::stored::one_more",
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": "ensures entries_written(shape, entries.push(next)) == entries_written(shape, entries) + entry_bytes(shape, next),",
+          "replace": "ensures entries_written(shape, entries.push(next)) == entry_bytes(shape, next) + entries_written(shape, entries),",
+          "defect": "Serializes an appended entry before the existing run."
+        },
+        "stored_successor_prepended": {
+          "function": "rtdb_keys::keyrings::keyring::stored::one_behind",
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": "ensures in_order(shape, entries.push(next)),",
+          "replace": "ensures in_order(shape, seq![next] + entries),",
+          "defect": "Claims that placing a successor before the entire run preserves ascending order."
+        },
         "wrong_service_retires_series": {
           "function": "rtdb_keys::database_keys::series_runs::end_series",
           "file": "rust/crates/keys/src/database_keys/series_runs.rs",
