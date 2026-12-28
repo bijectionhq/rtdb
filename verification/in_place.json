@@ -27460,6 +27460,146 @@
           "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "find": "} else if items > most_items {",
           "replace": "} else if items >= most_items {"
+        },
+        "a_standing_delete_is_an_image": {
+          "function": "rtdb_changes::changes::after_erase::after_erase",
+          "file": "rust/crates/changes/src/changes/after_erase.rs",
+          "find": "Some(put && !masked) }\n}",
+          "replace": "Some(put || !masked) }\n}",
+          "defect": "Shows an image for a delete that no erase masks."
+        },
+        "a_split_commit_names_no_whole_one": {
+          "function": "rtdb_changes::changes::cursor_order::complete_through",
+          "file": "rust/crates/changes/src/changes/cursor_order.rs",
+          "find": "Some(through - 1)",
+          "replace": "None",
+          "defect": "Names no whole commit where the page splits its last one."
+        },
+        "a_cursor_inside_a_commit_equals_its_end": {
+          "function": "rtdb_changes::changes::cursor_order::cursor_order",
+          "file": "rust/crates/changes/src/changes/cursor_order.rs",
+          "find": "(Some(_), None) => Ordering::Less,",
+          "replace": "(Some(_), None) => Ordering::Equal,",
+          "defect": "Takes a cursor inside a commit for one at its end."
+        },
+        "a_page_of_none_examines_none": {
+          "function": "rtdb_changes::changes::delivery::examined",
+          "file": "rust/crates/changes/src/changes/delivery.rs",
+          "find": "let limit = if limit == 0 { 1 } else { limit };",
+          "replace": "",
+          "defect": "Examines no receipt for a limit of zero, so that the page never advances."
+        },
+        "a_cursor_at_the_floor_is_expired": {
+          "function": "rtdb_changes::changes::delivery::expired",
+          "file": "rust/crates/changes/src/changes/delivery.rs",
+          "find": "if after < floor { return true; }",
+          "replace": "if after <= floor { return true; }",
+          "defect": "Refuses a cursor that stands at the floor."
+        },
+        "a_cursor_above_the_floor_is_expired": {
+          "function": "rtdb_changes::changes::delivery::expired_by_version",
+          "file": "rust/crates/changes/src/changes/delivery.rs",
+          "find": "expired(after, floor, 0, 0, false)",
+          "replace": "expired(floor, after, 0, 0, false)",
+          "defect": "Refuses the cursors above the floor and takes those below it."
+        },
+        "the_lower_floor_is_named": {
+          "function": "rtdb_changes::changes::delivery::floor_after",
+          "file": "rust/crates/changes/src/changes/delivery.rs",
+          "find": "if floor < next { next } else { floor }",
+          "replace": "if floor < next { floor } else { next }",
+          "defect": "Names the lower one of the floor and the commit after the cursor."
+        },
+        "a_later_receipt_replaces_a_held_one": {
+          "function": "rtdb_changes::changes::delivery::keep",
+          "file": "rust/crates/changes/src/changes/delivery.rs",
+          "find": "if later { Keep::Stop } else { Keep::Replace }",
+          "replace": "if later { Keep::Replace } else { Keep::Stop }",
+          "defect": "Replaces for a later receipt and stops at an earlier one."
+        },
+        "a_receipt_that_was_had_is_owed": {
+          "function": "rtdb_changes::changes::delivery::owed",
+          "file": "rust/crates/changes/src/changes/delivery.rs",
+          "find": "Some(true) => at >= after,",
+          "replace": "Some(_) => at >= after,",
+          "defect": "Owes the receipt at the cursor to an interest that has had it."
+        },
+        "a_restore_cap_passes_the_page_end": {
+          "function": "rtdb_changes::changes::delivery::restore_step",
+          "file": "rust/crates/changes/src/changes/delivery.rs",
+          "find": "cap > after && cap < through",
+          "replace": "cap > after",
+          "defect": "Ends a page at a cap that lies above its last version."
+        },
+        "a_scan_leaves_out_its_last_version": {
+          "function": "rtdb_changes::changes::delivery::within",
+          "file": "rust/crates/changes/src/changes/delivery.rs",
+          "find": "started && at <= through",
+          "replace": "started && at < through",
+          "defect": "Does not read the last version of the window."
+        },
+        "newest_is_the_start_of_its_span": {
+          "function": "rtdb_changes::changes::erase_marks::EraseMarks::newest",
+          "file": "rust/crates/changes/src/changes/erase_marks.rs",
+          "find": "        newest\n    }",
+          "replace": "        let _ = newest;\n        self.spans[end].first\n    }",
+          "defect": "Answers the start of the newest span, below the erase that ends it."
+        },
+        "a_first_erase_leaves_no_mark": {
+          "function": "rtdb_changes::changes::erase_marks::EraseMarks::of",
+          "file": "rust/crates/changes/src/changes/erase_marks.rs",
+          "find": "<= spans@[0].last); }\n        Self { spans }",
+          "replace": "<= spans@[0].last); }\n        let _ = spans;\n        Self { spans: Vec::new() }",
+          "defect": "Holds no mark for the first erase."
+        },
+        "a_record_has_any_number_of_spans": {
+          "function": "rtdb_changes::changes::erase_marks::EraseMarks::read",
+          "file": "rust/crates/changes/src/changes/erase_marks.rs",
+          "find": "if spans.len() == 0 || spans.len() > MAX_ERASE_SPANS { return None; }",
+          "replace": "if spans.len() == 0 { return None; }",
+          "defect": "Reads a record with more spans than the marks may hold."
+        },
+        "the_marks_grow_without_a_limit": {
+          "function": "rtdb_changes::changes::erase_marks::EraseMarks::recorded",
+          "file": "rust/crates/changes/src/changes/erase_marks.rs",
+          "find": "        if spans.len() > MAX_ERASE_SPANS { spans = joined_oldest(spans); }\n",
+          "replace": "",
+          "defect": "Holds a span more with each erase and joins none."
+        },
+        "a_named_row_is_shown_to_a_blind_reader": {
+          "function": "rtdb_changes::changes::erase_notice::erase_notice",
+          "file": "rust/crates/changes/src/changes/erase_notice.rs",
+          "find": "if row.reads && row.named {",
+          "replace": "if row.named {",
+          "defect": "Shows an erase to a reader who does not read the row."
+        },
+        "a_reread_starts_at_the_old_cursor": {
+          "function": "rtdb_changes::changes::feed_end::feed_end",
+          "file": "rust/crates/changes/src/changes/feed_end.rs",
+          "find": "FeedEnd::Reread { from: floor_after(after, inside, head) }",
+          "replace": "FeedEnd::Reread { from: after }",
+          "defect": "Sends a reader back to the cursor at which the feed ended."
+        },
+        "a_scan_that_misses_nothing_stands": {
+          "function": "rtdb_changes::changes::feed_page::standing",
+          "file": "rust/crates/changes/src/changes/feed_page.rs",
+          "find": "(Gap::Nothing, _) => Side::Right,",
+          "replace": "(Gap::Nothing, _) => Side::Left,",
+          "defect": "Tells the statement of the scan that left nothing out, and hides what the other one left out."
+        },
+        "batches_below_a_restore_are_not_counted": {
+          "function": "rtdb_changes::changes::scoped_number::scoped_number",
+          "file": "rust/crates/changes/src/changes/scoped_number.rs",
+          "find": "{ restored.saturating_add(seen) }",
+          "replace": "{ let _ = seen; restored }",
+          "defect": "Leaves the batches above the restore out of the number."
+        },
+        "a_cut_names_no_head": {
+          "function": "rtdb_changes::changes::feed_end::FeedEnd::at",
+          "file": "rust/crates/changes/src/changes/feed_end.rs",
+          "find": "    pub fn at(self) -> u64 {\n        match self {\n            FeedEnd::Retired { floor } => floor,\n            FeedEnd::Cut { head } => head,",
+          "replace": "    pub fn at(self) -> u64 {\n        match self {\n            FeedEnd::Retired { floor } => floor,\n            FeedEnd::Cut { .. } => 0,",
+          "defect": "Sends the reader of a cut feed back to the start."
         }
       }
     },
@@ -32901,6 +33041,286 @@
           "find": "    len <= max_payload\n",
           "replace": "    len >= max_payload\n",
           "defect": "Admits the payloads that are too long and refuses the short ones."
+        },
+        "cbor_a_list_holds_twice_what_is_left": {
+          "function": "rtdb_crypto::cbor::Reader::array",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "if items > ahead.0.left().len() as u64 {",
+          "replace": "if false && items > ahead.0.left().len() as u64 {",
+          "defect": "Takes a list that states more items than there are bytes left."
+        },
+        "cbor_a_byte_string_is_a_text": {
+          "function": "rtdb_crypto::cbor::Reader::bytes",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "self.part(Kind::Bytes) }",
+          "replace": "self.part(Kind::Text) }",
+          "defect": "Reads a text where a byte string is asked for."
+        },
+        "cbor_unread_bytes_are_finished": {
+          "function": "rtdb_crypto::cbor::Reader::finished",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "{ self.0.left().is_empty() }",
+          "replace": "{ !self.0.left().is_empty() }",
+          "defect": "Tells an input that is read as unread, and an unread one as read."
+        },
+        "cbor_a_head_stays_unread": {
+          "function": "rtdb_crypto::cbor::Reader::head",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "        self.0 = ahead;\n        Some(number)\n",
+          "replace": "        Some(number)\n",
+          "defect": "Answers the number of a head and leaves the head in the input."
+        },
+        "cbor_i32_refuses_its_upper_half": {
+          "function": "rtdb_crypto::cbor::Reader::i32",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "self.whole(i32::MAX as u64)",
+          "replace": "self.whole(i16::MAX as u64)",
+          "defect": "Refuses the numbers of an `i32` that a narrower type does not hold."
+        },
+        "cbor_i64_refuses_its_upper_half": {
+          "function": "rtdb_crypto::cbor::Reader::i64",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "self.whole(i64::MAX as u64)",
+          "replace": "self.whole(i32::MAX as u64)",
+          "defect": "Refuses the numbers of an `i64` that a narrower type does not hold."
+        },
+        "cbor_u8_refuses_its_upper_half": {
+          "function": "rtdb_crypto::cbor::Reader::u8",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "self.head(Kind::Unsigned, u8::MAX as u64)",
+          "replace": "self.head(Kind::Unsigned, i8::MAX as u64)",
+          "defect": "Refuses the numbers of an `u8` that a narrower type does not hold."
+        },
+        "cbor_u16_refuses_its_upper_half": {
+          "function": "rtdb_crypto::cbor::Reader::u16",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "self.head(Kind::Unsigned, u16::MAX as u64)",
+          "replace": "self.head(Kind::Unsigned, u8::MAX as u64)",
+          "defect": "Refuses the numbers of an `u16` that a narrower type does not hold."
+        },
+        "cbor_u32_refuses_its_upper_half": {
+          "function": "rtdb_crypto::cbor::Reader::u32",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "self.head(Kind::Unsigned, u32::MAX as u64)",
+          "replace": "self.head(Kind::Unsigned, u16::MAX as u64)",
+          "defect": "Refuses the numbers of an `u32` that a narrower type does not hold."
+        },
+        "cbor_u64_refuses_its_upper_half": {
+          "function": "rtdb_crypto::cbor::Reader::u64",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "self.head(Kind::Unsigned, u64::MAX)",
+          "replace": "self.head(Kind::Unsigned, u32::MAX as u64)",
+          "defect": "Refuses the numbers of an `u64` that a narrower type does not hold."
+        },
+        "cbor_a_map_holds_more_than_is_left": {
+          "function": "rtdb_crypto::cbor::Reader::map",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "if entries > ahead.0.left().len() as u64 / 2 {",
+          "replace": "if false && entries > ahead.0.left().len() as u64 / 2 {",
+          "defect": "Takes a map that states more entries than the bytes left can hold."
+        },
+        "cbor_a_reader_skips_the_first_byte": {
+          "function": "rtdb_crypto::cbor::Reader::new",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "{ Self(Input::new(bytes)) }",
+          "replace": "{ let mut input = Input::new(bytes); let _ = input.u8(); Self(input) }",
+          "defect": "Starts to read behind the first byte."
+        },
+        "cbor_an_absent_null_is_read": {
+          "function": "rtdb_crypto::cbor::Reader::null",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "            Some(true) => Some(()),\n",
+          "replace": "            Some(false) => Some(()),\n",
+          "defect": "Tells of a null where another item stands, and of none where one was read."
+        },
+        "cbor_a_part_stays_unread": {
+          "function": "rtdb_crypto::cbor::Reader::part",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "                *self = ahead;\n                Some(bytes)\n",
+          "replace": "                let _ = ahead;\n                Some(bytes)\n",
+          "defect": "Answers a string and leaves it in the input."
+        },
+        "cbor_a_tag_is_a_plain_number": {
+          "function": "rtdb_crypto::cbor::Reader::tag",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "self.head(Kind::Tag, u64::MAX)",
+          "replace": "self.head(Kind::Unsigned, u64::MAX)",
+          "defect": "Reads a plain number where a tag is asked for."
+        },
+        "cbor_minus_one_reads_as_minus_two": {
+          "function": "rtdb_crypto::cbor::Reader::whole",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "Some(-1 - n as i64)",
+          "replace": "Some(-1 - (n / 2) as i64)",
+          "defect": "Halves the size of each negative number that it reads."
+        },
+        "cbor_a_list_begins_as_a_tag": {
+          "function": "rtdb_crypto::cbor::Writer::array",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    pub fn array(&mut self, items: u64) -> &mut Self {\n        put_head(&mut self.0, Kind::List, items);",
+          "replace": "    pub fn array(&mut self, items: u64) -> &mut Self {\n        put_head(&mut self.0, Kind::Tag, items);",
+          "defect": "Begins a list with the head of a tag."
+        },
+        "cbor_a_byte_string_is_written_as_a_list": {
+          "function": "rtdb_crypto::cbor::Writer::bytes",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    pub fn bytes(&mut self, value: &[u8]) -> &mut Self {\n        put_part(&mut self.0, Kind::Bytes, value);",
+          "replace": "    pub fn bytes(&mut self, value: &[u8]) -> &mut Self {\n        put_part(&mut self.0, Kind::List, value);",
+          "defect": "Writes a byte string under the head of a list."
+        },
+        "cbor_a_negative_i32_is_written_as_zero": {
+          "function": "rtdb_crypto::cbor::Writer::i32",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "put_whole(&mut self.0, value as i64);",
+          "replace": "put_whole(&mut self.0, if value < 0 { 0 } else { value as i64 });",
+          "defect": "Writes a zero for each negative number."
+        },
+        "cbor_a_negative_i64_is_written_as_zero": {
+          "function": "rtdb_crypto::cbor::Writer::i64",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "put_whole(&mut self.0, value);",
+          "replace": "put_whole(&mut self.0, if value < 0 { 0 } else { value });",
+          "defect": "Writes a zero for each negative number."
+        },
+        "cbor_a_map_begins_as_a_tag": {
+          "function": "rtdb_crypto::cbor::Writer::map",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    pub fn map(&mut self, entries: u64) -> &mut Self {\n        put_head(&mut self.0, Kind::Map, entries);",
+          "replace": "    pub fn map(&mut self, entries: u64) -> &mut Self {\n        put_head(&mut self.0, Kind::Tag, entries);",
+          "defect": "Begins a map with the head of a tag."
+        },
+        "cbor_a_writer_starts_with_a_zero": {
+          "function": "rtdb_crypto::cbor::Writer::new",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "{ Self(Vec::new()) }",
+          "replace": "{ let mut out = Vec::new(); out.push(0); Self(out) }",
+          "defect": "Starts an output with a byte that nobody wrote."
+        },
+        "cbor_a_text_is_written_as_a_list": {
+          "function": "rtdb_crypto::cbor::Writer::str",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "put_part(&mut self.0, Kind::Text, value.as_bytes());",
+          "replace": "put_part(&mut self.0, Kind::List, value.as_bytes());",
+          "defect": "Writes a text under the head of a list."
+        },
+        "cbor_a_tag_is_written_as_a_number": {
+          "function": "rtdb_crypto::cbor::Writer::tag",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "put_head(&mut self.0, Kind::Tag, tag);",
+          "replace": "put_head(&mut self.0, Kind::Unsigned, tag);",
+          "defect": "Writes the number of a tag as a plain number."
+        },
+        "cbor_u8_is_written_as_a_negative_number": {
+          "function": "rtdb_crypto::cbor::Writer::u8",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    pub fn u8(&mut self, value: u8) -> &mut Self {\n        put_head(&mut self.0, Kind::Unsigned, value as u64);",
+          "replace": "    pub fn u8(&mut self, value: u8) -> &mut Self {\n        put_head(&mut self.0, Kind::Negative, value as u64);",
+          "defect": "Writes an `u8` as a negative number."
+        },
+        "cbor_u16_is_written_as_a_negative_number": {
+          "function": "rtdb_crypto::cbor::Writer::u16",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    pub fn u16(&mut self, value: u16) -> &mut Self {\n        put_head(&mut self.0, Kind::Unsigned, value as u64);",
+          "replace": "    pub fn u16(&mut self, value: u16) -> &mut Self {\n        put_head(&mut self.0, Kind::Negative, value as u64);",
+          "defect": "Writes an `u16` as a negative number."
+        },
+        "cbor_u32_is_written_as_a_negative_number": {
+          "function": "rtdb_crypto::cbor::Writer::u32",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    pub fn u32(&mut self, value: u32) -> &mut Self {\n        put_head(&mut self.0, Kind::Unsigned, value as u64);",
+          "replace": "    pub fn u32(&mut self, value: u32) -> &mut Self {\n        put_head(&mut self.0, Kind::Negative, value as u64);",
+          "defect": "Writes an `u32` as a negative number."
+        },
+        "cbor_u64_is_written_as_a_negative_number": {
+          "function": "rtdb_crypto::cbor::Writer::u64",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "put_head(&mut self.0, Kind::Unsigned, value);",
+          "replace": "put_head(&mut self.0, Kind::Negative, value);",
+          "defect": "Writes a `u64` as a negative number."
+        },
+        "cbor_a_negative_number_loses_its_sign": {
+          "function": "rtdb_crypto::cbor::put_whole",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "put_head(out, Kind::Negative, (-1 - n) as u64)",
+          "replace": "put_head(out, Kind::Unsigned, (-1 - n) as u64)",
+          "defect": "Writes a negative number as one that is not."
+        },
+        "der_a_stated_version_stays_in_front": {
+          "function": "rtdb_crypto::der_step::behind_version",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "    proof! { has_version(input@, Some(version.content@), out->Some_0@); }\n    out\n",
+          "replace": "    proof! { has_version(input@, Some(version.content@), out->Some_0@); }\n    Some(input)\n",
+          "defect": "Answers the version with what follows it."
+        },
+        "der_the_subject_is_the_key": {
+          "function": "rtdb_crypto::der_step::certified_key",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "    Some(key.whole)\n",
+          "replace": "    let _ = key;\n    Some(subject.whole)\n",
+          "defect": "Answers the subject of a certificate as its key."
+        },
+        "der_a_number_is_not_placed": {
+          "function": "rtdb_crypto::der_step::placed",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "        at += 1;\n    }\n    out\n",
+          "replace": "        at += 1;\n    }\n    let _ = out;\n    into\n",
+          "defect": "Answers the bytes without the number that was put in."
+        },
+        "der_the_second_half_covers_the_first": {
+          "function": "rtdb_crypto::der_step::raw_signature",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "    Some(raw)\n",
+          "replace": "    Some(placed(raw, s, 32))\n",
+          "defect": "Answers a signature whose first half holds the second number."
+        },
+        "envelope_a_zero_ends_it": {
+          "function": "rtdb_crypto::envelope_step::envelope",
+          "file": "rust/crates/crypto/src/envelope_step.rs",
+          "find": "    proof! { assert(out@ =~= envelope_form(header@, viewed(payload), signature@)); }\n    out\n",
+          "replace": "    proof! { assert(out@ =~= envelope_form(header@, viewed(payload), signature@)); }\n    let mut out = out;\n    out.push(0);\n    out\n",
+          "defect": "Writes a byte behind the envelope."
+        },
+        "envelope_a_signature_has_any_length": {
+          "function": "rtdb_crypto::envelope_step::parts",
+          "file": "rust/crates/crypto/src/envelope_step.rs",
+          "find": "if signature.len() != 64 || !input.finished() { return None; }",
+          "replace": "if !input.finished() { return None; }",
+          "defect": "Reads an envelope whose signature is not of 64 bytes."
+        },
+        "envelope_a_zero_is_signed_too": {
+          "function": "rtdb_crypto::envelope_step::signed_bytes",
+          "file": "rust/crates/crypto/src/envelope_step.rs",
+          "find": "    proof! { assert(out@ =~= signed_form(header@, payload@)); }\n    out\n",
+          "replace": "    proof! { assert(out@ =~= signed_form(header@, payload@)); }\n    let mut out = out;\n    out.push(0);\n    out\n",
+          "defect": "Signs a byte that is not of the statement."
+        },
+        "keyed_message_the_first_four_are_out_of_order": {
+          "function": "rtdb_crypto::keyed_message::first_four",
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "    proof! { assert(first@ =~= digest@.take(4)); }\n    first\n",
+          "replace": "    proof! { assert(first@ =~= digest@.take(4)); }\n    [first[1], first[0], first[2], first[3]]\n",
+          "defect": "Swaps the first two bytes of a digest."
+        },
+        "keyed_message_a_zero_ends_a_range": {
+          "function": "rtdb_crypto::keyed_message::range",
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "    proof! { assert(payload@ =~= range_payload(start@, end@)); }\n    payload\n",
+          "replace": "    proof! { assert(payload@ =~= range_payload(start@, end@)); }\n    let mut payload = payload;\n    payload.push(0);\n    payload\n",
+          "defect": "Names a key range that ends one byte further."
+        },
+        "sign_step_a_detached_payload_at_the_limit_is_refused": {
+          "function": "rtdb_crypto::sign_step::detached_payload_fits",
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "find": "Some(len) => len <= max_payload,",
+          "replace": "Some(len) => len < max_payload,",
+          "defect": "Refuses a payload of the longest length."
+        },
+        "sign_step_a_whole_point_is_refused": {
+          "function": "rtdb_crypto::sign_step::raw_key_fits",
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "find": "    len <= MAX_RAW_KEY_BYTES\n}",
+          "replace": "    len < MAX_RAW_KEY_BYTES\n}",
+          "defect": "Refuses the uncompressed point of a P-256 key."
         }
       }
     },
