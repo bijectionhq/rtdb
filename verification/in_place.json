@@ -71344,6 +71344,7 @@
         "rtdb_maintenance::compact::fate_step::CellsSeen::with": "rust/crates/maintenance/src/compact/fate_step.rs",
         "rtdb_maintenance::compact::fate_step::date_holds": "rust/crates/maintenance/src/compact/fate_step.rs",
         "rtdb_maintenance::compact::horizon_step::horizon_of_whole": "rust/crates/maintenance/src/compact/horizon_step.rs",
+        "rtdb_maintenance::compact::horizon_step::last_prunable": "rust/crates/maintenance/src/compact/horizon_step.rs",
         "rtdb_maintenance::compact::horizon_step::system_cell_closed": "rust/crates/maintenance/src/compact/horizon_step.rs",
         "rtdb_maintenance::compact::kept_date::KeptDate::bound": "rust/crates/maintenance/src/compact/kept_date.rs",
         "rtdb_maintenance::compact::kept_date::kept": "rust/crates/maintenance/src/compact/kept_date.rs",
@@ -71807,6 +71808,12 @@
           "file": "rust/crates/maintenance/src/compact/archive_step.rs",
           "find": "warm >= 0 && (ceiling",
           "replace": "(ceiling"
+        },
+        "a_minimum_horizon_still_prunes": {
+          "function": "rtdb_maintenance::compact::horizon_step::last_prunable",
+          "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
+          "find": "Some(time) => time.checked_sub(1),",
+          "replace": "Some(time) => Some(time.saturating_sub(1)),"
         },
         "a_part_of_the_files_is_pruned": {
           "function": "rtdb_maintenance::compact::horizon_step::horizon_of_whole",

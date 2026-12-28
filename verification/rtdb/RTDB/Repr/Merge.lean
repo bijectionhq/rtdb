@@ -137,6 +137,23 @@ structure VisibilityCell where
   systemTo : Int
   deriving DecidableEq, Repr
 
+def lastPrunable (first : Option Int) : Option Int :=
+  match first with
+  | none => none
+  | some time => if Span.all.lower < time then some (time - 1) else none
+
+theorem lastPrunable_before_read {first : Option Int} {limit last : Int}
+    (readable : ∀ time, first = some time → time ≤ limit)
+    (pruned : lastPrunable first = some last) : last < limit := by
+  cases first with
+  | none => simp [lastPrunable] at pruned
+  | some time =>
+    have bound := readable time rfl
+    by_cases above : Span.all.lower < time
+    · simp [lastPrunable, above] at pruned
+      omega
+    · simp [lastPrunable, above] at pruned
+
 def closedByHorizon (horizon : Int) (cell : VisibilityCell) : Prop :=
   cell.valid.upper ≤ cell.valid.lower ∨
     (cell.systemTo < Span.all.upper ∧ cell.systemTo ≤ horizon)

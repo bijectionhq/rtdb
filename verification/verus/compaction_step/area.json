@@ -46,6 +46,7 @@
     "proof::decision_step::retains_cell": "rust/crates/maintenance/src/compact/decision_step.rs",
     "proof::decision_step::emission": "rust/crates/maintenance/src/compact/decision_step.rs",
     "proof::horizon_step::system_cell_closed": "rust/crates/maintenance/src/compact/horizon_step.rs",
+    "proof::horizon_step::last_prunable": "rust/crates/maintenance/src/compact/horizon_step.rs",
     "proof::horizon_step::horizon_of_whole": "rust/crates/maintenance/src/compact/horizon_step.rs",
     "proof::laws::a_closed_cell_is_never_read": "verification/verus/compaction_step/laws.rs",
     "proof::laws::a_merge_with_a_horizon_reads_every_file": "verification/verus/compaction_step/laws.rs",
@@ -431,6 +432,23 @@
         {
           "file": "rust/crates/maintenance/src/compact/kept_date.rs",
           "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prune_at_the_first_readable_instant": {
+      "defect": "A version superseded exactly at the first readable instant can be discarded.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
+          "find": "Some(time) => time.checked_sub(1),",
+          "replace": "Some(time) => Some(time),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
+          "function": "last_prunable",
           "category": "postcondition not satisfied"
         }
       ]

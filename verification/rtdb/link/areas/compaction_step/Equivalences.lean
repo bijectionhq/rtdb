@@ -27,6 +27,10 @@ theorem link_below_erase_position (position bound : Nat) :
     below_erase_position position bound ↔ RTDB.Repr.Exec.MergeStream.belowErasePosition position bound := by
   rfl
 
+theorem link_last_prunable_spec (first : Option Int) :
+    last_prunable_spec first = RTDB.Repr.Merge.lastPrunable first := by
+  cases first <;> rfl
+
 theorem link_cell_closed_by_horizon (lower upper systemTo horizon : Int) :
     cell_closed_by_horizon lower upper systemTo horizon ↔
       RTDB.Repr.Merge.closedByHorizon horizon ⟨⟨lower, upper⟩, systemTo⟩ := by
@@ -286,6 +290,17 @@ theorem a_merge_stands_for_its_inputs {erases : Event → Bool} {last : Option I
   rw [← same]
   exact merge.written n inside stays
 
+/-- The first readable time supplied to the merge suffices for its strict pruning bound. -/
+theorem a_merge_keeps_the_first_readable_instant {erases : Event → Bool} {first : Option Int}
+    {inputs outputs : List Event} {limit : Int} (readable : ∀ t, first = some t → t ≤ limit)
+    (real : ∀ x ∈ outputs, x ∈ inputs)
+    (keys : ∀ x ∈ inputs, ∃ run cells kept,
+      KeyMerge erases (last_prunable_spec first) inputs outputs x.iid run cells kept) :
+    Holds erases limit inputs outputs := by
+  refine a_merge_stands_for_its_inputs ?_ real keys
+  rw [link_last_prunable_spec]
+  exact fun _ pruned => RTDB.Repr.Merge.lastPrunable_before_read readable pruned
+
 /-- A date that passes the end that the merge gave a version passes the last time at which the version is current. -/
 theorem a_kept_end_bounds_the_version {erases : Event → Bool} {last : Option Int} {inputs outputs : List Event}
     {iid : Nat} {run : List Event} {cells : Int → List (Int × Int × Int)} {kept : Int → Prop}
@@ -325,6 +340,8 @@ theorem a_dated_page_bounds_its_rows {erases : Event → Bool} {last : Option In
 end MergeLaw
 
 #print axioms a_merge_stands_for_its_inputs
+#print axioms a_merge_keeps_the_first_readable_instant
+#print axioms link_last_prunable_spec
 #print axioms a_dated_page_bounds_its_rows
 #print axioms link_bounds_hold
 #print axioms link_earlier

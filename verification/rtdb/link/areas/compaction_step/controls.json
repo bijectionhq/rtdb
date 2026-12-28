@@ -14,6 +14,13 @@
     "theorem": "link_drop_covered"
   },
   {
+    "name": "the_first_readable_instant_is_prunable",
+    "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
+    "find": "Some((time - 1) as i64)",
+    "replace": "Some(time)",
+    "theorem": "link_last_prunable_spec"
+  },
+  {
     "name": "expires_unbounded_system_time",
     "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
     "find": "system_to < 9_223_372_036_854_775_807",

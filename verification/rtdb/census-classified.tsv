@@ -24402,7 +24402,7 @@ rust/crates/maintenance/src/compact/route.rs	recency_partition	shell	day_before 
 rust/crates/maintenance/src/compact/step.rs	get	shell	changed_entity selects when to replace the calculator
 rust/crates/maintenance/src/compact/step.rs	mark_erase	shell	visits the calculator, reserves the row and writes its marker over all valid time; row_step::plan chooses the turn
 rust/crates/maintenance/src/compact/step.rs	needs_same_time_resolution	shell	checks entity ordering and exceptional events before selecting the scan
-rust/crates/maintenance/src/compact/step.rs	new	shell	initializes the entity calculator and checked predecessor of the readable horizon
+rust/crates/maintenance/src/compact/step.rs	new	shell	Initializes empty entity state and passes the readable timestamp to horizon_step::last_prunable.
 rust/crates/maintenance/src/compact/step.rs	reserve_row	shell	reserves the checked byte count from copy_bytes
 rust/crates/maintenance/src/compact/step.rs	resolve_row	shell	reserves and collects polygon pieces; row_step::whole_row and part_stays decide which stay
 rust/crates/maintenance/src/compact/step.rs	resolve_same_time	shell	applies the reset and the cohort of row_step::plan and dispatches its turn

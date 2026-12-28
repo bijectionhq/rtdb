@@ -39,8 +39,7 @@ pub(crate) struct MergeStep {
 
 impl MergeStep {
     pub(crate) fn new(horizon: Option<Timestamp>) -> Self {
-        // The horizon is the first readable time, including every retained version that ties there.
-        let last_prunable_time = horizon.and_then(|floor| floor.0.checked_sub(1));
+        let last_prunable_time = super::horizon_step::last_prunable(horizon.map(|floor| floor.0));
         Self { states: EntityState::new(), last_prunable_time }
     }
 
