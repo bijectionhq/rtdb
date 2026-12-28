@@ -12,7 +12,7 @@ use vstd::prelude::*;
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EnvPresence {
-    Present { empty: bool },
+    Present,
     Missing,
     Invalid,
 }
@@ -36,39 +36,9 @@ pub enum ClientDomainChoice {
 ))]
 pub fn client_domain_choice(presence: EnvPresence) -> ClientDomainChoice {
     match presence {
-        EnvPresence::Present { .. } => ClientDomainChoice::UseValue,
+        EnvPresence::Present => ClientDomainChoice::UseValue,
         EnvPresence::Missing => ClientDomainChoice::Absent,
         EnvPresence::Invalid => ClientDomainChoice::RejectInvalid,
-    }
-}
-
-/// Decision for the paired keeper attestation variables (`RTDB_ISSUER_KEEPER_ROLE`, `RTDB_ISSUER_EC2_ENDPOINT`).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum KeepersConfigChoice {
-    Enabled,
-    Disabled,
-    RejectPartial,
-}
-
-/// Admits keeper attestation only when both variables are present and non-empty, disables it only when both are absent.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Enabled <==> (role == EnvPresence::Present { empty: false } && endpoint == EnvPresence::Present { empty: false }),
-        out is Disabled <==> (role is Missing && endpoint is Missing),
-        out is RejectPartial <==> (
-            !(role == EnvPresence::Present { empty: false } && endpoint == EnvPresence::Present { empty: false })
-            && !(role is Missing && endpoint is Missing)
-        ),
-))]
-pub fn keepers_config_choice(role: EnvPresence, endpoint: EnvPresence) -> KeepersConfigChoice {
-    match (role, endpoint) {
-        (EnvPresence::Present { empty: false }, EnvPresence::Present { empty: false }) => {
-            KeepersConfigChoice::Enabled
-        }
-        (EnvPresence::Missing, EnvPresence::Missing) => KeepersConfigChoice::Disabled,
-        _ => KeepersConfigChoice::RejectPartial,
     }
 }
 

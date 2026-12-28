@@ -18,8 +18,6 @@
 //! - `RTDB_ISSUER_CELL`: the cell this instance serves;
 //! - `RTDB_ISSUER_STORAGE_DOMAIN`: the storage domain of this deployment. A data-pool binding must agree.
 //! - `RTDB_ISSUER_CA_ARN`: the cell's private CA.
-//! - `RTDB_ISSUER_KEEPER_ROLE` and `RTDB_ISSUER_EC2_ENDPOINT`: the keeper's home-account EC2 instance role and
-//!   the pinned regional EC2 endpoint from which to attest its placement.
 //! - `RTDB_AWS_CREDENTIALS`, `RTDB_AWS_HTTPS_ORIGINS` and `RTDB_AWS_HTTPS_CA_PEM`: the function's bound AWS uses
 //!   (`rtdb_identity_aws::network`); the function selects `supplied`, the Lambda runtime's role session.
 //! - `RTDB_ISSUER_CLIENT_DOMAIN`: optional, the domain the cell's pools serve clients under. Every certificate of a
@@ -36,13 +34,11 @@ use bytes::Bytes;
 use http_body_util::{BodyExt as _, Full, Limited};
 use hyper::{Method, Request, Response, body::Incoming};
 use hyper_util::{client::legacy::{Client, connect::HttpConnector}, rt::TokioExecutor};
-use bijection_effects::WallClock;
 
 use rtdb_identity::issuance::Issuance;
 use rtdb_identity_records::PoolAddress;
-use rtdb_domain::cell_account::AccountId;
 use rtdb_identity_aws::{
-    PrivateCa, accounts::S3CellAccounts, ec2::Ec2KeeperPlacement, issuance::{AwsAttestation, handle},
+    PrivateCa, accounts::S3CellAccounts, issuance::{AwsAttestation, handle},
     network::{Aws, AwsService, AwsSettings}, registers::S3IssuerRegisters,
 };
 use rtdb_domain::names::DomainName;
@@ -103,7 +99,7 @@ async fn main() -> ExitCode {
     let runtime = format!("http://{api}/{RUNTIME_API_VERSION}/runtime");
     let http = runtime_client();
     let wall = rtdb_effects::system::wall();
-    let (issuance, ca) = match configure(Arc::clone(&wall)).await {
+    let (issuance, ca) = match configure().await {
         Ok(configured) => configured,
         Err(message) => {
             eprintln!("{message}");
@@ -149,7 +145,7 @@ async fn main() -> ExitCode {
 fn env_presence(value: &Result<String, std::env::VarError>) -> rtdb_identity_issuer::issuer_step::EnvPresence {
     use rtdb_identity_issuer::issuer_step::EnvPresence;
     match value {
-        Ok(text) => EnvPresence::Present { empty: text.is_empty() },
+        Ok(_) => EnvPresence::Present,
         Err(std::env::VarError::NotPresent) => EnvPresence::Missing,
         Err(std::env::VarError::NotUnicode(_)) => EnvPresence::Invalid,
     }
@@ -177,35 +173,7 @@ fn configure_client_domain() -> Result<Option<rtdb_identity_records::ClientDomai
     }
 }
 
-fn configure_keepers(
-    aws: &Aws,
-    region: &str,
-    account: AccountId,
-    wall: Arc<dyn WallClock>,
-    attestation: AwsAttestation,
-) -> Result<AwsAttestation, String> {
-    use rtdb_identity_issuer::issuer_step::{KeepersConfigChoice, keepers_config_choice};
-    let role = std::env::var("RTDB_ISSUER_KEEPER_ROLE");
-    let endpoint = std::env::var("RTDB_ISSUER_EC2_ENDPOINT");
-    match keepers_config_choice(env_presence(&role), env_presence(&endpoint)) {
-        KeepersConfigChoice::Enabled => {
-            let role = role.map_err(|_| "RTDB_ISSUER_KEEPER_ROLE is not set".to_owned())?;
-            let endpoint = endpoint.map_err(|_| "RTDB_ISSUER_EC2_ENDPOINT is not set".to_owned())?;
-            let ec2 = aws.scope(AwsService::Ec2, region).map_err(|error| error.to_string())?;
-            let placement = Ec2KeeperPlacement::new(
-                ec2.http().infrastructure_client(), ec2.credentials().clone(),
-                region.to_owned(), account, endpoint, wall,
-            );
-            Ok(attestation.with_keepers(role, region.to_owned(), Arc::new(placement)))
-        }
-        KeepersConfigChoice::Disabled => Ok(attestation),
-        KeepersConfigChoice::RejectPartial => {
-            Err("Set both RTDB_ISSUER_KEEPER_ROLE and RTDB_ISSUER_EC2_ENDPOINT to admit keepers".into())
-        }
-    }
-}
-
-async fn configure(wall: Arc<dyn WallClock>) -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
+async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
     let variable = |name: &str| std::env::var(name).map_err(|_| format!("{name} is not set"));
     let account = rtdb_identity_aws::accounts::aws_account_id(&variable("RTDB_ISSUER_ACCOUNT")?).map_err(|error| error.to_string())?;
     let bucket = variable("RTDB_ISSUER_REGISTERS_BUCKET")?;
@@ -231,8 +199,7 @@ async fn configure(wall: Arc<dyn WallClock>) -> Result<(Issuance<AwsAttestation>
     let members = Arc::new(S3CellAccounts::new(Arc::clone(&registers), cell.clone()));
     let bindings = Arc::new(pool_domains::S3PoolDomains(registers));
     let ca = PrivateCa::new(aws_sdk_acmpca::Client::new(&config(AwsService::AcmPca)?), authority, codec, clients, domain, bindings, clock);
-    let attestation = configure_keepers(&aws, &region, account.clone(), wall, AwsAttestation::new(account, members, cell))?;
-    Ok((Issuance::new(attestation), ca))
+    Ok((Issuance::new(AwsAttestation::new(account, members, cell)), ca))
 }
 
 #[cfg(test)]

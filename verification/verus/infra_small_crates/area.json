@@ -43,7 +43,6 @@
     "proof::layout_step::fixed_page_count": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
     "proof::layout_step::layout_pages_valid": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
     "proof::issuer_step::client_domain_choice": "rust/crates/identity-issuer/src/issuer_step.rs",
-    "proof::issuer_step::keepers_config_choice": "rust/crates/identity-issuer/src/issuer_step.rs",
     "proof::issuer_step::cell_name_valid": "rust/crates/identity-issuer/src/issuer_step.rs",
     "proof::cli_step::option_admitted": "rust/crates/cli/src/cli_step.rs",
     "proof::cli_step::flag_takes_value": "rust/crates/cli/src/cli_step.rs",
@@ -114,7 +113,6 @@
     "proof::outbound_step::trust_anchors_non_empty": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::export_uri_valid": "rust/crates/outbound/src/outbound_step.rs",
     "proof::laws::layout_fixed_progress_and_count": "verification/verus/infra_small_crates/laws.rs",
-    "proof::laws::issuer_keepers_partial_rejected": "verification/verus/infra_small_crates/laws.rs",
     "proof::laws::cli_ready_file_requires_local_absolute": "verification/verus/infra_small_crates/laws.rs",
     "proof::laws::scratch_quota_and_growth_bounds": "verification/verus/infra_small_crates/laws.rs",
     "proof::laws::aws_member_namespace_isolated": "verification/verus/infra_small_crates/laws.rs",
@@ -237,23 +235,6 @@
         {
           "file": "rust/crates/identity-issuer/src/issuer_step.rs",
           "function": "client_domain_choice",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "issuer_keepers_partial_treated_as_disabled": {
-      "defect": "Half-configured keeper variables silently disable keeper attestation.",
-      "mutate": [
-        {
-          "file": "rust/crates/identity-issuer/src/issuer_step.rs",
-          "find": "        _ => KeepersConfigChoice::RejectPartial,",
-          "replace": "        _ => KeepersConfigChoice::Disabled,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/identity-issuer/src/issuer_step.rs",
-          "function": "keepers_config_choice",
           "category": "postcondition not satisfied"
         }
       ]

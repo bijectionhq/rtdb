@@ -401,8 +401,6 @@ rtdb-cli	rust/crates/cli/src/lib.rs	mod cli_step	Exposes the verified decision m
 # rtdb-identity-issuer
 rtdb-identity-issuer	rust/crates/identity-issuer/src/issuer_step.rs	enum ClientDomainChoice	The bootstrap binary uses the library’s verified environment and issuer configuration decisions.
 rtdb-identity-issuer	rust/crates/identity-issuer/src/issuer_step.rs	enum EnvPresence	The bootstrap binary uses the library’s verified environment and issuer configuration decisions.
-rtdb-identity-issuer	rust/crates/identity-issuer/src/issuer_step.rs	enum KeepersConfigChoice	The bootstrap binary uses the library’s verified environment and issuer configuration decisions.
 rtdb-identity-issuer	rust/crates/identity-issuer/src/issuer_step.rs	fn cell_name_valid	The bootstrap binary uses the library’s verified environment and issuer configuration decisions.
 rtdb-identity-issuer	rust/crates/identity-issuer/src/issuer_step.rs	fn client_domain_choice	The bootstrap binary uses the library’s verified environment and issuer configuration decisions.
-rtdb-identity-issuer	rust/crates/identity-issuer/src/issuer_step.rs	fn keepers_config_choice	The bootstrap binary uses the library’s verified environment and issuer configuration decisions.
 rtdb-identity-issuer	rust/crates/identity-issuer/src/lib.rs	mod issuer_step	Exposes the verified configuration module to the separate bootstrap binary target.

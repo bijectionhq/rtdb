@@ -23,19 +23,6 @@ proof fn layout_fixed_progress_and_count(length: u64)
 {
 }
 
-/// Keeper configuration in `identity-issuer` admits no half-configured or empty variable pair.
-proof fn issuer_keepers_partial_rejected(role: EnvPresence, endpoint: EnvPresence)
-    requires
-        (role is Missing && !(endpoint is Missing))
-        || (!(role is Missing) && endpoint is Missing)
-        || (role == EnvPresence::Present { empty: true })
-        || (endpoint == EnvPresence::Present { empty: true }),
-    ensures
-        !(role == EnvPresence::Present { empty: false } && endpoint == EnvPresence::Present { empty: false }),
-        !(role is Missing && endpoint is Missing),
-{
-}
-
 /// Local `--ready-file` is used only on local deployments with an absolute path and no `--parent-stdin` value.
 proof fn cli_ready_file_requires_local_absolute(
     has_ready_flag: bool,

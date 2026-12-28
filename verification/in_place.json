@@ -69526,8 +69526,7 @@
     "rust/crates/identity-issuer": {
       "required": {
         "rtdb_identity_issuer::issuer_step::cell_name_valid": "rust/crates/identity-issuer/src/issuer_step.rs",
-        "rtdb_identity_issuer::issuer_step::client_domain_choice": "rust/crates/identity-issuer/src/issuer_step.rs",
-        "rtdb_identity_issuer::issuer_step::keepers_config_choice": "rust/crates/identity-issuer/src/issuer_step.rs"
+        "rtdb_identity_issuer::issuer_step::client_domain_choice": "rust/crates/identity-issuer/src/issuer_step.rs"
       },
       "controls": {
         "issuer_cell_name_valid_inverted": {
@@ -69541,12 +69540,6 @@
           "file": "rust/crates/identity-issuer/src/issuer_step.rs",
           "find": "        EnvPresence::Invalid => ClientDomainChoice::RejectInvalid,",
           "replace": "        EnvPresence::Invalid => ClientDomainChoice::Absent,"
-        },
-        "issuer_keepers_partial_treated_as_disabled": {
-          "function": "rtdb_identity_issuer::issuer_step::keepers_config_choice",
-          "file": "rust/crates/identity-issuer/src/issuer_step.rs",
-          "find": "        _ => KeepersConfigChoice::RejectPartial,",
-          "replace": "        _ => KeepersConfigChoice::Disabled,"
         }
       }
     },
