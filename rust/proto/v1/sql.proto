@@ -8,26 +8,9 @@ import "rtdb.session.v1.proto";
 message Basis { bytes value = 1; }
 // Opaque authenticated read evidence scoped to the branch and basis that issued it.
 message Claim { bytes value = 1; }
-message At {
-  oneof selection {
-    google.protobuf.Empty latest = 1;
-    Basis at_least = 2;
-    Basis exactly = 3;
-    google.protobuf.Empty linearizable = 4;
-    sint64 as_of_micros = 5;
-  }
-}
-enum Layer { LAYER_MERGED = 0; LAYER_LOCAL = 1; }
-message Source {
-  reserved 1;
-  reserved "branch";
-  // Omission selects Latest.
-  At at = 2;
-  Layer layer = 3;
-}
 message Page {
   uint32 limit = 1;
-  // Resume with the same Source, SQL, parameters and track flag.
+  // Resume with the same identity, selector, SQL, parameters and track flag.
   // Each page runs the SQL again. If the rows sent so far come in another order, the page is refused with
   // rtdb/page-order-changed. An ORDER BY that tells every row apart avoids that.
   bytes after = 2;
@@ -36,7 +19,7 @@ message RankedIvf {
   string schema = 1;
   string table = 2;
   string index = 3;
-  // The original declaration position selected at Source.At.Exactly.
+  // The original declaration position selected by the exact read position.
   uint64 generation = 4;
   optional sint64 valid_at_micros = 5;
   uint32 k = 6;

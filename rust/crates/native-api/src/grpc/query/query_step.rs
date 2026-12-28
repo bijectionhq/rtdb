@@ -51,12 +51,6 @@ pub(super) fn is_single_row(rows: usize) -> bool {
     rows == 1
 }
 
-/// Whether a source states an `At` that selects nothing.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> stated && !selects))]
-pub(super) fn is_empty_at(stated: bool, selects: bool) -> bool {
-    stated && !selects
-}
-
 /// Whether an exact replica may answer: the query fixes its basis, holds and tracks nothing, and asks for no `ranked` proof.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (fixed && !tracks && !holds && !observes && !ranked),

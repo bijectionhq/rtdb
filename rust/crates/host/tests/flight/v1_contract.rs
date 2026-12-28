@@ -8,7 +8,8 @@ use rtdb_unit_store::cache::BufferPool;
 use arrow_array::ArrayRef;
 use rtdb_adapter_api::{client::RtdbClient, v1::Capabilities};
 use rtdb_wire::session::v1::Feature;
-use rtdb_wire::v1::sql::{self as v1, at::Selection};
+use rtdb_wire::v1::sql as v1;
+use rtdb_adapter_api::v1::query_request::{Identity, Selector};
 use rtdb_value::{error::AnomalyCategory, id::EntityId};
 
 #[path = "reserved_names.rs"]
@@ -323,23 +324,15 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     assert!(capabilities.stream_features.contains(&(Feature::ExactRead as i32)));
 
     let exact_request = |basis: v1::Basis| rtdb_adapter_api::v1::QueryRequest {
-        source: Some(v1::Source {
-                        at: Some(v1::At { selection: Some(v1::at::Selection::Exactly(basis)) }),
-            layer: v1::Layer::Merged as i32,
-        }),
         sql: "SELECT _id, n FROM items ORDER BY _id".into(),
         require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
-        ..Default::default()
+        ..positioned(&basis, Selector::At)
     };
     let at_least_request = |basis: v1::Basis, page: Option<v1::Page>| rtdb_adapter_api::v1::QueryRequest {
-        source: Some(v1::Source {
-                        at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(basis)) }),
-            layer: v1::Layer::Merged as i32,
-        }),
         sql: "SELECT _id, n FROM items ORDER BY _id".into(),
         page,
         require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
-        ..Default::default()
+        ..positioned(&basis, Selector::MinCut)
     };
     let (batches, trailer): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut replica, exact_request(first.clone())).await.unwrap();
     assert_eq!(ints(&batches), vec![1]);
@@ -459,7 +452,8 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     );
 
     let latest = rtdb_adapter_api::v1::QueryRequest {
-        source: Some(v1::Source { at: None, layer: v1::Layer::Merged as i32 }),
+        identity: Some(Identity::ByName(Default::default())),
+        selector: Some(Selector::Latest(Default::default())),
         sql: "SELECT _id FROM items".into(),
         require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
         ..Default::default()
@@ -491,10 +485,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     assert_eq!(ints(&batches), vec![1]);
     assert_eq!(trailer.basis.unwrap().value, first.value);
     let linearizable = rtdb_adapter_api::v1::QueryRequest {
-        source: Some(v1::Source {
-                        at: Some(v1::At { selection: Some(v1::at::Selection::Linearizable(())) }),
-            layer: v1::Layer::Merged as i32,
-        }),
+        identity: Some(Identity::ByName(Default::default())),
         sql: "SELECT 1".into(),
         require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
         ..Default::default()
@@ -752,13 +743,9 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
 
     let mut replica = V1::naming(&running.server, Some("rtdb:secret"), "replica-only").await;
     let multi_batch_query = rtdb_adapter_api::v1::QueryRequest {
-        source: Some(v1::Source {
-                        at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(first.clone())) }),
-            layer: v1::Layer::Merged as i32,
-        }),
         sql: "SELECT _id, n FROM items WHERE _id = 1 UNION ALL SELECT _id, n FROM items WHERE _id = 2".into(),
         require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
-        ..Default::default()
+        ..positioned(&first, Selector::MinCut)
     };
     async fn open_stream(
         client: &mut V1, request: rtdb_adapter_api::v1::QueryRequest,
@@ -836,14 +823,10 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     fenced.pause_on_call.store(0, Ordering::SeqCst);
     *resolver.0.lock().unwrap() = Some(attachment(instance));
     let paged_query = |after: Vec<u8>| rtdb_adapter_api::v1::QueryRequest {
-        source: Some(v1::Source {
-                        at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(first.clone())) }),
-            layer: v1::Layer::Merged as i32,
-        }),
         sql: "SELECT _id, n FROM items ORDER BY _id".into(),
         page: Some(v1::Page { limit: 1, after }),
         require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
-        ..Default::default()
+        ..positioned(&first, Selector::MinCut)
     };
     let (batches, page_one): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut replica, paged_query(Vec::new())).await.unwrap();
     assert_eq!(ints(&batches), vec![1]);
@@ -943,12 +926,9 @@ async fn an_account_that_its_provider_withdraws_ends_a_query_at_the_next_frame()
 
         let mut reader = V1::naming(&running.server, Some("login:secret"), "replica-only").await;
         let mut answer = reader.query_stream(rtdb_adapter_api::v1::QueryRequest {
-            source: Some(v1::Source {
-                at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(written)) }), layer: v1::Layer::Merged as i32,
-            }),
             sql: "SELECT _id, n FROM items WHERE _id = 1 UNION ALL SELECT _id, n FROM items WHERE _id = 2".into(),
             require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
-            ..Default::default()
+            ..positioned(&written, Selector::MinCut)
         }).await.unwrap().into_inner();
         let (mut messages, mut refused, mut whole) = (Vec::new(), None, false);
         while let Some(frame) = answer.next().await {
@@ -983,12 +963,25 @@ async fn assert_same_reads(running: &Running, actual: &Option<v1::Claim>, expect
     assert!(actual.valid_at.is_some() && expected.valid_at.is_some(), "a tracked query names the valid time it read at");
 }
 
+fn positioned(basis: &v1::Basis, at: fn(u64) -> Selector) -> rtdb_adapter_api::v1::QueryRequest {
+    let cut = rtdb_storage_encoding::coord::Cut::from_bytes(&basis.value).unwrap();
+    rtdb_adapter_api::v1::QueryRequest {
+        identity: Some(Identity::DatabaseId(cut.database_id().to_vec().into())),
+        selector: Some(at(cut.position())),
+        ..Default::default()
+    }
+}
+
+fn select_at(request: &mut rtdb_adapter_api::v1::QueryRequest, basis: &v1::Basis, at: fn(u64) -> Selector) {
+    let target = positioned(basis, at);
+    request.identity = target.identity;
+    request.selector = target.selector;
+}
+
 fn input(sql: &str) -> rtdb_adapter_api::v1::QueryRequest {
     rtdb_adapter_api::v1::QueryRequest {
-        source: Some(v1::Source {
-                        at: None,
-            layer: v1::Layer::Merged as i32,
-        }),
+        identity: Some(Identity::ByName(Default::default())),
+        selector: Some(Selector::Latest(Default::default())),
         sql: sql.into(),
         require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
         ..Default::default()
@@ -1367,7 +1360,7 @@ async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
     client.update("INSERT INTO bound_claim_rows (_id, n) VALUES (-1, 10), (1, 20)", None).await;
     let mut bound = input("SELECT n FROM bound_claim_rows WHERE _id = $1");
-    bound.source.as_mut().unwrap().at = Some(v1::At { selection: Some(Selection::Linearizable(())) });
+    bound.selector = None;
     bound.track = true;
     let parameters = |field: Field| {
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field])),
@@ -1379,7 +1372,7 @@ async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     let (rows, expected) = query(&mut client, bound.clone()).await;
     assert_eq!(ints(&rows), [20]);
 
-    bound.source.as_mut().unwrap().at = Some(v1::At { selection: expected.basis.clone().map(Selection::Exactly) });
+    select_at(&mut bound, expected.basis.as_ref().unwrap(), Selector::At);
     bound.params_ipc = Some(parameters(field));
     let (rows, actual) = query(&mut client, bound.clone()).await;
     assert_eq!(ints(&rows), [20]);
@@ -1413,7 +1406,7 @@ async fn tracked_query_retains_mixed_integer_list_parameters_without_changing_cl
     let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
     client.update("INSERT INTO mixed_claim_rows (_id, n) VALUES (-1, 10), (1, 20)", None).await;
     let mut request = input("SELECT n, CAST(ARRAY_LENGTH($2, 1) AS BIGINT) AS len FROM mixed_claim_rows WHERE _id = $1");
-    request.source.as_mut().unwrap().at = Some(v1::At { selection: Some(Selection::Linearizable(())) });
+    request.selector = None;
     request.track = true;
     let parameters = |annotate| {
         let child = Arc::new(Field::new("$data$", DataType::Int64, false));
@@ -1428,7 +1421,7 @@ async fn tracked_query_retains_mixed_integer_list_parameters_without_changing_cl
     let (rows, expected) = query(&mut client, request.clone()).await;
     assert_eq!(ints(&rows), [20]);
     assert_eq!(integer(&rows[0], 1, 0), 2);
-    request.source.as_mut().unwrap().at = Some(v1::At { selection: expected.basis.clone().map(Selection::Exactly) });
+    select_at(&mut request, expected.basis.as_ref().unwrap(), Selector::At);
     request.params_ipc = Some(parameters(false));
     let (rows, actual) = query(&mut client, request).await;
     assert_eq!(ints(&rows), [20]);
@@ -1457,13 +1450,13 @@ async fn tracked_query_keeps_plain_byte_arguments_with_client_annotations() {
         rtdb_ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()
     };
     let mut request = input("SELECT n, $2 AS payload FROM byte_claim_rows WHERE _id = $1");
-    request.source.as_mut().unwrap().at = Some(v1::At { selection: Some(Selection::Linearizable(())) });
+    request.selector = None;
     request.track = true;
     request.params_ipc = Some(parameters(false));
     let (reference, reference_trailer) = query(&mut client, request.clone()).await;
     assert!(reference_trailer.claim.is_some());
 
-    request.source.as_mut().unwrap().at = Some(v1::At { selection: reference_trailer.basis.clone().map(Selection::Exactly) });
+    select_at(&mut request, reference_trailer.basis.as_ref().unwrap(), Selector::At);
     request.params_ipc = Some(parameters(true));
     let (actual, trailer) = query(&mut client, request).await;
     assert_eq!(ints(&actual), [10]);
@@ -1494,14 +1487,14 @@ async fn scalar_run_query_conversion_preserves_rows_and_tracked_claims() {
     };
     for track in [false, true] {
         let mut request = input(sql);
-        request.source.as_mut().unwrap().at = Some(v1::At { selection: Some(Selection::Linearizable(())) });
+        request.selector = None;
         request.track = track;
         request.params_ipc = Some(parameters(true));
         let (expected_rows, expected) = query(&mut client, request.clone()).await;
         assert_eq!(ints(&expected_rows), [10]);
         assert_eq!(integer(&expected_rows[0], 1, 0), 7);
 
-        request.source.as_mut().unwrap().at = Some(v1::At { selection: expected.basis.clone().map(Selection::Exactly) });
+        select_at(&mut request, expected.basis.as_ref().unwrap(), Selector::At);
         request.params_ipc = Some(parameters(false));
         let (rows, actual) = query(&mut client, request).await;
         assert_eq!(ints(&rows), [10]);
@@ -1552,13 +1545,13 @@ async fn all_byte_run_query_bindings_preserve_the_scalar_result_and_claim() {
         for track in [false, true] {
             let mut request = input(sql);
             request.track = track;
-            request.source.as_mut().unwrap().at = Some(v1::At { selection: Some(Selection::Linearizable(())) });
+            request.selector = None;
             request.params_ipc = Some(parameters(id, include_payload, true));
             let (expected_rows, expected) = query(&mut client, request.clone()).await;
             assert_eq!(ints(&expected_rows), [n]);
             assert_eq!(expected.claim.is_some(), track);
 
-            request.source.as_mut().unwrap().at = Some(v1::At { selection: expected.basis.clone().map(Selection::Exactly) });
+            select_at(&mut request, expected.basis.as_ref().unwrap(), Selector::At);
             request.params_ipc = Some(parameters(id, include_payload, false));
             let (rows, actual) = query(&mut client, request).await;
             assert_eq!(ints(&rows), [n]);
@@ -1600,9 +1593,7 @@ async fn rtdb_v1_capabilities_paging_and_stable_errors() {
         limit: 2,
         after: vec![],
     });
-    request.source.as_mut().unwrap().at = Some(v1::At {
-        selection: Some(Selection::Linearizable(())),
-    });
+    request.selector = None;
     let (rows, first) = query(&mut client, request.clone()).await;
     assert_eq!(ints(&rows), [10, 20]);
     assert!(first.claim.is_some());
@@ -1618,17 +1609,12 @@ async fn rtdb_v1_capabilities_paging_and_stable_errors() {
     assert!(second.next.is_none());
 
     let mut exact = input("SELECT n FROM wire_rows WHERE _id = 3");
-    exact.source.as_mut().unwrap().at = Some(v1::At {
-        selection: Some(Selection::Exactly(first.basis.clone().unwrap())),
-    });
+    select_at(&mut exact, first.basis.as_ref().unwrap(), Selector::At);
     assert_eq!(ints(&query(&mut client, exact.clone()).await.0), [30]);
-    exact.source.as_mut().unwrap().at = Some(v1::At {
-        selection: Some(Selection::AtLeast(first.basis.unwrap())),
-    });
+    select_at(&mut exact, first.basis.as_ref().unwrap(), Selector::MinCut);
     assert_eq!(ints(&query(&mut client, exact.clone()).await.0), [300]);
-    exact.source.as_mut().unwrap().at = Some(v1::At {
-        selection: Some(Selection::AsOfMicros(first.system_time_micros)),
-    });
+    exact.identity = Some(Identity::ByName(Default::default()));
+    exact.selector = Some(Selector::AsOfMicros(first.system_time_micros));
     assert_eq!(ints(&query(&mut client, exact).await.0), [30]);
 
     request.page.as_mut().unwrap().after[8] ^= 1;
@@ -1637,12 +1623,12 @@ async fn rtdb_v1_capabilities_paging_and_stable_errors() {
         .unwrap_err();
     error(status, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotRetained));
 
-    let mut layer = input("SELECT 1");
-    layer.source.as_mut().unwrap().layer = v1::Layer::Local as i32;
-    let status = get::<_, v1::QueryTrailer>(&mut client, layer)
+    let mut unbound = input("SELECT 1");
+    unbound.selector = Some(Selector::At(1));
+    let status = get::<_, v1::QueryTrailer>(&mut client, unbound)
         .await
         .unwrap_err();
-    error(status, rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::Unsupported));
+    error(status, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
     let status = get::<_, v1::QueryTrailer>(&mut client, input("DELETE FROM wire_rows"))
         .await
         .unwrap_err();
@@ -1661,7 +1647,7 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
 
     let mut request = input("SELECT n FROM wire_rows WHERE _id = 1 OR _id = 2 ORDER BY _id");
     // The Flight SQL update acknowledgement does not select an applied v1 cut.
-    request.source.as_mut().unwrap().at = Some(v1::At { selection: Some(Selection::Linearizable(())) });
+    request.selector = None;
     request.track = true;
     request.page = Some(v1::Page { limit: 1, after: Vec::new() });
 
@@ -2059,7 +2045,7 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
         ("SELECT _id FROM RTDB_NEAREST(ranked_rows, embedding, ARRAY[0.0, 1.0], 1)", 2),
     ] {
         let mut request = input(sql);
-        request.source.as_mut().unwrap().at = Some(v1::At { selection: original.basis.clone().map(Selection::Exactly) });
+        select_at(&mut request, original.basis.as_ref().unwrap(), Selector::At);
         let (rows, trailer) = query(&mut client, request).await;
         assert_eq!(ints(&rows), [expected]);
         assert_eq!(trailer.basis, original.basis);
@@ -2069,7 +2055,7 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
         let mut request = input(&format!(
             "SELECT SEARCH_TOKEN_COUNT(body) FROM ranked_rows WHERE MATCH(body, '{text}')"
         ));
-        request.source.as_mut().unwrap().at = Some(v1::At { selection: original.basis.clone().map(Selection::Exactly) });
+        select_at(&mut request, original.basis.as_ref().unwrap(), Selector::At);
         request.track = true;
         request.require_clear_rank_input = Some(true);
         let (rows, trailer) = query(&mut client, request).await;
@@ -2099,7 +2085,7 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
     let probe = arrow_array::ListArray::from_iter_primitive::<arrow_array::types::Float32Type, _, _>([Some([Some(1.0), Some(0.0)])]);
     let params = RecordBatch::try_from_iter([("probe", Arc::new(probe) as arrow_array::ArrayRef)]).unwrap();
     request.params_ipc = Some(rtdb_ipc::write_stream(params.schema_ref(), &[params.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
-    request.source.as_mut().unwrap().at = Some(v1::At { selection: original.basis.clone().map(Selection::Exactly) });
+    select_at(&mut request, original.basis.as_ref().unwrap(), Selector::At);
     request.track = true;
     request.require_clear_rank_input = Some(true);
     let (rows, trailer) = query(&mut client, request).await;
@@ -2131,7 +2117,7 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
              WHERE distance IS NOT NULL AND (distance > 0 OR ENTITY_SORT_KEY(_id) > ENTITY_SORT_KEY({anchor}))
              ORDER BY distance, ENTITY_SORT_KEY(_id) LIMIT 2"
         ));
-        request.source.as_mut().unwrap().at = Some(v1::At { selection: original.basis.clone().map(Selection::Exactly) });
+        select_at(&mut request, original.basis.as_ref().unwrap(), Selector::At);
         request.track = true;
         request.require_clear_rank_input = Some(true);
         let (rows, trailer) = query(&mut client, request).await;
@@ -2164,7 +2150,8 @@ async fn an_attachment_without_a_ranked_reader_refuses_rank_verification() {
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = V1::connect(&running.server, None).await;
     let request = rtdb_adapter_api::v1::QueryRequest {
-        source: Some(v1::Source { layer: v1::Layer::Merged as i32, at: None }),
+        identity: Some(Identity::ByName(Default::default())),
+        selector: Some(Selector::Latest(Default::default())),
         sql: "SELECT 1".into(),
         require_clear_rank_input: Some(false),
         verify_ranked_artefacts: Some(true),
@@ -2203,7 +2190,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     assert!(matches!(first.outcome, Some(rtdb_adapter_api::v1::receipt::Outcome::Then(()))), "{first:?}");
     let mut read = input("SELECT COUNT(*) FROM xt.indexes WHERE name = 'events_by_partition' \
         AND \"table\" = 'public/events' AND kind = 'ordered-index' AND columns = ARRAY['partition_key', 'sequence_no']");
-    read.source.as_mut().unwrap().at = Some(v1::At { selection: first.basis.clone().map(Selection::AtLeast) });
+    select_at(&mut read, first.basis.as_ref().unwrap(), Selector::MinCut);
     let (rows, trailer) = query(&mut client, read).await;
     assert_eq!(ints(&rows), [1]);
     assert_eq!(trailer.basis, first.basis);
@@ -2238,11 +2225,11 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         (name = 'events_text' AND kind = 'search' AND columns = ARRAY['body'])
         OR (name = 'events_places' AND kind = 'spatial' AND columns = ARRAY['geometry'])
         OR (name = 'events_vectors' AND kind = 'vector' AND columns = ARRAY['embedding']))");
-    read.source.as_mut().unwrap().at = Some(v1::At { selection: ranked.basis.map(Selection::Exactly) });
+    select_at(&mut read, ranked.basis.as_ref().unwrap(), Selector::At);
     read.track = true;
     read.require_clear_rank_input = Some(true);
     assert_eq!(ints(&query(&mut client, read.clone()).await.0), [3]);
-    read.source.as_mut().unwrap().at = Some(v1::At { selection: first.basis.clone().map(Selection::Exactly) });
+    select_at(&mut read, first.basis.as_ref().unwrap(), Selector::At);
     assert_eq!(ints(&query(&mut client, read).await.0), [0]);
 
     let second = transact_wire(&mut client, rtdb_adapter_api::v1::TransactRequest {
@@ -2253,9 +2240,9 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     }).await.unwrap();
     assert!(matches!(second.outcome, Some(rtdb_adapter_api::v1::receipt::Outcome::Then(()))), "{second:?}");
     let mut read = input("SELECT COUNT(*) FROM xt.indexes WHERE \"table\" = 'public/events' AND kind = 'ordered-index'");
-    read.source.as_mut().unwrap().at = Some(v1::At { selection: second.basis.map(Selection::AtLeast) });
+    select_at(&mut read, second.basis.as_ref().unwrap(), Selector::MinCut);
     assert_eq!(ints(&query(&mut client, read.clone()).await.0), [2]);
-    read.source.as_mut().unwrap().at = Some(v1::At { selection: first.basis.map(Selection::Exactly) });
+    select_at(&mut read, first.basis.as_ref().unwrap(), Selector::At);
     assert_eq!(ints(&query(&mut client, read).await.0), [1]);
 
     let constraint = |change| rtdb_adapter_api::v1::tables::Mutation {
@@ -2277,7 +2264,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     }).await.unwrap();
     assert!(matches!(installed.outcome, Some(rtdb_adapter_api::v1::receipt::Outcome::Then(()))));
     let mut read = input("SELECT COUNT(*) FROM xt.count_constraints WHERE constraint_name = 'event_capacity'");
-    read.source.as_mut().unwrap().at = Some(v1::At { selection: installed.basis.clone().map(Selection::AtLeast) });
+    select_at(&mut read, installed.basis.as_ref().unwrap(), Selector::MinCut);
     assert_eq!(ints(&query(&mut client, read.clone()).await.0), [1]);
 
     let put = transact_wire(&mut client, rtdb_adapter_api::v1::TransactRequest {
@@ -2306,9 +2293,9 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         mutations: vec![constraint(v1::constraint::Change::Drop(()))],
         ..Default::default()
     }).await.unwrap();
-    read.source.as_mut().unwrap().at = Some(v1::At { selection: dropped.basis.map(Selection::AtLeast) });
+    select_at(&mut read, dropped.basis.as_ref().unwrap(), Selector::MinCut);
     assert_eq!(ints(&query(&mut client, read.clone()).await.0), [0]);
-    read.source.as_mut().unwrap().at = Some(v1::At { selection: installed.basis.map(Selection::Exactly) });
+    select_at(&mut read, installed.basis.as_ref().unwrap(), Selector::At);
     assert_eq!(ints(&query(&mut client, read).await.0), [1]);
     running.stop().await;
 }
@@ -2383,7 +2370,7 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     assert_eq!(tx_status, replayed);
     assert_eq!(transact_wire(&mut client, stale).await.unwrap(), replayed);
     let mut read = read;
-    read.source.as_mut().unwrap().at = Some(v1::At { selection: selected.basis.clone().map(Selection::Exactly) });
+    select_at(&mut read, selected.basis.as_ref().unwrap(), Selector::At);
     let (rows, reopened) = query(&mut client, read).await;
     assert_eq!(ints(&rows), [20, 40]);
     assert_eq!(reopened.basis, selected.basis);

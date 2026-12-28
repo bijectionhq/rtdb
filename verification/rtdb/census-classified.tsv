@@ -24757,7 +24757,7 @@ rust/crates/native-api/src/grpc/query.rs	replica_selection	shell	reads what a re
 rust/crates/native-api/src/grpc/query.rs	require_rank_proof	shell	names the refused capability of each RankRefusal
 rust/crates/native-api/src/grpc/query.rs	resources	shell	Borrows the catalog witness and selects the memory owner of the opened target.
 rust/crates/native-api/src/grpc/query.rs	start	shell	Initializes the response encoder and the digest for a paged answer.
-rust/crates/native-api/src/grpc/query.rs	stated_selection	shell	reads the source, the layer and the selection of a request; is_empty_at decides
+rust/crates/native-api/src/grpc/query.rs	stated_selection	shell	checks the shared database identity and read selector
 rust/crates/native-api/src/grpc/query.rs	still_reads	shell	asks the newest root of a database; an exact replica knows no newer one
 rust/crates/native-api/src/grpc/query.rs	v1_query	shell	Streams a prefetched query page with a custody grant and target release for each handoff.
 rust/crates/native-api/src/grpc/query/sent_rows.rs	digest	shell	Finalizes a clone of the running SHA-256 state without consuming the stream.
@@ -24802,7 +24802,6 @@ rust/crates/native-api/src/grpc/session_service.rs	unimplemented	shell	construct
 rust/crates/native-api/src/grpc/session_service.rs	v1_transact	shell	asked_right decides the right; then the key is bound and the write admitted
 rust/crates/native-api/src/grpc/session_service.rs	v1_tx_status	shell	resolves the birth of the key and reads its receipt
 rust/crates/native-api/src/grpc/session_service.rs	wire_attachment	shell	passes the principal and the right to resolve_and_check, which decides; open callees: resolve_and_check (session/src/admission.rs)
-rust/crates/native-api/src/grpc/session_service.rs	wire_database	shell	checks the layer with require_main_source and passes the call to wire_attachment; open callees: require_main_source (native-api/src/transact.rs)
 rust/crates/native-api/src/grpc/session_service.rs	write_state	shell	names_a_key decides
 rust/crates/native-api/src/transact.rs	basis	shell	Basis::from_bytes decides
 rust/crates/native-api/src/transact.rs	bound	shell	the rule bound decides
@@ -24831,7 +24830,6 @@ rust/crates/native-api/src/transact.rs	put_valid_bound	shell	names a transaction
 rust/crates/native-api/src/transact.rs	read_ipc_cell	shell	one_cell decides over the batch
 rust/crates/native-api/src/transact.rs	receipt	shell	copies the receipt into its wire form; wire_index decides over each failed guard
 rust/crates/native-api/src/transact.rs	request	shell	decodes each field of the request, or refuses the one that is left out
-rust/crates/native-api/src/transact.rs	require_main_source	shell	refuses each layer but the merged one
 rust/crates/native-api/src/transact.rs	row_valid	shell	row_time and end_of decide
 rust/crates/native-api/src/transact.rs	said_time	shell	limit_of decides over the valid time
 rust/crates/native-api/src/transact.rs	scalar_value	shell	one rtdb_columnar::read_value call

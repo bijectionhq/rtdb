@@ -547,15 +547,6 @@ pub fn decode_retry_key(wire: Option<&rtdb_adapter_api::v1::tables::RetryKey>) -
     }
 }
 
-/// Only the merged layer remains; branch fields have been removed from the wire.
-pub fn require_main_source(layer: proto::Layer) -> Result<(), Status> {
-    if layer == proto::Layer::Merged {
-        Ok(())
-    } else {
-        Err(rtdb_wire::grpc::anomaly(Anomaly::from_code(crate::errors::BRANCHES_RETIRED, "Named branches have been retired; only the merged layer is supported")))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use rtdb_value::error::public;

@@ -6,6 +6,9 @@ The private relay witness travels outside that public frame.
 
 The adapter API owns the single RtdbClient transport for statement and structured requests.
 It submits rtdb.v1.QueryRequest and consumes rtdb.v1.QueryFrame.
+Both planners take their exact and minimum positions from the same selector and database identity.
+Statements use an explicit latest selector for the applied head, leaving omission for a linearizable read.
+Changing either identity or selector invalidates a statement continuation.
 Capabilities returns the append envelope, feature names, revisions, stream features and limits in one response.
 The adapter checks the whole message and its byte budget before selecting the planner.
 An empty program or a mixture of statement and structured options is invalid.

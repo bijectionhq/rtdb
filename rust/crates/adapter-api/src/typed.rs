@@ -87,14 +87,15 @@ pub enum ReadAt {
 }
 
 impl ReadAt {
-    pub fn from_wire(at: Option<&crate::v1::query_request::Selector>) -> Self {
+    pub fn from_wire(at: Option<&crate::v1::query_request::Selector>) -> Result<Self, Status> {
         use crate::v1::query_request::Selector;
-        match at {
+        Ok(match at {
             None => Self::Head,
             Some(Selector::At(position)) => Self::Exact(*position),
             Some(Selector::MinCut(position)) => Self::AtLeast(*position),
             Some(Selector::Speculative(_)) => Self::Speculative,
-        }
+            Some(Selector::Latest(_) | Selector::AsOfMicros(_)) => return Err(invalid("a statement selector requires a statement")),
+        })
     }
 
     pub fn to_wire(self) -> Option<crate::v1::query_request::Selector> {
@@ -1456,7 +1457,7 @@ const CUT_AGREEMENT: &str = "a cursor must agree with the exact cut of the read"
 /// Resolves the exact cut named by the continuations without changing the encoded request.
 pub fn typed_read_cursor_cut(request: &crate::v1::QueryRequest) -> Result<Option<Cut>, Status> {
     use proto::query::Shape;
-    let at = ReadAt::from_wire(request.selector.as_ref());
+    let at = ReadAt::from_wire(request.selector.as_ref())?;
     let mut cuts = CursorCuts::default();
     for query in &request.queries {
         let intent = match (ranked_after(query.shape.as_ref()), joined_after(query.shape.as_ref()), &query.section_after) {
@@ -1735,7 +1736,7 @@ mod tests {
                 ..Default::default()
             };
             pin_typed_read(&mut request).unwrap();
-            assert_eq!(ReadAt::from_wire(request.selector.as_ref()), ReadAt::Exact(21));
+            assert_eq!(ReadAt::from_wire(request.selector.as_ref()).unwrap(), ReadAt::Exact(21));
             assert_eq!(request.named_database(), Some(&[1; 16][..]));
             request.selector = ReadAt::AtLeast(20).to_wire();
             assert!(pin_typed_read(&mut request).is_err());
@@ -1767,7 +1768,7 @@ mod tests {
             ..Default::default()
         };
         pin_typed_read(&mut request).unwrap();
-        assert_eq!(ReadAt::from_wire(request.selector.as_ref()), ReadAt::Exact(17));
+        assert_eq!(ReadAt::from_wire(request.selector.as_ref()).unwrap(), ReadAt::Exact(17));
         assert_eq!(request.named_database(), Some(&[2; 16][..]));
         request.selector = ReadAt::Exact(18).to_wire();
         assert!(pin_typed_read(&mut request).is_err());

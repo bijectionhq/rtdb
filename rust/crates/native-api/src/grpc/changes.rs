@@ -48,7 +48,7 @@ impl NativeService {
         call: NativeCall,
         request: rtdb_adapter_api::v1::ChangesScan,
     ) -> Result<Response<Output<rtdb_adapter_api::v1::ChangesFrame>>, Status> {
-        let database = self.wire_database(&call, proto::Layer::Merged, Right::Read)?;
+        let database = self.wire_attachment(&call, Right::Read)?;
         self.applied_changes(call, database, request).await
     }
 

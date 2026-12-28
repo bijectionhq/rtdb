@@ -42,14 +42,13 @@ use tonic::{
 use rtdb_adapter_api::rpc::Answer;
 use uuid::Uuid;
 
-use rtdb_wire::v1::sql as proto;
 
 use crate::{
     grpc::{
         advertise_streams,
         replica::{ExactReplicaAttachment, ExactReplicaResolver},
     },
-    transact::{self, decode_retry_key, require_main_source},
+    transact::{self, decode_retry_key},
 };
 
 #[path = "session_service_step.rs"]
@@ -278,16 +277,6 @@ impl NativeService {
         }
         let receipt = admitted.tx_status(key, anchor).await?;
         transact::receipt(&issued, receipt)
-    }
-
-    pub(crate) fn wire_database(
-        &self,
-        call: &NativeCall,
-        layer: proto::Layer,
-        right: Right,
-    ) -> Result<Arc<Database>, Status> {
-        require_main_source(layer)?;
-        self.wire_attachment(call, right)
     }
 
     /// Resolves the name through the same admission used by sessions, before returning an attachment.

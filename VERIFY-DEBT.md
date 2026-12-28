@@ -12465,3 +12465,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - [ ] refactor(api): use one v1 client and capability response (unverified)
   - [ ] Regenerate v1 and session bindings, persistence names and verification inventories. Typecheck, build and lint the client, RPC, service and host consumers. Run capability, history pin, status, exact replica, stream termination, noninterference, query and change-feed contract cases. Review whole-stream and capabilities shell and proof coverage.
+
+- [ ] refactor(api): share query identities and cut selectors (unverified)
+  - [ ] Regenerate v1 bindings and inventories and check the crate graph, status registry, vocabulary and lint gates.
+  - [ ] Build and typecheck adapter-api, adapter-services, native-api and host consumers. Run query admission, cursor, Flight, noninterference, replay, scoped head and replica selector tests including invalid target pairs.
+  - [ ] Refresh verification census and proof manifests and run affected Verus, Lean and model checks for read positions, continuations and admission.

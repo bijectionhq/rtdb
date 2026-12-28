@@ -488,7 +488,7 @@ impl TryFrom<&rtdb_adapter_api::v1::QueryRequest> for DecodedRead {
             .map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
         let (at, database) = match cursor {
             Some(cut) => (ReadAt::Exact(cut.position()), Some(DatabaseId(cut.database_id()))),
-            None => (ReadAt::from_wire(request.selector.as_ref()), named.map(|id| database(id)).transpose()?),
+            None => (ReadAt::from_wire(request.selector.as_ref()).map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?, named.map(|id| database(id)).transpose()?),
         };
         require_pair(at != ReadAt::Head, Bound::Needs, database.is_some(), "a selected typed read cut requires a database id")?;
         let query_count = request.queries.len();

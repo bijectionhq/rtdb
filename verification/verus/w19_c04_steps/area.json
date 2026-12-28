@@ -21,7 +21,6 @@
     "proof::query_step::trailer_progress": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::query_progress": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::is_single_row": "rust/crates/native-api/src/grpc/query/query_step.rs",
-    "proof::query_step::is_empty_at": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::serves_exact_read": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::lacks_clear_input": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::needs_tokens": "rust/crates/native-api/src/grpc/query/query_step.rs",
@@ -270,23 +269,6 @@
         {
           "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
           "function": "is_single_row",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c04_query_is_empty_at": {
-      "defect": "Calls a source without an `At` empty.",
-      "mutate": [
-        {
-          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
-          "find": "pub(super) fn is_empty_at(stated: bool, selects: bool) -> bool {\n    stated && !selects",
-          "replace": "pub(super) fn is_empty_at(stated: bool, selects: bool) -> bool {\n    !selects"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
-          "function": "is_empty_at",
           "category": "postcondition not satisfied"
         }
       ]

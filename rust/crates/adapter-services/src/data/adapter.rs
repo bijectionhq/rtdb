@@ -1863,7 +1863,7 @@ mod tests {
 
         /// The bounded read a request names: a replica is bound only to one.
         fn bounded(request: &QueryRequest) -> ReplicaRead {
-            let at = typed_wire::ReadAt::from_wire(request.selector.as_ref());
+            let at = typed_wire::ReadAt::from_wire(request.selector.as_ref()).unwrap();
             match rtdb_history::attachment::read_bound::ReadConsistency::of(request.writer_epoch, at.exact(), at.at_least()) {
                 rtdb_history::attachment::read_bound::ReadConsistency::Bounded(read) => read,
                 rtdb_history::attachment::read_bound::ReadConsistency::Linearizable => panic!("{request:?} is not a bounded read"),

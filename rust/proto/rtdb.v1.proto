@@ -68,6 +68,9 @@ message QueryRequest {
     uint64 min_cut = 12;
     // The live seat's published speculative head. No durable cut evidence is available.
     .rtdb.v1.tables.Empty speculative = 15;
+    // Statements may read the latest applied state or a historical system time by name.
+    .rtdb.v1.tables.Empty latest = 44;
+    sint64 as_of_micros = 45;
   }
   // At most 64 queries, all answered at one cut. A read with none reads the
   // cut alone, as a writer's opening head read does.
@@ -132,7 +135,7 @@ message QueryRequest {
 
   // Statement inputs share the database and frame stream with structured queries.
   // Mixing statement inputs with a structured selection is invalid.
-  .rtdb.v1.sql.Source source = 31;
+  reserved 31;
   string sql = 32;
   optional bytes params_ipc = 33;
   bool track = 34;

@@ -271,7 +271,8 @@ pub async fn native_query(channel: Channel, user: &str, database: &str, sql: &st
         rtdb_adapter_api::v1::QueryRequest {
             database: database.into(),
             sql: sql.into(),
-            source: Some(native::Source { layer: native::Layer::Merged as i32, at: None }),
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(Default::default())),
+            selector: Some(rtdb_adapter_api::v1::query_request::Selector::Latest(Default::default())),
             require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
             ..Default::default()
         },

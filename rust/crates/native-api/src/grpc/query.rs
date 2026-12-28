@@ -25,7 +25,8 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 use tonic::{Response, Status};
 
-use rtdb_wire::{told::field::{present, Refused}, v1::sql::{self as proto, at::Selection}};
+use rtdb_wire::{told::field::{present, Refused}, v1::sql as proto};
+use rtdb_adapter_api::v1::query_request::{Identity, Selector};
 
 use crate::{
     capability_names::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF},
@@ -34,7 +35,7 @@ use crate::{
         replica::ExactReplicaAttachment,
         session_service::{NativeCall, NativeService, Output, placement_changed, query_ipc},
     },
-    transact::{lost, require_main_source},
+    transact::lost,
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -78,9 +79,12 @@ impl RankChecks {
 
 fn fingerprint(query: &rtdb_adapter_api::v1::QueryRequest) -> [u8; 32] {
     let mut hash = Sha256::new();
-    if let Some(source) = &query.source {
-        hash.update(Sha256::digest(source.encode_to_vec()));
-    }
+    let target = rtdb_adapter_api::v1::QueryRequest {
+        identity: query.identity.clone(),
+        selector: query.selector.clone(),
+        ..Default::default()
+    };
+    hash.update(Sha256::digest(target.encode_to_vec()));
     hash.update(Sha256::digest(query.sql.as_bytes()));
     if let Some(params) = &query.params_ipc {
         hash.update(Sha256::digest(params));
@@ -409,8 +413,8 @@ impl NativeService {
         let authority = request.page.is_some().then(|| replica.read.read_tokens());
         let (continuation, issuer) = self.continued_page(authority, after, None, request_hash).await?;
         let now = self.node().now();
-        let exact = query_step::reads_at_cut(continuation.is_some(), matches!(selection, Some(Selection::Exactly(_))));
-        let (at, clock, offset) = applied_at(selection, continuation, now)?;
+        let exact = query_step::reads_at_cut(continuation.is_some(), matches!(selection, Some(Selector::At(_))));
+        let (at, clock, offset) = applied_at(&request, continuation, now)?;
         let read = replica.read.admit(at, now, &call.cancellation).await?;
         let read_cut = read.cut();
         let cut = read_cut.recorded_time.unwrap_or(Timestamp::MIN);
@@ -514,16 +518,16 @@ impl NativeService {
         {
             return self.open_exact_replica_query(call, request, checks, replica).await;
         }
-        let (layer, selection) = stated_selection(&request)?;
+        let selection = stated_selection(&request)?;
         if request.scoped_hold.is_some() {
             return Err(status::unsupported("row-visibility.exact-hold").into());
         }
-        let database = self.wire_database(call, layer, Right::Read)?;
+        let database = self.wire_attachment(call, Right::Read)?;
         let admitted = self.admit_attached(call, &database, Right::Read)?;
         let progress = catalog_access(&admitted, &request, selection, checks)?;
         let start = self.catalog_start(&database, &admitted, &request, selection).await?;
         let CatalogStatement { context, shared_plans, page, view_cut, view_claim, inflight, held } =
-            self.catalog_statement(call, &database, &admitted, &request, selection, &start).await?;
+            self.catalog_statement(call, &database, &admitted, &request, &start).await?;
         let CatalogStart { scope, issuer, limit, .. } = start;
         let source = query_step::claim_source(request.track, admitted.scope().is_some());
         let (cursor, footprint) = self.execute_catalog(call, request, context, scope, shared_plans.as_ref()).await?;
@@ -536,7 +540,7 @@ impl NativeService {
     }
 
     async fn catalog_start(
-        &self, database: &Database, admitted: &Admitted<'_>, request: &rtdb_adapter_api::v1::QueryRequest, selection: Option<&Selection>,
+        &self, database: &Database, admitted: &Admitted<'_>, request: &rtdb_adapter_api::v1::QueryRequest, selection: Option<&Selector>,
     ) -> Result<CatalogStart, AttemptError> {
         let authority = if query_step::needs_tokens(request.track, request.page.is_some()) {
             Some(database.read_tokens())
@@ -551,17 +555,17 @@ impl NativeService {
         let (limit, after) = page_window(request.page.as_ref())?;
         let labels = admitted.scope().map(|scope| &scope.labels);
         let (continuation, issuer) = self.continued_page(authority, after, labels, request_hash).await?;
-        let exact = query_step::reads_at_cut(continuation.is_some(), matches!(selection, Some(Selection::Exactly(_))));
+        let exact = query_step::reads_at_cut(continuation.is_some(), matches!(selection, Some(Selector::At(_))));
         Ok(CatalogStart { scope, request_hash, limit, issuer, continuation, exact })
     }
 
     async fn catalog_statement(
         &self, call: &NativeCall, database: &Arc<Database>, admitted: &Admitted<'_>, request: &rtdb_adapter_api::v1::QueryRequest,
-        selection: Option<&Selection>, start: &CatalogStart,
+        start: &CatalogStart,
     ) -> Result<CatalogStatement, AttemptError> {
         let CatalogStart { continuation, exact, request_hash, .. } = *start;
         let now = self.node().now();
-        let (at, clock, offset) = applied_at(selection, continuation, now)?;
+        let (at, clock, offset) = applied_at(request, continuation, now)?;
         let scoped_clock = continuation.map_or(now, |page| page.clock);
         let AdmittedQuery { read, cut: view_cut, claim: view_claim, reader_scope } =
             self.admit_query(admitted, at, request, now, scoped_clock).await?;
@@ -639,15 +643,15 @@ impl NativeService {
 }
 
 fn catalog_access(
-    admitted: &Admitted<'_>, request: &rtdb_adapter_api::v1::QueryRequest, selection: Option<&Selection>, checks: RankChecks,
+    admitted: &Admitted<'_>, request: &rtdb_adapter_api::v1::QueryRequest, selection: Option<&Selector>, checks: RankChecks,
 ) -> Result<query_step::Progress, Status> {
     let progress = query_step::query_progress(
         *admitted.reader_scope() == ScopeFilter::Unrestricted,
         request.track, request.page.is_some(), request.observe_applied_position,
-        matches!(selection, None | Some(Selection::Latest(_))),
+        matches!(selection, Some(Selector::Latest(_))),
     ).ok_or_else(|| status::unsupported(rtdb_trust::principal::ROW_VISIBILITY))?;
     let lacks_input = query_step::lacks_clear_input(
-        checks.clear_input, request.track, matches!(selection, Some(Selection::Exactly(_))), admitted.scope().is_some(),
+        checks.clear_input, request.track, matches!(selection, Some(Selector::At(_))), admitted.scope().is_some(),
     );
     require_rank_proof(query_w29_step::rank_refusal(lacks_input, checks.artefacts, request.ranked_ivf.is_some()))?;
     Ok(progress)
@@ -689,23 +693,20 @@ fn catalog_trailer(progress: query_step::Progress, view_cut: ReadCut, claim: Opt
     }
 }
 
-/// What a query over the main layer selects, with that layer.
-fn stated_selection(request: &rtdb_adapter_api::v1::QueryRequest) -> Result<(proto::Layer, Option<&Selection>), Status> {
-    let source = request.source.as_ref().ok_or_else(|| status::incorrect("Query requires a Source"))?;
-    let layer = proto::Layer::try_from(source.layer).map_err(|_| status::incorrect("Unknown source layer"))?;
-    require_main_source(layer)?;
-    let selection = source.at.as_ref().and_then(|at| at.selection.as_ref());
-    if query_step::is_empty_at(source.at.is_some(), selection.is_some()) {
-        return Err(status::incorrect("Empty At selector"));
+fn stated_selection(request: &rtdb_adapter_api::v1::QueryRequest) -> Result<Option<&Selector>, Status> {
+    let selection = request.selector.as_ref();
+    match (request.identity.as_ref(), selection) {
+        (Some(Identity::DatabaseId(id)), Some(Selector::At(_) | Selector::MinCut(_))) if id.len() == 16 => Ok(selection),
+        (Some(Identity::ByName(_)), None | Some(Selector::Latest(_) | Selector::AsOfMicros(_))) => Ok(selection),
+        _ => Err(status::incorrect("A statement names its database id for a position and reads by name otherwise")),
     }
-    Ok((layer, selection))
 }
 
 /// What a query selects on an exact replica. Refused where it asks for more than a read at a stated basis.
-fn replica_selection(request: &rtdb_adapter_api::v1::QueryRequest, checks: RankChecks) -> Result<Option<&Selection>, Status> {
-    let (_, selection) = stated_selection(request)?;
+fn replica_selection(request: &rtdb_adapter_api::v1::QueryRequest, checks: RankChecks) -> Result<Option<&Selector>, Status> {
+    let selection = stated_selection(request)?;
     if !query_step::serves_exact_read(
-        matches!(selection, Some(Selection::Exactly(_) | Selection::AtLeast(_))),
+        matches!(selection, Some(Selector::At(_) | Selector::MinCut(_))),
         request.track, request.scoped_hold.is_some(), request.observe_applied_position,
         query_w29_step::asks_rank_proof(checks.clear_input, checks.artefacts, request.ranked_ivf.is_some()),
     ) {
@@ -756,19 +757,26 @@ fn page_order_changed() -> Status {
 }
 
 fn applied_at(
-    selection: Option<&Selection>,
+    request: &rtdb_adapter_api::v1::QueryRequest,
     continuation: Option<PageToken>,
     now: Timestamp,
 ) -> Result<(ReadSelector, Timestamp, u64), Status> {
-    let read_basis = |basis: &proto::Basis| Basis::from_bytes(&basis.value).map_err(rtdb_wire::grpc::anomaly);
+    let read_basis = |position| {
+        let Some(Identity::DatabaseId(id)) = request.identity.as_ref() else {
+            return Err(status::incorrect("A query position requires a database id"));
+        };
+        let database = id.as_ref().try_into().map_err(|_| status::incorrect("A database id holds 16 bytes"))?;
+        Ok(Basis::new(database, position))
+    };
     Ok(match continuation {
         Some(page) => (ReadSelector::exact(page.basis), page.clock, page.offset),
-        None => match selection {
-            None | Some(Selection::Latest(_)) => (ReadSelector::latest(), now, 0),
-            Some(Selection::AtLeast(basis)) => (ReadSelector::at_least(read_basis(basis)?), now, 0),
-            Some(Selection::Exactly(basis)) => (ReadSelector::exact(read_basis(basis)?), now, 0),
-            Some(Selection::Linearizable(_)) => (ReadSelector::linearizable(), now, 0),
-            Some(Selection::AsOfMicros(time)) => (ReadSelector::as_of(Timestamp(*time)), Timestamp(*time), 0),
+        None => match request.selector.as_ref() {
+            None => (ReadSelector::linearizable(), now, 0),
+            Some(Selector::Latest(_)) => (ReadSelector::latest(), now, 0),
+            Some(Selector::MinCut(position)) => (ReadSelector::at_least(read_basis(*position)?), now, 0),
+            Some(Selector::At(position)) => (ReadSelector::exact(read_basis(*position)?), now, 0),
+            Some(Selector::AsOfMicros(time)) => (ReadSelector::as_of(Timestamp(*time)), Timestamp(*time), 0),
+            Some(Selector::Speculative(_)) => return Err(status::incorrect("A statement cannot read a speculative head")),
         },
     })
 }
@@ -828,6 +836,9 @@ mod tests {
         let first = fingerprint(&request);
         request.page = Some(proto::Page { limit: 1, after: vec![3] });
         assert_eq!(first, fingerprint(&request));
+        request.selector = Some(Selector::At(42));
+        assert_ne!(first, fingerprint(&request));
+        request.selector = None;
         request.sql = "SELECT _id FROM items ORDER BY _id DESC".into();
         assert_ne!(first, fingerprint(&request));
     }

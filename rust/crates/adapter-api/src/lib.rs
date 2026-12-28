@@ -46,20 +46,23 @@ pub mod v1 {
             let Self {
                 database: _, identity, selector, queries, require_cut_evidence, writer_epoch, wait_millis,
                 report_work, require_audit_proof, max_page_bytes, request_query_witnesses, signed_cut, unwitnessed,
-                join, expect_versions, lookup, source, sql, params_ipc, track, page, require_clear_rank_input,
+                join, expect_versions, lookup, sql, params_ipc, track, page, require_clear_rank_input,
                 observe_applied_position, verify_ranked_artefacts, ranked_ivf, scoped_hold,
             } = self;
-            let structured = identity.is_some() || selector.is_some() || !queries.is_empty() || *require_cut_evidence
+            let structured = !queries.is_empty() || *require_cut_evidence
                 || writer_epoch.is_some() || *wait_millis != 0 || *report_work || *require_audit_proof
                 || max_page_bytes.is_some() || *request_query_witnesses || signed_cut.is_some() || *unwitnessed
                 || join.is_some() || expect_versions.is_some() || lookup.is_some();
-            let statement = source.is_some() || !sql.is_empty() || params_ipc.is_some() || *track || page.is_some()
+            let statement = !sql.is_empty() || params_ipc.is_some() || *track || page.is_some()
                 || require_clear_rank_input.is_some() || *observe_applied_position || verify_ranked_artefacts.is_some()
                 || ranked_ivf.is_some() || scoped_hold.is_some();
-            match (structured, statement) {
-                (true, false) => Some(QueryProgram::Structured),
-                (false, true) => Some(QueryProgram::Statement),
-                (true, true) | (false, false) => None,
+            use query_request::Selector;
+            match (structured, statement, selector) {
+                (true, true, _) | (_, true, Some(Selector::Speculative(_))) => None,
+                (_, false, Some(Selector::Latest(_) | Selector::AsOfMicros(_))) => None,
+                (false, true, _) => Some(QueryProgram::Statement),
+                (false, false, None) if identity.is_none() => None,
+                (_, false, _) => Some(QueryProgram::Structured),
             }
         }
     }
@@ -68,10 +71,15 @@ pub mod v1 {
     fn query_rejects_mixed_programs_before_admission() {
         let mut query = QueryRequest { database: "db".into(), ..Default::default() };
         assert_eq!(query.program(), None);
+        query.identity = Some(query_request::Identity::ByName(tables::Empty {}));
+        assert_eq!(query.program(), Some(QueryProgram::Structured));
+        query.selector = Some(query_request::Selector::Latest(tables::Empty {}));
+        assert_eq!(query.program(), None);
         query.sql = "select 1".into();
         assert_eq!(query.program(), Some(QueryProgram::Statement));
         query.queries.push(tables::Query::default());
         assert_eq!(query.program(), None);
+        query.selector = Some(query_request::Selector::At(4));
         query.sql.clear();
         assert_eq!(query.program(), Some(QueryProgram::Structured));
         query.params_ipc = Some(Vec::new());

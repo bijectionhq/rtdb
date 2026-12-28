@@ -730,7 +730,7 @@ async fn adapter_read_entry_returns_the_surviving_head_on_the_same_exchange() {
         move |received: DecodedRead| async move {
             assert_eq!(received.database.map(to_wire).as_deref(), request.named_database());
             assert_eq!(received.name, request.database);
-            assert_eq!(received.at, typed_wire::ReadAt::from_wire(request.selector.as_ref()));
+            assert_eq!(received.at, typed_wire::ReadAt::from_wire(request.selector.as_ref()).unwrap());
             Err(reason)
         }
     };
