@@ -57475,6 +57475,7 @@
         "rtdb_history::pin_charge::arm_fence_active": "rust/crates/history/src/pin_charge.rs",
         "rtdb_history::pin_charge::charged": "rust/crates/history/src/pin_charge.rs",
         "rtdb_history::pin_charge::count_step": "rust/crates/history/src/pin_charge.rs",
+        "rtdb_history::pin_charge::replay_enrollment": "rust/crates/history/src/pin_charge.rs",
         "rtdb_history::pin_charge::default_slots": "rust/crates/history/src/pin_charge.rs",
         "rtdb_history::pin_charge::earliest_end": "rust/crates/history/src/pin_charge.rs",
         "rtdb_history::pin_charge::enrollment_notice_valid": "rust/crates/history/src/pin_charge.rs",
@@ -57525,6 +57526,34 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "history_retry_ignores_notice": {
+          "function": "rtdb_history::pin_charge::replay_enrollment",
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "if at != asked || !started || !early",
+          "replace": "if at != asked || !started",
+          "defect": "Replays an enrollment at or after its warning."
+        },
+        "history_retry_changes_generation": {
+          "function": "rtdb_history::pin_charge::replay_enrollment",
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "return None; }\n    generation",
+          "replace": "return None; }\n    Some(asked)",
+          "defect": "Returns the requested cursor as the enrollment generation."
+        },
+        "history_retry_ignores_cursor": {
+          "function": "rtdb_history::pin_charge::replay_enrollment",
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "if at != asked || !started || !early",
+          "replace": "if !started || !early",
+          "defect": "Replays a grant for another cursor."
+        },
+        "history_retry_replays_feed_hold": {
+          "function": "rtdb_history::pin_charge::replay_enrollment",
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "if at != asked || !started || !early",
+          "replace": "if at != asked || !early",
+          "defect": "Replays a feed hold without an enrollment start."
+        },
         "history_field_headers_exclude_empty_fields": {
           "function": "rtdb_history::proof::proof_w45_step::field_headers_fit",
           "file": "rust/crates/history/src/proof_w45_step.rs",

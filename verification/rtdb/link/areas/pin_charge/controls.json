@@ -1,5 +1,12 @@
 [
   {
+    "name": "replay_during_notice",
+    "file": "rust/crates/history/src/pin_charge.rs",
+    "find": "if started && early && cursor == asked { generation }",
+    "replace": "if started && cursor == asked { generation }",
+    "theorem": "link_replay_enrollment_spec"
+  },
+  {
     "name": "placement_keeps_equality",
     "file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs",
     "find": "Some(lo) => lo < deadline,",

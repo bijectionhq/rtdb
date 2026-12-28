@@ -10,6 +10,14 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: pin_charge = RTDB.Core.PinCharge.replayGrant
+pub open spec fn replay_enrollment_spec(held: Option<u64>, asked: u64, generation: Option<u64>, started: bool, early: bool) -> Option<u64> {
+    match held {
+        Some(cursor) => if started && early && cursor == asked { generation } else { None },
+        None => None,
+    }
+}
+
 // lean-link: pin_charge = RTDB.Core.PinCharge.charged
 pub open spec fn charged_spec(live: bool, placement: bool, releases: bool) -> bool {
     live && !(placement && releases)
@@ -39,6 +47,18 @@ pub open spec fn stands_until_spec(expires: i64, held: Option<i64>, fence: Optio
 pub open spec fn stands_spec(end: i64, lo: Option<i64>) -> bool {
     lo matches Some(lo) ==> lo < end
 }
+}
+
+/// Only a repeat of the enrolled cursor before its warning can reuse the original generation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == replay_enrollment_spec(held, asked, generation, started, early),
+    out is Some <==> (started && early && held == Some(asked) && generation is Some),
+    out is Some ==> out == generation,
+))]
+pub fn replay_enrollment(held: Option<u64>, asked: u64, generation: Option<u64>, started: bool, early: bool) -> Option<u64> {
+    let at = held?;
+    if at != asked || !started || !early { return None; }
+    generation
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == default_slots_spec(durable)))]

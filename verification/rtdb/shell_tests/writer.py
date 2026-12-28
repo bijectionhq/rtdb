@@ -2961,7 +2961,10 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
             ("inside its notice a repeat enrollment is a fresh hold, never the old grant",
-             "&& rtdb_domain::lapse::before(window.warn_at, witnessed_upper)", ("&& true",)),
+             "pin.after, after.0, pin.at, pin.cursor_started.is_some(),",
+             ("pin.after, after.0, pin.after, pin.cursor_started.is_some(),", "pin.after, after.0, pin.at, true,")),
+            ("inside its notice a repeat enrollment is a fresh hold, never the old grant",
+             "rtdb_domain::lapse::before(window.warn_at, witnessed_upper),\n        )?);", ("true,\n        )?);",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

@@ -41,6 +41,7 @@
     "proof::policy::settle_pin": "rust/crates/history/src/history_pin/policy.rs",
     "proof::policy::supersedes": "rust/crates/history/src/history_pin/policy.rs",
     "proof::policy::within_arm_fence": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::production::replay_enrollment": "rust/crates/history/src/pin_charge.rs",
     "proof::production::charged": "rust/crates/history/src/pin_charge.rs",
     "proof::production::count_step": "rust/crates/history/src/pin_charge.rs",
     "proof::production::surviving": "rust/crates/history/src/pin_charge.rs",
@@ -308,6 +309,74 @@
       "defect": "Two fences are one arming.",
       "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": " && left.fence.0 == right.fence.0", "replace": ""}],
       "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "same_arming", "category": "postcondition not satisfied"}]
+    },
+    "history_retry_ignores_notice": {
+      "defect": "Replays an enrollment at or after its warning.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "if at != asked || !started || !early",
+          "replace": "if at != asked || !started"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "function": "replay_enrollment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_retry_changes_generation": {
+      "defect": "Returns the requested cursor as the enrollment generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "return None; }\n    generation",
+          "replace": "return None; }\n    Some(asked)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "function": "replay_enrollment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_retry_ignores_cursor": {
+      "defect": "Replays a grant for another cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "if at != asked || !started || !early",
+          "replace": "if !started || !early"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "function": "replay_enrollment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_retry_replays_feed_hold": {
+      "defect": "Replays a feed hold without an enrollment start.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "if at != asked || !started || !early",
+          "replace": "if at != asked || !early"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "function": "replay_enrollment",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_refused_end_is_named_again": {
       "defect": "The refusal of a pin names the end that the witness has reached, so the next request is refused too.",

@@ -19828,7 +19828,7 @@ rust/crates/history/src/history_pin.rs	refused_rejection	shell	Assembles a rejec
 rust/crates/history/src/history_pin.rs	refused_request_refusal	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	rejection	shell	Looks up the tombstone and the refused request, and hands each to its own rejection
 rust/crates/history/src/history_pin.rs	rejects	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
-rust/crates/history/src/history_pin.rs	replay	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
+rust/crates/history/src/history_pin.rs	replay	shell	Projects the original window and witnessed warning check into replay_enrollment and wraps its generation in the grant.
 rust/crates/history/src/history_pin.rs	require_feed_owner	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	require_same_account	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	restore	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps

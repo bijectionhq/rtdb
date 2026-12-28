@@ -10,7 +10,7 @@
         "a cursor pin is superseded only by a later enrollment of a live cursor pin": "held\\.cursor_started\\.is_some\\(\\) && later",
         "a superseding enrollment never lowers the cut and never ends sooner": "later && reads_on\\(held, pin\\) && held\\.expires\\.0 <= pin\\.expires\\.0",
         "the superseding enrollment replaces the old hold whole": "Some\\(held\\) => if supersedes\\(held, \\*pin\\) \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(Refused::OtherHold\\) \\}",
-        "inside its notice a repeat enrollment is a fresh hold, never the old grant": "\\(pin\\.cursor_started\\.is_some\\(\\)\\s*&&\\s*pin\\.after\\s*==\\s*Some\\(after\\.0\\)\\s*&&\\s*rtdb_domain::lapse::before\\(window\\.warn_at,\\s*witnessed_upper\\)\\)\\s*\\.then_some\\(Self\\s*\\{\\s*enrollment,\\s*window,\\s*witnessed_upper:\\s*witnessed_upper\\.as_timestamp\\(\\)\\s*\\}\\)"
+        "inside its notice a repeat enrollment is a fresh hold, never the old grant": "let window = CursorPinWindow::from_expiry\\(pin\\.expires\\);\\s*let enrollment = Version\\(pin_charge::replay_enrollment\\(\\s*pin\\.after, after\\.0, pin\\.at, pin\\.cursor_started\\.is_some\\(\\),\\s*rtdb_domain::lapse::before\\(window\\.warn_at, witnessed_upper\\),\\s*\\)\\?\\);\\s*Some\\(Self \\{ enrollment, window, witnessed_upper: witnessed_upper\\.as_timestamp\\(\\) \\}\\)"
       }
     },
     {

@@ -366,11 +366,12 @@ impl CursorPinGrant {
     /// The caller has established liveness and account continuity. At warning,
     /// even the same commit needs a new generation in the original slot.
     pub fn replay(pin: &HistoryPinState, after: Version, witnessed_upper: WitnessedUpper) -> Option<Self> {
-        let enrollment = Version(pin.at?);
         let window = CursorPinWindow::from_expiry(pin.expires);
-        (pin.cursor_started.is_some() && pin.after == Some(after.0)
-            && rtdb_domain::lapse::before(window.warn_at, witnessed_upper))
-            .then_some(Self { enrollment, window, witnessed_upper: witnessed_upper.as_timestamp() })
+        let enrollment = Version(pin_charge::replay_enrollment(
+            pin.after, after.0, pin.at, pin.cursor_started.is_some(),
+            rtdb_domain::lapse::before(window.warn_at, witnessed_upper),
+        )?);
+        Some(Self { enrollment, window, witnessed_upper: witnessed_upper.as_timestamp() })
     }
 }
 
@@ -1189,6 +1190,23 @@ mod tests {
             let armed = HistoryPinState { account: None, settling: Some(release), ..held };
             assert_eq!(fold_pin("held", armed, &live, DEFAULT_PIN_LIMITS, None).unwrap(), HistoryPinState { account, ..armed });
         }
+    }
+
+    #[test]
+    fn replay_keeps_only_the_matching_generation_strictly_before_warning() {
+        let pin = HistoryPinState {
+            time: Timestamp(10), expires: Timestamp(1_000_000_000), at: Some(19), after: Some(7),
+            cursor_started: Some(Timestamp(20)), class: PinClass::Read, settling: None, account: None,
+        };
+        let window = CursorPinWindow::from_expiry(pin.expires);
+        let before = WitnessedUpper::from_widened(Timestamp(window.warn_at.0 - 1));
+        let replay = |held: HistoryPinState| CursorPinGrant::replay(&held, Version(7), before);
+        assert_eq!(replay(pin), Some(CursorPinGrant { enrollment: Version(19), window, witnessed_upper: before.as_timestamp() }));
+        assert_eq!(replay(HistoryPinState { at: None, ..pin }), None);
+        assert_eq!(replay(HistoryPinState { after: None, ..pin }), None);
+        assert_eq!(replay(HistoryPinState { after: Some(8), ..pin }), None);
+        assert_eq!(replay(HistoryPinState { cursor_started: None, ..pin }), None);
+        assert_eq!(CursorPinGrant::replay(&pin, Version(7), WitnessedUpper::from_widened(window.warn_at)), None);
     }
 
     #[test]

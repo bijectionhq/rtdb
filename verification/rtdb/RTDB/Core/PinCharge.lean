@@ -518,6 +518,22 @@ A pre-warning repeat keeps the original generation even after unrelated writes. 
 def replayEnrollment (held asked generation warning upper : Nat) : Option Nat :=
   if held = asked ∧ upper < warning then some generation else none
 
+/-- A missing cursor, start or generation cannot yield a grant.
+The caller compares the witnessed upper bound with the original warning. -/
+def replayGrant (held : Option Nat) (asked : Nat) (generation : Option Nat) (started early : Bool) : Option Nat :=
+  if started = true ∧ early = true ∧ held = some asked then generation else none
+
+theorem replayGrant_iff (held : Option Nat) (asked : Nat) (generation : Option Nat) (started early : Bool) (atVersion : Nat) :
+    replayGrant held asked generation started early = some atVersion ↔
+      started = true ∧ early = true ∧ held = some asked ∧ generation = some atVersion := by
+  unfold replayGrant
+  split <;> grind
+
+theorem enrolled_retry (held asked generation warning upper : Nat) :
+    replayGrant (some held) asked (some generation) true (decide (upper < warning)) =
+      replayEnrollment held asked generation warning upper := by
+  simp [replayGrant, replayEnrollment, and_comm]
+
 theorem retry_keeps_generation (after generation warning upper : Nat) (early : upper < warning) :
     replayEnrollment after after generation warning upper = some generation ∧
     replayEnrollment after after generation warning warning = none := by

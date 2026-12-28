@@ -25,6 +25,10 @@ theorem link_still_live_spec (lo : Option Int) (deadline : Int) :
     still_live_spec lo deadline ↔ RTDB.Core.PinSettlement.Closed.holds lo (some deadline) = true := by
   cases lo <;> simp [still_live_spec, RTDB.Core.PinSettlement.Closed.holds, Logkeeper.Lease.liveAt_iff]
 
+theorem link_replay_enrollment_spec (held : Option Nat) (asked : Nat) (generation : Option Nat) (started early : Bool) :
+    replay_enrollment_spec held asked generation started early = replayGrant held asked generation started early := by
+  cases held <;> cases started <;> cases early <;> simp [replay_enrollment_spec, replayGrant]
+
 theorem link_charged_spec (live placement ends : Bool) :
     charged_spec live placement ends ↔ charged live placement ends = true := by
   cases live <;> cases placement <;> cases ends <;> simp [charged_spec, charged]
