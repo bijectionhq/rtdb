@@ -10,19 +10,12 @@ pub use crate::scan_budget::{
     DEFAULT_MAX_CONCURRENT_SCANS, LaneConcurrencyGate, LaneConcurrencyLimits, LaneConcurrencySnapshot,
     LanePermit, ScanAdmissionBudget, TrafficLane,
 };
-use bijection_effects::Tick;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{Scan, access::TableKeys};
 use rtdb_storage_encoding::id::Iid;
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{CatalogSnapshot, QueryContext};
-
-fn check_deadline(deadline: Option<Tick>, now: Tick) -> Result<()> {
-    scan_admission_step::deadline_result(deadline.map(|cutoff| now < cutoff)).map_err(|()| {
-        Anomaly::from_code(crate::errors::DEADLINE_EXCEEDED, "The request deadline expired before scan admission")
-    })
-}
+use crate::{CatalogSnapshot, QueryContext, scan_budget::check_deadline};
 
 /// The IIDs the scan's `_id` predicate selects, under the key of the database the catalog captured for it.
 pub(crate) struct ScanParameters<'a>(pub(crate) rtdb_eval::Parameters<'a>);
@@ -94,6 +87,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::time::{Duration, Instant as StdInstant};
 
+    use bijection_effects::Tick;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_fold_persisted::read::over_bare_snapshot;
     use rtdb_plan::Scan;

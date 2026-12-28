@@ -1,6 +1,6 @@
 //! Consequences of composing the decisions in the mounted callers.
 
-use crate::{client_input_step, patch_step, scan_admission_step, terminal_step, time_step};
+use crate::{client_input_step, patch_step, scan_admission_step, scan_budget_step, terminal_step, time_step};
 use vstd::prelude::*;
 
 verus! {
@@ -21,7 +21,7 @@ fn patch_recovers_instant(seconds: i64, fraction: u32) -> (out: Option<(i64, u32
 }
 
 proof fn explicit_points_survive_every_live_admission(before: Option<bool>, captured: bool)
-    requires scan_admission_step::live(before),
+    requires scan_budget_step::live(before),
     ensures !scan_admission_step::infer(true, captured), before != Some(false),
 {
 }

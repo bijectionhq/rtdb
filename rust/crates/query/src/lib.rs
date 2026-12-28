@@ -94,6 +94,9 @@ pub mod scan_admission;
 #[cfg(feature = "persisted")]
 mod scan_budget;
 #[cfg(feature = "persisted")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod scan_budget_step;
+#[cfg(feature = "persisted")]
 pub mod catalog_relation;
 #[cfg(feature = "persisted")]
 mod trace;

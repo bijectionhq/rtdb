@@ -6742,7 +6742,9 @@ rust/crates/query/src/scan_admission.rs	w22_c19_steps	verus	keep	r-w1-core	W22-C
 rust/crates/query/src/scan_admission/identity.rs	plan_access	verus	keep	r-w4-query	Scan identity parameters preserve the admitted identity and reject invalid cells (plan_access)	inferred	active
 rust/crates/query/src/scan_admission/identity.rs	w19_c07_steps	verus	keep	r-w1-core	Identity parameters for key selections in admitted scans (w19_c07_steps)	inferred	active
 rust/crates/query/src/scan_admission/identity.rs	w22_c19_steps	verus	keep	r-w4-query	Dispatches scalar and list identity parameters by id_source and array_source.	design	active
-rust/crates/query/src/scan_admission_step.rs	w22_c19_steps	verus	keep	r-w4-query	Deadline and permit admission, point inference and identity routing under RTDB.Query.ReadAdmission.castArrow and readListCells (link plan_access).	design	active
+rust/crates/query/src/scan_admission_step.rs	w22_c19_steps	verus	keep	r-w4-query	Permit admission, point inference and identity routing under RTDB.Query.ReadAdmission.castArrow and readListCells (link plan_access).	design	active
+rust/crates/query/src/scan_budget.rs	w22_c19_steps	verus	keep	r-w1-core	W22-C19: Row ranks, patch endpoints, scan admission, terminal counters and client input. (w22_c19_steps)	inferred	active
+rust/crates/query/src/scan_budget_step.rs	w22_c19_steps	verus	keep	r-w4-query	A request is admitted before its deadline and never at or after it.	design	active
 rust/crates/query/src/sections/index_seek.rs	written_value	verus	keep	r-w1-core	Written values have a lawful order for ordered index constraints (written_value)	inferred	active
 rust/crates/query/src/sections/index_seek/written_value.rs	written_value	verus	keep	r-w1-core	Written values have a lawful order for ordered index constraints (written_value)	design	active
 rust/crates/plan/src/sections/access.rs	plan_properties	verus	keep	r-w4-query	Section planning preserves admitted properties and hides data-dependent rejection reasons from restricted readers (plan_properties)	inferred	active

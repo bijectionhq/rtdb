@@ -28147,10 +28147,7 @@ rust/crates/query/src/scan/open.rs	remaining	shell	Reports the pending bound bef
 rust/crates/query/src/scan/open.rs	resolve_window	shell	Collects every successful batch before publishing a window.
 rust/crates/query/src/scan/open.rs	text_scorer	shell	Resolves the probe and analyzer and retrieves the admitted scorer.
 rust/crates/query/src/scan/open.rs	window_batches	shell	Binds and projects one window and collects its batches before publication.
-rust/crates/query/src/scan_admission.rs	admit	shell	Checks the deadline before asking the lane gate for a permit.
 rust/crates/query/src/scan_admission.rs	admit_scan	shell	Forwards the clock sample to the selected budget and wraps the permit or deadline refusal.
-rust/crates/query/src/scan_admission.rs	check_deadline	shell	Maps the clock comparison through deadline_result to the deadline anomaly.
-rust/crates/query/src/scan_admission.rs	default	shell	Uses the host default capacity.
 rust/crates/query/src/scan_admission.rs	inferred_iids	shell	Passes successful snapshot inventories to TableKeys and projects row keys.
 rust/crates/query/src/scan_admission.rs	normalize	shell	Requires the table and applies points only from the selected inference source.
 rust/crates/query/src/scan_admission.rs	require_table	shell	Checks the captured catalog and partition pins in the order locked by sql-pinned-capture.
@@ -38027,6 +38024,9 @@ rust/crates/query/src/scan_admission/identity.rs	arrow_parameter_id	shell	Reads 
 rust/crates/query/src/scan_admission/identity.rs	arrow_uuid	shell	Reads the Arrow representation selected by uuid_cell
 rust/crates/query/src/scan_admission/identity.rs	id	shell	Passes the bound cell and cast request to id_source and invokes the chosen decoder.
 rust/crates/query/src/scan_admission/identity.rs	identity_parameter_cell	shell	Requests a physical cell when access_step::plain_run accepts the metadata
+rust/crates/query/src/scan_budget.rs	admit	shell	asks check_deadline and then the lane gate for a permit
+rust/crates/query/src/scan_budget.rs	check_deadline	shell	compares the clock with the deadline; scan_budget_step::deadline_result decides
+rust/crates/query/src/scan_budget.rs	default	shell	uses the host default capacity
 rust/crates/reclaim-ledger/src/collection.rs	require_independent_child	shell	judge_children decides from what show_successor read; anything but an own root or a disposal is refused
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	first_retained	shell	first_retained of the verified log_retirement_step decides from the fields of the row
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	request	shell	trim_intent of the verified log_retirement_step decides the new intent

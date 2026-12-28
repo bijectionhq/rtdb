@@ -1,4 +1,4 @@
-//! Deadline precedence, permit propagation, identity parameters and optional point inference.
+//! Permit propagation, identity parameters and optional point inference.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -20,8 +20,6 @@ pub(super) enum ArraySource<T> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn live(before: Option<bool>) -> bool { before != Some(false) }
-
 pub open spec fn infer(points: bool, captured: bool) -> bool { !points && captured }
 
 // lean-link: plan_access = RTDB.Query.ReadAdmission.castArrow
@@ -67,20 +65,6 @@ pub(super) fn array_source<T>(cell: Option<(T, Option<bool>)>) -> Option<ArraySo
         Some((_, Some(true))) => Some(ArraySource::Null),
         Some((c, Some(false))) => Some(ArraySource::Cells(c)),
     }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == live(before),
-))]
-pub(crate) fn deadline_live(before: Option<bool>) -> bool {
-    match before { Some(early) => early, None => true }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures (out is Ok) == live(before),
-))]
-pub(crate) fn deadline_result(before: Option<bool>) -> Result<(), ()> {
-    if deadline_live(before) { Ok(()) } else { Err(()) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -89612,8 +89612,6 @@
         "rtdb_query::scan::open::open_w51_step::residual": "rust/crates/query/src/scan/open/open_w51_step.rs",
         "rtdb_query::scan::open::open_w51_step::scan_bytes": "rust/crates/query/src/scan/open/open_w51_step.rs",
         "rtdb_query::scan_admission::scan_admission_step::array_source": "rust/crates/query/src/scan_admission_step.rs",
-        "rtdb_query::scan_admission::scan_admission_step::deadline_live": "rust/crates/query/src/scan_admission_step.rs",
-        "rtdb_query::scan_admission::scan_admission_step::deadline_result": "rust/crates/query/src/scan_admission_step.rs",
         "rtdb_query::scan_admission::scan_admission_step::has_points": "rust/crates/query/src/scan_admission_step.rs",
         "rtdb_query::scan_admission::scan_admission_step::id_source": "rust/crates/query/src/scan_admission_step.rs",
         "rtdb_query::scan_admission::scan_admission_step::inference_source": "rust/crates/query/src/scan_admission_step.rs",
@@ -89621,6 +89619,8 @@
         "rtdb_query::scan_admission::scan_admission_step::metered": "rust/crates/query/src/scan_admission_step.rs",
         "rtdb_query::scan_admission::scan_admission_step::should_infer": "rust/crates/query/src/scan_admission_step.rs",
         "rtdb_query::scan_admission::scan_admission_step::unmetered": "rust/crates/query/src/scan_admission_step.rs",
+        "rtdb_query::scan_budget_step::deadline_live": "rust/crates/query/src/scan_budget_step.rs",
+        "rtdb_query::scan_budget_step::deadline_result": "rust/crates/query/src/scan_budget_step.rs",
         "rtdb_query::sections::batch::batch_step::independent_query": "rust/crates/query/src/sections/batch/batch_step.rs",
         "rtdb_query::sections::batch::batch_step::record_direct": "rust/crates/query/src/sections/batch/batch_step.rs",
         "rtdb_query::sections::filter::cells::cells_step::arrow_scale": "rust/crates/query/src/sections/filter/cells/cells_step.rs",
@@ -91113,15 +91113,15 @@
           "replace": "Some(c) if cast => IdSource::Typed(c)",
           "defect": "Decodes a requested UUID cast as a native identity."
         },
-        "w22_c19_scan_admission_deadline_live": {
-          "function": "rtdb_query::scan_admission::scan_admission_step::deadline_live",
-          "file": "rust/crates/query/src/scan_admission_step.rs",
+        "w22_c19_scan_budget_deadline_live": {
+          "function": "rtdb_query::scan_budget_step::deadline_live",
+          "file": "rust/crates/query/src/scan_budget_step.rs",
           "find": "    match before { Some(early) => early, None => true }\n",
           "replace": "    match before { Some(early) => early, None => false }\n"
         },
-        "w22_c19_scan_admission_deadline_result": {
-          "function": "rtdb_query::scan_admission::scan_admission_step::deadline_result",
-          "file": "rust/crates/query/src/scan_admission_step.rs",
+        "w22_c19_scan_budget_deadline_result": {
+          "function": "rtdb_query::scan_budget_step::deadline_result",
+          "file": "rust/crates/query/src/scan_budget_step.rs",
           "find": "    if deadline_live(before) { Ok(()) } else { Err(()) }\n",
           "replace": "    if deadline_live(before) { Err(()) } else { Ok(()) }\n"
         },

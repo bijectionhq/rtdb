@@ -5,6 +5,7 @@
     "rust/crates/value/src/time.rs",
     "rust/crates/plan/src/patch.rs",
     "rust/crates/query/src/scan_admission.rs",
+    "rust/crates/query/src/scan_budget.rs",
     "rust/crates/query/src/scan_admission/identity.rs",
     "rust/crates/cell/src/lifecycle/seats/terminal.rs",
     "rust/crates/columnar/src/client_input.rs"
@@ -29,8 +30,8 @@
     "proof::patch_step::timestamp_parts": "rust/crates/plan/src/patch_step.rs",
     "proof::patch_step::clock": "rust/crates/plan/src/patch_step.rs",
     "proof::laws::patch_recovers_instant": "verification/verus/w22_c19_steps/laws.rs",
-    "proof::scan_admission_step::deadline_live": "rust/crates/query/src/scan_admission_step.rs",
-    "proof::scan_admission_step::deadline_result": "rust/crates/query/src/scan_admission_step.rs",
+    "proof::scan_budget_step::deadline_live": "rust/crates/query/src/scan_budget_step.rs",
+    "proof::scan_budget_step::deadline_result": "rust/crates/query/src/scan_budget_step.rs",
     "proof::scan_admission_step::metered": "rust/crates/query/src/scan_admission_step.rs",
     "proof::scan_admission_step::unmetered": "rust/crates/query/src/scan_admission_step.rs",
     "proof::scan_admission_step::should_infer": "rust/crates/query/src/scan_admission_step.rs",
@@ -247,35 +248,35 @@
         }
       ]
     },
-    "w22_c19_scan_admission_deadline_live": {
+    "w22_c19_scan_budget_deadline_live": {
       "defect": "Expires an undated request.",
       "mutate": [
         {
-          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "file": "rust/crates/query/src/scan_budget_step.rs",
           "find": "    match before { Some(early) => early, None => true }\n",
           "replace": "    match before { Some(early) => early, None => false }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "file": "rust/crates/query/src/scan_budget_step.rs",
           "function": "deadline_live",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w22_c19_scan_admission_deadline_result": {
+    "w22_c19_scan_budget_deadline_result": {
       "defect": "Inverts the deadline decision.",
       "mutate": [
         {
-          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "file": "rust/crates/query/src/scan_budget_step.rs",
           "find": "    if deadline_live(before) { Ok(()) } else { Err(()) }\n",
           "replace": "    if deadline_live(before) { Err(()) } else { Ok(()) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "file": "rust/crates/query/src/scan_budget_step.rs",
           "function": "deadline_result",
           "category": "postcondition not satisfied"
         }
