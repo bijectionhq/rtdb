@@ -82,11 +82,9 @@ fn finish_footprint(tables: BTreeMap<TableRef, Option<BTreeSet<ClaimRegion>>>) -
             None => { precise.insert(ClaimRegion::Table(table)); }
         }
     }
-    let fits = fits_footprint(&precise);
-    claim_step::bounded(precise, fits).or_else(|| {
-        let fits = fits_footprint(&coarse);
-        claim_step::bounded(coarse, fits)
-    })
+    let precise_fits = fits_footprint(&precise);
+    let coarse_fits = !precise_fits && fits_footprint(&coarse);
+    claim_step::bounded(precise, precise_fits, coarse, coarse_fits)
 }
 
 fn oversized_or_invalid(region: &ClaimRegion) -> bool {
@@ -150,6 +148,26 @@ mod tests {
         let logs = TableRef::new("app", "logs");
         let reads = ClaimFootprint::from_regions([range(&docs, 2, 1), range(&logs, 1, 1), range(&docs, 0, 3)]);
         assert_eq!(reads.regions().unwrap(), &BTreeSet::from([ClaimRegion::Table(docs), range(&logs, 1, 1)]));
+    }
+
+    #[test]
+    fn a_footprint_keeps_the_most_precise_encoding_that_fits() {
+        let ranges = |width: usize| (0..32).map(move |n| ClaimRegion::IndexRange {
+            table: TableRef::new("app", n.to_string()),
+            index: "x".repeat(width),
+            lower: None,
+            upper: None,
+        });
+        let precise = ClaimFootprint::from_regions(ranges(1));
+        assert_eq!(precise.regions().unwrap(), &ranges(1).collect::<BTreeSet<_>>());
+
+        let coarse = ClaimFootprint::from_regions(ranges(600));
+        let tables = ranges(600).map(|region| ClaimRegion::Table(region.table().clone())).collect::<BTreeSet<_>>();
+        assert_eq!(coarse.regions().unwrap(), &tables);
+
+        let wide = (0..32).map(|n| ClaimRegion::Table(TableRef::new("app", format!("{n}{}", "x".repeat(600)))));
+        assert_eq!(ClaimFootprint::from_regions(wide), ClaimFootprint::default());
+        assert_eq!(claim_step::bounded(1, true, 2, true), Some(1));
     }
 
     #[test]

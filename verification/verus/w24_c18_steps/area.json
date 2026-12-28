@@ -876,12 +876,29 @@
       ]
     },
     "w24_c18_claim_bounded": {
-      "defect": "Returns a footprint over its byte allowance.",
+      "defect": "Keeps a whole-table encoding even when neither candidate fits.",
       "mutate": [
         {
           "file": "rust/crates/domain/src/claim/claim_step.rs",
-          "find": "    if fits { Some(regions) } else { None }\n",
-          "replace": "    Some(regions)\n"
+          "find": "else if coarse_fits { Some(coarse) } else { None }",
+          "replace": "else { Some(coarse) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
+          "function": "bounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c18_claim_loses_precision": {
+      "defect": "Discards the detailed regions despite a successful measurement.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
+          "find": "if precise_fits { Some(precise) }",
+          "replace": "if precise_fits { Some(coarse) }"
         }
       ],
       "expect": [

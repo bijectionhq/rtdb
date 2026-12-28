@@ -27881,8 +27881,16 @@
         "w24_c18_claim_bounded": {
           "function": "rtdb_domain::claim::footprint::claim_step::bounded",
           "file": "rust/crates/domain/src/claim/claim_step.rs",
-          "find": "    if fits { Some(regions) } else { None }\n",
-          "replace": "    Some(regions)\n"
+          "find": "else if coarse_fits { Some(coarse) } else { None }",
+          "replace": "else { Some(coarse) }",
+          "defect": "Keeps a whole-table encoding even when neither candidate fits."
+        },
+        "w24_c18_claim_loses_precision": {
+          "function": "rtdb_domain::claim::footprint::claim_step::bounded",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
+          "find": "if precise_fits { Some(precise) }",
+          "replace": "if precise_fits { Some(coarse) }",
+          "defect": "Discards the detailed regions despite a successful measurement."
         },
         "w24_c18_claim_keep_parts": {
           "function": "rtdb_domain::claim::footprint::claim_step::keep_parts",

@@ -10695,7 +10695,7 @@ rust/crates/domain/src/cell.rs	try_from	shell	serde tuple adapter that maps an a
 rust/crates/domain/src/cell_account.rs	parse	shell	operator-names checks the account grammar, unmodified text and ACCOUNT_ID refusal
 rust/crates/domain/src/cell_account.rs	try_from	shell	operator-names checks the entire account is handed to parse
 rust/crates/domain/src/claim/footprint.rs	encoded_len	shell	claim-reads checks that the JSON is written whole before its length is taken
-rust/crates/domain/src/claim/footprint.rs	finish_footprint	shell	claim-reads binds the precise and the coarse claims to claim_step::bounded after each was measured
+rust/crates/domain/src/claim/footprint.rs	finish_footprint	shell	Measures the precise set and, only on failure, its table projection. claim_step::bounded selects the footprint.
 rust/crates/domain/src/claim/footprint.rs	fits_footprint	shell	claim-reads binds the serialized length or failure to footprint_fits
 rust/crates/domain/src/claim/footprint.rs	flush	shell	has nothing to flush
 rust/crates/domain/src/claim/footprint.rs	from_regions	shell	claim-reads binds each region to claim_step::table_allowed and include_region, and the whole to finish_footprint
