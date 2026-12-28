@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use crate::binary_op::BinaryOp;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -77,7 +78,7 @@ pub(crate) fn build_left(direct: bool, left: Option<u64>, right: Option<u64>) ->
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if left_first { (left, right) } else { (right, left) },
 ))]
-pub(crate) fn build_estimates(left_first: bool, left: Option<u64>, right: Option<u64>) -> (Option<u64>, Option<u64>) {
+pub(crate) fn order_pair<T>(left_first: bool, left: T, right: T) -> (T, T) {
     if left_first { (left, right) } else { (right, left) }
 }
 
@@ -118,7 +119,7 @@ pub(crate) fn join_evidence(
 ) -> Option<JoinPlanEvidence> {
     if !record_evidence(estimated, inner) { return None; }
     let build_left = build_left(direct, left, right);
-    let (build_rows, probe_rows) = build_estimates(build_left, left, right);
+    let (build_rows, probe_rows) = order_pair(build_left, left, right);
     let reason = build_reason(build_rows, probe_rows);
     Some(JoinPlanEvidence { build_left, build_rows, probe_rows, reason })
 }
@@ -156,6 +157,37 @@ pub(crate) fn literal_total(total: u64, rows: u64) -> u64 {
 ))]
 pub(crate) fn scan_estimate(empty: bool, rows: Option<u64>) -> Option<u64> {
     if empty { Some(0) } else { rows }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum FilterOperand<T> { Column(T), Constant, Other }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Selectivity<T> { Equality(T), Half, All }
+
+/// Only an equality against a constant needs a distinct-value sketch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match (left, right) {
+        (FilterOperand::Column(id), FilterOperand::Constant)
+        | (FilterOperand::Constant, FilterOperand::Column(id)) => match op {
+            BinaryOp::Eq => Selectivity::Equality(id),
+            BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq => Selectivity::Half,
+            _ => Selectivity::All,
+        },
+        _ => Selectivity::All,
+    },
+))]
+pub(crate) fn selectivity<T>(op: BinaryOp, left: FilterOperand<T>, right: FilterOperand<T>) -> Selectivity<T> {
+    use FilterOperand::{Column, Constant};
+    let id = match (left, right) {
+        (Column(id), Constant) | (Constant, Column(id)) => id,
+        _ => return Selectivity::All,
+    };
+    match op {
+        BinaryOp::Eq => Selectivity::Equality(id),
+        BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq => Selectivity::Half,
+        _ => Selectivity::All,
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

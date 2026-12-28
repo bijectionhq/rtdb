@@ -89,7 +89,7 @@ pub(crate) fn joined_rows(left: Option<u64>, right: Option<u64>, equijoin: bool,
     requires values > 0,
     ensures out == shared(rows as int, values as int),
 ))]
-fn share(rows: u64, values: u64) -> u64 {
+pub(crate) fn share(rows: u64, values: u64) -> u64 {
     if rows == 0 { return 0; }
     #[cfg(verus_keep_ghost)]
     proof! { assert((rows - 1) / values as int <= rows - 1) by (nonlinear_arith) requires rows >= 1, values >= 1; }

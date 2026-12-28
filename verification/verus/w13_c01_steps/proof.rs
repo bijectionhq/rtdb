@@ -8,6 +8,8 @@ mod mutation_encoding_step;
 mod birth_records_step;
 #[path = "../../../rust/crates/keys/src/family_secrets/family_secrets_step.rs"]
 mod family_secrets_step;
+#[path = "../../../rust/crates/plan/src/binary_op.rs"]
+mod binary_op;
 #[path = "../../../rust/crates/plan/src/optimize_step.rs"]
 mod optimize_step;
 #[path = "../../../rust/crates/reclaim-ledger/src/seal_archive_step.rs"]

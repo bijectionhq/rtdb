@@ -55,11 +55,12 @@
     "proof::optimize_step::build_reason": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::input_rank": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::build_left": "rust/crates/plan/src/optimize_step.rs",
-    "proof::optimize_step::build_estimates": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::order_pair": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::record_evidence": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::outer_join_run": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::order_run": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::selection_passes": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::selectivity": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::literal_total": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::scan_estimate": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::equality_divisor": "rust/crates/plan/src/optimize_step.rs",
@@ -750,8 +751,8 @@
         }
       ]
     },
-    "w13_c01_optimize_build_estimates": {
-      "defect": "Reports probe rows for the left build.",
+    "w13_c01_optimize_order_pair": {
+      "defect": "Swaps an already ordered pair of join keys or build estimates.",
       "mutate": [
         {
           "file": "rust/crates/plan/src/optimize_step.rs",
@@ -762,7 +763,7 @@
       "expect": [
         {
           "file": "rust/crates/plan/src/optimize_step.rs",
-          "function": "build_estimates",
+          "function": "order_pair",
           "category": "postcondition not satisfied"
         }
       ]
@@ -865,6 +866,23 @@
         {
           "file": "rust/crates/plan/src/optimize_step.rs",
           "function": "scan_estimate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_optimize_selectivity": {
+      "defect": "The planner reads a column sketch for inequality instead of equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    match op {\n        BinaryOp::Eq => Selectivity::Equality(id),",
+          "replace": "    match op {\n        BinaryOp::NotEq => Selectivity::Equality(id),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "selectivity",
           "category": "postcondition not satisfied"
         }
       ]

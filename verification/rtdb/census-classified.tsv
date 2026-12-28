@@ -26274,7 +26274,6 @@ rust/crates/plan/src/optimize.rs	below_projection	shell	tries projection movemen
 rust/crates/plan/src/optimize.rs	bound	shell	tries bound fusion before the unsorted bound rule
 rust/crates/plan/src/optimize.rs	build	shell	constructs the requested logical or physical join
 rust/crates/plan/src/optimize.rs	choose_inputs	shell	applies keep_order to sorted and unknown estimates
-rust/crates/plan/src/optimize.rs	column_constant	shell	matches a column compared with a literal or parameter
 rust/crates/plan/src/optimize.rs	column_distinct	shell	looks up the originating column sketch
 rust/crates/plan/src/optimize.rs	column_origin	shell	traces an unchanged column to its source scan
 rust/crates/plan/src/optimize.rs	connected_groups	shell	joins each connected group and partitions its remaining predicates
@@ -26288,20 +26287,20 @@ rust/crates/plan/src/optimize.rs	direct_equijoin	shell	checks conjunctions and o
 rust/crates/plan/src/optimize.rs	direct_join_columns	shell	extracts a pair of direct comparable column references
 rust/crates/plan/src/optimize.rs	direct_join_key	shell	checks the supported scalar key types
 rust/crates/plan/src/optimize.rs	estimate_groups	shell	bounds group count using distinct sketches and input rows
-rust/crates/plan/src/optimize.rs	estimate_join	shell	combines literal and statistical join estimates
+rust/crates/plan/src/optimize.rs	estimate_join	shell	Looks up the sketches for the keys from order_pair and passes their join_cardinality to joined_rows when literal counts are unavailable.
 rust/crates/plan/src/optimize.rs	estimate_operator	shell	dispatches aggregate, filter, limit and join estimates
 rust/crates/plan/src/optimize.rs	estimate_scan	shell	combines scan predicates and applies empty point-set evidence
 rust/crates/plan/src/optimize.rs	estimated_rows	shell	dispatches leaf and pass-through cardinality estimates
-rust/crates/plan/src/optimize.rs	filter_divisor	shell	chooses the comparison divisor using the equality sketch
-rust/crates/plan/src/optimize.rs	filtered_rows	shell	combines selectivity estimates for predicates
+rust/crates/plan/src/optimize.rs	filter_operand	shell	Projects a column ID, literal or parameter, or other expression into FilterOperand for selectivity.
+rust/crates/plan/src/optimize.rs	filtered_rows	shell	Walks conjunctions with smaller_estimate, reads the sketch requested by selectivity and rounds the selected share up.
 rust/crates/plan/src/optimize.rs	flatten	shell	collects leaves and conjuncts in traversal order
 rust/crates/plan/src/optimize.rs	fused	shell	recurses through projections to combine adjacent bounds
 rust/crates/plan/src/optimize.rs	is_i64_key	shell	checks the optional or direct integer key type
 rust/crates/plan/src/optimize.rs	join	shell	moves join conditions or assembles build evidence for a joined input
-rust/crates/plan/src/optimize.rs	join_distinct	shell	retrieves distinct estimates for opposing join keys
+rust/crates/plan/src/optimize.rs	join_distinct	shell	Looks up the keys from order_pair in left then right input order and passes both sketches to join_cardinality.
 rust/crates/plan/src/optimize.rs	join_inputs	shell	extracts join children or ranks candidate leaves
 rust/crates/plan/src/optimize.rs	literal_column	shell	locates the literal column and validates its cells
-rust/crates/plan/src/optimize.rs	literal_equijoin_rows	shell	counts equal non-null pairs in small literal inputs
+rust/crates/plan/src/optimize.rs	literal_equijoin_rows	shell	Reads the literal columns from order_pair and counts equal non-null pairs in small literal inputs.
 rust/crates/plan/src/optimize.rs	literal_fetch	shell	converts a literal numeric fetch to an unsigned row bound
 rust/crates/plan/src/optimize.rs	literal_i64_keys	shell	traces a literal key through unchanged projections
 rust/crates/plan/src/optimize.rs	literal_source	shell	checks projected key type preservation

@@ -6,7 +6,7 @@ use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value
 
 use crate::{Ids, PhysicalNode, Scan, ScanPath, with_children};
 use crate::can_fail::decides;
-use crate::row_estimate::{group_product, join_cardinality, joined_rows, smaller_estimate};
+use crate::row_estimate::{group_product, join_cardinality, joined_rows, share, smaller_estimate};
 use crate::rules::{self, EqualityClasses, Rewrite, has_volatile_input, reorderable_join};
 #[path = "optimize_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -344,7 +344,7 @@ fn estimate_join(left: &Relation, right: &Relation, condition: Option<&Expr>, st
     let equijoin = condition.is_some_and(|expr| direct_equijoin(expr, left.schema(), right.schema()));
     let key_values = match condition.and_then(direct_join_columns) {
         Some((a, b)) if equijoin => {
-            let (left_key, right_key) = if left.schema().get(a).is_some() { (a, b) } else { (b, a) };
+            let (left_key, right_key) = step::order_pair(left.schema().get(a).is_some(), a, b);
             let left_values = column_distinct(left, left_key, statistics)?;
             let right_values = column_distinct(right, right_key, statistics)?;
             join_cardinality(left_values, right_values)
@@ -367,29 +367,24 @@ fn filtered_rows(rows: Option<u64>, predicate: &Expr, distinct: &mut dyn FnMut(C
         Expr::Literal(Value::Bool(false) | Value::Null) => Ok(Some(0)),
         Expr::Binary { op: BinaryOp::And, left, right } =>
             Ok(smaller_estimate(filtered_rows(rows, left, distinct)?, filtered_rows(rows, right, distinct)?)),
-        Expr::Binary { op, left, right } if column_constant(left, right) || column_constant(right, left) => {
-            let divisor = filter_divisor(op, left, right, distinct)?;
-            Ok(rows.map(|rows| rows.div_ceil(divisor)))
+        Expr::Binary { op, left, right } => {
+            let divisor = match step::selectivity(*op, filter_operand(left), filter_operand(right)) {
+                step::Selectivity::Equality(id) => step::equality_divisor(distinct(id)?),
+                step::Selectivity::Half => 2,
+                step::Selectivity::All => return Ok(rows),
+            };
+            Ok(rows.map(|rows| share(rows, divisor)))
         }
         _ => Ok(rows),
     })
 }
 
-fn filter_divisor(op: &BinaryOp, left: &Expr, right: &Expr, distinct: &mut dyn FnMut(ColumnId) -> Result<Option<u64>>) -> Result<u64> {
-    let column = match (left, right) {
-        (Expr::Column { id, .. }, _) | (_, Expr::Column { id, .. }) => Some(*id),
-        _ => None,
-    };
-    let divisor = match op {
-        BinaryOp::Eq => step::equality_divisor(column.map(distinct).transpose()?.flatten()),
-        BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq => 2,
-        _ => 1,
-    };
-    Ok(divisor)
-}
-
-fn column_constant(column: &Expr, constant: &Expr) -> bool {
-    matches!(column, Expr::Column { .. }) && matches!(constant, Expr::Literal(_) | Expr::Parameter { .. })
+fn filter_operand(expr: &Expr) -> step::FilterOperand<ColumnId> {
+    match expr {
+        Expr::Column { id, .. } => step::FilterOperand::Column(*id),
+        Expr::Literal(_) | Expr::Parameter { .. } => step::FilterOperand::Constant,
+        _ => step::FilterOperand::Other,
+    }
 }
 
 fn direct_equijoin(condition: &Expr, left: &Schema, right: &Schema) -> bool {
@@ -420,7 +415,7 @@ fn direct_join_key(data_type: &LogicalType) -> bool {
 
 fn literal_equijoin_rows(left: &Relation, right: &Relation, condition: Option<&Expr>) -> Option<u64> {
     let (a, b) = direct_join_columns(condition?)?;
-    let (left_key, right_key) = if left.schema().get(a).is_some() { (a, b) } else { (b, a) };
+    let (left_key, right_key) = step::order_pair(left.schema().get(a).is_some(), a, b);
     let (left_rows, left_column) = literal_i64_keys(left, left_key)?;
     let (right_rows, right_column) = literal_i64_keys(right, right_key)?;
     let mut matches = 0;
@@ -555,7 +550,7 @@ fn join_distinct(
 ) -> Result<Option<u64>> {
     Ok(match (statistics.as_mut(), condition.and_then(direct_join_columns)) {
         (Some(statistics), Some((a, b))) if direct => {
-            let (own, others) = if left.schema().get(a).is_some() { (a, b) } else { (b, a) };
+            let (own, others) = step::order_pair(left.schema().get(a).is_some(), a, b);
             join_cardinality(column_distinct(left, own, &mut **statistics)?, column_distinct(right, others, &mut **statistics)?)
         }
         _ => None,
@@ -715,6 +710,25 @@ mod tests {
             from: crate::PatchEndpoint::Default, to: crate::PatchEndpoint::Default,
         };
         assert!(patch.pushdown_barrier());
+    }
+
+    #[test]
+    fn only_constant_equalities_request_a_sketch_even_with_unknown_rows() {
+        let mut requested = Vec::new();
+        let mut sketch = |id| {
+            requested.push(id);
+            Ok(Some(3))
+        };
+        let column = field(7).expression();
+        let parameter = Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::I64) };
+        let reversed = Expr::binary(BinaryOp::Eq, parameter, column.clone());
+        assert_eq!(filtered_rows(None, &reversed, &mut sketch).unwrap(), None);
+        assert_eq!(filtered_rows(Some(10), &reversed, &mut sketch).unwrap(), Some(4));
+        let range = Expr::binary(BinaryOp::LtEq, column.clone(), Expr::Literal(Value::I64(1)));
+        assert_eq!(filtered_rows(Some(u64::MAX), &range, &mut sketch).unwrap(), Some(1u64 << 63));
+        let columns = Expr::binary(BinaryOp::Eq, column, field(8).expression());
+        assert_eq!(filtered_rows(Some(9), &columns, &mut sketch).unwrap(), Some(9));
+        assert_eq!(requested, [ColumnId(7), ColumnId(7)]);
     }
 
     #[test]
@@ -1111,6 +1125,9 @@ mod tests {
         };
         let projected = Arc::new(values(&source, vec![key(1), key(1)])
             .project(vec![NamedExpr { field: a.clone(), expr: source.expression() }]).unwrap());
+        let reversed = Expr::binary(BinaryOp::Eq, a.expression(), b.expression());
+        let left = values(&b, vec![key(1), key(2), key(1)]);
+        assert_eq!(literal_equijoin_rows(&left, &projected, Some(&reversed)), Some(4));
         let parameter = Expr::Parameter { index: 0, data_type: b.data_type.clone() };
         for (keys, intermediate_rows, build_left) in [
             (vec![key(1); 4], 8, false),

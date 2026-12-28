@@ -75506,7 +75506,6 @@
         "rtdb_plan::number_bound::numbered_limit": "rust/crates/plan/src/number_bound.rs",
         "rtdb_plan::number_bound::partition_limit": "rust/crates/plan/src/number_bound.rs",
         "rtdb_plan::one_page::one_page": "rust/crates/plan/src/one_page.rs",
-        "rtdb_plan::optimize::optimize_step::build_estimates": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::build_left": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::build_reason": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::consume_condition": "rust/crates/plan/src/optimize_step.rs",
@@ -75517,12 +75516,14 @@
         "rtdb_plan::optimize::optimize_step::keep_order": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::literal_total": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::opposing_keys": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::order_pair": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::order_run": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::outer_join_run": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::record_evidence": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::reorder_without_stats": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::scan_estimate": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::selection_passes": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::selectivity": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::small_literal": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::output_sources::picked": "rust/crates/plan/src/output_sources.rs",
         "rtdb_plan::output_sources::place_of": "rust/crates/plan/src/output_sources.rs",
@@ -77157,12 +77158,6 @@
           "find": "    !is_volatile && conjunct_count >= 2 && total_count > 0\n}",
           "replace": "    !is_volatile && conjunct_count >= 1 && total_count > 0\n}"
         },
-        "w13_c01_optimize_build_estimates": {
-          "function": "rtdb_plan::optimize::optimize_step::build_estimates",
-          "file": "rust/crates/plan/src/optimize_step.rs",
-          "find": "    if left_first { (left, right) }",
-          "replace": "    if left_first { (right, left) }"
-        },
         "w13_c01_optimize_build_left": {
           "function": "rtdb_plan::optimize::optimize_step::build_left",
           "file": "rust/crates/plan/src/optimize_step.rs",
@@ -77211,6 +77206,12 @@
           "find": "    (a_left && b_right) || (b_left && a_right)",
           "replace": "    a_left && b_right"
         },
+        "w13_c01_optimize_order_pair": {
+          "function": "rtdb_plan::optimize::optimize_step::order_pair",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    if left_first { (left, right) }",
+          "replace": "    if left_first { (right, left) }"
+        },
         "w13_c01_optimize_order_run": {
           "function": "rtdb_plan::optimize::optimize_step::order_run",
           "file": "rust/crates/plan/src/optimize_step.rs",
@@ -77246,6 +77247,12 @@
           "file": "rust/crates/plan/src/optimize_step.rs",
           "find": "    upper_decides && !lower_decides",
           "replace": "    upper_decides"
+        },
+        "w13_c01_optimize_selectivity": {
+          "function": "rtdb_plan::optimize::optimize_step::selectivity",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "(Column(id), Constant) | (Constant, Column(id)) => id,",
+          "replace": "(Column(id), Constant) => id,"
         },
         "w13_c01_optimize_small_literal": {
           "function": "rtdb_plan::optimize::optimize_step::small_literal",

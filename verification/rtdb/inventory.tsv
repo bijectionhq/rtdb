@@ -6499,6 +6499,7 @@ rust/crates/plan/src/binary_op.rs	filter_carry	verus	keep	r-w4-query	The physica
 rust/crates/plan/src/binary_op.rs	number_bound	verus	keep	r-w4-query	The physical row-number limit receives the comparison written in the plan (number_bound)	design	active
 rust/crates/plan/src/binary_op.rs	sql_infix	verus	keep	r-w4-query	The infix binder targets the same binary operator type that a plan expression holds (sql_infix).	design	active
 rust/crates/plan/src/binary_op.rs	tests_beneath	verus	keep	r-w4-query	The scan tests the substitute with a conjunction and combines it with an eligible stored test by disjunction (tests_beneath).	design	active
+rust/crates/plan/src/binary_op.rs	w13_c01_steps	verus	keep	r-w4-query	The selectivity estimate uses the comparison operator from the plan expression.	design	active
 rust/crates/plan/src/binary_op.rs	w15_c03_steps	verus	keep	r-w4-query	Numeric list evaluation dispatches on the actual plan operator (w15_c03_steps).	design	active
 rust/crates/plan/src/binary_op.rs	w19_c05_steps	verus	keep	r-w4-query	Plan operators in version tests and stored-cell comparisons (w19_c05_steps)	design	active
 rust/crates/plan/src/binary_op.rs	w19_c16_steps	verus	keep	r-w4-query	Plan operators for physical row-number bounds (w19_c16_steps)	design	active
