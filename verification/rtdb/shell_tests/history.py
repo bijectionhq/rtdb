@@ -139,7 +139,7 @@ class HistoryShellTests(ShellCase):
             ("a park cuts its root when it is settled and stores it at the fenced end before the seal names it",
              "if fenced.end() != end {", "if false {"),
             ("a restore folds its record first and cuts a root only once the fence holds that record",
-             "if verified.end() != at || end != at || verified.chain() != chain {", "if verified.end() != at {"),
+             "show_step::closed_at(at.0, end.0, verified.closes(&fence))", "show_step::closed_at(at.0, end.0, true)"),
             ("the boundary without a writer is the sealed end that its reader consumed",
              "if self.require_prefix()?.head != end {", "if self.require_prefix()?.head > end {"),
             ("a derived record is folded as every reader folds it before it is appended",

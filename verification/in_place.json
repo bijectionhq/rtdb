@@ -122758,6 +122758,8 @@
         "rtdb_writer::pipeline::replay::kept::kept": "rust/crates/writer/src/pipeline/replay/kept.rs",
         "rtdb_writer::pipeline::replay::replay_w34_step::tells_other_history": "rust/crates/writer/src/pipeline/replay/replay_w34_step.rs",
         "rtdb_writer::pipeline::restore::show_step::bound_log_step": "rust/crates/writer/src/pipeline/restore/show_step.rs",
+        "rtdb_writer::pipeline::restore::show_step::at_opening": "rust/crates/writer/src/pipeline/restore/show_step.rs",
+        "rtdb_writer::pipeline::restore::show_step::closed_at": "rust/crates/writer/src/pipeline/restore/show_step.rs",
         "rtdb_writer::pipeline::restore::show_step::show_work": "rust/crates/writer/src/pipeline/restore/show_step.rs",
         "rtdb_writer::pipeline::seat::mode::ServesNow::is_of": "rust/crates/writer/src/pipeline/seat/mode.rs",
         "rtdb_writer::pipeline::seat::mode::WriterMode::serves_now": "rust/crates/writer/src/pipeline/seat/mode.rs",
@@ -123441,6 +123443,27 @@
           "find": "Some(id) => id != ended,",
           "replace": "Some(id) => false,",
           "defect": "A parked seal exempts every ended segment from archival."
+        },
+        "restore_accepts_later_position": {
+          "function": "rtdb_writer::pipeline::restore::show_step::at_opening",
+          "file": "rust/crates/writer/src/pipeline/restore/show_step.rs",
+          "find": "    at == base\n",
+          "replace": "    at >= base\n",
+          "defect": "A restore sends its frame past the reserved opening."
+        },
+        "restore_accepts_foreign_packet": {
+          "function": "rtdb_writer::pipeline::restore::show_step::closed_at",
+          "file": "rust/crates/writer/src/pipeline/restore/show_step.rs",
+          "find": "closes_packet && end == at",
+          "replace": "end == at",
+          "defect": "A fence at the planned end closes a different packet."
+        },
+        "restore_accepts_wrong_end": {
+          "function": "rtdb_writer::pipeline::restore::show_step::closed_at",
+          "file": "rust/crates/writer/src/pipeline/restore/show_step.rs",
+          "find": "closes_packet && end == at",
+          "replace": "closes_packet",
+          "defect": "The acknowledged packet closes at a different position from the restore."
         },
         "restore_ignores_private_binding": {
           "function": "rtdb_writer::pipeline::restore::show_step::bound_log_step",

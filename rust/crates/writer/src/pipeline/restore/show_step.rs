@@ -1,6 +1,6 @@
 
 
-//! Route each step of the restore plan to the writer port that holds its evidence.
+//! Check the private append and route the restore plan to the writer port that holds its evidence.
 #![allow(unexpected_cfgs)]
 
 use rtdb_restore_plan::show_run::Ask;
@@ -78,4 +78,28 @@ pub(super) fn bound_log_step<T>(bound: Option<T>, ordinary: T) -> T {
         Some(private) => private,
         None => ordinary,
     }
+}
+
+/// A restore occupies the single position at the start of its private segment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (at == base)))]
+pub(super) fn at_opening(at: u64, base: u64) -> bool {
+    at == base
+}
+
+/// The log checks the packet against the fence. The writer also binds it to the planned position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (end == at && closes_packet)))]
+pub(super) fn closed_at(at: u64, end: u64, closes_packet: bool) -> bool {
+    closes_packet && end == at
+}
+
+#[cfg(test)]
+#[test]
+fn a_restore_needs_the_planned_position_and_its_own_packet() {
+    assert!(at_opening(7, 7));
+    assert!(!at_opening(6, 7));
+    assert!(!at_opening(8, 7));
+    assert!(closed_at(7, 7, true));
+    assert!(!closed_at(7, 7, false));
+    assert!(!closed_at(7, 6, true));
+    assert!(!closed_at(7, 8, true));
 }

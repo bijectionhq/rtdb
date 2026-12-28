@@ -41779,7 +41779,7 @@ rust/crates/writer/src/pipeline/restore.rs	judged	shell	one arm for each verdict
 rust/crates/writer/src/pipeline/restore.rs	keep	shell	evidence_step::unmoved and require_kept_basis decide
 rust/crates/writer/src/pipeline/restore.rs	known	shell	one arm for each stage of the private segment
 rust/crates/writer/src/pipeline/restore.rs	knows	shell	thin delegation and state projection shell
-rust/crates/writer/src/pipeline/restore.rs	land	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	land	shell	Forwards the append outcome, rechecks cell authority and asks show_step::closed_at about the fenced packet. EndPort forwards each result to attempt_run without losing uncertainty.
 rust/crates/writer/src/pipeline/restore.rs	last_restore_debt	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/restore.rs	last_restored	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/restore.rs	load_birth_root	shell	thin async I/O orchestration shell
@@ -41807,12 +41807,12 @@ rust/crates/writer/src/pipeline/restore.rs	publish_owed_restore	shell	thin async
 rust/crates/writer/src/pipeline/restore.rs	raise_answer_floor	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	read	shell	reads the receipt and tells its verdict
 rust/crates/writer/src/pipeline/restore.rs	recorded_restore	shell	passes the call on with its own arguments; open callees: saved_restore (this file)
-rust/crates/writer/src/pipeline/restore.rs	recover	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	recover	shell	Checks show_step::at_opening before fencing the resumed segment. Reacquires a gate ticket for an empty segment or reads the committed record.
 rust/crates/writer/src/pipeline/restore.rs	require_kept_basis	shell	thin shell; delegates decision to verified judge_step
 rust/crates/writer/src/pipeline/restore.rs	require_private_scope	shell	private_scope_valid decides on the scope; an awake writer and an unhidden pool are refused
 rust/crates/writer/src/pipeline/restore.rs	require_settled_restore	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/restore.rs	require_unretired_basis	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/restore.rs	reserve	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	reserve	shell	Keeps the hot writer in the attempt and returns its segment only at the position accepted by show_step::at_opening.
 rust/crates/writer/src/pipeline/restore.rs	resolve_restore_time	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	restore_cap_time	shell	passes the call on with its own arguments; open callees: surviving_data_time (fold-persisted/src/persisted/open_basis.rs), require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/restore.rs	restore_cold	shell	thin async I/O orchestration shell
@@ -41843,7 +41843,7 @@ rust/crates/writer/src/pipeline/restore.rs	settle_restore_base	shell	thin shell;
 rust/crates/writer/src/pipeline/restore.rs	settle_standing_restore	shell	thin shell; delegates decision to verified path_step
 rust/crates/writer/src/pipeline/restore.rs	shown_by	shell	thin shell; verified plan_step::head_shows_stamp, unscoped_head_shows_restore decides
 rust/crates/writer/src/pipeline/restore.rs	shown_restore	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/restore.rs	start_append	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	start_append	shell	Acquires the rewind ticket and checks show_step::at_opening. Submits the sealed frame on the private port after checking cell authority and releases an unsent ticket on failure.
 rust/crates/writer/src/pipeline/restore.rs	store_given_up	shell	thin shell; delegates decision to verified word_run
 rust/crates/writer/src/pipeline/restore.rs	stored_receipt	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	successor_epoch	shell	thin delegation and state projection shell

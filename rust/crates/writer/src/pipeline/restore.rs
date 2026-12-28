@@ -211,7 +211,7 @@ mod attempt {
             &self, at: Lsn, gate: Option<&FenceGate>,
         ) -> Result<Option<(ClosedSegment, rtdb_log::physical::AcceptedPage)>> {
             let Stage::Resumed(segment) = &self.stage else { return Ok(None) };
-            if segment.genesis.base != at { return Err(invalid_restore()); }
+            if !show_step::at_opening(at.0, segment.genesis.base.0) { return Err(invalid_restore()); }
             let fence = self.log.fence_restore(segment).await?;
             if fence.settled()? == RestoreEnd::Empty {
                 if let Some(gate) = gate { rewind_ticket(gate, at).await?.unsent(); }
@@ -229,7 +229,7 @@ mod attempt {
                 .await.map_err(write_anomaly)? else { return Err(invalid_restore()) };
             let segment = writer.segment().clone();
             self.stage = Stage::Reserved { head, writer };
-            if segment.genesis.base != at { return Err(invalid_restore()); }
+            if !show_step::at_opening(at.0, segment.genesis.base.0) { return Err(invalid_restore()); }
             Ok(segment)
         }
 
@@ -303,7 +303,7 @@ mod attempt {
                 None => None,
             };
             let started: Result<_> = async {
-                if at != writer.segment().genesis.base { return Err(invalid_restore()); }
+                if !show_step::at_opening(at.0, writer.segment().genesis.base.0) { return Err(invalid_restore()); }
                 let port = self.log.restore_port(writer.as_ref()).map_err(|error| error.anomaly())?;
                 let batch = AppendBatch::sealed(port.start(), record).map_err(|error| error.anomaly())?;
                 self.log.check_cell_writer().await.map_err(log_anomaly)?;
@@ -333,7 +333,9 @@ mod attempt {
             drop(ticket);
             let fence = self.log.fence_restore(&segment).await.map_err(NotLanded::unknown)?;
             let ((end, chain), certificate) = (fence.recovered(), fence.certificate().clone());
-            if end != at || !verified.closes(&fence) { return Err(NotLanded::unknown(invalid_restore())); }
+            if !show_step::closed_at(at.0, end.0, verified.closes(&fence)) {
+                return Err(NotLanded::unknown(invalid_restore()));
+            }
             Ok((head.clone(), ClosedSegment { segment, chain, certificate }))
         }
     }
