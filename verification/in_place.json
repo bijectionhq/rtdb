@@ -7940,6 +7940,7 @@
         "rtdb_blob::key::path::ObjectKey::is_under": "rust/crates/blob/src/key/path.rs",
         "rtdb_blob::key::path::ObjectKey::joined": "rust/crates/blob/src/key/path.rs",
         "rtdb_blob::key::path::ObjectKey::listed": "rust/crates/blob/src/key/path.rs",
+        "rtdb_blob::key::path::ObjectKey::listed_child": "rust/crates/blob/src/key/path.rs",
         "rtdb_blob::key::path::ObjectKey::listing": "rust/crates/blob/src/key/path.rs",
         "rtdb_blob::key::path::ObjectKey::located": "rust/crates/blob/src/key/path.rs",
         "rtdb_blob::key::path::ObjectKey::partial_cmp": "rust/crates/blob/src/key/order.rs",
@@ -9022,6 +9023,20 @@
           "find": "        Some(expected) => bytes_len == expected,",
           "replace": "        Some(expected) => bytes_len >= expected,",
           "defect": "Accepts markers longer than marker_len + nonce_len."
+        },
+        "blob_grandchild_as_child": {
+          "function": "rtdb_blob::key::path::ObjectKey::listed_child",
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "if Self::valid_component(component) { Some(key) }",
+          "replace": "if !component.as_bytes().is_empty() { Some(key) }",
+          "defect": "Reports a deeper descendant as a direct child in a delimiter listing."
+        },
+        "blob_child_ignores_range": {
+          "function": "rtdb_blob::key::path::ObjectKey::listed_child",
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "let Ok(Some(key)) = Self::listed(input, base, Some(physical_prefix))",
+          "replace": "let Ok(Some(key)) = Self::listed(input, base, None)",
+          "defect": "Credits a direct child outside the requested physical range."
         },
         "blob_marker_drops_nonce": {
           "function": "rtdb_blob::spaces_step::pending_marker",

@@ -137,6 +137,7 @@
     "proof::path::ObjectKey::suffix": "rust/crates/blob/src/key/path.rs",
     "proof::path::ObjectKey::listing": "rust/crates/blob/src/key/path.rs",
     "proof::path::ObjectKey::listed": "rust/crates/blob/src/key/path.rs",
+    "proof::path::ObjectKey::listed_child": "rust/crates/blob/src/key/path.rs",
     "proof::mounted::flat": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::sibling": "verification/verus/page_reach/mounted.rs",
     "proof::listing::ListContinuation::as_str": "rust/crates/blob/src/object/listing.rs",
@@ -1797,6 +1798,40 @@
         {
           "file": "rust/crates/blob/src/key/path.rs",
           "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_grandchild_as_child": {
+      "defect": "Reports a deeper descendant as a direct child in a delimiter listing.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "if Self::valid_component(component) { Some(key) }",
+          "replace": "if !component.as_bytes().is_empty() { Some(key) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "listed_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_child_ignores_range": {
+      "defect": "Credits a direct child outside the requested physical range.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "let Ok(Some(key)) = Self::listed(input, base, Some(physical_prefix))",
+          "replace": "let Ok(Some(key)) = Self::listed(input, base, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "listed_child",
           "category": "postcondition not satisfied"
         }
       ]

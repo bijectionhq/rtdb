@@ -3454,10 +3454,9 @@ rust/crates/blob/src/object.rs	check	shell	passes the digest and size to holds a
 rust/crates/blob/src/object.rs	completed	shell	borrows completion metadata when present
 rust/crates/blob/src/object.rs	digest_mismatch	shell	constructs the payload corruption error
 rust/crates/blob/src/object.rs	fmt	shell	writes the public token or cursor fields
-rust/crates/blob/src/object.rs	from_provider_entries	shell	collects keys and reports observations to Unsaid
+rust/crates/blob/src/object.rs	from_provider_entries	shell	Collects direct keys from ObjectKey::listed_child and reports duplicates, unreadable names and page overflow to Unsaid.
 rust/crates/blob/src/object.rs	into_verified_bytes	shell	reads the payload and checks its digest and size
 rust/crates/blob/src/object.rs	is_fenced	shell	reports whether the provider confirmed completion or revocation
-rust/crates/blob/src/object.rs	listed_child	shell	parses a provider name and checks immediate ancestry
 rust/crates/blob/src/object.rs	listed_directory	shell	validates and deduplicates a child prefix
 rust/crates/blob/src/object.rs	listed_entry	shell	translates the entry_kind result to a provider observation
 rust/crates/blob/src/object.rs	mint	shell	initializes a tagged upload token or a fresh operation identity

@@ -607,6 +607,33 @@ mod tests {
     }
 
     #[test]
+    fn a_child_page_keeps_only_one_component_below_the_projected_directory() {
+        use object::ProviderChild::Object;
+
+        let base = ObjectKey::new("mount").unwrap();
+        let prefix = ObjectKey::new("members").unwrap();
+        let page = ChildPage::from_provider_entries(
+            [
+                Object(Some("mount/members/é")),
+                Object(Some("mount/members/keys")),
+                Object(Some("mount/members/a/b")),
+                Object(Some("mount/membership/a")),
+                Object(Some("other/members/b")),
+                Object(Some("mount/members")),
+            ],
+            &prefix,
+            Some(&base),
+            "mount/members/",
+            std::num::NonZeroUsize::new(6).unwrap(),
+            ChildTail::End,
+            false,
+        );
+        assert_eq!(page.keys, ["members/é", "members/keys"].map(|key| ObjectKey::new(key).unwrap()));
+        assert_eq!(page.unreadable, 4);
+        assert!(!page.missing_names);
+    }
+
+    #[test]
     fn a_terminal_child_page_validates_prefix_shape_and_count() {
         use object::ProviderChild::Prefix;
 

@@ -180,11 +180,6 @@ fn listed_entry(twice: bool, named: bool) -> Entry {
     }
 }
 
-fn listed_child(raw: Option<&str>, base: Option<&ObjectKey>, physical_prefix: &str, prefix: &ObjectKey, directory: &str) -> Option<ObjectKey> {
-    ObjectKey::from_provider_listing(raw, base, Some(physical_prefix), prefix).ok().flatten()
-        .filter(|key| key.as_str().strip_prefix(directory).is_some_and(|name| !name.contains('/')))
-}
-
 fn listed_directory<'a>(raw: Option<&'a str>, physical_prefix: &str, observed: &mut BTreeSet<&'a str>) -> Entry {
     let name = raw.and_then(|name| name.strip_prefix(physical_prefix))
         .and_then(|name| name.strip_suffix('/')).filter(|name| ObjectKey::valid_component(name));
@@ -201,7 +196,6 @@ impl ChildPage {
         tail: ChildTail,
         missing_names: bool,
     ) -> Self {
-        let directory = format!("{}/", prefix.as_str());
         let mut keys = Vec::new();
         let mut unsaid = Unsaid { unreadable: 0, missing: missing_names };
         let mut observed_objects = BTreeSet::new();
@@ -211,7 +205,7 @@ impl ChildPage {
             match entry {
                 ProviderChild::Object(raw) => {
                     let twice = raw.is_some_and(|raw| !observed_objects.insert(raw));
-                    let child = listed_child(raw, base, physical_prefix, prefix, &directory);
+                    let child = ObjectKey::listed_child(raw, base, physical_prefix, prefix);
                     let seen = listed_entry(twice, child.is_some());
                     if unsaid.object(seen, beyond) { keys.extend(child); }
                 }

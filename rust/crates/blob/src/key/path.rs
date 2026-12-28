@@ -344,4 +344,23 @@ impl ObjectKey {
         proof! { assert(bytes.len() <= usize::MAX); }
         Ok(Some(Self(key.to_owned())))
     }
+
+    /// A page of direct children counts any unusable row as unreadable.
+    /// A projected key must have exactly one component after the requested directory.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures match project(input, base, Some(physical_prefix)) {
+            Ok(Some(path)) => if child(directory.raw(), path)
+                && normal(path.skip(directory.raw().len() as int + 1), false) {
+                out matches Some(key) && key.raw() == path
+            } else { out is None },
+            Ok(None) | Err(()) => out is None,
+        },
+    ))]
+    pub(crate) fn listed_child(
+        input: Option<&str>, base: Option<&Self>, physical_prefix: &str, directory: &Self,
+    ) -> Option<Self> {
+        let Ok(Some(key)) = Self::listed(input, base, Some(physical_prefix)) else { return None };
+        let component = Self::suffix(key.as_str(), directory)?;
+        if Self::valid_component(component) { Some(key) } else { None }
+    }
 }
