@@ -107,7 +107,7 @@ mod tests {
     fn erase() -> Mutation { Mutation::Erase(EraseScope { scope_keys: [b"subject".to_vec()].into() }) }
 
     fn delete() -> Mutation {
-        Mutation::Delete { table: TableName { schema: "public".into(), name: "notes".into() }, place: b"p".to_vec(), id: b"a".to_vec(), units: BTreeSet::new() }
+        Mutation::Delete { table: TableName { schema: "public".into(), name: "notes".into() }, key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, units: BTreeSet::new() }
     }
 
     #[test]

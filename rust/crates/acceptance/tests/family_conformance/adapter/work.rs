@@ -254,7 +254,7 @@ impl Adapter {
 
     fn work_row(table: &TableName, id: u8) -> PutRow {
         PutRow {
-            id: vec![id], place: PLACE.to_vec(), units: [table.name.as_bytes().to_vec()].into(), valid_from: None, valid_to: None, expires: None,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: PLACE.to_vec(), suffix: vec![id] }, units: [table.name.as_bytes().to_vec()].into(), valid_from: None, valid_to: None, expires: None,
             columns: [("body".into(), Term::Value(Value::Utf8("work".into())))].into(),
         }
     }

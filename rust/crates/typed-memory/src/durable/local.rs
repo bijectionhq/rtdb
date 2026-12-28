@@ -1072,7 +1072,7 @@ mod tests {
         let put = Mutation::Put {
             table,
             row: PutRow {
-                id: vec![2], place: b"one".to_vec(), units: std::collections::BTreeSet::from([vec![2]]),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![2] }, units: std::collections::BTreeSet::from([vec![2]]),
                 valid_from: None, valid_to: None, expires: None,
                 columns: Default::default(),
             },
@@ -1106,7 +1106,7 @@ mod tests {
         let put = |id, until| Mutation::Put {
             table: name.clone(),
             row: PutRow {
-                id: vec![id], place: b"one".to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] },
                 units: Default::default(), valid_from: None, valid_to: None, expires: Some(Instant::At(until)),
                 columns: [("text".into(), Term::Value(Value::Utf8("due".into())))].into(),
             },
@@ -1554,7 +1554,7 @@ mod tests {
             let guarded = Submit {
                 retry_key: retry_key(2), guards: vec![answer.guard()],
                 ops: vec![Mutation::Put { table: table.clone(), row: PutRow {
-                    id: vec![1], place: b"one".to_vec(),
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] },
                     units: Default::default(), valid_from: None, valid_to: None, expires: None,
                     columns: [("text".into(), Term::Value(Value::Utf8("first".into())))].into(),
                 } }],
@@ -1584,7 +1584,7 @@ mod tests {
         let put = Mutation::Put {
             table: TableName::new("app", "items").unwrap(),
             row: PutRow {
-                id: vec![1], place: b"one".to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] },
                 units: units.clone(), valid_from: None, valid_to: None, expires: None,
                 columns: [("text".into(), Term::Value(Value::Utf8("person".into())))].into(),
             },

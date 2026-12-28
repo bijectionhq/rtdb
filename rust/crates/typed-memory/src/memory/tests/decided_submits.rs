@@ -78,7 +78,7 @@ fn decisions() -> Vec<(&'static str, Submit)> {
     vec![
         ("puts and deletes", submission(vec![
             seat(2, "bob", b"unit/new"),
-            Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() },
+            Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: Default::default() },
         ])),
         ("definition", submission(vec![other])),
         ("global", submission(vec![Mutation::SetGlobal { key: b"named".to_vec(), value_digest: [2; 32] }])),

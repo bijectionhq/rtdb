@@ -1617,7 +1617,7 @@ impl Node {
         let writes = rows.iter().map(|&(place, id, text)| Mutation::Put {
             table: table.clone(),
             row: PutRow {
-                id: id.to_vec(), place: place.to_vec(), units: Default::default(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() }, units: Default::default(),
                 valid_from: None, valid_to: None, expires: expires.map(Instant::At),
                 columns: [("v".into(), Term::Value(Value::Utf8(text.into())))].into(),
             },

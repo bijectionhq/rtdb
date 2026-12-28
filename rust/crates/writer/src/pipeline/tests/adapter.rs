@@ -53,7 +53,7 @@ async fn stored_rows(database: &WriterCore) -> Vec<(Vec<u8>, StructFields<Value>
 
 fn expiring_put(place: &[u8], id: &[u8], expires: i64) -> adapter::Mutation {
     let adapter::Mutation::Put { table, mut row } = put_value(id, b"row") else { unreachable!() };
-    row.place = place.to_vec();
+    row.key.prefix = place.to_vec();
     row.expires = Some(adapter::Instant::At(expires));
     adapter::Mutation::Put { table, row }
 }
@@ -1515,13 +1515,13 @@ fn family_place(name: &[u8]) -> Vec<u8> {
 fn put_in_family(name: &[u8], value: &[u8], units: &[&[u8]]) -> adapter::Mutation {
     let mut op = adapter_put(name, value, units);
     if let adapter::Mutation::Put { row, .. } = &mut op {
-        row.place = family_place(name);
+        row.key.prefix = family_place(name);
     }
     op
 }
 
 fn delete_in_family(name: &[u8]) -> adapter::Mutation {
-    adapter::Mutation::Delete { table: adapter_table(), place: family_place(name), id: name.to_vec(), units: Default::default() }
+    adapter::Mutation::Delete { table: adapter_table(), key: rtdb_typed_model::model::PrimaryKey { prefix: family_place(name), suffix: name.to_vec() }, units: Default::default() }
 }
 
 /// What the census of `database` holds of the adapter table.
@@ -1977,7 +1977,7 @@ async fn ordered_uniqueness_subtracts_the_holder_ended_at_the_signed_cut() {
     assert!(matches!(submit(&mut writer, epoch, duplicate).await.adapter, Some(Evidence::Unrecorded(Refusal::Duplicate { .. }))));
     assert_eq!(adapter_rows(&writer).await, [(b"first".to_vec(), b"same".to_vec())]);
     cell.at(3_000);
-    let remove = adapter::Mutation::Delete { table: definition.table, place: ADAPTER_PLACE.to_vec(), id: b"first".to_vec(), units: Default::default() };
+    let remove = adapter::Mutation::Delete { table: definition.table, key: rtdb_typed_model::model::PrimaryKey { prefix: ADAPTER_PLACE.to_vec(), suffix: b"first".to_vec() }, units: Default::default() };
     let replace = submission(&cell, &writer, 3, vec![], vec![condition, put_value(b"second", b"same"), remove]);
     assert!(matches!(submit(&mut writer, epoch, replace).await.adapter, Some(Evidence::Applied { .. })));
     assert_eq!(adapter_rows(&writer).await, [(b"second".to_vec(), b"same".to_vec())]);
@@ -2073,7 +2073,7 @@ async fn an_erase_that_names_more_than_its_units_withholds_its_receipt_from_ever
         let primary = erase_unit(UNIT);
         let guards = if guarded { vec![absent(b"missing")] } else { vec![] };
         let adapter::Mutation::Put { table, row } = put_value(b"row", b"first") else { unreachable!() };
-        let delete = adapter::Mutation::Delete { table, place: row.place, id: row.id, units: Default::default() };
+        let delete = adapter::Mutation::Delete { table, key: row.key, units: Default::default() };
         let ops = deletes.then_some(delete).into_iter().chain([primary]).collect();
         let erase = submission(&cell, &writer, 2, guards, ops);
         let first = submit(&mut writer, epoch, erase.clone()).await;
@@ -3705,7 +3705,7 @@ async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_
     assert_eq!(replay.adapter, denial.adapter);
     let mut changed = request.clone();
     let adapter::Mutation::Put { row, .. } = &mut changed.ops[0] else { unreachable!() };
-    row.id = b"third".to_vec();
+    row.key.suffix = b"third".to_vec();
     let denied_retry = writer.writes().adapter_submit(epoch, PRINCIPAL, changed, scope()).await.unwrap();
     assert_eq!(denied_retry.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)));
     let checkpoint = writer.forks().retained_root(None).await.unwrap();

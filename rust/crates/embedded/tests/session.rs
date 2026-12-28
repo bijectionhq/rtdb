@@ -282,7 +282,7 @@ fn a_join_counts_more_rows_than_one_page_of_it_holds() {
     commit(&session, 1, vec![define()]);
     let row = |id: u16| {
         let Mutation::Put { table, mut row } = put(0, "same") else { panic!("a row") };
-        row.id = id.to_be_bytes().to_vec();
+        row.key.suffix = id.to_be_bytes().to_vec();
         Mutation::Put { table, row }
     };
     for (tag, from) in [(2, 0), (3, 500), (4, 1000)] { commit(&session, tag, (from..from + 500).map(row).collect()); }

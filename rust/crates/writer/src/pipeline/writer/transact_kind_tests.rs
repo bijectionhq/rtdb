@@ -9,7 +9,7 @@ pub(super) fn erase() -> adapter::Mutation {
 }
 
 fn delete() -> adapter::Mutation {
-    adapter::Mutation::Delete { table: table(), place: b"tenant".to_vec(), id: b"a".to_vec(), units: Default::default() }
+    adapter::Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() }, units: Default::default() }
 }
 
 pub(super) fn add() -> AtomicAdd {
@@ -23,7 +23,7 @@ pub(super) fn staged_row(units: BTreeSet<Vec<u8>>) -> adapter::Mutation {
     adapter::Mutation::Put {
         table: table(),
         row: adapter::PutRow {
-            id: b"a".to_vec(), place: b"tenant".to_vec(), units,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() }, units,
             valid_from: None, valid_to: None, expires: None,
             columns: [("n".into(), adapter::Term::Value(rtdb_typed_model::model::Value::Int64(1)))].into(),
         },

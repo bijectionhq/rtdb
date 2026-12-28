@@ -25,7 +25,7 @@ fn define() -> Mutation {
 
 fn put(id: u8, text: &str) -> Mutation {
     Mutation::Put { table: table(), row: PutRow {
-        id: vec![id], place: KEY_PREFIX.to_vec(), units: [vec![id]].into(), valid_from: None, valid_to: None, expires: None,
+        key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![id] }, units: [vec![id]].into(), valid_from: None, valid_to: None, expires: None,
         columns: [("text".into(), Term::Value(Value::Utf8(text.into())))].into(),
     } }
 }

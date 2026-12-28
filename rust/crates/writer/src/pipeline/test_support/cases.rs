@@ -182,8 +182,7 @@ macro_rules! writer_case_helpers {
             adapter::Mutation::Put {
                 table: adapter_table(),
                 row: adapter::PutRow {
-                    id: id.to_vec(),
-                    place: ADAPTER_PLACE.to_vec(),
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: ADAPTER_PLACE.to_vec(), suffix: id.to_vec() },
                     units: units.iter().map(|unit| unit.to_vec()).collect(),
                     valid_from: None,
                     valid_to: None,
@@ -286,7 +285,7 @@ macro_rules! typed_submission_fixture {
         }
 
         fn delete(id: &[u8]) -> adapter::Mutation {
-            adapter::Mutation::Delete { table: adapter_table(), place: ADAPTER_PLACE.to_vec(), id: id.to_vec(), units: Default::default() }
+            adapter::Mutation::Delete { table: adapter_table(), key: rtdb_typed_model::model::PrimaryKey { prefix: ADAPTER_PLACE.to_vec(), suffix: id.to_vec() }, units: Default::default() }
         }
 
         /// A bounded add of `delta` to the counter column of the adapter row `id`.

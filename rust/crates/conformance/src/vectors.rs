@@ -225,7 +225,7 @@ impl Fixture {
                 applied(self.batch(4, vec![insert(2, 2)]), "five"),
                 submit(self.batch(5, vec![insert(3, 1)]), denied(0)),
                 read(Some("five"), total(&def), summed(2, 5)),
-                applied(self.batch(6, vec![Mutation::Delete { table: def.table.clone(), place: HERE.to_vec(), id: vec![1], units: Default::default() }]), "credit"),
+                applied(self.batch(6, vec![Mutation::Delete { table: def.table.clone(), key: rtdb_client_api::model::PrimaryKey { prefix: HERE.to_vec(), suffix: vec![1] }, units: Default::default() }]), "credit"),
                 applied(self.batch(7, vec![insert(3, 3)]), "refilled"),
                 read(Some("refilled"), total(&def), summed(2, 5)),
             ],
@@ -667,7 +667,7 @@ impl Fixture {
                     expected: cells(gap, 3, [("body", Value::Utf8("in the gap".into()))]),
                 },
                 applied(self.batch(7, vec![Mutation::Delete {
-                    table: def.table.clone(), place: gap.to_vec(), id: vec![3], units: Default::default(),
+                    table: def.table.clone(), key: rtdb_client_api::model::PrimaryKey { prefix: gap.to_vec(), suffix: vec![3] }, units: Default::default(),
                 }]), "deleted"),
                 witness_conflicts(8, "selected"),
             ],
@@ -724,8 +724,7 @@ impl Fixture {
         let def = self.def("delete_before_image");
         let delete = |place: &[u8]| Mutation::Delete {
             table: def.table.clone(),
-            place: place.to_vec(),
-            id: vec![1], units: Default::default(),
+            key: rtdb_client_api::model::PrimaryKey { prefix: place.to_vec(), suffix: vec![1] }, units: Default::default(),
         };
         Vector {
             name: "A selected delete carries the last admitted before-image",
@@ -1181,7 +1180,7 @@ impl Fixture {
                 guard(3, "count", Expected::Validated),
                 guard(4, "groups", Expected::Validated),
                 applied(self.batch(5, vec![
-                    Mutation::Delete { table: def.table.clone(), place: HERE.to_vec(), id: vec![1], units: Default::default() },
+                    Mutation::Delete { table: def.table.clone(), key: rtdb_client_api::model::PrimaryKey { prefix: HERE.to_vec(), suffix: vec![1] }, units: Default::default() },
                     put(&def, row(HERE, 3, "same")),
                 ]), "replaced"),
                 read(Some("replaced"), count, expected_count()),
@@ -1288,7 +1287,7 @@ impl Fixture {
         expired.expires = Some(Instant::CommitTime { plus_micros: 0 });
         let mut operation = vec![
             submit(self.batch(2, vec![Mutation::Delete {
-                table: missing.table.clone(), place: HERE.to_vec(), id: vec![1], units: Default::default(),
+                table: missing.table.clone(), key: rtdb_client_api::model::PrimaryKey { prefix: HERE.to_vec(), suffix: vec![1] }, units: Default::default(),
             }]), Expected::Refused(Refusal::UnknownTable { table: missing.table })),
             submit(self.batch(3, vec![define(&changed)]),
                 Expected::Refused(Refusal::IncompatibleDefinition { mutation: 0, table: def.table.clone() })),
@@ -1615,8 +1614,7 @@ impl Fixture {
                         9,
                         vec![Mutation::Delete {
                             table: open.table.clone(),
-                            place: HERE.to_vec(),
-                            id: vec![1],
+                            key: rtdb_client_api::model::PrimaryKey { prefix: HERE.to_vec(), suffix: vec![1] },
                             units: Default::default(),
                         }],
                     ),
@@ -1687,7 +1685,7 @@ impl Fixture {
         let def = TableDef { valid_mode: ValidMode::Period, ..self.def("retraction") };
         let plain = self.def("retraction_plain");
         let retract = |def: &TableDef, id, from, to| Mutation::Retract {
-            table: def.table.clone(), place: HERE.to_vec(), id: vec![id],
+            table: def.table.clone(), key: rtdb_client_api::model::PrimaryKey { prefix: HERE.to_vec(), suffix: vec![id] },
             from: Some(Instant::At(from)), to: Some(Instant::At(to)), units: BTreeSet::new(),
         };
         let written = PutRow { valid_from: Some(Instant::At(10)), valid_to: Some(Instant::At(40)), ..row(HERE, 1, "held") };
@@ -1742,7 +1740,7 @@ impl Fixture {
                     })),
                 applied(self.batch(4, vec![
                     write(2, "fox"), Mutation::RequireUnique(tuple("fox")),
-                    Mutation::Delete { table: def.table.clone(), place: HERE.to_vec(), id: vec![1], units: Default::default() },
+                    Mutation::Delete { table: def.table.clone(), key: rtdb_client_api::model::PrimaryKey { prefix: HERE.to_vec(), suffix: vec![1] }, units: Default::default() },
                 ]), "swapped"),
                 submit(self.batch(5, vec![Mutation::RequireUnique(UniqueCondition { index: "absent".into(), ..tuple("fox") })]), invalid()),
                 submit(self.batch(6, vec![Mutation::RequireUnique(UniqueCondition { values: vec![Value::Int64(1)], ..tuple("fox") })]), invalid()),
@@ -1905,7 +1903,7 @@ impl Fixture {
             setup: vec![self.batch(1, vec![define(&def)])],
             operation: vec![
                 applied(self.batch(2, vec![put(&def, erased)]), "put"),
-                applied(self.batch(3, vec![Mutation::Delete { table: def.table.clone(), place: HERE.to_vec(), id: vec![1], units: Default::default() }]), "deleted"),
+                applied(self.batch(3, vec![Mutation::Delete { table: def.table.clone(), key: rtdb_client_api::model::PrimaryKey { prefix: HERE.to_vec(), suffix: vec![1] }, units: Default::default() }]), "deleted"),
                 changes(Expected::ChangeImages(vec![Change {
                     matched: None,
                     place: HERE.to_vec(), id: vec![1],
@@ -1943,7 +1941,7 @@ impl Fixture {
             operation: Operation::Timeline(Timeline::Changes { after, through, selection: selection.clone() }), expected: Expected::ChangeImages(images),
         };
         let delete = |id, units: &BTreeSet<Vec<u8>>| Mutation::Delete {
-            table: def.table.clone(), place: HERE.to_vec(), id: vec![id], units: units.clone(),
+            table: def.table.clone(), key: rtdb_client_api::model::PrimaryKey { prefix: HERE.to_vec(), suffix: vec![id] }, units: units.clone(),
         };
         let absent = || Expected::Rows { cells: vec![] };
         let present = || cells(HERE, 1, [("body", Value::Utf8("removed".into()))]);
@@ -1991,7 +1989,7 @@ impl Fixture {
             operation: vec![
                 applied(self.batch(2, vec![put(&def, row(HERE, 1, "removed"))]), "put"),
                 applied(self.batch(3, vec![Mutation::Delete {
-                    table: def.table.clone(), place: HERE.to_vec(), id: vec![1], units: [subject.clone()].into(),
+                    table: def.table.clone(), key: rtdb_client_api::model::PrimaryKey { prefix: HERE.to_vec(), suffix: vec![1] }, units: [subject.clone()].into(),
                 }]), "deleted"),
                 Check { operation: Operation::Fork { at: "deleted" }, expected: Expected::Done },
                 child(),
@@ -2120,8 +2118,7 @@ impl Fixture {
 
 pub fn row(place: &[u8], id: u8, body: &str) -> PutRow {
     PutRow {
-        id: vec![id],
-        place: place.to_vec(),
+        key: rtdb_client_api::model::PrimaryKey { prefix: place.to_vec(), suffix: vec![id] },
         units: BTreeSet::new(),
         valid_from: None,
         valid_to: None,

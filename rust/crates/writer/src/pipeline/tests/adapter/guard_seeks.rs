@@ -164,7 +164,7 @@ impl Schedule {
     fn put(&mut self, place: &[u8], id: &[u8], value: &[u8]) -> (rtdb_typed_model::model::TableName, adapter::PutRow) {
         let adapter::Mutation::Put { table, mut row } = put_value(id, value) else { unreachable!() };
         self.serial += 1;
-        row.place = place.to_vec();
+        row.key.prefix = place.to_vec();
         row.columns.insert(COUNT.into(), adapter::Term::Value(CellValue::Int64(self.serial)));
         (table, row)
     }
@@ -195,7 +195,7 @@ impl Schedule {
             10 | 11 => {
                 let (place, id) = (self.draw.one(&PLACES), self.draw.one(&IDS));
                 self.write(vec![adapter::Mutation::Delete {
-                    table: adapter_table(), place: place.to_vec(), id: id.to_vec(), units: Default::default(),
+                    table: adapter_table(), key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() }, units: Default::default(),
                 }]).await;
             }
             12 => {

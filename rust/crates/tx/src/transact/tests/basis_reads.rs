@@ -20,7 +20,7 @@ fn table() -> TableName { TableName::new("app", "hot").unwrap() }
 
 fn put(note: i64, expires: Option<i64>) -> Mutation {
     Mutation::Put { table: table(), row: PutRow {
-        id: ID.to_vec(), place: b"home".to_vec(), units: Default::default(), valid_from: None, valid_to: None,
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: ID.to_vec() }, units: Default::default(), valid_from: None, valid_to: None,
         columns: [("note".into(), Term::Value(Typed::Int64(note)))].into(), expires: expires.map(Instant::At),
 
     } }
@@ -34,13 +34,13 @@ fn add() -> Mutation {
 }
 
 fn delete() -> Mutation {
-    Mutation::Delete { table: table(), place: b"home".to_vec(), id: ID.to_vec(), units: Default::default() }
+    Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: ID.to_vec() }, units: Default::default() }
 }
 
 /// A put of another row, so that only the guard reads the first one.
 fn put_beside() -> Mutation {
     Mutation::Put { table: table(), row: PutRow {
-        id: vec![2], place: b"home".to_vec(), units: Default::default(), valid_from: None, valid_to: None,
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![2] }, units: Default::default(), valid_from: None, valid_to: None,
         columns: Default::default(), expires: None,
     } }
 }

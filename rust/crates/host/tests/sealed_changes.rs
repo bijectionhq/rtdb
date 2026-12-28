@@ -164,8 +164,7 @@ fn put(id: &[u8], value: &[u8], unit: &[u8]) -> adapter::Mutation {
     adapter::Mutation::Put {
         table: table(),
         row: adapter::PutRow {
-            id: id.to_vec(),
-            place: KEY_PREFIX.to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.to_vec() },
             units: [unit.to_vec()].into(),
             valid_from: None,
             valid_to: None,
@@ -176,7 +175,7 @@ fn put(id: &[u8], value: &[u8], unit: &[u8]) -> adapter::Mutation {
 }
 
 fn delete(id: &[u8]) -> adapter::Mutation {
-    adapter::Mutation::Delete { table: table(), place: KEY_PREFIX.to_vec(), id: id.to_vec(), units: Default::default() }
+    adapter::Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.to_vec() }, units: Default::default() }
 }
 
 fn erase(unit: &[u8]) -> adapter::Mutation {
@@ -1238,12 +1237,12 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     let registry = TableName::new("app", "grants").unwrap();
     let grant = |member: &[u8]| {
         let adapter::Mutation::Put { mut row, .. } = put(b"grant", member, b"registry-unit") else { unreachable!() };
-        row.place = b"registry".to_vec();
+        row.key.prefix = b"registry".to_vec();
         adapter::Mutation::Put { table: registry.clone(), row }
     };
     let data = |id: &[u8], place: &[u8]| {
         let adapter::Mutation::Put { table, mut row } = put(id, b"image", b"data-unit") else { unreachable!() };
-        row.place = place.to_vec();
+        row.key.prefix = place.to_vec();
         adapter::Mutation::Put { table, row }
     };
     let old = b"team\0old";

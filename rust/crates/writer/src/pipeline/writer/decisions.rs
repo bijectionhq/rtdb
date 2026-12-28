@@ -2530,8 +2530,7 @@ pub(super) mod tests {
         Mutation::Put {
             table: typed_items_table(),
             row: PutRow {
-                id: id.to_vec(),
-                place: place.to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() },
                 units: Default::default(),
                 valid_from: None,
                 valid_to: None,
@@ -2595,7 +2594,7 @@ pub(super) mod tests {
         let mut batch_requests = Vec::new();
         for i in 0..12u8 {
             let (ops, within) = match i {
-                0 => (vec![Mutation::Delete { table: typed_items_table(), place: b"p1".to_vec(), id: b"del_me".to_vec(), units: Default::default() }], None),
+                0 => (vec![Mutation::Delete { table: typed_items_table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"del_me".to_vec() }, units: Default::default() }], None),
                 1 => (vec![Mutation::AtomicAdd(AtomicAdd {
                     table: typed_items_table(),
                     key: rtdb_typed_model::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"ctr".to_vec() },

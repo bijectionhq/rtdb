@@ -1448,8 +1448,7 @@ impl Universe {
         let op = Mutation::Put {
             table: notes_table().clone(),
             row: PutRow {
-                id: vec![entity],
-                place: PLACES[place as usize].to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: PLACES[place as usize].to_vec(), suffix: vec![entity] },
                 units: BTreeSet::from([UNITS[unit as usize].to_vec()]),
                 valid_from: None,
                 valid_to: None,
@@ -1515,8 +1514,7 @@ impl Universe {
         let slot = &mut self.branches[branch];
         let op = Mutation::Delete {
             table: notes_table().clone(),
-            place: PLACES[place as usize].to_vec(),
-            id: vec![entity],
+            key: rtdb_typed_model::model::PrimaryKey { prefix: PLACES[place as usize].to_vec(), suffix: vec![entity] },
             units: BTreeSet::new(),
         };
         slot.oracle.retry_seq += 1;
@@ -1583,8 +1581,7 @@ impl Universe {
         let op = Mutation::Put {
             table: ledger_table().clone(),
             row: PutRow {
-                id: vec![entity],
-                place: PLACES[place as usize].to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: PLACES[place as usize].to_vec(), suffix: vec![entity] },
                 units: BTreeSet::from([UNITS[unit as usize].to_vec()]),
                 valid_from: Some(Instant::At(from)),
                 valid_to: to.map(Instant::At),
@@ -1672,8 +1669,7 @@ impl Universe {
                     ops: vec![Mutation::Put {
                         table: ledger_table().clone(),
                         row: PutRow {
-                            id: vec![entity],
-                            place: PLACES[place as usize].to_vec(),
+                            key: rtdb_typed_model::model::PrimaryKey { prefix: PLACES[place as usize].to_vec(), suffix: vec![entity] },
                             units: BTreeSet::from([UNITS[old_unit as usize].to_vec()]),
                             valid_from: Some(Instant::At(from)),
                             valid_to: to.map(Instant::At),
@@ -1721,8 +1717,7 @@ impl Universe {
         let slot = &mut self.branches[branch];
         let op = Mutation::Retract {
             table: ledger_table().clone(),
-            place: PLACES[place as usize].to_vec(),
-            id: vec![entity],
+            key: rtdb_typed_model::model::PrimaryKey { prefix: PLACES[place as usize].to_vec(), suffix: vec![entity] },
             from: Some(Instant::At(from)),
             to: to.map(Instant::At),
             units: BTreeSet::new(),

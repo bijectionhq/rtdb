@@ -111,7 +111,7 @@ fn units(json: &Json) -> BTreeSet<Vec<u8>> {
 
 fn step(json: &Json) -> adapter::Mutation {
     if let Some(delete) = json.get("delete") {
-        return adapter::Mutation::Delete { table: table(), place: bytes(&delete["place"]), id: bytes(&delete["id"]), units: Default::default() };
+        return adapter::Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: bytes(&delete["place"]), suffix: bytes(&delete["id"]) }, units: Default::default() };
     }
     if let Some(erase) = json.get("erase") {
         return adapter::Mutation::Erase(adapter::EraseScope { scope_keys: units(&erase["units"]) });
@@ -130,8 +130,7 @@ fn step(json: &Json) -> adapter::Mutation {
     adapter::Mutation::Put {
         table: table(),
         row: adapter::PutRow {
-            id: bytes(&put["id"]),
-            place: bytes(&put["place"]),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: bytes(&put["place"]), suffix: bytes(&put["id"]) },
             units: units(&put["units"]),
             valid_from: valid.map(|valid| Instant::At(valid.from)),
             valid_to: valid.and_then(|valid| valid.to).map(Instant::At),

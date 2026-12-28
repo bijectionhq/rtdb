@@ -532,7 +532,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
         table: table.clone(), columns: vec![], indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     })).await.unwrap().0.basis.position();
     let receipt = submit(2, Mutation::Put { table: table.clone(), row: PutRow {
-        id: b"one".to_vec(), place: b"orders".to_vec(), columns: Default::default(), units: Default::default(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"orders".to_vec(), suffix: b"one".to_vec() }, columns: Default::default(), units: Default::default(),
         valid_from: None, valid_to: None, expires: None,
     }}).await.unwrap().0;
     let through = receipt.basis.position();

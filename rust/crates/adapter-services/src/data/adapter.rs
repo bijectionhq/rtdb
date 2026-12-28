@@ -2224,7 +2224,7 @@ mod tests {
             let grant = typed::Mutation::Put {
                 table: registry,
                 row: typed::PutRow {
-                    id: b"grant".to_vec(), place: placed, units: Default::default(),
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: placed, suffix: b"grant".to_vec() }, units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: [("member".into(), typed::Term::Value(Value::Binary(b"team\0empty".to_vec())))].into(),
                 },
@@ -2264,7 +2264,7 @@ mod tests {
             let put = |id: u8, place: &[u8]| typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {
-                    id: vec![id], place: place.to_vec(), units: [unit_id(id)].into(),
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: vec![id] }, units: [unit_id(id)].into(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: [("category".into(), typed::Term::Value(Value::Utf8("chosen".into())))].into(),
                 },
@@ -2380,7 +2380,7 @@ mod tests {
             let put = |name: &str| typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {
-                    id: name.as_bytes().to_vec(), place: b"home".to_vec(), units: Default::default(),
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: name.as_bytes().to_vec() }, units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: [("group".into(), typed::Term::Value(Value::Utf8(name.into())))].into(),
                 },
@@ -2415,7 +2415,7 @@ mod tests {
             assert!(matches!(untouched.adapter, Some(typed::Evidence::Validated { .. })));
             let mut new_member = put("chosen");
             let typed::Mutation::Put { row, .. } = &mut new_member else { unreachable!() };
-            row.place = b"tenant\0new".to_vec();
+            row.key.prefix = b"tenant\0new".to_vec();
             decide(8, Some(new_member), None).await;
             let family_changed = decide(9, None, family_guard()).await;
             assert!(matches!(family_changed.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
@@ -2492,7 +2492,7 @@ mod tests {
             let put = |name: &str| typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {
-                    id: name.as_bytes().to_vec(), place: b"home".to_vec(), units: Default::default(),
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: name.as_bytes().to_vec() }, units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: [("group".into(), typed::Term::Value(Value::Utf8(name.into())))].into(),
                 },
@@ -2781,7 +2781,7 @@ mod tests {
                 ops: vec![typed::Mutation::Put {
                     table: TableName::new("app", "rows").unwrap(),
                     row: typed::PutRow {
-                        id: b"captured".to_vec(), place: b"public".to_vec(), units: Default::default(),
+                        key: rtdb_typed_model::model::PrimaryKey { prefix: b"public".to_vec(), suffix: b"captured".to_vec() }, units: Default::default(),
                         valid_from: None, valid_to: None, expires: None, columns: Default::default(),
                     },
                 }],
@@ -2863,7 +2863,7 @@ mod tests {
             let put = |table, place: &[u8]| typed::Mutation::Put {
                 table,
                 row: typed::PutRow {
-                    id: b"one".to_vec(), place: place.to_vec(), units: Default::default(),
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: b"one".to_vec() }, units: Default::default(),
                     valid_from: None, valid_to: None, expires: None, columns: Default::default(),
                 },
             };
@@ -2977,7 +2977,7 @@ mod tests {
             let put = submit(23, typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {
-                    id: b"k".to_vec(), place: b"home".to_vec(), units: Default::default(),
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"k".to_vec() }, units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: Default::default(),
                 },
@@ -3121,7 +3121,7 @@ mod tests {
                 ops: vec![typed::Mutation::Put {
                     table: TableName::new("app", "rows").unwrap(),
                     row: typed::PutRow {
-                        id: b"newer".to_vec(), place: b"public".to_vec(), units: Default::default(),
+                        key: rtdb_typed_model::model::PrimaryKey { prefix: b"public".to_vec(), suffix: b"newer".to_vec() }, units: Default::default(),
                         valid_from: None, valid_to: None, expires: None, columns: Default::default(),
 
                     },

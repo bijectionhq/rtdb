@@ -69,7 +69,7 @@ fn put_group_seat(id: &[u8], amount: i64, label: &str) -> Mutation {
     Mutation::Put {
         table: seats(),
         row: PutRow {
-            id: id.to_vec(), place: b"home".to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
             columns: [
                 ("label".to_owned(), Term::Value(Value::Utf8(label.to_owned()))),
                 ("amount".to_owned(), Term::Value(Value::Int64(amount))),
@@ -78,7 +78,7 @@ fn put_group_seat(id: &[u8], amount: i64, label: &str) -> Mutation {
     }
 }
 
-fn delete_seat(id: &[u8]) -> Mutation { Mutation::Delete { table: seats(), place: b"home".to_vec(), id: id.to_vec(), units: Default::default() } }
+fn delete_seat(id: &[u8]) -> Mutation { Mutation::Delete { table: seats(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: Default::default() } }
 
 /// A database whose `seats` total is bounded at `max` (of the row count where `sum` is empty), holding `rows`.
 fn view(max: u64, sum: &str, rows: &[Row]) -> View {
@@ -300,7 +300,7 @@ fn no_submission_defines_or_writes_the_bound_tables() {
     let put = Mutation::Put {
         table: bound::bounds_table().table,
         row: PutRow {
-            id: b"forged".to_vec(), place: b"bound".to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"bound".to_vec(), suffix: b"forged".to_vec() }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
             columns: Default::default(),
         },
     };
@@ -1050,7 +1050,7 @@ fn during(id: &[u8], amount: i64, from: i64, to: i64) -> Mutation { over(id, amo
 
 fn retract(id: &[u8], from: i64, to: i64) -> Mutation {
     Mutation::Retract {
-        table: seats(), place: b"home".to_vec(), id: id.to_vec(), from: Some(Instant::At(from)), to: Some(Instant::At(to)),
+        table: seats(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, from: Some(Instant::At(from)), to: Some(Instant::At(to)),
         units: Default::default(),
     }
 }

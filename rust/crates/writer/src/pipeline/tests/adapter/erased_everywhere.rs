@@ -426,7 +426,7 @@ fn full_row(markers: &Markers, value: &str) -> adapter::Mutation {
 /// A row alone in its place, whose name only the text statistics of the place can hold after the row's versions are gone.
 fn text_row(markers: &Markers, text: &str) -> adapter::Mutation {
     let adapter::Mutation::Put { table, mut row } = put_unit(b"text", b"text", &markers.unit()) else { unreachable!() };
-    row.place = markers.bytes("text.place");
+    row.key.prefix = markers.bytes("text.place");
     row.columns.insert("text".into(), adapter::Term::Value(CellValue::Utf8(text.into())));
     adapter::Mutation::Put { table, row }
 }
@@ -434,7 +434,7 @@ fn text_row(markers: &Markers, text: &str) -> adapter::Mutation {
 fn slice(markers: &Markers) -> adapter::Mutation {
     let adapter::Mutation::Put { mut row, .. } = put_unit(&markers.bytes("slice.key"), &markers.bytes("slice.value"), &markers.unit())
         else { unreachable!() };
-    row.place = markers.bytes("slice.place");
+    row.key.prefix = markers.bytes("slice.place");
     row.valid_from = Some(adapter::Instant::At(300));
     row.valid_to = Some(adapter::Instant::At(500));
     adapter::Mutation::Put { table: slices(), row }

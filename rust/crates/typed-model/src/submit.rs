@@ -297,8 +297,7 @@ pub enum Term {
 /// One row version to write.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct PutRow {
-    pub id: Vec<u8>,
-    pub place: Vec<u8>,
+    pub key: crate::model::PrimaryKey,
     pub units: BTreeSet<Vec<u8>>,
     pub valid_from: Option<Instant>,
     pub valid_to: Option<Instant>,
@@ -309,9 +308,9 @@ pub struct PutRow {
 impl PutRow {
     /// Derive the address from the declared primary key before routing the write.
     pub fn from_columns(def: &TableDef, columns: BTreeMap<String, TypedValue>) -> Result<Self, String> {
-        let crate::model::PrimaryKey { prefix: place, suffix: id } = def.primary_address(&columns)?;
+        let key = def.primary_address(&columns)?;
         Ok(Self {
-            id, place, units: BTreeSet::new(), valid_from: None, valid_to: None, expires: None,
+            key, units: BTreeSet::new(), valid_from: None, valid_to: None, expires: None,
             columns: columns.into_iter().map(|(name, value)| (name, Term::Value(value))).collect(),
         })
     }
@@ -346,7 +345,7 @@ pub enum Mutation {
     DropTable { table: TableName, permit: [u8; 32] },
     Put { table: TableName, row: PutRow },
     /// Ends the live row. `units` are what the removal depends on, judged whether or not the row is there.
-    Delete { table: TableName, place: Vec<u8>, id: Vec<u8>, units: BTreeSet<Vec<u8>> },
+    Delete { table: TableName, key: crate::model::PrimaryKey, units: BTreeSet<Vec<u8>> },
     Erase(EraseScope),
     /// A page of the writer's expiry sweep (transaction.allium `SweepExpiredRows`).
     SweepExpired(Vec<ExpiryEntry>),
@@ -356,7 +355,7 @@ pub enum Mutation {
     SeedBound(BoundSeedPage),
     /// Retract the visible slices of a row in a valid-time interval resolved at ordering.
     /// Each ended slice depends on every one of `units`, judged as a delete's are.
-    Retract { table: TableName, place: Vec<u8>, id: Vec<u8>, from: Option<Instant>, to: Option<Instant>, units: BTreeSet<Vec<u8>> },
+    Retract { table: TableName, key: crate::model::PrimaryKey, from: Option<Instant>, to: Option<Instant>, units: BTreeSet<Vec<u8>> },
     /// Require at most one live row for the indexed tuple after the batch's writes.
     RequireUnique(UniqueCondition),
     /// Authorizes expiry summaries over the named uncovered fields at table creation.
@@ -425,8 +424,8 @@ impl Mutation {
     /// The rows that the judge may end for this operation, by storage key, and the table that it drops, without a key.
     fn ends(&self) -> Vec<(TableName, Option<Vec<u8>>)> {
         match self {
-            Self::Delete { table, place, id, .. } | Self::Retract { table, place, id, .. } =>
-                vec![(table.clone(), Some(row_key(place, id)))],
+            Self::Delete { table, key, .. } | Self::Retract { table, key, .. } =>
+                vec![(table.clone(), Some(key.encoded()))],
             Self::DropTable { table, .. } => vec![(table.clone(), None)],
             Self::SweepExpired(entries) => entries.iter().map(|entry| (entry.table.clone(), Some(entry.key.clone()))).collect(),
             Self::ReclaimBounds(rows) => rows.iter().map(|row| (row.table.clone(), Some(row.key.clone()))).collect(),
@@ -566,8 +565,8 @@ pub fn row_addresses<'a>(ops: impl IntoIterator<Item = &'a Mutation>) -> BTreeSe
 /// The one row that `op` names. The pages of the writer's upkeep name many ([`add_rows`]).
 fn named_row(op: &Mutation) -> Option<(TableName, Vec<u8>)> {
     match op {
-        Mutation::Put { table, row } => Some((table.clone(), row_key(&row.place, &row.id))),
-        Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } => Some((table.clone(), row_key(place, id))),
+        Mutation::Put { table, row } => Some((table.clone(), row.key.encoded())),
+        Mutation::Delete { table, key, .. } | Mutation::Retract { table, key, .. } => Some((table.clone(), key.encoded())),
         Mutation::InstantSeries(edit) => Some((edit.table.clone(), row_key(&edit.place, &edit.series_id))),
         Mutation::AtomicAdd(d) => Some((d.table.clone(), d.key.encoded())),
         Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
@@ -1396,10 +1395,32 @@ mod tests {
     }
 
     #[test]
+    fn every_row_mutation_targets_the_same_encoded_composite_key() {
+        let table = TableName::new("app", "notes").unwrap();
+        let key = crate::model::PrimaryKey { prefix: vec![0, 5], suffix: vec![0, 6] };
+        let row = PutRow {
+            key: key.clone(), units: BTreeSet::new(), valid_from: None, valid_to: None,
+            expires: None, columns: BTreeMap::new(),
+        };
+        let ops = [
+            Mutation::Put { table: table.clone(), row },
+            Mutation::Delete { table: table.clone(), key: key.clone(), units: BTreeSet::new() },
+            Mutation::Retract { table: table.clone(), key: key.clone(), units: BTreeSet::new(), from: None, to: None },
+            Mutation::AtomicAdd(AtomicAdd {
+                table: table.clone(), key: key.clone(), column: "count".into(), delta: 1, min: None, max: None,
+            }),
+        ];
+        for op in &ops {
+            assert_eq!(named_row(op), Some((table.clone(), key.encoded())));
+        }
+        assert_eq!(row_addresses(&ops), BTreeSet::from([(table, key.encoded())]));
+    }
+
+    #[test]
     fn an_erase_needs_a_round_and_a_plain_write_does_not() {
         let table = TableName::new("app", "notes").unwrap();
         let row = PutRow {
-            id: b"a".to_vec(), place: b"home".to_vec(), units: BTreeSet::new(), valid_from: None, valid_to: None, expires: None,
+            key: crate::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: BTreeSet::new(), valid_from: None, valid_to: None, expires: None,
             columns: BTreeMap::new(),
         };
         assert!(!Mutation::Put { table: table.clone(), row: row.clone() }.needs_round());

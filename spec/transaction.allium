@@ -1,4 +1,5 @@
 -- allium: 3
+-- Put, delete, retract and atomic add on one table and primary key name the same row for admission, conflict checks and replay.
 -- Flight SQL evaluates read-dependent SHOW through the session executor at the admitted statement basis.
 -- Flight metadata schema and table filters use case-sensitive SQL LIKE with backslash escaping and refuse a dangling escape before enumeration.
 -- PostgreSQL text values, columns and parameters trim float input and refuse a finite numeral lost to infinity or nonzero input lost to zero at either width.

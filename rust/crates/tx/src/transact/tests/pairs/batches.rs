@@ -224,7 +224,7 @@ impl Batches {
             [("amount".into(), Term::Value(Value::Int64(amount))), ("note".into(), Term::Value(Value::Int64(1)))].into();
         if self.has(Feature::Text) && !first { columns.insert("body".into(), Term::Value(Value::Utf8(format!("row {id} holds {amount}")))); }
         Mutation::Put { table: Self::table(), row: PutRow {
-            id: vec![id], place: KEY_PREFIX.to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![id] },
             units: if first && !self.closed && self.has(Feature::Units) { [UNIT.to_vec()].into() } else { Default::default() },
             valid_from: None, valid_to: None, expires: expires.map(rtdb_typed_model::submit::Instant::At),
             columns,
@@ -252,7 +252,7 @@ impl Batches {
     pub fn ops(&mut self, batch: Batch) -> Vec<Mutation> {
         self.drawn.push(batch);
         let table = Self::table;
-        let delete = || Mutation::Delete { table: table(), place: KEY_PREFIX.to_vec(), id: vec![2], units: Default::default() };
+        let delete = || Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![2] }, units: Default::default() };
         let erase = || Self::erase(UNIT.to_vec());
         let drop = || Mutation::DropTable { table: table(), permit: [7; 32] };
         match batch {
@@ -261,7 +261,7 @@ impl Batches {
             Batch::Delete => vec![delete()],
             Batch::DeleteThenPut => vec![delete(), self.put(2, 2, 3, false)],
             Batch::Retract => vec![Mutation::Retract {
-                table: table(), place: KEY_PREFIX.to_vec(), id: vec![2], from: None, to: None, units: Default::default(),
+                table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![2] }, from: None, to: None, units: Default::default(),
             }],
             Batch::AtomicAdd => vec![Mutation::AtomicAdd(AtomicAdd {
                 table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![2] }, column: "amount".into(), delta: -1, min: None, max: None,

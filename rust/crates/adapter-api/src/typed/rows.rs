@@ -314,8 +314,7 @@ impl SubmitRow {
     pub fn put(&self) -> PutRow {
         let row = &self.row;
         PutRow {
-            id: row.id.clone(),
-            place: row.place.clone(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: row.place.clone(), suffix: row.id.clone() },
             units: row.units.clone(),
             valid_from: self.valid_from.map(Instant::At),
             valid_to: row.valid.to.map(Instant::At),

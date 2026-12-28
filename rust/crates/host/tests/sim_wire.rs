@@ -1624,8 +1624,7 @@ fn adapter_put_op(
     rtdb_typed_model::submit::Mutation::Put {
         table: table.clone(),
         row: rtdb_typed_model::submit::PutRow {
-            id: id.as_bytes().to_vec(),
-            place: b"p".to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: id.as_bytes().to_vec() },
             units: Default::default(),
             valid_from: None,
             valid_to: None,

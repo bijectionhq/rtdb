@@ -474,7 +474,7 @@ async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
     let material = |id: &[u8]| Mutation::Put {
         table: table.clone(),
         row: adapter::PutRow {
-            id: id.to_vec(), place: b"public".to_vec(), units: Default::default(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"public".to_vec(), suffix: id.to_vec() }, units: Default::default(),
             valid_from: None, valid_to: None, expires: None,
             columns: [("value".into(), adapter::Term::Value(rtdb_typed_model::model::Value::Binary(id.to_vec())))].into(),
         },
@@ -1202,7 +1202,7 @@ async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
     let note = |key: u8, unit: &[u8]| typed(key, Mutation::Put {
         table: table.clone(),
         row: adapter::PutRow {
-            id: vec![key], place: b"notes".to_vec(), units: [unit.to_vec()].into(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"notes".to_vec(), suffix: vec![key] }, units: [unit.to_vec()].into(),
             valid_from: None, valid_to: None, expires: None,
             columns: [("text".into(), adapter::Term::Value(rtdb_typed_model::model::Value::Utf8("secret".into())))].into(),
         },

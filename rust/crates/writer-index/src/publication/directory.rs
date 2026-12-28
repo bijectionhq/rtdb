@@ -866,7 +866,7 @@ mod tests {
         Part::new(Vec::new(), vec![Mutation::Put {
             table: TableName::new("app", "counts").unwrap(),
             row: PutRow {
-                id: vec![6], place: vec![5], units, valid_from: None, valid_to: None,
+                key: rtdb_typed_model::model::PrimaryKey { prefix: vec![5], suffix: vec![6] }, units, valid_from: None, valid_to: None,
                 expires: None, columns: Default::default(),
             },
         }]).unwrap()

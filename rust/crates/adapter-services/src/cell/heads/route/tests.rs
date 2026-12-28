@@ -377,7 +377,7 @@ async fn private_restore_retry() {
     let put = rtdb_typed_model::submit::Mutation::Put {
         table,
         row: rtdb_typed_model::submit::PutRow {
-            id: b"k".to_vec(), place: b"public".to_vec(), units: Default::default(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"public".to_vec(), suffix: b"k".to_vec() }, units: Default::default(),
             valid_from: None, valid_to: None, expires: None,
             columns: [("v".to_owned(), rtdb_typed_model::submit::Term::Value(rtdb_typed_model::model::Value::Utf8("undone".to_owned())))].into(),
         },

@@ -184,8 +184,7 @@ fn put(id: &[u8], owner: &str) -> Mutation {
     Mutation::Put {
         table: table(),
         row: PutRow {
-            id: id.to_vec(),
-            place: b"home".to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() },
             units: Default::default(),
             valid_from: None,
             valid_to: None,
@@ -392,7 +391,7 @@ fn a_removal_carries_its_units_and_refuses_a_closed_one_whether_or_not_the_row_i
     view.rows.insert((table(), held.key()), vec![held.clone()]);
     let units: BTreeSet<_> = [b"unit/read".to_vec()].into();
     let delete = |id: &[u8], units: &BTreeSet<Vec<u8>>| Mutation::Delete {
-        table: table(), place: b"home".to_vec(), id: id.to_vec(), units: units.clone(),
+        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: units.clone(),
     };
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![delete(b"a", &units)])) else { panic!("writes") };
     assert!(matches!(writes.as_slice(), [Write::Delete { key, units: carried, .. }] if *key == held.key() && *carried == units));
@@ -792,7 +791,7 @@ fn erase_of(unit: &[u8]) -> Mutation {
 #[test]
 fn no_mutation_names_an_entry_of_a_receipt_as_a_unit() {
     let entry = rtdb_fold_core::erasure::dependency::withheld();
-    let removal = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec(), units: [entry.clone()].into() };
+    let removal = Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: [entry.clone()].into() };
     for op in [erase_of(&entry), put_in(b"a", &[&entry]), removal] {
         assert_eq!(decide_with(&defined(), &submit(vec![put(b"b", "ada"), op])).unwrap_err(),
             Refusal::InvalidMutation { mutation: 1 });
@@ -816,8 +815,8 @@ fn an_erased_opaque_scope_refuses_put_delete_and_retract() {
     let units = BTreeSet::from([key.clone()]);
     for op in [
         put_in(b"a", &[&key]),
-        Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec(), units: units.clone() },
-        Mutation::Retract { table: table(), place: b"home".to_vec(), id: b"a".to_vec(), from: None, to: None, units },
+        Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: units.clone() },
+        Mutation::Retract { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, from: None, to: None, units },
     ] {
         assert_eq!(decide(&view, &submit(vec![op])).unwrap_err(), Refusal::Erased { mutation: 0, unit: key.clone() });
     }
@@ -908,7 +907,7 @@ fn a_governed_row_needs_a_label_whoever_writes_it() {
     let unlabelled = [None, Some(Value::Null), Some(Value::Binary(Vec::new()))].map(labelled);
     let second = |op: &Mutation| {
         let Mutation::Put { table, mut row } = labelled(Some(Value::Binary(b"team".to_vec()))) else { unreachable!() };
-        row.id = b"first".to_vec();
+        row.key.suffix = b"first".to_vec();
         submit(vec![Mutation::Put { table, row }, op.clone()])
     };
     for op in unlabelled.iter() {
@@ -921,9 +920,9 @@ fn a_governed_row_needs_a_label_whoever_writes_it() {
     // A row stored without a label can be deleted and replaced by a row with one. An edit that keeps it without is refused.
     let stored = counter_row(5, None);
     view.rows.insert((table(), stored.key()), vec![stored]);
-    let removed = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"c".to_vec(), units: Default::default() };
+    let removed = Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"c".to_vec() }, units: Default::default() };
     let Mutation::Put { table: named, mut row } = labelled(Some(Value::Binary(b"team".to_vec()))) else { unreachable!() };
-    row.id = b"c".to_vec();
+    row.key.suffix = b"c".to_vec();
     for op in [removed, Mutation::Put { table: named, row }] {
         assert!(matches!(decide(&view, &submit(vec![op])), Ok(Resolution::Append(_))));
     }
@@ -1034,7 +1033,7 @@ fn a_sweep_is_authorised_alone_and_bounded() {
 #[test]
 fn a_guest_delete_of_an_expired_row_stays_a_no_op_beside_the_sweep_that_removes_it() {
     let (view, page) = expiring(vec![(vec![expiring_row(b"gone", Some(110))], &[110])]);
-    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"gone".to_vec(), units: Default::default() };
+    let delete = Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"gone".to_vec() }, units: Default::default() };
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![delete, put(b"b", "bob")])) else { panic!("writes") };
     assert!(writes.iter().all(|write| !matches!(write, Write::Delete { .. })));
     assert_eq!(swept_writes(&view, page)[0], removes(b"gone"));
@@ -1075,7 +1074,7 @@ fn a_retract_outside_the_commit_instant_leaves_the_current_row() {
     let mut view = holding_rows(&[b"a"]);
     view.definitions.get_mut(&table()).unwrap().def.valid_mode = (true).into();
     let retract = Mutation::Retract {
-        table: table(), place: b"home".to_vec(), id: b"a".to_vec(),
+        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() },
         from: Some(Instant::At(140)), to: Some(Instant::At(150)), units: Default::default(),
     };
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![retract.clone(), retract]))
@@ -1098,7 +1097,7 @@ fn a_retract_tombstones_only_live_intersections() {
         Row { valid: ValidTime { from: 90, to: Some(110) }, ..original },
     ]);
     let request = submit(vec![Mutation::Retract {
-        table: table(), place: b"home".to_vec(), id: b"a".to_vec(),
+        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() },
         from: Some(Instant::At(100)), to: Some(Instant::CommitTime { plus_micros: 30 }), units: Default::default(),
     }]);
     let Resolution::Append(batch) = decide(&view, &request).unwrap() else { panic!("append") };
@@ -1108,7 +1107,7 @@ fn a_retract_tombstones_only_live_intersections() {
     }));
     assert_eq!(SubmitFrame::decode(&SubmitFrame::from_batch(batch.clone()).encode().unwrap()).unwrap().outcome(), batch.outcome());
     let only_gap = submit(vec![Mutation::Retract {
-        table: table(), place: b"home".to_vec(), id: b"a".to_vec(),
+        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() },
         from: Some(Instant::At(110)), to: Some(Instant::At(135)), units: Default::default(),
     }]);
     assert!(matches!(decide(&view, &only_gap), Ok(Resolution::Validated { .. })));
@@ -1149,7 +1148,7 @@ fn a_publication_closes_units_over_all_of_its_parts() {
 #[test]
 fn a_drop_refuses_a_row_that_its_batch_put_first() {
     let drop = || Mutation::DropTable { table: table(), permit: [2; 32] };
-    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec(), units: Default::default() };
+    let delete = Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: Default::default() };
     for ops in [vec![put(b"a", "ada"), drop()], vec![put(b"a", "ada"), drop(), Mutation::Define(def())]] {
         assert_eq!(decide(&defined(), &submit(ops)).unwrap_err(), Refusal::InvalidMutation { mutation: 1 });
     }
@@ -1161,7 +1160,7 @@ fn a_drop_refuses_a_row_that_its_batch_put_first() {
 #[test]
 fn a_delete_has_a_deterministic_decision_and_replay() {
     let view = holding_rows(&[b"a"]);
-    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec(), units: Default::default() };
+    let delete = Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: Default::default() };
     let batch = submit(vec![delete]);
     let (Ok(Resolution::Append(first)), Ok(Resolution::Append(second))) = (decide(&view, &batch), decide(&view, &batch)) else { panic!("appended") };
     assert_eq!(first, second);

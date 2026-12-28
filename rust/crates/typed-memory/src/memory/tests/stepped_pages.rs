@@ -24,8 +24,8 @@ fn by_ordinal(valid_time: bool) -> Mutation {
 
 fn row(place: &[u8], number: u32, ordinal: i64, body: &str, valid: Option<(i64, i64)>) -> Mutation {
     let Mutation::Put { table, mut row } = put(1, body, b"unit/subject") else { unreachable!() };
-    row.id = number.to_be_bytes().to_vec();
-    row.place = place.to_vec();
+    row.key.suffix = number.to_be_bytes().to_vec();
+    row.key.prefix = place.to_vec();
     row.columns.insert("ordinal".into(), Term::Value(Value::Int64(ordinal)));
     if let Some((from, to)) = valid {
         row.valid_from = Some(Instant::At(from));
@@ -97,7 +97,7 @@ fn a_recorded_page_reads_the_same_in_steps_over_random_histories() {
                 let place = PLACES[next(&mut state, 2) as usize];
                 if next(&mut state, 4) == 0 {
                     return standing.remove(&(place, number)).then(|| Mutation::Delete {
-                        table: table(), place: place.to_vec(), id: number.to_be_bytes().to_vec(), units: BTreeSet::new(),
+                        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: number.to_be_bytes().to_vec() }, units: BTreeSet::new(),
                     });
                 }
                 standing.insert((place, number));

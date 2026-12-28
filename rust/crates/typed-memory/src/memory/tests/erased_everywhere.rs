@@ -47,7 +47,7 @@ fn written() -> MemoryDatabase {
         vec![definition(), series],
         vec![put(1, ERASED[0], UNIT), put(2, ERASED[2], UNIT), put(3, KEPT, b"unit/kept"), sample()],
         vec![put(1, ERASED[1], UNIT), Mutation::Delete {
-            table: table(), place: b"one".to_vec(), id: vec![2], units: [UNIT.to_vec()].into(),
+            table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![2] }, units: [UNIT.to_vec()].into(),
         }, empty_trim()],
     ];
     for (time, ops) in (1..).zip(steps) { assert!(matches!(apply(&mut db, time, ops), Evidence::Applied { .. })); }
@@ -94,7 +94,7 @@ const ID: &str = "email3d4f5g6h7j";
 
 fn named(body: &str, unit: &[u8]) -> Mutation {
     let Mutation::Put { table, row } = put(1, body, unit) else { unreachable!() };
-    Mutation::Put { table, row: PutRow { place: KEY_PREFIX.into(), id: ID.into(), ..row } }
+    Mutation::Put { table, row: PutRow { key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.into(), suffix: ID.into() }, ..row } }
 }
 
 /// A database whose rows have a key that names a person, with the erase of one of them as its commit 4.

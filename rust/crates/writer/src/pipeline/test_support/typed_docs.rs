@@ -27,7 +27,7 @@ pub fn put(place: &[u8], id: u8, text: &str, unit: Option<&[u8]>) -> Mutation {
     Mutation::Put {
         table: name(),
         row: PutRow {
-            id: vec![id], place: place.to_vec(), units: unit.into_iter().map(<[u8]>::to_vec).collect(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: vec![id] }, units: unit.into_iter().map(<[u8]>::to_vec).collect(),
             valid_from: None, valid_to: None, expires: None,
             columns: [("text".into(), Term::Value(Value::Utf8(text.into())))].into(),
         },

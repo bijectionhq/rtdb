@@ -162,7 +162,7 @@ fn mutation(change: wire::Change) -> Answer<Mutation> {
         Change::DeleteRow(delete) => {
             let row = delete.row.ok_or_else(|| crate::invalid("The delete names no row"))?;
             Mutation::Delete {
-                table: typed::table(row.table.as_ref()).map_err(malformed)?, place: row.place.to_vec(), id: row.id.to_vec(),
+                table: typed::table(row.table.as_ref()).map_err(malformed)?, key: rtdb_typed_model::model::PrimaryKey { prefix: row.place.to_vec(), suffix: row.id.to_vec() },
                 units: delete.scope_keys.iter().map(|unit| unit.to_vec()).collect(),
             }
         }

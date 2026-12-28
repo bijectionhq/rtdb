@@ -250,16 +250,15 @@ struct WrittenKeys(BTreeMap<TableName, BTreeSet<Vec<u8>>>);
 impl WrittenKeys {
     fn of<V: Predecessor>(view: &AtCommit<'_, V>, submit: &Submit) -> Self {
         let mut keys = Self(BTreeMap::new());
-        let mut write = |table: &TableName, place: &[u8], id: &[u8]| {
-            if view.visibility.may_write() {
-                keys.0.entry(table.clone()).or_default().insert(row_key(place, id));
-            }
+        if !view.visibility.may_write() { return keys; }
+        let mut write = |table: &TableName, key: &rtdb_typed_model::model::PrimaryKey| {
+            keys.0.entry(table.clone()).or_default().insert(key.encoded());
         };
         for op in submit.all_ops() {
             match op {
-                Mutation::Put { table, row } => write(table, row.place.as_slice(), row.id.as_slice()),
-                Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } => write(table, place.as_slice(), id.as_slice()),
-                Mutation::AtomicAdd(d) => write(&d.table, d.key.prefix.as_slice(), d.key.suffix.as_slice()),
+                Mutation::Put { table, row } => write(table, &row.key),
+                Mutation::Delete { table, key, .. } | Mutation::Retract { table, key, .. } => write(table, key),
+                Mutation::AtomicAdd(d) => write(&d.table, &d.key),
                 _ => {}
             }
         }
@@ -519,8 +518,8 @@ fn resolve_put(put: &PutRow, time: Timestamp, position: Version, valid: ValidTim
         (name.clone(), value)
     }).collect();
     Row {
-        id: put.id.clone(),
-        place: put.place.clone(),
+        id: put.key.suffix.clone(),
+        place: put.key.prefix.clone(),
         units: put.units.clone(),
         valid,
         expires: put.expires.map(|instant| instant.at_commit(time)),
@@ -1044,8 +1043,9 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
         let identity = self.identity;
         let mutation = self.ordinal as usize;
         match op {
-            Mutation::Delete { table, place, id, units } => self.emit_delete(table, place, id, units, emitted)?,
-            Mutation::Retract { table, place, id, from, to, units } => {
+            Mutation::Delete { table, key, units } => self.emit_delete(table, &key.prefix, &key.suffix, units, emitted)?,
+            Mutation::Retract { table, key, from, to, units } => {
+                let (place, id) = (&key.prefix, &key.suffix);
                 self.check_retract_address(table, place, id)?;
                 let invalid = || Refusal::InvalidMutation { mutation };
                 let valid = Instant::retract_interval(*from, *to, identity.time).ok_or_else(invalid)?;

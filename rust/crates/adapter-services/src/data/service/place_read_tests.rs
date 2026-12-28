@@ -90,7 +90,7 @@ fn put(place: &[u8], id: &[u8]) -> Mutation {
     Mutation::Put {
         table: definition().table,
         row: PutRow {
-            id: id.to_vec(), place: place.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
             columns: BTreeMap::from([("value".to_owned(), Term::Value(Value::Utf8("held".into())))]),
         },
     }

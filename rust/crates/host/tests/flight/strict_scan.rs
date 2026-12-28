@@ -114,7 +114,7 @@ impl ScanFixture {
             send(2 + number, vec![Mutation::Put {
                 table: definition.table.clone(),
                 row: PutRow {
-                    id: vec![number + 1], place: format!("place-{number}").into_bytes(), units: BTreeSet::new(),
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: format!("place-{number}").into_bytes(), suffix: vec![number + 1] }, units: BTreeSet::new(),
                     valid_from: None, valid_to: None, expires: None, columns: Default::default(),
                 },
             }]).await.unwrap();

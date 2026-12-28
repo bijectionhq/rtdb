@@ -83,7 +83,7 @@ fn family_journal_shares_retained_rows_and_removes_erased_content_from_base_and_
     }
     apply(&mut db, 202, vec![put(3, "editsecret", unit.as_bytes())]);
     apply(&mut db, 203, vec![Mutation::Delete {
-        table: table(), place: b"one".to_vec(), id: vec![3], units: [unit.as_bytes().to_vec()].into(),
+        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![3] }, units: [unit.as_bytes().to_vec()].into(),
     }]);
     publish(&mut owner, &mut families, &[&db])?;
     drop(owner);
@@ -147,7 +147,7 @@ fn a_fork_retires_its_journal_payloads_and_keys_while_the_issuer_still_holds_key
         &root, root.head, ForkChild { id: child, token_key: [8; 32] },
     ).unwrap();
     let Mutation::Put { table, mut row } = put(2, "childsecret", unit.as_bytes()) else { unreachable!() };
-    row.id = child_key.as_bytes().to_vec();
+    row.key.suffix = child_key.as_bytes().to_vec();
     apply(&mut branch, 3, vec![Mutation::Put { table, row }]);
     families.begin().unwrap().observe(child, branch.head, branch.retained_floor().0).unwrap();
     let mut owner = FamilyDirectory::create(
@@ -246,7 +246,7 @@ fn edits_follow_deletes_new_definitions_and_restores() {
     let mut db = MemoryDatabase::create([1; 16], KEY);
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![put(1, "one", b"unit/a"), put(2, "two", b"unit/b")]);
-    apply(&mut db, 3, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![2], units: Default::default() }]);
+    apply(&mut db, 3, vec![Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![2] }, units: Default::default() }]);
     apply(&mut db, 4, vec![Mutation::DropTable { table: table(), permit: [7; 32] }]);
     apply(&mut db, 5, vec![definition(), put(3, "three", b"unit/a")]);
     let marker = db.restore(2, Timestamp(30)).unwrap().basis.position();

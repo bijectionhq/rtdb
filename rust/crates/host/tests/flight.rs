@@ -395,7 +395,7 @@ async fn flight_sql_counts_and_copies_no_row_whose_lifetime_ended() {
     let table = TableName::new("app", "sessions").unwrap();
     let expires = running.node.now().0 + 60_000_000;
     let put = |id: &[u8], n, expires: Option<i64>| Mutation::Put { table: table.clone(), row: PutRow {
-        id: id.to_vec(), place: b"home".to_vec(), units: Default::default(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: Default::default(),
         valid_from: None, valid_to: None, expires: expires.map(Instant::At),
         columns: [("n".to_owned(), Term::Value(Value::Int64(n)))].into(),
     } };
@@ -446,7 +446,7 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
         table: table.clone(), columns, indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     });
     let put = |id: &[u8], cells: &[(&str, Value)]| Mutation::Put { table: table.clone(), row: PutRow {
-        id: id.to_vec(), place: b"home".to_vec(), units: Default::default(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: Default::default(),
         valid_from: None, valid_to: None, expires: None,
         columns: cells.iter().map(|(name, value)| ((*name).to_owned(), Term::Value(value.clone()))).collect(),
     } };

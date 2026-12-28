@@ -747,7 +747,7 @@ fn define(valid_time: bool) -> Mutation {
 
 fn put(id: u32, seq: i64, valid: Option<(i64, i64)>) -> Mutation {
     Mutation::Put { table: table(), row: PutRow {
-        id: id.to_be_bytes().to_vec(), place: KEY_PREFIX.to_vec(), units: BTreeSet::new(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.to_be_bytes().to_vec() }, units: BTreeSet::new(),
         valid_from: valid.map(|(from, _)| Instant::At(from)), valid_to: valid.map(|(_, to)| Instant::At(to)),
         expires: None,
         columns: BTreeMap::from([("seq".into(), Term::Value(Value::Int64(seq)))]),
@@ -1130,7 +1130,7 @@ pub fn a_follower_keeps_an_exact_copy_through_changes_of_labels<R: Reference>() 
         run(R::create(*ID.as_bytes()), async |mut pair| {
             let write = |op| Step::Write(vec![op]);
             let delete = |id: u32| Mutation::Delete {
-                table: table(), place: KEY_PREFIX.to_vec(), id: id.to_be_bytes().to_vec(), units: BTreeSet::new(),
+                table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.to_be_bytes().to_vec() }, units: BTreeSet::new(),
             };
             let script = vec![
                 write(governed(labelled(), "label")), write(put_labelled(1, 10, KEY_PREFIX)), write(put_labelled(2, 20, KEY_PREFIX)),
@@ -1195,7 +1195,7 @@ pub fn a_follower_keeps_an_exact_copy_through_a_restore<R: Reference>() {
             let undone = if erased {
                 Mutation::Erase(EraseScope { scope_keys: [b"unit/gone".to_vec()].into() })
             } else {
-                Mutation::Delete { table: table(), place: KEY_PREFIX.to_vec(), id: 2_u32.to_be_bytes().to_vec(), units: BTreeSet::new() }
+                Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: 2_u32.to_be_bytes().to_vec() }, units: BTreeSet::new() }
             };
             let script = vec![
                 Step::Write(vec![define(false)]), Step::Write(vec![put(1, 10, None), Mutation::Put { table: name, row }]),
@@ -1263,7 +1263,7 @@ pub fn a_new_place_outside_the_valid_time_ends_nothing<R: Reference>() {
         } }];
         let event = |id, place: &[u8], valid| {
             let Mutation::Put { table, mut row } = put(id, 0, Some(valid)) else { unreachable!() };
-            row.place = place.to_vec();
+            row.key.prefix = place.to_vec();
             Mutation::Put { table, row }
         };
         pair.apply(vec![Mutation::Define(def)]).await;
@@ -1312,13 +1312,13 @@ pub fn an_erase_tells_nothing_of_a_place_without_a_grant<R: Reference>() {
         };
         let row = |id, place: &[u8], unit: &[u8]| {
             let Mutation::Put { table, mut row } = put(id, i64::from(id), None) else { unreachable!() };
-            row.place = place.to_vec();
+            row.key.prefix = place.to_vec();
             row.units = [unit.to_vec()].into();
             Mutation::Put { table, row }
         };
         let grant = |member: &[u8]| {
             let Mutation::Put { mut row, .. } = put(1, 0, None) else { unreachable!() };
-            row.place = REGISTRY.to_vec();
+            row.key.prefix = REGISTRY.to_vec();
             row.columns.insert("member".into(), Term::Value(Value::Binary(member.to_vec())));
             Mutation::Put { table: grants.clone(), row }
         };
@@ -1425,13 +1425,13 @@ pub fn a_membership_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>()
         };
         let row = |id: u32, place: &[u8], expires: Option<i64>| {
             let Mutation::Put { table, mut row } = put(id, i64::from(id), None) else { unreachable!() };
-            row.place = place.to_vec();
+            row.key.prefix = place.to_vec();
             row.expires = expires.map(Instant::At);
             Mutation::Put { table, row }
         };
         let grant = {
             let Mutation::Put { mut row, .. } = put(1, 0, None) else { unreachable!() };
-            row.place = REGISTRY.to_vec();
+            row.key.prefix = REGISTRY.to_vec();
             row.columns.insert("member".into(), Term::Value(Value::Binary(GRANTED.to_vec())));
             Mutation::Put { table: grants.clone(), row }
         };
@@ -1696,7 +1696,7 @@ pub fn hot_delta_ordered_cuts<R: Reference>() {
         pair.apply(vec![put(1, 7, None)]).await;
         cuts.push((pair.apply(vec![delta(1)]).await, 8));
         pair.apply(vec![Mutation::Delete {
-            table: table(), place: KEY_PREFIX.to_vec(), id: 1u32.to_be_bytes().to_vec(), units: Default::default(),
+            table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: 1u32.to_be_bytes().to_vec() }, units: Default::default(),
         }]).await;
         assert_eq!(pair.submit(vec![delta(1)], vec![]).await,
             Evidence::Unrecorded(Refusal::CounterBound { mutation: 0 }));
@@ -1746,7 +1746,7 @@ pub fn ordered_pages_over_rewritten_rows<R: Reference>(valid_time: bool) {
                 let id = u32::try_from((first + step * 7) % ROWS).unwrap();
                 if next(5) == 0 {
                     return standing.remove(&id).then(|| Mutation::Delete {
-                        table: table(), place: KEY_PREFIX.to_vec(), id: id.to_be_bytes().to_vec(), units: Default::default(),
+                        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.to_be_bytes().to_vec() }, units: Default::default(),
                     });
                 }
                 standing.insert(id);

@@ -27,7 +27,7 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
             rtdb_typed_model::submit::Mutation::Erase(rtdb_typed_model::submit::EraseScope { scope_keys: [b"unit/subject".to_vec()].into() }),
             rtdb_typed_model::submit::Mutation::Delete {
                 table: rtdb_typed_model::model::TableName { schema: "public".into(), name: "notes".into() },
-                place: b"tenant".to_vec(), id: b"a".to_vec(), units: Default::default(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() }, units: Default::default(),
             },
         ],
 
@@ -58,7 +58,7 @@ async fn a_granted_erasure_passes_the_suspended_scope_only_under_erase_rights() 
     let erase = || Mutation::Erase(EraseScope { scope_keys: [b"unit/subject".to_vec()].into() });
     let delete = || Mutation::Delete {
         table: rtdb_typed_model::model::TableName { schema: "public".into(), name: "notes".into() },
-        place: b"tenant".to_vec(), id: b"a".to_vec(), units: Default::default(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() }, units: Default::default(),
     };
     writer.require_granted_scope(&typed(vec![erase()]), epoch.0, true).await
         .expect("an erase-only granted submit under erase rights is admitted while suspended");

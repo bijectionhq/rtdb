@@ -23,7 +23,7 @@ fn main() -> io::Result<()> {
         indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     });
     let put = Mutation::Put { table: table.clone(), row: PutRow {
-        id: vec![1], place: b"one".to_vec(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] },
         units: Default::default(), valid_from: None, valid_to: None, expires: None,
         columns: BTreeMap::from([("body".into(), Term::Value(Value::Utf8("hello".into())))]),
     } };

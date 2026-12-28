@@ -610,7 +610,7 @@ mod typed_notes {
 
     pub fn put(n: i64) -> Mutation {
         Mutation::Put { table: name(), row: PutRow {
-            id: n.to_be_bytes().to_vec(), place: b"home".to_vec(), units: Default::default(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: n.to_be_bytes().to_vec() }, units: Default::default(),
             valid_from: None, valid_to: None, expires: None, columns: [("n".to_owned(), Term::Value(Value::Int64(n)))].into(),
         } }
     }

@@ -83,7 +83,7 @@ fn put(position: &Position) -> Mutation {
     Mutation::Put {
         table: table(),
         row: PutRow {
-            id: ROW.to_vec(), place: ROW.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: ROW.to_vec(), suffix: ROW.to_vec() }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
             columns: BTreeMap::from([(CUT.to_owned(), value(&position.cut)), (CURSOR.to_owned(), value(&position.cursor))]),
 
         },

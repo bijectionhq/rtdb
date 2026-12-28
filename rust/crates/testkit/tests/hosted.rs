@@ -28,7 +28,7 @@ fn hosted_cut_survives_a_keeper_restart_and_a_client_partition() {
                 Mutation::Put {
                     table,
                     row: PutRow {
-                        id: vec![1], place: b"one".to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+                        key: rtdb_client::api::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
                         columns: [("text".into(), Term::Value(Value::Utf8("entry".into())))].into(),
                     },
                 },

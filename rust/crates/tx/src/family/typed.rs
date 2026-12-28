@@ -611,7 +611,7 @@ fn primary_key(bytes: Option<Vec<u8>>) -> Result<PrimaryKey> {
 fn put_row(row: &PutRow) -> proto::PutRow {
     use proto::term::Kind;
     proto::PutRow {
-        primary_key: Some(rtdb_storage_encoding::row_key::row_key(&row.place, &row.id)),
+        primary_key: Some(row.key.encoded()),
         scope_keys: set(&row.units),
         valid_from: row.valid_from.map(instant),
         valid_to: row.valid_to.map(instant),
@@ -641,9 +641,8 @@ fn put_row_of(row: Option<proto::PutRow>) -> Result<PutRow> {
         };
         Ok((required(column.name, "a column's name")?, term))
     }, BTreeMap::len, "a put's columns")?;
-    let PrimaryKey { prefix: place, suffix: id } = primary_key(row.primary_key)?;
     Ok(PutRow {
-        id, place,
+        key: primary_key(row.primary_key)?,
         units: set_of(row.scope_keys, "a put's units")?,
         valid_from: valid_from.map(instant_of).transpose()?,
         valid_to: valid_to.map(instant_of).transpose()?,
@@ -686,11 +685,11 @@ fn encode_row_mutation(mutation: &Mutation) -> Option<proto::mutation::Kind> {
     use proto::mutation::{Delete, Kind, Put, Retract};
     Some(match mutation {
         Mutation::Put { table: put, row } => Kind::Put(Put { table: Some(table(put)), row: Some(put_row(row)) }),
-        Mutation::Delete { table: deleted, place, id, units } => Kind::Delete(Delete {
-            table: Some(table(deleted)), primary_key: Some(rtdb_storage_encoding::row_key::row_key(place, id)), scope_keys: set(units),
+        Mutation::Delete { table: deleted, key, units } => Kind::Delete(Delete {
+            table: Some(table(deleted)), primary_key: Some(key.encoded()), scope_keys: set(units),
         }),
-        Mutation::Retract { table: retracted, place, id, from, to, units } => Kind::Retract(Retract {
-            table: Some(table(retracted)), primary_key: Some(rtdb_storage_encoding::row_key::row_key(place, id)),
+        Mutation::Retract { table: retracted, key, from, to, units } => Kind::Retract(Retract {
+            table: Some(table(retracted)), primary_key: Some(key.encoded()),
             from: Some(kept_fields::bound_message(*from)), to: Some(kept_fields::bound_message(*to)), scope_keys: set(units),
         }),
         Mutation::AtomicAdd(d) => Kind::AtomicAdd(proto::AtomicAdd {
@@ -763,9 +762,9 @@ fn decode_erase_mutation(erase: proto::EraseScope) -> Result<Mutation> {
 fn decode_retract_mutation(retract: proto::mutation::Retract) -> Result<Mutation> {
     let Ends { from, to } = kept_fields::retract(&retract);
     let limit = |field, told| limit_of(field, told).map_err(|refused| invalid(refused.to_string()));
-    let PrimaryKey { prefix: place, suffix: id } = primary_key(retract.primary_key)?;
+    let key = primary_key(retract.primary_key)?;
     Ok(Mutation::Retract {
-        table: table_name_of(retract.table)?, place, id, from: limit("a retract's start", from)?,
+        table: table_name_of(retract.table)?, key, from: limit("a retract's start", from)?,
         to: limit("a retract's end", to)?, units: removal_units(retract.scope_keys)?,
     })
 }
@@ -775,8 +774,8 @@ fn decode_row_mutation(kind: proto::mutation::Kind) -> Result<Mutation> {
     Ok(match kind {
         Kind::Put(put) => Mutation::Put { table: table_name_of(put.table)?, row: put_row_of(put.row)? },
         Kind::Delete(delete) => {
-            let PrimaryKey { prefix: place, suffix: id } = primary_key(delete.primary_key)?;
-            Mutation::Delete { table: table_name_of(delete.table)?, place, id, units: removal_units(delete.scope_keys)? }
+            let key = primary_key(delete.primary_key)?;
+            Mutation::Delete { table: table_name_of(delete.table)?, key, units: removal_units(delete.scope_keys)? }
         }
         Kind::Retract(retract) => decode_retract_mutation(retract)?,
         Kind::AtomicAdd(d) => {
@@ -1375,11 +1374,11 @@ mod tests {
             ops: vec![
                 Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "_key_prefix".into() } },
                 Mutation::Put { table: notes(), row: PutRow {
-                    id: b"a".to_vec(), place: b"p".to_vec(), units: [b"u".to_vec()].into(),
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, units: [b"u".to_vec()].into(),
                     valid_from: Some(Instant::CommitTime { plus_micros: 5 }), valid_to: None, expires: Some(Instant::At(7)),
                     columns: [("n".to_owned(), Term::CommitPosition), ("t".to_owned(), Term::Value(Value::Point { lon: F64(1.0), lat: F64(2.0) }))].into(),
                 } },
-                Mutation::Retract { table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), units: BTreeSet::from([b"unit/removal".to_vec()]),
+                Mutation::Retract { table: notes(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, units: BTreeSet::from([b"unit/removal".to_vec()]),
                     from: Some(Instant::At(6)), to: Some(Instant::CommitTime { plus_micros: 10 }) },
                 Mutation::Erase(EraseScope { scope_keys: [b"u".to_vec()].into() }),
             ],
@@ -1427,7 +1426,7 @@ mod tests {
     #[test]
     fn a_stored_removal_says_where_it_has_no_limit() {
         let removal = |from, to| Mutation::Retract {
-            table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), units: BTreeSet::new(), from, to,
+            table: notes(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, units: BTreeSet::new(), from, to,
         };
         let (start, end) = (Instant::At(6), Instant::CommitTime { plus_micros: 10 });
         for (from, to) in [(None, None), (Some(start), None), (None, Some(end)), (Some(start), Some(end)), (Some(end), Some(start))] {

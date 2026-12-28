@@ -48,8 +48,8 @@ type Erases<'a> = BTreeMap<&'a [u8], Vec<&'a adapter::EraseScope>>;
 fn removals_of(ops: &[adapter::Mutation]) -> Removals<'_> {
     let mut removals = Removals::new();
     for op in ops {
-        if let adapter::Mutation::Delete { table, place, id, .. } | adapter::Mutation::Retract { table, place, id, .. } = op {
-            removals.entry((table, rtdb_storage_encoding::row_key::row_key(place, id))).or_default().push(op);
+        if let adapter::Mutation::Delete { table, key, .. } | adapter::Mutation::Retract { table, key, .. } = op {
+            removals.entry((table, key.encoded())).or_default().push(op);
         }
     }
     removals
@@ -817,7 +817,7 @@ fn check_put_images(ops: &[adapter::Mutation], writes: &[adapter::Write], time: 
     for op in ops {
         match op {
             adapter::Mutation::Put { table, row } => {
-                let found = next_put_image(&mut puts, table, &row.place, &row.id);
+                let found = next_put_image(&mut puts, table, &row.key.prefix, &row.key.suffix);
                 if !replay_w49_step::accept_put(found.map(|stored| stored.units == row.units)) {
                     return Err(invalid_record());
                 }
@@ -1009,7 +1009,7 @@ mod tests {
     fn replay_requires_the_exact_put_scope_keys() {
         let table = TableName::new("app", "stock").unwrap();
         let ops = [Mutation::Put { table: table.clone(), row: rtdb_typed_model::submit::PutRow {
-            place: vec![1], id: vec![2], units: [vec![0, 1]].into(), valid_from: None, valid_to: None,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: vec![1], suffix: vec![2] }, units: [vec![0, 1]].into(), valid_from: None, valid_to: None,
             expires: None, columns: Default::default(),
         } }];
         let image = |unit| adapter::Write::Put { table: table.clone(), row: typed::Row {
@@ -1028,7 +1028,7 @@ mod tests {
             delta: 1, min: Some(0), max: Some(5),
         });
         let put = Mutation::Put { table: table.clone(), row: rtdb_typed_model::submit::PutRow {
-            place: vec![1], id: vec![2], units: BTreeSet::new(), valid_from: None, valid_to: None,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: vec![1], suffix: vec![2] }, units: BTreeSet::new(), valid_from: None, valid_to: None,
             expires: None, columns: Default::default(),
         } };
         let ops = [put, add];
@@ -1051,7 +1051,7 @@ mod tests {
         let none = BTreeSet::new();
         let erase = || Mutation::Erase(adapter::EraseScope { scope_keys: [b"unit".to_vec()].into() });
         let ops = [
-            Mutation::Delete { table: table.clone(), place: b"place".to_vec(), id: b"one".to_vec(), units: BTreeSet::new() },
+            Mutation::Delete { table: table.clone(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"place".to_vec(), suffix: b"one".to_vec() }, units: BTreeSet::new() },
             Mutation::DropTable { table: other.clone(), permit: [7; 32] },
             erase(),
             Mutation::Erase(adapter::EraseScope { scope_keys: [b"other".to_vec()].into() }),

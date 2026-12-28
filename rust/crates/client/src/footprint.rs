@@ -103,9 +103,9 @@ impl Footprint {
 
     fn op(&mut self, op: &Mutation) {
         match op {
-            Mutation::Put { table, row } => self.row(table.table_ref(), row_key(&row.place, &row.id)),
-            Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } => {
-                self.row(table.table_ref(), row_key(place, id));
+            Mutation::Put { table, row } => self.row(table.table_ref(), row.key.encoded()),
+            Mutation::Delete { table, key, .. } | Mutation::Retract { table, key, .. } => {
+                self.row(table.table_ref(), key.encoded());
             }
             Mutation::AtomicAdd(delta) => self.row(delta.table.table_ref(), delta.key.encoded()),
             Mutation::InstantSeries(edit) => self.row(edit.table.table_ref(), row_key(&edit.place, &edit.series_id)),
@@ -136,7 +136,7 @@ pub(crate) mod tests {
     use super::*;
 
     pub(crate) fn delete(table: &str, id: u8) -> Mutation {
-        Mutation::Delete { table: TableName::new("app", table).unwrap(), place: b"one".to_vec(), id: vec![id], units: BTreeSet::new() }
+        Mutation::Delete { table: TableName::new("app", table).unwrap(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] }, units: BTreeSet::new() }
     }
 
     pub(crate) fn request(guards: Vec<Guard>, ops: Vec<Mutation>) -> Submit {

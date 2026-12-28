@@ -1602,8 +1602,7 @@ fn note_write(id: &[u8], text: Option<&str>) -> rtdb_typed_model::submit::Mutati
         Some(text) => Mutation::Put {
             table: notes(),
             row: PutRow {
-                id: id.to_vec(),
-                place: b"public".to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"public".to_vec(), suffix: id.to_vec() },
                 units: BTreeSet::new(),
                 valid_from: None,
                 valid_to: None,
@@ -1611,7 +1610,7 @@ fn note_write(id: &[u8], text: Option<&str>) -> rtdb_typed_model::submit::Mutati
                 columns: [("text".to_owned(), Term::Value(rtdb_typed_model::model::Value::Utf8(text.into())))].into(),
             },
         },
-        None => Mutation::Delete { table: notes(), place: b"public".to_vec(), id: id.to_vec(), units: Default::default() },
+        None => Mutation::Delete { table: notes(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"public".to_vec(), suffix: id.to_vec() }, units: Default::default() },
     }
 }
 
@@ -2085,7 +2084,7 @@ async fn routed_vectors(places: &[&str], rows: u16) -> (HostedCell, HostedDataba
     let rows: Vec<_> = places.iter().flat_map(|place| (0..rows).map(move |row| (place, row))).map(|(place, row)| {
         let mut mutation = note_write(&row.to_be_bytes(), Some("routed"));
         let Mutation::Put { row: put, .. } = &mut mutation else { unreachable!() };
-        put.place = place.as_bytes().to_vec();
+        put.key.prefix = place.as_bytes().to_vec();
         put.columns.insert("v".into(), Term::Value(Value::Vector(vec![F32(1.0), F32(f32::from(row) / 256.0)])));
         mutation
     }).collect();
@@ -2274,7 +2273,7 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
     let vector = |id, place: &[u8], components: [f32; 2]| {
         let mut mutation = note_write(id, Some("fox"));
         let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
-        row.place = place.to_vec();
+        row.key.prefix = place.to_vec();
         row.columns.insert("v".into(), Term::Value(Value::Vector(components.map(F32).to_vec())));
         mutation
     };
@@ -2284,7 +2283,7 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
     clock.fetch_add(61_000_000, Ordering::SeqCst);
     assert!(writer.flush().await.unwrap().is_some());
     let epoch = writer.adapter_writer().await.unwrap().epoch;
-    submit_typed!(&writer, epoch, 2, vec![Mutation::Delete { table: notes(), place: b"west".to_vec(), id: b"a".to_vec(), units: Default::default() }]);
+    submit_typed!(&writer, epoch, 2, vec![Mutation::Delete { table: notes(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"west".to_vec(), suffix: b"a".to_vec() }, units: Default::default() }]);
     let driver = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let scope = ScopeFilter::Database;
@@ -2362,7 +2361,7 @@ async fn weighted_fuse_reads_filtered_tables_at_one_cut_across_compaction() {
     clock.advance_by(61_000_000);
     writer.flush().await.unwrap().unwrap();
     submit_typed!(&writer, epoch, 3, vec![Mutation::Delete {
-        table: right_table.clone(), place: b"public".to_vec(), id: b"same".to_vec(), units: Default::default(),
+        table: right_table.clone(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"public".to_vec(), suffix: b"same".to_vec() }, units: Default::default(),
     }]);
 
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
@@ -2629,7 +2628,7 @@ async fn ordered_section_pages_break_equal_cross_place_ids_by_place_in_both_dire
     let put = |id, place: &[u8]| {
         let mut mutation = note_write(id, Some("same"));
         let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
-        row.place = place.to_vec();
+        row.key.prefix = place.to_vec();
         mutation
     };
     submit_typed!(&writer, epoch, 1, vec![put(b"a", b"right")]);
@@ -2683,7 +2682,7 @@ async fn ordered_valid_slices_page_across_explicit_places_and_families() {
     let put = |place: &[u8], text, from, to| {
         let mut mutation = note_write(b"a", Some(text));
         let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
-        row.place = place.to_vec();
+        row.key.prefix = place.to_vec();
         row.valid_from = Some(Instant::At(from));
         row.valid_to = Some(Instant::At(to));
         mutation
@@ -3026,7 +3025,7 @@ async fn spatial_split_survives_restore_and_takeover() {
     clock.fetch_add(61_000_000, Ordering::SeqCst);
     assert!(writer.flush().await.unwrap().is_some());
     let retract = |from, to| Mutation::Retract {
-        table: notes(), place: b"public".to_vec(), id: b"a".to_vec(), units: Default::default(),
+        table: notes(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"public".to_vec(), suffix: b"a".to_vec() }, units: Default::default(),
         from: Some(Instant::At(from)), to: Some(Instant::At(to)),
     };
     let split = submit_typed!(&writer, epoch, 2, vec![retract(10, 20)]);
@@ -3366,7 +3365,7 @@ async fn a_held_answer_names_its_units_and_places_under_a_key_alone() {
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let mut note = note_write(b"note", Some("text"));
     let Mutation::Put { row, .. } = &mut note else { unreachable!() };
-    row.place = KEY_PREFIX.to_vec();
+    row.key.prefix = KEY_PREFIX.to_vec();
     row.units = BTreeSet::from([NAME.to_vec()]);
     submit_typed!(&writer, epoch, 1, vec![notes_definition(), note]);
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
@@ -3432,7 +3431,7 @@ async fn typed_decimal_totals_apply_overflow_after_signed_sections_and_places_ar
     let put = |id: &[u8], place: &[u8], group: &str, unscaled: Option<i128>| {
         let mut op = note_write(id, Some(group));
         let Mutation::Put { row, .. } = &mut op else { unreachable!() };
-        row.place = place.to_vec();
+        row.key.prefix = place.to_vec();
         row.columns.insert("amount".into(), Term::Value(unscaled.map_or(Value::Null, |unscaled| Value::Decimal { scale: 2, unscaled })));
         op
     };
@@ -3525,7 +3524,7 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
     let put = |id: &[u8], place: &[u8], group: &str, amount, label| {
         let mut op = note_write(id, Some(group));
         let Mutation::Put { row, .. } = &mut op else { unreachable!() };
-        row.place = place.to_vec();
+        row.key.prefix = place.to_vec();
         row.columns.insert("amount".into(), Term::Value(amount));
         row.columns.insert("label".into(), Term::Value(Value::Binary(vec![label])));
         op
@@ -3582,8 +3581,7 @@ async fn a_typed_read_hides_a_row_expired_at_the_head_even_at_an_earlier_cut() {
     let put = |id: &[u8], expires: Option<Instant>| Mutation::Put {
         table: notes(),
         row: PutRow {
-            id: id.to_vec(),
-            place: b"public".to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"public".to_vec(), suffix: id.to_vec() },
             units: BTreeSet::new(),
             valid_from: None,
             valid_to: None,
@@ -3913,14 +3911,14 @@ async fn an_answer_guard_replays_the_indexed_key_in_at_the_writer() {
     };
     let member = |place: &[u8]| {
         let Mutation::Put { table, mut row } = note_write(b"note", Some("visible")) else { unreachable!() };
-        row.place = place.to_vec();
+        row.key.prefix = place.to_vec();
         Mutation::Put { table, row }
     };
     let grant = |place: &[u8], group: &str| {
         use rtdb_typed_model::submit::Term;
         let id = [b"grant-".as_slice(), place].concat();
         let Mutation::Put { mut row, .. } = note_write(&id, Some(group)) else { unreachable!() };
-        row.place = b"grants".to_vec();
+        row.key.prefix = b"grants".to_vec();
         row.columns.insert("member".into(), Term::Value(Value::Binary(place.to_vec())));
         row.valid_from = Some(Instant::At(10));
         row.valid_to = Some(Instant::At(50));
@@ -4026,13 +4024,13 @@ async fn a_batch_never_prunes_what_a_query_witness_depends_on() {
     let place = b"tenant\0a";
     let note = |id: &[u8], unit: &[u8]| {
         let Mutation::Put { table, mut row } = note_write(id, Some("visible")) else { unreachable!() };
-        row.place = place.to_vec();
+        row.key.prefix = place.to_vec();
         row.units = [unit.to_vec()].into();
         Mutation::Put { table, row }
     };
     let grant = |id: &[u8], group: &str, unit: &[u8]| {
         let Mutation::Put { mut row, .. } = note_write(id, Some(group)) else { unreachable!() };
-        row.place = b"grants".to_vec();
+        row.key.prefix = b"grants".to_vec();
         row.units = [unit.to_vec()].into();
         row.columns.insert("member".into(), Term::Value(Value::Binary(place.to_vec())));
         row.valid_from = Some(Instant::At(10));
@@ -4313,7 +4311,7 @@ async fn signed_ranked_answer_guards_replay_valid_slices_and_unindexed_family_me
     ];
     let row = |place: &[u8], from, to, text, components: [f32; 2]| {
         let Mutation::Put { table, mut row } = note_write(b"event", Some(text)) else { unreachable!() };
-        row.place = place.to_vec();
+        row.key.prefix = place.to_vec();
         row.valid_from = Some(Instant::At(from));
         row.valid_to = Some(Instant::At(to));
         row.columns.insert("embedding".into(), Term::Value(Value::Vector(components.into_iter().map(F32).collect())));
@@ -5437,8 +5435,8 @@ async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_tab
     use {rtdb_domain::scope::ScopeFilter, rtdb_storage_encoding::row_key::{row_prefix_range, row_key}, rtdb_value::value::Value};
 
     let at_place = |place: &[u8], id: &[u8], text: Option<&str>| match note_write(id, text) {
-        Mutation::Put { table, mut row } => { row.place = place.to_vec(); Mutation::Put { table, row } }
-        Mutation::Delete { table, id, units, .. } => Mutation::Delete { table, place: place.to_vec(), id, units },
+        Mutation::Put { table, mut row } => { row.key.prefix = place.to_vec(); Mutation::Put { table, row } }
+        Mutation::Delete { table, mut key, units } => { key.prefix = place.to_vec(); Mutation::Delete { table, key, units } },
         _ => unreachable!(),
     };
     let (cell, clock) = HostedClock::new(100);
@@ -5950,8 +5948,7 @@ async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes
     let hourly = |hour: i64| Mutation::Put {
         table: notes(),
         row: PutRow {
-            id: b"price".to_vec(),
-            place: b"public".to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"public".to_vec(), suffix: b"price".to_vec() },
             units: BTreeSet::new(),
             valid_from: Some(rtdb_typed_model::submit::Instant::At(hour * HOUR)),
             valid_to: Some(rtdb_typed_model::submit::Instant::At((hour + 1) * HOUR)),

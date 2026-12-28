@@ -95,7 +95,7 @@ fn regions_resume_between_pieces_and_then_at_the_newer_version_of_the_same_key()
         assert!(agrees(&db, &held));
         assert!(matches!(judge(&mut db, 5, guard.clone()), Ok(Evidence::Validated { .. })));
         apply(&mut db, 6, vec![Mutation::Retract {
-            table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default(),
+            table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: Default::default(),
             from: Some(Instant::At(30)), to: Some(Instant::At(40)),
         }]);
         assert!(!agrees(&db, &held));

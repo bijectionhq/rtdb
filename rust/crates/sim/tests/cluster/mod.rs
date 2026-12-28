@@ -376,8 +376,7 @@ fn shadow_put(db: &mut Model, seq: u64, key: i64, val: &str, unit_tag: &str, ts:
         ops: vec![Mutation::Put {
             table: shadow_table().clone(),
             row: PutRow {
-                place: b"p0".to_vec(),
-                id: key.to_be_bytes().to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"p0".to_vec(), suffix: key.to_be_bytes().to_vec() },
                 units: BTreeSet::from([unit_tag.as_bytes().to_vec()]),
                 valid_from: None,
                 valid_to: None,

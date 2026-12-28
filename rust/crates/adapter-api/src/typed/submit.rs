@@ -160,14 +160,14 @@ fn row_op(mutation: &Mutation) -> Option<proto::mutation::Op> {
 
     Some(match mutation {
         Mutation::InstantSeries(edit) => Op::InstantSeries(super::instant_edit_to_wire(edit)),
-        Mutation::Delete { table, place, id, units } => Op::DeleteRow(proto::Delete { row: Some(row_id(table, place, id)), scope_keys: units_to_wire(units) }),
+        Mutation::Delete { table, key, units } => Op::DeleteRow(proto::Delete { row: Some(row_id(table, key)), scope_keys: units_to_wire(units) }),
         Mutation::AtomicAdd(d) => Op::AtomicAdd(proto::AtomicAdd {
             table: Some(table_to_wire(&d.table)), primary_key: d.key.encoded().into(), column: d.column.clone(), delta: Some(d.delta),
             min: d.min, max: d.max,
         }),
-        Mutation::Retract { table, place, id, from, to, units } => {
+        Mutation::Retract { table, key, from, to, units } => {
             let bound = |limit| Some(crate::carried::bound_message(limit));
-            Op::Retract(proto::Retract { row: Some(row_id(table, place, id)), from: bound(*from), to: bound(*to), scope_keys: units_to_wire(units) })
+            Op::Retract(proto::Retract { row: Some(row_id(table, key)), from: bound(*from), to: bound(*to), scope_keys: units_to_wire(units) })
         }
         _ => return None,
     })
@@ -218,10 +218,10 @@ fn units_to_wire(units: &BTreeSet<Vec<u8>>) -> Vec<Bytes> {
     units.iter().map(|unit| Bytes::copy_from_slice(unit)).collect()
 }
 
-fn row_id(table: &TableName, place: &[u8], id: &[u8]) -> proto::RowId {
+fn row_id(table: &TableName, key: &rtdb_typed_model::model::PrimaryKey) -> proto::RowId {
     proto::RowId {
         table: Some(table_to_wire(table)),
-        primary_key: rtdb_storage_encoding::row_key::row_key(place, id).into(),
+        primary_key: key.encoded().into(),
     }
 }
 
@@ -233,7 +233,7 @@ fn put_image(row: &PutRow) -> Result<(rows::SubmitRow, Vec<proto::CommitTerm>), 
         to: literal(model::VALID_TO, row.valid_to, &mut terms),
     };
     let expires = literal(model::EXPIRES, row.expires, &mut terms);
-    let image = Row { id: row.id.clone(), place: row.place.clone(), units: BTreeSet::new(), valid, expires, columns };
+    let image = Row { id: row.key.suffix.clone(), place: row.key.prefix.clone(), units: BTreeSet::new(), valid, expires, columns };
     Ok((rows::SubmitRow { row: image, valid_from }, terms))
 }
 
@@ -366,8 +366,7 @@ mod tests {
         let mutations = [Mutation::Put {
             table: TableName::new("app", "rows").unwrap(),
             row: PutRow {
-                id: b"one".to_vec(),
-                place: b"here".to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"here".to_vec(), suffix: b"one".to_vec() },
                 units: [unit.clone()].into(),
                 valid_from: None,
                 valid_to: None,

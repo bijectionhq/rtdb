@@ -42,8 +42,7 @@ fn guarded_insert_budget() {
     let put = |name, i| Mutation::Put {
         table: table(name),
         row: PutRow {
-            id: vec![i],
-            place: b"one".to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![i] },
             units: [b"unit/tenant".to_vec()].into(),
             valid_from: None,
             valid_to: None,

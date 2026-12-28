@@ -1470,7 +1470,7 @@ async fn staged_unchanged_guards_survive_reopen_and_conflict_only_on_their_cover
     });
     let row = |place: &[u8]| adapter::Mutation::Put {
         table: table(), row: PutRow {
-            id: b"row".to_vec(), place: place.to_vec(), units: BTreeSet::new(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: b"row".to_vec() }, units: BTreeSet::new(),
             valid_from: None, valid_to: None, expires: None, columns: Default::default(),
         },
     };

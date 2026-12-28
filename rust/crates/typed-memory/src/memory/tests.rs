@@ -403,7 +403,7 @@ fn perpetual_key(tag: u8) -> rtdb_domain::retry_identity::RetryIdentity {
 
 fn put(id: u8, text: &str, unit: &[u8]) -> Mutation {
     Mutation::Put { table: table(), row: PutRow {
-        id: vec![id], place: b"one".to_vec(), units: BTreeSet::from([unit.to_vec()]),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] }, units: BTreeSet::from([unit.to_vec()]),
         valid_from: None, valid_to: None, expires: None,
         columns: BTreeMap::from([("body".into(), Term::Value(Value::Utf8(text.into())))]),
     } }
@@ -678,7 +678,7 @@ fn definition() -> Mutation {
 
 fn census_put(place: &[u8], id: u8, unit: &[u8]) -> Mutation {
     let Mutation::Put { table, mut row } = put(id, "occupied", unit) else { unreachable!() };
-    row.place = place.to_vec();
+    row.key.prefix = place.to_vec();
     Mutation::Put { table, row }
 }
 
@@ -812,7 +812,7 @@ fn recreation_keeps_the_first_competitor_at_each_place_and_basis() {
     apply(&mut db, 2, vec![put(1, "fox", b"unit/one")]);
     let inserted = db.head;
     apply(&mut db, 3, vec![Mutation::Delete {
-        table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default(),
+        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: Default::default(),
     }]);
     let deleted = db.head;
     apply(&mut db, 4, vec![put(1, "fox", b"unit/one")]);
@@ -1190,7 +1190,7 @@ fn a_member_purge_refunds_the_bound_of_its_own_rows_alone() {
     apply(&mut child, 3, vec![seat(1, b"unit/ada")]);
     apply(&mut parent, 5, vec![erase_unit(b"unit/ada")]);
     assert!(take(&mut child, 7, 1));
-    apply(&mut child, 8, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
+    apply(&mut child, 8, vec![Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: Default::default() }]);
     assert!(take(&mut child, 9, 2), "the bound gave back both rows");
 }
 
@@ -1328,7 +1328,7 @@ fn a_commit_that_drops_a_table_shows_no_row_that_it_ended_before() {
         row.valid_to = Some(Instant::At(to));
         Mutation::Put { table, row }
     };
-    let delete = || Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: BTreeSet::new() };
+    let delete = || Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: BTreeSet::new() };
     let dropped = || Mutation::DropTable { table: table(), permit: [7; 32] };
     let told = |ops: Vec<Mutation>, projection: ChangeProjection| {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -1532,7 +1532,7 @@ fn a_read_charges_a_row_by_what_it_holds_and_not_by_its_envelope() {
         indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     })]);
     apply(&mut db, 2, vec![Mutation::Put { table: table.clone(), row: PutRow {
-        id: vec![1], place: b"one".to_vec(), units: BTreeSet::new(), valid_from: None, valid_to: None, expires: None,
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: BTreeSet::new(), valid_from: None, valid_to: None, expires: None,
         columns: names.iter().map(|name| (name.clone(), Term::Value(Value::Int64(1)))).collect(),
     } }]);
     let query = Query {
@@ -1873,7 +1873,7 @@ fn primary_rows_resume_in_storage_order_at_fresh_and_pinned_cuts() {
     let with_place = |id, place: &[u8]| {
         let mut mutation = put(id, "row", b"unit/subject");
         let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
-        row.place = place.to_vec();
+        row.key.prefix = place.to_vec();
         mutation
     };
     apply(&mut db, 2, vec![with_place(1, b"aa"), with_place(3, b"z"), with_place(5, b"z")]);
@@ -1909,7 +1909,7 @@ fn primary_rows_seek_past_deleted_prefixes_to_the_first_live_row() {
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, (1..=4).map(|id| put(id, "row", b"fixture/primary")).collect());
     apply(&mut db, 3, (1..=3).map(|id| Mutation::Delete {
-        table: table(), place: b"one".to_vec(), id: vec![id], units: Default::default(),
+        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] }, units: Default::default(),
     }).collect());
     let query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: false }, ..text() };
     let read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, Timestamp(3), None)).unwrap();
@@ -2029,10 +2029,10 @@ fn a_page_behind_deleted_rows_is_empty_with_a_cursor_that_goes_on() {
     let write = |n: u16| {
         let mut op = put(1, "due", b"fixture/primary");
         let Mutation::Put { row, .. } = &mut op else { unreachable!() };
-        row.id = key(n);
+        row.key.suffix = key(n);
         op
     };
-    let delete = |n: u16| Mutation::Delete { table: table(), place: b"one".to_vec(), id: key(n), units: Default::default() };
+    let delete = |n: u16| Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: key(n) }, units: Default::default() };
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     let finished: Vec<u16> = (1..=2_100).collect();
@@ -2073,10 +2073,10 @@ fn the_query_witness_of_an_early_page_guards_the_ids_up_to_its_cursor() {
     let write = |id: Vec<u8>| {
         let mut op = put(1, "due", b"fixture/primary");
         let Mutation::Put { row, .. } = &mut op else { unreachable!() };
-        row.id = id;
+        row.key.suffix = id;
         op
     };
-    let delete = |n: u16| Mutation::Delete { table: table(), place: b"one".to_vec(), id: key(n), units: Default::default() };
+    let delete = |n: u16| Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: key(n) }, units: Default::default() };
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     let finished: Vec<u16> = (1..=2_100).collect();
@@ -2259,7 +2259,7 @@ fn uniqueness_uses_the_final_overlay_and_checks_its_domain() {
 
     apply(&mut db, 3, vec![put(1, "fox", b"fixture/u1")]);
     assert_eq!(submit(&mut db, 4, vec![condition.clone()], &ScopeFilter::Denied.for_decision()), Err(Refusal::ConstraintAboveWriter));
-    let remove = Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() };
+    let remove = Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: Default::default() };
     assert!(matches!(submit(&mut db, 5, vec![condition.clone(), put(2, "fox", b"fixture/u2"), remove], &writer), Ok(Evidence::Applied { .. })));
     assert!(matches!(submit(&mut db, 6, vec![condition, put(3, "fox", b"fixture/u3")], &writer), Err(Refusal::Duplicate { .. })));
 }
@@ -2352,7 +2352,7 @@ fn uniqueness_enforces_covered_live_staged_ordered_index_and_checks_visibility()
         Err(Refusal::Duplicate { table: table(), index: "by_body".into(), mutation: Some(0) }),
     );
     // Atomic handoff (delete existing holder + insert replacement) commits cleanly.
-    let remove = Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() };
+    let remove = Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: Default::default() };
     assert!(matches!(
         submit(&mut db, 9, vec![unique_of("fox"), put(5, "fox", b"fixture/u5"), remove], &writer),
         Ok(Evidence::Applied { .. }),
@@ -2575,7 +2575,7 @@ fn a_held_answer_lapses_only_when_erasure_reaches_its_admitted_units() {
     apply(&mut db, 1, vec![definition()]);
     let mut outside = put(2, "outside", b"unrelated");
     let Mutation::Put { row, .. } = &mut outside else { unreachable!() };
-    row.place = b"two".to_vec();
+    row.key.prefix = b"two".to_vec();
     apply(&mut db, 2, vec![put(1, "inside", b"selected"), outside]);
 
     let query = Query { shape: Shape::Count, ..text() };
@@ -2661,7 +2661,7 @@ fn empty_ordered_guards_retain_their_bounds_and_replay_short_projected_pages() {
     assert!(matches!(judge(&mut db, 8, &short, &scope, Vec::new()), Err(Refusal::AssertFailed { guard: 0, .. })));
     let (replacement, _, _) = capture(&db, 10, &[1]);
     apply(&mut db, 9, vec![Mutation::Delete {
-        table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default(),
+        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: Default::default(),
     }]);
     assert!(matches!(judge(&mut db, 10, &replacement, &scope, Vec::new()), Err(Refusal::AssertFailed { guard: 0, .. })));
     assert!(matches!(judge(&mut db, 11, &ten, &scope, Vec::new()), Ok(Evidence::Validated { .. })));
@@ -2807,7 +2807,7 @@ fn a_live_spatial_page_wakes_for_its_rows_and_lookahead_and_for_nothing_ranked_p
         row.columns.insert("point".into(), Term::Value(Value::Point { lon: F64(lon), lat: F64(0.0) }));
         Mutation::Put { table, row }
     };
-    let delete = |id: u8| Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![id], units: Default::default() };
+    let delete = |id: u8| Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] }, units: Default::default() };
     let scope = ScopeFilter::Database;
     // The page holds 1 and 2, and 3 is its lookahead. Row 4 stands in the same search ring, well past the lookahead.
     let woken = |area: SpatialArea, limit: u32, change: Mutation| {
@@ -3020,7 +3020,7 @@ fn covered_spatial_reads_match_an_unpruned_scan_across_the_seam_poles_moves_dele
     apply(&mut db, 2, live.iter().map(|(&id, &at)| point(id, at)).collect());
     live.insert(7, [2.29, 48.86]);
     live.remove(&9);
-    apply(&mut db, 3, vec![point(7, [2.29, 48.86]), Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![9], units: Default::default() }]);
+    apply(&mut db, 3, vec![point(7, [2.29, 48.86]), Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![9] }, units: Default::default() }]);
 
     let scope = ScopeFilter::Database;
     let at = db.cut().basis.position();
@@ -3098,7 +3098,7 @@ fn a_region_page_merges_its_places_in_one_leaf_order_and_holds_more_than_a_ranki
     apply(&mut db, 1, vec![Mutation::Define(def)]);
     let point = |id: u8, place: &[u8], [lon, lat]: [f64; 2]| {
         let Mutation::Put { table, mut row } = put(id, "point", b"unit/subject") else { unreachable!() };
-        row.place = place.to_vec();
+        row.key.prefix = place.to_vec();
         row.columns.insert("point".into(), Term::Value(Value::Point { lon: F64(lon), lat: F64(lat) }));
         Mutation::Put { table, row }
     };
@@ -3313,7 +3313,7 @@ fn stored_lines_and_polygons_are_read_once_through_their_cover_and_follow_update
 
     // Moving the polygon away and deleting the line retracts every cell posting of their old versions.
     let moved = Geometry::new(Kind::Polygon, Coords::Lines(vec![ring(100.0, 70.0, 110.0, 75.0)]), wgs84);
-    apply(&mut db, 3, vec![shape(1, &moved), Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![2], units: Default::default() }]);
+    apply(&mut db, 3, vec![shape(1, &moved), Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![2] }, units: Default::default() }]);
     assert_eq!(ids(&db, region(&world, None, 10)).0, vec![3]);
     assert!(ids(&db, region(&east, None, 10)).0.is_empty());
 
@@ -3456,7 +3456,7 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
     let point = |lon, lat| Geometry::new(Kind::Point, Coords::Point([lon, lat]), wgs84.clone());
     let shape = |id: u8, place: &[u8], geometry: &Geometry| {
         let Mutation::Put { table, mut row } = put(id, "shape", b"unit/subject") else { unreachable!() };
-        row.place = place.to_vec();
+        row.key.prefix = place.to_vec();
         if id == 16 { row.units = [b"unit/right".to_vec()].into(); }
         row.columns.insert("shape".into(), Term::Value(Value::Geometry(geometry.wkb())));
         Mutation::Put { table, row }
@@ -3590,7 +3590,7 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
     // Moving the square away and deleting the far box retracts their pairs.
     apply(&mut db, 3, vec![
         shape(14, b"two", &polygon(100.0, 70.0, 110.0, 75.0)),
-        Mutation::Delete { table: table(), place: b"two".to_vec(), id: vec![13], units: Default::default() },
+        Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"two".to_vec(), suffix: vec![13] }, units: Default::default() },
     ]);
     let (after_writes, _) = pairs(&db, &unrestricted, join(None, 100)).unwrap();
     assert_eq!(sorted(after_writes), vec![(1, 11), (1, 16), (3, 12)]);
@@ -3629,7 +3629,7 @@ fn a_nearest_join_lists_each_ranked_facts_nearest_right_facts_at_one_cut_and_res
     let point = |lon: f64, lat: f64| Value::Point { lon: F64(lon), lat: F64(lat) };
     let fact = |id: u8, place: &[u8], body: &str, location: Option<&Value>| {
         let Mutation::Put { table, mut row } = put(id, body, b"unit/subject") else { unreachable!() };
-        row.place = place.to_vec();
+        row.key.prefix = place.to_vec();
         if let Some(location) = location { row.columns.insert("shape".into(), Term::Value(location.clone())); }
         Mutation::Put { table, row }
     };
@@ -3795,7 +3795,7 @@ fn a_nearest_join_lists_each_ranked_facts_nearest_right_facts_at_one_cut_and_res
     // A geometry column works as an origin: points, POINT EMPTY (unlocated), and non-point shapes.
     let geom_fact = |id: u8, place: &[u8], body: &str, geom: Option<rtdb_geometry::Geometry>| {
         let Mutation::Put { table, mut row } = put(id, body, b"unit/subject") else { unreachable!() };
-        row.place = place.to_vec();
+        row.key.prefix = place.to_vec();
         if let Some(geom) = geom { row.columns.insert("area".into(), Term::Value(Value::Geometry(geom.wkb()))); }
         Mutation::Put { table, row }
     };
@@ -3908,7 +3908,7 @@ fn an_embedded_ranked_guard_resumes_between_valid_slices_in_a_family() {
     def.valid_mode = (true).into();
     let note = |place: &[u8], from, to, body| {
         let Mutation::Put { table, mut row } = put(1, body, b"unit/subject") else { unreachable!() };
-        row.place = place.to_vec();
+        row.key.prefix = place.to_vec();
         row.valid_from = Some(Instant::At(from));
         row.valid_to = Some(Instant::At(to));
         Mutation::Put { table, row }
@@ -4065,7 +4065,7 @@ fn scoped_vector(place: &[u8], id: u8, (x, y): (f32, f32), kind: &str, label: &[
 
 fn put_scoped_vector(row: rtdb_typed_model::model::Row) -> Mutation {
     Mutation::Put { table: table(), row: PutRow {
-        id: row.id, place: row.place, units: row.units,
+        key: rtdb_typed_model::model::PrimaryKey { prefix: row.place, suffix: row.id }, units: row.units,
         valid_from: None, valid_to: None, expires: None,
         columns: row.columns.into_iter().map(|(name, value)| (name, Term::Value(value))).collect(),
     } }
@@ -4167,7 +4167,7 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
         valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     };
     let row = |id: u8, a: &str, b: &str| Mutation::Put { table: table(), row: PutRow {
-        id: vec![id], place: b"one".to_vec(), units: BTreeSet::from([b"unit/subject".to_vec()]),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] }, units: BTreeSet::from([b"unit/subject".to_vec()]),
         valid_from: None, valid_to: None, expires: None,
         columns: BTreeMap::from([("a".into(), Term::Value(Value::Utf8(a.into()))), ("b".into(), Term::Value(Value::Utf8(b.into())))]),
     } };
@@ -4292,7 +4292,7 @@ fn ordered_section_guards_track_each_page_at_its_captured_cursor() {
     apply(&mut db, 1, vec![Mutation::Define(def)]);
     let indexed = |number: usize, body| {
         let Mutation::Put { table, mut row } = put(1, body, b"unit/subject") else { unreachable!() };
-        row.id = u32::try_from(number).unwrap().to_be_bytes().to_vec();
+        row.key.suffix = u32::try_from(number).unwrap().to_be_bytes().to_vec();
         row.columns.insert("ordinal".into(), Term::Value(Value::Int64(i64::try_from(number).unwrap())));
         Mutation::Put { table, row }
     };
@@ -4525,7 +4525,7 @@ fn complete_count_combines_section_fragments_and_witnesses_the_last_contributor(
     apply(&mut db, 1, vec![Mutation::Define(def)]);
     let indexed = |number: usize, unit: &[u8]| {
         let Mutation::Put { table, mut row } = put(1, "selected", unit) else { unreachable!() };
-        row.id = u32::try_from(number).unwrap().to_be_bytes().to_vec();
+        row.key.suffix = u32::try_from(number).unwrap().to_be_bytes().to_vec();
         row.columns.insert("ordinal".into(), Term::Value(Value::Int64(number as i64)));
         Mutation::Put { table, row }
     };
@@ -4622,8 +4622,8 @@ fn complete_groups_redeem_a_value_witness_beyond_the_inline_cap() {
     apply(&mut db, 1, vec![Mutation::Define(def)]);
     let indexed = |number: usize, subject: &[u8], place: &[u8]| {
         let Mutation::Put { table, mut row } = put(1, "selected", subject) else { unreachable!() };
-        row.id = u32::try_from(number).unwrap().to_be_bytes().to_vec();
-        row.place = place.to_vec();
+        row.key.suffix = u32::try_from(number).unwrap().to_be_bytes().to_vec();
+        row.key.prefix = place.to_vec();
         row.columns.insert("ordinal".into(), Term::Value(Value::Int64(number as i64)));
         Mutation::Put { table, row }
     };
@@ -4668,7 +4668,7 @@ fn aggregate_answer_guards_replay_signed_prefix_pages_and_their_continuations() 
     let id = |number: usize| (number as u32).to_be_bytes().to_vec();
     let indexed = |number: usize, body| {
         let Mutation::Put { table, mut row } = put(1, body, b"unit/subject") else { unreachable!() };
-        row.id = id(number);
+        row.key.suffix = id(number);
         row.columns.insert("ordinal".into(), Term::Value(Value::Int64(number as i64)));
         Mutation::Put { table, row }
     };
@@ -4724,7 +4724,7 @@ fn an_aggregate_page_depends_on_the_entry_it_leaves_behind_a_bound() {
     let place = |number: usize| (number as u32).to_be_bytes().to_vec();
     let indexed = |number: usize, ordinal: i64| {
         let Mutation::Put { table, mut row } = put(1, "row", b"unit/subject") else { unreachable!() };
-        (row.id, row.place) = (place(number), place(number));
+        row.key = rtdb_typed_model::model::PrimaryKey { prefix: place(number), suffix: place(number) };
         row.columns.insert("ordinal".into(), Term::Value(Value::Int64(ordinal)));
         Mutation::Put { table, row }
     };
@@ -4931,7 +4931,7 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     assert_eq!(db.reservations.live().count(), 2);
     let mut disjoint = write(12);
     let [Mutation::Put { row, .. }] = disjoint.ops.as_mut_slice() else { unreachable!() };
-    row.place = b"two".to_vec();
+    row.key.prefix = b"two".to_vec();
     assert!(matches!(db.submit_ordered(&disjoint, writer, &visibility, Timestamp(6), &neither), SubmitOrder::Settled(_)));
     assert!(matches!(db.submit_ordered(&write(7), writer, &visibility, Timestamp(7), &later_yield), SubmitOrder::Settled(_)));
     assert_eq!(db.reservations.live().map(|(&sequence, _)| sequence).collect::<Vec<_>>(), [second.ticket.sequence()]);
@@ -5035,7 +5035,7 @@ fn a_retract_preserves_both_outer_slices_and_earlier_system_cuts() {
     apply(&mut db, 2, vec![Mutation::Put { table: written, row }]);
     let before = db.cut().basis.position();
     let result = apply(&mut db, 3, vec![Mutation::Retract {
-        table: table(), place: b"one".to_vec(), id: vec![1],
+        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] },
         from: Some(Instant::CommitTime { plus_micros: 2 }), to: Some(Instant::At(10)), units: Default::default(),
     }]);
     assert!(matches!(result, Evidence::Applied { .. }));
@@ -5063,7 +5063,7 @@ fn a_closed_interval_retraction_returns_neither_its_slice_nor_a_later_change_s_a
     row.valid_to = Some(Instant::At(20));
     apply(&mut db, 2, vec![Mutation::Put { table: written, row }]);
     let retract = |from, to, units| Mutation::Retract {
-        table: table(), place: b"one".to_vec(), id: vec![1], from: Some(Instant::At(from)), to: Some(Instant::At(to)), units,
+        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, from: Some(Instant::At(from)), to: Some(Instant::At(to)), units,
     };
     apply(&mut db, 3, vec![retract(8, 12, [b"unit/first".to_vec(), b"unit/second".to_vec()].into())]);
     let rows = |db: &MemoryDatabase, at| {
@@ -5209,7 +5209,7 @@ fn memory_changes_deliver_before_and_after_rows_in_commit_order() {
     apply(&mut db, 2, vec![put(2, "other", b"unit/private"), put(1, "original", b"unit/private")]);
     apply(&mut db, 3, vec![put(1, "updated", b"unit/private")]);
     let before_delete = db.cut().basis.position();
-    apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
+    apply(&mut db, 4, vec![Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: Default::default() }]);
     let selection = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
     let scope = ScopeFilter::Database;
 
@@ -5526,7 +5526,7 @@ fn latest_family_rows_collapse_only_the_covered_cursor_interval() {
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![put(1, "initial", b"fixture/a"), put(2, "independent", b"fixture/b")]);
     apply(&mut db, 3, vec![put(1, "replacement", b"fixture/a")]);
-    apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
+    apply(&mut db, 4, vec![Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: Default::default() }]);
     let rows = PrefixRows::new(table(), b"one".to_vec()).unwrap();
     let scope = ScopeFilter::Database;
     let limits = ChangeLimits { groups: 2, ..Default::default() };
@@ -6334,11 +6334,11 @@ fn one_indexed_key_in_reads_and_watches_more_than_sixty_four_members() {
     let member = |number| format!("tenant\0{number:03}").into_bytes();
     let data_row = |number| {
         let Mutation::Put { table, mut row } = put(number, "fox", b"unit/public") else { unreachable!() };
-        row.place = member(number);
+        row.key.prefix = member(number);
         Mutation::Put { table, row }
     };
     let grant = |number, group: &str| Mutation::Put { table: grants.clone(), row: PutRow {
-        id: format!("grant-{number}").into_bytes(), place: b"grant-index".to_vec(), units: BTreeSet::from([b"unit/grants".to_vec()]),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"grant-index".to_vec(), suffix: format!("grant-{number}").into_bytes() }, units: BTreeSet::from([b"unit/grants".to_vec()]),
         expires: None, valid_from: None, valid_to: None,
         columns: BTreeMap::from([
             ("group".into(), Term::Value(Value::Utf8(group.into()))),
@@ -6418,7 +6418,7 @@ fn indexed_key_in_range_uses_one_retained_cut_and_fixed_valid_window() {
     };
     apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(definition)]);
     let grant = |id: &[u8], rank, from, to| Mutation::Put { table: registry.clone(), row: PutRow {
-        id: [b"grant-".as_slice(), id].concat(), place: b"registry".to_vec(), units: BTreeSet::from([b"authority".to_vec()]),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"registry".to_vec(), suffix: [b"grant-".as_slice(), id].concat() }, units: BTreeSet::from([b"authority".to_vec()]),
         valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(to)), expires: None,
         columns: BTreeMap::from([
             ("rank".into(), Term::Value(Value::Int64(rank))),
@@ -6427,7 +6427,7 @@ fn indexed_key_in_range_uses_one_retained_cut_and_fixed_valid_window() {
     } };
     let member = |id: u8, place: &[u8]| {
         let Mutation::Put { table, mut row } = put(id, "note", b"unit/data") else { unreachable!() };
-        row.place = place.to_vec();
+        row.key.prefix = place.to_vec();
         Mutation::Put { table, row }
     };
     let a = b"tenant\0a";
@@ -6492,7 +6492,7 @@ fn indexed_key_in_range_uses_one_retained_cut_and_fixed_valid_window() {
     for (batch, start) in (0..limit).step_by(64).enumerate() {
         let rows = (start..(start + 64).min(limit)).map(|n| {
             let Mutation::Put { table, mut row } = member(1, a) else { unreachable!() };
-            row.id = format!("page-{n}").into_bytes();
+            row.key.suffix = format!("page-{n}").into_bytes();
             row.columns.insert("body".into(), Term::Value(Value::Utf8(format!("key-{n}"))));
             Mutation::Put { table, row }
         }).collect();
@@ -6536,7 +6536,7 @@ fn a_key_in_deduplicates_before_count_and_witnesses_each_selector() {
         valid_mode: true.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     })]);
     let grant = |id, member: &[u8], rank, from| Mutation::Put { table: registry.clone(), row: PutRow {
-        id: vec![id], place: b"registry".to_vec(), units: BTreeSet::from([b"authority".to_vec()]),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"registry".to_vec(), suffix: vec![id] }, units: BTreeSet::from([b"authority".to_vec()]),
         valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(from + 10)), expires: None,
         columns: BTreeMap::from([
             ("rank".into(), Term::Value(Value::Int64(rank))),
@@ -6545,7 +6545,7 @@ fn a_key_in_deduplicates_before_count_and_witnesses_each_selector() {
     } };
     let member = |id, place: &[u8]| {
         let Mutation::Put { table, mut row } = put(id, "note", b"unit/data") else { unreachable!() };
-        row.place = place.to_vec();
+        row.key.prefix = place.to_vec();
         Mutation::Put { table, row }
     };
     let a = b"team\0a";
@@ -6691,7 +6691,7 @@ fn a_key_in_deduplicates_before_count_and_witnesses_each_selector() {
     let before = read(&db);
     let count = db.register_witness(before.witnesses[0].as_ref().unwrap(), &scope).unwrap();
     let raw = complete(db.register_indexed_interest(direct(), ChangeCursor::Commit(Version(4)), &scope, 1 << 20, Timestamp(4), true)).unwrap();
-    apply(&mut db, 8, vec![Mutation::Delete { table: table(), place: a.to_vec(), id: vec![1], units: Default::default() }, member(8, exact)]);
+    apply(&mut db, 8, vec![Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: a.to_vec(), suffix: vec![1] }, units: Default::default() }, member(8, exact)]);
     let after = read(&db);
     assert_eq!(before.result.answers[0].answer, Answer::Count(4));
     assert_eq!(after.result.answers[0].answer, Answer::Count(4));
@@ -6756,7 +6756,7 @@ fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
         valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     })]);
     let grant = |place: &[u8], group: &str| Mutation::Put { table: grants.clone(), row: PutRow {
-        id: [b"grant-".as_slice(), place].concat(), place: b"grant-index".to_vec(), units: BTreeSet::from([b"unit/grants".to_vec()]),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"grant-index".to_vec(), suffix: [b"grant-".as_slice(), place].concat() }, units: BTreeSet::from([b"unit/grants".to_vec()]),
         expires: None, valid_from: None, valid_to: None,
         columns: BTreeMap::from([
             ("group".into(), Term::Value(Value::Utf8(group.into()))),
@@ -6766,7 +6766,7 @@ fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
     let member = b"tenant\0one";
     let empty = b"tenant\0empty";
     let Mutation::Put { table: event_table, mut row } = put(1, "event", b"unit/subject") else { unreachable!() };
-    row.place = member.to_vec();
+    row.key.prefix = member.to_vec();
     row.expires = Some(rtdb_typed_model::submit::Instant::At(3));
     apply(&mut db, 2, vec![Mutation::Put { table: event_table, row }, grant(member, "cleared")]);
     let basis = db.cut().basis.position();
@@ -6842,7 +6842,7 @@ fn complete_summaries_keep_quiet_until_values_or_contributors_change() {
     let registrations = [count, total, groups, held_total];
 
     let Mutation::Put { table, mut row } = put_n(4, 8, b"unit/one") else { unreachable!() };
-    row.place = b"outside".to_vec();
+    row.key.prefix = b"outside".to_vec();
     apply(&mut db, 3, vec![Mutation::Put { table, row }]);
     for held in &registrations {
         assert_eq!(db.witness_changes(held, &scope, Timestamp(3)).unwrap(), None);
@@ -7020,7 +7020,7 @@ fn a_new_place_ends_an_answer_over_every_place() {
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let event = |id, place: &[u8]| {
             let Mutation::Put { table, mut row } = put(id, "event", b"unit/subject") else { unreachable!() };
-            row.place = place.to_vec();
+            row.key.prefix = place.to_vec();
             Mutation::Put { table, row }
         };
         if let Some(place) = first { apply(&mut db, 2, vec![event(1, place)]); }
@@ -7046,7 +7046,7 @@ fn each_page_operator_reaches_a_row_at_a_place_that_no_request_names() {
     apply(&mut db, 1, vec![Mutation::Define(def.clone())]);
     let row = |id: u8, place: &[u8], expires| {
         let Mutation::Put { table, mut row } = put(id, "fox", operator_cases::UNIT) else { unreachable!() };
-        row.place = place.to_vec();
+        row.key.prefix = place.to_vec();
         row.expires = Some(Instant::At(expires));
         row.columns.insert("point".into(), Term::Value(Value::Point {
             lon: rtdb_typed_model::model::F64(f64::from(id)), lat: rtdb_typed_model::model::F64(0.0),
@@ -7426,7 +7426,7 @@ fn a_text_score_counts_no_document_expired_at_the_readers_instant() {
     assert_ne!(read(&db, &text()).0.iter().find(|(id, _)| *id == [1]), hits.first(), "the cut itself still counts it");
 
     let registration = db.register_witness(&witness, &scope).unwrap();
-    apply(&mut db, 12, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![2], units: Default::default() }]);
+    apply(&mut db, 12, vec![Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![2] }, units: Default::default() }]);
     assert_eq!(db.witness_changes(&registration, &scope, Timestamp(12)).unwrap(), None);
     apply(&mut db, 13, vec![put(4, "fox", b"unit/one")]);
     assert_eq!(db.witness_changes(&registration, &scope, Timestamp(13)).unwrap(), Some(Version(db.cut().basis.position())));
@@ -7638,8 +7638,7 @@ fn retained_snapshots_share_untouched_rows_across_sequential_commits_and_erasure
     let put_row = |place: &[u8], id: u32, body: &str, unit: &[u8]| Mutation::Put {
         table: table(),
         row: PutRow {
-            id: id.to_be_bytes().to_vec(),
-            place: place.to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_be_bytes().to_vec() },
             units: BTreeSet::from([unit.to_vec()]),
             valid_from: None,
             valid_to: None,
@@ -7820,8 +7819,7 @@ mod table_versions {
         apply(&mut db, 4, vec![put_in("grants", 1, "bob")]);
         apply(&mut db, 5, vec![put_in("grants", 1, "alice")]);
         apply(&mut db, 6, vec![Mutation::Delete {
-            table: TableName::new("app", "grants").unwrap(), place: b"one".to_vec(),
-            id: vec![1], units: BTreeSet::from([b"fixture/unit".to_vec()]),
+            table: TableName::new("app", "grants").unwrap(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: BTreeSet::from([b"fixture/unit".to_vec()]),
         }]);
         apply(&mut db, 7, vec![Mutation::DropTable { table: TableName::new("app", "grants").unwrap(), permit: [7; 32] }]);
         for version in 1..=7 {
@@ -8061,7 +8059,7 @@ fn an_erase_withholds_an_answer_that_tells_of_the_rows_it_erased() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
         apply(&mut db, 2, vec![put(1, "gone", b"unit/one")]);
-        let delete = Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: BTreeSet::new() };
+        let delete = Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: BTreeSet::new() };
         let request = Submit {
             blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
             guards: if beside == Beside::Guard { vec![Guard::Absent { predicate: filtered_at(b"one", "other") }] } else { Vec::new() },
@@ -8114,7 +8112,7 @@ fn state_definitions_stay_shared_across_data_commits_and_update_on_ddl() {
     apply(&mut db, 3, vec![put(2, "beta", b"unit/two")]);
     assert!(Arc::ptr_eq(&db.state.definitions, &defs_at_define));
     apply(&mut db, 4, vec![Mutation::Delete {
-        table: table(), place: b"one".to_vec(), id: vec![1], units: BTreeSet::new(),
+        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: BTreeSet::new(),
     }]);
     assert!(Arc::ptr_eq(&db.state.definitions, &defs_at_define));
 
@@ -8156,12 +8154,12 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
     apply(&mut db, 2, vec![
         put(1, "alpha", b"unit/alpha"),
         Mutation::Put { table: timed.clone(), row: PutRow {
-            id: vec![1], place: b"one".to_vec(), units: BTreeSet::new(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: BTreeSet::new(),
             valid_from: None, valid_to: None, expires: Some(Instant::At(50)),
             columns: BTreeMap::from([("tag".into(), Term::Value(Value::Utf8("soon".into())))]),
         } },
         Mutation::Put { table: timed.clone(), row: PutRow {
-            id: vec![2], place: b"one".to_vec(), units: BTreeSet::new(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![2] }, units: BTreeSet::new(),
             valid_from: None, valid_to: None, expires: Some(Instant::At(200)),
             columns: BTreeMap::from([("tag".into(), Term::Value(Value::Utf8("later".into())))]),
         } },
@@ -8181,7 +8179,7 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
     };
 
     let put_other = |id: u8| Mutation::Put { table: other.clone(), row: PutRow {
-        id: vec![id], place: b"other".to_vec(), units: BTreeSet::new(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"other".to_vec(), suffix: vec![id] }, units: BTreeSet::new(),
         valid_from: None, valid_to: None, expires: None,
         columns: BTreeMap::from([("body".into(), Term::Value(Value::Utf8("noise".into())))]),
     } };
@@ -8218,7 +8216,7 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
 
     // Non-conflicting write to another place in the watched table keeps the place-scoped guard satisfied.
     submit_guarded(&mut db, 25, Vec::new(), vec![Mutation::Put { table: table(), row: PutRow {
-        id: vec![9], place: b"two".to_vec(), units: BTreeSet::from([b"unit/two".to_vec()]),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"two".to_vec(), suffix: vec![9] }, units: BTreeSet::from([b"unit/two".to_vec()]),
         valid_from: None, valid_to: None, expires: None,
         columns: BTreeMap::from([("body".into(), Term::Value(Value::Utf8("other-place".into())))]),
     } }]).unwrap();
@@ -8316,8 +8314,7 @@ fn primary_rows_resolves_over_1500_sequential_overwrites_within_window_allowance
         submit_step(&mut db, seq + 1, vec![Mutation::Put {
             table: frontiers.clone(),
             row: PutRow {
-                id: b"frontier".to_vec(),
-                place: b"sys".to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"sys".to_vec(), suffix: b"frontier".to_vec() },
                 units: BTreeSet::new(),
                 valid_from: None,
                 valid_to: None,
@@ -8421,8 +8418,7 @@ fn a_long_hourly_timeline_is_read_and_written_by_valid_time() {
     let hourly = |hour: i64| Mutation::Put {
         table: timeline.clone(),
         row: PutRow {
-            id: b"k".to_vec(),
-            place: b"p".to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() },
             units: BTreeSet::new(),
             valid_from: Some(Instant::At(hour * HOUR)),
             valid_to: Some(Instant::At((hour + 1) * HOUR)),
@@ -8516,8 +8512,7 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
         Mutation::Put {
             table: timeline.clone(),
             row: PutRow {
-                id: b"k".to_vec(),
-                place: b"p".to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() },
                 units: BTreeSet::new(),
                 valid_from: Some(Instant::At(from)),
                 valid_to: Some(Instant::At(from + 5)),
@@ -8569,8 +8564,7 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
     submit_step(&mut db, 2_000, vec![Mutation::Put {
         table: timeline.clone(),
         row: PutRow {
-            id: b"k".to_vec(),
-            place: b"p".to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() },
             units: BTreeSet::new(),
             valid_from: Some(Instant::At(i64::MIN)),
             valid_to: None,
@@ -8581,8 +8575,7 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
     submit_step(&mut db, 2_001, vec![Mutation::Put {
         table: timeline,
         row: PutRow {
-            id: b"k".to_vec(),
-            place: b"p".to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() },
             units: BTreeSet::new(),
             valid_from: Some(Instant::At(100)),
             valid_to: Some(Instant::At(200)),
@@ -8648,8 +8641,7 @@ mod costed_join_plan_stats {
         Mutation::Put {
             table: TableName::new("app", table).unwrap(),
             row: PutRow {
-                id: id.to_be_bytes().to_vec(),
-                place: b"p".to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: id.to_be_bytes().to_vec() },
                 units: unit.map_or_else(BTreeSet::new, |u| BTreeSet::from([u.to_vec()])),
                 valid_from: None,
                 valid_to: None,
@@ -8727,8 +8719,7 @@ mod costed_join_plan_stats {
         for i in 5..400u32 {
             flip_ops.push(Mutation::Delete {
                 table: TableName::new("app", "wide_then_small").unwrap(),
-                place: b"p".to_vec(),
-                id: i.to_be_bytes().to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: i.to_be_bytes().to_vec() },
                 units: BTreeSet::new(),
             });
         }
@@ -8886,7 +8877,7 @@ fn a_present_guard_is_judged_at_the_commits_instant() {
     for absent in [true, false] {
         let (mut db, since) = fresh(Vec::new());
         apply(&mut db, 6, vec![slice(1, 6, None)]);
-        apply(&mut db, 7, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
+        apply(&mut db, 7, vec![Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: Default::default() }]);
         let guard = if absent { Guard::Absent { predicate: present.clone() } }
             else { Guard::Unchanged { predicate: present.clone(), since } };
         assert_eq!(judged(&mut db, guard), absent, "a transient version, absent {absent}");
@@ -9533,7 +9524,7 @@ fn a_spatial_timeline_crosses_the_posting_batch_and_reopens_at_a_new_cut() {
     }
     let before = db.cut().basis.position();
     apply(&mut db, 131, vec![Mutation::Retract {
-        table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default(),
+        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: Default::default(),
         from: Some(Instant::At(385)), to: Some(Instant::At(386)),
     }]);
     let after = db.cut().basis.position();
@@ -9696,7 +9687,7 @@ fn hot_delta_history_matches_serial_balance_and_never_resurrects_a_row() {
     let paid = debit(&mut db, 69).unwrap();
     cuts.push((db.head, 8));
     apply(&mut db, 70, vec![Mutation::Delete {
-        table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default(),
+        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: Default::default(),
     }]);
     let deleted = db.cut();
     assert_eq!(debit(&mut db, 69), Ok(paid));
@@ -9877,8 +9868,7 @@ fn fork_snapshot_isolates_writes_erasures_unpinned_history_and_branches() {
     let put_ledger = |id: u8, text: &str, unit: &[u8], from: i64, to: Option<i64>| Mutation::Put {
         table: ledger.clone(),
         row: PutRow {
-            id: vec![id],
-            place: b"one".to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] },
             units: BTreeSet::from([unit.to_vec()]),
             valid_from: Some(Instant::At(from)),
             valid_to: to.map(Instant::At),
@@ -9960,8 +9950,7 @@ fn fork_snapshot_isolates_writes_erasures_unpinned_history_and_branches() {
             put_ledger(11, "ledger mutated", b"unit/keep01", 0, None),
             Mutation::Delete {
                 table: table(),
-                place: b"one".to_vec(),
-                id: vec![3],
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![3] },
                 units: BTreeSet::from([b"unit/gamma".to_vec()]),
             },
         ]);
@@ -10097,8 +10086,7 @@ fn fork_snapshot_1000_forks_is_sub_millisecond_per_fork() {
             ops.push(Mutation::Put {
                 table: table(),
                 row: PutRow {
-                    id: row_id.to_be_bytes().to_vec(),
-                    place: b"one".to_vec(),
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: row_id.to_be_bytes().to_vec() },
                     units: BTreeSet::from([unit.clone()]),
                     valid_from: None,
                     valid_to: None,
@@ -10109,8 +10097,7 @@ fn fork_snapshot_1000_forks_is_sub_millisecond_per_fork() {
             ops.push(Mutation::Put {
                 table: items.clone(),
                 row: PutRow {
-                    id: row_id.to_be_bytes().to_vec(),
-                    place: b"one".to_vec(),
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: row_id.to_be_bytes().to_vec() },
                     units: BTreeSet::from([unit]),
                     valid_from: Some(rtdb_typed_model::submit::Instant::At((batch * 10) as i64)),
                     valid_to: None,
@@ -10256,8 +10243,7 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
     let put_ledger = |id: u8, text: &str, unit: &[u8], from: i64, to: Option<i64>| Mutation::Put {
         table: ledger.clone(),
         row: PutRow {
-            id: vec![id],
-            place: b"one".to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] },
             units: BTreeSet::from([unit.to_vec()]),
             valid_from: Some(Instant::At(from)),
             valid_to: to.map(Instant::At),
@@ -10309,8 +10295,7 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
         put_ledger(10, "slice-v2-b", b"unit/bitemp", 20, Some(40)),
         Mutation::Delete {
             table: table(),
-            place: b"one".to_vec(),
-            id: vec![2],
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![2] },
             units: BTreeSet::from([b"unit/beta".to_vec()]),
         },
     ]);

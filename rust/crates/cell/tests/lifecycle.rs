@@ -934,7 +934,7 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
         Mutation::Put {
             table,
             row: PutRow {
-                id: vec![1], place: b"home".to_vec(), units: [b"unit/private".to_vec()].into(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![1] }, units: [b"unit/private".to_vec()].into(),
                 valid_from: None, valid_to: None, expires: None,
                 columns: [("value".into(), Term::Value(Value::Binary(b"personal".to_vec())))].into(),
             },

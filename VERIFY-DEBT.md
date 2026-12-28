@@ -12481,3 +12481,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run targeted role, policy digest, table grant, erasure, SQL predicate, query replay, feed history, receipt namespace, native paging and Flight SQL ticket regressions. Include the embedded and hosted engine equivalence cases and verify expiry, redaction and denial behavior.
   - [ ] Run formatting, lint, dependency, vocabulary, protocol and Allium checks. Reconcile and run the affected Verus controls, Lean proofs and TLA+ models for grants, scan visibility, decisions, receipts and feeds.
   - [ ] Review the removal of label-specific cases against the application kernel's predicate coverage. No builds, tests, typechecks, linters, benchmarks, generators or formal verification ran for this cut.
+
+- [ ] refactor(transaction): keep composite keys through mutation replay (unverified)
+  - [ ] Regenerate schema and review serialized batch fingerprints, inventory, proof manifests and crate-graph checks.
+  - [ ] Compile and typecheck all affected typed-model, engine, client, adapter, tx and writer consumers, including examples, conformance, fixture and integration targets. Run mutation address, replay, erasure, columnar, admission, conflict tracking and retry coverage.
+  - [ ] Run affected lints, vocabulary and proof checks including mutation admission and storage identity.

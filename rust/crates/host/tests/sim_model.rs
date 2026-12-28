@@ -3364,8 +3364,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                 let put = adapter::Mutation::Put {
                     table: table.clone(),
                     row: adapter::PutRow {
-                        id: place.clone(),
-                        place: place.clone(),
+                        key: rtdb_typed_model::model::PrimaryKey { prefix: place.clone(), suffix: place.clone() },
                         units: Default::default(),
                         valid_from: None,
                         valid_to: None,
@@ -3396,8 +3395,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                 let put = adapter::Mutation::Put {
                     table: table.clone(),
                     row: adapter::PutRow {
-                        id: mutated_place.clone(),
-                        place: mutated_place.clone(),
+                        key: rtdb_typed_model::model::PrimaryKey { prefix: mutated_place.clone(), suffix: mutated_place.clone() },
                         units: Default::default(),
                         valid_from: None,
                         valid_to: None,

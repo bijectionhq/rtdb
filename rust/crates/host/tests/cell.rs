@@ -4251,7 +4251,7 @@ async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
     let put = |id: u8| Mutation::Put {
         table: table.clone(),
         row: PutRow {
-            id: vec![id], place: b"home".to_vec(), units: [b"unit/private".to_vec()].into(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] }, units: [b"unit/private".to_vec()].into(),
             valid_from: None, valid_to: None, expires: None,
             columns: [("value".to_owned(), Term::Value(Value::Binary(vec![id])))].into(),
         },
@@ -4388,7 +4388,7 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
     let rows = [(1, "erased"), (2, "erased too"), (3, "kept")].into_iter().map(|(id, value)| Mutation::Put {
         table: table.clone(),
         row: PutRow {
-            id: vec![id], place: b"home".to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] },
             units: [unit(id)].into(), valid_from: None, valid_to: None, expires: None,
             columns: [("value".into(), Term::Value(Value::Utf8(value.into())))].into(),
         },

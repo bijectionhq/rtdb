@@ -628,7 +628,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
             witnesses: Default::default(), answers: Default::default(), answer_floor: Default::default(), turn: Default::default(), closed_ancestors: false, looked_up: None, submit: Submit {
             blinding: None,
             database_id: [3; 32], retry_key: test_key(&[5; 16]), guards: Vec::new(),
-            ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec(), units: Default::default() }],
+            ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, units: Default::default() }],
             within: None,
         } }),
         request_digest: None, request_memory: None, anchor: Place::Home,
@@ -1057,7 +1057,7 @@ fn an_erase_only_submit_s_own_change_entries_leave_a_suspension_unbroken() {
     assert!(beyond(Some(&typed(vec![erase()])), &[erased.clone(), put(TableRef::new("public", "other$changes"))]),
         "the change entry of a table the record does not erase");
     let client = AdapterMutation::Put { table: notes.clone(), row: rtdb_typed_model::submit::PutRow {
-        id: b"a".to_vec(), place: b"home".to_vec(), units: Default::default(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: Default::default(),
         valid_from: None, valid_to: None, expires: None, columns: Default::default(),
     } };
     assert!(beyond(Some(&typed(vec![erase(), client])), &changes()), "a client's put beside an erase is never derived");
@@ -1344,7 +1344,7 @@ async fn a_group_that_holds_a_definition_is_left_whole_for_the_ordinary_replay()
         primary_key: vec!["_id".into()], partition_by: Some("_id".to_owned()),
     });
     let put = Mutation::Put { table: table.clone(), row: PutRow {
-        id: b"n1".to_vec(), place: b"tenant".to_vec(), units: Default::default(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"n1".to_vec() }, units: Default::default(),
         valid_from: None, valid_to: None, expires: None, columns: [("body".into(), Term::Value(Value::Int64(1)))].into(),
     } };
     let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(
@@ -1895,7 +1895,7 @@ impl BoundedSeats {
         Mutation::Put {
             table: Self::table(),
             row: PutRow {
-                id: vec![id], place: b"home".to_vec(), units: Default::default(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] }, units: Default::default(),
                 valid_from: None, valid_to: None, expires: None,
                 columns: [("amount".into(), cell(amount)), ("note".into(), cell(Some(note)))].into(),
             },

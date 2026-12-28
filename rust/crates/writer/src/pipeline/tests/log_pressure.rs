@@ -174,7 +174,7 @@ async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
     let row = |id: &[u8], unit: u8| Mutation::Put {
         table: table.clone(),
         row: rtdb_typed_model::submit::PutRow {
-            id: id.to_vec(), place: b"tenant".to_vec(), units: [vec![unit; 8]].into(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: id.to_vec() }, units: [vec![unit; 8]].into(),
             valid_from: None, valid_to: None, expires: None,
             columns: [("value".to_owned(), rtdb_typed_model::submit::Term::Value(rtdb_typed_model::model::Value::Binary(vec![unit])))].into(),
         },

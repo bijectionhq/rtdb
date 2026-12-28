@@ -119,7 +119,7 @@ impl Docs {
 
     async fn put(&mut self, id: u8, valid: Interval) -> Result<Option<TextWriteUpdates>> {
         let typed = Mutation::Put { table: Self::name(), row: PutRow {
-            id: vec![id], place: b"home".to_vec(), units: Default::default(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] }, units: Default::default(),
             valid_from: None, valid_to: None, expires: None, columns: [("body".into(), Term::Value(Typed::Utf8(body(id))))].into(),
         } };
         let row = Row {
@@ -130,7 +130,7 @@ impl Docs {
     }
 
     async fn delete(&mut self, id: u8) -> Result<()> {
-        let typed = Mutation::Delete { table: Self::name(), place: b"home".to_vec(), id: vec![id], units: Default::default() };
+        let typed = Mutation::Delete { table: Self::name(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] }, units: Default::default() };
         self.decide(vec![typed], Effects::rows(vec![RowEffect::Delete {
             table: Self::sql(), ids: vec![EntityId::Integer(id.into())], valid: None,
         }])).await.map(drop)

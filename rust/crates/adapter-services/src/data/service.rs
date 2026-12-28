@@ -2668,7 +2668,7 @@ mod tests {
         let put = |id: &[u8], holder: &str| Mutation::Put {
             table: grants_table.clone(),
             row: PutRow {
-                id: id.to_vec(), place: KEY_PREFIX.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+                key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.to_vec() }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
                 columns: BTreeMap::from([("holder".to_owned(), rtdb_typed_model::submit::Term::Value(rtdb_typed_model::model::Value::Utf8(holder.into())))]),
 
             },
@@ -2967,7 +2967,7 @@ mod tests {
         let put = Mutation::Put {
             table: grants_table.clone(),
             row: PutRow {
-                id: b"g1".to_vec(), place: KEY_PREFIX.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+                key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: b"g1".to_vec() }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
                 columns: BTreeMap::from([("holder".to_owned(), rtdb_typed_model::submit::Term::Value(rtdb_typed_model::model::Value::Utf8("alice".into())))]),
 
             },
@@ -3231,7 +3231,7 @@ mod tests {
             Mutation::Put {
                 table: items_table.clone(),
                 row: PutRow {
-                    id: b"k1".to_vec(), place: KEY_PREFIX.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: b"k1".to_vec() }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
                     columns: BTreeMap::from([("holder".to_owned(), rtdb_typed_model::submit::Term::Value(TV::Utf8("alice".into())))]),
 
                 },
@@ -3239,7 +3239,7 @@ mod tests {
             Mutation::Put {
                 table: items_table.clone(),
                 row: PutRow {
-                    id: b"k2".to_vec(), place: KEY_PREFIX.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: b"k2".to_vec() }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
                     columns: BTreeMap::from([("holder".to_owned(), rtdb_typed_model::submit::Term::Value(TV::Utf8("bob".into())))]),
 
                 },

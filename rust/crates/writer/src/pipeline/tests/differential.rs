@@ -191,7 +191,7 @@ fn submission(ops: &[Typed], index: usize) -> rtdb_typed_model::submit::Submit {
         Typed::Put { id, value, unit, valid } => Mutation::Put {
             table: table.clone(),
             row: PutRow {
-                id: id.as_bytes().to_vec(), place: KEY_PREFIX.to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.as_bytes().to_vec() },
                 units: unit.iter().map(|unit| unit.as_bytes().to_vec()).collect(),
                 valid_from: valid.map(|(from, _)| Instant::At(from)), valid_to: valid.map(|(_, to)| Instant::At(to)), expires: None,
                 columns: [("value".to_owned(), Term::Value(CellValue::Utf8(value.into()))), ("count".to_owned(), Term::Value(CellValue::Int64(0)))].into(),
@@ -201,7 +201,7 @@ fn submission(ops: &[Typed], index: usize) -> rtdb_typed_model::submit::Submit {
             table: table.clone(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.as_bytes().to_vec() }, column: "count".into(),
             delta, min: Some(0), max: Some(100),
         }),
-        Typed::Delete(id) => Mutation::Delete { table: table.clone(), place: KEY_PREFIX.to_vec(), id: id.as_bytes().to_vec(), units: Default::default() },
+        Typed::Delete(id) => Mutation::Delete { table: table.clone(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.as_bytes().to_vec() }, units: Default::default() },
         Typed::Erase(unit) => Mutation::Erase(EraseScope { scope_keys: [unit.as_bytes().to_vec()].into() }),
         Typed::Global(key) => Mutation::SetGlobal { key: key.as_bytes().to_vec(), value_digest: [8; 32] },
     }).collect();

@@ -204,8 +204,7 @@ impl ColumnarSubmitBatch {
         let columns = self.put_columns(batch, row)?;
 
         Ok(PutRow {
-            id,
-            place,
+            key: crate::model::PrimaryKey { prefix: place, suffix: id },
             units,
             valid_from: valid_from.map(Instant::At),
             valid_to: valid_to.map(Instant::At),

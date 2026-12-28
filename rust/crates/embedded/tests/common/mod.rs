@@ -60,7 +60,7 @@ pub fn define() -> Mutation {
 
 pub fn row(id: u8, text: &str) -> PutRow {
     PutRow {
-        id: vec![id], place: KEY_PREFIX.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+        key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![id] }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
         columns: [("text".into(), Term::Value(Value::Utf8(text.into())))].into(),
     }
 }

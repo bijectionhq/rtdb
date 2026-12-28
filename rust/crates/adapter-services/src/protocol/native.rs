@@ -404,8 +404,7 @@ fn lower_retract(retract: &proto::Retract) -> Result<tx::Mutation, Status> {
     let key = typed_wire::primary_key(&row.primary_key)?;
     Ok(tx::Mutation::Retract {
         table: typed_wire::table(row.table.as_ref())?,
-        place: key.prefix,
-        id: key.suffix,
+        key,
         from: limit_of("retract.from", from).map_err(field_refused)?,
         to: limit_of("retract.to", to).map_err(field_refused)?,
         units: scope_keys(&retract.scope_keys)?,
@@ -441,7 +440,7 @@ fn lower_mutations(
             let row = delete.row.as_ref().ok_or_else(|| invalid_request_status("missing adapter delete row"))?;
             let key = typed_wire::primary_key(&row.primary_key)?;
             tx::Mutation::Delete {
-                table: typed_wire::table(row.table.as_ref())?, place: key.prefix, id: key.suffix,
+                table: typed_wire::table(row.table.as_ref())?, key,
                 units: scope_keys(&delete.scope_keys)?,
             }
         }
@@ -588,7 +587,7 @@ mod tests {
         let make_put = |table: &TableName, id: &[u8], data, valid_from, valid_to| tx::Mutation::Put {
             table: table.clone(),
             row: tx::PutRow {
-                id: id.to_vec(), place: b"home".to_vec(), units: [b"unit/unit".to_vec(), first.clone(), second.clone()].into(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: [b"unit/unit".to_vec(), first.clone(), second.clone()].into(),
                 valid_from, valid_to,
                 expires: Some(tx::Instant::CommitTime { plus_micros: 5 }),
                 columns: [
@@ -635,10 +634,10 @@ mod tests {
                     make_put(&another, b"other", Value::Struct(BTreeMap::new()), Some(tx::Instant::At(i64::MIN)), None),
                     tx::Mutation::Define(def.clone()),
                     tx::Mutation::Delete {
-                        table: table.clone(), place: b"home".to_vec(), id: b"old".to_vec(), units: [first.clone()].into(),
+                        table: table.clone(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"old".to_vec() }, units: [first.clone()].into(),
                     },
                     tx::Mutation::Retract {
-                        table: table.clone(), place: b"home".to_vec(), id: b"prior".to_vec(), from: Some(tx::Instant::At(6)),
+                        table: table.clone(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"prior".to_vec() }, from: Some(tx::Instant::At(6)),
                         to: None, units: [first.clone(), second.clone()].into(),
                     },
                     delta.clone(),

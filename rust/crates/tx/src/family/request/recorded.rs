@@ -322,7 +322,7 @@ mod tests {
 
     fn delete(id: &str) -> Mutation {
         Mutation::Delete {
-            table: TableName::new("app", "notes").unwrap(), place: b"home".to_vec(), id: id.as_bytes().to_vec(), units: Default::default(),
+            table: TableName::new("app", "notes").unwrap(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.as_bytes().to_vec() }, units: Default::default(),
         }
     }
 

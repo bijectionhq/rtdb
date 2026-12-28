@@ -1987,8 +1987,7 @@ mod tests {
         Mutation::Put {
             table: adapter_items_table(),
             row: PutRow {
-                id: id.to_vec(),
-                place: place.to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() },
                 units: Default::default(),
                 valid_from: None,
                 valid_to: None,
@@ -2007,8 +2006,7 @@ mod tests {
         Mutation::Put {
             table: adapter_other_table(),
             row: PutRow {
-                id: id.to_vec(),
-                place: place.to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() },
                 units: Default::default(),
                 valid_from: None,
                 valid_to: None,
@@ -2193,7 +2191,7 @@ mod tests {
                 adapter_put_item(b"p1", b"m1", b"a", "g1", 1),
                 adapter_put_item(b"p1", b"m2", b"b", "g2", 2),
                 adapter_put_item(b"p1", b"m3", b"c", "g1", 3),
-                Mutation::Delete { table: adapter_items_table(), place: b"p1".to_vec(), id: b"to_del".to_vec(), units: Default::default() },
+                Mutation::Delete { table: adapter_items_table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"to_del".to_vec() }, units: Default::default() },
             ],
             None,
         )).await?;
@@ -2202,7 +2200,7 @@ mod tests {
         compare_adapter_rebound(adapter_write(
             12,
             vec![],
-            vec![Mutation::Delete { table: adapter_items_table(), place: b"p1".to_vec(), id: b"to_del".to_vec(), units: Default::default() }],
+            vec![Mutation::Delete { table: adapter_items_table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"to_del".to_vec() }, units: Default::default() }],
             None,
         )).await?;
 
@@ -2379,8 +2377,7 @@ mod tests {
         let commit_time_put = Mutation::Put {
             table: adapter_items_table(),
             row: PutRow {
-                id: b"ct".to_vec(),
-                place: b"p1".to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"ct".to_vec() },
                 units: Default::default(),
                 valid_from: None,
                 valid_to: None,
@@ -2391,8 +2388,7 @@ mod tests {
         let commit_pos_put = Mutation::Put {
             table: adapter_items_table(),
             row: PutRow {
-                id: b"cp".to_vec(),
-                place: b"p1".to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"cp".to_vec() },
                 units: Default::default(),
                 valid_from: None,
                 valid_to: None,
