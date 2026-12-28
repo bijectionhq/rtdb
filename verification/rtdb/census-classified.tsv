@@ -32288,9 +32288,9 @@ rust/crates/store-fs/src/blob_store.rs	open_store	shell	canonicalizes root, open
 rust/crates/store-fs/src/blob_store.rs	parse_child_entry	shell	reads a regular entry and delegates UTF-8 component and key validation to ObjectKey::valid_component and ObjectKey::new
 rust/crates/store-fs/src/blob_store.rs	prepare_stage	shell	wraps the file from write_stage in Written, syncs it and retains the temporary path until publication
 rust/crates/store-fs/src/blob_store.rs	read	shell	opens file via RootLock::find and dispatches whole or ranged read
-rust/crates/store-fs/src/blob_store.rs	read_all_interruptible	shell	reads file chunks in a loop retrying EINTR while caller lives
+rust/crates/store-fs/src/blob_store.rs	read_all_interruptible	shell	checks caller liveness and dispatches each file read through settled::read_step to append, retry, finish or propagate the error
 rust/crates/store-fs/src/blob_store.rs	read_directory_entries	shell	collects non-hidden directory entries using settled::is_hidden_inventory_name
-rust/crates/store-fs/src/blob_store.rs	read_file_range	shell	validates byte range via settled::checked_range_len, seeks, and reads exact bytes
+rust/crates/store-fs/src/blob_store.rs	read_file_range	shell	seeks and reads the count from settled::checked_range_len, splitting at settled::transfer_split when requested
 rust/crates/store-fs/src/blob_store.rs	read_whole_file	shell	allocates buffer via settled::read_capacity and reads file to EOF
 rust/crates/store-fs/src/blob_store.rs	replace	shell	prepares the replacement and publishes under RootGuard only when TagState::matching returns metadata
 rust/crates/store-fs/src/blob_store.rs	require_read_caller	shell	checks weak caller liveness token before filesystem I/O
@@ -32300,7 +32300,7 @@ rust/crates/store-fs/src/blob_store.rs	sweep_stage_dir	shell	creates stage direc
 rust/crates/store-fs/src/blob_store.rs	transfer_fork	shell	stages fork payload, verifies digest and marker under RootGuard, publishes, and cleans marker
 rust/crates/store-fs/src/blob_store.rs	visit_ordered_entries	shell	compares sorted names to the cursor and dispatches the stop, skip, descent, read or refusal selected by settled::inventory_visit
 rust/crates/store-fs/src/blob_store.rs	write_ephemeral_replacement	shell	writes ephemeral metadata and persists replacement file without barrier
-rust/crates/store-fs/src/blob_store.rs	write_stage	shell	writes the payload to a temporary file, optionally flushing a prefix for fault injection, and records the generation and digest
+rust/crates/store-fs/src/blob_store.rs	write_stage	shell	writes the payload with an optional prefix flush at settled::transfer_split and records the generation and digest
 rust/crates/store-fs/src/bucket.rs	access	shell	offloads the operation, takes the root file lock, and syncs the root entry before invoking the callback
 rust/crates/store-fs/src/bucket.rs	announce	shell	reads the lock width from bucket_step::counter_bytes and writes the count from settled::decode_change_count and settled::raised
 rust/crates/store-fs/src/bucket.rs	failed	shell	wraps an I/O diagnostic in RegisterError::Failed

@@ -109211,9 +109211,11 @@
         "rtdb_store_fs::settled::parse_sync_setting": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::raised": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::read_capacity": "rust/crates/store-fs/src/settled.rs",
+        "rtdb_store_fs::settled::read_step": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::same_tag": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::should_skip_inventory_entry": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::tag_state": "rust/crates/store-fs/src/settled.rs",
+        "rtdb_store_fs::settled::transfer_split": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::unpack_object_metadata": "rust/crates/store-fs/src/settled.rs"
       },
       "controls": {
@@ -109349,6 +109351,12 @@
           "find": "    expected.0 == observed.0 && expected.1 == observed.1\n",
           "replace": "    expected.0 == observed.0\n"
         },
+        "interrupted_read_ends_stream": {
+          "function": "rtdb_store_fs::settled::read_step",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "        Err((true, _)) => ReadStep::Interrupted,",
+          "replace": "        Err((true, _)) => ReadStep::End,"
+        },
         "inventory_exposes_key_home": {
           "function": "rtdb_store_fs::settled::is_hidden_inventory_name",
           "file": "rust/crates/store-fs/src/settled.rs",
@@ -109414,6 +109422,12 @@
           "file": "rust/crates/store-fs/src/settled.rs",
           "find": "            Flush::Ran(Err(error)) => Err(Refused { error, unknown }),\n",
           "replace": "            Flush::Ran(Err(_)) => Ok((self.value, false)),\n"
+        },
+        "split_leaves_no_tail": {
+          "function": "rtdb_store_fs::settled::transfer_split",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "if requested && length > 1 { Some(length / 2) }",
+          "replace": "if requested && length > 1 { Some(length) }"
         },
         "sync_accepts_plain_file": {
           "function": "rtdb_store_fs::settled::is_sync_dir_valid",

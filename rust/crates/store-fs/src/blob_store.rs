@@ -37,10 +37,10 @@ use crate::{
     names::{Custody, RootGuard, RootLock},
     object_metadata,
     settled::{
-        InventoryPathStep, InventoryVisit, ReadPathStep, Step, TagState, Unsettled, checked_range_len,
+        InventoryPathStep, InventoryVisit, ReadPathStep, ReadStep, Step, TagState, Unsettled, checked_range_len,
         child_cursor_matches, child_interrupted, child_listing_ended, child_page_limit, fork_candidate,
         inspect_path_step, inventory_path_step, inventory_visit, is_hidden_inventory_name, read_capacity,
-        same_tag, tag_state,
+        read_step, same_tag, tag_state, transfer_split,
     },
 };
 
@@ -231,8 +231,8 @@ fn write_stage(root: &Path, generation: Uuid, payload: StagePayload) -> Result<(
     let directory = root.join(STAGE_DIR);
     let mut staged = tempfile::NamedTempFile::new_in(&directory).map_err(|error| Error::io(&directory, error))?;
     let StagePayload(bytes) = payload;
-    if rtdb_buggify::buggify!("store_fs::flush_stage_prefix") && bytes.len() > 1 {
-        let (prefix, tail) = bytes.split_at(bytes.len() / 2);
+    if let Some(mid) = transfer_split(rtdb_buggify::buggify!("store_fs::flush_stage_prefix"), bytes.len()) {
+        let (prefix, tail) = bytes.split_at(mid);
         staged.write_all(prefix).map_err(|error| Error::io(staged.path(), error))?;
         staged.as_file().sync_data().map_err(|error| Error::io(staged.path(), error))?;
         staged.write_all(tail).map_err(|error| Error::io(staged.path(), error))?;
@@ -482,13 +482,11 @@ fn read_whole_file(file: &mut File, path: &Path, length: u64) -> Result<Bytes> {
 
 fn read_file_range(file: &mut File, path: &Path, key: &ObjectKey, range: Range<u64>, length: u64) -> Result<Bytes> {
     let invalid = || Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length };
-    let count = checked_range_len(range.start, range.end, length)
-        .and_then(|len| usize::try_from(len).ok())
-        .ok_or_else(invalid)?;
+    let count = checked_range_len(range.start, range.end, length).ok_or_else(invalid)?;
     file.seek(SeekFrom::Start(range.start)).map_err(|error| Error::io(path, error))?;
     let mut buf = vec![0u8; count];
-    if rtdb_buggify::buggify!("store_fs::split_range_read") && count > 1 {
-        let (first, rest) = buf.split_at_mut(count / 2);
+    if let Some(mid) = transfer_split(rtdb_buggify::buggify!("store_fs::split_range_read"), count) {
+        let (first, rest) = buf.split_at_mut(mid);
         file.read_exact(first).map_err(|error| Error::io(path, error))?;
         file.read_exact(rest).map_err(|error| Error::io(path, error))?;
     } else {
@@ -508,11 +506,11 @@ fn read_all_interruptible(file: &mut File, path: &Path, worker: &Weak<()>) -> Re
         } else {
             file.read(&mut chunk)
         };
-        match read {
-            Ok(0) => break,
-            Ok(size) => bytes.extend(chunk.iter().take(size)),
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(Error::io(path, error)),
+        match read_step(read.map_err(|error| (error.kind() == std::io::ErrorKind::Interrupted, error))) {
+            ReadStep::End => break,
+            ReadStep::Append(size) => bytes.extend(chunk.iter().take(size)),
+            ReadStep::Interrupted => continue,
+            ReadStep::Failed(error) => return Err(Error::io(path, error)),
         }
     }
     require_read_caller(worker)?;
@@ -1045,6 +1043,28 @@ mod tests {
 
     use super::*;
     use crate::names::{CAS_LOCK, HOLDERS_LOCK};
+
+    #[test]
+    fn ranges_and_transfer_splits_preserve_exact_byte_counts() {
+        assert_eq!(checked_range_len(7, 7, 7), Some(0));
+        assert_eq!(checked_range_len(8, 7, 9), None);
+        assert_eq!(checked_range_len(7, 9, 8), None);
+        assert_eq!(checked_range_len(u64::MAX - 1, u64::MAX, u64::MAX), Some(1));
+        assert_eq!(checked_range_len(0, u64::MAX, u64::MAX), usize::try_from(u64::MAX).ok());
+        assert_eq!(transfer_split(false, 8), None);
+        assert_eq!(transfer_split(true, 0), None);
+        assert_eq!(transfer_split(true, 1), None);
+        assert_eq!(transfer_split(true, 2), Some(1));
+        assert_eq!(transfer_split(true, 9), Some(4));
+    }
+
+    #[test]
+    fn interrupted_reads_and_io_failures_are_distinct_from_eof() {
+        assert!(matches!(read_step::<u8>(Ok(0)), ReadStep::End));
+        assert!(matches!(read_step::<u8>(Ok(42)), ReadStep::Append(42)));
+        assert!(matches!(read_step(Err((true, 1))), ReadStep::Interrupted));
+        assert!(matches!(read_step(Err((false, 2))), ReadStep::Failed(2)));
+    }
 
     #[test]
     fn partial_stage_flush_and_interrupted_reads_preserve_payload_and_tag() {

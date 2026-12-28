@@ -186,16 +186,49 @@ pub(crate) fn raised(count: u64) -> Option<u64> {
     if count < u64::MAX { Some(count + 1) } else { None }
 }
 
-/// Validates a half-open byte range `[start, end)` against an object of `length` bytes and returns its byte count.
+/// A half-open range must be inside the object and its byte count must fit the buffer index type.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is None <==> start > end || end > length,
-    out matches Some(count) ==> start <= end <= length && count == end - start,
+    out is Some <==> (start <= end <= length && end - start <= usize::MAX as u64),
+    out matches Some(count) ==> count as u64 == end - start,
 ))]
-pub(crate) fn checked_range_len(start: u64, end: u64, length: u64) -> Option<u64> {
+pub(crate) fn checked_range_len(start: u64, end: u64, length: u64) -> Option<usize> {
     if start > end || end > length {
-        None
-    } else {
-        Some(end - start)
+        return None;
+    }
+    let count = end - start;
+    if count <= usize::MAX as u64 { Some(count as usize) } else { None }
+}
+
+/// A requested split needs a nonempty prefix and a nonempty remainder.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (requested && length >= 2),
+    out matches Some(mid) ==> 0 < mid < length && mid == length / 2,
+))]
+pub(crate) fn transfer_split(requested: bool, length: usize) -> Option<usize> {
+    if requested && length > 1 { Some(length / 2) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) enum ReadStep<E> {
+    End,
+    Append(usize),
+    Interrupted,
+    Failed(E),
+}
+
+/// Only a zero-byte read ends the stream. An interrupted read leaves the accumulated bytes intact.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match read {
+        Ok(n) => if n == 0 { out is End } else { out == ReadStep::Append(n) },
+        Err((interrupted, error)) => if interrupted { out is Interrupted } else { out == ReadStep::Failed(error) },
+    },
+))]
+pub(crate) fn read_step<E>(read: Result<usize, (bool, E)>) -> ReadStep<E> {
+    match read {
+        Ok(0) => ReadStep::End,
+        Ok(n) => ReadStep::Append(n),
+        Err((true, _)) => ReadStep::Interrupted,
+        Err((false, error)) => ReadStep::Failed(error),
     }
 }
 

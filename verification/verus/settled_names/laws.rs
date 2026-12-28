@@ -131,7 +131,10 @@ fn fs_durability_and_path_guards(
         ended <==> (certified && !prior_interruption && !missing_names),
 {
     if let Some(count) = checked_range_len(start, end, length) {
-        assert(start <= end && end <= length && count == end - start);
+        assert(start <= end && end <= length && count as u64 == end - start);
+        if let Some(mid) = transfer_split(true, count) {
+            assert(start < start + mid < end);
+        }
     }
     let cap_bytes = read_capacity(length);
     assert(cap_bytes as u64 <= length);
