@@ -32,12 +32,22 @@ import sys
 import tempfile
 import time
 from collections import Counter, deque
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any, NamedTuple
 
 
 ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_FIRST_SEED = 1
+DEFAULT_SHARDS = 4
+DEFAULT_WORKERS = 4
+TRACE_RUST_LOG = (
+    "warn,rtdb_embedded=debug,rtdb_tx=debug,rtdb_writer=debug,"
+    "rtdb_client=debug,rtdb_database=debug,rtdb_log=debug"
+)
+DST_BINS_MANIFEST_NAME = ".dst-bins.json"
+DOCTOR_DISK_CRITICAL_GIB = 5.0
+DOCTOR_DISK_WARN_GIB = 30.0
 REPLAY_LINE_RE = re.compile(r"^Replay:\s*(.+)$", re.MULTILINE)
 DST_SEED_RE = re.compile(r"\bRTDB_DST_SEED=(\d+)\b")
 DST_MASK_RE = re.compile(r"\bRTDB_DST_MASK=([^\s]+)")
@@ -54,9 +64,582 @@ SANCOV_RUSTFLAGS = (
 )
 
 
+class SuiteSpec(NamedTuple):
+    name: str
+    target: str
+    package: str
+    test: str
+    prefix: str
+    receipt_env: str
+    default_seeds: int
+    explicit_default_seeds: int
+    aliases: tuple[str, ...]
+
+
+SUITE_SPECS: tuple[SuiteSpec, ...] = (
+    SuiteSpec(
+        name="sim",
+        target="sim",
+        package="rtdb-host",
+        test="full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_monotonicity",
+        prefix="RTDB_SIM",
+        receipt_env="RTDB_SIM_RECEIPT_PATH",
+        default_seeds=20,
+        explicit_default_seeds=20,
+        aliases=("sim", "cluster"),
+    ),
+    SuiteSpec(
+        name="sim_model",
+        target="sim_model",
+        package="rtdb-host",
+        test="seeded_model_workload_preserves_history_durability_and_cuts",
+        prefix="RTDB_SIM_MODEL",
+        receipt_env="RTDB_SIM_MODEL_RECEIPT_PATH",
+        default_seeds=20,
+        explicit_default_seeds=20,
+        aliases=("sim_model", "model"),
+    ),
+    SuiteSpec(
+        name="sim_wire_pgwire",
+        target="sim_wire",
+        package="rtdb-host",
+        test="wire_framing_and_backpressure_seeded_dst_sweep",
+        prefix="RTDB_SIM_WIRE",
+        receipt_env="RTDB_SIM_WIRE_RECEIPT_PATH",
+        default_seeds=20,
+        explicit_default_seeds=20,
+        aliases=("sim_wire_pgwire", "pgwire"),
+    ),
+    SuiteSpec(
+        name="sim_wire_adapter_flight",
+        target="sim_wire",
+        package="rtdb-host",
+        test="adapter_wire_framing_and_backpressure_seeded_dst_sweep",
+        prefix="RTDB_SIM_WIRE",
+        receipt_env="RTDB_SIM_ADAPTER_WIRE_RECEIPT_PATH",
+        default_seeds=20,
+        explicit_default_seeds=20,
+        aliases=("sim_wire_adapter_flight", "adapter_wire", "adapter_flight", "adapter"),
+    ),
+    SuiteSpec(
+        name="sim_tree",
+        target="sim_tree",
+        package="rtdb-sim",
+        test="sim_tree_seeded_fleet_sweep",
+        prefix="RTDB_SIM_TREE",
+        receipt_env="RTDB_SIM_TREE_RECEIPT_PATH",
+        default_seeds=0,
+        explicit_default_seeds=20,
+        aliases=("sim_tree", "tree"),
+    ),
+)
+SUITE_BY_NAME: dict[str, SuiteSpec] = {spec.name: spec for spec in SUITE_SPECS}
+ALL_TARGETS: tuple[str, ...] = tuple(dict.fromkeys(spec.target for spec in SUITE_SPECS))
+
+
+def _build_suite_alias_map() -> dict[str, tuple[str, ...]]:
+    mapping: dict[str, tuple[str, ...]] = {
+        "all": tuple(spec.name for spec in SUITE_SPECS),
+        "wire": ("sim_wire_pgwire", "sim_wire_adapter_flight"),
+        "sim_wire": ("sim_wire_pgwire", "sim_wire_adapter_flight"),
+    }
+    for spec in SUITE_SPECS:
+        mapping[spec.name] = (spec.name,)
+        for alias in spec.aliases:
+            mapping[alias] = (spec.name,)
+    return mapping
+
+
+SUITE_ALIAS_MAP: dict[str, tuple[str, ...]] = _build_suite_alias_map()
+
+
 def target_package(target: str) -> str:
     """Return the workspace package that owns a DST integration test target."""
     return "rtdb-sim" if target == "sim_tree" else "rtdb-host"
+
+
+def parse_suite_selection(raw_suites: list[str] | None) -> list[str] | None:
+    """Parse repeatable / comma-separated --suite / --suites values into canonical suite names."""
+    if not raw_suites:
+        return None
+    selected: list[str] = []
+    seen: set[str] = set()
+    tokens: list[str] = []
+    for item in raw_suites:
+        for part in item.split(","):
+            token = part.strip().lower().replace("-", "_")
+            if token:
+                tokens.append(token)
+    if not tokens:
+        raise ValueError("--suite requires at least one suite name")
+    for token in tokens:
+        resolved = SUITE_ALIAS_MAP.get(token)
+        if resolved is None:
+            valid = ", ".join(sorted(SUITE_ALIAS_MAP))
+            raise ValueError(f"unknown suite {token!r}; valid suites/aliases: {valid}")
+        for name in resolved:
+            if name not in seen:
+                seen.add(name)
+                selected.append(name)
+    return selected
+
+
+def dst_bins_cache_path(profile: str, *, root: Path | None = None) -> Path:
+    base = ROOT if root is None else root
+    return base / "target" / profile / DST_BINS_MANIFEST_NAME
+
+
+def dst_bins_cache_key(
+    package: str,
+    test_target: str,
+    *,
+    buggify: bool,
+    sancov: bool = False,
+    fast_crypto: bool = False,
+) -> str:
+    return (
+        f"{package}:{test_target}"
+        f":buggify={int(bool(buggify))}"
+        f":sancov={int(bool(sancov))}"
+        f":fast_crypto={int(bool(fast_crypto))}"
+    )
+
+
+def load_dst_bins_cache(profile: str, *, root: Path | None = None) -> dict[str, Any]:
+    path = dst_bins_cache_path(profile, root=root)
+    if not path.is_file():
+        return {"schema_version": 1, "profile": profile, "entries": {}}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("entries"), dict):
+            return data
+    except (OSError, ValueError):
+        pass
+    return {"schema_version": 1, "profile": profile, "entries": {}}
+
+
+def save_dst_bins_cache(
+    profile: str,
+    binaries: dict[str, Path],
+    *,
+    buggify: bool,
+    sancov: bool = False,
+    fast_crypto: bool = False,
+    root: Path | None = None,
+) -> Path | None:
+    """Persist resolved test executable paths into target/<profile>/.dst-bins.json."""
+    existing_bins = {name: Path(exe) for name, exe in binaries.items() if Path(exe).is_file()}
+    if not existing_bins:
+        return None
+    path = dst_bins_cache_path(profile, root=root)
+    cache = load_dst_bins_cache(profile, root=root)
+    entries = dict(cache.get("entries", {}))
+    now = round(time.time(), 3)
+    for target, exe in sorted(existing_bins.items()):
+        pkg = target_package(target)
+        key = dst_bins_cache_key(pkg, target, buggify=buggify, sancov=sancov, fast_crypto=fast_crypto)
+        entries[key] = {
+            "package": pkg,
+            "test_target": target,
+            "buggify": bool(buggify),
+            "sancov": bool(sancov),
+            "fast_crypto": bool(fast_crypto),
+            "executable": str(exe.resolve()),
+            "updated_at": now,
+        }
+    payload = {
+        "schema_version": 1,
+        "profile": profile,
+        "entries": entries,
+    }
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = path.with_name(f"{path.name}.tmp.{os.getpid()}")
+        tmp_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        tmp_path.replace(path)
+        return path
+    except OSError:
+        return None
+
+
+def _is_executable_file(path: Path) -> bool:
+    return path.is_file() and os.access(path, os.X_OK)
+
+
+def scan_fallback_binary(profile: str, target: str, *, root: Path | None = None) -> Path | None:
+    """Fallback scan of target/<profile>/deps/ and target/<profile>/build/*/*/out/."""
+    base = ROOT if root is None else root
+    profile_dirs = [base / "target" / profile]
+    if profile == "dev":
+        profile_dirs.append(base / "target" / "debug")
+    name_re = re.compile(rf"^{re.escape(target)}(?:-[0-9a-fA-F]+)?$")
+    candidates: list[Path] = []
+    for pdir in profile_dirs:
+        deps_dir = pdir / "deps"
+        if deps_dir.is_dir():
+            try:
+                for entry in deps_dir.iterdir():
+                    if name_re.match(entry.name) and _is_executable_file(entry):
+                        candidates.append(entry)
+            except OSError:
+                pass
+        build_dir = pdir / "build"
+        if build_dir.is_dir():
+            try:
+                for out_dir in build_dir.glob("*/*/out"):
+                    if not out_dir.is_dir():
+                        continue
+                    for entry in out_dir.iterdir():
+                        if name_re.match(entry.name) and _is_executable_file(entry):
+                            candidates.append(entry)
+            except OSError:
+                pass
+    if not candidates:
+        return None
+    candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    return candidates[0].resolve()
+
+
+def resolve_prebuilt_binary(
+    profile: str,
+    target: str,
+    *,
+    buggify: bool,
+    sancov: bool = False,
+    fast_crypto: bool = False,
+    root: Path | None = None,
+) -> tuple[Path | None, str]:
+    """Resolve a prebuilt binary from .dst-bins.json, falling back to scanning target/<profile>/."""
+    cache = load_dst_bins_cache(profile, root=root)
+    pkg = target_package(target)
+    key = dst_bins_cache_key(pkg, target, buggify=buggify, sancov=sancov, fast_crypto=fast_crypto)
+    entry = cache.get("entries", {}).get(key)
+    if isinstance(entry, dict):
+        exe_str = entry.get("executable")
+        if isinstance(exe_str, str) and exe_str:
+            exe = Path(exe_str)
+            if _is_executable_file(exe):
+                return exe, "cache"
+    scanned = scan_fallback_binary(profile, target, root=root)
+    if scanned is not None:
+        return scanned, "scan"
+    return None, "missing"
+
+
+def load_skip_build_binaries(
+    profile: str,
+    targets: tuple[str, ...],
+    *,
+    buggify: bool,
+    sancov: bool = False,
+    fast_crypto: bool = False,
+    root: Path | None = None,
+) -> tuple[dict[str, Path], list[str]]:
+    binaries: dict[str, Path] = {}
+    missing: list[str] = []
+    for target in targets:
+        exe, source = resolve_prebuilt_binary(
+            profile,
+            target,
+            buggify=buggify,
+            sancov=sancov,
+            fast_crypto=fast_crypto,
+            root=root,
+        )
+        if exe is None:
+            missing.append(target)
+        else:
+            binaries[target] = exe
+            if source == "scan":
+                print(
+                    f"[dst-fleet] --skip-build: using scanned binary for {target}: {exe} "
+                    f"(not recorded in {dst_bins_cache_path(profile, root=root)})",
+                    file=sys.stderr,
+                    flush=True,
+                )
+    return binaries, missing
+
+
+def list_suites(
+    *,
+    profile: str = "dst",
+    buggify: bool = True,
+    sancov: bool = False,
+    fast_crypto: bool = False,
+    root: Path | None = None,
+    out: Any = None,
+) -> int:
+    """Print every suite name, target, default seeds, and prebuilt/not-built status without cargo."""
+    stream = sys.stdout if out is None else out
+    print(
+        f"RTDB DST suites (profile={profile}, buggify={'on' if buggify else 'off'}, "
+        f"sancov={'on' if sancov else 'off'}, fast_crypto={'on' if fast_crypto else 'off'}):",
+        file=stream,
+    )
+    rows: list[tuple[str, str, str, str, str, str]] = [
+        ("suite", "aliases", "package", "target", "default_seeds", "status")
+    ]
+    for spec in SUITE_SPECS:
+        exe, _ = resolve_prebuilt_binary(
+            profile,
+            spec.target,
+            buggify=buggify,
+            sancov=sancov,
+            fast_crypto=fast_crypto,
+            root=root,
+        )
+        short_aliases = ",".join(a for a in spec.aliases if a != spec.name) or "-"
+        rows.append((
+            spec.name,
+            short_aliases,
+            spec.package,
+            spec.target,
+            str(spec.default_seeds),
+            "prebuilt" if exe is not None else "not-built",
+        ))
+    widths = [max(map(len, col)) for col in zip(*rows)]
+    for row in rows:
+        print("  ".join(val.ljust(w) for val, w in zip(row, widths)).rstrip(), file=stream)
+    return 0
+
+
+def fleet_repro_command(
+    suite_name: str,
+    seed: int,
+    *,
+    profile: str = "dst",
+    buggify: bool = True,
+    fast_crypto: bool = False,
+    sancov: bool = False,
+) -> str:
+    """Build a copy-paste dev/run-dst-fleet.py --skip-build repro command for a failing seed."""
+    parts = [
+        "python3",
+        "dev/run-dst-fleet.py",
+        "--suite",
+        suite_name,
+        "--skip-build",
+        "--seed",
+        str(seed),
+        "--backtrace",
+    ]
+    if profile != "dst":
+        parts.extend(["--profile", profile])
+    if not buggify:
+        parts.append("--no-buggify")
+    if fast_crypto:
+        parts.append("--fast-crypto")
+    if sancov:
+        parts.append("--sancov")
+    return " ".join(parts)
+
+
+def format_failure_triage_banner(
+    suite_name: str,
+    *,
+    seed: int,
+    shard_first: int,
+    shard_count: int,
+    signature: str,
+    repro_cmd: str,
+) -> str:
+    """Return a concise 3-line triage banner for stderr on any shard failure."""
+    shard_end = shard_first + max(shard_count, 1) - 1
+    clean_sig = " ".join(signature.split()) or "unknown failure"
+    return "\n".join((
+        f"[DST FAIL] suite={suite_name} seed={seed} shard={shard_first}..{shard_end} (count={shard_count})",
+        f"[DST FAIL] reason={clean_sig}",
+        f"[DST FAIL] repro: {repro_cmd}",
+    ))
+
+
+def _parse_sccache_hit_rate(text: str) -> str | None:
+    overall = re.search(r"Cache hits?\s+rate\s+([0-9]+(?:\.[0-9]+)?)\s*%", text)
+    rust_rate = re.search(r"Cache hits?\s+rate\s+\(Rust\)\s+([0-9]+(?:\.[0-9]+)?)\s*%", text)
+    if overall:
+        rate = f"{overall.group(1)}%"
+        if rust_rate:
+            return f"{rate} (Rust: {rust_rate.group(1)}%)"
+        return rate
+    hits_m = re.search(r"^Cache hits\s+(\d+)\s*$", text, re.MULTILINE)
+    misses_m = re.search(r"^Cache misses\s+(\d+)\s*$", text, re.MULTILINE)
+    if hits_m and misses_m:
+        hits = int(hits_m.group(1))
+        misses = int(misses_m.group(1))
+        total = hits + misses
+        if total == 0:
+            return "n/a (0 requests)"
+        return f"{(100.0 * hits / total):.2f}%"
+    return None
+
+
+def run_doctor(
+    *,
+    profile: str = "dst",
+    buggify: bool = True,
+    sancov: bool = False,
+    fast_crypto: bool = False,
+    root: Path | None = None,
+    env: dict[str, str] | None = None,
+    which_fn: Any = None,
+    disk_usage_fn: Any = None,
+    run_fn: Any = None,
+    plat: str | None = None,
+    out: Any = None,
+) -> int:
+    """Preflight environment health check. Exits 0 if healthy, 1 on critical blockers."""
+    base = ROOT if root is None else root
+    cur_env = os.environ if env is None else env
+    finder = shutil.which if which_fn is None else which_fn
+    usage_fn = shutil.disk_usage if disk_usage_fn is None else disk_usage_fn
+    runner = subprocess.run if run_fn is None else run_fn
+    cur_plat = sys.platform if plat is None else plat
+    stream = sys.stdout if out is None else out
+
+    blockers: list[str] = []
+    warnings: list[str] = []
+
+    print(f"=== RTDB DST Doctor (profile={profile}) ===", file=stream)
+
+    # 1. cargo availability (critical blocker)
+    cargo_bin = finder("cargo")
+    if cargo_bin:
+        print(f"[OK]   cargo: {cargo_bin}", file=stream)
+    else:
+        blockers.append("cargo not found on PATH")
+        print("[FAIL] cargo: not found on PATH", file=stream)
+
+    # 2. sccache status + hit-rate (timeout=2s)
+    sccache_bin = finder("sccache")
+    if not sccache_bin:
+        warnings.append("sccache not found")
+        print("[WARN] sccache: not found on PATH", file=stream)
+    else:
+        try:
+            proc = runner(
+                [sccache_bin, "--show-stats"],
+                cwd=base,
+                env=dict(cur_env),
+                capture_output=True,
+                text=True,
+                timeout=2,
+                check=False,
+            )
+            if proc.returncode == 0:
+                rate = _parse_sccache_hit_rate(proc.stdout) or "unknown"
+                print(f"[OK]   sccache: {sccache_bin} (hit-rate: {rate})", file=stream)
+            else:
+                detail = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip().splitlines()[0]
+                warnings.append("sccache stats unavailable")
+                print(f"[WARN] sccache: {sccache_bin} (stats unavailable: {detail})", file=stream)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            warnings.append("sccache stats timed out")
+            print(f"[WARN] sccache: {sccache_bin} (stats unavailable: {exc})", file=stream)
+
+    # 3. fast linker status
+    combined_flags = cur_env.get("CARGO_ENCODED_RUSTFLAGS", "") + " " + cur_env.get("RUSTFLAGS", "")
+    if "-fuse-ld=" in combined_flags or "linker=" in combined_flags:
+        print("[OK]   fast linker: configured via RUSTFLAGS", file=stream)
+    elif cur_plat.startswith("linux"):
+        mold_bin = finder("mold")
+        lld_bin = finder("lld") or finder("ld.lld")
+        if mold_bin:
+            print(f"[OK]   fast linker: mold ({mold_bin})", file=stream)
+        elif lld_bin:
+            print(f"[OK]   fast linker: lld ({lld_bin})", file=stream)
+        else:
+            warnings.append("no mold/lld fast linker on Linux")
+            print("[WARN] fast linker: not found (install mold or lld for faster Linux links)", file=stream)
+    elif cur_plat == "darwin":
+        print("[OK]   fast linker: macOS system ld (native; preserves sccache keys)", file=stream)
+    else:
+        print(f"[OK]   fast linker: system default ({cur_plat})", file=stream)
+
+    # 4. free disk space (critical if < 5 GiB, warning if < 30 GiB)
+    try:
+        usage = usage_fn(base)
+        free_gib = usage.free / float(1024 ** 3)
+        if free_gib < DOCTOR_DISK_CRITICAL_GIB:
+            blockers.append(f"free disk {free_gib:.1f} GiB < {DOCTOR_DISK_CRITICAL_GIB:.0f} GiB")
+            print(
+                f"[FAIL] disk: {free_gib:.1f} GiB free (< {DOCTOR_DISK_CRITICAL_GIB:.0f} GiB critical minimum)",
+                file=stream,
+            )
+        elif free_gib < DOCTOR_DISK_WARN_GIB:
+            warnings.append(f"low free disk ({free_gib:.1f} GiB < {DOCTOR_DISK_WARN_GIB:.0f} GiB)")
+            print(
+                f"[WARN] disk: {free_gib:.1f} GiB free (< {DOCTOR_DISK_WARN_GIB:.0f} GiB recommended)",
+                file=stream,
+            )
+        else:
+            print(f"[OK]   disk: {free_gib:.1f} GiB free", file=stream)
+    except OSError as exc:
+        warnings.append(f"disk check failed: {exc}")
+        print(f"[WARN] disk: unable to inspect free space ({exc})", file=stream)
+
+    # 5. prebuilt binaries count from .dst-bins.json
+    cache_path = dst_bins_cache_path(profile, root=base)
+    cache = load_dst_bins_cache(profile, root=base)
+    entries = cache.get("entries", {})
+    valid_total = 0
+    for entry in entries.values():
+        if isinstance(entry, dict) and isinstance(entry.get("executable"), str):
+            if _is_executable_file(Path(entry["executable"])):
+                valid_total += 1
+    matching_targets = 0
+    for target in ALL_TARGETS:
+        key = dst_bins_cache_key(
+            target_package(target),
+            target,
+            buggify=buggify,
+            sancov=sancov,
+            fast_crypto=fast_crypto,
+        )
+        entry = entries.get(key)
+        if isinstance(entry, dict) and isinstance(entry.get("executable"), str):
+            if _is_executable_file(Path(entry["executable"])):
+                matching_targets += 1
+    print(
+        f"[OK]   prebuilt binaries: {matching_targets}/{len(ALL_TARGETS)} targets cached "
+        f"({valid_total} valid total in {cache_path})",
+        file=stream,
+    )
+
+    # 6. cargo metadata --no-deps --offline check (timeout=5s)
+    if not cargo_bin:
+        print("[FAIL] cargo metadata: skipped (cargo missing)", file=stream)
+    else:
+        try:
+            meta = runner(
+                [cargo_bin, "metadata", "--no-deps", "--offline", "--format-version", "1"],
+                cwd=base,
+                env=dict(cur_env),
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            if meta.returncode == 0:
+                pkg_count = None
+                try:
+                    parsed = json.loads(meta.stdout)
+                    if isinstance(parsed, dict) and isinstance(parsed.get("packages"), list):
+                        pkg_count = len(parsed["packages"])
+                except ValueError:
+                    pkg_count = None
+                suffix = f" ({pkg_count} workspace packages)" if pkg_count is not None else ""
+                print(f"[OK]   cargo metadata: ok{suffix}", file=stream)
+            else:
+                detail = (meta.stderr or meta.stdout or f"exit {meta.returncode}").strip().splitlines()[0]
+                blockers.append(f"cargo metadata failed: {detail}")
+                print(f"[FAIL] cargo metadata: failed ({detail})", file=stream)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            blockers.append(f"cargo metadata error: {exc}")
+            print(f"[FAIL] cargo metadata: failed ({exc})", file=stream)
+
+    status = "HEALTHY" if not blockers else f"UNHEALTHY ({len(blockers)} critical blocker(s))"
+    print(f"Summary: {status}, {len(warnings)} warning(s)", file=stream)
+    return 1 if blockers else 0
 
 
 def extract_reproducer(output: str) -> dict[str, Any] | None:
@@ -542,6 +1125,13 @@ def build_test_binaries(
     if cfg and cache_key:
         restored = _try_restore_dst_binaries(targets, cache_key, cfg)
         if restored is not None:
+            save_dst_bins_cache(
+                profile,
+                restored,
+                buggify=buggify,
+                sancov=sancov,
+                fast_crypto=fast_crypto,
+            )
             print(f"[dst-fleet] restored {len(restored)} DST binaries from S3 cache ({cache_key[:12]})", flush=True)
             return restored
 
@@ -590,6 +1180,13 @@ def build_test_binaries(
     missing = set(targets) - binaries.keys()
     if missing:
         raise RuntimeError(f"failed to locate compiled test binaries: {sorted(missing)}")
+    save_dst_bins_cache(
+        profile,
+        binaries,
+        buggify=buggify,
+        sancov=sancov,
+        fast_crypto=fast_crypto,
+    )
     if cfg and cache_key:
         _try_store_dst_binaries(binaries, cache_key, cfg)
     print(f"[dst-fleet] built {len(binaries)} DST binaries in {time.monotonic() - t0:.2f}s", flush=True)
@@ -687,6 +1284,10 @@ def run_regression_corpus(
     binaries: dict[str, Path],
     pool: ThreadPoolExecutor,
     artifacts_dir: Path | None = None,
+    *,
+    rust_log: str | None = None,
+    backtrace: bool = False,
+    fail_fast: bool = False,
 ) -> list[dict[str, Any]]:
     checks = [
         ("sim", "full_cluster_chaos_seed_replays_bit_for_bit_identically"),
@@ -701,8 +1302,36 @@ def run_regression_corpus(
     ]
     if "sim_tree" in binaries:
         checks.append(("sim_tree", "the_same_choices_give_the_same_cluster"))
+    checks = [(name, test) for name, test in checks if name in binaries]
+    extra_env: dict[str, str] = {}
+    if rust_log is not None:
+        extra_env["RUST_LOG"] = rust_log
+    if backtrace:
+        extra_env["RUST_BACKTRACE"] = "1"
     results = []
-    futures = [pool.submit(run_test_filter, binaries[name], test, {}) for name, test in checks]
+    if fail_fast:
+        for bin_name, test_name in checks:
+            ok, elapsed, out = run_test_filter(binaries[bin_name], test_name, dict(extra_env))
+            status = "PASS" if ok else "FAIL"
+            print(f"[dst-fleet] regression: {bin_name}::{test_name} -> {status} ({elapsed:.2f}s)", flush=True)
+            if not ok:
+                sys.stderr.write(out)
+                if artifacts_dir is not None:
+                    failures_dir = artifacts_dir / "failures"
+                    failures_dir.mkdir(parents=True, exist_ok=True)
+                    (failures_dir / f"regression-{bin_name}-{test_name}.log").write_text(out)
+            results.append(
+                {
+                    "binary": bin_name,
+                    "test": test_name,
+                    "passed": ok,
+                    "elapsed_secs": round(elapsed, 3),
+                }
+            )
+            if not ok:
+                break
+        return results
+    futures = [pool.submit(run_test_filter, binaries[name], test, dict(extra_env)) for name, test in checks]
     for (bin_name, test_name), future in zip(checks, futures):
         ok, elapsed, out = future.result()
         status = "PASS" if ok else "FAIL"
@@ -955,6 +1584,9 @@ def run_shard(
     shrink_mode: str = "unique",
     trace_dir: Path | None = None,
     frontier_file: Path | None = None,
+    *,
+    rust_log: str | None = None,
+    backtrace: bool = False,
 ) -> ShardResult:
     """Default only the sweep subprocess to warning-level logging.
 
@@ -972,7 +1604,7 @@ def run_shard(
     """
     path = directory / f"{suite.name}-{first}.json"
     env = {
-        "RUST_LOG": os.environ.get("RUST_LOG", "warn"),
+        "RUST_LOG": rust_log if rust_log is not None else os.environ.get("RUST_LOG", "warn"),
         f"{suite.prefix}_FIRST": str(first),
         f"{suite.prefix}_SEEDS": str(count),
         f"{suite.prefix}_THREADS": "1",
@@ -980,6 +1612,8 @@ def run_shard(
         "RTDB_DST_NO_SHRINK": "0" if shrink_mode == "inline" else "1",
         "RTDB_DST_FLEET_SHARD": "1",
     }
+    if backtrace:
+        env["RUST_BACKTRACE"] = "1"
     if trace_dir is not None and suite.name == "sim_model":
         env["RTDB_SIM_RECOVERY_TRACE_DIR"] = str(trace_dir)
     if frontier_file is not None and suite.name == "sim_tree":
@@ -1007,15 +1641,24 @@ def run_shard(
     return ShardResult(first, count, started, finished, ok, data, "" if ok else output)
 
 
-def shrink_failure(suite: Suite, record: dict[str, Any], artifacts_dir: Path | None) -> None:
+def shrink_failure(
+    suite: Suite,
+    record: dict[str, Any],
+    artifacts_dir: Path | None,
+    *,
+    rust_log: str | None = None,
+    backtrace: bool = False,
+) -> None:
     seed = record["seed"]
     env = {
         "RTDB_DST_SEED": str(seed),
         "RTDB_DST_NO_SHRINK": "0",
         "RTDB_DST_FLEET_SHARD": "1",
         f"{suite.prefix}_THREADS": "1",
-        "RUST_LOG": os.environ.get("RUST_LOG", "warn"),
+        "RUST_LOG": rust_log if rust_log is not None else os.environ.get("RUST_LOG", "warn"),
     }
+    if backtrace:
+        env["RUST_BACKTRACE"] = "1"
     if "adaptive_steps" in record:
         env["RTDB_SIM_ADAPTIVE_STEPS"] = record["adaptive_steps"]
     ok, elapsed, output = run_test_filter(suite.binary, suite.test, env, nocapture=True)
@@ -1041,6 +1684,9 @@ def summarize_suite(
     fast_crypto: bool = False,
     shrink_mode: str = "unique",
     sancov: bool = False,
+    *,
+    rust_log: str | None = None,
+    backtrace: bool = False,
 ) -> dict[str, Any]:
     """Merge completed ranges in seed order and check coverage over the whole suite.
 
@@ -1114,7 +1760,13 @@ def summarize_suite(
                         and seed is not None and result.first <= seed < result.first + result.count
                         and "mask" not in reproducer):
                     attempted.add(signature)
-                    shrink_failure(suite, failure_record, artifacts_dir)
+                    shrink_failure(
+                        suite,
+                        failure_record,
+                        artifacts_dir,
+                        rust_log=rust_log,
+                        backtrace=backtrace,
+                    )
                 features_flag = "".join(f" {arg}" for arg in feature_args(buggify, fast_crypto, sancov))
                 pkg = target_package(target_name)
                 failure_record["command"] = (
@@ -1122,6 +1774,35 @@ def summarize_suite(
                     f"-p {pkg} --test {target_name} -- --exact {suite.test} --nocapture"
                 )
                 print(f"[dst-fleet] replay: {failure_record['command']}", file=sys.stderr)
+            failing_seed = failure_record.get("seed")
+            if failing_seed is None and result.receipt and isinstance(result.receipt.get("failures"), list):
+                for rec_fail in result.receipt["failures"]:
+                    if isinstance(rec_fail, dict) and isinstance(rec_fail.get("seed"), int):
+                        failing_seed = rec_fail["seed"]
+                        break
+            if failing_seed is None:
+                failing_seed = result.first
+            repro_cmd = fleet_repro_command(
+                suite.name,
+                failing_seed,
+                profile=profile,
+                buggify=buggify,
+                fast_crypto=fast_crypto,
+                sancov=sancov,
+            )
+            failure_record["fleet_repro"] = repro_cmd
+            print(
+                format_failure_triage_banner(
+                    suite.name,
+                    seed=failing_seed,
+                    shard_first=result.first,
+                    shard_count=result.count,
+                    signature=signature,
+                    repro_cmd=repro_cmd,
+                ),
+                file=sys.stderr,
+                flush=True,
+            )
             if reproducer or not result.receipt or not result.receipt.get("failures"):
                 merged["failures"].append(failure_record)
             if artifacts_dir is not None:
@@ -1202,22 +1883,138 @@ def print_suite_table(entries: dict[str, Any]) -> None:
         print("  ".join(value.ljust(width) for value, width in zip(row, widths)).rstrip())
 
 
+class _ExplicitAction(argparse.Action):
+    """Store an option value while recording that the user explicitly passed it."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: Any,
+        option_string: str | None = None,
+    ) -> None:
+        setattr(namespace, self.dest, values)
+        explicit = getattr(namespace, "_explicit_args", None)
+        if explicit is None:
+            explicit = set()
+            setattr(namespace, "_explicit_args", explicit)
+        explicit.add(self.dest)
+
+
+def resolve_backtrace(args: argparse.Namespace) -> bool:
+    if args.backtrace is True:
+        return True
+    if args.backtrace is False:
+        return False
+    return args.seed is not None
+
+
+def resolve_rust_log(args: argparse.Namespace) -> str | None:
+    if args.trace:
+        return TRACE_RUST_LOG
+    return args.rust_log
+
+
+def resolve_suite_seeds(args: argparse.Namespace) -> dict[str, int]:
+    """Compute per-suite seed counts from --suite/--suites, --seeds, --seed, and legacy flags."""
+    explicit: set[str] = set(getattr(args, "_explicit_args", ()))
+    selected = parse_suite_selection(args.suites)
+    uniform_seeds = 1 if args.seed is not None else args.seeds
+
+    pgwire_legacy = args.wire_seeds if args.pgwire_seeds is None else args.pgwire_seeds
+    adapter_legacy = args.wire_seeds if args.adapter_wire_seeds is None else args.adapter_wire_seeds
+    legacy_counts: dict[str, int] = {
+        "sim": args.sim_seeds,
+        "sim_model": args.model_seeds,
+        "sim_wire_pgwire": pgwire_legacy,
+        "sim_wire_adapter_flight": adapter_legacy,
+        "sim_tree": args.tree_seeds,
+    }
+    legacy_explicit: dict[str, bool] = {
+        "sim": "sim_seeds" in explicit,
+        "sim_model": "model_seeds" in explicit,
+        "sim_wire_pgwire": "pgwire_seeds" in explicit or "wire_seeds" in explicit,
+        "sim_wire_adapter_flight": "adapter_wire_seeds" in explicit or "wire_seeds" in explicit,
+        "sim_tree": "tree_seeds" in explicit,
+    }
+
+    if selected is not None:
+        selected_set = set(selected)
+        counts: dict[str, int] = {}
+        for spec in SUITE_SPECS:
+            if spec.name not in selected_set:
+                counts[spec.name] = 0
+            elif uniform_seeds is not None:
+                counts[spec.name] = uniform_seeds
+            elif legacy_explicit[spec.name]:
+                counts[spec.name] = legacy_counts[spec.name]
+            else:
+                counts[spec.name] = spec.explicit_default_seeds
+        return counts
+
+    if uniform_seeds is None:
+        return legacy_counts
+
+    counts = {}
+    for spec in SUITE_SPECS:
+        base = legacy_counts[spec.name]
+        if base == 0:
+            counts[spec.name] = 0
+        elif args.seed is not None:
+            counts[spec.name] = 1
+        elif legacy_explicit[spec.name]:
+            counts[spec.name] = base
+        else:
+            counts[spec.name] = uniform_seeds
+    return counts
+
+
 def argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Run RTDB's unified DST fleet and aggregate receipts.")
-    parser.add_argument("--sim-seeds", type=int, default=20, help="Number of full-cluster sim seeds (0 to skip)")
-    parser.add_argument("--model-seeds", type=int, default=20, help="Number of sim_model seeds (0 to skip)")
-    parser.add_argument("--wire-seeds", type=int, default=20, help="Default number of pgwire + adapter wire seeds each (0 to skip)")
-    parser.add_argument("--tree-seeds", type=int, default=0, help="Number of distributed CoW multiverse sim_tree seeds (0 to skip)")
-    parser.add_argument("--pgwire-seeds", type=int, default=None, help="Override pgwire DST seed count (defaults to --wire-seeds)")
-    parser.add_argument("--adapter-wire-seeds", type=int, default=None, help="Override adapter+Flight wire DST seed count (defaults to --wire-seeds)")
-    parser.add_argument("--first-seed", "--seed-base", dest="first_seed", type=int, default=1, help="First seed (seed base) forwarded to *_FIRST for all sweeps")
-    parser.add_argument("--shards", type=int, default=4, help="Maximum nonempty ranges per suite (default 4)")
-    parser.add_argument("--workers", type=int, default=4, help="Maximum concurrent test processes (default 4)")
+    parser.add_argument(
+        "--suite",
+        "--suites",
+        dest="suites",
+        action="append",
+        default=None,
+        metavar="SUITE[,SUITE...]",
+        help=(
+            "Run only selected suite(s) (comma-separated or repeatable: "
+            "sim, sim_model/model, sim_wire_pgwire/pgwire, "
+            "sim_wire_adapter_flight/adapter_wire, sim_tree/tree, wire, all)"
+        ),
+    )
+    parser.add_argument("--seeds", type=int, default=None, help="Number of seeds for all selected suites")
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Single-seed repro shorthand (first_seed=N, seeds=1, shards=1, workers=1, auto RUST_BACKTRACE=1)",
+    )
+    parser.add_argument("--sim-seeds", type=int, default=20, action=_ExplicitAction, help="Number of full-cluster sim seeds (0 to skip)")
+    parser.add_argument("--model-seeds", type=int, default=20, action=_ExplicitAction, help="Number of sim_model seeds (0 to skip)")
+    parser.add_argument("--wire-seeds", type=int, default=20, action=_ExplicitAction, help="Default number of pgwire + adapter wire seeds each (0 to skip)")
+    parser.add_argument("--tree-seeds", type=int, default=0, action=_ExplicitAction, help="Number of distributed CoW multiverse sim_tree seeds (0 to skip)")
+    parser.add_argument("--pgwire-seeds", type=int, default=None, action=_ExplicitAction, help="Override pgwire DST seed count (defaults to --wire-seeds)")
+    parser.add_argument("--adapter-wire-seeds", type=int, default=None, action=_ExplicitAction, help="Override adapter+Flight wire DST seed count (defaults to --wire-seeds)")
+    parser.add_argument("--first-seed", "--seed-base", dest="first_seed", type=int, default=DEFAULT_FIRST_SEED, action=_ExplicitAction, help="First seed (seed base) forwarded to *_FIRST for all sweeps")
+    parser.add_argument("--shards", type=int, default=DEFAULT_SHARDS, action=_ExplicitAction, help="Maximum nonempty ranges per suite (default 4)")
+    parser.add_argument("--workers", type=int, default=DEFAULT_WORKERS, action=_ExplicitAction, help="Maximum concurrent test processes (default 4)")
     parser.add_argument("--build-jobs", type=int, default=4, help="CARGO_BUILD_JOBS value")
     parser.add_argument("--profile", choices=("dst", "dst-farm", "release", "dev"), default="dst", help="Cargo profile (default dst)")
     build = parser.add_mutually_exclusive_group()
     build.add_argument("--build-only", type=Path, metavar="DIR", help="Stage all DST binaries in DIR and exit")
     build.add_argument("--binaries-dir", type=Path, metavar="DIR", help="Run binaries staged by --build-only without building")
+    build.add_argument("--skip-build", action="store_true", help="Run prebuilt binaries from target/<profile>/.dst-bins.json without invoking cargo")
+    parser.add_argument("--list-suites", action="store_true", help="Print suites, targets, default seeds, and prebuilt status (no cargo invocation)")
+    parser.add_argument("--doctor", action="store_true", help="Run environment preflight checks and exit 0 if healthy, 1 on critical blockers")
+    bt = parser.add_mutually_exclusive_group()
+    bt.add_argument("--backtrace", dest="backtrace", action="store_true", default=None, help="Force RUST_BACKTRACE=1 on test subprocesses")
+    bt.add_argument("--no-backtrace", dest="backtrace", action="store_false", help="Suppress auto-enabling RUST_BACKTRACE=1 on --seed")
+    log_group = parser.add_mutually_exclusive_group()
+    log_group.add_argument("--trace", action="store_true", help=f"Set RUST_LOG={TRACE_RUST_LOG}")
+    log_group.add_argument("--rust-log", dest="rust_log", default=None, metavar="SPEC", help="Set RUST_LOG=<SPEC> on test subprocesses")
+    parser.add_argument("--fail-fast", action="store_true", help="Stop launching remaining shards/suites as soon as any shard fails")
     parser.add_argument("--buggify", dest="buggify", action="store_true", default=True, help="Enable rtdb-buggify/buggify (default)")
     parser.add_argument("--fast-crypto", action="store_true", help="Enable dst-fast-crypto for eligible sweep seeds")
     parser.add_argument("--sancov", action="store_true", help="Enable rtdb-guidance/sancov and LLVM PC-guard coverage instrumentation")
@@ -1254,11 +2051,53 @@ def main() -> int:
     parser = argument_parser()
     args = parser.parse_args()
 
+    if args.list_suites:
+        return list_suites(
+            profile=args.profile,
+            buggify=args.buggify,
+            sancov=args.sancov,
+            fast_crypto=args.fast_crypto,
+        )
+
+    if args.doctor:
+        return run_doctor(
+            profile=args.profile,
+            buggify=args.buggify,
+            sancov=args.sancov,
+            fast_crypto=args.fast_crypto,
+        )
+
     if args.shards < 1 or args.workers < 1 or args.build_jobs < 1:
         parser.error("--shards, --workers and --build-jobs must be positive")
+
+    if args.seed is not None:
+        if args.seeds is not None:
+            parser.error("--seed cannot be combined with --seeds")
+        if args.first_seed != DEFAULT_FIRST_SEED:
+            parser.error("--seed cannot be combined with --first-seed")
+        if args.seed < 0 or args.seed >= 2**64:
+            parser.error("--seed must fit unsigned 64-bit bounds")
+        args.first_seed = args.seed
+        args.shards = 1
+        args.workers = 1
+
+    if args.seeds is not None and args.seeds < 0:
+        parser.error("--seeds must be non-negative")
+
+    try:
+        selected_suites = parse_suite_selection(args.suites)
+        suite_seeds = resolve_suite_seeds(args)
+    except ValueError as err:
+        parser.error(str(err))
+
     if args.build_only is not None:
+        build_targets = (
+            tuple(dict.fromkeys(SUITE_BY_NAME[name].target for name in selected_suites))
+            if selected_suites is not None
+            else ALL_TARGETS
+        )
         binaries = build_test_binaries(
-            args.profile, args.buggify, args.build_jobs,
+            args.profile, args.buggify, args.build_jobs, build_targets,
             use_sccache=not args.no_sccache, fast_crypto=args.fast_crypto,
             sancov=args.sancov, use_fast_linker=not args.no_fast_linker,
         )
@@ -1270,14 +2109,18 @@ def main() -> int:
             )
         return 0
 
-    pgwire_seeds = args.wire_seeds if args.pgwire_seeds is None else args.pgwire_seeds
-    adapter_wire_seeds = args.wire_seeds if args.adapter_wire_seeds is None else args.adapter_wire_seeds
-    counts = (args.sim_seeds, args.model_seeds, pgwire_seeds, adapter_wire_seeds, args.tree_seeds)
+    sim_seeds = suite_seeds["sim"]
+    model_seeds = suite_seeds["sim_model"]
+    pgwire_seeds = suite_seeds["sim_wire_pgwire"]
+    adapter_wire_seeds = suite_seeds["sim_wire_adapter_flight"]
+    tree_seeds = suite_seeds["sim_tree"]
+
+    counts = (sim_seeds, model_seeds, pgwire_seeds, adapter_wire_seeds, tree_seeds)
     if min(counts) < 0 or args.first_seed < 0 or args.first_seed + max(counts) >= 2**64:
         parser.error("seed counts and ranges must fit unsigned 64-bit sweep bounds")
 
     if args.recovery_traces is not None:
-        if args.model_seeds == 0 or args.shrink_mode == "inline":
+        if model_seeds == 0 or args.shrink_mode == "inline":
             parser.error("--recovery-traces needs sim_model seeds, and an inline shrink would overwrite their traces")
         args.recovery_traces = args.recovery_traces.resolve()
         args.recovery_traces.mkdir(parents=True, exist_ok=True)
@@ -1288,23 +2131,51 @@ def main() -> int:
     if os.environ.get("RTDB_DST_ALLOW_SHORT_RUN") != "1" and any(1 < size < 8 for size in counts[:2]):
         parser.error("cluster and model sweeps require 8+ seeds, a single seed, or RTDB_DST_ALLOW_SHORT_RUN=1")
 
-    needed_targets = tuple(
-        sorted(
-            {"sim", "sim_model", "sim_wire", *({"sim_tree"} if args.tree_seeds > 0 else set())}
-            if args.regression_corpus
-            else {
-                name
-                for name, count in (
-                    ("sim", args.sim_seeds),
-                    ("sim_model", args.model_seeds),
-                    ("sim_wire", max(pgwire_seeds, adapter_wire_seeds)),
-                    ("sim_tree", args.tree_seeds),
-                )
-                if count > 0
-            }
+    needed_set: set[str] = {
+        spec.target
+        for spec in SUITE_SPECS
+        if suite_seeds[spec.name] > 0
+    }
+    if args.regression_corpus:
+        if selected_suites is None:
+            needed_set.update(("sim", "sim_model", "sim_wire"))
+            if tree_seeds > 0:
+                needed_set.add("sim_tree")
+        else:
+            needed_set.update(SUITE_BY_NAME[name].target for name in selected_suites)
+    needed_targets = tuple(sorted(needed_set))
+
+    if args.skip_build:
+        binaries, missing_targets = load_skip_build_binaries(
+            args.profile,
+            needed_targets,
+            buggify=args.buggify,
+            sancov=args.sancov,
+            fast_crypto=args.fast_crypto,
         )
-    )
-    if args.binaries_dir is None:
+        if missing_targets:
+            cache_file = dst_bins_cache_path(args.profile)
+            rebuild_flags = [f"--profile {args.profile}"]
+            if not args.buggify:
+                rebuild_flags.append("--no-buggify")
+            if args.fast_crypto:
+                rebuild_flags.append("--fast-crypto")
+            if args.sancov:
+                rebuild_flags.append("--sancov")
+            if selected_suites is not None:
+                rebuild_flags.append(f"--suite {','.join(selected_suites)}")
+            print(
+                f"[dst-fleet] --skip-build failed: prebuilt DST binary not found for target(s): "
+                f"{', '.join(missing_targets)}\n"
+                f"  checked: {cache_file} (buggify={args.buggify}, sancov={args.sancov}, "
+                f"fast_crypto={args.fast_crypto}) and target/{args.profile}/{{deps,build/*/*/out}}\n"
+                f"  fix: build first without --skip-build, e.g.:\n"
+                f"    python3 dev/run-dst-fleet.py {' '.join(rebuild_flags)} --seed 1",
+                file=sys.stderr,
+                flush=True,
+            )
+            return 1
+    elif args.binaries_dir is None:
         binaries = build_test_binaries(
             args.profile, args.buggify, args.build_jobs, needed_targets,
             use_sccache=not args.no_sccache, fast_crypto=args.fast_crypto,
@@ -1318,37 +2189,23 @@ def main() -> int:
         for binary in binaries.values():
             if not binary.is_file() or not os.access(binary, os.X_OK):
                 parser.error(f"missing or non-executable DST binary: {binary}")
+
+    backtrace = resolve_backtrace(args)
+    rust_log = resolve_rust_log(args)
+
     fleet_start = time.monotonic()
     suites = [
-        suite
-        for suite in (
-            Suite(
-                "sim", binaries["sim"],
-                "full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_monotonicity",
-                args.sim_seeds, "RTDB_SIM", "RTDB_SIM_RECEIPT_PATH", "sim",
-            ) if "sim" in binaries else None,
-            Suite(
-                "sim_model", binaries["sim_model"],
-                "seeded_model_workload_preserves_history_durability_and_cuts",
-                args.model_seeds, "RTDB_SIM_MODEL", "RTDB_SIM_MODEL_RECEIPT_PATH", "sim_model",
-            ) if "sim_model" in binaries else None,
-            Suite(
-                "sim_wire_pgwire", binaries["sim_wire"],
-                "wire_framing_and_backpressure_seeded_dst_sweep",
-                pgwire_seeds, "RTDB_SIM_WIRE", "RTDB_SIM_WIRE_RECEIPT_PATH", "sim_wire",
-            ) if "sim_wire" in binaries else None,
-            Suite(
-                "sim_wire_adapter_flight", binaries["sim_wire"],
-                "adapter_wire_framing_and_backpressure_seeded_dst_sweep",
-                adapter_wire_seeds, "RTDB_SIM_WIRE", "RTDB_SIM_ADAPTER_WIRE_RECEIPT_PATH", "sim_wire",
-            ) if "sim_wire" in binaries else None,
-            Suite(
-                "sim_tree", binaries["sim_tree"],
-                "sim_tree_seeded_fleet_sweep",
-                args.tree_seeds, "RTDB_SIM_TREE", "RTDB_SIM_TREE_RECEIPT_PATH", "sim_tree",
-            ) if "sim_tree" in binaries else None,
+        Suite(
+            spec.name,
+            binaries[spec.target],
+            spec.test,
+            suite_seeds[spec.name],
+            spec.prefix,
+            spec.receipt_env,
+            spec.target,
         )
-        if suite is not None
+        for spec in SUITE_SPECS
+        if spec.target in binaries
     ]
     suite_receipts: dict[str, Any] = {}
     merged_sometimes: Counter[str] = Counter()
@@ -1369,7 +2226,7 @@ def main() -> int:
                 uri_override=args.frontier_s3_uri,
                 rw_mode_override=args.frontier_rw_mode,
             )
-            if args.tree_seeds > 0
+            if tree_seeds > 0
             else None
         )
         frontier_seed_file: Path | None = None
@@ -1388,25 +2245,45 @@ def main() -> int:
                 )
 
         regression_results = (
-            run_regression_corpus(binaries, pool, args.artifacts_dir) if args.regression_corpus else []
+            run_regression_corpus(
+                binaries,
+                pool,
+                args.artifacts_dir,
+                rust_log=rust_log,
+                backtrace=backtrace,
+                fail_fast=args.fail_fast,
+            )
+            if args.regression_corpus
+            else []
         )
         any_failed = any(not r["passed"] for r in regression_results)
-        # Submit all ranges before waiting. Workers take the next free task while summaries
-        # and failure logs are emitted in declaration order, independent of completion order.
-        pending = {}
-        for suite in suites:
-            if not suite.count:
-                continue
-            jobs = []
-            for idx, (first, count) in enumerate(shard_ranges(args.first_seed, suite.count, args.shards)):
-                shard_frontier: Path | None = None
-                if frontier_cfg is not None and suite.name == "sim_tree":
-                    shard_frontier = tmp_path / f"sim_tree-frontier-shard-{idx}.txt"
-                    if frontier_seed_file is not None:
-                        shutil.copyfile(frontier_seed_file, shard_frontier)
-                    tree_shard_frontier_files.append(shard_frontier)
-                jobs.append(
-                    pool.submit(
+
+        completed: dict[Suite, list[ShardResult]] = {}
+        if args.fail_fast and any_failed:
+            print("[dst-fleet] --fail-fast: skipping sweep shards after regression failure", file=sys.stderr, flush=True)
+        elif args.fail_fast:
+            work_items: list[tuple[Suite, int, int, int, Path | None]] = []
+            for suite in suites:
+                if not suite.count:
+                    continue
+                for idx, (first, count) in enumerate(shard_ranges(args.first_seed, suite.count, args.shards)):
+                    shard_frontier: Path | None = None
+                    if frontier_cfg is not None and suite.name == "sim_tree":
+                        shard_frontier = tmp_path / f"sim_tree-frontier-shard-{idx}.txt"
+                        if frontier_seed_file is not None:
+                            shutil.copyfile(frontier_seed_file, shard_frontier)
+                        tree_shard_frontier_files.append(shard_frontier)
+                    work_items.append((suite, idx, first, count, shard_frontier))
+            in_flight: dict[Any, tuple[Suite, int]] = {}
+            by_suite: dict[Suite, dict[int, ShardResult]] = {}
+            next_idx = 0
+            stop_launching = False
+            failed_suite_name: str | None = None
+            while True:
+                while not stop_launching and next_idx < len(work_items) and len(in_flight) < args.workers:
+                    suite, idx, first, count, shard_frontier = work_items[next_idx]
+                    next_idx += 1
+                    fut = pool.submit(
                         run_shard,
                         suite,
                         first,
@@ -1415,11 +2292,64 @@ def main() -> int:
                         args.shrink_mode,
                         args.recovery_traces,
                         shard_frontier,
+                        rust_log=rust_log,
+                        backtrace=backtrace,
                     )
+                    in_flight[fut] = (suite, idx)
+                if not in_flight:
+                    break
+                done, _ = wait(in_flight, return_when=FIRST_COMPLETED)
+                for fut in done:
+                    suite, idx = in_flight.pop(fut)
+                    res = fut.result()
+                    by_suite.setdefault(suite, {})[idx] = res
+                    if not res.passed and not stop_launching:
+                        stop_launching = True
+                        failed_suite_name = suite.name
+            if stop_launching and next_idx < len(work_items):
+                skipped = len(work_items) - next_idx
+                print(
+                    f"[dst-fleet] --fail-fast: stopping after failure in {failed_suite_name} "
+                    f"(skipped {skipped} remaining shard(s))",
+                    file=sys.stderr,
+                    flush=True,
                 )
-            pending[suite] = jobs
-        # No shrink competes with a sweep worker.
-        completed = {suite: [future.result() for future in jobs] for suite, jobs in pending.items()}
+            for suite in suites:
+                shard_map = by_suite.get(suite)
+                if shard_map:
+                    completed[suite] = [shard_map[i] for i in sorted(shard_map)]
+        else:
+            # Submit all ranges before waiting. Workers take the next free task while summaries
+            # and failure logs are emitted in declaration order, independent of completion order.
+            pending = {}
+            for suite in suites:
+                if not suite.count:
+                    continue
+                jobs = []
+                for idx, (first, count) in enumerate(shard_ranges(args.first_seed, suite.count, args.shards)):
+                    shard_frontier: Path | None = None
+                    if frontier_cfg is not None and suite.name == "sim_tree":
+                        shard_frontier = tmp_path / f"sim_tree-frontier-shard-{idx}.txt"
+                        if frontier_seed_file is not None:
+                            shutil.copyfile(frontier_seed_file, shard_frontier)
+                        tree_shard_frontier_files.append(shard_frontier)
+                    jobs.append(
+                        pool.submit(
+                            run_shard,
+                            suite,
+                            first,
+                            count,
+                            tmp_path,
+                            args.shrink_mode,
+                            args.recovery_traces,
+                            shard_frontier,
+                            rust_log=rust_log,
+                            backtrace=backtrace,
+                        )
+                    )
+                pending[suite] = jobs
+            # No shrink competes with a sweep worker.
+            completed = {suite: [future.result() for future in jobs] for suite, jobs in pending.items()}
         if frontier_cfg is not None:
             merged_path = tmp_path / "sim_tree-frontier-merged.txt"
             limit = int(os.environ.get("DST_FRONTIER_LIMIT", DEFAULT_FRONTIER_LIMIT))
@@ -1453,6 +2383,8 @@ def main() -> int:
                 buggify=args.buggify,
                 fast_crypto=args.fast_crypto,
                 sancov=args.sancov,
+                rust_log=rust_log,
+                backtrace=backtrace,
             )
             suite_receipts[suite.name] = entry
             any_failed |= not entry["passed"]
@@ -1466,7 +2398,7 @@ def main() -> int:
     recovery_traces = None
     if args.recovery_traces is not None:
         try:
-            recovery_traces = check_recovery_traces(args.recovery_traces, args.first_seed, args.model_seeds)
+            recovery_traces = check_recovery_traces(args.recovery_traces, args.first_seed, model_seeds)
         except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
             recovery_traces = {"passed": False, "error": str(error)}
         any_failed |= not recovery_traces["passed"]

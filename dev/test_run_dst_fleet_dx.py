@@ -209,7 +209,9 @@ class TestCargoBuildStreamingAndDiagnostics(unittest.TestCase):
 
         out = io.StringIO()
         err = io.StringIO()
-        with patch.dict(os.environ, {"RUSTC_WRAPPER": ""}, clear=True), \
+        fake_bin.chmod(0o755)
+        with patch.object(fleet, "ROOT", self.root), \
+                patch.dict(os.environ, {"RUSTC_WRAPPER": ""}, clear=True), \
                 patch.object(fleet.subprocess, "Popen", side_effect=fake_popen), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             binaries = fleet.build_test_binaries("dst", True, 2, ("sim",), use_sccache=False, use_fast_linker=False)
@@ -217,6 +219,11 @@ class TestCargoBuildStreamingAndDiagnostics(unittest.TestCase):
         self.assertEqual(binaries, {"sim": fake_bin})
         self.assertIn("[build sim]", err.getvalue())
         self.assertIn("2 crates built (latest: sim)", err.getvalue())
+        cache_path = self.root / "target" / "dst" / ".dst-bins.json"
+        self.assertTrue(cache_path.is_file())
+        cached = json.loads(cache_path.read_text(encoding="utf-8"))
+        key = fleet.dst_bins_cache_key("rtdb-host", "sim", buggify=True, sancov=False, fast_crypto=False)
+        self.assertEqual(cached["entries"][key]["executable"], str(fake_bin.resolve()))
 
     def test_build_test_binaries_failure_surfaces_json_and_stderr_errors(self) -> None:
         fail_json = self.root / "fail_json.py"
@@ -294,6 +301,560 @@ class TestCargoBuildStreamingAndDiagnostics(unittest.TestCase):
                 fleet.build_test_binaries("dst", True, 2, ("sim",), use_sccache=False, use_fast_linker=False)
         self.assertEqual(ctx3.exception.code, 1)
         self.assertIn("ld: symbol(s) not found for architecture arm64", err3.getvalue())
+
+
+def _fake_passing_receipt(suite_name: str, first: int, count: int) -> dict:
+    return {
+        "suite": suite_name,
+        "seeds": list(range(first, first + count)),
+        "seed_count": count,
+        "required_gates": ["gate_a"],
+        "coverage_min_seeds": 1,
+        "sometimes_hits": {"gate_a": count},
+        "buggify_compiled": False,
+        "buggify_sites": {},
+        "failures": [],
+    }
+
+
+def _make_executable(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+class TestUnifiedSuiteSelectorAndSeedShorthand(unittest.TestCase):
+    def test_parse_suite_selection_aliases_comma_and_repeatable(self) -> None:
+        self.assertIsNone(fleet.parse_suite_selection(None))
+        self.assertEqual(fleet.parse_suite_selection(["sim"]), ["sim"])
+        self.assertEqual(
+            fleet.parse_suite_selection(["model,pgwire", "adapter-wire", "tree"]),
+            ["sim_model", "sim_wire_pgwire", "sim_wire_adapter_flight", "sim_tree"],
+        )
+        self.assertEqual(
+            fleet.parse_suite_selection(["wire"]),
+            ["sim_wire_pgwire", "sim_wire_adapter_flight"],
+        )
+        self.assertEqual(
+            fleet.parse_suite_selection(["sim,sim,cluster"]),
+            ["sim"],
+        )
+        self.assertEqual(
+            fleet.parse_suite_selection(["all"]),
+            ["sim", "sim_model", "sim_wire_pgwire", "sim_wire_adapter_flight", "sim_tree"],
+        )
+        with self.assertRaises(ValueError):
+            fleet.parse_suite_selection([" , "])
+        with self.assertRaises(ValueError):
+            fleet.parse_suite_selection(["unknown_suite"])
+
+    def test_resolve_suite_seeds_zeroes_unselected_and_handles_seeds_and_seed(self) -> None:
+        parser = fleet.argument_parser()
+
+        # Selecting a single suite zeroes all others.
+        args = parser.parse_args(["--suite", "sim"])
+        self.assertEqual(
+            fleet.resolve_suite_seeds(args),
+            {"sim": 20, "sim_model": 0, "sim_wire_pgwire": 0, "sim_wire_adapter_flight": 0, "sim_tree": 0},
+        )
+
+        # Explicitly selecting tree gives it default seeds (not 0).
+        args_tree = parser.parse_args(["--suite", "tree"])
+        self.assertEqual(
+            fleet.resolve_suite_seeds(args_tree),
+            {"sim": 0, "sim_model": 0, "sim_wire_pgwire": 0, "sim_wire_adapter_flight": 0, "sim_tree": 20},
+        )
+
+        # --suites + --seeds sets uniform count for selected suites only.
+        args_multi = parser.parse_args(["--suites", "model,pgwire", "--suite", "adapter_wire", "--seeds", "12"])
+        self.assertEqual(
+            fleet.resolve_suite_seeds(args_multi),
+            {"sim": 0, "sim_model": 12, "sim_wire_pgwire": 12, "sim_wire_adapter_flight": 12, "sim_tree": 0},
+        )
+
+        # --seeds without --suite sets count for default-active suites and leaves sim_tree at 0.
+        args_all_default = parser.parse_args(["--seeds", "10"])
+        self.assertEqual(
+            fleet.resolve_suite_seeds(args_all_default),
+            {"sim": 10, "sim_model": 10, "sim_wire_pgwire": 10, "sim_wire_adapter_flight": 10, "sim_tree": 0},
+        )
+
+        # --seed sets 1 seed for selected suites.
+        args_seed = parser.parse_args(["--suite", "sim,tree", "--seed", "42"])
+        self.assertEqual(
+            fleet.resolve_suite_seeds(args_seed),
+            {"sim": 1, "sim_model": 0, "sim_wire_pgwire": 0, "sim_wire_adapter_flight": 0, "sim_tree": 1},
+        )
+        self.assertTrue(fleet.resolve_backtrace(args_seed))
+
+    def test_seed_shorthand_mutual_exclusivity_and_execution(self) -> None:
+        # --seed + --seeds is rejected.
+        with patch.object(sys, "argv", ["fleet", "--seed", "7", "--seeds", "3"]), \
+                contextlib.redirect_stderr(io.StringIO()), \
+                self.assertRaises(SystemExit) as ctx1:
+            fleet.main()
+        self.assertEqual(ctx1.exception.code, 2)
+
+        # --seed + non-default --first-seed is rejected.
+        with patch.object(sys, "argv", ["fleet", "--seed", "7", "--first-seed", "9"]), \
+                contextlib.redirect_stderr(io.StringIO()), \
+                self.assertRaises(SystemExit) as ctx2:
+            fleet.main()
+        self.assertEqual(ctx2.exception.code, 2)
+
+        # --seed sets first_seed=N, seeds=1, shards=1, workers=1, auto RUST_BACKTRACE=1.
+        recorded_calls: list[tuple[str, dict[str, str]]] = []
+
+        def fake_run(binary, test, env, nocapture, cpu_secs=None):
+            recorded_calls.append((test, dict(env)))
+            if "RTDB_SIM_RECEIPT_PATH" in env:
+                Path(env["RTDB_SIM_RECEIPT_PATH"]).write_text(
+                    json.dumps(_fake_passing_receipt("sim", int(env["RTDB_SIM_FIRST"]), int(env["RTDB_SIM_SEEDS"])))
+                )
+            if "RTDB_SIM_TREE_RECEIPT_PATH" in env:
+                Path(env["RTDB_SIM_TREE_RECEIPT_PATH"]).write_text(
+                    json.dumps(_fake_passing_receipt("sim_tree", int(env["RTDB_SIM_TREE_FIRST"]), int(env["RTDB_SIM_TREE_SEEDS"])))
+                )
+            return True, 0.05, ""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            receipt_path = Path(tmp) / "receipt.json"
+            argv = ["fleet", "--suite", "sim,tree", "--seed", "42", "--receipt", str(receipt_path)]
+            with patch.object(sys, "argv", argv), \
+                    contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()), \
+                    patch.object(fleet, "build_test_binaries", return_value={"sim": Path("/sim"), "sim_tree": Path("/sim_tree")}) as build, \
+                    patch.object(fleet, "run_test_filter", side_effect=fake_run):
+                self.assertEqual(fleet.main(), 0)
+            self.assertEqual(build.call_args.args[3], ("sim", "sim_tree"))
+            summary = json.loads(receipt_path.read_text(encoding="utf-8"))
+            self.assertEqual(summary["seed_base"], 42)
+            self.assertEqual(summary["shards"], 1)
+            self.assertEqual(summary["workers"], 1)
+            self.assertEqual(set(summary["suites"].keys()), {"sim", "sim_tree"})
+            self.assertEqual(len(recorded_calls), 2)
+            for _, env in recorded_calls:
+                self.assertEqual(env.get("RUST_BACKTRACE"), "1")
+
+        # --seed with --no-backtrace suppresses auto RUST_BACKTRACE=1.
+        recorded_calls.clear()
+        with patch.object(sys, "argv", ["fleet", "--suite", "sim", "--seed", "42", "--no-backtrace"]), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()), \
+                patch.object(fleet, "build_test_binaries", return_value={"sim": Path("/sim")}), \
+                patch.object(fleet, "run_test_filter", side_effect=fake_run):
+            self.assertEqual(fleet.main(), 0)
+        self.assertEqual(len(recorded_calls), 1)
+        self.assertNotIn("RUST_BACKTRACE", recorded_calls[0][1])
+
+
+class TestPrebuiltBinaryCacheSkipBuildAndListSuites(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_dst_bins_cache_keyed_by_five_tuple_and_merges(self) -> None:
+        sim_bug = _make_executable(self.root / "target" / "dst" / "deps" / "sim-aaa111")
+        sim_nobug = _make_executable(self.root / "target" / "dst" / "deps" / "sim-bbb222")
+        tree_sancov = _make_executable(self.root / "target" / "dst" / "deps" / "sim_tree-ccc333")
+
+        fleet.save_dst_bins_cache("dst", {"sim": sim_bug}, buggify=True, sancov=False, fast_crypto=False, root=self.root)
+        fleet.save_dst_bins_cache("dst", {"sim": sim_nobug}, buggify=False, sancov=False, fast_crypto=True, root=self.root)
+        fleet.save_dst_bins_cache("dst", {"sim_tree": tree_sancov}, buggify=True, sancov=True, fast_crypto=False, root=self.root)
+
+        cache_file = self.root / "target" / "dst" / ".dst-bins.json"
+        self.assertTrue(cache_file.is_file())
+        data = json.loads(cache_file.read_text(encoding="utf-8"))
+        self.assertEqual(len(data["entries"]), 3)
+
+        exe1, src1 = fleet.resolve_prebuilt_binary("dst", "sim", buggify=True, sancov=False, fast_crypto=False, root=self.root)
+        exe2, src2 = fleet.resolve_prebuilt_binary("dst", "sim", buggify=False, sancov=False, fast_crypto=True, root=self.root)
+        exe3, src3 = fleet.resolve_prebuilt_binary("dst", "sim_tree", buggify=True, sancov=True, fast_crypto=False, root=self.root)
+        self.assertEqual((exe1, src1), (sim_bug.resolve(), "cache"))
+        self.assertEqual((exe2, src2), (sim_nobug.resolve(), "cache"))
+        self.assertEqual((exe3, src3), (tree_sancov.resolve(), "cache"))
+
+    def test_skip_build_runs_cached_binary_without_cargo(self) -> None:
+        sim_bin = _make_executable(self.root / "target" / "dst" / "deps" / "sim-deadbeef")
+        fleet.save_dst_bins_cache("dst", {"sim": sim_bin}, buggify=True, sancov=False, fast_crypto=False, root=self.root)
+
+        used_binaries: list[Path] = []
+
+        def fake_run(binary, test, env, nocapture, cpu_secs=None):
+            used_binaries.append(binary)
+            Path(env["RTDB_SIM_RECEIPT_PATH"]).write_text(
+                json.dumps(_fake_passing_receipt("sim", int(env["RTDB_SIM_FIRST"]), int(env["RTDB_SIM_SEEDS"])))
+            )
+            return True, 0.01, ""
+
+        with patch.object(fleet, "ROOT", self.root), \
+                patch.object(sys, "argv", ["fleet", "--suite", "sim", "--seed", "5", "--skip-build"]), \
+                patch.object(fleet, "build_test_binaries", side_effect=AssertionError("must not invoke build")), \
+                patch.object(fleet, "run_test_filter", side_effect=fake_run), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(fleet.main(), 0)
+        self.assertEqual(used_binaries, [sim_bin.resolve()])
+
+    def test_skip_build_fallback_scans_deps_and_build_out(self) -> None:
+        # 1) deps/ scan picks newest matching executable and ignores .d file
+        old_sim = _make_executable(self.root / "target" / "dst" / "deps" / "sim-1111aaaa")
+        new_sim = _make_executable(self.root / "target" / "dst" / "deps" / "sim-2222bbbb")
+        dep_file = self.root / "target" / "dst" / "deps" / "sim-2222bbbb.d"
+        dep_file.write_text("deps", encoding="utf-8")
+        os.utime(old_sim, (1000, 1000))
+        os.utime(new_sim, (2000, 2000))
+
+        exe, src = fleet.resolve_prebuilt_binary("dst", "sim", buggify=True, root=self.root)
+        self.assertEqual((exe, src), (new_sim.resolve(), "scan"))
+
+        # 2) build/*/*/out/ scan finds executable when deps/ has none
+        out_bin = _make_executable(self.root / "target" / "dst" / "build" / "rtdb-sim" / "abc123" / "out" / "sim_tree")
+        exe_tree, src_tree = fleet.resolve_prebuilt_binary("dst", "sim_tree", buggify=True, root=self.root)
+        self.assertEqual((exe_tree, src_tree), (out_bin.resolve(), "scan"))
+
+    def test_skip_build_missing_binary_reports_clear_error(self) -> None:
+        err = io.StringIO()
+        with patch.object(fleet, "ROOT", self.root), \
+                patch.object(sys, "argv", ["fleet", "--suite", "sim,tree", "--seed", "1", "--skip-build"]), \
+                patch.object(fleet, "build_test_binaries", side_effect=AssertionError("must not build")), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(err):
+            code = fleet.main()
+        self.assertEqual(code, 1)
+        msg = err.getvalue()
+        self.assertIn("--skip-build failed", msg)
+        self.assertIn("sim", msg)
+        self.assertIn("sim_tree", msg)
+        self.assertIn(".dst-bins.json", msg)
+
+    def test_list_suites_no_cargo_and_reports_prebuilt_status(self) -> None:
+        sim_bin = _make_executable(self.root / "target" / "dst" / "deps" / "sim-abcd1234")
+        fleet.save_dst_bins_cache("dst", {"sim": sim_bin}, buggify=True, root=self.root)
+
+        out = io.StringIO()
+        with patch.object(fleet, "ROOT", self.root), \
+                patch.object(sys, "argv", ["fleet", "--list-suites"]), \
+                patch.object(fleet.subprocess, "Popen", side_effect=AssertionError("no cargo")), \
+                patch.object(fleet.subprocess, "run", side_effect=AssertionError("no cargo")), \
+                contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(fleet.main(), 0)
+
+        text = out.getvalue()
+        lines = {line.split()[0]: line for line in text.splitlines()[2:] if line.strip()}
+        self.assertEqual(
+            set(lines.keys()),
+            {"sim", "sim_model", "sim_wire_pgwire", "sim_wire_adapter_flight", "sim_tree"},
+        )
+        self.assertIn("prebuilt", lines["sim"])
+        self.assertIn("20", lines["sim"])
+        self.assertIn("not-built", lines["sim_model"])
+        self.assertIn("sim_wire", lines["sim_wire_pgwire"])
+        self.assertIn("sim_wire", lines["sim_wire_adapter_flight"])
+        self.assertIn("sim_tree", lines["sim_tree"])
+        self.assertIn("0", lines["sim_tree"])
+        self.assertIn("not-built", lines["sim_tree"])
+
+
+class TestDiagnosticFlagsAndFailFast(unittest.TestCase):
+    def test_trace_rust_log_and_backtrace_flags(self) -> None:
+        parser = fleet.argument_parser()
+
+        # --trace and --rust-log are mutually exclusive.
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            parser.parse_args(["--trace", "--rust-log", "info"])
+
+        # --backtrace and --no-backtrace are mutually exclusive.
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            parser.parse_args(["--backtrace", "--no-backtrace"])
+
+        args_trace = parser.parse_args(["--trace", "--backtrace"])
+        self.assertEqual(fleet.resolve_rust_log(args_trace), fleet.TRACE_RUST_LOG)
+        self.assertEqual(
+            fleet.TRACE_RUST_LOG,
+            "warn,rtdb_embedded=debug,rtdb_tx=debug,rtdb_writer=debug,"
+            "rtdb_client=debug,rtdb_database=debug,rtdb_log=debug",
+        )
+        self.assertTrue(fleet.resolve_backtrace(args_trace))
+
+        args_custom = parser.parse_args(["--rust-log", "rtdb_tx=trace"])
+        self.assertEqual(fleet.resolve_rust_log(args_custom), "rtdb_tx=trace")
+        self.assertFalse(fleet.resolve_backtrace(args_custom))
+
+        # Verify env propagation into run_shard.
+        seen_envs: list[dict[str, str]] = []
+
+        def fake_run(binary, test, env, nocapture, cpu_secs=None):
+            seen_envs.append(dict(env))
+            Path(env["RTDB_SIM_WIRE_RECEIPT_PATH"]).write_text(
+                json.dumps(_fake_passing_receipt("sim_wire_pgwire", int(env["RTDB_SIM_WIRE_FIRST"]), int(env["RTDB_SIM_WIRE_SEEDS"])))
+            )
+            return True, 0.01, ""
+
+        with patch.object(sys, "argv", ["fleet", "--suite", "pgwire", "--seeds", "1", "--trace", "--backtrace"]), \
+                patch.object(fleet, "build_test_binaries", return_value={"sim_wire": Path("/wire")}), \
+                patch.object(fleet, "run_test_filter", side_effect=fake_run), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(fleet.main(), 0)
+        self.assertEqual(len(seen_envs), 1)
+        self.assertEqual(seen_envs[0]["RUST_LOG"], fleet.TRACE_RUST_LOG)
+        self.assertEqual(seen_envs[0]["RUST_BACKTRACE"], "1")
+
+        seen_envs.clear()
+        with patch.object(sys, "argv", ["fleet", "--suite", "pgwire", "--seeds", "1", "--rust-log", "rtdb_log=trace"]), \
+                patch.object(fleet, "build_test_binaries", return_value={"sim_wire": Path("/wire")}), \
+                patch.object(fleet, "run_test_filter", side_effect=fake_run), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(fleet.main(), 0)
+        self.assertEqual(seen_envs[0]["RUST_LOG"], "rtdb_log=trace")
+        self.assertNotIn("RUST_BACKTRACE", seen_envs[0])
+
+    def test_fail_fast_stops_launching_remaining_shards_and_suites(self) -> None:
+        launched: list[tuple[str, int]] = []
+
+        def fake_run(binary, test, env, nocapture, cpu_secs=None):
+            first = int(env["RTDB_SIM_WIRE_FIRST"])
+            launched.append((test, first))
+            # Fail the very first shard immediately.
+            return False, 0.01, f"panicked at src/wire.rs:10:1:\nboom\nReplay: RTDB_DST_SEED={first}\n"
+
+        err = io.StringIO()
+        argv = [
+            "fleet",
+            "--suite", "pgwire,adapter_wire",
+            "--seeds", "6",
+            "--shards", "3",
+            "--workers", "1",
+            "--shrink-mode", "none",
+            "--fail-fast",
+        ]
+        with patch.object(sys, "argv", argv), \
+                patch.object(fleet, "build_test_binaries", return_value={"sim_wire": Path("/wire")}), \
+                patch.object(fleet, "run_test_filter", side_effect=fake_run), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(err):
+            self.assertEqual(fleet.main(), 1)
+
+        # Out of 6 total shards (3 pgwire + 3 adapter_wire), only 1 should have launched.
+        self.assertEqual(len(launched), 1)
+        self.assertIn("--fail-fast: stopping after failure in sim_wire_pgwire (skipped 5 remaining shard(s))", err.getvalue())
+
+
+class TestFailureTriageBannerAndFleetRepro(unittest.TestCase):
+    def test_triage_banner_is_three_lines_with_exact_repro(self) -> None:
+        repro = fleet.fleet_repro_command("sim", 42)
+        self.assertEqual(
+            repro,
+            "python3 dev/run-dst-fleet.py --suite sim --skip-build --seed 42 --backtrace",
+        )
+        repro_custom = fleet.fleet_repro_command(
+            "sim_tree", 7, profile="dst-farm", buggify=False, fast_crypto=True, sancov=True,
+        )
+        self.assertIn("--profile dst-farm", repro_custom)
+        self.assertIn("--no-buggify", repro_custom)
+        self.assertIn("--fast-crypto", repro_custom)
+        self.assertIn("--sancov", repro_custom)
+
+        banner = fleet.format_failure_triage_banner(
+            "sim",
+            seed=42,
+            shard_first=41,
+            shard_count=4,
+            signature="src/check.rs:17 LostWrite\nextra line",
+            repro_cmd=repro,
+        )
+        lines = banner.splitlines()
+        self.assertEqual(len(lines), 3)
+        self.assertIn("suite=sim", lines[0])
+        self.assertIn("seed=42", lines[0])
+        self.assertIn("shard=41..44", lines[0])
+        self.assertIn("src/check.rs:17 LostWrite", lines[1])
+        self.assertIn(repro, lines[2])
+
+    def test_summarize_suite_prints_triage_banner_with_and_without_replay(self) -> None:
+        suite = fleet.Suite("sim", Path("/sim"), "sweep", 4, "RTDB_SIM", "RTDB_SIM_RECEIPT_PATH", "sim")
+
+        # Failure with Replay line -> seed extracted from Replay
+        err1 = io.StringIO()
+        res1 = fleet.ShardResult(10, 4, 0.0, 1.0, False, None, "panicked at src/a.rs:5:1:\nboom\nReplay: RTDB_DST_SEED=12\n")
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err1):
+            entry1 = fleet.summarize_suite(suite, [res1], shrink_mode="none")
+        expected_cmd1 = "python3 dev/run-dst-fleet.py --suite sim --skip-build --seed 12 --backtrace"
+        self.assertEqual(entry1["receipt"]["failures"][0]["fleet_repro"], expected_cmd1)
+        banner_lines1 = [line for line in err1.getvalue().splitlines() if line.startswith("[DST FAIL]")]
+        self.assertEqual(len(banner_lines1), 3)
+        self.assertIn(expected_cmd1, banner_lines1[2])
+
+        # Failure without Replay line -> falls back to shard first seed
+        err2 = io.StringIO()
+        res2 = fleet.ShardResult(25, 2, 0.0, 1.0, False, None, "SIGSEGV without replay\n")
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err2):
+            entry2 = fleet.summarize_suite(suite, [res2], shrink_mode="none")
+        expected_cmd2 = "python3 dev/run-dst-fleet.py --suite sim --skip-build --seed 25 --backtrace"
+        self.assertEqual(entry2["receipt"]["failures"][0]["fleet_repro"], expected_cmd2)
+        banner_lines2 = [line for line in err2.getvalue().splitlines() if line.startswith("[DST FAIL]")]
+        self.assertEqual(len(banner_lines2), 3)
+        self.assertIn("seed=25", banner_lines2[0])
+        self.assertIn(expected_cmd2, banner_lines2[2])
+
+
+class TestDoctorPreflight(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_doctor_healthy_prints_all_checks_and_uses_timeouts(self) -> None:
+        sim_bin = _make_executable(self.root / "target" / "dst" / "deps" / "sim-1234")
+        fleet.save_dst_bins_cache("dst", {"sim": sim_bin}, buggify=True, root=self.root)
+
+        calls: list[tuple[list[str], int | None]] = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append((cmd, kwargs.get("timeout")))
+            if "sccache" in cmd[0]:
+                return subprocess.CompletedProcess(
+                    cmd, 0,
+                    stdout="Cache hits rate                   75.50 %\nCache hits rate (Rust)            62.00 %\n",
+                    stderr="",
+                )
+            if cmd[1] == "metadata":
+                self.assertIn("--no-deps", cmd)
+                self.assertIn("--offline", cmd)
+                return subprocess.CompletedProcess(
+                    cmd, 0,
+                    stdout=json.dumps({"packages": [{"name": "rtdb-host"}, {"name": "rtdb-sim"}]}),
+                    stderr="",
+                )
+            raise AssertionError(f"unexpected command: {cmd}")
+
+        DiskUsage = type("DiskUsage", (), {"free": int(100 * 1024**3)})
+        out = io.StringIO()
+        code = fleet.run_doctor(
+            profile="dst",
+            root=self.root,
+            env={},
+            which_fn=lambda name: f"/usr/bin/{name}" if name in ("cargo", "sccache", "mold") else None,
+            disk_usage_fn=lambda _: DiskUsage(),
+            run_fn=fake_run,
+            plat="linux",
+            out=out,
+        )
+        self.assertEqual(code, 0)
+        text = out.getvalue()
+        self.assertIn("sccache", text)
+        self.assertIn("75.50% (Rust: 62.00%)", text)
+        self.assertIn("fast linker: mold", text)
+        self.assertIn("100.0 GiB free", text)
+        self.assertIn("1/4 targets cached", text)
+        self.assertIn("cargo metadata: ok (2 workspace packages)", text)
+        self.assertIn("HEALTHY", text)
+        # Verify timeout=2 for sccache and timeout=5 for cargo metadata.
+        self.assertEqual(calls[0][1], 2)
+        self.assertEqual(calls[1][1], 5)
+
+    def test_doctor_warns_under_30_gib_and_missing_sccache_but_exits_0(self) -> None:
+        def fake_run(cmd, **kwargs):
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps({"packages": []}), stderr="")
+
+        DiskUsage = type("DiskUsage", (), {"free": int(15 * 1024**3)})
+        out = io.StringIO()
+        code = fleet.run_doctor(
+            root=self.root,
+            env={},
+            which_fn=lambda name: "/usr/bin/cargo" if name == "cargo" else None,
+            disk_usage_fn=lambda _: DiskUsage(),
+            run_fn=fake_run,
+            plat="linux",
+            out=out,
+        )
+        self.assertEqual(code, 0)
+        text = out.getvalue()
+        self.assertIn("[WARN] sccache", text)
+        self.assertIn("[WARN] fast linker", text)
+        self.assertIn("[WARN] disk: 15.0 GiB free", text)
+        self.assertIn("HEALTHY", text)
+
+    def test_doctor_exits_1_on_missing_cargo_or_critical_disk_or_metadata_failure(self) -> None:
+        DiskOk = type("DiskOk", (), {"free": int(50 * 1024**3)})
+        DiskCrit = type("DiskCrit", (), {"free": int(2 * 1024**3)})
+
+        # Missing cargo -> exit 1
+        out1 = io.StringIO()
+        code1 = fleet.run_doctor(
+            root=self.root,
+            env={},
+            which_fn=lambda _: None,
+            disk_usage_fn=lambda _: DiskOk(),
+            run_fn=lambda *a, **k: self.fail("should not invoke subprocess"),
+            plat="darwin",
+            out=out1,
+        )
+        self.assertEqual(code1, 1)
+        self.assertIn("[FAIL] cargo", out1.getvalue())
+
+        # Disk < 5 GiB -> exit 1
+        out2 = io.StringIO()
+        code2 = fleet.run_doctor(
+            root=self.root,
+            env={},
+            which_fn=lambda name: "/usr/bin/cargo" if name == "cargo" else None,
+            disk_usage_fn=lambda _: DiskCrit(),
+            run_fn=lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, stdout='{"packages":[]}', stderr=""),
+            plat="darwin",
+            out=out2,
+        )
+        self.assertEqual(code2, 1)
+        self.assertIn("[FAIL] disk: 2.0 GiB free", out2.getvalue())
+
+        # cargo metadata failure -> exit 1
+        out3 = io.StringIO()
+        code3 = fleet.run_doctor(
+            root=self.root,
+            env={},
+            which_fn=lambda name: "/usr/bin/cargo" if name == "cargo" else None,
+            disk_usage_fn=lambda _: DiskOk(),
+            run_fn=lambda cmd, **k: subprocess.CompletedProcess(cmd, 101, stdout="", stderr="error: manifest broken"),
+            plat="darwin",
+            out=out3,
+        )
+        self.assertEqual(code3, 1)
+        self.assertIn("[FAIL] cargo metadata", out3.getvalue())
+
+        # sccache timeout is non-fatal (exit 0), while cargo metadata timeout is critical (exit 1)
+        def timeout_sccache(cmd, **k):
+            if "sccache" in cmd[0]:
+                raise subprocess.TimeoutExpired(cmd, 2)
+            return subprocess.CompletedProcess(cmd, 0, stdout='{"packages":[]}', stderr="")
+
+        out4 = io.StringIO()
+        code4 = fleet.run_doctor(
+            root=self.root,
+            env={},
+            which_fn=lambda name: f"/usr/bin/{name}" if name in ("cargo", "sccache") else None,
+            disk_usage_fn=lambda _: DiskOk(),
+            run_fn=timeout_sccache,
+            plat="darwin",
+            out=out4,
+        )
+        self.assertEqual(code4, 0)
+        self.assertIn("[WARN] sccache", out4.getvalue())
+
+    def test_main_doctor_dispatches_without_building(self) -> None:
+        with patch.object(sys, "argv", ["fleet", "--doctor"]), \
+                patch.object(fleet, "run_doctor", return_value=0) as doc, \
+                patch.object(fleet, "build_test_binaries", side_effect=AssertionError("must not build")):
+            self.assertEqual(fleet.main(), 0)
+        doc.assert_called_once()
 
 
 if __name__ == "__main__":
