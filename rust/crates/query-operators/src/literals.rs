@@ -100,7 +100,9 @@ fn borrowed_cell<'a>(
     let adopted = source.columns().get(*index)?;
     let plain = plain_field(array, field);
     let valid = plain && array.is_valid(row);
-    let same_type = valid && rtdb_columnar::from_field(field).as_ref().ok() == Some(result);
+    let same_type = literals_step::cell_type_step(valid, false, || {
+        rtdb_columnar::from_field(field).map(|ty| &ty == result)
+    });
     let owner = literals_step::singleton(rows, plain, valid, same_type, adopted.sole_adopted_reservation())?;
     Some(FundedArrowCell { array, field, logical: None, owner, row })
 }
@@ -165,9 +167,10 @@ fn bound_table_cell<'a>(expression: &Expr, execution: &'a ExpressionExecution) -
     let (source, row) = execution.parameters.arrow_input(*index)?;
     let array = source.as_record_batch().columns().get(*index)?;
     let field = source.schema().fields().get(*index)?;
-    (plain_field(array, field) && literals_step::cell_allowed(array.is_valid(row), field.is_nullable())
-        && &rtdb_columnar::from_field(field).ok()? == execution.parameters.types().get(*index)?)
-        .then_some((array, row))
+    if !plain_field(array, field) { return None; }
+    literals_step::cell_type_step(array.is_valid(row), field.is_nullable(), || {
+        rtdb_columnar::from_field(field).map(|ty| Some(&ty) == execution.parameters.types().get(*index))
+    }).then_some((array, row))
 }
 
 fn cell_payload(array: &arrow_array::ArrayRef, row: usize) -> Option<usize> {

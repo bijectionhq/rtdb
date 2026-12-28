@@ -20,7 +20,8 @@ fn parameter_types(relation: &Relation, values: &[rtdb_value::value::Value], mod
 /// Each value's type: the plan's `declared` parameter type, unless the value is a null that type cannot hold.
 pub fn declared_value_types(declared: &[Option<L>], values: &[rtdb_value::value::Value]) -> Vec<L> {
     declared.iter().zip(values).map(|(declared, value)| {
-        declared.as_ref().filter(|ty| schema_step::keeps_declared(matches!(value, rtdb_value::value::Value::Null), ty.nullable())).cloned().unwrap_or_else(|| value.logical_type())
+        let declaration = declared.as_ref().map(|ty| (ty, ty.nullable()));
+        schema_step::value_type_step(declaration, matches!(value, rtdb_value::value::Value::Null), L::clone, || value.logical_type())
     }).collect()
 }
 

@@ -27389,8 +27389,8 @@ rust/crates/query-operators/src/list_collection.rs	list_source	shell	borrows the
 rust/crates/query-operators/src/list_collection.rs	retain_ordered_list_span	shell	reserves and slices an Arrow source using the span and layout decisions in list_collection_step
 rust/crates/query-operators/src/list_collection.rs	retain_view	shell	checks the view for compaction and excess backing using the charged and visible sizes
 rust/crates/query-operators/src/list_collection.rs	shared_source	shell	matches the exact row iterator and borrows the eligible source and scalar child
-rust/crates/query-operators/src/literals.rs	borrowed_cell	shell	Looks up the Arrow source, field and adopted reservation for singleton
-rust/crates/query-operators/src/literals.rs	bound_table_cell	shell	Borrows an Arrow parameter matching the declared logical type after plain_field and cell_allowed
+rust/crates/query-operators/src/literals.rs	borrowed_cell	shell	Checks the non-null Arrow cell through cell_type_step and supplies the adopted reservation to singleton
+rust/crates/query-operators/src/literals.rs	bound_table_cell	shell	Projects plain Arrow parameters and supplies the declared type comparison to cell_type_step
 rust/crates/query-operators/src/literals.rs	bound_values_nulls	shell	Visits same-type parameter cells with cancellation and returns the null count from measure_cell under the signed offset limit.
 rust/crates/query-operators/src/literals.rs	cell_payload	shell	Reads validity before the Arrow UTF-8 or binary length and reports no variable payload for fixed width cells.
 rust/crates/query-operators/src/literals.rs	compatible_rows	shell	Feeds the Arrow layouts of each row to gather_row and gather_cell with cancellation
@@ -27605,7 +27605,7 @@ rust/crates/query-operators/src/runtime_schema.rs	conditional_type	shell	Walks e
 rust/crates/query-operators/src/runtime_schema.rs	declare	shell	joins one more use into the declared type of a parameter
 rust/crates/query-operators/src/runtime_schema.rs	declared_field_types	shell	the declared type stands, else the type of the field in the mode
 rust/crates/query-operators/src/runtime_schema.rs	declared_parameter_types	shell	gathers what each use of a parameter declares
-rust/crates/query-operators/src/runtime_schema.rs	declared_value_types	shell	keeps_declared of the verified schema_step decides; else the type of the value stands
+rust/crates/query-operators/src/runtime_schema.rs	declared_value_types	shell	Supplies declaration nullability and lazy type inference to value_type_step
 rust/crates/query-operators/src/runtime_schema.rs	dependent_relation	shell	Binds arguments against the first input and types the second child in dependent_scopes
 rust/crates/query-operators/src/runtime_schema.rs	dependent_schema	shell	Checks mark predicates against combined fields or delegates to the apply result schema
 rust/crates/query-operators/src/runtime_schema.rs	derive	shell	Hands PhysicalNode::lower output to emit in execution mode

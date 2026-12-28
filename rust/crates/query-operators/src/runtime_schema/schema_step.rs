@@ -167,6 +167,39 @@ pub(super) fn keeps_declared(is_null: bool, nullable: bool) -> bool {
     !is_null || nullable
 }
 
+/// Infer the value type only when the declaration is missing or cannot represent the value.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        declared matches Some((ty, _)) ==> call_requires(keep, (ty,)),
+        call_requires(infer, ()),
+    ensures
+        match declared {
+            Some((ty, nullable)) => if is_null && !nullable {
+                call_ensures(infer, (), out)
+            } else {
+                call_ensures(keep, (ty,), out)
+            },
+            None => call_ensures(infer, (), out),
+        },
+))]
+pub(super) fn value_type_step<T, U, D: FnOnce(T) -> U, F: FnOnce() -> U>(
+    declared: Option<(T, bool)>, is_null: bool, keep: D, infer: F,
+) -> U {
+    match declared {
+        Some((ty, nullable)) if keeps_declared(is_null, nullable) => keep(ty),
+        _ => infer(),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_missing_or_incompatible_declarations_infer_the_value_type() {
+    assert_eq!(value_type_step(None::<(u8, bool)>, false, |_| panic!(), || 9), 9);
+    assert_eq!(value_type_step(Some((3, false)), true, |_| panic!(), || 9), 9);
+    assert_eq!(value_type_step(Some((3, true)), true, |ty| ty, || panic!()), 3);
+    assert_eq!(value_type_step(Some((3, false)), false, |ty| ty, || panic!()), 3);
+}
+
 /// Whether a use of a parameter declares its type: not one that an enclosing node binds, and not one without a type.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (local || untyped)))]
 pub(super) fn declares(local: bool, untyped: bool) -> bool {

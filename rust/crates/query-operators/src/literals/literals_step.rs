@@ -374,6 +374,30 @@ pub(crate) fn cell_allowed(valid: bool, nullable: bool) -> bool {
     valid || nullable
 }
 
+/// An undecodable Arrow field declines the fast path just like a type mismatch.
+/// A non-nullable null must decline before attempting to decode the field.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires (valid || nullable) ==> call_requires(check, ()),
+    ensures
+        out ==> (valid || nullable) && call_ensures(check, (), Ok::<bool, E>(true)),
+        !out && (valid || nullable) ==> call_ensures(check, (), Ok::<bool, E>(false))
+            || (exists|error: E| #[trigger] call_ensures(check, (), Err::<bool, E>(error))),
+))]
+pub(super) fn cell_type_step<E, F: FnOnce() -> Result<bool, E>>(valid: bool, nullable: bool, check: F) -> bool {
+    if !cell_allowed(valid, nullable) { return false; }
+    matches!(check(), Ok(true))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn arrow_type_checks_decline_invalid_cells_and_failed_decodes() {
+    assert!(!cell_type_step::<u8, _>(false, false, || panic!()));
+    assert!(cell_type_step(false, true, || Ok::<_, u8>(true)));
+    assert!(cell_type_step(true, false, || Ok::<_, u8>(true)));
+    assert!(!cell_type_step(true, true, || Ok::<_, u8>(false)));
+    assert!(!cell_type_step(true, false, || Err(7)));
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if gathered { 0 } else { rows },
 ))]
