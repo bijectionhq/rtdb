@@ -7,7 +7,7 @@
       "require": {
         "an ordered tuple encodes the place and indexed values (R87 §5)": "fn ordered_tuple_key[^\n]*\\{\\s*let mut key = ordered_component\\(place\\);\\s*for value in values \\{\\s*if !ordered_field\\(&value\\.field\\(\\), &mut key\\) \\{ return None; \\}\\s*\\}\\s*Some\\(key\\)",
         "equality seeks and row postings use the same tuple before the row identity (R87 §5)": "(?s)pub fn ordered_prefix[^\n]*\\{\\s*let lo = ordered_tuple_key\\(place, prefix\\)\\?;",
-        "equality seeks and row postings use the same tuple before the row identity (R87 §5) (its part 2)": "(?s)fn ordered_row_key[^\n]*\\{[^}]*let mut key = ordered_tuple_key\\(&row\\.place, values\\)\\?;\\s*key\\.reserve\\(row\\.id\\.len\\(\\)\\.saturating_add\\(2\\)\\);\\s*ordered_bytes\\(&row\\.id, &mut key\\);"
+        "equality seeks and row postings use the same tuple before the row identity (R87 §5) (its part 2)": "(?s)fn ordered_row_key[^\n]*\\{[^}]*let mut key = ordered_tuple_key\\(&row\\.key\\.prefix, values\\)\\?;\\s*key\\.reserve\\(row\\.key\\.suffix\\.len\\(\\)\\.saturating_add\\(2\\)\\);\\s*ordered_bytes\\(&row\\.key\\.suffix, &mut key\\);"
       }
     },
     {
@@ -28,10 +28,10 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/model.rs"
+        "rust/crates/value/src/model.rs"
       ],
       "require": {
-        "a typed float compares and is stored by one word": "fn order_key\\(self\\) -> u64 \\{\\s*rtdb_value::float_order::f64_key\\(f64::from\\(self\\.0\\)\\)\\s*\\}[\\s\\S]*?impl Ord for \\$name \\{\\s*fn cmp\\(&self, other: &Self\\) -> Ordering \\{[^}]*self\\.order_key\\(\\)\\.cmp\\(&other\\.order_key\\(\\)\\)"
+        "a typed float compares and is stored by one word": "fn order_key\\(self\\) -> u64 \\{\\s*crate::float_order::f64_key\\(f64::from\\(self\\.0\\)\\)\\s*\\}[\\s\\S]*?impl Ord for \\$name \\{\\s*fn cmp\\(&self, other: &Self\\) -> Ordering \\{[^}]*self\\.order_key\\(\\)\\.cmp\\(&other\\.order_key\\(\\)\\)"
       }
     }
   ]

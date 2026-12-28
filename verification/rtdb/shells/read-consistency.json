@@ -44,7 +44,7 @@
         "rust/crates/typed-model/src/filter.rs", "rust/crates/query/src/sections/filter.rs"
       ],
       "require": {
-        "a literal union narrows a predicate to its distinct exact destinations and keeps the residual": "(?s)pub fn literal_union.*?if !self\\.places\\.is_empty\\(\\) \\|\\| !self\\.families\\.is_empty\\(\\).*?KeySource::Literal\\(place\\).*?Some\\(place\\.clone\\(\\)\\),.*?KeySource::IndexedIntervals \\{ \\.\\. \\} => None,\\s*\\}\\)\\.collect::<Option<_>>\\(\\)\\?;.*?places, families: BTreeSet::new\\(\\), valid: self\\.valid, filter: residual\\.as_deref\\(\\)\\.cloned\\(\\)"
+        "a literal union narrows a predicate to its distinct exact destinations and keeps the residual": "pub fn literal_union\\(&self\\) -> Option<Predicate> \\{\\s*let Some\\(Filter::KeyIn \\{ union, residual \\}\\) = &self\\.filter else \\{ return None \\};\\s*if !self\\.partition_in\\.is_empty\\(\\) \\|\\| !self\\.partition_prefixes\\.is_empty\\(\\)\\s*\\|\\| residual\\.as_deref\\(\\)\\.is_some_and\\(Filter::contains_key_in\\)\\s*\\{ return None; \\}\\s*let places = union\\.selectors\\(\\)\\.map\\(\\|selector\\| match selector \\{\\s*KeySource::Literal\\(place\\) if place\\.len\\(\\) <= super::model::MAX_KEY_BYTES => Some\\(place\\.clone\\(\\)\\),\\s*KeySource::Literal\\(_\\) \\| KeySource::Indexed \\{ \\.\\. \\} \\| KeySource::IndexedIntervals \\{ \\.\\. \\} => None,\\s*\\}\\)\\.collect::<Option<_>>\\(\\)\\?;\\s*Some\\(Predicate \\{ table: self\\.table\\.clone\\(\\), partition_in: places, partition_prefixes: BTreeSet::new\\(\\), valid: self\\.valid, filter: residual\\.as_deref\\(\\)\\.cloned\\(\\) \\}\\)\\s*\\}"
       }
     },
     {
@@ -60,7 +60,7 @@
         "rust/crates/typed-model/src/filter.rs", "rust/crates/query/src/sections/filter.rs"
       ],
       "require": {
-        "predicate validation has no place or family count cap": "pub fn check\\(&self, def: &TableDef\\) -> Result<\\(\\), String> \\{\\s*self\\.check_cleared\\(\\)\\?;\\s*self\\.check_filter\\(def, if self\\.is_cleared\\(\\) \\{ self\\.row_filter\\(\\) \\} else \\{ self\\.filter\\.as_ref\\(\\) \\}\\)\\s*\\}"
+        "predicate validation has no place or family count cap": "pub fn check\\(&self, def: &TableDef\\) -> Result<\\(\\), String> \\{\\s*self\\.check_filter\\(def, self\\.filter\\.as_ref\\(\\)\\)\\s*\\}"
       }
     },
     {

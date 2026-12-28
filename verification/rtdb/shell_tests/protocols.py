@@ -2485,7 +2485,7 @@ class ProtocolsShellTests(ShellCase):
         for law, original, replacements in (
             ("predicate validation has no place or family count cap",
              "self.check_filter(def, self.filter.as_ref())",
-             ("if self.places.len() + self.families.len() > 64 { return Err(String::new()); }\n        self.check_filter(def, self.filter.as_ref())",)),
+             ("if self.partition_in.len() + self.partition_prefixes.len() > 64 { return Err(String::new()); }\n        self.check_filter(def, self.filter.as_ref())",)),
             ("predicate guards draw from the whole append and sealed guards retain the operation cap",
              "// Predicate guards draw from the whole append envelope.\n    Ok(())",
              ("operation(guard)",)),
@@ -2558,7 +2558,9 @@ class ProtocolsShellTests(ShellCase):
         shell = "read-consistency"
         law = "a literal union narrows a predicate to its distinct exact destinations and keeps the residual"
         for original, replacement in (
-            ("Some(place.clone()),", "Some(family_of(place).to_vec()),"),
+            ("Some(place.clone()),", "Some(Vec::new()),"),
+            ("Some(Predicate { table: self.table.clone(), partition_in: places, partition_prefixes: BTreeSet::new()",
+             "Some(Predicate { table: self.table.clone(), partition_in: BTreeSet::new(), partition_prefixes: places"),
             ("filter: residual.as_deref().cloned()", "filter: None"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
