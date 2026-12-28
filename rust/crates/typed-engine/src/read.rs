@@ -28,7 +28,7 @@ use rtdb_typed_model::{
         Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, PartitionSelection, Predicate,
         ValidSelect,
     },
-    index_projection::{ordered_slices, section_key}, key_walk, maintained::{RankedIndexVersion, TextCorpusMode},
+    index_projection::{ordered_slices, section_key}, maintained::{RankedIndexVersion, TextCorpusMode},
     model::{ColumnType, Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue},
     planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis},
     query::{
@@ -42,7 +42,7 @@ use rtdb_typed_model::{
         ReadSections, SectionPageCut, StageFailure, TypedAnswer,
     },
     query_witness::{AnswerErasure, RowEvidence}, seek::{Index, Posting},
-    summary_witness::{CoveredInputs, GroupInputs, SummaryWitness}, total_rule::Carry, workspace::Workspace,
+    summary_witness::{CoveredInputs, GroupInputs, SummaryWitness}, workspace::Workspace,
 };
 use rtdb_budget::admission::Admission;
 use rtdb_storage_encoding::coord::WriterEpoch;
@@ -69,7 +69,7 @@ use rtdb_typed_model::operators::planning::{
 };
 use rtdb_index::lifecycle::SectionCoverage;
 use crate::{
-    ordered_merge::{order_slices, Candidate, OrderedMerge, Steps}, page_note::{end_page, GroupsRead},
+    key_walk, total_rule::Carry, ordered_merge::{order_slices, Candidate, OrderedMerge, Steps}, page_note::{end_page, GroupsRead},
     query::{
         leaf_place, leaf_walk::{self, LeafHead}, LeafOrder, RankQuery, RankedWindow, SpatialProbe, VectorCandidate,
         VectorCandidates, VectorRanking, VectorStatistics,
@@ -133,7 +133,7 @@ pub use expiry_rows::ExpiryWindow;
 use first_rows::{Offered, no_rows, offer};
 use held::{Held, Reads, Sought};
 pub(crate) use held::Reach;
-use rtdb_typed_model::operators::seek::{self as index, ReadSeek, point_ids_for, scope_reach};
+use crate::operators::seek::{self as index, ReadSeek, point_ids_for, scope_reach};
 
 /// The caller's managed writer scope, when the request names an epoch.
 pub struct ReadIndexScope {

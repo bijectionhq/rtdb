@@ -1,7 +1,7 @@
 //! Redeems the admitted occurrences of a held Count under the ordinary typed read capture.
 
+use crate::operators::seek;
 use rtdb_typed_model::{
-    operators::seek,
     count_contributors::{
         count_contributors_step as step, cursor, row::Projected, Contributor, Occurrence, PAGE_BYTES, PAGE_OCCURRENCES,
         Page, Position, Request,

@@ -84,7 +84,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "an index's activation requires a live stage and complete coverage from the decision basis (SHARD-v2 ix-guard)": "(?s)for \\(index, projection\\) in (?:\\w+::)+index_projection::unmaintained\\(&next, current\\) \\{\\s*let coverage = view\\.coverage\\(&def\\.table, &projection\\)\\?;\\s*let live = committed\\.live_staged\\(identity\\.time\\.0\\)\\.any\\(.*?let preparation = if live \\{\\s*Preparation::MatchingLiveStage\\s*\\} else \\{\\s*Preparation::TypedEvolutionWithoutStage\\s*\\};\\s*if !preparation\\.allows_activation\\(coverage\\) \\{\\s*return Err\\(Refusal::IndexBuilding \\{ mutation, coverage \\}\\);"

@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/local-log/src/journal/journal_step.rs"]
 mod journal_step;
-#[path = "../../../rust/crates/typed-model/src/replication/population/population_step.rs"]
+#[path = "../../../rust/crates/typed-memory/src/replication/population/population_step.rs"]
 mod population_step;
 #[path = "../../../rust/crates/typed-engine/src/read/read_w32_step.rs"]
 mod read_w32_step;

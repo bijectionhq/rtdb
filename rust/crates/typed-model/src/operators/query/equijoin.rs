@@ -57,7 +57,7 @@ impl KeyWithoutOrder {
     }
 
     /// Whether the type is known, and has no order.
-    pub(crate) fn is_of_known_type(&self) -> bool { self.kind != Self::UNKNOWN }
+    pub fn is_of_known_type(&self) -> bool { self.kind != Self::UNKNOWN }
 
     /// Refuses `column` as a join key where its type has no order. A kind is refused here exactly where [`has_order`] refuses
     /// its values.
@@ -76,7 +76,7 @@ impl KeyWithoutOrder {
 
     /// Refuses `expr` as a join key where one of the columns or literals whose value it can give has a type without an order.
     /// `look` answers for a column, and knows nothing of one whose type is unknown.
-    pub(crate) fn of_expr<C>(expr: &ScalarExpr<C>, look: &impl Fn(&C) -> Option<Self>) -> Option<Self> {
+    pub fn of_expr<C>(expr: &ScalarExpr<C>, look: &impl Fn(&C) -> Option<Self>) -> Option<Self> {
         match expr {
             ScalarExpr::Column(column) => look(column),
             ScalarExpr::Literal(value) => {

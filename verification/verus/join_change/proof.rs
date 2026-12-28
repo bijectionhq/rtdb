@@ -12,7 +12,7 @@ pub mod query {
 }
 #[path = "../../../rust/crates/typed-model/src/maintained/counts.rs"]
 pub mod counts;
-#[path = "../../../rust/crates/typed-model/src/operators/maintained/join_change.rs"]
+#[path = "../../../rust/crates/typed-engine/src/operators/maintained/join_change.rs"]
 pub mod join_change;
 
 mod laws;

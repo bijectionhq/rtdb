@@ -124,7 +124,7 @@ impl EmbeddedDatabase {
 
     /// Look up a prior submission without closing an unused key. Used by the synchronous C API.
     pub fn lookup(&self, request: &Submit) -> Result<Option<Decision>, SubmitError> {
-        use rtdb_typed_model::judge::judge_step::RetryRoute;
+        use rtdb_typed_engine::judge::judge_step::RetryRoute;
         require_log(self.id(), request)?;
         self.turn(|database| {
             database.resume().map_err(|error| SubmitError::Unknown(unsettled(error)))?;

@@ -10,7 +10,7 @@ use std::cmp::Ordering;
 
 use rtdb_value::lex;
 
-use crate::{filter::{Column, Compare, Filter, needs::{Needs, needed}}, key_walk, model::Value};
+use crate::{filter::{Column, Compare, Filter, needs::{Needs, needed}}, key_span, model::Value};
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 use crate::filter::{leaf, meaning::{each_is, holds_value, lists, truth}, needs::meets};
@@ -146,7 +146,7 @@ pub(crate) fn one_id(terms: &[Filter]) -> Option<&Vec<u8>> {
     ))]
     while at < terms.len() {
         if let Some(id) = bound(&terms[at], true) {
-            let end = key_walk::after_row(id.as_slice());
+            let end = key_span::after_row(id.as_slice());
             let mut other = 0usize;
             #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
                 invariant
@@ -169,7 +169,7 @@ pub(crate) fn one_id(terms: &[Filter]) -> Option<&Vec<u8>> {
                                 if each_is(terms@, row, terms@.len(), true) {
                                     assert(truth(terms@[at as int], row) == Some(true));
                                     assert(truth(terms@[other as int], row) == Some(true));
-                                    key_walk::below_next(id@, held@);
+                                    key_span::below_next(id@, held@);
                                     assert(seq![id][0]@ == held@);
                                 }
                             }

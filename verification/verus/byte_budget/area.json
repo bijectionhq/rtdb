@@ -2,7 +2,7 @@
   "summary": "The bytes an account holds stay within its limit when a charge is held, a refused charge names its cause, a release returns no more than is held, and a sum of byte counts is exact or refused. An overdraft, which may go beyond its parent, gives its parent back no more than the parent gave, and gives up its turn only when it holds nothing beyond it. For any sequence of releases bounded by the original holders' charges, every prefix conserves the sum of the parent charge, reserve and releases, including any pending charge. A second pending claim inherits the first successful charge's permit and must fit beside it. After reverse cancellation of both charges the reserve and parent balances depend only on how many bytes the original holders released. Swapping adjacent repayments preserves both balances and the exact permit.",
   "caller_sources": [
     "rust/crates/budget/src/workspace.rs",
-    "rust/crates/typed-model/src/operators/maintained/ranked_state.rs",
+    "rust/crates/typed-engine/src/operators/maintained/ranked_state.rs",
     "rust/crates/budget/src/memory.rs"
   ],
   "flags": [
@@ -24,11 +24,11 @@
     "proof::meter::Meter::judge": "rust/crates/budget/src/workspace/meter.rs",
     "proof::meter::Meter::hold": "rust/crates/budget/src/workspace/meter.rs",
     "proof::meter::Meter::release": "rust/crates/budget/src/workspace/meter.rs",
-    "proof::byte_sums::one_part": "rust/crates/typed-model/src/operators/maintained/byte_sums.rs",
-    "proof::byte_sums::a_prefix_is_no_larger": "rust/crates/typed-model/src/operators/maintained/byte_sums.rs",
-    "proof::byte_sums::admit_bytes": "rust/crates/typed-model/src/operators/maintained/byte_sums.rs",
-    "proof::byte_sums::sum_bytes": "rust/crates/typed-model/src/operators/maintained/byte_sums.rs",
-    "proof::byte_sums::times": "rust/crates/typed-model/src/operators/maintained/byte_sums.rs",
+    "proof::byte_sums::one_part": "rust/crates/typed-engine/src/operators/maintained/byte_sums.rs",
+    "proof::byte_sums::a_prefix_is_no_larger": "rust/crates/typed-engine/src/operators/maintained/byte_sums.rs",
+    "proof::byte_sums::admit_bytes": "rust/crates/typed-engine/src/operators/maintained/byte_sums.rs",
+    "proof::byte_sums::sum_bytes": "rust/crates/typed-engine/src/operators/maintained/byte_sums.rs",
+    "proof::byte_sums::times": "rust/crates/typed-engine/src/operators/maintained/byte_sums.rs",
     "proof::overdraft::charge": "rust/crates/budget/src/memory/overdraft.rs",
     "proof::overdraft::needs_turn": "rust/crates/budget/src/memory/overdraft.rs",
     "proof::overdraft::hold": "rust/crates/budget/src/memory/overdraft.rs",
@@ -442,14 +442,14 @@
       "defect": "A sum leaves out its first part, so an operator holds more than it charged.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/byte_sums.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/byte_sums.rs",
           "find": "    let mut at = 0usize;",
           "replace": "    let mut at = if parts.len() > 0 { 1usize } else { 0usize };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/byte_sums.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/byte_sums.rs",
           "function": "sum_bytes",
           "category": "invariant not satisfied before loop"
         }
@@ -459,14 +459,14 @@
       "defect": "A charge past the operator bound is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/byte_sums.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/byte_sums.rs",
           "find": "if next > max_bytes { Err(RefillReason::MemoryBound) } else { Ok(next) }",
           "replace": "Ok(next)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/byte_sums.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/byte_sums.rs",
           "function": "admit_bytes",
           "category": "postcondition not satisfied"
         }
@@ -493,14 +493,14 @@
       "defect": "`times` answers `Err(RefillReason::MemoryBound)` where it must answer `Ok(product)` for `Some(product)`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/byte_sums.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/byte_sums.rs",
           "find": "Some(product) => Ok(product),",
           "replace": "Some(product) => Err(RefillReason::MemoryBound),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/byte_sums.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/byte_sums.rs",
           "function": "times",
           "category": "postcondition not satisfied"
         }

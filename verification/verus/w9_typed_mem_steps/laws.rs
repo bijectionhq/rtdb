@@ -40,9 +40,9 @@ fn seek_prefix_and_count_invariants_hold(
     let hcb = seek_step::histories_cover_batch(3usize, 2usize);
     assert(!hcb);
     if let Some(next) = seek_step::prefix_product_step(product, set_len) {
-        assert(next <= seek_step::MAX_ORDERED_PREFIXES);
+        assert(next <= crate::prefix::MAX_ORDERED_PREFIXES);
     }
-    if let Some(prefix) = seek_step::consumed(key, rest) {
+    if let Some(prefix) = crate::prefix::consumed(key, rest) {
         assert(prefix@.len() <= key@.len());
         assert(prefix@ == key@.take(prefix@.len() as int));
     } else {

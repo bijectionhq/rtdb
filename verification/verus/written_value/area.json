@@ -2,7 +2,7 @@
   "summary": "The values that a live view holds in its ordered maps: those of a MIN or MAX and of a group's key by the written order, and those of a distinct count by their bytes. The order is lawful, since no value of a type without an order gets in, and a distinct count holds one entry for the values that a group holds together. Premise, stated and left open as in group_key: each map in a counted value was built by the order of its names. NOT proved: what the accumulators of a view make of their bags.",
   "caller_sources": [
     "rust/crates/typed-model/src/query/tuple_expr.rs",
-    "rust/crates/typed-model/src/operators/maintained/relational.rs"
+    "rust/crates/typed-engine/src/operators/maintained/relational.rs"
   ],
   "flags": [
     "--cfg",

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "typed guards and read-modify-write require the same effective visibility": "fn require_visible\\([\\s\\S]*?\\{\\s*self\\.require_label\\(self\\.view\\.label_column\\(table\\), row\\)\\s*\\}\\s*fn require_label\\([\\s\\S]*?self\\.visibility\\.require\\(column\\.is_some\\(\\), label\\)\\.map_err\\(\\|_\\| Refusal::ProtectedRowUnreadable\\)[\\s\\S]*?fn live_row[\\s\\S]*?if let Some\\(row\\) = &row \\{ self\\.require_label\\(column, row\\)\\?; \\}[\\s\\S]*?fn guard_matcher[\\s\\S]*?let tests = crate::filter::SpatialTests::new\\(predicate\\);[\\s\\S]*?!addresses\\.admits_row\\(row\\)\\s*\\{\\s*return Ok\\(false\\);\\s*\\}\\s*self\\.require_visible\\(&predicate\\.table, row\\)\\?;\\s*let tests = tests\\.as_ref\\(\\)\\.map_err\\(\\|detail\\| Refusal::InvalidPredicate \\{ detail: detail\\.clone\\(\\) \\}\\)\\?;\\s*tests\\.check\\(row\\)\\.map_err[\\s\\S]*?fn any_visible[\\s\\S]*?&& selected\\(row\\)\\?\\)\\)[\\s\\S]*?let chosen = view\\.guard_matcher\\(&every_time\\);[\\s\\S]*?\\|row\\| chosen\\(row\\),[\\s\\S]*?self\\.view\\.live_row\\(self\\.label_column\\(table\\), stored\\)[\\s\\S]*?fn label_column\\(&self, table: &TableName\\) -> Option<&str> \\{\\s*self\\.visibility\\.get\\(table\\)\\.map\\(String::as_str\\)\\.or_else\\(\\|\\| self\\.view\\.view\\.label_column\\(table\\)\\)\\s*\\}"
@@ -51,7 +51,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "an erase tells a conflict only to a caller who reads the table or every place that the guard names": "fn reads_by_place\\(&self, predicate: &Predicate\\) -> bool \\{\\s*self\\.view\\.label_column\\(&predicate\\.table\\) == Some\\((?:\\w+::)+model::PLACE\\)\\s*&& predicate\\.closed_partitions\\(\\)\\.is_some_and\\(\\|places\\| self\\.visibility\\.clear\\(true, DecisionSupport::Labels\\(places\\)\\)\\.is_ok\\(\\)\\)\\s*\\}[\\s\\S]*?let changes = view\\.view\\.changes\\(read, Version\\(after\\)\\)\\.map_err\\(retired\\(index\\)\\)\\?;[\\s\\S]*?if evidence::tells_of_an_erase\\(since\\.0, redacted\\) && !view\\.reads_by_place\\(read\\) \\{\\s*view\\.visibility\\.require\\(view\\.view\\.label_column\\(&read\\.table\\)\\.is_some\\(\\), None\\)\\s*\\.map_err\\(\\|_\\| Refusal::ProtectedRowUnreadable\\)\\?;\\s*\\}[\\s\\S]*?Ok\\(conflict\\.map\\(Version\\)\\)",

@@ -1,7 +1,6 @@
-//! The files of `rtdb_typed_model::ordered_merge` that this area needs. They name each other as siblings, and their `page` is not
-//! the `page` of `rtdb_value`.
+//! Shared row comparisons and the engine’s ordered selection share one namespace in this proof.
 
-#[path = "../../../rust/crates/typed-model/src/ordered_merge/selection.rs"]
+#[path = "../../../rust/crates/typed-engine/src/ordered_merge/selection.rs"]
 pub mod selection;
 #[path = "../../../rust/crates/typed-model/src/ordered_merge/page.rs"]
 pub mod page;

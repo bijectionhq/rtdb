@@ -4,7 +4,7 @@
 use std::cmp::Ordering;
 
 #[cfg(verus_keep_ghost)]
-use rtdb_typed_model::operators::maintained::ranked_key::{a_lawful_order_compares_three, three};
+use crate::operators::maintained::ranked_key::{a_lawful_order_compares_three, three};
 #[cfg(verus_keep_ghost)]
 use rtdb_value::comparison::{comparison, same};
 #[cfg(verus_keep_ghost)]

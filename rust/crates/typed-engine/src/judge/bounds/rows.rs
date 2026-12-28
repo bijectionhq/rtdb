@@ -234,4 +234,13 @@ mod tests {
         groups.enter("a", 2);
         assert_eq!(groups.find(&"a"), Some(2));
     }
+
+    #[test]
+    fn two_rows_at_one_instant_are_no_evidence() {
+        let at = |rows: &[u8]| sole(rows, &|row: &u8| *row > 4).map(|row| row.copied());
+        assert_eq!(at(&[]), Some(None));
+        assert_eq!(at(&[1, 2]), Some(None));
+        assert_eq!(at(&[1, 7, 2]), Some(Some(7)));
+        assert_eq!(at(&[7, 1, 8]), None);
+    }
 }

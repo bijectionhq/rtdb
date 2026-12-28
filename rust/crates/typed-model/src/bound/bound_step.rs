@@ -167,3 +167,12 @@ pub fn scope_value_admitted(ty_admits: bool, nullable: bool, is_null: bool) -> b
 pub fn bound_row_identity_matches(row_key_matches: bool, block_bound_matches: bool) -> bool {
     row_key_matches && block_bound_matches
 }
+
+/// Whether a table in `OwnTable::named` is in the engine's own schema.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (is_own_schema && known_name),
+))]
+pub fn own_table_of_name(is_own_schema: bool, known_name: bool) -> bool {
+    is_own_schema && known_name
+}

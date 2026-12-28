@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_model::ordered_merge::selection::Head;
+use crate::ordered_merge::selection::Head;
 use std::cmp::Ordering;
 
 #[cfg(verus_keep_ghost)]
@@ -77,7 +77,7 @@ pub(super) fn entry_count(ties: usize) -> usize { 1 + ties }
 pub(super) fn tied(reverse: bool, suffix: &[u8], place: &[u8], next: Option<(&[u8], &[u8])>) -> bool {
     match next {
         None => false,
-        Some((key, origin)) => matches!(rtdb_typed_model::ordered_merge::selection::ordered_position(reverse, key, origin, suffix, place), Ordering::Equal),
+        Some((key, origin)) => matches!(crate::ordered_merge::selection::ordered_position(reverse, key, origin, suffix, place), Ordering::Equal),
     }
 }
 

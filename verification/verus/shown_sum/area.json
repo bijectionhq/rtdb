@@ -2,7 +2,7 @@
   "summary": "An exact sum or mean is shown by one rule. A fresh read shows null without a row, the integer where i64 holds it and null beyond, and a double as it is (fresh against fresh_of). A live query shows the same or refuses, and it refuses exactly an integer beyond i64 and a double that is not finite (live against holds). So null in a live query means that no row contributes, and two equal live answers have one sum. That the state depends on the rows alone is the area exact_sum.",
   "caller_sources": [
     "rust/crates/typed-model/src/query.rs",
-    "rust/crates/typed-model/src/operators/maintained.rs"
+    "rust/crates/typed-engine/src/operators/maintained.rs"
   ],
   "flags": [
     "--no-external-by-default"

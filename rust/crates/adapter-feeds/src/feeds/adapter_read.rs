@@ -2673,8 +2673,8 @@ struct TypedCoveringPlan {
     descriptor: rtdb_index::coverage::IndexCoverageDescriptor,
     plan: rtdb_index::coverage::IndexCoveragePlan,
     predicate_in_ranges: bool,
-    window: Option<rtdb_typed_model::operators::seek::OrderedWindow>,
-    ordered_page: Option<rtdb_typed_model::operators::seek::OrderedPage>,
+    window: Option<rtdb_typed_engine::operators::seek::OrderedWindow>,
+    ordered_page: Option<rtdb_typed_engine::operators::seek::OrderedPage>,
     /// True when the query is a single-place primary-ordered Rows request served via a fully-pinned
     /// ordered index (so its `resume` cursor must use the physical primary storage-key format).
     use_primary_resume: bool,
@@ -2882,11 +2882,11 @@ enum CoveringWalk {
     Count {
         index: String,
         columns: Vec<String>,
-        window: rtdb_typed_model::operators::seek::OrderedWindow,
+        window: rtdb_typed_engine::operators::seek::OrderedWindow,
         predicate_in_ranges: bool,
     },
     Rows {
-        page: rtdb_typed_model::operators::seek::OrderedPage,
+        page: rtdb_typed_engine::operators::seek::OrderedPage,
         columns: Vec<String>,
         primary: bool,
         shape: rtdb_index::coverage::CoverageQueryShape,
@@ -2896,7 +2896,7 @@ enum CoveringWalk {
 fn covering_count(
     defined: &Defined, query: &Query, visibility: Option<&ScopeTagColumn>, access: RowAccess, place_access: bool,
 ) -> Option<CoveringWalk> {
-    use rtdb_typed_model::operators::seek;
+    use rtdb_typed_engine::operators::seek;
 
     if !access.is_allowed() { return None; }
     let Some(agg) = seek::aggregate_index(&defined.def, query) else {
@@ -2910,8 +2910,9 @@ fn covering_count(
 }
 
 fn ordered_count(defined: &Defined, query: &Query) -> Option<CoveringWalk> {
-    use rtdb_typed_model::{model::IndexKind, operators::seek};
-    use rtdb_typed_model::operators::seek::ReadSeek;
+    use rtdb_typed_model::model::IndexKind;
+    use rtdb_typed_engine::operators::seek;
+    use rtdb_typed_engine::operators::seek::ReadSeek;
 
     let ReadSeek::Ordered { index, window, .. } = seek::read_seek(&defined.def, query.predicate.row_filter()) else {
         return None;
@@ -2955,7 +2956,8 @@ fn covering_walk(
     defined: &Defined, query: &Query, visibility: Option<&ScopeTagColumn>, access: RowAccess,
     place_access: bool, has_fork_ancestry: bool, request_query_witnesses: bool,
 ) -> Option<CoveringWalk> {
-    use rtdb_typed_model::{model::IndexKind, query::Shape, operators::seek};
+    use rtdb_typed_model::{model::IndexKind, query::Shape};
+    use rtdb_typed_engine::operators::seek;
 
     let Shape::Rows { project, order, limit, after } = &query.shape else {
         return match query.shape {
@@ -3110,7 +3112,7 @@ fn zone_pruned<'a>(
 }
 
 /// The key ranges of a count, in ascending order.
-fn counted_ranges(query: &Query, window: &rtdb_typed_model::operators::seek::OrderedWindow, budget: &mut ReadBudget) -> Result<Vec<KeyRange>> {
+fn counted_ranges(query: &Query, window: &rtdb_typed_engine::operators::seek::OrderedWindow, budget: &mut ReadBudget) -> Result<Vec<KeyRange>> {
     let mut ranges = Vec::new();
     for range in query.predicate.partition_in.iter().flat_map(|place| window.ranges(place)) {
         budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
@@ -4878,7 +4880,7 @@ mod covering_scan_tests {
         let (source, defs) = open_typed_sections(
             &at, &files, &scope, &BTreeSet::from([def.table.clone()]), head.expiry_at(res_out.cut), &mut budget,
         ).await.unwrap();
-        let us = || vec![rtdb_typed_model::operators::seek::place_rows(b"us")];
+        let us = || vec![rtdb_typed_engine::operators::seek::place_rows(b"us")];
         let (mut whole, mut light) = (files.read_budget().unwrap(), files.read_budget().unwrap());
         let rows = source.rows(&defs[&def.table], us(), rtdb_typed_engine::read::RowTime::Cut, &mut whole).await.unwrap().remove(0);
         assert!(!rows.is_empty());

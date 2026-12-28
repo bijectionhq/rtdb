@@ -63,7 +63,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "indexed absence checks only the resolved data destinations": "(?s)fn guard_conflict<.*?Guard::Absent \\{ predicate \\} => \\{\\s*let def = check_guard\\(view, predicate, index, written\\)\\?;\\s*absence_conflict\\(view, head, predicate, index, def\\).*?fn absence_conflict<.*?if let Some\\(unmet\\) = predicate\\.unmet\\(def\\) \\{\\s*return Err\\(Refusal::InvalidPredicate \\{ detail: format!\\(\"Guard \\{index\\}: \\{unmet\\}\"\\) \\}\\);\\s*\\}\\s*let claim = Claim::Absent;\\s*let places = if predicate\\.has_membership\\(\\) \\{\\s*Places::Registry\\(indexed_guard\\(view, predicate, registry_at\\(claim\\)\\.map\\(Version\\), index\\)\\?\\.data\\.as_ref\\(\\)\\)\\s*\\} else \\{ Places::Own\\(predicate\\) \\};.*?if predicate\\.valid\\.before_present\\(view\\.time\\) \\{ return Ok\\(Some\\(head\\.cut\\.through\\)\\); \\}\\s*let Some\\(asked\\) = reads\\(claim, predicate\\.valid\\.is_present\\(\\), places\\) else \\{ return Ok\\(None\\); \\};\\s*let predicate = asked\\.of;\\s*let judged = predicate\\.with_valid\\(predicate\\.valid\\.at_commit\\(view\\.time\\)\\);\\s*Ok\\(view\\.any_visible\\(predicate, &judged\\)\\?\\.then_some\\(head\\.cut\\.through\\)\\)"
@@ -71,7 +71,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis": "(?s)Guard::Unchanged \\{ predicate, since \\} => \\{\\s*check_guard\\(view, predicate, index, written\\)\\?;\\s*unchanged_guard\\(view, head, predicate, index, Version\\(\\*since\\)\\).*?fn unchanged_guard<.*?judge_step::check_unchanged_basis\\(predecessor\\.0, since\\.0\\).*?let claim = Claim::Unchanged \\{ since: since\\.0 \\};\\s*let \\(places, registry_changed\\) = if predicate\\.has_membership\\(\\) \\{\\s*let selection = indexed_guard\\(view, predicate, registry_at\\(claim\\)\\.map\\(Version\\), index\\)\\?;\\s*if !evidence::is_of_window\\(since\\.0, predecessor\\.0, selection\\.registry_changed\\.map\\(\\|at\\| at\\.0\\), None, None\\).*?\\(Places::Registry\\(selection\\.data\\.as_ref\\(\\)\\), selection\\.registry_changed\\)\\s*\\} else \\{ \\(Places::Own\\(predicate\\), None\\) \\};\\s*(?:\\s*//[^\\n]*\\n)*\\s*let Some\\(question\\) = unchanged::Question::at\\(predicate\\.valid\\.present\\(\\), view\\.time\\) else \\{ return Ok\\(Some\\(predecessor\\)\\); \\};\\s*let Some\\(asked\\) = reads\\(claim, predicate\\.valid\\.is_present\\(\\), places\\) else \\{ return Ok\\(registry_changed\\); \\};\\s*judge_changes\\(view, index, asked, question, since, predecessor, registry_changed\\).*?fn judge_changes<.*?let read = asked\\.of;\\s*let after = asked\\.after\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?;\\s*let changes = view\\.view\\.changes\\(read, Version\\(after\\)\\).*?let every_time = read\\.with_valid\\(ValidSelect::All\\);\\s*let chosen = view\\.guard_matcher\\(&every_time\\);\\s*let conflict = unchanged::unchanged_conflict\\(\\s*&question,\\s*unchanged::Shown \\{\\s*registry: registry_changed\\.map\\(\\|at\\| at\\.0\\),\\s*wholesale,\\s*redacted,\\s*images: &images,\\s*expiring: &expiring,\\s*stored: &stored,\\s*\\},\\s*since\\.0, predecessor\\.0,\\s*\\|row\\| unchanged::Seen \\{ from: row\\.valid\\.from, to: row\\.valid\\.to, expires: row\\.expires, admitted: read\\.valid\\.admits\\(&row\\.valid\\) \\},\\s*\\|row\\| chosen\\(row\\),\\s*\\)\\.map_err\\(\\|refused\\| match refused \\{ Some\\(reason\\) => reason, None => Refusal::EvidenceUnavailable \\}\\)\\?;.*?Ok\\(conflict\\.map\\(Version\\)\\)"
@@ -98,18 +98,18 @@
         "rust/crates/typed-model/src/submit/window.rs"
       ],
       "require": {
-        "HistoryWindow::between delegates bound ordering to judge_step::valid_between": "pub\\s+fn\\s+between\\(not_before:\\s*Timestamp,\\s*before:\\s*Timestamp\\)\\s*->\\s*Option<Self>\\s*\\{\\s*if valid_between\\(not_before\\.0,\\s*before\\.0\\) \\{ Some\\(Self::Between\\s*\\{\\s*not_before,\\s*before\\s*\\}\\) \\} else \\{ None \\}\\s*\\}",
-        "HistoryWindow::judge delegates window checking to judge_step::judge_window": "pub\\s+fn\\s+judge\\(self,\\s*assigned:\\s*Timestamp\\)\\s*->\\s*Result<\\(\\),\\s*WindowSide>\\s*\\{\\s*judge_window\\(self\\.bounds\\(\\),\\s*assigned\\.0\\)\\s*\\}"
+        "HistoryWindow::between delegates bound ordering to window_step::valid_between": "pub\\s+fn\\s+between\\(not_before:\\s*Timestamp,\\s*before:\\s*Timestamp\\)\\s*->\\s*Option<Self>\\s*\\{\\s*if valid_between\\(not_before\\.0,\\s*before\\.0\\) \\{ Some\\(Self::Between\\s*\\{\\s*not_before,\\s*before\\s*\\}\\) \\} else \\{ None \\}\\s*\\}",
+        "HistoryWindow::judge delegates window checking to window_step::judge_window": "pub\\s+fn\\s+judge\\(self,\\s*assigned:\\s*Timestamp\\)\\s*->\\s*Result<\\(\\),\\s*WindowSide>\\s*\\{\\s*judge_window\\(self\\.bounds\\(\\),\\s*assigned\\.0\\)\\s*\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "SubmitJudge::judge_at delegates receipt replay and conflict judgement to judge_step::decide_receipt": "match\\s+judge_step::decide_receipt\\(receipt_state\\)\\s*\\{\\s*judge_step::ReceiptStep::Proceed\\s*=>\\s*Ok\\(None\\),\\s*judge_step::ReceiptStep::Replay\\(recorded\\)\\s*=>\\s*Ok\\(Some\\(recorded\\)\\),\\s*judge_step::ReceiptStep::RetryUnverifiable\\s*\\{\\s*position\\s*\\}\\s*=>\\s*\\{\\s*Err\\(Refusal::RetryUnverifiable\\s*\\{\\s*position:\\s*Version\\(position\\)\\s*\\}\\)\\s*\\}\\s*judge_step::ReceiptStep::KeyExpired\\s*=>\\s*Err\\(Refusal::KeyExpired\\),\\s*judge_step::ReceiptStep::KeyConflict\\s*=>\\s*Err\\(Refusal::KeyConflict\\),\\s*\\}[\\s\\S]*?if let Some\\(recorded\\) = Self::compare_receipt\\(view\\.receipt\\(&principal, &submit\\.retry_key\\)\\?, work, \\|\\| fingerprint\\(submit\\)\\)\\? \\{\\s*return Ok\\(Resolution::Replay\\(recorded\\)\\);\\s*\\}",
         "SubmitJudge::judge_at delegates next position and Timestamp::MAX refusal to judge_step::next_position": "let\\s+position\\s*=\\s*judge_step::next_position\\(head\\.cut\\.through\\.0,\\s*head\\.time\\.map\\(\\|time\\|\\s*time\\.0\\)\\)\\s*\\.map\\(Version\\)\\s*\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?;",
-        "SubmitJudge::judge_at delegates window short-circuit before guards to judge_step::judge_within": "(?s)fn check_window\\(.*?if let judge_step::WindowDecision::Outside\\(side\\) = judge_step::judge_within\\(\\s*submit\\s*\\.within\\s*\\.map\\(rtdb_typed_model::submit::HistoryWindow::bounds\\),\\s*time\\.0,\\s*\\) \\{\\s*return Err\\(Refusal::OutsideWindow\\(side\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}.*?fn guarded_outcome.*?require_guards\\(judged, head, 0, &submit\\.guards, &WrittenKeys::of\\(judged, submit\\)\\)\\?;.*?fn judge_admitted\\(.*?let outcome = match Self::check_window\\(submit, time\\) \\{\\s*Err\\(refusal\\) => BatchOutcome::Refused\\(refusal\\),\\s*Ok\\(\\(\\)\\) => Self::guarded_outcome\\(&judged, head, submit, identity, &mut reclaims\\)\\?,\\s*\\};",
+        "SubmitJudge::judge_at delegates window short-circuit before guards to window_step::judge_within": "(?s)fn check_window\\(.*?if let window_step::WindowDecision::Outside\\(side\\) = window_step::judge_within\\(\\s*submit\\s*\\.within\\s*\\.map\\(rtdb_typed_model::submit::HistoryWindow::bounds\\),\\s*time\\.0,\\s*\\) \\{\\s*return Err\\(Refusal::OutsideWindow\\(side\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}.*?fn guarded_outcome.*?require_guards\\(judged, head, 0, &submit\\.guards, &WrittenKeys::of\\(judged, submit\\)\\)\\?;.*?fn judge_admitted\\(.*?let outcome = match Self::check_window\\(submit, time\\) \\{\\s*Err\\(refusal\\) => BatchOutcome::Refused\\(refusal\\),\\s*Ok\\(\\(\\)\\) => Self::guarded_outcome\\(&judged, head, submit, identity, &mut reclaims\\)\\?,\\s*\\};",
         "guard_conflict delegates Unchanged basis ordering to judge_step::check_unchanged_basis": "if\\s+let\\s+Err\\(predecessor\\)\\s*=\\s*judge_step::check_unchanged_basis\\(predecessor\\.0,\\s*since\\.0\\)\\s*\\{\\s*return\\s+Err\\(Refusal::BasisAfterPredecessor\\s*\\{\\s*guard:\\s*index,\\s*predecessor:\\s*Version\\(predecessor\\),?\\s*\\}\\);\\s*\\}",
         "a condition holds or fails as its guards do together": "fn conditional_assertions<V: Predecessor>\\(\\s*view: &AtCommit<'_, V>, head: Head, assertions: &\\[Guard\\], first_index: usize, written: &WrittenKeys,\\s*\\) -> Result<Option<Vec<Write>>, Refusal> \\{\\s*match require_guards\\(view, head, first_index, assertions, written\\) \\{\\s*Ok\\(\\(\\)\\) => Ok\\(Some\\(vec!\\[\\]\\)\\),\\s*Err\\(Refusal::AssertFailed \\{ \\.\\. \\}\\) => Ok\\(None\\),\\s*Err\\(refused\\) => Err\\(refused\\),\\s*\\}\\s*\\}",
         "selected delegates primary guard folding to judge_step::fold_guards": "(?s)judge_step::fold_guards\\(\\&checks\\)\\.map_err\\(\\|refusal\\|\\ match\\ refusal\\ \\{\\s*judge_step::GuardRefusal::BasisAfterPredecessor\\ \\{\\ guard,\\ predecessor\\ \\}\\ =>\\ \\{\\s*Refusal::BasisAfterPredecessor\\ \\{\\ guard:\\ first_index\\ \\+\\ guard,\\ predecessor:\\ Version\\(predecessor\\)\\ \\}\\s*\\}\\s*judge_step::GuardRefusal::BasisRetired\\ \\{\\ guard,\\ floor\\ \\}\\ =>\\ Refusal::BasisRetired\\ \\{\\ guard:\\ first_index\\ \\+\\ guard,\\ floor:\\ Version\\(floor\\)\\ \\},\\s*judge_step::GuardRefusal::EvidenceUnavailable\\ =>\\ Refusal::EvidenceUnavailable,\\s*judge_step::GuardRefusal::AssertFailed\\ \\{\\ guard,\\ competitor\\ \\}\\ =>\\ Refusal::AssertFailed\\ \\{\\s*guard:\\ first_index\\ \\+\\ guard,\\s*competitor:\\ Some\\(competitor\\),\\s*\\},\\s*\\}\\)\\s*\\}.*?fn selected<[^\\n]*\\{\\s*let written = WrittenKeys::of\\(view, submit\\);\\s*require_guards\\(view, head, 0, &submit\\.guards, &written\\)\\?;"
@@ -125,7 +125,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "submit work counts only reached guards and mutations": "(?s)fn guard_conflict<.*?if let Some\\(work\\) = view\\.work \\{ work\\.guard_checked\\(\\); \\}.*?fn materialize<.*?for \\(mutation, op\\) in ops\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*mutation_starts\\.push\\(\\(op, writes\\.len\\(\\)\\)\\);\\s*if\\ let\\ Some\\(work\\)\\ =\\ judged\\.work && !matches!\\(op, Mutation::Observe\\(_\\)\\)\\ \\{\\ work\\.mutation_checked\\(\\);\\ \\}"
@@ -157,7 +157,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "commit-position terms use the granted position when it skips the predecessor": "(?s)let granted = granted_position\\.unwrap_or\\(position\\);\\s*if granted < position \\{\\s*return Err\\(Refusal::EvidenceUnavailable\\);\\s*\\}\\s*let position = granted;.*?let identity = BatchIdentity \\{ fingerprint: &fingerprint, time, position \\};"

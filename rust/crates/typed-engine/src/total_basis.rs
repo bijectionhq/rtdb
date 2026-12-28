@@ -2,9 +2,10 @@
 //! replay that judges the answer at a commit and the judge that follows it live each make one basis and ask it, so none selects
 //! for itself.
 
+use crate::total_rule::{self, Carry};
 use rtdb_typed_model::{
     filter::{Predicate, ValidSelect, WitnessSelection}, index_projection::section_keys,
-    model::{IndexKind, OnExpire, KEY_PREFIX, Row, TableDef}, summary_witness::SummaryWitness, total_rule::{self, Carry},
+    model::{IndexKind, OnExpire, KEY_PREFIX, Row, TableDef}, summary_witness::SummaryWitness,
 };
 use std::collections::BTreeSet;
 

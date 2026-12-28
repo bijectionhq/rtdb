@@ -351,6 +351,11 @@ pub fn fused_order<'a>(
     (std::cmp::Reverse(score), table, place, id)
 }
 
+/// Text hits sort by descending score, then by id and place.
+pub fn rank_prefix<'a>(score: F64, id: &'a [u8], place: &'a [u8]) -> (std::cmp::Reverse<F64>, &'a [u8], &'a [u8]) {
+    (std::cmp::Reverse(score), id, place)
+}
+
 impl RankOrder {
     pub fn limit(self, requested: u32) -> usize {
         let most = ranked_step::ranked_order_max_hits(
@@ -373,8 +378,8 @@ impl RankOrder {
         let ((score, table, id, place), (other, owner, other_id, other_place)) = (left, right);
         match self {
             Self::Ascending | Self::Spatial => (score, id, place).cmp(&(other, other_id, other_place)),
-            Self::Descending => crate::text::rank_prefix(score.score, id, place)
-                .cmp(&crate::text::rank_prefix(other.score, other_id, other_place)),
+            Self::Descending => rank_prefix(score.score, id, place)
+                .cmp(&rank_prefix(other.score, other_id, other_place)),
             Self::Fused => fused_order(score.score, table, place, id)
                 .cmp(&fused_order(other.score, owner, other_place, other_id)),
         }

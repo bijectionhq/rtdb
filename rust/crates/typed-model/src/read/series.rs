@@ -10,7 +10,7 @@ use crate::{
     query::{Answer, Query, Shape, effective_limit},
     query_witness::AnswerErasure,
 };
-use crate::key_walk::after_row;
+use crate::key_span::after_row;
 use super::{AdapterOrigin, AdapterRow, Admission, SectionPageCut, invalid_predicate};
 
 #[path = "series_step.rs"]

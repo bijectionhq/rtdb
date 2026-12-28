@@ -16,7 +16,9 @@ use rtdb_value::id::TableRef;
 use rtdb_storage_encoding::key_id::KeyId;
 
 pub use super::filter::needs::conjuncts;
-pub use crate::operators::seek::seek_step::consumed;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod prefix;
+use prefix::consumed;
 use super::{filter::{Column, Compare, Filter}, model::{Row, TableName, Value}};
 
 /// One index a typed table keeps.
@@ -72,7 +74,7 @@ pub const ROW_CELL: &str = "row";
 pub fn places_key(place: &[u8]) -> Vec<u8> { ordered_component(place) }
 
 /// The `units` entry of the unit whose digest is `digest` on the row at storage key `key`.
-pub fn posted_key(digest: &[u8; 32], key: &[u8]) -> Vec<u8> { crate::key_walk::unit_entry(digest, key) }
+pub fn posted_key(digest: &[u8; 32], key: &[u8]) -> Vec<u8> { crate::key_span::unit_entry(digest, key) }
 
 /// The `units` entries under `digest` on the rows at `places`, one range for each place in the order of their keys: every such
 /// entry, and none of a row at another place ([`reach::unit_ranges`]). `None` for a place that no storage key can name.
@@ -88,7 +90,7 @@ pub fn digest_entries_at(digest: &[u8; 32], places: &BTreeSet<Vec<u8>>) -> Optio
 pub fn digest_entries(digest: &[u8; 32]) -> KeyRange { prefixed(digest.to_vec()) }
 
 /// The storage key of the row a `units` entry names: the key after the entry's unit digest.
-pub fn unit_row(entry: &[u8]) -> Option<Vec<u8>> { crate::key_walk::entry_row(entry) }
+pub fn unit_row(entry: &[u8]) -> Option<Vec<u8>> { crate::key_span::entry_row(entry) }
 
 /// A unit that a row carries, whose `units` entries name the row by the unit's digest, at every place at once.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -256,7 +258,7 @@ pub fn row_point(key: &[u8]) -> KeyRange {
     (key.to_vec(), after_row(key))
 }
 
-pub(crate) use crate::key_walk::after_row;
+pub(crate) use crate::key_span::after_row;
 
 #[cfg(test)]
 mod tests {

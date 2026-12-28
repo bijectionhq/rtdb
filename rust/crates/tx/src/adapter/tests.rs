@@ -1,6 +1,6 @@
 use rtdb_storage_encoding::coord::LogCut;
 use rtdb_storage_encoding::coord::LogId;
-use rtdb_typed_model::judge::BatchOutcome;
+use rtdb_typed_model::submit::BatchOutcome;
 use rtdb_typed_engine::judge::{Resolution, SubmitJudge};
 
 use rtdb_typed_model::submit::{EraseScope, TableChanges, UnitVersion, VersionAt};

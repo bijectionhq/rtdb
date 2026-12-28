@@ -44,7 +44,7 @@ pub mod index_key {
 pub mod algebra_heap;
 pub mod algebra { pub use crate::algebra_heap as heap; }
 
-#[path = "../../../rust/crates/typed-model/src/ordered_merge/selection.rs"]
+#[path = "../../../rust/crates/typed-engine/src/ordered_merge/selection.rs"]
 pub mod selection;
 #[path = "../../../rust/crates/typed-model/src/ordered_merge/page.rs"]
 pub mod page;
@@ -116,7 +116,9 @@ pub mod meaning;
 #[path = "../../../rust/crates/typed-model/src/filter/needs.rs"]
 pub mod needs;
 
-#[path = "../../../rust/crates/typed-model/src/key_walk.rs"]
+#[path = "../../../rust/crates/typed-model/src/key_span.rs"]
+pub mod key_span;
+#[path = "../../../rust/crates/typed-engine/src/key_walk.rs"]
 pub mod key_walk;
 #[path = "../../../rust/crates/storage-encoding/src/row_key/key.rs"]
 pub mod row_key;

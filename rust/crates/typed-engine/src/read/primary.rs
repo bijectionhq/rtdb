@@ -1,5 +1,6 @@
+use crate::key_walk::{self, WindowEnd};
 use rtdb_typed_model::{
-    filter::{Column, Filter, Keyset, OrderKey, Predicate}, key_walk::{self, WindowEnd},
+    filter::{Column, Filter, Keyset, OrderKey, Predicate},
     model::{ColumnType, Defined, ID, Row, TableDef, VALID_FROM, Value},
     query::{effective_limit, Answer, Projection, Query, Shape},
     read::{
@@ -20,7 +21,7 @@ use rtdb_index::projection::VersionId;
 use {rtdb_storage_encoding::{budget::Budget, index_key::KeyRange, row_key::row_key}, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
 
 use crate::filter::{masked, Page};
-use rtdb_typed_model::operators::seek::place_range;
+use crate::operators::seek::place_range;
 
 #[cfg(test)]
 use super::page_room::most_edits;
@@ -535,7 +536,7 @@ fn initial_row_ranges(
     if let Some(keys) = super::point_keys(query, placed) {
         return keys.into_iter().map(|(place, id)| {
             let key = row_key(&place, &id);
-            let end = rtdb_typed_model::key_walk::after_row(&key);
+            let end = rtdb_typed_model::key_span::after_row(&key);
             RowRange { keys: (key, end), place: Some(place), reverse }
         }).collect();
     }

@@ -649,6 +649,8 @@ mod tests {
         assert!(charge(false, 5, true).refuses);
         assert!(charge(false, 5, false).contributes);
         assert!(!charge(false, -5, true).refuses);
+        assert!(!charge(false, 5, false).refuses);
+        assert!(!charge(false, 0, true).contributes);
     }
 
     #[test]

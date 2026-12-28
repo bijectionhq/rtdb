@@ -2,7 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs",
         "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {

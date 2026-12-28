@@ -10,7 +10,7 @@ mod origin_step;
 mod rotation_step;
 #[path = "../../../rust/crates/tx/src/transact/peer_step.rs"]
 mod peer_step;
-#[path = "../../../rust/crates/typed-model/src/operators/maintained/joined_buckets_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs"]
 mod joined_buckets_step;
 
 mod laws;

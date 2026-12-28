@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/fold-core/src/erasure/mask.rs",
     "rust/crates/typed-model/src/filter.rs",
-    "rust/crates/typed-model/src/operators/maintained/relational.rs",
+    "rust/crates/typed-engine/src/operators/maintained/relational.rs",
     "rust/crates/typed-engine/src/judge.rs"
   ],
   "flags": [
@@ -46,45 +46,45 @@
     "proof::filter_step::row_matches_predicate": "rust/crates/typed-model/src/filter/filter_step.rs",
     "proof::filter_step::erased_address_keyed": "rust/crates/typed-model/src/filter/filter_step.rs",
     "proof::filter_step::precedes_position_len_ok": "rust/crates/typed-model/src/filter/filter_step.rs",
-    "proof::relational_step::spec_limits_valid": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::join_step_keys_valid": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::join_col_relation_valid": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::emitted_relation_valid": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::decimal_scale_valid": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::probed_scope_admitted": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::apply_batch_gate": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::next_poisoned": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::batch_relations_in_range": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::skip_join_stage": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::probed_key_admitted": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::fanout_weight_factor": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::checked_add_budget": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::budget_deduct": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::group_pass_matches": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::emits_empty_global": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::memory_within_bound": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::intermediate_depth_valid": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::query_intermediate_valid": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::union_intermediate_valid": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::counted_multiplicity": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::project_group_arities_match": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::decimal_measure_fits": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::relational_step::tree_sources_contiguous": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
-    "proof::decision_step::log_position_advance_ok": "rust/crates/typed-model/src/judge/decision_step.rs",
-    "proof::decision_step::overlay_table_slices_source": "rust/crates/typed-model/src/judge/decision_step.rs",
-    "proof::decision_step::overlay_define_clears_rows": "rust/crates/typed-model/src/judge/decision_step.rs",
-    "proof::decision_step::overlay_searchable_refuses": "rust/crates/typed-model/src/judge/decision_step.rs",
-    "proof::decision_step::guard_table_admitted": "rust/crates/typed-model/src/judge/decision_step.rs",
-    "proof::decision_step::int64_column_verdict": "rust/crates/typed-model/src/judge/decision_step.rs",
-    "proof::decision_step::unique_tuple_admitted": "rust/crates/typed-model/src/judge/decision_step.rs",
-    "proof::decision_step::own_table_of_name": "rust/crates/typed-model/src/judge/decision_step.rs",
-    "proof::decision_step::overlay_replace_reads_prior": "rust/crates/typed-model/src/judge/decision_step.rs",
-    "proof::decision_step::removal_units_valid": "rust/crates/typed-model/src/judge/decision_step.rs",
-    "proof::decision_step::folded_expiry_write_included": "rust/crates/typed-model/src/judge/decision_step.rs",
-    "proof::decision_step::owner_counter_add_valid": "rust/crates/typed-model/src/judge/decision_step.rs",
-    "proof::decision_step::owner_counter_settle_valid": "rust/crates/typed-model/src/judge/decision_step.rs",
-    "proof::decision_step::set_global_key_valid": "rust/crates/typed-model/src/judge/decision_step.rs",
-    "proof::decision_step::retract_args_valid": "rust/crates/typed-model/src/judge/decision_step.rs",
+    "proof::relational_step::spec_limits_valid": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::join_step_keys_valid": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::join_col_relation_valid": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::emitted_relation_valid": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::decimal_scale_valid": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::probed_scope_admitted": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::apply_batch_gate": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::next_poisoned": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::batch_relations_in_range": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::skip_join_stage": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::probed_key_admitted": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::fanout_weight_factor": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::checked_add_budget": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::budget_deduct": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::group_pass_matches": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::emits_empty_global": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::memory_within_bound": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::intermediate_depth_valid": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::query_intermediate_valid": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::union_intermediate_valid": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::counted_multiplicity": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::project_group_arities_match": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::decimal_measure_fits": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::relational_step::tree_sources_contiguous": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
+    "proof::decision_step::log_position_advance_ok": "rust/crates/typed-engine/src/judge/decision_step.rs",
+    "proof::decision_step::overlay_table_slices_source": "rust/crates/typed-engine/src/judge/decision_step.rs",
+    "proof::decision_step::overlay_define_clears_rows": "rust/crates/typed-engine/src/judge/decision_step.rs",
+    "proof::decision_step::overlay_searchable_refuses": "rust/crates/typed-engine/src/judge/decision_step.rs",
+    "proof::decision_step::guard_table_admitted": "rust/crates/typed-engine/src/judge/decision_step.rs",
+    "proof::decision_step::int64_column_verdict": "rust/crates/typed-engine/src/judge/decision_step.rs",
+    "proof::decision_step::unique_tuple_admitted": "rust/crates/typed-engine/src/judge/decision_step.rs",
+    "proof::bound_step::own_table_of_name": "rust/crates/typed-model/src/bound/bound_step.rs",
+    "proof::decision_step::overlay_replace_reads_prior": "rust/crates/typed-engine/src/judge/decision_step.rs",
+    "proof::decision_step::removal_units_valid": "rust/crates/typed-engine/src/judge/decision_step.rs",
+    "proof::decision_step::folded_expiry_write_included": "rust/crates/typed-engine/src/judge/decision_step.rs",
+    "proof::decision_step::owner_counter_add_valid": "rust/crates/typed-engine/src/judge/decision_step.rs",
+    "proof::decision_step::owner_counter_settle_valid": "rust/crates/typed-engine/src/judge/decision_step.rs",
+    "proof::decision_step::set_global_key_valid": "rust/crates/typed-engine/src/judge/decision_step.rs",
+    "proof::decision_step::retract_args_valid": "rust/crates/typed-engine/src/judge/decision_step.rs",
     "proof::laws::held_and_applied_share_the_same_prefix": "verification/verus/typed_fold_core_steps/laws.rs",
     "proof::laws::left_out_fill_clears_selected_tables": "verification/verus/typed_fold_core_steps/laws.rs",
     "proof::laws::projection_modes_partition": "verification/verus/typed_fold_core_steps/laws.rs",
@@ -711,14 +711,14 @@
       "defect": "Admits distinct_limit == 0.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "    steps_len <= max_relationships && measures_len > 0 && group_limit > 0 && distinct_limit > 0\n}",
           "replace": "    steps_len <= max_relationships && measures_len > 0 && group_limit > 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "spec_limits_valid",
           "category": "postcondition not satisfied"
         }
@@ -728,14 +728,14 @@
       "defect": "Admits non-empty keys on a non-equi join.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "if non_equi {\n        keys_len == 0",
           "replace": "if non_equi {\n        true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "join_step_keys_valid",
           "category": "postcondition not satisfied"
         }
@@ -745,14 +745,14 @@
       "defect": "Admits step_idx + 1 when allows_right is false.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "        allows_right && step_idx < usize::MAX && col_relation == step_idx + 1\n",
           "replace": "        step_idx < usize::MAX && col_relation == step_idx + 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "join_col_relation_valid",
           "category": "postcondition not satisfied"
         }
@@ -762,14 +762,14 @@
       "defect": "Admits non-zero relation that is neither Inner nor Left.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "    relation == 0 || is_inner_or_left\n}",
           "replace": "    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "emitted_relation_valid",
           "category": "postcondition not satisfied"
         }
@@ -779,14 +779,14 @@
       "defect": "Admits decimal scale above max_precision.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "    scale <= max_precision\n}",
           "replace": "    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "decimal_scale_valid",
           "category": "postcondition not satisfied"
         }
@@ -796,14 +796,14 @@
       "defect": "Admits ProbedKeys on a join with an on_predicate.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "        !non_equi && !has_on_predicate && all_right_columns\n",
           "replace": "        !non_equi && all_right_columns\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "probed_scope_admitted",
           "category": "postcondition not satisfied"
         }
@@ -813,14 +813,14 @@
       "defect": "Runs a batch on a poisoned operator.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "if poisoned {\n        BatchGate::Poisoned",
           "replace": "if poisoned {\n        BatchGate::Run"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "apply_batch_gate",
           "category": "postcondition not satisfied"
         }
@@ -830,14 +830,14 @@
       "defect": "Leaves operator unpoisoned after a failed answer.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "pub fn next_poisoned(is_failed: bool) -> bool {\n    is_failed\n}",
           "replace": "pub fn next_poisoned(is_failed: bool) -> bool {\n    false\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "next_poisoned",
           "category": "postcondition not satisfied"
         }
@@ -847,14 +847,14 @@
       "defect": "Admits relation ordinal equal to relation_count.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "    match max_rel {\n        None => true,\n        Some(rel) => rel < relation_count,\n    }",
           "replace": "    match max_rel {\n        None => true,\n        Some(rel) => rel <= relation_count,\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "batch_relations_in_range",
           "category": "postcondition not satisfied"
         }
@@ -864,14 +864,14 @@
       "defect": "Skips join stage whenever left_empty even if right has deltas.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "    left_empty && right_empty\n}",
           "replace": "    left_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "skip_join_stage",
           "category": "postcondition not satisfied"
         }
@@ -881,14 +881,14 @@
       "defect": "Admits a non-zero keyed left item outside tracked ProbedKeys.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "    weight == 0 || !has_key || key_in_scope\n}",
           "replace": "    weight == 0 || !has_key || true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "probed_key_admitted",
           "category": "postcondition not satisfied"
         }
@@ -898,14 +898,14 @@
       "defect": "Returns 0 for zero weight instead of clamping to 1.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "} else if weight == 0 {\n        1u64",
           "replace": "} else if weight == 0 {\n        0u64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "fanout_weight_factor",
           "category": "postcondition not satisfied"
         }
@@ -915,14 +915,14 @@
       "defect": "Drops second operand in budget addition.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "if a <= u64::MAX - b {\n        Some(a + b)",
           "replace": "if a <= u64::MAX - b {\n        Some(a)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "checked_add_budget",
           "category": "postcondition not satisfied"
         }
@@ -932,14 +932,14 @@
       "defect": "Returns Some(0) when cost exceeds remaining.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "if cost <= remaining {\n        Some(remaining - cost)\n    } else {\n        None\n    }",
           "replace": "if cost <= remaining {\n        Some(remaining - cost)\n    } else {\n        Some(0)\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "budget_deduct",
           "category": "postcondition not satisfied"
         }
@@ -949,14 +949,14 @@
       "defect": "Processes zero weights during negative pass.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "if weight == 0 {\n        false",
           "replace": "if weight == 0 {\n        negative_pass"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "group_pass_matches",
           "category": "postcondition not satisfied"
         }
@@ -966,14 +966,14 @@
       "defect": "Emits empty global group even when group_by is non-empty.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "    group_by_empty && empty_global\n}",
           "replace": "    empty_global\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "emits_empty_global",
           "category": "postcondition not satisfied"
         }
@@ -983,14 +983,14 @@
       "defect": "Refuses memory equal to max_bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "    used_bytes <= max_bytes\n}",
           "replace": "    used_bytes < max_bytes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "memory_within_bound",
           "category": "postcondition not satisfied"
         }
@@ -1000,14 +1000,14 @@
       "defect": "Refuses depth equal to max_depth.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "    depth <= max_depth\n}",
           "replace": "    depth < max_depth\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "intermediate_depth_valid",
           "category": "postcondition not satisfied"
         }
@@ -1017,14 +1017,14 @@
       "defect": "Admits counted query intermediate without a copies column.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "    !counted || has_copies_col\n}",
           "replace": "    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "query_intermediate_valid",
           "category": "postcondition not satisfied"
         }
@@ -1034,14 +1034,14 @@
       "defect": "Admits UnionAll with a single branch.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "    max_rows > 0 && branches_len >= 2 && branches_len <= max_branches\n}",
           "replace": "    max_rows > 0 && branches_len >= 1 && branches_len <= max_branches\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "union_intermediate_valid",
           "category": "postcondition not satisfied"
         }
@@ -1051,14 +1051,14 @@
       "defect": "Admits zero copies on a counted intermediate row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "} else if is_int64 && value >= 1 {\n        MultiplicityVerdict::Copies(value)",
           "replace": "} else if is_int64 && value >= 0 {\n        MultiplicityVerdict::Copies(value)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "counted_multiplicity",
           "category": "postcondition not satisfied"
         }
@@ -1068,14 +1068,14 @@
       "defect": "Ignores measure arity mismatch when projecting group.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "    key_len == dim_len && meas_len == meas_name_len\n}",
           "replace": "    key_len == dim_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "project_group_arities_match",
           "category": "postcondition not satisfied"
         }
@@ -1085,14 +1085,14 @@
       "defect": "Admits decimal value with scale wider than target_scale.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "    value_scale <= target_scale\n}",
           "replace": "    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "decimal_measure_fits",
           "category": "postcondition not satisfied"
         }
@@ -1102,14 +1102,14 @@
       "defect": "Admits a tree with zero leaf sources.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "find": "    source_count > 0 && all_match_index\n}",
           "replace": "    all_match_index\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/relational/relational_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/relational/relational_step.rs",
           "function": "tree_sources_contiguous",
           "category": "postcondition not satisfied"
         }
@@ -1119,14 +1119,14 @@
       "defect": "Admits log position 0 which has no predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "find": "    new_pos >= current_pos && new_pos > 0\n}",
           "replace": "    new_pos >= current_pos\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "function": "log_position_advance_ok",
           "category": "postcondition not satisfied"
         }
@@ -1136,14 +1136,14 @@
       "defect": "Reads predecessor slices for a freshly dropped/redefined table.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "find": "} else if is_fresh_table {\n        OverlaySliceSource::FreshEmpty",
           "replace": "} else if is_fresh_table {\n        OverlaySliceSource::Predecessor"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "function": "overlay_table_slices_source",
           "category": "postcondition not satisfied"
         }
@@ -1153,14 +1153,14 @@
       "defect": "Clears buffered overlay rows on an evolving table definition.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "find": "pub fn overlay_define_clears_rows(evolves: bool) -> bool {\n    !evolves\n}",
           "replace": "pub fn overlay_define_clears_rows(evolves: bool) -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "function": "overlay_define_clears_rows",
           "category": "postcondition not satisfied"
         }
@@ -1170,14 +1170,14 @@
       "defect": "Ignores zero-direction vector in a live staged index.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "find": "    staged_zero || active_zero\n}",
           "replace": "    active_zero\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "function": "overlay_searchable_refuses",
           "category": "postcondition not satisfied"
         }
@@ -1187,14 +1187,14 @@
       "defect": "Admits a guard targeting an internal bound table.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "find": "    !is_instant_series && !is_bound_table\n}",
           "replace": "    !is_instant_series\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "function": "guard_table_admitted",
           "category": "postcondition not satisfied"
         }
@@ -1204,14 +1204,14 @@
       "defect": "Accepts a non-Int64 column as a counter column.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "find": "} else {\n        ColumnTypeVerdict::CounterType",
           "replace": "} else {\n        ColumnTypeVerdict::Ok"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "function": "int64_column_verdict",
           "category": "postcondition not satisfied"
         }
@@ -1221,14 +1221,14 @@
       "defect": "Admits tuple with mismatched column and value counts.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "find": "    cols_len == vals_len && all_stored\n}",
           "replace": "    all_stored\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "function": "unique_tuple_admitted",
           "category": "postcondition not satisfied"
         }
@@ -1238,14 +1238,14 @@
       "defect": "A table of an application passes for the engine's by its name.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
           "find": "    is_own_schema && known_name\n}",
           "replace": "    known_name\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
           "function": "own_table_of_name",
           "category": "postcondition not satisfied"
         }
@@ -1255,14 +1255,14 @@
       "defect": "Reads prior slices even when replacing ValidTime::ALWAYS.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "find": "pub fn overlay_replace_reads_prior(valid_is_always: bool) -> bool {\n    !valid_is_always\n}",
           "replace": "pub fn overlay_replace_reads_prior(valid_is_always: bool) -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "function": "overlay_replace_reads_prior",
           "category": "postcondition not satisfied"
         }
@@ -1272,14 +1272,14 @@
       "defect": "Admits removal carrying an empty or overlong unit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "find": "    admitted_row_units && !any_bad_unit\n}",
           "replace": "    admitted_row_units\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "function": "removal_units_valid",
           "category": "postcondition not satisfied"
         }
@@ -1289,14 +1289,14 @@
       "defect": "Includes non-visible erase in folded expiry rows.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "find": "FoldWriteKind::Erase => ends_visible,",
           "replace": "FoldWriteKind::Erase => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "function": "folded_expiry_write_included",
           "category": "postcondition not satisfied"
         }
@@ -1306,14 +1306,14 @@
       "defect": "Admits owner counter add at commit_time == window_end.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "find": "    add_valid && commit_time < window_end\n}",
           "replace": "    add_valid && commit_time <= window_end\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "function": "owner_counter_add_valid",
           "category": "postcondition not satisfied"
         }
@@ -1323,14 +1323,14 @@
       "defect": "Admits empty SetGlobal key.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "find": "    key_len >= 1 && key_len <= max_key_bytes\n}",
           "replace": "    key_len <= max_key_bytes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "function": "set_global_key_valid",
           "category": "postcondition not satisfied"
         }
@@ -1340,14 +1340,14 @@
       "defect": "Admits Retract on a table without valid time.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "find": "    !instant_series\n        && valid_time\n        && place_len >= 1",
           "replace": "    !instant_series\n        && place_len >= 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "function": "retract_args_valid",
           "category": "postcondition not satisfied"
         }
@@ -1357,14 +1357,14 @@
       "defect": "Admits a counter settlement alongside other operations.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "find": "    settlement_valid && ops_len == 1\n}",
           "replace": "    settlement_valid && ops_len >= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/decision_step.rs",
           "function": "owner_counter_settle_valid",
           "category": "postcondition not satisfied"
         }

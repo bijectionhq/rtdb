@@ -7,7 +7,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_model::{filter::instants, judge::judge_step::image_in_window};
+use rtdb_typed_model::filter::instants;
+use crate::judge::judge_step::image_in_window;
 
 #[cfg(verus_keep_ghost)]
 use rtdb_typed_model::filter::instants::{crossed, meets, reaches};

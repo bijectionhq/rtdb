@@ -213,7 +213,7 @@ fn registry_histories<'v>(view: &'v View<'_>, predicate: &Predicate, cut: Cut) -
     }).collect();
     Ok(all_read(registry_places.into_iter().map(|(name, place)| {
         let table = name.table_ref();
-        let range = rtdb_typed_model::operators::seek::place_rows(place);
+        let range = rtdb_typed_engine::operators::seek::place_rows(place);
         let rows = if cut == view.cut {
             view.reads.seek(&table, &range.0, &range.1)?.iter().map(|(id, events)| (id.clone(), events.as_slice())).collect()
         } else {
@@ -942,7 +942,7 @@ impl WitnessRead<'_, '_> {
                 let mut rows = Vec::new();
                 let places: BTreeSet<_> = witness.footprint().summary_places().collect();
                 // The rows as the witness saw them, and not as they stand now.
-                let stood = places.iter().map(|place| rows_since(view, table, &rtdb_typed_model::operators::seek::place_rows(place), at.basis.version()));
+                let stood = places.iter().map(|place| rows_since(view, table, &rtdb_typed_engine::operators::seek::place_rows(place), at.basis.version()));
                 for (id, events) in all_read(stood)?.into_iter().flatten() {
                     let history = unmasked_generation(view, table, generation, events);
                     rows.extend(cells::visible_versions(defined, &id, history.iter().map(Cow::as_ref).filter(|event| !event_after(event, at)), |_| true)?

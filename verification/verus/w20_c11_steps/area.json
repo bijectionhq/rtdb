@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/lang/src/series.rs",
     "rust/crates/format/src/segment_bitmap.rs",
-    "rust/crates/typed-model/src/operators/maintained/vector_top_k.rs",
+    "rust/crates/typed-engine/src/operators/maintained/vector_top_k.rs",
     "rust/crates/geometry/src/operations.rs",
     "rust/crates/plan/src/constants.rs"
   ],
@@ -38,14 +38,14 @@
     "proof::segment_bitmap_step::fill_header": "rust/crates/format/src/segment_bitmap_step.rs",
     "proof::segment_bitmap_step::has_bit": "rust/crates/format/src/segment_bitmap_step.rs",
     "proof::segment_bitmap_step::remove_first": "rust/crates/format/src/segment_bitmap_step.rs",
-    "proof::vector_top_k_step::router_free": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
-    "proof::vector_top_k_step::valid_score": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
-    "proof::vector_top_k_step::within_count": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
-    "proof::vector_top_k_step::buffer_fits": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
-    "proof::vector_top_k_step::same_index": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
-    "proof::vector_top_k_step::resident_prior": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
-    "proof::vector_top_k_step::needs_image": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
-    "proof::vector_top_k_step::counter_change": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::router_free": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::valid_score": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::within_count": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::buffer_fits": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::same_index": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::resident_prior": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::needs_image": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::counter_change": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
     "proof::operations_step::pipeline_length": "rust/crates/geometry/src/operations_step.rs",
     "proof::operations_step::resource_count": "rust/crates/geometry/src/operations_step.rs",
     "proof::admission_step::resource_name": "rust/crates/geometry/src/admission_step.rs",
@@ -355,14 +355,14 @@
       "defect": "Binds an exact query to a router.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
           "find": "    match generation { None => true, Some(_) => false }\n",
           "replace": "    match generation { None => false, Some(_) => true }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
           "function": "router_free",
           "category": "postcondition not satisfied"
         }
@@ -372,14 +372,14 @@
       "defect": "Lets a NaN pass both comparisons.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
           "find": "    finite && !negative && !above_two\n",
           "replace": "    !negative && !above_two\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
           "function": "valid_score",
           "category": "postcondition not satisfied"
         }
@@ -389,14 +389,14 @@
       "defect": "Counts distant rows as eligible.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
           "find": "    if same_ceiling && examined >= beyond {\n        Some(examined - beyond)\n    } else {\n        None\n    }\n",
           "replace": "    if same_ceiling && examined >= beyond {\n        Some(examined)\n    } else {\n        None\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
           "function": "within_count",
           "category": "postcondition not satisfied"
         }
@@ -406,14 +406,14 @@
       "defect": "Certifies an incomplete full snapshot.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
           "find": "    buffered <= count && (!complete || buffered == count)\n",
           "replace": "    buffered <= count\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
           "function": "buffer_fits",
           "category": "postcondition not satisfied"
         }
@@ -423,14 +423,14 @@
       "defect": "Ignores a table generation change.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
           "find": "    table == baseline && same_projection\n",
           "replace": "    same_projection\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
           "function": "same_index",
           "category": "postcondition not satisfied"
         }
@@ -440,14 +440,14 @@
       "defect": "Rejects a resident with no supplied image.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
           "find": "    match known_match { None => true, Some(equal) => equal }\n",
           "replace": "    match known_match { None => false, Some(equal) => equal }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
           "function": "resident_prior",
           "category": "postcondition not satisfied"
         }
@@ -457,14 +457,14 @@
       "defect": "Demands an external image for a resident row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
           "find": "    tracks && !resident\n",
           "replace": "    tracks\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
           "function": "needs_image",
           "category": "postcondition not satisfied"
         }
@@ -474,14 +474,14 @@
       "defect": "Publishes counters even when untracked.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
           "find": "    tracks && !equal\n",
           "replace": "    !equal\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs",
           "function": "counter_change",
           "category": "postcondition not satisfied"
         }

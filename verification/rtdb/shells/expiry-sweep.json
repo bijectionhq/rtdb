@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "the page waits for its assigned commit time": "let deadlines: Vec<i64> = entries\\.iter\\(\\)\\.map\\(\\|entry\\| entry\\.expires\\)\\.collect\\(\\);\\s*if !removals::all_due\\(&deadlines, view\\.time\\) \\{\\s*return Err\\(Refusal::OutsideWindow\\(",

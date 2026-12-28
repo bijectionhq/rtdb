@@ -11,7 +11,7 @@
 
 use prost::Message as _;
 use rtdb_typed_model::owner_counter::CounterActor;
-use rtdb_typed_model::judge::BatchOutcome;
+use rtdb_typed_model::submit::BatchOutcome;
 use rtdb_typed_model::submit::{Commitments, Mutation, PartBlinding, SWEEP_PRINCIPAL, Submit};
 use {rtdb_storage_encoding::{hash::Digest, id::Place}, rtdb_value::error::Result, rtdb_domain::retry_identity::RetryIdentity};
 use sha2::{Digest as _, Sha256};

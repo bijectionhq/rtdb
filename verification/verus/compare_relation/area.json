@@ -5,7 +5,7 @@
     "rust/crates/adapter-api/src/typed/encode.rs",
     "rust/crates/typed-model/src/filter.rs",
     "rust/crates/typed-model/src/query/tuple_expr.rs",
-    "rust/crates/typed-model/src/operators/seek.rs"
+    "rust/crates/typed-engine/src/operators/seek.rs"
   ],
   "flags": [
     "--no-external-by-default"

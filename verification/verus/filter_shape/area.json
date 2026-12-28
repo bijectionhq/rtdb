@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/typed-model/src/filter.rs",
     "rust/crates/typed-model/src/query/tuple_expr.rs",
-    "rust/crates/typed-model/src/operators/seek.rs",
+    "rust/crates/typed-engine/src/operators/seek.rs",
     "rust/crates/adapter-services/src/protocol/interests/place.rs"
   ],
   "flags": [

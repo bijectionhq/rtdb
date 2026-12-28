@@ -371,9 +371,9 @@ rust/crates/typed-model/src/index_projection	rust/crates/typed-model	kernel	reac
 rust/crates/typed-model/src/instant	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	197	164	100	0	adapter-services data service
 rust/crates/typed-model/src/interest	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	295	237	100	0	adapter-services data service
 rust/crates/typed-engine/src/judge	rust/crates/typed-engine	kernel	reachable	typed reads and submits	8	4102	3561	99	23	adapter-services data service
-rust/crates/typed-model/src/key_walk.rs	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	95	72	100	0	adapter-services data service
+rust/crates/typed-engine/src/key_walk.rs	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	95	72	100	0	adapter-services data service
 rust/crates/typed-model/src/lib.rs	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	155	133	100	0	adapter-services data service
-rust/crates/typed-model/src/operators/maintained	rust/crates/typed-model	kernel	reachable	typed reads and submits	8	11974	10439	97	286	adapter-services data service
+rust/crates/typed-engine/src/operators/maintained	rust/crates/typed-engine	kernel	reachable	typed reads and submits	8	11974	10439	97	286	adapter-services data service
 rust/crates/typed-model/src/model	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	1040	778	100	0	adapter-services data service
 rust/crates/typed-model/src/operators/optimizer.rs	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	162	97	100	0	adapter-services data service
 rust/crates/typed-model/src/ordered_merge	rust/crates/typed-model	kernel	reachable	typed reads and submits	3	432	339	100	0	adapter-services data service
@@ -386,7 +386,7 @@ rust/crates/typed-engine/src/query	rust/crates/typed-engine	kernel	reachable	typ
 rust/crates/typed-engine/src/read	rust/crates/typed-engine	kernel	reachable	typed reads and submits	11	6709	5948	99	52	adapter-services data service
 rust/crates/typed-engine/src/query_witness	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	927	818	100	0	adapter-services data service
 rust/crates/typed-model/src/reservation	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	598	422	100	0	adapter-services data service
-rust/crates/typed-model/src/operators/seek	rust/crates/typed-model	kernel	reachable	typed reads and submits	2	1084	832	97	13	adapter-services data service
+rust/crates/typed-engine/src/operators/seek	rust/crates/typed-engine	kernel	reachable	typed reads and submits	2	1084	832	97	13	adapter-services data service
 rust/crates/typed-model/src/series_buckets	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	557	423	100	0	adapter-services data service
 rust/crates/typed-model/src/series_frames.rs	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	206	149	100	0	adapter-services data service
 rust/crates/typed-model/src/series_resample.rs	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	239	163	100	0	adapter-services data service

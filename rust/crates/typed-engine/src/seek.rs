@@ -31,8 +31,9 @@
 //! entries of the versions visible there, every one of them: an index is always seekable, and an evolving definition
 //! that would add one is refused until a staged generation backfills it.
 
+use crate::operators::seek::{OrderedPage, OrderedRun, place_rows};
 use rtdb_typed_model::{
-    filter::Predicate, model::{Row, TableName}, operators::seek::{OrderedPage, OrderedRun, place_rows},
+    filter::Predicate, model::{Row, TableName},
     seek::{changed_after, digest_entries, expires_key, expiring_at, prefix_entries, places_key, posted_key, posting, row_postings, whole_range, Index},
     summary_witness::SummaryWitness,
 };
@@ -196,8 +197,9 @@ impl PartitionSeeks {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::operators::seek::place_entries;
     use rtdb_typed_model::{
-        filter::ValidSelect, operators::seek::place_entries, seek::{changes_key, entry_row, Posting, Step, unit_row},
+        filter::ValidSelect, seek::{changes_key, entry_row, Posting, Step, unit_row},
     };
     use rtdb_storage_encoding::{index_key::KeySpan, row_key::row_key};
 

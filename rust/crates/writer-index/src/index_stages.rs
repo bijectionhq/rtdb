@@ -32,7 +32,7 @@ pub async fn arm_index_stages(
     record: &rtdb_format::log_record::ContinuingRecord, sections: &rtdb_history::Entry,
     facts: &dyn rtdb_format::log_record::RecordFacts,
 ) -> Result<()> {
-    use rtdb_typed_model::{judge::BatchOutcome, submit::{Lineage, Write}};
+    use rtdb_typed_model::submit::{BatchOutcome, Lineage, Write};
 
     let projection = rtdb_format::log_record::record_projection(record, facts)?;
     let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections)? else { return Ok(()); };

@@ -1,5 +1,5 @@
 //! The typed adapter submission (`dev/doc/typed-tables.adoc`): predicate guards and typed mutations over typed
-//! tables, decided at one ordered predecessor by [`crate::judge::SubmitJudge`].
+//! tables, decided at one ordered predecessor by the typed engine.
 
 #[cfg(feature = "arrow")]
 pub mod columnar;
@@ -33,6 +33,8 @@ mod submit_step;
 mod submit_w41_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod window_step;
 
 use row_support::{RestsOn, tells_of_rows};
 use sorts::{Ask, Sort};
@@ -43,7 +45,7 @@ pub use columnar::ColumnarSubmitBatch;
 pub use instant::Instant;
 pub use recorded::{ArmEffects, Blinding, Commitments, Part, PartBlinding};
 pub use window::HistoryWindow;
-pub use crate::judge::judge_step::WindowSide;
+pub use window_step::WindowSide;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -61,6 +63,19 @@ use rtdb_index::lifecycle::SectionCoverage;
 use crate::{filter::{MembershipOperand, Predicate, WitnessSelection}, model::{Defined, Row, TableDef, TableName, Value as TypedValue}, summary_witness::SummaryWitness};
 use rtdb_storage_encoding::row_key::row_key;
 use crate::erase::row_ends::{Ending, VersionName, ends_taken};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum BatchOutcome {
+    Writes {
+        writes: Vec<Write>,
+        adds: Vec<AddResult>,
+        erasures: Vec<[u8; 16]>,
+        /// How many versions its erases leave to later records for the erasure fold. The transaction record says so in an
+        /// effect, and the frame does not repeat it.
+        rows_owed: usize,
+    },
+    Refused(Refusal),
+}
 
 /// The published speculative generation and position of a new typed decision.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1147,7 +1162,7 @@ pub enum ChangeError {
 impl ChangeError {
     /// The history after `since` cannot tell what changed by `head`, the predecessor judged.
     pub fn untold(since: Version, head: Version) -> Self {
-        match crate::judge::judge_step::newer_basis(since.0, head.0) {
+        match window_step::newer_basis(since.0, head.0) {
             Some(basis) => Self::Retired { floor: Version(basis) },
             None => Self::Unavailable,
         }

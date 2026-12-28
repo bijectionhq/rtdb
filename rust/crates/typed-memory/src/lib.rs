@@ -6,6 +6,7 @@
 
 pub mod durable;
 pub mod memory;
+pub mod replication;
 
 pub use memory::MaterializedSnapshot;
 

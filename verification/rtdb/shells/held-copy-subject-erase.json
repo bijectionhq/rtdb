@@ -16,7 +16,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "every judged held put checks attachment membership before its unit closures": "fn unerased\\([^\\n]*\\n\\s*let Write::Put \\{ table, row \\} = write else \\{ return Ok\\(\\(\\)\\) \\};\\s*let admitted = if table\\.is_retention_hold\\(\\) \\{ valid_held_attachments\\(row\\) \\} else \\{ !row\\.units\\.iter\\(\\)\\.any\\(\\|unit\\| is_held_unit\\(unit\\) \\|\\| is_held_preparation\\(unit\\) \\|\\| is_held_source\\(unit\\)\\) \\};\\s*if !admitted \\{ return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\); \\}\\s*unclosed\\(view, closing, &row\\.units, mutation\\)",

@@ -9,7 +9,7 @@ mod text_w35_step;
 
 use rtdb_typed_model::{
     filter::{Filter, ValidSelect}, index_projection::CoveredFilter, model::{F64, Row, TextAnalyzer, Value},
-    query::{RankedPosition, Staged}, summary_witness::SummaryWitness, text::rank_prefix,
+    query::{ranked::rank_prefix, RankedPosition, Staged}, summary_witness::SummaryWitness,
 };
 use crate::query::RankedWindow;
 use sha2::{Digest, Sha256};
@@ -229,7 +229,18 @@ impl Term {
     }
 }
 
-use rtdb_typed_model::text::{document, matches_document};
+pub(crate) fn document<'a>(row: &'a Row, column: &str) -> Option<&'a str> {
+    match row.columns.get(column) {
+        Some(Value::Utf8(text)) => Some(text.as_str()),
+        _ => None,
+    }
+}
+
+/// A missing document contributes zero tokens to the corpus, but never a hit.
+/// An actual empty string can match a query with only negated operands.
+pub(crate) fn matches_document(query: &Query, text: Option<&str>) -> bool {
+    text.is_some_and(|text| query.matches_text(text))
+}
 
 /// A query's terms, valid selector and expiry instant are shared across its pinned partitions.
 pub struct TextRead<'a> {
@@ -326,7 +337,7 @@ impl<'a> TextRead<'a> {
                     successor(sliced_entry_key(&entry.key).ok_or_else(corrupt_posting)?)
                 } else {
                     self.add_expansion(terms, &token);
-                    successor(rtdb_typed_model::seek::consumed(&entry.key, rest).ok_or_else(corrupt_posting)?)
+                    successor(rtdb_typed_model::seek::prefix::consumed(&entry.key, rest).ok_or_else(corrupt_posting)?)
                 };
                 if range.0 >= range.1 { break; }
             }
@@ -695,7 +706,7 @@ fn posting(entry: &SignedEntry) -> Result<Posting<'_>> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_typed_model::{index_projection::Image, model::ValidTime, text::rank_prefix};
+    use rtdb_typed_model::{index_projection::Image, model::ValidTime, query::ranked::rank_prefix};
     use rtdb_index::section::Sign;
     use rtdb_index::{
         derive::{IndexTarget, signed}, projection::{Kind, Projection}, section::{EraseMask, Section},

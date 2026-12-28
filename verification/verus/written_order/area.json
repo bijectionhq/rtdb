@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/typed-engine/src/query.rs",
     "rust/crates/typed-model/src/operators/query/aggregate.rs",
-    "rust/crates/typed-model/src/operators/maintained/relational.rs",
+    "rust/crates/typed-engine/src/operators/maintained/relational.rs",
     "rust/crates/typed-model/src/operators/query/tuple_expr.rs",
     "rust/crates/typed-model/src/operators/query/window.rs",
     "rust/crates/typed-model/src/operators/query/group_page.rs"

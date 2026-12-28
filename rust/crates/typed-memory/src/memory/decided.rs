@@ -6,6 +6,7 @@
 //! live decision installs the same record, so both leave one state.
 
 use super::{*, ancestry::{Ancestry, Step}, decided_step};
+use rtdb_typed_model::Sha256Writer;
 use rtdb_typed_model::submit::{ArmEffects, Commitments, HistoryWindow, Part, WindowSide};
 use rtdb_domain::{retry_identity::RetryIdentity, table_versions::VersionMask};
 
@@ -51,7 +52,7 @@ impl Identity {
 
     /// The one composition of a fingerprint, for a live request, its resend and a record alike.
     pub(super) fn fingerprint(&self) -> Result<Digest, Refusal> {
-        let mut writer = Sha256Writer::new(Sha256::new_with_prefix(b"rtdb.memory/typed-submit/v3\0"));
+        let mut writer = Sha256Writer::with_prefix(b"rtdb.memory/typed-submit/v3\0");
         bincode::serialize_into(&mut writer, &(&self.database_id, &self.retry_key, &self.within, &self.parts))
             .map_err(|_| Refusal::EvidenceUnavailable)?;
         Ok(writer.finalize())

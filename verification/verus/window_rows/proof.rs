@@ -21,7 +21,9 @@ pub mod index_key {
 pub mod algebra_cut;
 pub mod algebra { pub use crate::algebra_cut as cut; }
 
-#[path = "../../../rust/crates/typed-model/src/key_walk.rs"]
+#[path = "../../../rust/crates/typed-model/src/key_span.rs"]
+pub mod key_span;
+#[path = "../../../rust/crates/typed-engine/src/key_walk.rs"]
 pub mod key_walk;
 #[path = "../../../rust/crates/typed-model/src/primary_order.rs"]
 pub mod primary_order;

@@ -730,7 +730,7 @@ impl Query {
 /// The live multiplicity of one admitted prefix: positive and, with every
 /// other live count of the read, totalling below 2^63. A fresh fold reads
 /// a snapshot, so it never sees a retraction or a net-zero group; signed
-/// changes belong to [`crate::maintained::Groups`].
+/// changes belong to the engine’s maintained groups.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LiveRows(i64);
 

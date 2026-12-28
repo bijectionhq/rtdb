@@ -17,7 +17,9 @@ pub mod index_key {
     pub use crate::bound::*;
 }
 
-#[path = "../../../rust/crates/typed-model/src/key_walk.rs"]
+#[path = "../../../rust/crates/typed-model/src/key_span.rs"]
+pub mod key_span;
+#[path = "../../../rust/crates/typed-engine/src/key_walk.rs"]
 pub mod key_walk;
 #[path = "../../../rust/crates/typed-engine/src/read/walk_ranges.rs"]
 pub mod walk_ranges;

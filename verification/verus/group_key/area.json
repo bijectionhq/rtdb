@@ -5,7 +5,7 @@
     "rust/crates/typed-model/src/operators/query/aggregate.rs",
     "rust/crates/typed-model/src/operators/query/equijoin.rs",
     "rust/crates/typed-model/src/query/tuple_expr.rs",
-    "rust/crates/typed-model/src/operators/maintained/relational.rs",
+    "rust/crates/typed-engine/src/operators/maintained/relational.rs",
     "rust/crates/typed-model/src/summary_witness.rs"
   ],
   "flags": [

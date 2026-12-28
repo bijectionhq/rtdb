@@ -29,7 +29,7 @@
       }
     },
     {
-      "paths": ["rust/crates/typed-model/src/text.rs", "rust/crates/typed-engine/src/text.rs"],
+      "paths": ["rust/crates/typed-engine/src/text.rs"],
       "require": {
         "typed corpus funds document keys before retaining them": "(?s)fn collect_document_rows.*?for entry in source\\.sections\\(\\)\\.scan_valid\\(&range, self\\.window, self\\.now\\) \\{[^}]*charge\\([^;]*\\)\\?;\\s*let \\(place, id\\) = document_key\\(entry\\)\\?;\\s*keys\\.insert\\(row_key\\(&place, &id\\)\\)"
       }

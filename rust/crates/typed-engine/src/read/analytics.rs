@@ -171,7 +171,7 @@ fn residual_projects_only_observed_fields_and_matches_scalar_nulls() {
         filter::{Compare, Predicate, ValidSelect}, model::{ColumnDef, IndexDef, IndexKind, TableName},
         query::{Query, Shape}, seek::ordered_prefix,
     };
-    use rtdb_typed_model::operators::seek::aggregate_index;
+    use crate::operators::seek::aggregate_index;
 
     let def = TableDef {
         table: TableName::new("app", "docs").unwrap(),

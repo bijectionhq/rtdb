@@ -82,7 +82,7 @@ mod tests {
     #[test]
     fn float_sums_are_exact_for_any_row_order_and_match_the_maintained_sum() {
         use rtdb_typed_model::maintained::Cell;
-        use rtdb_typed_model::operators::maintained::{Groups, Reduction};
+        use crate::operators::maintained::{Groups, Reduction};
 
         let (keys, measures) = (vec![], vec![Measure::Sum("x".into())]);
         let fields = |x: f64| BTreeMap::from([("x".to_string(), Value::Float64(F64(x)))]);
@@ -209,7 +209,7 @@ mod tests {
 
     #[test]
     fn exact_probe_checks_rounding_mode_dimensions_and_the_closed_zero_boundary() {
-        use rtdb_typed_model::operators::maintained::{VectorLegSpec, VectorRowState, exact_vector_state};
+        use crate::operators::maintained::{VectorLegSpec, VectorRowState, exact_vector_state};
 
         let rounded = narrow_vector(&[1.0 + f64::EPSILON, f64::MIN_POSITIVE], 2).unwrap();
         assert_eq!(rounded, [1.0, 0.0]);
@@ -243,7 +243,7 @@ mod tests {
 
     #[test]
     fn vector_snapshot_seed_promotion_and_refill_agree_across_a_full_page_of_ties() {
-        use rtdb_typed_model::operators::maintained::{
+        use crate::operators::maintained::{
             ExactVectorCounter, RankedChangeEvent, RankedChangePage, RankedCommitGroup, RankedEntry, RankedProjection,
             RankedSeedPage, RankedSeedSession, RankedSeedStep, RankedSnapshot, RankedStateSpec, RankedStateStep,
             VectorLegSpec,

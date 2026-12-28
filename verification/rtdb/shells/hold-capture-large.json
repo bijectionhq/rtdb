@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "H.15.7 a held copy's key is deterministic: hold, source table, source key, source version and writer database (§2.10-H.15.7)": "digest\\.update\\(b\"rtdb\\.typed\\.v2/held\\\\0\"\\);\\s*for\\s*part\\s*in\\s*\\[hold\\.id\\.as_slice\\(\\),\\s*source\\.table\\.to_string\\(\\)\\.as_bytes\\(\\),\\s*&image\\.place,\\s*&image\\.id\\]\\s*\\{\\s*digest\\.update\\(\\(part\\.len\\(\\)\\s*as\\s*u64\\)\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(part\\);\\s*\\}\\s*digest\\.update\\(image\\.valid\\.from\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(source\\.version\\.system_from\\.0\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(source\\.version\\.version\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(source\\.version\\.ordinal\\.to_be_bytes\\(\\)\\);\\s*if\\s*let\\s*Some\\(database\\)\\s*=\\s*source_database\\s*\\{\\s*digest\\.update\\(database\\.0\\);\\s*\\}\\s*let\\s*id:\\s*Digest\\s*=\\s*digest\\.finalize\\(\\)\\.into\\(\\);",

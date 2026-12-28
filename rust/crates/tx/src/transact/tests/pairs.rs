@@ -169,7 +169,7 @@ impl Pairs {
         let receipt = self.done("the author's fold and its replay", at, Some(&record), &states, folded);
         self.position = at;
         self.mask(&record);
-        let rtdb_typed_model::judge::BatchOutcome::Writes { writes, .. } = frame.outcome() else {
+        let rtdb_typed_model::submit::BatchOutcome::Writes { writes, .. } = frame.outcome() else {
             self.answered = receipt.adapter;
             return Ok(None);
         };

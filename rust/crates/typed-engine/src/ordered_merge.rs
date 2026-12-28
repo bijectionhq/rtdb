@@ -9,7 +9,18 @@
 mod candidate;
 mod steps;
 
-use rtdb_typed_model::ordered_merge::{observed, page, selection::{self, Head}, step_parts};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod observed;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod step_parts;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod page;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod selection;
+
+use selection::{Head, ordered_position};
 use rtdb_index::errors::CORRUPT_SECTION;
 use rtdb_value::error::{Anomaly, Result};
 

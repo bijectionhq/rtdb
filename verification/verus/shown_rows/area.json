@@ -1,8 +1,8 @@
 {
   "summary": "The rows and tuples of a live join, each held under the bytes that its columns show. The order of the bytes is proved lawful, so the contracts of the bags (`adjust`, `foreseen`, `consolidate_entry`) speak of the rows that ship, and two rows are one entry exactly where they show the same bytes. That two rows show the same bytes exactly where they are alike is proved in the area `value_bytes` (`equal_bytes_are_equal_rows`). Each kept tuple holds its columns once more as bytes, which are charged to `max_bytes`, so a view near its bound refuses earlier than one without them.",
   "caller_sources": [
-    "rust/crates/typed-model/src/operators/maintained.rs",
-    "rust/crates/typed-model/src/operators/maintained/relational.rs",
+    "rust/crates/typed-engine/src/operators/maintained.rs",
+    "rust/crates/typed-engine/src/operators/maintained/relational.rs",
     "rust/crates/typed-model/src/count_contributors/row.rs"
   ],
   "flags": [

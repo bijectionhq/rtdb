@@ -23,7 +23,7 @@ use rtdb_fold_persisted::persisted::{CountRange, ReadKey};
 use rtdb_fold_core::erasure::{EraseMark, Slot};
 use super::state::View;
 use super::*;
-use rtdb_typed_model::judge::BatchOutcome;
+use rtdb_typed_model::submit::BatchOutcome;
 use rtdb_typed_engine::judge::{Resolution, SubmitJudge};
 use crate::adapter::SubmitFrame;
 use super::frame::GrantedTime;

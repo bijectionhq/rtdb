@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-model/src/operators/maintained/ranked_state/ranked_change_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_change_step.rs"]
 mod ranked_change_step;
 #[path = "../../../rust/crates/gc/src/pass_step.rs"]
 mod pass_step;

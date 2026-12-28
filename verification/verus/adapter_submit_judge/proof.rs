@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-model/src/judge/judge_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/judge_step.rs"]
 mod production;
 
 #[path = "../../../rust/crates/typed-model/src/filter/instants.rs"]
@@ -26,6 +26,9 @@ pub mod big_endian;
 pub mod coord;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
+#[path = "../../../rust/crates/typed-model/src/submit/window_step.rs"]
+mod window_step;
+
 #[path = "../../../rust/crates/typed-model/src/submit/window.rs"]
 mod window;
 #[path = "../../../rust/crates/typed-model/src/submit/erasure.rs"]

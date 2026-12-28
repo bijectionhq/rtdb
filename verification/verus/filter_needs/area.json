@@ -1,7 +1,7 @@
 {
   "summary": "What each term of a filter asks of one column, and which terms every selected row satisfies. A seek takes its bounds from these alone, so no bound cuts a matching row off. A term is left out of the test of a row only where the ranges that were read already hold it.",
   "caller_sources": [
-    "rust/crates/typed-model/src/operators/seek.rs",
+    "rust/crates/typed-engine/src/operators/seek.rs",
     "rust/crates/typed-model/src/filter/operand.rs"
   ],
   "flags": [

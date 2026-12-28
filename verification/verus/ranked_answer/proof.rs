@@ -3,7 +3,7 @@
 extern crate self as rtdb_value;
 extern crate self as rtdb_typed_model;
 
-#[path = "../../../rust/crates/typed-model/src/operators/maintained/ranked_answer/layout_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/operators/maintained/ranked_answer/layout_step.rs"]
 mod layout_step;
 
 #[path = "../../../rust/crates/text/src/score/counts.rs"]
@@ -58,7 +58,7 @@ mod maintained {
     }
 }
 
-#[path = "../../../rust/crates/typed-model/src/operators/maintained/ranked_answer/layout.rs"]
+#[path = "../../../rust/crates/typed-engine/src/operators/maintained/ranked_answer/layout.rs"]
 mod layout;
 
 mod laws;

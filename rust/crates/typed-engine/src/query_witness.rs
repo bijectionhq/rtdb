@@ -1,5 +1,6 @@
+use crate::total_rule::Carry;
+use crate::operators::seek;
 use rtdb_typed_model::{
-    operators::seek,
     filter::{Keyset, PartitionSelection, ValidSelect, WitnessSelection}, index_projection::{index_targets, section_key, Image},
     model::{Defined, F64, IndexKind, Row, TableDef, TableName},
     query::{spatial::Met, AggregateFragment, Answer, Group, Nearness, Query, RankedPage, SectionPosition, Shape},
@@ -9,7 +10,7 @@ use rtdb_typed_model::{
         AGGREGATE_PAGE_ENCODING, AnswerErasure, HELD_ENCODING, LIVE_AGGREGATE_ENCODING,
         RecordedBody, RecordedKind, RowEvidence,
     },
-    summary_witness::SummaryWitness, total_rule::Carry, workspace::Workspace,
+    summary_witness::SummaryWitness, workspace::Workspace,
 };
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
 

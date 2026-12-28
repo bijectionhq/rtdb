@@ -1,4 +1,4 @@
-//! What a frontier and an ended feed say of a consumer's retained predecessor.
+//! What a frontier says of a consumer's retained predecessor.
 //!
 //! `verification/verus/w33_c09_steps` mounts this file.
 
@@ -7,19 +7,6 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// How the end of a feed is told to a reader.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum Ending {
-    /// The feed was of another database.
-    Replaced,
-    /// The floor does not lie above the cursor, so nothing after it was collected.
-    Refused,
-    Collected,
-    Invalidated,
-}
 
 /// Whether what was retained at a position is still of the history that the frontier has.
 #[derive(Clone, Copy)]
@@ -58,17 +45,6 @@ pub(super) enum Advance {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn ended_as(same: bool, retired: Option<u64>, after: u64) -> Ending {
-    if !same {
-        Ending::Replaced
-    } else {
-        match retired {
-            Some(floor) => if floor <= after { Ending::Refused } else { Ending::Collected },
-            None => Ending::Invalidated,
-        }
-    }
-}
-
 /// The ancestry can be gone only below the floor, and then only a durable birth stands for it.
 pub(super) open spec fn custody_of(proved: Option<bool>, durable: bool, position: u64, floor: u64) -> Custody {
     match proved {
@@ -105,28 +81,6 @@ pub(super) open spec fn advanced(position: u64, through: u64, head: u64, turns: 
         Advance::Changes
     }
 }
-}
-
-/// Whether a restore states the time of a cut that it does not have.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> cap == 0 && timed))]
-pub fn times_no_cut(cap: u64, timed: bool) -> bool {
-    cap == 0 && timed
-}
-
-/// What the end of a feed says to a reader at `after`. `retired` is the floor of a collected prefix, where the end states one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == ended_as(same, retired, after),
-        out is Replaced <==> !same,
-))]
-pub fn ending(same: bool, retired: Option<u64>, after: u64) -> Ending {
-    if !same {
-        return Ending::Replaced;
-    }
-    match retired {
-        Some(floor) => if floor <= after { Ending::Refused } else { Ending::Collected },
-        None => Ending::Invalidated,
-    }
 }
 
 /// Whether the history of the frontier can hold the predecessor: one database, writer and birth, and a head that reached it.

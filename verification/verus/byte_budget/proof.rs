@@ -12,7 +12,7 @@ pub mod top_k {
     }
 }
 
-#[path = "../../../rust/crates/typed-model/src/operators/maintained/byte_sums.rs"]
+#[path = "../../../rust/crates/typed-engine/src/operators/maintained/byte_sums.rs"]
 pub mod byte_sums;
 
 #[path = "../../../rust/crates/budget/src/memory/overdraft.rs"]

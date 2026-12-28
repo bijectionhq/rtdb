@@ -897,6 +897,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] refactor(typed): move server operators and write judgments out of the model (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-typed-model`, `cargo test --locked -p rtdb-typed-engine`, `cargo test --locked -p rtdb-typed-memory` and `cargo test --locked -p rtdb-client-api`.
+  - [ ] Run `cargo check --locked -p rtdb-adapter-feeds -p rtdb-tx -p rtdb-embedded -p rtdb-writer-index --all-targets`.
+  - [ ] §4 Recheck the moved in-place bindings, Verus areas and shell controls, and qualify the 440 Bijection client paths against this revision.
+
 - **feat(client-api): run joined windows in the database and retire client operators (unverified)**
   Wave 29 cut #81 received source and diff review only.
   Regenerate the data adapter bindings, descriptors and size tables with `cargo build --locked -p rtdb-adapter-api` and check every language binding of `v1/read.proto` against the new window output.

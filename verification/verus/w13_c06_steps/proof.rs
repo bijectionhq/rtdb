@@ -1,10 +1,10 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-model/src/operators/maintained/maintained_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/operators/maintained/maintained_step.rs"]
 mod maintained_step;
 #[path = "../../../rust/crates/typed-model/src/index_projection/projection_step.rs"]
 mod projection_step;
-#[path = "../../../rust/crates/typed-model/src/operators/maintained/ranked_state/ranked_seed_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_seed_step.rs"]
 mod ranked_seed_step;
 #[path = "../../../rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs"]
 mod tuple_step;

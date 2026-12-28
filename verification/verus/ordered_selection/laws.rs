@@ -3,7 +3,8 @@ use crate::field::{Key, row_code};
 use crate::keys::suffixes_are_one_or_apart;
 use crate::bound::within;
 use crate::observed::{OrderedRun, fixed, held, observed};
-use crate::page::{after, entry, resumes, row_follows, stops_short, through};
+use crate::range_page::{after, entry, resumes, stops_short, through};
+use crate::page::row_follows;
 use crate::production::{Head, Position, Rank, advance, least, no_later, ordered_from, ordered_position, page_order, page_order_is_lawful, position_before,
     position_order, rank, rank_before, rank_no_later, rank_order, succeeded};
 use crate::algebra::heap;

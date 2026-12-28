@@ -449,7 +449,7 @@ fn adapter_frame_write_rebindable(
 }
 
 fn adapter_frame_outcome_writes(frame: &crate::adapter::SubmitFrame) -> Option<&Vec<rtdb_typed_model::submit::Write>> {
-    use rtdb_typed_model::judge::BatchOutcome;
+    use rtdb_typed_model::submit::BatchOutcome;
     let BatchOutcome::Writes { writes, erasures, .. } = frame.outcome() else {
         return None;
     };
@@ -958,7 +958,7 @@ fn check_adapter_rebind_unchanged(
     for &since in unchanged_bases {
         if !state_step::unchanged_since_in_range(since, predecessor.basis.position()) { return Ok(false); }
         let Some(after) = resolve_unchanged_basis_time(since, reads, check_meta, predecessor, snapshot_cut)? else { return Ok(false) };
-        if rtdb_typed_model::judge::judge_step::retired_basis(since, after.0, predecessor.system_time.0, window) { return Ok(false); }
+        if rtdb_typed_engine::judge::judge_step::retired_basis(since, after.0, predecessor.system_time.0, window) { return Ok(false); }
     }
     Ok(true)
 }

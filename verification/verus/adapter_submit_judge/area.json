@@ -30,23 +30,23 @@
   ],
   "required_functions": {
     "proof::guard_reads::generation_holds": "rust/crates/typed-engine/src/judge/guard_reads.rs",
-    "proof::production::counter_expiry": "rust/crates/typed-model/src/judge/judge_step.rs",
+    "proof::production::counter_expiry": "rust/crates/typed-engine/src/judge/judge_step.rs",
     "proof::laws::condition_expiry_uses_the_opening": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::production::image_in_window": "rust/crates/typed-model/src/judge/judge_step.rs",
+    "proof::production::image_in_window": "rust/crates/typed-engine/src/judge/judge_step.rs",
     "proof::laws::stage_and_suffix_partition_images": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::production::valid_between": "rust/crates/typed-model/src/judge/judge_step.rs",
-    "proof::production::judge_window": "rust/crates/typed-model/src/judge/judge_step.rs",
-    "proof::production::judge_within": "rust/crates/typed-model/src/judge/judge_step.rs",
-    "proof::production::retry_route": "rust/crates/typed-model/src/judge/judge_step.rs",
+    "proof::window_step::valid_between": "rust/crates/typed-model/src/submit/window_step.rs",
+    "proof::window_step::judge_window": "rust/crates/typed-model/src/submit/window_step.rs",
+    "proof::window_step::judge_within": "rust/crates/typed-model/src/submit/window_step.rs",
+    "proof::production::retry_route": "rust/crates/typed-engine/src/judge/judge_step.rs",
     "proof::laws::route_refines_receipt": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::production::same_commitment": "rust/crates/typed-model/src/judge/judge_step.rs",
+    "proof::production::same_commitment": "rust/crates/typed-engine/src/judge/judge_step.rs",
     "proof::laws::an_inline_body_cannot_replay_a_publish_intent": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::production::decide_receipt": "rust/crates/typed-model/src/judge/judge_step.rs",
-    "proof::production::next_position": "rust/crates/typed-model/src/judge/judge_step.rs",
-    "proof::production::check_unchanged_basis": "rust/crates/typed-model/src/judge/judge_step.rs",
-    "proof::production::earliest_conflict": "rust/crates/typed-model/src/judge/judge_step.rs",
-    "proof::production::fold_guards": "rust/crates/typed-model/src/judge/judge_step.rs",
-    "proof::production::retired_basis": "rust/crates/typed-model/src/judge/judge_step.rs",
+    "proof::production::decide_receipt": "rust/crates/typed-engine/src/judge/judge_step.rs",
+    "proof::production::next_position": "rust/crates/typed-engine/src/judge/judge_step.rs",
+    "proof::production::check_unchanged_basis": "rust/crates/typed-engine/src/judge/judge_step.rs",
+    "proof::production::earliest_conflict": "rust/crates/typed-engine/src/judge/judge_step.rs",
+    "proof::production::fold_guards": "rust/crates/typed-engine/src/judge/judge_step.rs",
+    "proof::production::retired_basis": "rust/crates/typed-engine/src/judge/judge_step.rs",
     "proof::laws::a_condition_is_the_fold_of_its_guards": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::no_window_admits_every_time": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::a_time_below_not_before_is_early": "verification/verus/adapter_submit_judge/laws.rs",
@@ -159,7 +159,7 @@
     "proof::laws::timeline_is_stored": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::one_timeline": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::timeline_refusal": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::production::any_matches": "rust/crates/typed-model/src/judge/judge_step.rs",
+    "proof::production::any_matches": "rust/crates/typed-engine/src/judge/judge_step.rs",
     "proof::instants::held_versions_meet": "rust/crates/typed-model/src/filter/instants.rs",
     "proof::instants::contains": "rust/crates/typed-model/src/filter/instants.rs",
     "proof::instants::overlaps": "rust/crates/typed-model/src/filter/instants.rs",
@@ -167,7 +167,7 @@
     "proof::instants::moved": "rust/crates/typed-model/src/filter/instants.rs",
     "proof::laws::a_version_the_judge_passed_answers_the_same": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::an_admitted_batch_left_no_guard_in_conflict": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::production::newer_basis": "rust/crates/typed-model/src/judge/judge_step.rs",
+    "proof::window_step::newer_basis": "rust/crates/typed-model/src/submit/window_step.rs",
     "proof::unchanged::Question::at": "rust/crates/typed-engine/src/judge/unchanged.rs",
     "proof::unchanged::Question::asks": "rust/crates/typed-engine/src/judge/unchanged.rs",
     "proof::unchanged::earlier": "rust/crates/typed-engine/src/judge/unchanged.rs",
@@ -641,14 +641,14 @@
       "defect": "A shorter request expires an already live counter.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "find": "Some(end) if old < end => Some(end)",
           "replace": "Some(end) if old > end => Some(end)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "function": "counter_expiry",
           "category": "postcondition not satisfied"
         }
@@ -658,14 +658,14 @@
       "defect": "The last concurrent insertion is excluded from a negative read.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "find": "if at > through { None } else { Some(since < at) }",
           "replace": "if at >= through { None } else { Some(since < at) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "function": "image_in_window",
           "category": "postcondition not satisfied"
         }
@@ -675,14 +675,14 @@
       "defect": "Compaction or a fork turns an expired key into an apparent miss and spends a reservation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "find": "    if expired {\n        RetryRoute::Expired",
           "replace": "    if expired && occupied {\n        RetryRoute::Expired"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "function": "retry_route",
           "category": "postcondition not satisfied"
         }
@@ -692,14 +692,14 @@
       "defect": "A submission whose assigned time is outside its history window falls through to guard evaluation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-model/src/submit/window_step.rs",
           "find": "        Some(window) => match judge_window(window, assigned) {\n            Ok(()) => WindowDecision::Admitted,\n            Err(side) => WindowDecision::Outside(side),",
           "replace": "        Some(window) => match judge_window(window, assigned) {\n            Ok(()) => WindowDecision::Admitted,\n            Err(_) => WindowDecision::Admitted,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-model/src/submit/window_step.rs",
           "function": "judge_within",
           "category": "postcondition not satisfied"
         }
@@ -709,12 +709,12 @@
       "defect": "A submission whose assigned time is outside its history window falls through to guard evaluation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-model/src/submit/window_step.rs",
           "find": "        Some(window) => match judge_window(window, assigned) {\n            Ok(()) => WindowDecision::Admitted,\n            Err(side) => WindowDecision::Outside(side),",
           "replace": "        Some(window) => match judge_window(window, assigned) {\n            Ok(()) => WindowDecision::Admitted,\n            Err(_) => WindowDecision::Admitted,"
         },
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-model/src/submit/window_step.rs",
           "find": "    ensures out == within_verdict(within, assigned),",
           "replace": "    ensures out == WindowDecision::Admitted,"
         }
@@ -746,14 +746,14 @@
       "defect": "A basis older than the readable window is not reported retired.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "find": "    time_at_since < cutoff",
           "replace": "    false && time_at_since < cutoff"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "function": "retired_basis",
           "category": "postcondition not satisfied"
         }
@@ -763,19 +763,19 @@
       "defect": "A retired basis does not refuse the guard fold.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "find": "            GuardCheck::BasisRetired { floor } => {\n                return Err(GuardRefusal::BasisRetired { guard: index, floor });\n            }",
           "replace": "            GuardCheck::BasisRetired { .. } => {}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "function": "fold_guards",
           "category": "invariant not satisfied at end of loop body"
         },
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "function": "fold_guards",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -785,14 +785,14 @@
       "defect": "An empty or inverted Between window is accepted.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-model/src/submit/window_step.rs",
           "find": "    not_before < before\n}",
           "replace": "    not_before <= before\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-model/src/submit/window_step.rs",
           "function": "valid_between",
           "category": "postcondition not satisfied"
         }
@@ -802,14 +802,14 @@
       "defect": "A retry differing only at byte 31 replays the original decision.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "find": "    retained == Some(requested)",
           "replace": "    let Some(mut bytes) = retained else { return false; };\n    bytes[31] = requested[31];\n    Some(bytes) == Some(requested)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "function": "same_commitment",
           "category": "postcondition not satisfied"
         }
@@ -819,14 +819,14 @@
       "defect": "A retained receipt whose fingerprint differs replays its recorded outcome.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "find": "            if same_commitment(retained, requested) {\n                ReceiptStep::Replay(recorded)",
           "replace": "            if true {\n                ReceiptStep::Replay(recorded)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "function": "decide_receipt",
           "category": "postcondition not satisfied"
         }
@@ -836,14 +836,14 @@
       "defect": "A head at the maximum time still yields a next position.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "find": "    if head_time == Some(i64::MAX) {\n        return None;\n    }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "function": "next_position",
           "category": "postcondition not satisfied"
         }
@@ -853,14 +853,14 @@
       "defect": "An Unchanged basis after the ordered predecessor passes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "find": "    if predecessor < since {",
           "replace": "    if false {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "function": "check_unchanged_basis",
           "category": "postcondition not satisfied"
         }
@@ -870,14 +870,14 @@
       "defect": "The latest conflict, not the earliest, fails the assertion.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "find": "            if at < best_at || (at == best_at && index < best_index) {\n                (at, index)",
           "replace": "            if at > best_at || (at == best_at && index < best_index) {\n                (at, index)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "function": "earliest_conflict",
           "category": "postcondition not satisfied"
         }
@@ -2061,14 +2061,14 @@
       "defect": "A guard at the head whose evidence is missing is told to read again at the basis it already names, for ever.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-model/src/submit/window_step.rs",
           "find": "    if since < head { Some(head) } else { None }",
           "replace": "    if since <= head { Some(head) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-model/src/submit/window_step.rs",
           "function": "newer_basis",
           "category": "postcondition not satisfied"
         }
@@ -2537,14 +2537,14 @@
       "defect": "`judge_window` omits the check `assigned < not_before`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-model/src/submit/window_step.rs",
           "find": "WindowBounds::NotBefore(not_before) => {\n            if assigned < not_before {",
           "replace": "WindowBounds::NotBefore(not_before) => {\n            if false && assigned < not_before {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-model/src/submit/window_step.rs",
           "function": "judge_window",
           "category": "postcondition not satisfied"
         }
@@ -2792,14 +2792,14 @@
       "defect": "A match is told as none.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "find": "    Ok(found)\n",
           "replace": "    Ok(!found)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/judge_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_step.rs",
           "function": "any_matches",
           "category": "postcondition not satisfied"
         }

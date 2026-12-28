@@ -2,6 +2,7 @@
 
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
+extern crate self as rtdb_typed_model;
 extern crate self as rtdb_format;
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
@@ -32,7 +33,9 @@ pub mod index_key { pub use crate::bound::*; }
 #[path = "../../../rust/crates/format/src/key_bound.rs"]
 pub mod key_bound;
 
-#[path = "../../../rust/crates/typed-model/src/key_walk.rs"]
+#[path = "../../../rust/crates/typed-model/src/key_span.rs"]
+pub mod key_span;
+#[path = "../../../rust/crates/typed-engine/src/key_walk.rs"]
 pub mod key_walk;
 
 #[path = "../../../rust/crates/typed-model/src/primary_order.rs"]

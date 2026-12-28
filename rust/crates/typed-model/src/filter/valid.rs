@@ -28,7 +28,7 @@ pub enum ValidSelect {
     /// `RTDB.Transaction.GuardAnswers.an_absent_guard_finds_none`): an `absent` guard at
     /// that instant alone ([`Self::at_commit`]), an `unchanged` guard by every changed version that holds from the
     /// read's instant through it and by every stored version that holds at only one of the two
-    /// ([`crate::judge::unchanged::Question`]). No stored start needs a bound before the commit, and no version dated
+    /// in the unchanged guard. No stored start needs a bound before the commit, and no version dated
     /// after the commit refuses it. A commit ordered before the instant cannot be judged from the versions it selects, so it conflicts.
     Present(i64),
 }

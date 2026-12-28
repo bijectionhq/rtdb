@@ -12,9 +12,9 @@ pub mod query {
         pub(crate) use crate::join_mode::shows_right;
     }
 }
-#[path = "../../../rust/crates/typed-model/src/operators/maintained/joined_page.rs"]
+#[path = "../../../rust/crates/typed-engine/src/operators/maintained/joined_page.rs"]
 pub mod joined_page;
-#[path = "../../../rust/crates/typed-model/src/operators/maintained/joined_buckets.rs"]
+#[path = "../../../rust/crates/typed-engine/src/operators/maintained/joined_buckets.rs"]
 pub mod joined_buckets;
 
 mod laws;

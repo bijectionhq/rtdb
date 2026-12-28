@@ -38,7 +38,7 @@ mod tests {
 
     #[test]
     fn a_table_that_the_judge_writes_on_its_own_account_has_the_owner_that_the_check_reads() {
-        use crate::{bound, judge::own_write::OwnTable};
+        use crate::bound::{self, own_write::OwnTable};
         let bounds = bound::ledger_tables().map(|def| (def.table, Owner::Bounds));
         for (table, expected) in bounds {
             assert_eq!(OwnTable::named(&table).map(OwnTable::owner), Some(expected), "{table}");

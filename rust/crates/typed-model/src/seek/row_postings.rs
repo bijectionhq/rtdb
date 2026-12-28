@@ -9,7 +9,7 @@ use rtdb_storage_encoding::index_key::ordered_component;
 use rtdb_value::signed_word::ordered_instant;
 
 use super::posting::Entry;
-use crate::key_walk::unit_entry;
+use crate::key_span::unit_entry;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 use {rtdb_storage_encoding::index_key::ordered_spec, rtdb_value::{big_endian, signed_word::signed_spec}};

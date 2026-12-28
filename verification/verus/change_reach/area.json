@@ -63,7 +63,7 @@
         {
           "file": "rust/crates/typed-model/src/seek/reach.rs",
           "find": "        let range = prefixed(unit_entry(digest, &key));\n",
-          "replace": "        let range = { let whole = prefixed(unit_entry(digest, &key)); (crate::key_walk::after_row(&whole.0), whole.1) };\n"
+          "replace": "        let range = { let whole = prefixed(unit_entry(digest, &key)); (crate::key_span::after_row(&whole.0), whole.1) };\n"
         }
       ],
       "expect": [

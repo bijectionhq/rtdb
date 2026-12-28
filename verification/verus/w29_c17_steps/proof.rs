@@ -6,7 +6,7 @@ mod family_w29_step;
 mod fork_w29_step;
 #[path = "../../../rust/crates/typed-engine/src/read/read_w29_step.rs"]
 mod read_w29_step;
-#[path = "../../../rust/crates/typed-model/src/operators/maintained/ranked_state/ranked_state_w29_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs"]
 mod ranked_state_w29_step;
 
 mod laws;

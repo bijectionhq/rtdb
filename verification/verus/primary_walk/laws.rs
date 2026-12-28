@@ -1,6 +1,7 @@
 use crate::key_bound::{a_key_in_range_keeps_its_page, cut, encloses, overlaps, trailing_page_holds_later_keys, trails};
 use crate::bound::extends;
-use crate::key_walk::{after_row, apart, holds, leads, owed, KeyIs, WindowEnd};
+use crate::key_span::{after_row, apart};
+use crate::key_walk::{holds, leads, owed, KeyIs, WindowEnd};
 use crate::lex;
 use crate::page_statement::{reports_every, reports_only};
 use crate::primary_order::{Coordinate, precedes_in};
@@ -602,8 +603,8 @@ pub proof fn a_point_misses_nothing(
         stored(held), holds((key, end), held),
     ensures held == key, resolved,
 {
-    crate::key_walk::below_next(key, held);
-    crate::key_walk::below_next(key, key);
+    crate::key_span::below_next(key, held);
+    crate::key_span::below_next(key, key);
     lex::order(held, key);
     lex::order(key, key);
     if !live.contains(key) {
@@ -623,7 +624,7 @@ pub proof fn a_comparison_is_its_key_range(key: Seq<u8>, held: Seq<u8>)
         !lex::before(held, key.push(0u8)) == lex::before(key, held),
         lex::before(held, key.push(0u8)) == !lex::before(key, held),
 {
-    crate::key_walk::below_next(key, held);
+    crate::key_span::below_next(key, held);
     lex::order(held, key);
 }
 

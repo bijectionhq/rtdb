@@ -46,7 +46,7 @@ use rtdb_typed_model::{
         self, exposure::{self, Listed}, ledger::{BlockRow, BoundRow, Mode}, timeline::{span, At, Fault, Timeline},
         BoundKey, LedgerKey, SeedRow,
     },
-    judge::own_write::{Ended, OwnTable}, model::{Defined, IndexKind, Row, StagedIndex, TableDef, TableName, TotalBound},
+    bound::own_write::{Ended, OwnTable}, model::{Defined, IndexKind, Row, StagedIndex, TableDef, TableName, TotalBound},
     submit::{
         BoundContributors, BoundCrossing, BoundSeedPage, Capacity, Head, LedgerRow, Lineage, Mutation, Refusal, Write,
     },

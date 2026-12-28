@@ -18,8 +18,7 @@ use {rtdb_storage_encoding::{hash::Digest, key_id::KeyId}, rtdb_value::timestamp
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use super::{Mutation, Submit, new_units};
-use crate::judge::BatchOutcome;
+use super::{BatchOutcome, Mutation, Submit, new_units};
 
 /// A requester's value, one for each retry key, that nobody can compute from what the log and the receipts hold. It is random,
 /// or a keyed hash of the retry key under a secret RTDB never sees. It hides nothing where the retry key itself can be

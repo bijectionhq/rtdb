@@ -14,7 +14,7 @@
 
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::operators::seek::MAX_ORDERED_PREFIXES;
+use crate::seek::prefix::MAX_ORDERED_PREFIXES;
 use rtdb_budget::admission::Admission;
 
 #[path = "optimizer_step.rs"]

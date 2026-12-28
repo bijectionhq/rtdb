@@ -12,7 +12,7 @@
     "rust/crates/typed-memory/src/memory.rs",
     "rust/crates/typed-memory/src/memory/predecessor.rs",
     "rust/crates/typed-model/src/reservation.rs",
-    "rust/crates/typed-model/src/operators/seek.rs",
+    "rust/crates/typed-engine/src/operators/seek.rs",
     "rust/crates/typed-engine/src/count_contributors.rs",
     "rust/crates/typed-model/src/summary_witness.rs",
     "rust/crates/typed-engine/src/read.rs",

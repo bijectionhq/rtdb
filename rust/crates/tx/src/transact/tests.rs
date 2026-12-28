@@ -276,7 +276,7 @@ fn a_stored_receipt_answers_by_the_one_receipt_rule() -> Result<()> {
 #[test]
 fn retry_compares_every_byte_in_the_requested_domain() {
     use super::receipts::{Retained, publication_step};
-    use rtdb_typed_model::judge::judge_step::ReceiptStep;
+    use rtdb_typed_engine::judge::judge_step::ReceiptStep;
 
     let mut row = applied_row(b"same-key");
     row.fingerprint = [0; 32];
@@ -297,7 +297,7 @@ fn retry_compares_every_byte_in_the_requested_domain() {
 #[test]
 fn the_same_publish_conflict_can_leave_different_stock_obligations() {
     use super::receipts::{Retained, publication_step};
-    use rtdb_typed_model::judge::judge_step::ReceiptStep;
+    use rtdb_typed_engine::judge::judge_step::ReceiptStep;
 
     let mut row = applied_row(b"same-key");
     row.receipt_namespace = None;
@@ -2653,7 +2653,7 @@ async fn evidence_that_was_not_read_names_its_kind_and_a_table_of_the_request_al
 /// or forks a log checks a record by `Checked::after`, which does not judge. `Appendable::after` checks a new one.
 #[tokio::test]
 async fn a_recorded_batch_that_the_judge_refuses_since_still_replays() -> Result<()> {
-    use rtdb_typed_model::judge::BatchOutcome;
+    use rtdb_typed_model::submit::BatchOutcome;
     use rtdb_typed_model::model::{ColumnDef, ColumnType, TableDef, TableName, Value as Cell};
     use rtdb_typed_model::submit::{Evidence, Mutation, Refusal, Term, Write, batch_digest};
     use rtdb_domain::scope::ScopeTagColumn;

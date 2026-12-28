@@ -18,7 +18,7 @@ mod series_members;
 mod series_step;
 #[path = "../../../rust/crates/format/src/segment_bitmap_step.rs"]
 mod segment_bitmap_step;
-#[path = "../../../rust/crates/typed-model/src/operators/maintained/vector_top_k_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/operators/maintained/vector_top_k_step.rs"]
 mod vector_top_k_step;
 #[path = "../../../rust/crates/geometry/src/admission_step.rs"]
 mod admission_step;

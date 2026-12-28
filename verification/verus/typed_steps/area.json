@@ -5,7 +5,7 @@
     "rust/crates/typed-engine/src/submit/global_changes.rs",
     "rust/crates/typed-model/src/operators/query/window.rs",
     "rust/crates/typed-model/src/query/tuple_expr.rs",
-    "rust/crates/typed-model/src/operators/maintained/ranked_state.rs",
+    "rust/crates/typed-engine/src/operators/maintained/ranked_state.rs",
     "rust/crates/typed-model/src/operators/query/join_chain.rs"
   ],
   "flags": [
@@ -24,7 +24,7 @@
     "proof::laws::the_next_seek_starts_after_the_whole_page": "verification/verus/typed_steps/laws.rs",
     "proof::recharge::recharge": "rust/crates/typed-model/src/operators/query/window/recharge.rs",
     "proof::rescale::rescaled": "rust/crates/typed-model/src/query/tuple_expr/rescale.rs",
-    "proof::seed_tranche::tranche": "rust/crates/typed-model/src/operators/maintained/seed_tranche.rs",
+    "proof::seed_tranche::tranche": "rust/crates/typed-engine/src/operators/maintained/seed_tranche.rs",
     "proof::stage::Stages::next": "rust/crates/typed-model/src/operators/query/join_chain/stage.rs"
   },
   "controls": {
@@ -152,14 +152,14 @@
       "defect": "The least tranche is reserved although less room is left.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/seed_tranche.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/seed_tranche.rs",
           "find": "    } else if least <= room {\n        least",
           "replace": "    } else if true {\n        least"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/operators/maintained/seed_tranche.rs",
+          "file": "rust/crates/typed-engine/src/operators/maintained/seed_tranche.rs",
           "function": "tranche",
           "category": "postcondition not satisfied"
         }

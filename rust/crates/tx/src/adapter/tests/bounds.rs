@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_typed_model::bound::ledger::{BlockRow, BoundRow, LEASE_MICROS, Mode};
 use rtdb_typed_model::{
-    bound::{self, BoundKey, LedgerKey, timeline::{Node, Place}}, judge::BatchOutcome,
+    bound::{self, BoundKey, LedgerKey, timeline::{Node, Place}}, submit::BatchOutcome,
     model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, TotalBound, ValidTime, Value},
     submit::{DeleteValidTime, Instant, BoundContributors, BoundCrossing, AtomicAdd, Capacity, CapacityDisclosure, Mutation, PutRow, Refusal, Submit, Term, UnitVersion, Write},
 };
@@ -556,7 +556,7 @@ struct Stored<'v>(&'v View);
 
 impl rtdb_typed_engine::judge::StoredRows for Stored<'_> {
     fn versions(&self, table: &TableName, key: &[u8]) -> Result<std::borrow::Cow<'_, [Row]>, Refusal> {
-        rtdb_typed_model::submit::Predecessor::versions(self.0, table, key)
+        rtdb_typed_engine::submit::Predecessor::versions(self.0, table, key)
     }
     fn time(&self) -> i64 { NOW }
 }

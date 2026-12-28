@@ -158,7 +158,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/text.rs",
         "rust/crates/typed-engine/src/text.rs"
       ],
       "require": {

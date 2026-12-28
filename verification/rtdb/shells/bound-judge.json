@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "unique conditions clear the whole tuple domain before reading its signed count": "(?s)overlay\\.view\\.visibility\\.require\\(label_column\\.is_some\\(\\), label\\)\\.map_err\\(\\|_\\| Refusal::ConstraintAboveWriter\\)\\?;.*?overlay\\.view\\.view\\.unique_holders",
@@ -47,8 +47,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs",
-        "rust/crates/typed-model/src/judge/bounds.rs", "rust/crates/typed-engine/src/judge/bounds.rs",
+        "rust/crates/typed-engine/src/judge.rs",
+        "rust/crates/typed-engine/src/judge/bounds.rs",
         "rust/crates/typed-model/src/bound.rs", "rust/crates/typed-engine/src/bound.rs",
         "rust/crates/typed-model/src/model.rs",
         "rust/crates/typed-model/src/submit.rs", "rust/crates/typed-engine/src/submit.rs"

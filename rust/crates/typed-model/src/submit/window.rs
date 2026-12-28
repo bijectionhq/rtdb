@@ -10,8 +10,8 @@ use vstd::prelude::*;
 use rtdb_value::timestamp::Timestamp;
 
 #[cfg(verus_keep_ghost)]
-use crate::judge::judge_step::{window_lower, window_upper};
-use crate::judge::judge_step::{WindowBounds, WindowSide, judge_window, valid_between};
+use super::window_step::{window_lower, window_upper};
+use super::window_step::{WindowBounds, WindowSide, judge_window, valid_between};
 
 /// One non-empty witnessed history-time window `[not_before, before)`.
 ///

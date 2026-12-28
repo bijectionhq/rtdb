@@ -2,13 +2,13 @@
 
 use rtdb_typed_model::{
     filter::{places::each_pair, Predicate, ValidSelect},
-    judge::{decision_step, judge_step, own_write::Ended, BatchOutcome},
+    bound::own_write::Ended,
     model::{
         valid_time::kept_parts, ColumnType, Defined, IndexDef, Row, StagedIndex, TableDef,
         TableName, ValidTime, Value,
     },
     submit::{
-        edit_time::written, erasure_id, sorts::Ask, AddResult, ChangeError, DeleteValidTime,
+        window_step, BatchOutcome, edit_time::written, erasure_id, sorts::Ask, AddResult, ChangeError, DeleteValidTime,
         ExpiredEvent, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, PutRow, Recorded, Refusal,
         RetainedReceipt, Submit, Term,
         UniqueCondition, UniqueRead, VersionAt, WitnessError, Write,
@@ -48,6 +48,11 @@ mod removals;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sweep_page;
 mod bounds;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decision_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod judge_step;
 pub use bounds::{StoredRows, goes_uncounted, settle_erased, stays_charged};
 
 use arm::{Checked, Together};
@@ -1691,7 +1696,7 @@ impl SubmitJudge {
     fn check_window(
         submit: &Submit, time: Timestamp,
     ) -> Result<(), Refusal> {
-        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(
+        if let window_step::WindowDecision::Outside(side) = window_step::judge_within(
             submit
                 .within
                 .map(rtdb_typed_model::submit::HistoryWindow::bounds),

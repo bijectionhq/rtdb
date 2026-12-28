@@ -507,7 +507,7 @@
         "rust/crates/typed-engine/src/query_witness.rs"
       ],
       "require": {
-        "an ordered page is compared by reading its index sections again": "(?s)fn is_ordered_page.*?!self\\.query\\.reads_expiry\\(\\) && self\\.query\\.staged\\.is_empty\\(\\).*?ordered_rows_admitted\\(&self\\.query\\.predicate, visibility, access\\).*?fn replays_sections.*?self\\.requires_local_signed_replay\\(\\) \\|\\| self\\.is_ordered_page\\(def, access, visibility\\).*?Shape::Rows \\{ \\.\\. \\} => replay_ordered\\(source, cut, defined, &self\\.query, self\\.spans_places, places, budget\\)\\.await\\?,.*?_ => replay_ranked\\(source, cut, defined, &self\\.query, places, budget, access\\)\\.await\\?,.*?self\\.agrees_signed_answer\\(&answer\\)",
+        "an ordered page is compared by reading its index sections again": "(?s)fn is_ordered_page.*?!self\\.query\\.reads_expiry\\(\\) && self\\.query\\.staged\\.is_empty\\(\\).*?access\\.is_allowed\\(\\).*?fn replays_sections.*?self\\.requires_local_signed_replay\\(\\) \\|\\| self\\.is_ordered_page\\(def, access, visibility\\).*?Shape::Rows \\{ \\.\\. \\} => replay_ordered\\(source, cut, defined, &self\\.query, self\\.spans_places, places, budget\\)\\.await\\?,.*?_ => replay_ranked\\(source, cut, defined, &self\\.query, places, budget, access\\)\\.await\\?,.*?self\\.agrees_signed_answer\\(&answer\\)",
         "spatial replay scores admitted rows after applying the staged overlay": "(?s)fn agrees_spatial.*?probe\\.cover\\(\\);.*?spatial_replay_window\\(self\\.witness\\.cut\\(\\)\\.basis, def\\)\\?;.*?for row in admitted_staged_rows\\(&self\\.query\\.staged, time, access, visibility\\).*?probe\\.row_score\\(row\\).*?window\\.add\\(row, &\\(\\), rank, &mut state\\).*?self\\.agrees_spatial_distance\\(&mut probe, self\\.spatial_pieces\\(rows\\), window, &mut state\\).*?fn spatial_pieces.*?spatial_replay_row_admitted\\(\\s*true, self\\.query\\.predicate\\.valid\\.admits\\(&row\\.valid\\), self\\.query\\.staged\\.edits\\(&row\\.key\\(\\)\\),.*?pending\\.entry\\(\\(row\\.place\\.as_slice\\(\\), row\\.id\\.as_slice\\(\\), position\\)\\).*?fn agrees_spatial_distance.*?probe\\.sought_cell\\(row\\).*?probe\\.charge_candidate\\(\\)\\?;\\s*for row in pieces.*?probe\\.competitive_score\\(row, &window\\).*?window\\.add_version\\(row, &\\(\\), rank, position, state\\).*?probe\\.widen\\(&window\\).*?digest\\(&Answer::Ranked\\(window\\.finish\\(\\)\\?\\)\\)\\? == Some\\(self\\.digest\\).*?spatial_replay_row_admitted\\(\\s*probe\\.resumes\\(&order\\), self\\.query\\.predicate\\.valid\\.admits\\(&row\\.valid\\), self\\.query\\.staged\\.edits\\(&row\\.key\\(\\)\\),.*?self\\.agrees_spatial_region_walk\\(probe, heads, window, state\\).*?fn agrees_spatial_region_walk.*?if last\\.as_ref\\(\\) != Some\\(&order\\) \\{\\s*match probe\\.meet\\(&window, leaf_place\\(&order\\), last\\.as_ref\\(\\)\\.map\\(leaf_place\\)\\) \\{\\s*Met::Taken => \\{\\}\\s*Met::Behind => break,\\s*Met::Left\\(left\\) => \\{ cut = Some\\(left\\); break; \\}.*?probe\\.row_score\\(row\\).*?window\\.add_version\\(row, &\\(\\), rank, position, state\\).*?window\\.finish_cut\\(cut\\)",
         "spatial observations compare logical positions and scores": "(?s)let RankedPage \\{ rows, resume, footprint: _, meta: _ \\} = page;.*?Answer::Ranked\\(page\\) => \\{\\s*let \\(rows, resume\\) = shown_page\\(page\\);\\s*AnswerValue::Spatial \\{ rows: scored_rows\\(rows\\), resume: resume\\.map\\(\\|at\\| \\(logical_position\\(at\\), at\\.valid_from\\)\\) \\}.*?fn scored_rows.*?\\(ProjectedRow::new\\(row\\), \\*score\\).*?fn logical_position.*?\\(\\*score, \\*cell, id, place\\)",
         "vector replay follows signed ranking from the authenticated shape": "(?s)fn requires_local_signed_replay.*?self\\.aggregate_page \\|\\| matches!\\(self\\.query\\.shape, Shape::Vector .*?Shape::Text .*?Shape::Fuse .*?if self\\.replays_sections\\(def, access, visibility\\) \\{ return Err\\(AnswerReadToken::invalid\\(\\)\\);",
@@ -565,7 +565,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/text.rs",
         "rust/crates/typed-engine/src/text.rs"
       ],
       "require": {
@@ -742,7 +741,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/ordered_merge/page.rs"
+        "rust/crates/typed-engine/src/ordered_merge/page.rs"
       ],
       "require": {
         "The ordered range includes equal place ties only within an unfinished row": "(?s)let ties = match cursor\\.1 \\{\\s*Some\\(at\\) => match lex::compare\\(place, at\\) \\{\\s*Ordering::Greater => true,\\s*Ordering::Equal => within_row,\\s*Ordering::Less => false,\\s*\\},\\s*None => false,\\s*\\};.*?clip\\(range, position_key\\(prefix, cursor\\.0\\), !reverse, ties\\)"
@@ -750,7 +749,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/operators/seek.rs"
+        "rust/crates/typed-engine/src/operators/seek.rs"
       ],
       "require": {
         "An ordered candidate cursor excludes the completed row in its place": "(?s)pub fn after_candidate\\(&mut self, suffix: Vec<u8>, place: Vec<u8>\\) \\{\\s*self\\.cursor = Some\\(OrderedCursor \\{ suffix, place: Some\\(place\\), within_row: false \\}\\);\\s*\\}.*?let \\(lo, hi\\) = match &self\\.cursor \\{\\s*Some\\(after\\) => page::after\\(\\s*\\(lo, hi\\), &prefix\\[\\.\\.suffix_start\\], place, self\\.reverse, \\(after\\.suffix\\.as_slice\\(\\), after\\.place\\.as_deref\\(\\)\\), after\\.within_row,"

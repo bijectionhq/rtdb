@@ -23,7 +23,7 @@
     "proof::licence::ruling": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
     "proof::laws::a_recorded_change_replays_as_before": "verification/verus/write_licence/laws.rs",
     "proof::laws::an_append_is_never_reported_later": "verification/verus/write_licence/laws.rs",
-    "proof::own_write::OwnTable::owner": "rust/crates/typed-model/src/judge/own_write.rs",
+    "proof::own_write::OwnTable::owner": "rust/crates/typed-model/src/bound/own_write.rs",
     "proof::laws::a_put_of_the_judge_is_appended": "verification/verus/write_licence/laws.rs",
     "proof::laws::an_end_of_the_judge_is_appended": "verification/verus/write_licence/laws.rs",
     "proof::laws::a_change_of_an_operation_is_appended": "verification/verus/write_licence/laws.rs"
@@ -225,14 +225,14 @@
       "defect": "`owner` answers `Owner::Bindings` where it must answer `Owner::Bounds` for `Self::Parents | Self::Blocks | Self::Times | Self::Ends | Self::Seeds`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/judge/own_write.rs",
+          "file": "rust/crates/typed-model/src/bound/own_write.rs",
           "find": "Self::Parents | Self::Blocks | Self::Times | Self::Ends | Self::Seeds => Owner::Bounds,",
           "replace": "Self::Parents | Self::Blocks | Self::Times | Self::Ends | Self::Seeds => Owner::Bindings,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/judge/own_write.rs",
+          "file": "rust/crates/typed-model/src/bound/own_write.rs",
           "function": "owner",
           "category": "postcondition not satisfied"
         }

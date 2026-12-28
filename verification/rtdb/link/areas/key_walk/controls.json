@@ -1,56 +1,56 @@
 [
   {
     "name": "reverse_uses_forward_order",
-    "file": "rust/crates/typed-model/src/key_walk.rs",
+    "file": "rust/crates/typed-engine/src/key_walk.rs",
     "find": "if reverse { gt } else { lt }",
     "replace": "if reverse { lt } else { gt }",
     "theorem": "link_directed"
   },
   {
     "name": "range_ignores_start",
-    "file": "rust/crates/typed-model/src/key_walk.rs",
+    "file": "rust/crates/typed-engine/src/key_walk.rs",
     "find": "!below && (unbounded || before_end)",
     "replace": "unbounded || before_end",
     "theorem": "link_in_span"
   },
   {
     "name": "replay_admits_other_keys",
-    "file": "rust/crates/typed-model/src/key_walk.rs",
+    "file": "rust/crates/typed-engine/src/key_walk.rs",
     "find": "ahead || (again && same)",
     "replace": "ahead || again || same",
     "theorem": "link_still_owed"
   },
   {
     "name": "unbounded_ranges_separate",
-    "file": "rust/crates/typed-model/src/key_walk.rs",
+    "file": "rust/crates/typed-model/src/key_span.rs",
     "find": "bounded && !overlaps",
     "replace": "bounded || !overlaps",
     "theorem": "link_disjoint_spec"
   },
   {
     "name": "an_empty_end_closes_the_range",
-    "file": "rust/crates/typed-model/src/key_walk.rs",
+    "file": "rust/crates/typed-engine/src/key_walk.rs",
     "find": "unbounded || ordered",
     "replace": "unbounded && ordered",
     "theorem": "link_open_spec"
   },
   {
     "name": "frontier_leaves_earlier_keys",
-    "file": "rust/crates/typed-model/src/key_walk.rs",
+    "file": "rust/crates/typed-engine/src/key_walk.rs",
     "find": "    !ahead\n",
     "replace": "    ahead\n",
     "theorem": "link_settled_spec"
   },
   {
     "name": "limit_stops_before_lookahead",
-    "file": "rust/crates/typed-model/src/key_walk.rs",
+    "file": "rust/crates/typed-engine/src/key_walk.rs",
     "find": "next < ranges && candidates <= limit { None }",
     "replace": "next < ranges && candidates < limit { None }",
     "theorem": "link_leaves_keys_spec"
   },
   {
     "name": "missing_cursor_ends_the_walk",
-    "file": "rust/crates/typed-model/src/key_walk.rs",
+    "file": "rust/crates/typed-engine/src/key_walk.rs",
     "find": "if left { Some(marked) } else { None }",
     "replace": "if left && marked { Some(marked) } else { None }",
     "theorem": "link_window_end_spec"

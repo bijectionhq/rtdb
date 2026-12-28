@@ -5,12 +5,12 @@ use super::*;
 use read_policy::SliceAction;
 use rtdb_index::{encoding::decode_ordered_entry, section::SignedEntry};
 use rtdb_typed_engine::{
+    operators::seek::{OrderedPage, OrderedRun},
     ordered_merge::{Candidate, OrderedMerge, Steps, order_slices},
     read::{PrimaryColumnarPlan, RowPage, SECTION_PAGE_WORK, empty_columnar_batch, primary_keyset},
     seek::ordered_footprint,
 };
 use rtdb_typed_model::{
-    operators::seek::{OrderedPage, OrderedRun},
     filter::{Filter, Keyset, OrderKey},
     index_projection::ordered_slices,
     planning::SelectionBasis,

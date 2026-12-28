@@ -33,7 +33,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "AD1 ordered binding disclosure requires every selected write label": "fn materialize[^\\n]*[\\s\\S]*?if ops\\.iter\\(\\)\\.flat_map\\(Mutation::binding_refs\\)\\s*\\.any\\(\\|binding\\| !judged\\.writes_label\\(Some\\(&binding\\.place\\)\\)\\)\\s*\\{\\s*return Err\\(Refusal::ProtectedRowUnreadable\\);\\s*\\}\\s*let mut overlay = Overlay::new\\(judged\\);[\\s\\S]*?bind_carrier\\(&overlay,",

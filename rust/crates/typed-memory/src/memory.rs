@@ -21,7 +21,7 @@ use rtdb_typed_model::{
     changes::{change_before_images, erase_notice, feed_end, feed_window, names_series, page::{change_bytes, NativeBudget}, prior_images, range_completeness, retain_latest_rows, span, surviving_slices, CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, ExpiredFeed, FeedWindow, KeyedSelection, LastRestore, PriorImage, PutOrigin, RangeCompleteness, ReceiptedChange, RemovalSeen, Replaced, RowChange, Selected, WhyEnded},
     filter::{PartitionSelection, Predicate, ValidSelect, WitnessSelection},
     index_projection::{index_targets, maintained_keys, staged_projections, Image},
-    interest::{IndexedSelection, Selection}, judge::{judge_step::{retry_route, RetryRoute}, BatchOutcome},
+    interest::{IndexedSelection, Selection}, submit::BatchOutcome,
     model::{Defined, Row, TableName, ValidTime}, query::{Query, Shape},
     read::AdapterOrigin, query_witness::{AnswerErasure, QueryWitness}, reservation::{self, AfterConflict},
     submit::{ChangeError, Evidence, ExpiryEntry, Guard, Head, IndexedGuardBasis, IndexedGuardError, IndexedGuardSelection, Mutation, Recorded, Refusal, RetainedReceipt, SWEEP_PAGE_SIZE, Submit, TableChanges, UnitVersion, Write},
@@ -29,7 +29,7 @@ use rtdb_typed_model::{
 use rtdb_typed_engine::{
     changes::{IntervalErase, IntervalErases, PastRestore}, erase::ErasedUnits,
     interest::{PrefixRows, WitnessInterest},
-    judge::{woken::{self, first_woken}, PreparedBatch, Resolution, SubmitJudge}, read::{self, AnswerWitness, ReadResult},
+    judge::{judge_step::{retry_route, RetryRoute}, woken::{self, first_woken}, PreparedBatch, Resolution, SubmitJudge}, read::{self, AnswerWitness, ReadResult},
     query_witness::QueryReplay, submit::Predecessor, total_basis::TotalBasis,
 };
 
@@ -2582,7 +2582,7 @@ impl MemoryDatabase {
     ) -> BTreeSet<&'t Vec<u8>> {
         let Some(start) = ends_after else {
             return witness.footprint().summary_places().flat_map(|place| {
-                let (from, to) = rtdb_typed_model::operators::seek::place_rows(&place);
+                let (from, to) = rtdb_typed_engine::operators::seek::place_rows(&place);
                 table.rows.range::<Vec<u8>, _>(from..to).map(|(key, _)| key)
             }).collect();
         };
@@ -2608,57 +2608,6 @@ impl MemoryDatabase {
             kept.extend(basis.carries.kept_counts.range(lo..=hi).map(|((_, _, time), count)| KeptCount::new(&place, *time, *count)));
         }
         kept
-    }
-}
-
-struct Sha256Writer {
-    digest: Sha256,
-    buf: [u8; 512],
-    len: usize,
-}
-
-impl Sha256Writer {
-    #[inline]
-    fn new(digest: Sha256) -> Self { Self { digest, buf: [0; 512], len: 0 } }
-
-    #[inline]
-    fn finalize(mut self) -> Digest {
-        if self.len != 0 {
-            self.digest.update(&self.buf[..self.len]);
-        }
-        self.digest.finalize().into()
-    }
-}
-
-impl std::io::Write for Sha256Writer {
-    #[inline]
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        let avail = self.buf.len() - self.len;
-        if bytes.len() <= avail {
-            self.buf[self.len..self.len + bytes.len()].copy_from_slice(bytes);
-            self.len += bytes.len();
-        } else {
-            if self.len != 0 {
-                self.digest.update(&self.buf[..self.len]);
-                self.len = 0;
-            }
-            if bytes.len() >= self.buf.len() {
-                self.digest.update(bytes);
-            } else {
-                self.buf[..bytes.len()].copy_from_slice(bytes);
-                self.len = bytes.len();
-            }
-        }
-        Ok(bytes.len())
-    }
-
-    #[inline]
-    fn flush(&mut self) -> std::io::Result<()> {
-        if self.len != 0 {
-            self.digest.update(&self.buf[..self.len]);
-            self.len = 0;
-        }
-        Ok(())
     }
 }
 
@@ -3038,7 +2987,7 @@ impl Table {
         }
         let Some(places) = self.selected_places(predicate) else { return self.rows.values().for_each(visit) };
         for place in places {
-            let range = rtdb_typed_model::operators::seek::place_rows(place);
+            let range = rtdb_typed_engine::operators::seek::place_rows(place);
             for (_, events) in self.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| rtdb_storage_encoding::index_key::KeySpan::of(&range).reaches(key)) {
                 visit(events);
             }

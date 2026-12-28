@@ -3,7 +3,8 @@
 use crate::gate_step::{Lease, may_stand};
 use crate::head_evidence_w33_step::bound_as;
 use crate::merge_w33_step::{parts_erases, predecessors};
-use crate::replication_w33_step::{Advance, advanced, custody_of, ended_as, requested, stands};
+use crate::ending_step::ended_as;
+use crate::replication_w33_step::{Advance, advanced, custody_of, requested, stands};
 use crate::routes_w33_step::rests_at;
 use crate::simulation_step::published;
 use vstd::prelude::*;

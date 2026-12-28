@@ -14,7 +14,7 @@ pub mod lex_native;
 pub mod algebra_heap;
 pub mod algebra { pub use crate::algebra_heap as heap; }
 
-#[path = "../../../rust/crates/typed-model/src/ordered_merge/selection.rs"]
+#[path = "../../../rust/crates/typed-engine/src/ordered_merge/selection.rs"]
 mod selection;
 #[path = "../../../rust/crates/typed-engine/src/ordered_merge/candidate.rs"]
 mod candidate;

@@ -40,6 +40,8 @@ pub mod bound_step;
 pub mod exposure;
 pub mod ledger;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod own_write;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -56,9 +58,55 @@ pub use bound_key::BoundKey;
 
 use crate::{
     client_write::gate::Owner,
-    judge::own_write::OwnTable,
+    submit::{DeleteValidTime, Write},
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, KEY_PREFIX, Row, TableDef, TableName, TotalBound, ValidTime, Value},
 };
+
+use own_write::{Ended, OwnTable};
+
+impl OwnTable {
+    fn bound_table_named(name: &str) -> Option<Self> {
+        match name {
+            PARENTS => Some(Self::Parents),
+            BLOCKS => Some(Self::Blocks),
+            TIMES => Some(Self::Times),
+            ENDS => Some(Self::Ends),
+            SEEDS => Some(Self::Seeds),
+            _ => None,
+        }
+    }
+
+    /// The own table that `table` names, if any.
+    pub fn named(table: &TableName) -> Option<Self> {
+        let found = Self::bound_table_named(table.name.as_str());
+        if bound_step::own_table_of_name(table.schema == crate::model::OWN, found.is_some()) { found } else { None }
+    }
+
+    pub fn table(self) -> TableName {
+        match self {
+            Self::Parents => bounds_table().table,
+            Self::Blocks => bound_blocks_table().table,
+            Self::Times => bound_times_table().table,
+            Self::Ends => bound_ends_table().table,
+            Self::Seeds => bound_seeds_table().table,
+        }
+    }
+}
+
+impl From<LedgerPut> for Write {
+    fn from(put: LedgerPut) -> Self {
+        let (table, row) = put.into_parts();
+        Self::Put { table: table.table(), row }
+    }
+}
+
+impl Ended {
+    /// The end of the row at `key` over all valid time, which leaves no older version of it to show or to keep. It names no
+    /// unit, because no removal by a client asks for it.
+    pub fn write(self, table: TableName, key: Vec<u8>) -> Write {
+        Write::Delete { table, key, valid: DeleteValidTime::All, units: BTreeSet::new() }
+    }
+}
 
 /// The logical place both tables key their rows at.
 pub const BOUND_PLACE: &[u8] = b"bound";

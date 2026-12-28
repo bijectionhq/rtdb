@@ -39,8 +39,6 @@ pub mod reader_reach;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod read_step;
 pub mod series;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-mod walk_ranges;
 mod work;
 
 pub use crate::primary_order::primary_cmp;

@@ -6,14 +6,14 @@ use rtdb_storage_encoding::{index_key::{KeyRange, ordered_component, successor},
 
 use super::posting::changes_key;
 use super::row_postings::expires_key;
-use crate::key_walk::{disjoint, unit_entry};
+use crate::key_span::{disjoint, unit_entry};
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 use super::posting::{changes_key_spec, position_spec};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use super::row_postings::{expires_spec, units_spec};
 #[cfg(all(verus_keep_ghost, typed_area))]
-use crate::key_walk::{apart, bytes};
+use crate::key_span::{apart, bytes};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_value::big_endian;
 #[cfg(all(verus_keep_ghost, typed_area))]

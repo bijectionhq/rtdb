@@ -1,14 +1,15 @@
 // Pass A `adapter_submit_judge`: laws of the passive submission judge's pure steps
-// (`rust/crates/typed-model/src/judge/judge_step.rs`). `SubmitJudge::{judge, judge_at}`, `selected`,
+// (`rust/crates/typed-engine/src/judge/judge_step.rs`). `SubmitJudge::{judge, judge_at}`, `selected`,
 // `added_expiry`, `guard_conflict`, `HistoryWindow::{bounds, between, judge}` and `table_changes` call these steps, as
 // `shells/{row-expiry,adapter-judge-step,adapter-window}.json` bind. `SubmitJudge::judge` takes its
 // time from the caller's assignment (`SubmitJudge::judge_at`'s closure; the writer's witnessed grant over
 // `rtdb_tx::system_time::assign`, and for an erase `rtdb_tx::time_window::erase_stamp`), whose laws are the `system_time` area's.
 use crate::production::{
-    GuardCheck, GuardRefusal, ReceiptState, ReceiptStep, RetryRoute, retry_route, WindowBounds, WindowDecision, WindowSide,
-    agrees, check_unchanged_basis, counter_expiry, image_in_window, decide_receipt, first_immediate, fold_guards, immediate, judge_within, next_position,
-    retired_basis, valid_between,
+    GuardCheck, GuardRefusal, ReceiptState, ReceiptStep, RetryRoute, retry_route,
+    agrees, check_unchanged_basis, counter_expiry, image_in_window, decide_receipt, first_immediate, fold_guards, immediate, next_position,
+    retired_basis,
 };
+use crate::window_step::{WindowBounds, WindowDecision, WindowSide, judge_within, valid_between};
 use crate::{timestamp::Timestamp, window::{HistoryWindow, lower, micros}};
 use crate::instants::{held_versions_meet, moved, overlaps, shown, through};
 use std::collections::BTreeMap;

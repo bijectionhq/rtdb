@@ -10,9 +10,9 @@ pub mod comparison;
 pub mod lookup;
 #[path = "../../../rust/crates/typed-model/src/maintained/counts.rs"]
 pub mod counts;
-#[path = "../../../rust/crates/typed-model/src/operators/maintained/bags.rs"]
+#[path = "../../../rust/crates/typed-engine/src/operators/maintained/bags.rs"]
 pub mod bags;
-#[path = "../../../rust/crates/typed-model/src/operators/maintained/keyed_bags.rs"]
+#[path = "../../../rust/crates/typed-engine/src/operators/maintained/keyed_bags.rs"]
 pub mod keyed_bags;
 
 mod laws;

@@ -1593,7 +1593,7 @@ fn an_answer_is_recorded_over_a_place_whose_rows_do_not_fit_the_memory_of_the_re
     };
     let (cut, scope, erased) = (db.cut(), ScopeFilter::Database, BTreeSet::new());
     let source = source::MemorySections::new(&db, cut, &scope, &db.state, &db.state.carries, &erased);
-    let place = || vec![rtdb_typed_model::operators::seek::place_rows(b"one")];
+    let place = || vec![rtdb_typed_engine::operators::seek::place_rows(b"one")];
     assert!(complete(source.rows(&data.def, place(), read::RowTime::Cut, &mut source::Budget::new(64 << 10))).unwrap_err().is_memory_exhausted());
 
     let recorded = complete(QueryReplay::record(

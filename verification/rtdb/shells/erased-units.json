@@ -98,7 +98,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs",
         "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
@@ -127,7 +126,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs",
         "rust/crates/typed-engine/src/judge.rs",
         "rust/crates/tx/src/transact/adapter_resolve.rs",
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
@@ -138,7 +136,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs",
         "rust/crates/typed-engine/src/judge.rs",
         "rust/crates/tx/src/transact/adapter_resolve.rs",
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
@@ -236,7 +233,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs",
         "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {

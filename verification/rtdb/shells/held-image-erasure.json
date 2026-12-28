@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "the erase judge selects held versions by the unit posting set": "units\\.iter\\(\\)\\.filter_map\\(\\|unit\\| by_unit\\.get\\(unit\\.as_slice\\(\\)\\)\\)[\\s\\S]*?for source in erased\\.carrying\\(view, &erase\\.units\\)\\? \\{",

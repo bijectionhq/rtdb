@@ -4,6 +4,8 @@
 mod simulation_step;
 #[path = "../../../rust/crates/typed-model/src/replication/replication_w33_step.rs"]
 mod replication_w33_step;
+#[path = "../../../rust/crates/typed-memory/src/replication/ending_step.rs"]
+mod ending_step;
 #[path = "../../../rust/crates/cell-registers/src/records/routes/routes_w33_step.rs"]
 mod routes_w33_step;
 #[path = "../../../rust/crates/cell/src/head_evidence_w33_step.rs"]

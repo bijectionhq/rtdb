@@ -2,7 +2,7 @@ use prost::Message as _;
 use rtdb_storage_encoding::{coord::{LogCut, LogId, Version}, hash::Digest};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
-use rtdb_typed_model::judge::BatchOutcome;
+use rtdb_typed_model::submit::BatchOutcome;
 use rtdb_typed_engine::judge::PreparedBatch;
 use rtdb_typed_model::submit::{
     AddResult, Evidence, Head, Refusal, RetainedReceipt, WindowSide, Write,
