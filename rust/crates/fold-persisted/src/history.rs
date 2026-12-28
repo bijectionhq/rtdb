@@ -1732,7 +1732,9 @@ mod tests {
     #[test]
     fn a_single_log_checkpoints_a_reservation_without_a_placement() {
         use rtdb_format_keys::log_record::reservation::ReservationEvent;
-        use rtdb_typed_model::{filter::{Predicate, ValidSelect}, reservation::{ConflictId, Footprint, Ticket}};
+        use rtdb_typed_model::filter::{Predicate, ValidSelect};
+        use rtdb_tx_contract::reservation::ticket::ConflictId;
+        use rtdb_tx_contract::reservation::Footprint;
         use rtdb_schema::model::TableName;
 
         let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(10) }, HostRegisters::default()).unwrap();
@@ -1753,19 +1755,16 @@ mod tests {
         let reopened = DbHead::restore(&held.snapshots().unwrap(), &inventory).unwrap();
         let reservations = reopened.reservation_register();
         assert!(!reopened.placed());
-        let ticket = Ticket::new([1; 16], 12, Timestamp(90));
-        assert_eq!(reservations.reopen_local_book(Timestamp(20), 0).unwrap().admit([1; 16], [1; 32], Some(&ticket), Timestamp(20)), Ok(Some(12)));
-        let forged = Ticket::new([1; 16], 12, Timestamp(91));
-        assert!(reservations.reopen_local_book(Timestamp(20), 0).unwrap().admit([1; 16], [1; 32], Some(&forged), Timestamp(20)).is_err());
+        let (sequence, live) = reservations.live_turns(Timestamp(20), 0).next().unwrap();
+        assert_eq!((sequence, live.principal, live.lapse), (12, [1; 32], 90));
 
         let ended = reopened.fold_reservation(
             &ReservationRecord { sequence: 12, event: ReservationEvent::Ended },
         ).unwrap();
         let restored = DbHead::restore(&ended.snapshots().unwrap(), &inventory).unwrap();
         let reservations = restored.reservation_register();
-        let book = reservations.reopen_local_book(Timestamp(90), 0).unwrap();
-        assert_eq!(book.sequence(), 12);
-        assert!(book.is_empty());
+        assert_eq!(reservations.issued_floor(), 12);
+        assert_eq!(reservations.reservations().count(), 0);
         assert_eq!(reservations.reservation_redemption(ConflictId { predecessor: 8, attempt: [3; 32] }).unwrap().lease_micros, 80);
     }
 

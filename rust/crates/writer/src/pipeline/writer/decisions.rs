@@ -264,14 +264,14 @@ struct OrderedMember {
     writer_epoch: AppendAuthority,
     stream: FrameCoordinates,
     member_clock: MemberClock,
-    checked: Option<rtdb_typed_model::reservation::Check>,
+    checked: Option<rtdb_tx::reservation::book::Check>,
     kernel: Option<Request>,
     features: &'static [&'static str],
 }
 
 struct OrderedReads<'a> {
     admission: Admission,
-    checked: Option<rtdb_typed_model::reservation::Check>,
+    checked: Option<rtdb_tx::reservation::book::Check>,
     kernel: Option<Request>,
     frame: Frame,
     now: Timestamp,
@@ -1324,7 +1324,7 @@ async fn resolve_reads(
     round: ReadRound,
     mut admission: Admission,
     answer_replays: Option<&Arc<rtdb_tx::transact::answer_replay::AnswerReplays>>,
-    reservation: Option<&rtdb_typed_model::reservation::Check>,
+    reservation: Option<&rtdb_tx::reservation::book::Check>,
     kernel: &Request,
     context: rtdb_tx::decide::DecisionContext<'_>,
     resident: Option<&HeadState>,
@@ -1395,11 +1395,11 @@ impl ReadRound {
 
 /// A held candidate is decided over the same read set as its effects, before taking its position.
 fn order_local_candidate(
-    candidate: &UnpublishedDecision, reservation: Option<&rtdb_typed_model::reservation::Check>, reads: &ReadSet, base: &HeadState,
+    candidate: &UnpublishedDecision, reservation: Option<&rtdb_tx::reservation::book::Check>, reads: &ReadSet, base: &HeadState,
 ) -> Result<()> {
     let Some(check) = reservation else { return Ok(()) };
     if member_step::reservation_expired(candidate.cut().system_time.0, check.lapse.map(|end| end.0)) {
-        return Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed_model::reservation::Refusal::Expired));
+        return Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_tx_contract::reservation::ticket::Refusal::Expired));
     }
     if check.rivals.is_empty() { return Ok(()); }
     let at = candidate.cut().basis.position();
@@ -1724,7 +1724,7 @@ impl WriterCore {
             && let Some(ticket) = request.turn().and_then(|turn| turn.attempt.as_ref())
         {
             if decisions_w29_step::ticket_lapsed(self.reservation_now().0, ticket.lapse().0) {
-                return Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed_model::reservation::Refusal::Expired));
+                return Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_tx_contract::reservation::ticket::Refusal::Expired));
             }
             let writer = self.authority()?;
             self.writes().append_control(writer, Record::Reservation(ReservationRecord {
@@ -2114,7 +2114,7 @@ pub(super) mod tests {
         let mut displaced = cell.writer(DATABASE, 1).await;
         displaced.apply_transaction(&put(1, 1, "original")).await.unwrap();
         let request = put(2, 2, "applied by the successor");
-        let refusal = || Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed_model::reservation::Refusal::Expired));
+        let refusal = || Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_tx_contract::reservation::ticket::Refusal::Expired));
         let Err(owned) = displaced.answer_decided(&request, refusal()).await else { panic!("a refusal stays one") };
         assert!(!owned.prior_use_unknown(), "the owner of the head holds every record of the key");
 
@@ -2385,7 +2385,7 @@ pub(super) mod tests {
         let next = writer.next;
         let witnessed = writer.log.time_window().await.unwrap();
         let grant = writer.grant_witnessed(stream, &witnessed, witnessed.upper(), rtdb_tx::time_window::TimeWindow::OPEN).unwrap();
-        let reservation = rtdb_typed_model::reservation::Check { lapse: Some(grant.time.assigned().unwrap()), ..Default::default() };
+        let reservation = rtdb_tx::reservation::book::Check { lapse: Some(grant.time.assigned().unwrap()), ..Default::default() };
         let (head, keys) = writer.pipeline.read_keys_for(&kernel, None).unwrap();
         let reads = ReadRound::missing(&head, keys);
         let claims = VerifiedClaims::default();
@@ -2399,7 +2399,7 @@ pub(super) mod tests {
             &writer.pipeline, head, &database.buffers, reads, admission, None, Some(&reservation), &kernel, context, None, Preparation::Pinned,
         ).await.err().expect("the reservation expires at the decision time");
 
-        let expired = rtdb_tx_contract::reservation::reservation_refused(rtdb_typed_model::reservation::Refusal::Expired);
+        let expired = rtdb_tx_contract::reservation::reservation_refused(rtdb_tx_contract::reservation::ticket::Refusal::Expired);
         assert_eq!(refused.code, expired.code);
         assert_eq!(refused.message, expired.message);
         assert!(!writer.pipeline.is_deciding(&TxKey { namespace: None, key: rejected.key.clone() }));

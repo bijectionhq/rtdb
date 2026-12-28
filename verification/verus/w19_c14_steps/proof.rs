@@ -22,8 +22,10 @@ mod scalar_key_step;
 mod schema_step;
 #[path = "../../../rust/crates/query-scan/src/visibility_step.rs"]
 mod visibility_step;
-#[path = "../../../rust/crates/typed-model/src/reservation_step.rs"]
+#[path = "../../../rust/crates/tx-contract/src/reservation/conflict_step.rs"]
 mod reservation_step;
+#[path = "../../../rust/crates/tx/src/reservation/touch.rs"]
+mod touch;
 #[path = "../../../rust/crates/domain/src/name_validation_step.rs"]
 mod name_validation_step;
 

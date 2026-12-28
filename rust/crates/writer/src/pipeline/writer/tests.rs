@@ -86,7 +86,8 @@ async fn a_wall_years_ahead_ends_no_live_turn() {
     use std::{num::{NonZeroU32, NonZeroU64}, sync::atomic::{AtomicI64, Ordering}};
     use crate::test_support::{Cell, DATABASE};
     use rtdb_schema::model::TableName;
-    use rtdb_typed_model::reservation::{AfterConflict, Limits, DecidingConflict, Footprint};
+    use rtdb_tx_contract::reservation::ticket::AfterConflict;
+    use rtdb_tx_contract::reservation::{Limits, DecidingConflict, Footprint};
     const START: i64 = 1_000_000_000;
     const MINUTE: i64 = 60_000_000;
 
@@ -528,11 +529,9 @@ async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
     use std::num::{NonZeroU32, NonZeroU64};
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed_model::{
-        filter::{Predicate, ValidSelect},
-        reservation::{AfterConflict, Limits, DecidingConflict, Footprint, Ticket, Turn},
-        submit::Evidence,
-    };
+    use rtdb_typed_model::{filter::{Predicate, ValidSelect}, submit::Evidence};
+    use rtdb_tx_contract::reservation::ticket::{AfterConflict, Ticket};
+    use rtdb_tx_contract::reservation::{Limits, DecidingConflict, Footprint, Turn};
     use rtdb_schema::model::TableName;
     use rtdb_storage_encoding::coord::{DatabaseId, LogId};
 
@@ -1595,11 +1594,9 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
     use std::num::{NonZeroU32, NonZeroU64};
     use crate::test_support::{Cell, DATABASE};
     use super::super::tests::{adapter_definition, adapter_put, adapter_table};
-    use rtdb_typed_model::{
-        filter::{Predicate, ValidSelect},
-        reservation::{AfterConflict, Limits, DecidingConflict, Footprint},
-        submit::{Evidence, Mutation, Submit},
-    };
+    use rtdb_typed_model::{filter::{Predicate, ValidSelect}, submit::{Evidence, Mutation, Submit}};
+    use rtdb_tx_contract::reservation::ticket::AfterConflict;
+    use rtdb_tx_contract::reservation::{Limits, DecidingConflict, Footprint};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;

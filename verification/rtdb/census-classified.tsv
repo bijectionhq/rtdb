@@ -37176,17 +37176,17 @@ rust/crates/history/src/replication/observation.rs	unit_id	shell	hands the unit 
 rust/crates/history/src/replication/observation.rs	validate	shell	is_page decides over the size and is_of_scope over the units
 rust/crates/history/src/replication/observation.rs	with_observation	shell	hands the observation of with_capture on
 rust/crates/history/src/replication/observation.rs	within_budget	shell	turns the one refusal of a budget into None
-rust/crates/typed-model/src/reservation.rs	changed	shell	checks replacements, applies row_conflict and supplies posting_read to the signed dependency matcher
-rust/crates/typed-model/src/reservation.rs	codec	shell	applies the bounded fixed-width footprint codec and maps its refusals
-rust/crates/typed-model/src/reservation.rs	decode	shell	adapts the authenticated header codec to the guard and payload checks in reservation_step
-rust/crates/typed-model/src/reservation.rs	decode_all	shell	applies the bounded fixed-width footprint codec and maps its refusals
-rust/crates/typed-model/src/reservation.rs	defer	shell	Finds the first rival touched by the decision and returns the earlier of the two lapses.
-rust/crates/typed-model/src/reservation.rs	encode	shell	adapts the authenticated header codec to the guard and payload checks in reservation_step
-rust/crates/typed-model/src/reservation.rs	encode_all	shell	applies the bounded fixed-width footprint codec and maps its refusals
-rust/crates/typed-model/src/reservation.rs	footprint	shell	hands out the held footprint or the held refusal
-rust/crates/typed-model/src/reservation.rs	image_touch	shell	checks the prepared spatial tests on each image and projects signed rows into touches, returning no verdict on a read error
-rust/crates/typed-model/src/reservation.rs	predicate	shell	borrows the predicate shared by both footprint variants
-rust/crates/typed-model/src/reservation.rs	widened	shell	collects the named tables and sections and materializes whole table and range predicates
+rust/crates/tx/src/reservation.rs	changed	shell	checks replacements, applies row_conflict and supplies posting_read to the signed dependency matcher
+rust/crates/tx/src/reservation.rs	codec	shell	applies the bounded fixed-width footprint codec and maps its refusals
+rust/crates/tx/src/reservation.rs	decode	shell	adapts the authenticated header codec to the guard and payload checks in reservation_step
+rust/crates/tx/src/reservation.rs	decode_all	shell	applies the bounded fixed-width footprint codec and maps its refusals
+rust/crates/tx/src/reservation.rs	defer	shell	Finds the first rival touched by the decision and returns the earlier of the two lapses.
+rust/crates/tx/src/reservation.rs	encode	shell	adapts the authenticated header codec to the guard and payload checks in reservation_step
+rust/crates/tx/src/reservation.rs	encode_all	shell	applies the bounded fixed-width footprint codec and maps its refusals
+rust/crates/tx/src/reservation.rs	footprint	shell	hands out the held footprint or the held refusal
+rust/crates/tx/src/reservation.rs	image_touch	shell	checks the prepared spatial tests on each image and projects signed rows into touches, returning no verdict on a read error
+rust/crates/tx/src/reservation.rs	predicate	shell	borrows the predicate shared by both footprint variants
+rust/crates/tx/src/reservation.rs	widened	shell	collects the named tables and sections and materializes whole table and range predicates
 rust/crates/typed-model/src/seek.rs	aggregate_prefix	shell	decodes the projected fields and optional id and passes the unread suffix to consumed
 rust/crates/typed-model/src/seek.rs	digest	shell	names a unit by its key id
 rust/crates/typed-model/src/seek.rs	digest_entries_at	shell	orders the borrowed places by length and bytes for reach::unit_ranges

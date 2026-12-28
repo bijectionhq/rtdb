@@ -2,6 +2,10 @@
 
 Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed-model`, `rtdb-query`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
 
+The reservation ticket, sealed conflict and encoded footprint belong to `rtdb-tx-contract`.
+The persisted journal reports its issued floor, restore fence and live turns.
+Only `rtdb-tx` rebuilds the book, admits a ticket and judges whether a candidate must yield.
+
 ## Transaction transport
 
 The adapter owns the single v1 transaction request, status request and receipt.

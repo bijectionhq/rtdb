@@ -895,7 +895,7 @@ impl WriterHandle {
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed_model::submit::Submit,
         grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
-        turn: rtdb_typed_model::reservation::Turn, work: Option<rtdb_query::submit::SubmitWork>, options: AdapterSubmitOptions,
+        turn: rtdb_tx_contract::reservation::Turn, work: Option<rtdb_query::submit::SubmitWork>, options: AdapterSubmitOptions,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_with_premises(epoch, principal, submit, grant, visibility, turn, work, options,
             None).await
@@ -904,7 +904,7 @@ impl WriterHandle {
     pub async fn adapter_submit_with_premises(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed_model::submit::Submit,
         grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
-        turn: rtdb_typed_model::reservation::Turn, work: Option<rtdb_query::submit::SubmitWork>, options: AdapterSubmitOptions,
+        turn: rtdb_tx_contract::reservation::Turn, work: Option<rtdb_query::submit::SubmitWork>, options: AdapterSubmitOptions,
         expected_incarnation: Option<rtdb_typed_model::submit::DatabaseIncarnation>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         maintenance_authority::require_public_submit(&submit).map_err(Anomaly::with_prior_use_unknown)?;

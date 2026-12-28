@@ -13064,3 +13064,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Check the ledger, erasure, writer, database, hosted and adapter feature sets.
   Run archive decoding, durable and volatile settlement, erasure certificate, pending and unproven attestation, and retirement cases.
   Recheck Verus w22_c18_steps, w31_c05_steps, the in-place controls, embedded_wal links, adapter-controls and erase-retirement shell coverage.
+
+- refactor(tx): split the reservation contract from ordering and recovery (unverified)
+  Check the feature combinations for tx-contract, tx, fold-persisted, cell-bridge, writer and database.
+  Exercise authenticated conflict decoding, footprint widening, expiry, ticket admission after journal replay, restore fencing, lapse and writer deferral.
+  Review the reservation_book, widened_turn, canonical_codec, footprint_touch and w19_c14_steps harnesses, in-place controls, census and reservation shell checks.

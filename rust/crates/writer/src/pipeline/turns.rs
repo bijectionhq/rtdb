@@ -4,7 +4,9 @@
 //! The caller's deadline can only shorten the attempt lease.
 
 use rtdb_fold_persisted::history::{DbHead, RestoreCoverage};
-use rtdb_typed_model::reservation::{AfterConflict, Check, Grant, Refusal, Succession, Turn};
+use rtdb_tx::reservation::book::Check;
+use rtdb_tx_contract::reservation::ticket::{AfterConflict, Grant, Refusal, Succession};
+use rtdb_tx_contract::reservation::Turn;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -29,12 +31,12 @@ pub struct ReservationLimitsSource {
 
 impl ReservationLimitsSource {
     /// A policy fixed for the life of the authority (`None`: reservations are disabled).
-    pub fn fixed(limits: Option<rtdb_typed_model::reservation::Limits>) -> Self {
+    pub fn fixed(limits: Option<rtdb_tx_contract::reservation::Limits>) -> Self {
         Self { policy: crate::ReservationPolicy::Fixed(limits), cell: None, db: rtdb_store::register::Db(uuid::Uuid::nil()) }
     }
 
     /// The database's mounted ordering policy.
-    pub async fn read(&self) -> Result<Option<rtdb_typed_model::reservation::Limits>> {
+    pub async fn read(&self) -> Result<Option<rtdb_tx_contract::reservation::Limits>> {
         match &self.policy {
             crate::ReservationPolicy::Fixed(limits) => Ok(*limits),
             crate::ReservationPolicy::Controlled(reader) => {
@@ -65,7 +67,7 @@ impl super::WriterCore {
         &mut self, epoch: u64, conflict: AfterConflict, deadline: Timestamp,
     ) -> Result<Grant> {
         use rtdb_format_keys::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
-        use rtdb_typed_model::reservation::Footprint;
+        use rtdb_tx_contract::reservation::Footprint;
         use rtdb_fold_persisted::history::RedemptionState;
         use rtdb_value::error::Anomaly;
 
@@ -96,12 +98,12 @@ impl super::WriterCore {
         let judged = Self::fold_conflict_lapses(&head.meta, &records)?;
         // From here on no clock ends a turn: every one without a recorded end is charged.
         let reservations = judged.reservation_register();
-        let mut book = reservations.reopen_local_book(now, incarnation)?;
+        let mut book = rtdb_tx::reservation::reopen_local_book(reservations, now, incarnation)?;
         book.resume_above(head.ordering_position());
         // An erase ordered after the decision can cover a key this footprint names, and an acknowledged erase waits only for
         // the turns from before it. So this turn holds whole tables and names no key (spec/erasure.allium
         // `PurgeWaitsForTurns`). Its holder loses nothing; the other writers of those tables wait until it ends or lapses.
-        let conflict = if head.reflects_erase_above(deciding.predecessor) { conflict.widened() } else { conflict };
+        let conflict = if head.reflects_erase_above(deciding.predecessor) { rtdb_tx::reservation::widen(conflict) } else { conflict };
         let footprint = Footprint::encode_all(conflict.footprint().map_err(rtdb_tx_contract::reservation::reservation_refused)?)
             .map_err(rtdb_tx_contract::reservation::reservation_refused)?;
         let principal = conflict.principal();
@@ -135,7 +137,7 @@ impl super::WriterCore {
     }
 
     fn require_conflict_origin(
-        head: &rtdb_fold_persisted::head::HeadState, conflict: &AfterConflict, deciding: rtdb_typed_model::reservation::ConflictId,
+        head: &rtdb_fold_persisted::head::HeadState, conflict: &AfterConflict, deciding: rtdb_tx_contract::reservation::ticket::ConflictId,
     ) -> Result<()> {
         let basis = head.cut().basis;
         let same_database = conflict.database() == basis.database_id();
@@ -149,7 +151,7 @@ impl super::WriterCore {
     }
 
     fn require_conflict_history(
-        head: &rtdb_fold_persisted::head::HeadState, conflict: &AfterConflict, deciding: rtdb_typed_model::reservation::ConflictId,
+        head: &rtdb_fold_persisted::head::HeadState, conflict: &AfterConflict, deciding: rtdb_tx_contract::reservation::ticket::ConflictId,
     ) -> Result<()> {
         let basis = head.cut().basis;
         let incarnation = head.incarnation();
@@ -218,7 +220,7 @@ impl super::WriterCore {
         Ok(())
     }
 
-    async fn reservation_limits(&self) -> Result<Option<rtdb_typed_model::reservation::Limits>> {
+    async fn reservation_limits(&self) -> Result<Option<rtdb_tx_contract::reservation::Limits>> {
         self.reservation_limits_source().read().await
     }
 
@@ -240,7 +242,7 @@ impl super::WriterCore {
         let head = self.applied_head()?;
         let basis = head.cut().basis;
         let incarnation = head.incarnation();
-        let mut book = head.meta.reservation_register().reopen_local_book(now, incarnation)?;
+        let mut book = rtdb_tx::reservation::reopen_local_book(head.meta.reservation_register(), now, incarnation)?;
         if let Some(succession) = turn.attempt.as_ref().and_then(|ticket| succession(&head.meta, ticket.database())) {
             book.succeed(succession);
         }

@@ -18,7 +18,7 @@ verus = [
     "rtdb-domain/verus",
     "rtdb-log/verus",
     "rtdb-store/verus",
-    "rtdb-typed-model/verus",
+    "rtdb-tx-contract/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
     "rtdb-writer?/verus",
@@ -30,7 +30,7 @@ rtdb-cell-registers.workspace = true
 rtdb-domain.workspace = true
 rtdb-log.workspace = true
 rtdb-store.workspace = true
-rtdb-typed-model.workspace = true
+rtdb-tx-contract.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true

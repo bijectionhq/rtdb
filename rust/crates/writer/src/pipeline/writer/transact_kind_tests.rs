@@ -93,7 +93,8 @@ fn a_transaction_that_is_not_one_typed_submit_is_a_write() {
 fn erasure_validation_and_dedicated_turns_each_block_burst_entry() {
     use super::super::tests::{put, request, table as native_table};
     use rtdb_storage_encoding::id::EntityId;
-    use rtdb_typed_model::reservation::{Ticket, Turn};
+    use rtdb_tx_contract::reservation::ticket::Ticket;
+    use rtdb_tx_contract::reservation::Turn;
 
     let batchable = |request| Work {
         request, origin: Origin::Local(oneshot::channel().0), claims: VerifiedClaims::default(),

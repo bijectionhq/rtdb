@@ -2226,7 +2226,8 @@ async fn a_serial_submit_replays_an_applied_receipt_after_its_basis_ends() {
 #[tokio::test]
 async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_replays_its_receipt() {
     use std::num::{NonZeroU32, NonZeroU64};
-    use rtdb_typed_model::reservation::{AfterConflict, Limits, DecidingConflict, Footprint, Turn};
+    use rtdb_tx_contract::reservation::ticket::AfterConflict;
+    use rtdb_tx_contract::reservation::{Limits, DecidingConflict, Footprint, Turn};
     use rtdb_tx::transact::GuardedWrite;
 
     let cell = Cell::new();
@@ -2299,8 +2300,9 @@ async fn a_table_drop_yields_to_the_turn_of_another_caller() {
 }
 
 /// A conflict of [`PRINCIPAL`] at the head of `writer` over the adapter row `id`.
-fn conflict_over(writer: &WriterCore, id: &[u8]) -> rtdb_typed_model::reservation::AfterConflict {
-    use rtdb_typed_model::reservation::{AfterConflict, DecidingConflict, Footprint};
+fn conflict_over(writer: &WriterCore, id: &[u8]) -> rtdb_tx_contract::reservation::ticket::AfterConflict {
+    use rtdb_tx_contract::reservation::ticket::AfterConflict;
+    use rtdb_tx_contract::reservation::{DecidingConflict, Footprint};
 
     let head = writer.head();
     let basis = head.cut().basis;
@@ -2317,7 +2319,7 @@ fn long_turns() -> crate::ReservationPolicy { turns_of(3_600_000_000) }
 
 fn turns_of(lease_micros: u64) -> crate::ReservationPolicy {
     use std::num::{NonZeroU32, NonZeroU64};
-    use rtdb_typed_model::reservation::{Limits};
+    use rtdb_tx_contract::reservation::{Limits};
 
     crate::ReservationPolicy::Fixed(Some(Limits {
         attempt_lease_micros: NonZeroU64::new(lease_micros).unwrap(),
@@ -2394,7 +2396,7 @@ async fn a_grant_waits_until_the_end_of_every_turn_is_recorded() {
 /// that root: a late commit is refused, and a repeated redemption answers the original grant.
 #[tokio::test]
 async fn a_root_holds_no_lapsed_turn_and_a_writer_opened_from_it_still_refuses_and_replays() {
-    use rtdb_typed_model::reservation::Turn;
+    use rtdb_tx_contract::reservation::Turn;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2538,7 +2540,7 @@ async fn a_suspended_database_leaves_a_lapsed_turn_for_the_first_flush_after_its
 /// erase, and the turn stays until it lapses.
 #[tokio::test]
 async fn an_erase_under_a_dedicated_turn_passes_a_suspension_and_leaves_the_turn_to_lapse() {
-    use rtdb_typed_model::reservation::Turn;
+    use rtdb_tx_contract::reservation::Turn;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2621,7 +2623,7 @@ async fn a_live_pin_from_before_an_erase_does_not_hold_its_review() {
 #[tokio::test]
 async fn a_conflict_from_before_an_erase_redeems_for_a_turn_that_names_no_key() {
     use rtdb_erasure::ImageStanding;
-    use rtdb_typed_model::reservation::Turn;
+    use rtdb_tx_contract::reservation::Turn;
     use rtdb_tx::transact::GuardedWrite;
 
     let cell = Cell::new();
@@ -2675,7 +2677,7 @@ async fn a_conflict_from_before_an_erase_redeems_for_a_turn_that_names_no_key() 
 async fn a_conflict_from_before_an_inherited_erase_redeems_for_a_turn_that_names_no_key() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_tx::transact::GuardedWrite;
-    use rtdb_typed_model::reservation::Turn;
+    use rtdb_tx_contract::reservation::Turn;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2806,7 +2808,8 @@ async fn an_undone_key_stays_used_through_nested_restores_and_compaction() {
 #[tokio::test]
 async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn() {
     use std::num::{NonZeroU32, NonZeroU64};
-    use rtdb_typed_model::reservation::{AfterConflict, Limits, DecidingConflict, Footprint, Turn};
+    use rtdb_tx_contract::reservation::ticket::AfterConflict;
+    use rtdb_tx_contract::reservation::{Limits, DecidingConflict, Footprint, Turn};
     use rtdb_value::error::OutcomeEffect;
 
     let cell = Cell::new();
@@ -2900,10 +2903,9 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     use std::num::NonZeroU64;
     use rtdb_writer_index::publication::PublicationAdmission;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed_model::{
-        reservation::{AfterConflict, Limits, DecidingConflict, Footprint, Turn},
-        submit::SubmitGrant,
-    };
+    use rtdb_tx_contract::reservation::ticket::AfterConflict;
+    use rtdb_tx_contract::reservation::{Limits, DecidingConflict, Footprint, Turn};
+    use rtdb_typed_model::submit::SubmitGrant;
     use rtdb_value::error::OutcomeEffect;
 
     let cell = Cell::new();
@@ -2977,14 +2979,15 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
 #[tokio::test(start_paused = true)]
 async fn a_fork_refuses_the_ticket_and_the_conflict_of_its_parent_by_name() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_typed_model::reservation::{AfterConflict, DecidingConflict, Ticket, Turn};
+    use rtdb_tx_contract::reservation::ticket::{AfterConflict, Ticket};
+    use rtdb_tx_contract::reservation::{DecidingConflict, Turn};
     use rtdb_value::error::OutcomeEffect;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut root, _) = writer_with_history(&cell).await;
     let (mut writer, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(rtdb_typed_model::reservation::Limits {
+    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(rtdb_tx_contract::reservation::Limits {
         attempt_lease_micros: std::num::NonZeroU64::MIN,
     }));
     let (parent, before) = (*DATABASE.as_bytes(), writer.head().cut());
@@ -3014,7 +3017,8 @@ async fn a_fork_refuses_the_ticket_and_the_conflict_of_its_parent_by_name() {
 async fn the_open_writer_keeps_its_birth_ordering_provision_for_first_grants() {
     use std::{num::{NonZeroU32, NonZeroU64}, sync::Mutex};
     use rtdb_store::register::{Cell as CellName, Db};
-    use rtdb_typed_model::reservation::{AfterConflict, Limits, DecidingConflict, Footprint};
+    use rtdb_tx_contract::reservation::ticket::AfterConflict;
+    use rtdb_tx_contract::reservation::{Limits, DecidingConflict, Footprint};
 
     struct Policy(Mutex<Option<Limits>>);
 

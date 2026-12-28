@@ -29,6 +29,7 @@ pub(crate) mod log_entry_step;
 pub mod record_effect;
 pub mod follower;
 pub mod replay;
+pub mod reservation;
 pub mod restore_proof;
 pub mod adapter;
 pub mod publication;

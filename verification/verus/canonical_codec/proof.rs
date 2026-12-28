@@ -26,7 +26,7 @@ pub mod edge_page;
 pub mod birth_root;
 #[path = "../../../rust/crates/unit-store/src/birth_records/stored.rs"]
 pub mod family_birth;
-#[path = "../../../rust/crates/typed-model/src/reservation/stored.rs"]
+#[path = "../../../rust/crates/tx-contract/src/reservation/stored.rs"]
 pub mod conflict_header;
 #[path = "../../../rust/crates/query/src/sections/text/stored.rs"]
 pub mod posting_suffix;

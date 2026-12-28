@@ -194,12 +194,12 @@ impl GuardedWrite {
     }
 
     /// The reservation turn the decision is ordered by, `None` for a request without a typed submission.
-    pub fn turn(&self) -> Option<&rtdb_typed_model::reservation::Turn> {
+    pub fn turn(&self) -> Option<&rtdb_tx_contract::reservation::Turn> {
         self.adapter.as_ref().map(|adapter| &adapter.turn)
     }
 
     /// The ticket held by this submission, when it has a dedicated attempt.
-    pub fn ticket(&self) -> Option<&rtdb_typed_model::reservation::Ticket> {
+    pub fn ticket(&self) -> Option<&rtdb_tx_contract::reservation::ticket::Ticket> {
         self.turn()?.attempt.as_ref()
     }
 

@@ -1,197 +1,107 @@
-//! Passive ordering of one-attempt reservations over typed guard footprints.
-//!
-//! The ordering owner holds the [`Book`]: the embedded database holds its own, and a database of shards holds one at home,
-//! whose sequence is home's authority across every owner (SHARD-v2 R40). The optional ticket travels to that authority.
-
-#[path = "reservation_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod reservation_step;
+//! Rebuild and judge the ordering owner's live reservation book.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bincode::Options;
-use rtdb_index::section::{IndexDelta, SectionKey, Sign, SignedEntry};
+use rtdb_fold_persisted::history::ReservationRegister;
+use rtdb_index::section::{IndexDelta, SectionKey, SignedEntry};
 use rtdb_index_witness::{footprint::{Effect, Use}, touch::{Asked, touches}, witness::DerivedFootprint};
-use serde::{Deserialize, Serialize};
-use rtdb_storage_encoding::{hash::Digest, index_key::{KeyRange, KeySpan, prefix_range}};
-use {rtdb_value::{codec::{CanonicalCodec, image}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
-
-use crate::{filter::Predicate, submit::TableChanges, summary_witness::SummaryWitness};
 use rtdb_schema::model::TableName;
+use rtdb_fold_persisted::errors::RESERVATION_INVALID;
+use rtdb_tx_contract::reservation::{Footprint, Limits, ticket::{self, AfterConflict}};
+use rtdb_typed_model::{filter::Predicate, submit::TableChanges};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+
+use book::{Book, Check, Reservation};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod named;
 #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index in bounds and every sum in range.")]
-mod book;
-#[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index in bounds and every sum in range.")]
+pub mod book;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod stored;
+mod touch;
 
-pub use book::{AfterConflict, Book, Check, ConflictId, Grant, Refusal, Reservation, RestoreFence, Rival, Succession, Ticket};
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
-pub struct Limits {
-    pub attempt_lease_micros: std::num::NonZeroU64,
-}
-
-/// A hosted decision's authenticated input for the next attempt's reservation.
-/// The adapter seals these bytes under a database-bound purpose before returning them to the caller.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DecidingConflict {
-    pub database: [u8; 16],
-    pub principal: Digest,
-    pub scope: Digest,
-    pub incarnation: u64,
-    pub position: u64,
-    pub attempt: Digest,
-    pub guard: usize,
-}
-
-impl DecidingConflict {
-    pub const HEADER_BYTES: usize = reservation_step::header_bytes();
-
-    /// Bounds encoding work and keeps the raw footprint out of the public reply.
-    pub fn encode(&self, footprint: &[u8]) -> Result<Vec<u8>, Refusal> {
-        let guard = reservation_step::encode_guard(self.guard, footprint.len() as u64, MAX_FOOTPRINT_BYTES)
-            .ok_or(Refusal::InvalidFootprint)?;
-        let mut bytes = image(&stored::ConflictHeader {
-            database: self.database,
-            principal: self.principal,
-            scope: self.scope,
-            incarnation: self.incarnation,
-            position: self.position,
-            attempt: self.attempt,
-            guard,
-        });
-        bytes.extend_from_slice(footprint);
-        Ok(bytes)
+/// Reconstructs the ordering authority from the journal at the witnessed instant.
+pub fn reopen_local_book(register: &ReservationRegister, now: Timestamp, incarnation: u64) -> Result<Book> {
+    let mut book = Book::default();
+    book.resume_above(register.issued_floor());
+    if let Some(fence) = register.reservation_fence() {
+        book.fence(fence);
     }
-
-    /// Decodes a conflict payload after the caller has authenticated its seal and purpose.
-    pub fn decode(bytes: &[u8]) -> Result<(Self, &[u8]), Refusal> {
-        let (header, footprint) = stored::ConflictHeader::restore(bytes).map_err(|_| Refusal::InvalidFootprint)?;
-        let guard = reservation_step::decode_guard(header.guard, footprint.len() as u64, MAX_FOOTPRINT_BYTES)
-            .ok_or(Refusal::InvalidFootprint)?;
-        let evidence = Self {
-            database: header.database,
-            principal: header.principal,
-            scope: header.scope,
-            incarnation: header.incarnation,
-            position: header.position,
-            attempt: header.attempt,
-            guard,
-        };
-        Ok((evidence, footprint))
-    }
-}
-
-impl AfterConflict {
-    /// Constructs the hosted reservation input from the authenticated deciding attempt.
-    pub fn admitted(evidence: DecidingConflict, footprint: Vec<Footprint>) -> Self {
-        Self::new(evidence.database, evidence.principal, evidence.incarnation, Ok(footprint))
-            .redeeming(ConflictId { predecessor: evidence.position, attempt: evidence.attempt })
-    }
-
-    /// The footprint the reservation will hold, or why the attempt has none.
-    pub fn footprint(&self) -> Result<&[Footprint], Refusal> { self.footprint.as_deref().map_err(|refusal| *refusal) }
-
-    /// This conflict over every row and index entry its footprint could depend on ([`Footprint::widened`]).
-    pub fn widened(mut self) -> Self {
-        self.footprint = self.footprint.map(|footprint| Footprint::widened(&footprint));
-        self
-    }
-}
-
-/// The most bytes of one reservation's encoded footprint a durable record carries or a decode reads.
-pub const MAX_FOOTPRINT_BYTES: u64 = reservation_step::footprint_limit();
-
-/// One guard of a conflicting attempt, as a reservation holds it: the rows a predicate selects, or a signed dependency.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub enum Footprint {
-    Predicate(Predicate),
-    Signed { predicate: Predicate, dependency: DerivedFootprint<SummaryWitness> },
-}
-
-impl Footprint {
-    fn codec() -> impl bincode::Options { bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes().with_limit(MAX_FOOTPRINT_BYTES) }
-
-    /// The canonical bytes of a reservation's footprint, which home's durable book carries as a record (SHARD-v2 R40): a
-    /// footprint that does not fit [`MAX_FOOTPRINT_BYTES`] has none, and is refused [`Refusal::InvalidFootprint`].
-    pub fn encode_all(footprint: &[Footprint]) -> Result<Vec<u8>, Refusal> {
-        Self::codec().serialize(footprint).map_err(|_| Refusal::InvalidFootprint)
-    }
-
-    /// The footprint [`Footprint::encode_all`] encoded; bytes that are not exactly one are refused [`Refusal::InvalidFootprint`].
-    pub fn decode_all(bytes: &[u8]) -> Result<Vec<Footprint>, Refusal> {
-        Self::codec().deserialize(bytes).map_err(|_| Refusal::InvalidFootprint)
-    }
-
-    /// A footprint that every change of `footprint` changes too (`RTDB.Writer.WidenedTurn`), and that names tables and index
-    /// sections only: no place, key, filter or value. A turn over it yields nothing `footprint` would hold, so its holder loses nothing; other writers of
-    /// those tables wait for it until it ends or lapses.
-    pub fn widened(footprint: &[Footprint]) -> Vec<Footprint> {
-        let every = |table: TableName| Predicate {
-            table, partition_in: Default::default(), partition_prefixes: Default::default(), valid: crate::filter::ValidSelect::All, filter: None,
-        };
-        let held: Vec<_> = footprint.iter().map(|one| named::Held {
-            table: &one.predicate().table,
-            sections: match one {
-                Self::Signed { dependency, .. } => dependency.sections()
-                    .map(|section| (section, TableName::new(&section.table.schema, &section.table.table))).collect(),
-                Self::Predicate(_) => Vec::new(),
-            },
-        }).collect();
-        let (tables, sections) = named::named(&held);
-        let (tables, sections) = (BTreeSet::from_iter(tables), BTreeSet::from_iter(sections));
-        let rows = tables.into_iter().map(|table| Self::Predicate(every(table.clone())));
-        let entries = sections.into_iter().map(|(section, table)| Self::Signed {
-            predicate: every(table.clone()), dependency: DerivedFootprint::ranges(section.clone(), vec![crate::seek::whole_range()]),
-        });
-        rows.chain(entries).collect()
-    }
-
-    pub fn predicate(&self) -> &Predicate {
-        match self {
-            Self::Predicate(predicate) | Self::Signed { predicate, .. } => predicate,
+    for (sequence, live) in register.live_turns(now, incarnation) {
+        let footprint = Footprint::decode_all(&live.footprint).map_err(|_| {
+            Anomaly::from_code(RESERVATION_INVALID, "A live reservation has an invalid footprint")
+        })?;
+        let turn = Reservation { principal: live.principal, footprint, lapse: Timestamp(live.lapse) };
+        if !book.restore(sequence, turn) {
+            return Err(Anomaly::from_code(RESERVATION_INVALID, "A live reservation was ended by a restore"));
         }
     }
+    Ok(book)
+}
 
-    fn image_touch(&self, change: &TableChanges) -> Option<bool> {
-        let predicate = self.predicate();
-        let tests = crate::filter::SpatialTests::new(predicate).ok()?;
-        for (_, row) in &change.images {
-            let selected = tests.check(row).ok()?;
-            let hit = match self {
-                Self::Predicate(_) => selected,
-                Self::Signed { dependency, .. } => touches(&dependency.parts_at(&row.key.prefix), Asked {
-                    selected, timed: predicate.valid.admits(&row.valid), grows: predicate.grows(),
-                }),
-            };
-            if hit { return Some(true); }
-        }
-        Some(false)
-    }
+/// Keep the authenticated conflict identity when erasure requires a broader guard.
+pub fn widen(mut conflict: AfterConflict) -> AfterConflict {
+    conflict.footprint = conflict.footprint.map(|footprint| widened(&footprint));
+    conflict
+}
 
-    /// Whether the candidate changes what this guard reads.
-    fn changed(&self, changes: &BTreeMap<TableName, TableChanges>, delta: &IndexDelta) -> bool {
-        if let Some(change) = changes.get(&self.predicate().table) {
-            if change.wholesale.is_some() || reservation_step::row_conflict(self.image_touch(change)) { return true; }
-        }
-        let Self::Signed { dependency, .. } = self else { return false };
-        if dependency.memberships().any(|membership| {
-            TableName::new(&membership.section.table.schema, &membership.section.table.table)
-                .and_then(|table| changes.get(&table)).is_some_and(|change| change.wholesale.is_some())
-        }) { return true; }
-        let read = |section: &SectionKey, entry: &SignedEntry| {
-            let at = dependency.live_at(section);
-            let expires = at.and_then(|_| entry.temporal_bounds().map(|(_, expires)| expires));
-            reservation_step::posting_read(at.map(|instant| instant.0), expires)
+/// A footprint that every change of `footprint` changes too (`RTDB.Writer.WidenedTurn`), and that names tables and index
+/// sections only: no place, key, filter or value. A turn over it yields nothing `footprint` would hold, so its holder loses nothing; other writers of
+/// those tables wait for it until it ends or lapses.
+fn widened(footprint: &[Footprint]) -> Vec<Footprint> {
+    let every = |table: TableName| Predicate {
+        table, partition_in: Default::default(), partition_prefixes: Default::default(), valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+    };
+    let held: Vec<_> = footprint.iter().map(|one| named::Held {
+        table: &one.predicate().table,
+        sections: match one {
+            Footprint::Signed { dependency, .. } => dependency.sections()
+                .map(|section| (section, TableName::new(&section.table.schema, &section.table.table))).collect(),
+            Footprint::Predicate(_) => Vec::new(),
+        },
+    }).collect();
+    let (tables, sections) = named::named(&held);
+    let (tables, sections) = (BTreeSet::from_iter(tables), BTreeSet::from_iter(sections));
+    let rows = tables.into_iter().map(|table| Footprint::Predicate(every(table.clone())));
+    let entries = sections.into_iter().map(|(section, table)| Footprint::Signed {
+        predicate: every(table.clone()), dependency: DerivedFootprint::ranges(section.clone(), vec![rtdb_typed_model::seek::whole_range()]),
+    });
+    rows.chain(entries).collect()
+}
+
+fn image_touch(held: &Footprint, change: &TableChanges) -> Option<bool> {
+    let predicate = held.predicate();
+    let tests = rtdb_typed_model::filter::SpatialTests::new(predicate).ok()?;
+    for (_, row) in &change.images {
+        let selected = tests.check(row).ok()?;
+        let hit = match held {
+            Footprint::Predicate(_) => selected,
+            Footprint::Signed { dependency, .. } => touches(&dependency.parts_at(&row.key.prefix), Asked {
+                selected, timed: predicate.valid.admits(&row.valid), grows: predicate.grows(),
+            }),
         };
-        dependency.matcher(Use::Unchanged).commit(delta, read) == Effect::Recheck
+        if hit { return Some(true); }
     }
+    Some(false)
+}
+
+/// Whether the candidate changes what this guard reads.
+fn changed(held: &Footprint, changes: &BTreeMap<TableName, TableChanges>, delta: &IndexDelta) -> bool {
+    if let Some(change) = changes.get(&held.predicate().table) {
+        if change.wholesale.is_some() || touch::row_conflict(image_touch(held, change)) { return true; }
+    }
+    let Footprint::Signed { dependency, .. } = held else { return false };
+    if dependency.memberships().any(|membership| {
+        TableName::new(&membership.section.table.schema, &membership.section.table.table)
+            .and_then(|table| changes.get(&table)).is_some_and(|change| change.wholesale.is_some())
+    }) { return true; }
+    let read = |section: &SectionKey, entry: &SignedEntry| {
+        let at = dependency.live_at(section);
+        let expires = at.and_then(|_| entry.temporal_bounds().map(|(_, expires)| expires));
+        touch::posting_read(at.map(|instant| instant.0), expires)
+    };
+    dependency.matcher(Use::Unchanged).commit(delta, read) == Effect::Recheck
 }
 
 impl Check {
@@ -200,35 +110,24 @@ impl Check {
     pub fn defer(
         &self, changes: &BTreeMap<TableName, TableChanges>, delta: &IndexDelta,
     ) -> Option<Timestamp> {
-        self.rivals.iter().find(|rival| rival.footprint.iter().any(|footprint| footprint.changed(changes, delta)))
+        self.rivals.iter().find(|rival| rival.footprint.iter().any(|footprint| changed(footprint, changes, delta)))
             .map(|rival| self.lapse.map_or(rival.lapse, |lapse| lapse.min(rival.lapse)))
     }
 }
 
-#[derive(Default)]
-pub struct Order<'a> {
-    pub attempt: Option<&'a Ticket>,
-}
-
-/// An owned [`Order`] carrying the submission’s optional ticket.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct Turn {
-    pub attempt: Option<Ticket>,
-}
-
-impl Turn {
-    /// The order this turn submits under.
-    pub fn order(&self) -> Order<'_> { Order { attempt: self.attempt.as_ref() } }
-}
 
 #[cfg(test)]
 mod tests {
-    use std::num::{NonZeroU32, NonZeroU64};
-
+    use std::num::NonZeroU64;
 
     use super::*;
-    use crate::filter::ValidSelect;
-    use rtdb_schema::model::TableName;
+    use rtdb_typed_model::filter::ValidSelect;
+    use book::Rival;
+    use rtdb_index::section::Sign;
+    use rtdb_storage_encoding::{id::TableRef, index_key::prefix_range};
+    use rtdb_tx_contract::reservation::{DecidingConflict, MAX_FOOTPRINT_BYTES, ticket::{Refusal, RestoreFence, Succession, Ticket}};
+    use rtdb_typed_model::summary_witness::SummaryWitness;
+    use rtdb_value::codec::CanonicalCodec;
 
     fn footprint(place: &[u8]) -> Footprint {
         Footprint::Predicate(Predicate {
@@ -238,8 +137,35 @@ mod tests {
     }
 
     #[test]
+    fn replay_admits_only_the_issued_ticket_until_the_turn_ends() {
+        use rtdb_fold_persisted::history::{DbHead, HostRegisters};
+        use rtdb_format_keys::log_record::reservation::{ReservationEvent, ReservationRecord};
+        use rtdb_storage_encoding::coord::{Cut, TimedCut};
+
+        let cut = TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(10) };
+        let head = DbHead::new(cut, HostRegisters::default()).unwrap();
+        let held = head.fold_reservation(&ReservationRecord {
+            sequence: 12,
+            event: ReservationEvent::Reserved {
+                principal: [1; 32], lapse: 90, footprint: Footprint::encode_all(&[footprint(b"a")]).unwrap(),
+            },
+        }).unwrap();
+        let admit = |head: &DbHead, lapse, now| {
+            let ticket = Ticket::new([1; 16], 12, Timestamp(lapse));
+            reopen_local_book(head.reservation_register(), Timestamp(now), 0).unwrap()
+                .admit([1; 16], [1; 32], Some(&ticket), Timestamp(now))
+        };
+        assert_eq!(admit(&held, 90, 20), Ok(Some(12)));
+        assert_eq!(admit(&held, 91, 20), Err(Refusal::InvalidTicket));
+        let ended = held.fold_reservation(&ReservationRecord { sequence: 12, event: ReservationEvent::Lapsed }).unwrap();
+        assert_eq!(admit(&ended, 90, 90), Err(Refusal::Expired));
+        assert_eq!(admit(&ended, 90, 89), Err(Refusal::InvalidTicket));
+        assert_eq!(reopen_local_book(ended.reservation_register(), Timestamp(90), 0).unwrap().sequence(), 12);
+    }
+
+    #[test]
     fn unreadable_geometry_conflicts_even_without_a_signed_posting() {
-        use crate::{filter::Filter, query::SpatialArea};
+        use rtdb_typed_model::{filter::Filter, query::SpatialArea};
         use rtdb_schema::model::{F64, Row, ValidTime, Value};
 
         let mut predicate = footprint(b"a").predicate().clone();
@@ -256,7 +182,7 @@ mod tests {
             Footprint::Predicate(predicate.clone()),
             Footprint::Signed { predicate, dependency: DerivedFootprint::place_selection() },
         ] {
-            assert!(held.changed(&changes, &IndexDelta::default()));
+            assert!(changed(&held, &changes, &IndexDelta::default()));
         }
     }
 
@@ -317,7 +243,7 @@ mod tests {
             predicate: footprint(b"erased-other").predicate().clone(),
             dependency: DerivedFootprint::ranges(section.clone(), vec![prefix_range(b"erased-key".to_vec())]),
         }];
-        let wide = Footprint::widened(&held);
+        let wide = widened(&held);
         let bytes = Footprint::encode_all(&wide).unwrap();
         assert!(Footprint::encode_all(&held).unwrap().windows(6).any(|window| window == b"erased"));
         assert!(!bytes.windows(6).any(|window| window == b"erased"));
@@ -328,9 +254,9 @@ mod tests {
 
         let version = rtdb_index::projection::VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: 0 };
         let delta = IndexDelta::from([(section, vec![rtdb_index::occupancy::posting(b"another-key", version, 1, i64::MIN, [])])]);
-        let changed = |footprint: &[Footprint]| footprint.iter().any(|one| one.changed(&BTreeMap::new(), &delta));
-        assert!(changed(&wide) && !changed(&held));
-        assert_eq!(Footprint::encode_all(&Footprint::widened(&wide)).unwrap(), bytes, "widening twice changes nothing");
+        let any_changed = |footprint: &[Footprint]| footprint.iter().any(|one| changed(one, &BTreeMap::new(), &delta));
+        assert!(any_changed(&wide) && !any_changed(&held));
+        assert_eq!(Footprint::encode_all(&widened(&wide)).unwrap(), bytes, "widening twice changes nothing");
     }
 
     /// Each shape a guard can have, with one commit that changes it. The commit changes the widened footprint too, and a
@@ -376,15 +302,15 @@ mod tests {
             ("rows", DerivedFootprint::rows([b"a".to_vec()].into(), None), (changed_whole(&own.table), IndexDelta::new())),
         ];
         let away = SectionKey { table: TableRef::new("app", "away"), ..own.clone() };
-        let changed = |footprint: &[Footprint], (changes, delta): &Commit| {
-            footprint.iter().any(|one| one.changed(changes, delta))
+        let any_changed = |footprint: &[Footprint], (changes, delta): &Commit| {
+            footprint.iter().any(|one| changed(one, changes, delta))
         };
         for (shape, dependency, commit) in shapes {
             let held = [Footprint::Signed { predicate: items.clone(), dependency }];
-            let wide = Footprint::widened(&held);
-            assert!(changed(&held, &commit), "{shape}: the commit changes the original");
-            assert!(changed(&wide, &commit), "{shape}: the commit changes the widened one");
-            assert!(!changed(&wide, &posted(&away, ordered_component(b"a"))), "{shape}: another table is free");
+            let wide = widened(&held);
+            assert!(any_changed(&held, &commit), "{shape}: the commit changes the original");
+            assert!(any_changed(&wide, &commit), "{shape}: the commit changes the widened one");
+            assert!(!any_changed(&wide, &posted(&away, ordered_component(b"a"))), "{shape}: another table is free");
         }
     }
 

@@ -53,7 +53,6 @@ pub mod interest;
 pub mod instant;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod request_limit;
-pub mod reservation;
 pub mod workspace;
 
 pub mod changes;

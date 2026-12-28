@@ -2138,7 +2138,7 @@ fn a_never_placed_dedicated_turn_checkpoint_reopens_and_refuses_the_retired_form
         sequence: 12,
         event: ReservationEvent::Reserved {
             principal: [b'1'; 32], lapse: 90,
-            footprint: rtdb_typed_model::reservation::Footprint::encode_all(&[]).unwrap(),
+            footprint: rtdb_tx_contract::reservation::Footprint::encode_all(&[]).unwrap(),
         },
     }).unwrap();
     let snapshots = reserved.snapshots().unwrap();

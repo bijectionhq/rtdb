@@ -1677,7 +1677,7 @@ fn a_kept_event_naming_another_cut_owner_row_or_an_expired_row_is_refused_before
 #[test]
 fn a_reservation_turn_is_outside_the_canonical_request() {
     let request = request_value(vec![7; 16]);
-    let turned = request.clone().with_turn(rtdb_typed_model::reservation::Turn { attempt: None });
+    let turned = request.clone().with_turn(rtdb_tx_contract::reservation::Turn { attempt: None });
     assert!(turned.turn().is_some());
     assert_eq!(turned.canonical_request().unwrap(), request.canonical_request().unwrap());
 }
@@ -1687,7 +1687,7 @@ fn a_reservation_turn_is_outside_the_canonical_request() {
 
 #[test]
 fn a_disabled_reservation_authority_refuses_with_a_definite_typed_kind() {
-    use rtdb_typed_model::reservation::Refusal;
+    use rtdb_tx_contract::reservation::ticket::Refusal;
     use rtdb_value::error::{Kind, OutcomeEffect, Retry};
 
     let refused = reservation_refused(Refusal::Disabled);
@@ -1702,7 +1702,7 @@ fn a_disabled_reservation_authority_refuses_with_a_definite_typed_kind() {
 /// (Unrun.)
 #[test]
 fn a_restored_or_succeeded_reservation_refusal_names_its_marker_or_successor() {
-    use rtdb_typed_model::reservation::{Refusal, RestoreFence, Succession};
+    use rtdb_tx_contract::reservation::ticket::{Refusal, RestoreFence, Succession};
     use rtdb_value::error::{ConflictKind, Kind};
 
     let fence = RestoreFence { through: 9, marker: 40, cap: 30, cap_time: Some(300) };

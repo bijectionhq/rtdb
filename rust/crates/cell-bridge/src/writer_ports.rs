@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_domain::principal_revocation::PrincipalRevocations;
 use rtdb_store::register::{Cell, Db};
-use rtdb_typed_model::reservation::{Limits};
+use rtdb_tx_contract::reservation::{Limits};
 use rtdb_value::error::Result;
 use rtdb_writer::{RestoreTimeFenceReader, PrincipalRevocationReader, ReservationLimitsReader};
 

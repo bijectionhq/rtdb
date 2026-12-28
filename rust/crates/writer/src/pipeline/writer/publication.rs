@@ -134,7 +134,7 @@ struct PublishCall<'a> {
 /// Passive: what goes into the decision of one Publish.
 struct PublishTerms {
     visibility: DecisionScope,
-    turn: rtdb_typed_model::reservation::Turn,
+    turn: rtdb_tx_contract::reservation::Turn,
     looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
 }
 
@@ -502,7 +502,7 @@ impl WriterCore {
     pub(in crate::pipeline) async fn publish_publication_ordered(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed_model::submit::HistoryWindow>,
-        visibility: DecisionScope, turn: rtdb_typed_model::reservation::Turn,
+        visibility: DecisionScope, turn: rtdb_tx_contract::reservation::Turn,
         require_turn_support: bool,
         looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
     ) -> Result<Receipt> {

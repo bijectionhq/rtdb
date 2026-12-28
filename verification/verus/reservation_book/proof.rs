@@ -19,11 +19,14 @@ pub mod error {
 #[derive(Clone, Copy)]
 pub struct Footprint(pub u64);
 
-#[path = "../../../rust/crates/typed-model/src/reservation/book.rs"]
+#[path = "../../../rust/crates/tx/src/reservation/book.rs"]
 pub mod book;
-pub use book::Refusal;
+#[path = "../../../rust/crates/tx-contract/src/reservation/ticket.rs"]
+pub mod ticket;
 
-use self::stock::{ChargingLimits, StockLimit};
+pub struct Limits {
+    pub attempt_lease_micros: std::num::NonZeroU64,
+}
 
 mod laws;
 

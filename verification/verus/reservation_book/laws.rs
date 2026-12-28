@@ -2,7 +2,7 @@
 
 use vstd::prelude::*;
 
-use crate::{Refusal, book::{AfterConflict, Book, Reservation, RestoreFence, Ticket}, hash::Digest, timestamp::Timestamp};
+use crate::{book::{Book, Reservation}, ticket::{AfterConflict, Refusal, RestoreFence, Ticket}, hash::Digest, timestamp::Timestamp};
 
 verus! {
 

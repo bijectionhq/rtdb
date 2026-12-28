@@ -59,7 +59,7 @@ pub struct AdapterSubmission {
     pub(crate) answer_floor: AnswerFloor,
     /// The caller's optional attempt and standing at the ordering authority.
     /// This request-local admission is outside the canonical transaction bytes. The default denotes a public writer.
-    pub(crate) turn: rtdb_typed_model::reservation::Turn,
+    pub(crate) turn: rtdb_tx_contract::reservation::Turn,
     /// Monotone lifecycle evidence observed by the writer, excluded from canonical request bytes.
     pub(crate) closed_ancestors: bool,
     /// The configured and durable policy extrema read by the deciding database, outside canonical request bytes.
@@ -135,7 +135,7 @@ impl AdapterSubmission {
 
     pub closed spec fn answered(self, own: Arc<rtdb_erase_ledger::looked_up::OwnAnswers>) -> Self { Self { looked_up: Some(own), ..self } }
 
-    pub closed spec fn turned(self, turn: rtdb_typed_model::reservation::Turn) -> Self { Self { turn, ..self } }
+    pub closed spec fn turned(self, turn: rtdb_tx_contract::reservation::Turn) -> Self { Self { turn, ..self } }
 
     pub closed spec fn live_until(self) -> Option<Timestamp> { self.publication_live_until }
 
@@ -236,7 +236,7 @@ impl GuardedWrite {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == self.submitting(match self.adapter { Some(held) => Some(held.turned(turn)), None => None }),
     ))]
-    pub fn with_turn(mut self, turn: rtdb_typed_model::reservation::Turn) -> Self {
+    pub fn with_turn(mut self, turn: rtdb_tx_contract::reservation::Turn) -> Self {
         self.adapter = match self.adapter {
             Some(held) => Some(AdapterSubmission { turn, ..held }),
             None => None,

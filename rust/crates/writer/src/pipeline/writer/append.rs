@@ -466,7 +466,7 @@ impl Authority {
         match send_step::send_timing(sends, ending) {
             send_step::SendTiming::Ready => Ok(()),
             send_step::SendTiming::ExpiredReservation => Err(AttemptError::BeforeAppend(
-                rtdb_tx_contract::reservation::reservation_refused(rtdb_typed_model::reservation::Refusal::Expired),
+                rtdb_tx_contract::reservation::reservation_refused(rtdb_tx_contract::reservation::ticket::Refusal::Expired),
             )),
             send_step::SendTiming::MissedDeadline => Err(AttemptError::BeforeAppend(missed_deadline())),
             send_step::SendTiming::Withdrawn => Err(AttemptError::BeforeAppend(super::submission::withdrawn())),

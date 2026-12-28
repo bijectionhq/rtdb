@@ -7,7 +7,7 @@ extern crate self as rtdb_value;
 pub mod members;
 pub mod algebra { pub use crate::members; }
 
-#[path = "../../../rust/crates/typed-model/src/reservation/named.rs"]
+#[path = "../../../rust/crates/tx/src/reservation/named.rs"]
 mod named;
 
 use vstd::prelude::*;

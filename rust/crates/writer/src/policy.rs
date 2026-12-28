@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rtdb_store::register::{Cell, Db};
-use rtdb_typed_model::reservation::Limits;
+use rtdb_tx_contract::reservation::Limits;
 use rtdb_value::error::Result;
 
 /// Narrow port for reading a database's monotone keeper-witnessed restore time fence

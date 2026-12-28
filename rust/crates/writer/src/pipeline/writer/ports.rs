@@ -138,10 +138,10 @@ pub(super) enum AfterCutControl {
     ActivateIndexStage { permit: MaintenancePermit, reply: Reply<Receipt> },
     RedeemConflict {
         epoch: u64,
-        conflict: rtdb_typed_model::reservation::AfterConflict,
+        conflict: rtdb_tx_contract::reservation::ticket::AfterConflict,
 
         deadline: Timestamp,
-        reply: Reply<rtdb_typed_model::reservation::Grant>,
+        reply: Reply<rtdb_tx_contract::reservation::ticket::Grant>,
     },
     StagePart {
         admission: PublicationAdmission,
@@ -162,7 +162,7 @@ pub(super) enum AfterCutControl {
         within: Option<HistoryWindow>,
         visibility: DecisionScope,
         /// The reservation turn the assembled decision is ordered by (SHARD-v2 R40).
-        turn: rtdb_typed_model::reservation::Turn,
+        turn: rtdb_tx_contract::reservation::Turn,
         require_turn_support: bool,
         /// The closed units that the publication looked up in its earlier rounds.
         looked_up: Arc<OwnAnswers>,
@@ -822,7 +822,7 @@ impl WriterHandle {
     /// ordered again once that turn ends or lapses, as a submission is. The default turn orders as [`Self::publish_publication`].
     pub async fn publish_publication_ordered(
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
-        within: Option<HistoryWindow>, visibility: DecisionScope, turn: rtdb_typed_model::reservation::Turn,
+        within: Option<HistoryWindow>, visibility: DecisionScope, turn: rtdb_tx_contract::reservation::Turn,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.publish_publication_with_requirement(admission, CommitRequirement::Standard, id, manifest, tail, within, visibility, turn, false).await
     }
@@ -831,7 +831,7 @@ impl WriterHandle {
     /// Hosted requests for a dedicated turn require its configured support on fresh ordering.
     pub async fn publish_publication_with_requirement(
         &self, admission: PublicationAdmission, requirement: CommitRequirement, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
-        within: Option<HistoryWindow>, visibility: DecisionScope, turn: rtdb_typed_model::reservation::Turn,
+        within: Option<HistoryWindow>, visibility: DecisionScope, turn: rtdb_tx_contract::reservation::Turn,
         require_turn_support: bool,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let mut reordering = super::Reordering::new(super::reorder_caller_end(within, admission.grant));
@@ -860,9 +860,9 @@ impl WriterHandle {
 
     /// Redeem a deciding conflict under the same writer binding that returned it.
     pub async fn redeem_reservation_conflict(
-        &self, epoch: u64, conflict: rtdb_typed_model::reservation::AfterConflict,
+        &self, epoch: u64, conflict: rtdb_tx_contract::reservation::ticket::AfterConflict,
         deadline: Timestamp,
-    ) -> Result<rtdb_typed_model::reservation::Grant> {
+    ) -> Result<rtdb_tx_contract::reservation::ticket::Grant> {
         self.call_after_cut(|reply| AfterCutControl::RedeemConflict {
             epoch, conflict, deadline, reply,
         }).await

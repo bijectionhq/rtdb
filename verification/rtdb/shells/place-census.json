@@ -107,7 +107,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/reservation.rs"
+        "rust/crates/tx/src/reservation.rs"
       ],
       "require": {
         "census reservation probes use the authenticated table generation and both passed interval bounds (R81)": "(?s)fn census_probes.*?let range = KeySpan::of\\(&page\\.range\\);\\s*delta\\.get\\(&page\\.census\\.section\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\.filter_map\\(move \\|entry\\| \\{\\s*\\(entry\\.sign == Sign::Plus && entry\\.at >= page\\.census\\.generation\\s*&& range\\.holds\\(&entry\\.key\\)\\)\\s*\\.then_some\\(OccupancyProbe \\{ table: &page\\.census\\.section\\.table, generation: page\\.census\\.generation, key: &entry\\.key \\}\\)",

@@ -5675,10 +5675,10 @@ rust/crates/history/src/replication/observation/observation_step.rs	rust/crates/
 rust/crates/history/src/replication/observation/observation_w40_step.rs	rust/crates/typed-model	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	w40_c05_steps
 rust/crates/history/src/replication/replication_w33_step.rs	rust/crates/typed-model	kernel	13	9	0	0	0	0	0	0	0	4	9	0	w33_c09_steps
 rust/crates/typed-model/src/request_limit.rs	rust/crates/typed-model	kernel+test	8	4	0	0	0	0	0	0	4	0	4	0	request_limit
-rust/crates/typed-model/src/reservation.rs	rust/crates/typed-model	kernel+test	34	0	0	3	0	1	0	14	14	2	0	0	-
-rust/crates/typed-model/src/reservation/book.rs	rust/crates/typed-model	kernel	37	34	0	1	0	0	0	0	0	2	34	0	reservation_book
-rust/crates/typed-model/src/reservation/named.rs	rust/crates/typed-model	kernel	1	1	0	0	0	0	0	0	0	0	1	0	widened_turn
-rust/crates/typed-model/src/reservation_step.rs	rust/crates/typed-model	kernel+test	13	12	0	0	0	0	0	0	1	0	12	0	w19_c14_steps
+rust/crates/tx/src/reservation.rs	rust/crates/tx	kernel+test	34	0	0	3	0	1	0	14	14	2	0	0	-
+rust/crates/tx/src/reservation/book.rs	rust/crates/tx	kernel	37	34	0	1	0	0	0	0	0	2	34	0	reservation_book
+rust/crates/tx/src/reservation/named.rs	rust/crates/tx	kernel	1	1	0	0	0	0	0	0	0	0	1	0	widened_turn
+rust/crates/tx-contract/src/reservation/conflict_step.rs	rust/crates/tx-contract	kernel+test	13	12	0	0	0	0	0	0	1	0	12	0	w19_c14_steps
 rust/crates/typed-model/src/seek/posting.rs	rust/crates/typed-model	kernel	12	6	4	0	0	0	0	0	0	2	10	0	change_posting;change_reach
 rust/crates/typed-model/src/seek/reach.rs	rust/crates/typed-model	kernel	5	2	3	0	0	0	0	0	0	0	5	0	change_reach
 rust/crates/typed-model/src/seek/row_postings.rs	rust/crates/typed-model	kernel+test	7	4	2	0	0	0	0	0	1	0	6	0	change_reach
