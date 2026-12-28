@@ -15456,12 +15456,12 @@ rust/crates/fold-persisted/src/index/paged.rs	restart	shell	key_read_end and key
 rust/crates/fold-persisted/src/index/paged.rs	search	shell	reads the restarts that the outline asks for until it asks for none
 rust/crates/fold-persisted/src/index/paged.rs	section	shell	wants_most decides between the parts and the whole run
 rust/crates/fold-persisted/src/index/sql.rs	append_ordered_field	shell	names the ordered atom of each value variant
-rust/crates/fold-persisted/src/index/sql.rs	at	shell	gathers the maintained targets of each table at a version
+rust/crates/fold-persisted/src/index/sql.rs	at	shell	Filters the versioned table walk with includes_table and collects maintained targets with their placement classes.
 rust/crates/fold-persisted/src/index/sql.rs	at_read	shell	own_position of the verified sql_step decides where an own event stands
 rust/crates/fold-persisted/src/index/sql.rs	begun_text_sections	shell	removes the sections held before from the ones maintained now, each under every name that a build gives it
 rust/crates/fold-persisted/src/index/sql.rs	captured_places	shell	place_charge of the verified sql_step decides what a place is charged; walks the signed places
-rust/crates/fold-persisted/src/index/sql.rs	captured_router_sections	shell	opens the sections of the generation that a router serves at the cut
-rust/crates/fold-persisted/src/index/sql.rs	captured_sections	shell	opens the sections of one target and names the places of its partition
+rust/crates/fold-persisted/src/index/sql.rs	captured_router_sections	shell	Passes ownership and cut activation to admits_router before opening the captured target at the routed generation range.
+rust/crates/fold-persisted/src/index/sql.rs	captured_sections	shell	Opens the pinned target under capture_range and returns the home place or enumerates captured_places.
 rust/crates/fold-persisted/src/index/sql.rs	captured_target	shell	looks up a pinned declaration and gives back one of its targets
 rust/crates/fold-persisted/src/index/sql.rs	current_text_entries	shell	refuses events of several rows, replays the rest and signs what remains
 rust/crates/fold-persisted/src/index/sql.rs	declared_identities	shell	gathers the identity of each target that a definition declares
@@ -15477,7 +15477,7 @@ rust/crates/fold-persisted/src/index/sql.rs	maintained_targets	shell	gathers the
 rust/crates/fold-persisted/src/index/sql.rs	maintains	shell	asks a map for a key
 rust/crates/fold-persisted/src/index/sql.rs	open_target	shell	gives back what `owner_sections` answers for its own arguments and fields
 rust/crates/fold-persisted/src/index/sql.rs	owner_sections	shell	transaction_position and read_cut of the verified sql_step decide; passes the call to repaired_sections_at
-rust/crates/fold-persisted/src/index/sql.rs	owns_sql_place	shell	sql_place decides where a place lies
+rust/crates/fold-persisted/src/index/sql.rs	owns_sql_place	shell	Dispatches check_place and resolves only Locate keys with sql_place and the pinned lineage keys.
 rust/crates/fold-persisted/src/index/sql.rs	projection_of	shell	maintained of the verified sql_step decides
 rust/crates/fold-persisted/src/index/sql.rs	protected_identities	shell	gathers the identity of each target that a definition declares or maintains
 rust/crates/fold-persisted/src/index/sql.rs	put_place	shell	refuses a row without an id and hands the rest to `sql_place_key`

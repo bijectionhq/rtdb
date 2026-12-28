@@ -6,6 +6,53 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Only a nonempty key of a placed table needs a lineage lookup.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum PlaceCheck { Home, Locate, Reject }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Home <==> home && len == 0,
+        out is Locate <==> !home && len > 0,
+        out is Reject <==> home != (len == 0),
+))]
+pub(super) fn check_place(home: bool, len: usize) -> PlaceCheck {
+    match (home, len == 0) {
+        (true, true) => PlaceCheck::Home,
+        (false, false) => PlaceCheck::Locate,
+        (true, false) | (false, true) => PlaceCheck::Reject,
+    }
+}
+
+/// A generation must serve the captured cut and belong to the partition.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> !owns_place || !serves_cut,
+))]
+pub(super) fn admits_router(owns_place: bool, serves_cut: bool) -> bool {
+    owns_place && serves_cut
+}
+
+/// Without a table restriction every declaration at the pinned version participates.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> requested == Some(false),
+))]
+pub(super) fn includes_table(requested: Option<bool>) -> bool {
+    match requested {
+        Some(matches_table) => matches_table,
+        None => true,
+    }
+}
+
+/// A placed index must enumerate its logical places before applying the range within each.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures home ==> out == requested, !home ==> out == all,
+))]
+pub(super) fn capture_range<R>(home: bool, requested: R, all: R) -> R {
+    if home { requested } else { all }
+}
+
 /// The projection that a SQL declaration keeps.
 pub(crate) enum Maintained {
     Ordered,

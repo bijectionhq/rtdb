@@ -270,7 +270,7 @@ impl SqlDerivation {
     pub fn at(meta: &DbHead, snapshot: &Snapshot, version: rtdb_value::coord::Version, stage_time: rtdb_value::timestamp::Timestamp, only: Option<&TableRef>) -> Result<Self> {
         let mut targets = BTreeMap::new();
         for (table, definition) in meta.tables_at_version(version) {
-            if only.is_some_and(|wanted| wanted != table) { continue; }
+            if !sql_step::includes_table(only.map(|wanted| wanted == table)) { continue; }
             let class = snapshot.placement(table);
             for target in maintained_targets(table, definition, stage_time.0)? {
                 targets.insert(target.key.clone(), (target, class.clone()));
@@ -326,7 +326,7 @@ pub async fn captured_sections(
     let table = &declaration.table;
     let home = partition.snapshot().placement(table).is_home();
     let all = (Vec::new(), Vec::new());
-    let range = if home { home_range } else { &all };
+    let range = sql_step::capture_range(home, home_range, &all);
     let mut admission = Admission::read(memory)?;
     let sections = open_target(partition, storage, target, range, &mut admission).await?;
     let places = if home { vec![Vec::new()] } else { captured_places(&sections, partition, table, &mut admission)? };
@@ -353,8 +353,11 @@ fn captured_places(
 fn owns_sql_place(partition: &Partition, table: &TableRef, place: &[u8]) -> bool {
     let snapshot = partition.snapshot();
     let class = snapshot.placement(table);
-    if class.is_home() { return place.is_empty(); }
-    !place.is_empty() && matches!(sql_place(snapshot.lineage_keys(), class, place), Place::At(_))
+    match sql_step::check_place(class.is_home(), place.len()) {
+        sql_step::PlaceCheck::Home => true,
+        sql_step::PlaceCheck::Locate => matches!(sql_place(snapshot.lineage_keys(), class, place), Place::At(_)),
+        sql_step::PlaceCheck::Reject => false,
+    }
 }
 
 pub fn captured_target(partition: &Partition, declaration: &IndexDeclaration, ordinal: usize) -> Result<IndexTarget<'static>> {
@@ -372,9 +375,10 @@ pub async fn captured_router_sections(
     declaration: &IndexDeclaration, router: &CommittedRouter,
 ) -> Result<IndexSections> {
     let id = router.generation.id();
-    if !owns_sql_place(partition, &declaration.table, &id.scope.place)
-        || !router.serves_at(partition.cut().basis.version())
-    {
+    if !sql_step::admits_router(
+        owns_sql_place(partition, &declaration.table, &id.scope.place),
+        router.serves_at(partition.cut().basis.version()),
+    ) {
         return Err(section_missing(&declaration.table));
     }
     let target = captured_target(partition, declaration, 0)?.with_router(router)?;
@@ -512,6 +516,23 @@ mod tests {
         WrittenRows::read(events.to_vec(), Timestamp::MIN, |iid, _, _| {
             Ok(before.iter().filter(|event| event.iid == iid).cloned().collect())
         }).unwrap()
+    }
+
+    #[test]
+    fn captured_places_and_ranges_distinguish_home_from_routed_reads() {
+        use sql_step::{PlaceCheck, admits_router, capture_range, check_place, includes_table};
+        assert_eq!(check_place(true, 0), PlaceCheck::Home);
+        assert_eq!(check_place(true, 1), PlaceCheck::Reject);
+        assert_eq!(check_place(false, 0), PlaceCheck::Reject);
+        assert_eq!(check_place(false, 1), PlaceCheck::Locate);
+        assert!(admits_router(true, true));
+        assert!(!admits_router(true, false));
+        assert!(!admits_router(false, true));
+        assert!(includes_table(None));
+        assert!(includes_table(Some(true)));
+        assert!(!includes_table(Some(false)));
+        assert_eq!(capture_range(true, (3, 5), (0, 9)), (3, 5));
+        assert_eq!(capture_range(false, (3, 5), (0, 9)), (0, 9));
     }
 
     #[test]

@@ -51,6 +51,10 @@
     "proof::content_step::shown_through": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::content_step::walk_exceeded": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::content_step::bears_value": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "proof::sql_step::check_place": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+    "proof::sql_step::admits_router": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+    "proof::sql_step::includes_table": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+    "proof::sql_step::capture_range": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
     "proof::sql_step::maintained": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
     "proof::sql_step::is_kept": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
     "proof::sql_step::vector_width": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
@@ -88,6 +92,74 @@
     "proof::laws::a_cap_is_recorded_only_past_the_beginning": "verification/verus/w14_c02_steps/laws.rs"
   },
   "controls": {
+    "sql_routes_empty_place": {
+      "defect": "Noncanonical keys are sent to the lineage lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "find": "(true, false) | (false, true) => PlaceCheck::Reject,",
+          "replace": "(true, false) | (false, true) => PlaceCheck::Locate,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "function": "check_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_accepts_inactive_router": {
+      "defect": "Owning a place bypasses router activation at the read cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "find": "owns_place && serves_cut",
+          "replace": "owns_place || serves_cut"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "function": "admits_router",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_omits_unrestricted_tables": {
+      "defect": "A request covering every table loses all maintained targets.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "find": "Some(matches_table) => matches_table,\n        None => true,",
+          "replace": "Some(matches_table) => matches_table,\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "function": "includes_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_bounds_placed_enumeration": {
+      "defect": "A placed scan applies the home bounds before discovering logical places.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "find": "if home { requested } else { all }",
+          "replace": "if home { all } else { requested }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "function": "capture_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "audit_another_issuers_replacement": {
       "defect": "The pass counts a replacement by a different issuer.",
       "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs", "find": "Some(owner) => issuer == owner,", "replace": "Some(owner) => issuer != owner,"}],

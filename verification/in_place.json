@@ -36449,6 +36449,10 @@
         "rtdb_fold_persisted::index::sql::sql_step::asked_from": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
         "rtdb_fold_persisted::index::sql::sql_step::holds_text": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
         "rtdb_fold_persisted::index::sql::sql_step::is_kept": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+        "rtdb_fold_persisted::index::sql::sql_step::check_place": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+        "rtdb_fold_persisted::index::sql::sql_step::admits_router": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+        "rtdb_fold_persisted::index::sql::sql_step::includes_table": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+        "rtdb_fold_persisted::index::sql::sql_step::capture_range": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
         "rtdb_fold_persisted::index::sql::sql_step::maintained": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
         "rtdb_fold_persisted::index::sql::sql_step::own_position": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
         "rtdb_fold_persisted::index::sql::sql_step::place_charge": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
@@ -37389,6 +37393,34 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "sql_routes_empty_place": {
+          "function": "rtdb_fold_persisted::index::sql::sql_step::check_place",
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "find": "(true, false) | (false, true) => PlaceCheck::Reject,",
+          "replace": "(true, false) | (false, true) => PlaceCheck::Locate,",
+          "defect": "Noncanonical keys are sent to the lineage lookup."
+        },
+        "sql_accepts_inactive_router": {
+          "function": "rtdb_fold_persisted::index::sql::sql_step::admits_router",
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "find": "owns_place && serves_cut",
+          "replace": "owns_place || serves_cut",
+          "defect": "Owning a place bypasses router activation at the read cut."
+        },
+        "sql_omits_unrestricted_tables": {
+          "function": "rtdb_fold_persisted::index::sql::sql_step::includes_table",
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "find": "Some(matches_table) => matches_table,\n        None => true,",
+          "replace": "Some(matches_table) => matches_table,\n        None => false,",
+          "defect": "A request covering every table loses all maintained targets."
+        },
+        "sql_bounds_placed_enumeration": {
+          "function": "rtdb_fold_persisted::index::sql::sql_step::capture_range",
+          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "find": "if home { requested } else { all }",
+          "replace": "if home { all } else { requested }",
+          "defect": "A placed scan applies the home bounds before discovering logical places."
+        },
         "reader_ignores_captured_archive_window": {
           "function": "rtdb_fold_persisted::persisted::read_set::reader_step::cold_window",
           "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
