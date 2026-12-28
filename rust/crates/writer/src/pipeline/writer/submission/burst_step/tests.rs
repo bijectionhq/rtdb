@@ -5,14 +5,13 @@ use super::*;
 
 /// The most groups in flight for which the decisions are written.
 const DEPTH: usize = 2;
-const GATES: [SendGate; 3] = [SendGate::Open, SendGate::Busy, SendGate::Drain];
-const ENDS: [Ended; 3] = [Ended::Absent, Ended::Spent, Ended::MayHold];
+const GATES: [SendGate; 2] = [SendGate::Open, SendGate::Drain];
+const ENDS: [Ended; 2] = [Ended::Absent, Ended::MayHold];
 
 impl Tla for SendGate {
     fn tla(&self) -> String {
         match self {
             Self::Open => "open",
-            Self::Busy => "busy",
             Self::Drain => "drain",
         }.tla()
     }
@@ -22,7 +21,6 @@ impl Tla for Ended {
     fn tla(&self) -> String {
         match self {
             Self::Absent => "absent",
-            Self::Spent => "spent",
             Self::MayHold => "may_hold",
         }.tla()
     }
@@ -48,7 +46,7 @@ fn every_end() -> Vec<Vec<Ended>> {
 fn the_decisions_are_written_for_tlc() {
     let sends: Vec<_> = std::iter::once(None).chain(GATES.map(Some)).flat_map(|gate| (0..=DEPTH).map(move |in_flight| {
         let name = gate.map_or_else(|| "none".tla(), |gate| gate.tla());
-        format!("  [gate |-> {name}, in_flight |-> {in_flight}, sends |-> {}]", flag(may_send(gate, in_flight, DEPTH, false)))
+        format!("  [gate |-> {name}, in_flight |-> {in_flight}, sends |-> {}]", flag(may_send(gate, in_flight, DEPTH)))
     })).collect();
     let landings: Vec<_> = GATES.into_iter().flat_map(|gate| (0..DEPTH).map(move |remaining| {
         format!("  [gate |-> {}, remaining |-> {remaining}, to |-> {}]", gate.tla(), gate.after_landing(remaining).tla())

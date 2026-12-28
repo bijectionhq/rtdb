@@ -66,46 +66,6 @@ struct Preparing {
     task: AbortOnDropHandle<(Authority, std::result::Result<Prepared, AttemptError>)>,
 }
 
-/// Owned background full-pack archiver for one burst turn.
-/// At most one pack upload runs at a time; newer boundaries coalesce into one pending job.
-#[derive(Default)]
-struct EvidenceArchiver {
-    active: Option<AbortOnDropHandle<Result<()>>>,
-    pending: Option<super::super::cut_evidence::FullEvidenceWork>,
-}
-
-impl EvidenceArchiver {
-    fn is_active(&self) -> bool { self.active.is_some() }
-
-    fn enqueue(&mut self, work: super::super::cut_evidence::FullEvidenceWork) {
-        if self.active.is_none() {
-            self.active = Some(AbortOnDropHandle::new(rtdb_effects::task::spawn(work.run())));
-        } else {
-            let (has_pending, queued_through) = match self.pending.as_ref() {
-                Some(queued) => (true, queued.through().0),
-                None => (false, 0),
-            };
-            if submission_step::coalesce_pending_evidence(has_pending, work.through().0, queued_through) {
-                self.pending = Some(work);
-            }
-        }
-    }
-
-    /// How the running job ended. A job that stopped without an answer archived nothing that anyone may rely on, so it is a
-    /// failure too: the archive's index still lacks its packs, and the next full pack or the roll asks for them again.
-    async fn ready(&mut self) -> Result<()> {
-        let Some(task) = self.active.as_mut() else { return std::future::pending().await };
-        let outcome = task.await.unwrap_or_else(|stopped| {
-            Err(order_error(&format!("The task that archives seal packs stopped before it answered: {}", rtdb_effects::task_stopped(&stopped))))
-        });
-        self.active = None;
-        if let Some(next) = self.pending.take() {
-            self.active = Some(AbortOnDropHandle::new(rtdb_effects::task::spawn(next.run())));
-        }
-        outcome
-    }
-}
-
 fn submitted(flight: &VecDeque<InFlight>) -> Option<(WriterEpoch, Lsn)> {
     flight.back().map(|batch| (batch.writer_epoch.epoch, batch.through))
 }

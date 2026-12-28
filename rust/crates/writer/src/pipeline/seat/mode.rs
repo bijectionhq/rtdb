@@ -11,7 +11,7 @@ use vstd::prelude::*;
 
 use rtdb_storage_encoding::coord::DatabaseId;
 
-use super::{RecoveryCause, Serving};
+use super::Serving;
 
 /// Whether a writer's decisions are admitted from the speculative head it holds.
 pub(crate) enum WriterMode {
@@ -19,8 +19,8 @@ pub(crate) enum WriterMode {
     /// leave the mode, and with it the token, as it was.
     Serving(Serving),
     /// A failed write left the writer's speculative head behind its log: it decides nothing until
-    /// `Writes::recover_writer` rebuilds it from the fenced durable prefix.
-    Recovering(RecoveryCause),
+    /// `Writes::recover_writer` rebuilds it from the log.
+    Recovering,
 }
 
 /// The writer on this seat serves now. Only [`WriterMode::serves_now`] forms it. It is perishable
@@ -37,14 +37,14 @@ verus! {
         /// The database a serving writer writes, and none while it recovers.
         pub(crate) open spec fn served(self) -> Option<DatabaseId> {
             match self {
-                WriterMode::Serving(token) => Some(token.won().answer().owner()),
-                WriterMode::Recovering(_) => None,
+                WriterMode::Serving(token) => Some(token.won().owner()),
+                WriterMode::Recovering => None,
             }
         }
     }
 
     impl ServesNow<'_> {
-        pub(crate) closed spec fn owner(self) -> DatabaseId { self.token.won().answer().owner() }
+        pub(crate) closed spec fn owner(self) -> DatabaseId { self.token.won().owner() }
     }
 }
 
@@ -59,7 +59,7 @@ impl WriterMode {
     pub(crate) fn serves_now(&self) -> Option<ServesNow<'_>> {
         match self {
             WriterMode::Serving(token) => Some(ServesNow { token }),
-            WriterMode::Recovering(_) => None,
+            WriterMode::Recovering => None,
         }
     }
 }

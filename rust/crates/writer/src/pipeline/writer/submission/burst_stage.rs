@@ -42,11 +42,10 @@ impl<A, P, W, E> BurstStage<A, P, W, E> {
         &&& in_flight == 0 ==> (self.gate() matches Some(gate) ==> gate is Open)
     }
 
-    pub(super) open spec fn sends(self, in_flight: usize, depth: usize, held: bool) -> bool {
+    pub(super) open spec fn sends(self, in_flight: usize, depth: usize) -> bool {
         &&& self is Idle || self is Ready
         &&& self.gate() matches Some(gate) ==> gate is Open
         &&& depth == 0 || in_flight < depth
-        &&& !held
     }
 
     /// The same state behind another gate.
@@ -70,15 +69,15 @@ impl<A, P, W, E> BurstStage<A, P, W, E> {
         left
     }
 
-    /// Whether the burst may send its next group. `held` says that the newest group in flight lets nothing be sent behind it.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.sends(in_flight, depth, held)))]
-    pub(super) fn can_dispatch(&self, in_flight: usize, depth: usize, held: bool) -> bool {
+    /// Whether the burst may send its next group.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.sends(in_flight, depth)))]
+    pub(super) fn can_dispatch(&self, in_flight: usize, depth: usize) -> bool {
         let gate = match self {
             Self::Idle => None,
             Self::Ready { gate, .. } => Some(*gate),
             Self::Preparing { .. } | Self::Stopped { .. } => return false,
         };
-        may_send(gate, in_flight, depth, held)
+        may_send(gate, in_flight, depth)
     }
 
     /// Whether the burst takes in fresh writes. It does not after a failure, nor while a refusal waits for the groups before it.

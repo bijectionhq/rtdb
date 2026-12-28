@@ -14,11 +14,6 @@ pub(crate) enum Decision<A, R> {
     Waiting(R),
 }
 
-pub(crate) struct Applied<P, E> {
-    pub(crate) published: P,
-    pub(crate) evidence: Option<E>,
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn consult(replayed: bool) -> bool { !replayed }
@@ -88,18 +83,4 @@ pub(crate) fn unappended<A, R>(checked: Result<A, R>) -> Option<A> {
         Ok(answer) => Some(answer),
         Err(_) => None,
     }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out.published == published, out.evidence == evidence,
-))]
-pub(crate) fn applied<P, E>(published: P, evidence: Option<E>) -> Applied<P, E> {
-    Applied { published, evidence }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (group.published, group.evidence),
-))]
-pub(crate) fn release<P, E>(group: Applied<P, E>) -> (P, Option<E>) {
-    (group.published, group.evidence)
 }
