@@ -13943,7 +13943,6 @@ rust/crates/fold-persisted/src/catalog/pages/extension.rs	retired_layout	shell	p
 rust/crates/fold-persisted/src/catalog/pages/head_memory.rs	hold	shell	locks the shared reservation, obtains a unique mutable handle and passes the exact requested size to settle_to
 rust/crates/fold-persisted/src/catalog/pages/head_memory.rs	new	shell	wraps the database and node budget in a shared handle with an empty reservation slot
 rust/crates/fold-persisted/src/catalog/pages/head_memory.rs	require	shell	maps a failed hold to the memory budget anomaly with the database and largest section
-rust/crates/fold-persisted/src/catalog/pages/head_memory.rs	series_scratch	shell	opens a read admission and charges the requested scratch bytes
 rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	check_bounds	shell	maps publication bounds and the witnessed retry check to catalog anomalies
 rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	decide	shell	orders bound, catalog, drop and grant checks and propagates publication refusals
 rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	drops_only_dead	shell	looks up the published table only for a claimed drop and passes its horizon evidence to permits_drop
@@ -14068,7 +14067,6 @@ rust/crates/fold-persisted/src/catalog/pages/series.rs	revision_for	shell	checks
 rust/crates/fold-persisted/src/catalog/pages/series.rs	shifted	shell	maps every page
 rust/crates/fold-persisted/src/catalog/pages/series.rs	stored	shell	clears pending values and attaches the page store after publication
 rust/crates/fold-persisted/src/catalog/pages/series.rs	write	shell	cuts the fresh pages from the prepared bytes
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	admit	shell	Carries the resident total from read_charge and checks its peak against the configured memory budget.
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	append_part	shell	Extends matching records or directories under may_append_record, same_directory_step, extends_directory and accepts_part.
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	apply	shell	partitions sorted edits at the radix split depth and recurses on the two child intervals
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	changes	shell	projects additions and removals from the ordered name diff
@@ -14079,22 +14077,25 @@ rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	covers	shell	comp
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	fetch	shell	holds the scratch charge across the store read and rejects oversized metadata
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	forget	shell	removes the link from both indexes and the pending pages
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	held_bytes	shell	Supplies manifest emptiness and the catalog charge to resident_bytes.
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	install	shell	hands records to the decoder and registers each extent name once before directory installation
+rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	install	shell	Decodes records or applies directory_charge and registers each extent name once before installing the directory.
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	install_parts	shell	joins an overflow leaf and registers its part names in order
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	join	shell	Reads both ends, checks value directories with starts_directory_step and reserves overflow_room before reading the interior.
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	leaf	shell	constructs a full-width path and installs or removes its leaf after trimming overflow
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	life_edges	shell	walks the pages of a delta and notes the edges of each
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	localized	shell	Reserves patch_charge across the radix rebuild and attaches a reservation to each pending output page.
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	open	shell	decodes a node and refuses it by is_filled and nested
+rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	open	shell	Checks width, shape and nesting for decoded nodes, admits page visits through may_open and settles scratch to retained buffer capacity.
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	overflow	shell	chunks oversized records or directories for write_parts and drops obsolete parts for inline leaves
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	pages	shell	lists the names of the nodes
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	prefix	shell	applies prefix_mask to each byte of a digest
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	prepare	shell	fetches missing bytes for the interval to be renamed
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	prior_children	shell	opens both links of an existing fork or routes the prior root by its branch bit
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	put	shell	keeps the page that already has the bytes, and names a new one otherwise
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	read	shell	walks the radix tree in child order and registers each page under its expected prefix
+rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	read	shell	Walks the radix tree in child order, validates prefixes and settles the completed catalog charge before checking its directory.
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	recheck	shell	fetches every indexed page under the store checks
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	remember	shell	indexes the page in both directions and reports duplicate paths
+rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	require_open	shell	Asks the configured memory budget to cover the peak returned by read_charge.
+rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	reserve	shell	Acquires a fresh budget reservation and reports the catalog admission anomaly if the reservation is shared.
+rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	reserve_overflow	shell	Covers the full buffer_bytes charge for existing and incoming elements before extending the vector.
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	revised	shell	merges record and directory edits by address and applies the sorted batch
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	root	shell	reads the first link of the ordered radix index
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	shift_children	shell	rewrites metadata links through the moved map and value links through the supplied shift
@@ -16723,9 +16724,10 @@ rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks.rs	valida
 rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs	bind_pages	shell	Installs pages after check_value_cut and series_floor_matches_manifest accept the recorded cuts.
 rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs	check_directory	shell	Checks each named length and count against the pages, then calls reaches_all for directory coverage.
 rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs	check_value_cut	shell	Maps is_same_cut to the series directory cut error.
+rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs	checkpoint_blocks	shell	Checks each last change through block_fits and attaches current masks to its newly projected or retained block.
 rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs	checkpoint_edit	shell	Releases a replaced put and checks the incoming edit with feed_event_position_valid before copying it.
 rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs	checkpoint_series	shell	Projects each changed store or releases the extents of a removed series.
-rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs	checkpoint_store	shell	Projects paired inline extents and carries retractions onto each image after block_fits accepts its last change.
+rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs	checkpoint_store	shell	Projects paired inline extents, reuses matching projections and hands the resulting images to checkpoint_blocks.
 rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs	checkpoint_values	shell	Checks history_fits and projects feed edits and series into the same value directory.
 rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs	load	shell	hands the read to the pages
 rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs	load_prefix	shell	Charges first_charge before reading the page and copy_charge after selecting the prefix.

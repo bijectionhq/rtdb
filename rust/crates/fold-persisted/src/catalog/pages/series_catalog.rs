@@ -287,10 +287,7 @@ impl SeriesCatalog {
     pub(super) async fn read(store: &PageStore, root: Option<PageRef>, held: usize) -> Result<(Self, SeriesPages)> {
         let mut catalog = Self::default();
         let mut values = SeriesPages::default();
-        let require = |index, scratch| {
-            let (_, peak) = step::read_charge(held, index, scratch);
-            store.memory.as_ref().map_or(Ok(()), |memory| memory.require(peak, None))
-        };
+        let require = |index, scratch| require_open(store, held, index, scratch);
         let Some(root) = root else {
             require(0, 0)?;
             return Ok((catalog, values));
@@ -410,6 +407,20 @@ impl SeriesCatalog {
     }
 }
 
+fn require_open(store: &PageStore, held: usize, index: usize, scratch: usize) -> Result<()> {
+    let (_, peak) = step::read_charge(held, index, scratch);
+    store.memory.as_ref().map_or(Ok(()), |memory| memory.require(peak, None))
+}
+
+fn reserve_overflow<T>(items: &mut Vec<T>, more: usize, buffer: &mut Option<MemoryReservation>) -> Result<()> {
+    if let Some(grant) = buffer {
+        let count = step::held_with(items.len(), more);
+        grant.cover(step::buffer_bytes(count, size_of::<T>()))?;
+    }
+    items.reserve_exact(more);
+    Ok(())
+}
+
 fn reserve(budget: &Arc<MemoryBudget>, bytes: usize) -> Result<MemoryReservation> {
     Arc::try_unwrap(budget.reserve(bytes)?).map_err(|_| {
         rtdb_value::error::Anomaly::from_code(rtdb_catalog::errors::ADMISSION, "A fresh series reservation is shared")
@@ -442,7 +453,7 @@ impl Reader<'_> {
         if let Some(buffer) = &mut scratch {
             let bytes = match &node {
                 Node::Record(bytes) => bytes.capacity(),
-                Node::Value(.., pages) | Node::Parts(pages) => pages.capacity() * size_of::<PageRef>(),
+                Node::Value(.., pages) | Node::Parts(pages) => step::buffer_bytes(pages.capacity(), size_of::<PageRef>()),
                 Node::Branch(..) => 0,
             };
             buffer.settle_to(bytes)?;
@@ -454,7 +465,7 @@ impl Reader<'_> {
         match node {
             Node::Record(bytes) => self.records.take(&bytes, &mut self.budget),
             Node::Value(id, length, count, pages) => {
-                self.budget.charge(2048usize.saturating_add(pages.len().saturating_mul(5 * size_of::<PageRef>())), 0)?;
+                self.budget.charge(step::directory_charge(pages.len(), size_of::<PageRef>()), 0)?;
                 if pages.iter().any(|page| !self.seen.insert(page.name)) { return Err(corrupt("Repeated series extent")); }
                 values.install(id, length, count, pages)?;
                 Ok(value_key(id))
@@ -473,17 +484,13 @@ impl Reader<'_> {
         match (&mut node, &tail) {
             (Node::Record(bytes), Node::Record(end)) if bytes.len() == CHUNK => {
                 let more = step::overflow_room(middle.len(), CHUNK, end.len());
-                if let Some(grant) = &mut buffer { grant.cover(bytes.len().saturating_add(more))?; }
-                bytes.reserve_exact(more);
+                reserve_overflow(bytes, more, &mut buffer)?;
             }
             (Node::Value(id, length, count, pages), Node::Value(other, size, refs, end))
                 if radix::starts_directory_step(*id == *other, (*length, *count), (*size, *refs), pages.len(), FANOUT) =>
             {
                 let more = step::overflow_room(middle.len(), FANOUT, end.len());
-                if let Some(grant) = &mut buffer {
-                    grant.cover(pages.len().saturating_add(more).saturating_mul(size_of::<PageRef>()))?;
-                }
-                pages.reserve_exact(more);
+                reserve_overflow(pages, more, &mut buffer)?;
             }
             _ => return Err(corrupt("Inconsistent series overflow pages")),
         }
@@ -527,6 +534,10 @@ fn series_catalog_page_and_record_boundaries() {
     assert_eq!(step::overflow_room(2, CHUNK, 7), 2 * CHUNK + 7);
     assert_eq!(step::overflow_room(usize::MAX, FANOUT, 1), usize::MAX);
     assert_eq!(step::patch_charge(usize::MAX / 2 + 1), usize::MAX);
+    assert_eq!(step::buffer_bytes(5, 8), 40);
+    assert_eq!(step::buffer_bytes(usize::MAX, 2), usize::MAX);
+    assert_eq!(step::directory_charge(2, 8), 2048 + 80);
+    assert_eq!(step::directory_charge(usize::MAX, 1), usize::MAX);
     assert_eq!(step::read_charge(10, 5, 3), (15, 18));
     assert_eq!(step::read_charge(1, 2, usize::MAX), (3, usize::MAX));
 }

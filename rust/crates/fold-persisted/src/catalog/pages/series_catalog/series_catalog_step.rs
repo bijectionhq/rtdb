@@ -130,3 +130,21 @@ pub(super) fn read_charge(prior: usize, resident: usize, scratch: usize) -> (usi
     let held = held_with(prior, resident);
     (held, held_with(held, scratch))
 }
+
+/// Overflow records count bytes, while directories count page references.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as int == if count * width > usize::MAX { usize::MAX as int } else { count * width },
+))]
+pub(super) fn buffer_bytes(count: usize, width: usize) -> usize {
+    count.saturating_mul(width)
+}
+
+/// The directory retains five references per page in addition to its fixed charge.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as int == if 2048 + 5 * (pages * width) > usize::MAX { usize::MAX as int }
+        else { 2048 + 5 * (pages * width) },
+))]
+pub(super) fn directory_charge(pages: usize, width: usize) -> usize {
+    let bytes = buffer_bytes(pages, width);
+    held_with(2048, bytes.saturating_mul(5))
+}

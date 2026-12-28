@@ -69,7 +69,9 @@
     "proof::laws::charges_add_up_in_any_order": "verification/verus/w39_c01_steps/laws.rs",
     "proof::laws::descending_reverses_ascending": "verification/verus/w39_c01_steps/laws.rs",
     "proof::laws::a_full_view_stays_full": "verification/verus/w39_c01_steps/laws.rs",
-    "proof::laws::a_malformed_refusal_says_no_size": "verification/verus/w39_c01_steps/laws.rs"
+    "proof::laws::a_malformed_refusal_says_no_size": "verification/verus/w39_c01_steps/laws.rs",
+    "proof::series_catalog_step::buffer_bytes": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::directory_charge": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs"
   },
   "controls": {
     "a_partial_prefix_keeps_the_suffix": {
@@ -731,6 +733,40 @@
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
           "function": "prefix_mask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_series_buffer_bytes": {
+      "defect": "Adds the element width instead of pricing every item.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "    count.saturating_mul(width)",
+          "replace": "    count.saturating_add(width)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "function": "buffer_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_series_directory_charge": {
+      "defect": "Omits one retained reference per directory page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "held_with(2048, bytes.saturating_mul(5))",
+          "replace": "held_with(2048, bytes.saturating_mul(4))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "function": "directory_charge",
           "category": "postcondition not satisfied"
         }
       ]

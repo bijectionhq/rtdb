@@ -227,7 +227,14 @@ impl InstantSeriesManifest {
             }
             Ok(Some(extent))
         })?;
-        let blocks = store.blocks.entries.projection(&old.blocks.entries, |index, block, previous| {
+        let blocks = Self::checkpoint_blocks(&store.blocks, &old.blocks, through, projected)?;
+        Ok(PersistedTimeSeriesStore { blocks, inline, ..store.clone() })
+    }
+
+    fn checkpoint_blocks(
+        current: &Blocks, prior: &Blocks, through: Version, mut projected: BTreeMap<Version, PersistedTimeSeriesBlock>,
+    ) -> Result<Blocks> {
+        let blocks = current.entries.projection(&prior.entries, |index, block, previous| {
             let Some(block) = block else { return Ok(None) };
             if !values_w47_step::block_fits(block.last_change().0, through.0) { return Err(invalid("Series block above checkpoint cut")); }
             let mut image = projected.remove(index).or_else(|| previous.cloned())
@@ -235,7 +242,7 @@ impl InstantSeriesManifest {
             image.retractions = block.retractions.clone();
             Ok(Some(image))
         })?;
-        Ok(PersistedTimeSeriesStore { blocks: store.blocks.with_entries(blocks), inline, ..store.clone() })
+        Ok(current.with_entries(blocks))
     }
 
     fn named_values(&self) -> Result<Directory> {

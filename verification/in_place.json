@@ -35780,6 +35780,8 @@
         "rtdb_fold_persisted::catalog::pages::series::series_w43_step::may_install": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
         "rtdb_fold_persisted::catalog::pages::series::series_w43_step::page_change": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
         "rtdb_fold_persisted::catalog::pages::series::series_w43_step::revision": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+        "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::directory_charge": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+        "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::buffer_bytes": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::accepts_part": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::after_chunk": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::exceeds_width": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
@@ -37549,6 +37551,20 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "fold_series_directory_charge": {
+          "function": "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::directory_charge",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "held_with(2048, bytes.saturating_mul(5))",
+          "replace": "held_with(2048, bytes.saturating_mul(4))",
+          "defect": "Omits one retained reference per directory page."
+        },
+        "fold_series_buffer_bytes": {
+          "function": "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::buffer_bytes",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "    count.saturating_mul(width)",
+          "replace": "    count.saturating_add(width)",
+          "defect": "Adds the element width instead of pricing every item."
+        },
         "fold_series_record_charge": {
           "function": "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::record_charge",
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
