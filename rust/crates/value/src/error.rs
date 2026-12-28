@@ -696,7 +696,7 @@ mod tests {
         ];
         for limit in [LimitKind::MemoryBudget, LimitKind::Configuration, LimitKind::Program, LimitKind::MessageSize,
             LimitKind::RequestSize, LimitKind::QuerySpill, LimitKind::BatchSize, LimitKind::KeySize, LimitKind::RowCount,
-            LimitKind::RecordSize, LimitKind::SeriesBytes, LimitKind::PinRead, LimitKind::PinDurable, LimitKind::PinSystem, LimitKind::PinAccount] {
+            LimitKind::RecordSize, LimitKind::SeriesBytes, LimitKind::PinCount] {
             kinds.push(Kind::Incorrect(IncorrectKind::LimitExceeded(limit)));
         }
         for dimension in [Overload::AwakeState, Overload::WakesInFlight, Overload::Forks, Overload::Connections,

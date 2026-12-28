@@ -17,8 +17,6 @@
     "proof::policy::place": "rust/crates/history/src/history_pin/policy.rs",
     "proof::policy::take_slot": "rust/crates/history/src/history_pin/policy.rs",
     "proof::policy::HistoryPinState::covers_acknowledgement": "rust/crates/history/src/history_pin/policy.rs",
-    "proof::policy::PinClass::from_limit": "rust/crates/history/src/history_pin/policy.rs",
-    "proof::policy::PinClass::limit": "rust/crates/history/src/history_pin/policy.rs",
     "proof::policy::PinClass::number": "rust/crates/history/src/history_pin/policy.rs",
     "proof::policy::PinClass::of_number": "rust/crates/history/src/history_pin/policy.rs",
     "proof::policy::PinLimits::of": "rust/crates/history/src/history_pin/policy.rs",
@@ -182,11 +180,6 @@
       "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "Some(if left.0 < right.0 { left } else { right })", "replace": "Some(if left.0 < right.0 { right } else { left })"}],
       "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "first_end", "category": "postcondition not satisfied"}]
     },
-    "pin_a_durable_limit_names_the_system_class": {
-      "defect": "A durable limit names the system class.",
-      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "LimitKind::PinDurable => Some(Self::Durable)", "replace": "LimitKind::PinDurable => Some(Self::System)"}],
-      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "from_limit", "category": "postcondition not satisfied"}]
-    },
     "pin_a_late_placement_arms_a_held_pin": {
       "defect": "A late placement arms a held pin.",
       "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "(None, Some(arm)) if matches!(arm.on, SettlesOn::Commit) => asked,", "replace": "(None, Some(_)) => asked,"}],
@@ -226,11 +219,6 @@
       "defect": "A read pin has another number.",
       "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "            Self::Read => 1,", "replace": "            Self::Read => 3,"}],
       "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "number", "category": "postcondition not satisfied"}]
-    },
-    "pin_a_read_pin_is_limited_as_durable": {
-      "defect": "A read pin is limited as durable.",
-      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "            Self::Read => LimitKind::PinRead,", "replace": "            Self::Read => LimitKind::PinDurable,"}],
-      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "limit", "category": "postcondition not satisfied"}]
     },
     "pin_a_receipt_number_is_read_as_another": {
       "defect": "A receipt number is read as another.",

@@ -5,7 +5,7 @@
 use super::{history_pin_follow_step, history_pin_order_step, history_pin_w29_step};
 use crate::pin_charge;
 use rtdb_storage_encoding::coord::Version;
-use rtdb_value::{error::LimitKind, timestamp::Timestamp};
+use rtdb_value::timestamp::Timestamp;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]
@@ -36,14 +36,6 @@ impl PinClass {
         match self { PinClass::Read => 1, PinClass::Durable => 2, PinClass::System => 3 }
     }
 
-    /// The limit that a full class refuses with.
-    pub open spec fn limited(self) -> LimitKind {
-        match self {
-            PinClass::Read => LimitKind::PinRead,
-            PinClass::Durable => LimitKind::PinDurable,
-            PinClass::System => LimitKind::PinSystem,
-        }
-    }
 }
 
 impl SettlesOn {
@@ -94,29 +86,6 @@ pub open spec fn handed_over(held: Option<PinSettling>, asking: Option<PinSettli
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PinClass {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.limited()))]
-    pub const fn limit(self) -> LimitKind {
-        match self {
-            Self::Read => LimitKind::PinRead,
-            Self::Durable => LimitKind::PinDurable,
-            Self::System => LimitKind::PinSystem,
-        }
-    }
-
-    /// The class that refuses with `limit`, and none for a limit of anything else.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
-        Some(class) => class.limited() == limit,
-        None => forall|class: Self| #[trigger] class.limited() != limit,
-    }))]
-    pub const fn from_limit(limit: LimitKind) -> Option<Self> {
-        match limit {
-            LimitKind::PinRead => Some(Self::Read),
-            LimitKind::PinDurable => Some(Self::Durable),
-            LimitKind::PinSystem => Some(Self::System),
-            _ => None,
-        }
-    }
-
     /// The class's wire and storage number. Zero is no class and is refused.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.numbered(), out != 0))]
     pub const fn number(self) -> i32 {

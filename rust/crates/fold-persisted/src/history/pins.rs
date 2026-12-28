@@ -390,7 +390,7 @@ mod tests {
         let both = both.with_limits(limits)?;
         let smaller = HeadLimits { pins: PinLimits { durable: 0, ..limits.pins }, ..limits };
         let rejected = both.clone().with_limits(smaller).unwrap_err();
-        assert_eq!(rejected.limit(), Some(rtdb_value::error::LimitKind::PinDurable));
+        assert_eq!(rejected.limit(), Some(rtdb_value::error::LimitKind::PinCount));
         assert_eq!(both.limits(), limits);
         let retry = arm(&both, "new", SettlesOn::Refusal, 3)?;
         assert_eq!(retry.pin_register(&asked, None), both.pin_register(&asked, None));
@@ -638,7 +638,7 @@ mod tests {
         let limits = HeadLimits { pins: rtdb_history::history_pin::PinLimits { read: 1, durable: 1, system: 1 }, ..HeadLimits::default() };
         let meta = pin(&DbHead::genesis([1; 16]).with_limits(limits)?, "first", 1, 100)?;
         let error = pin(&meta, "second", 2, 100).unwrap_err();
-        assert_eq!(error.limit(), Some(LimitKind::PinRead));
+        assert_eq!(error.limit(), Some(LimitKind::PinCount));
         assert_eq!(rtdb_history::history_pin::refused_class(&error), Some(rtdb_history::history_pin::PinClass::Read));
         assert_eq!(error.context.get("pin").and_then(|pin| pin.as_str()), Some("second"));
         let renewed = pin(&meta, "first", 1, 125)?;
@@ -698,7 +698,7 @@ mod tests {
         let record = |head: &DbHead, at, pin: &HistoryPin| head.fold_control(&control_section(pin), at);
         let held = record(&head, 4, &initial)?;
         assert_eq!(held.oldest_pin(), Some(Timestamp(10)));
-        assert_eq!(pin(&held, "another", 20, 100).unwrap_err().limit(), Some(LimitKind::PinRead));
+        assert_eq!(pin(&held, "another", 20, 100).unwrap_err().limit(), Some(LimitKind::PinCount));
 
         let advanced = HistoryPin {
             time: 30, after: Some(Version(6)), original_at: Some(Version(4)), ..initial.clone()
