@@ -1,8 +1,9 @@
 {
-  "summary": "Instant series catalog header edits, single-record restore and the closing cut of a suspension.",
+  "summary": "Instant series catalog header edits, single-record restore, vector and scratch charges before decoding, and the closing cut of a suspension.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/timeseries_store/records.rs",
-    "rust/crates/cell-registers/src/standing/mod.rs"
+    "rust/crates/cell-registers/src/standing/mod.rs",
+    "rust/crates/fold-persisted/src/persisted/timeseries_store.rs"
   ],
   "flags": [
     "--edition",

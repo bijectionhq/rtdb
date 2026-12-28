@@ -1,8 +1,9 @@
 {
-  "summary": "Expiry clocks, spatial and lifetime index eligibility, and the block identity and retractions required to reuse a series revision.",
+  "summary": "Expiry clocks, spatial and lifetime index eligibility, series extent equality, revision reuse and the block and value cut required to reuse a checkpoint projection.",
   "caller_sources": [
     "rust/crates/typed-engine/src/read.rs",
-    "rust/crates/fold-persisted/src/persisted/timeseries_store.rs"
+    "rust/crates/fold-persisted/src/persisted/timeseries_store.rs",
+    "rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs"
   ],
   "flags": [
     "--edition",
