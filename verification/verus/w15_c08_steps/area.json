@@ -54,11 +54,7 @@
     "proof::fields_step::interval_fits": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
     "proof::fields_step::feed_name": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
     "proof::recorded_step::arm_fields": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-    "proof::recorded_step::arm_writes": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-    "proof::recorded_step::fences_named": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
     "proof::recorded_step::intent_stands": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-    "proof::recorded_step::keeps_actor": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-    "proof::recorded_step::custody_stands": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
     "proof::columnar_step::rows_after": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
     "proof::columnar_step::next_row": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
     "proof::columnar_step::rows_held": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
@@ -86,23 +82,6 @@
         {
           "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
           "function": "arm_fields",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "tx_arm_writes": {
-      "defect": "A retained arm accepts a fence lineage inconsistent with its writes.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "find": "lineage && named == writes_binding",
-          "replace": "named == writes_binding"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "function": "arm_writes",
           "category": "postcondition not satisfied"
         }
       ]
@@ -753,23 +732,6 @@
         }
       ]
     },
-    "w15_c08_recorded_fences_named": {
-      "defect": "Admits a fence write that names no lineage.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "find": "    actor == needs_actor && (lineage || !writes_fence)\n",
-          "replace": "    actor == needs_actor\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "function": "fences_named",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w15_c08_recorded_intent_stands": {
       "defect": "Refuses an intent beside its manifest.",
       "mutate": [
@@ -783,40 +745,6 @@
         {
           "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
           "function": "intent_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c08_recorded_keeps_actor": {
-      "defect": "Drops the actor whose counters took an add.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "find": "    lineage || counts\n",
-          "replace": "    lineage\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "function": "keeps_actor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c08_recorded_custody_stands": {
-      "defect": "Refuses every ordinary request.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "find": "    typed || !custody\n",
-          "replace": "    typed\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "function": "custody_stands",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1021,6 +949,23 @@
         {
           "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
           "function": "decimal_scale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_arm_accepts_primary_digest": {
+      "defect": "A retained arm also accepts a digest reserved for withheld operations.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
+          "find": "if kept { !primary } else { primary && !blinded }",
+          "replace": "if kept { true } else { primary && !blinded }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
+          "function": "arm_fields",
           "category": "postcondition not satisfied"
         }
       ]

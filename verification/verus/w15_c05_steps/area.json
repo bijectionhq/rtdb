@@ -53,7 +53,6 @@
     "proof::transact_step::proves_more": "rust/crates/tx/src/transact/transact_step.rs",
     "proof::transact_step::version_subjects": "rust/crates/tx/src/transact/transact_step.rs",
     "proof::transact_step::entry_count": "rust/crates/tx/src/transact/transact_step.rs",
-    "proof::transact_step::custody_count": "rust/crates/tx/src/transact/transact_step.rs",
     "proof::transact_step::resolution_count": "rust/crates/tx/src/transact/transact_step.rs",
     "proof::transact_step::part_count": "rust/crates/tx/src/transact/transact_step.rs",
     "proof::segment_step::gap_after": "rust/crates/catalog/src/unit_segments/segment_step.rs",
@@ -726,23 +725,6 @@
         }
       ]
     },
-    "w15_c05_transact_custody_count": {
-      "defect": "Counts custody where there is none.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
-          "find": "{ entry_count(owes_rows) } else { 0 }",
-          "replace": "{ entry_count(owes_rows) } else { 1 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
-          "function": "custody_count",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w15_c05_transact_resolution_count": {
       "defect": "Leaves out the last resolution.",
       "mutate": [
@@ -1028,6 +1010,23 @@
         {
           "file": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
           "function": "carried_from_another",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_resolution_loses_row_entry": {
+      "defect": "A row entry is lost when no other entry was resolved.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "find": "if owes_rows { capped_sum(resolved, 1) } else { resolved }",
+          "replace": "if owes_rows && resolved > 0 { capped_sum(resolved, 1) } else { resolved }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "function": "resolution_count",
           "category": "postcondition not satisfied"
         }
       ]

@@ -22,13 +22,6 @@
     "proof::request_step::valid_publication": "rust/crates/tx/src/family/request/request_step.rs",
     "proof::request_step::wire_choice": "rust/crates/tx/src/family/request/request_step.rs",
     "proof::request_step::read_choice": "rust/crates/tx/src/family/request/request_step.rs",
-    "proof::request_step::strip_tag": "rust/crates/tx/src/family/request/request_step.rs",
-    "proof::request_step::take_field": "rust/crates/tx/src/family/request/request_step.rs",
-    "proof::request_step::read_stamp": "rust/crates/tx/src/family/request/request_step.rs",
-    "proof::request_step::prepend_stamp": "rust/crates/tx/src/family/request/request_step.rs",
-    "proof::request_step::custody_payload": "rust/crates/tx/src/family/request/request_step.rs",
-    "proof::request_step::admission_total": "rust/crates/tx/src/family/request/request_step.rs",
-    "proof::request_step::admission_bytes": "rust/crates/tx/src/family/request/request_step.rs",
     "proof::publication_step::single_cell": "rust/crates/tx/src/publication/publication_step.rs",
     "proof::publication_step::writer_control": "rust/crates/tx/src/publication/publication_step.rs",
     "proof::publication_step::use_catalog": "rust/crates/tx/src/publication/publication_step.rs",
@@ -80,7 +73,6 @@
     "proof::laws::consumed_stock_stays_blocked": "verification/verus/w13_c08_steps/laws.rs",
     "proof::laws::larger_groups_keep_offload": "verification/verus/w13_c08_steps/laws.rs",
     "proof::laws::committed_suffix_monotone": "verification/verus/w13_c08_steps/laws.rs",
-    "proof::laws::admission_includes_both_components": "verification/verus/w13_c08_steps/laws.rs",
     "proof::laws::request_round_trip": "verification/verus/w13_c08_steps/laws.rs",
     "proof::laws::publication_retention": "verification/verus/w13_c08_steps/laws.rs",
     "proof::laws::row_suffix": "verification/verus/w13_c08_steps/laws.rs",
@@ -177,125 +169,6 @@
         }
       ]
     },
-    "w13_c08_request_step_strip_tag": {
-      "defect": "Returns the matched tag instead of the suffix.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "find": "    if bytes.len() < tag.len() { return None; }\n    let (prefix, rest) = bytes.split_at(tag.len());\n    if prefix == tag {\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(prefix@ =~= tag@); }\n        Some(rest)\n    } else {\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(prefix@ != tag@); }\n        None\n    }\n}",
-          "replace": "    if bytes.len() < tag.len() { return None; }\n    let (prefix, rest) = bytes.split_at(tag.len());\n    if prefix == tag {\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(prefix@ =~= tag@); }\n        Some(prefix)\n    } else {\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(prefix@ != tag@); }\n        None\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "function": "strip_tag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c08_request_step_take_field": {
-      "defect": "Rejects a complete field with an empty payload.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "find": "    if bytes.len() < width { None } else { Some(bytes.split_at(width)) }\n}",
-          "replace": "    if bytes.len() <= width { None } else { Some(bytes.split_at(width)) }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "function": "take_field",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c08_request_step_read_stamp": {
-      "defect": "Treats a truncated stamp as an unstamped request.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "find": "    match strip_tag(bytes, tag) {\n        None => Ok((None, bytes)),\n        Some(rest) => match take_field(rest, width) {\n            Some((field, payload)) => Ok((Some(field), payload)),\n            None => Err(()),\n        },\n    }\n}",
-          "replace": "    match strip_tag(bytes, tag) {\n        None => Ok((None, bytes)),\n        Some(rest) => match take_field(rest, width) {\n            Some((field, payload)) => Ok((Some(field), payload)),\n            None => Ok((None, bytes)),\n        },\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "function": "read_stamp",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c08_request_step_prepend_stamp": {
-      "defect": "Omits the dependency field from a stamped request.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "find": "    let mut bytes = Vec::with_capacity(tag.len() + field.len() + payload.len());\n    bytes.extend_from_slice(tag);\n    bytes.extend_from_slice(field);\n    bytes.extend_from_slice(payload);\n    bytes\n}",
-          "replace": "    let mut bytes = Vec::with_capacity(tag.len() + field.len() + payload.len());\n    bytes.extend_from_slice(tag);\n    bytes.extend_from_slice(payload);\n    bytes\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "function": "prepend_stamp",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c08_request_step_custody_payload": {
-      "defect": "Loses an unstamped body.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "find": "    match field {\n        Some(value) => prepend_stamp(tag, &value, &payload),\n        None => payload,\n    }\n}",
-          "replace": "    match field {\n        Some(value) => prepend_stamp(tag, &value, &payload),\n        None => Vec::new(),\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "function": "custody_payload",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c08_request_step_admission_total": {
-      "defect": "Subtracts the admission payload from the canonical size.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "find": "    encoded.saturating_add(admission)\n}",
-          "replace": "    encoded.saturating_sub(admission)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "function": "admission_total",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c08_request_step_admission_bytes": {
-      "defect": "Bills only the canonical bytes.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "find": "    admission_total(encoded, admission) as u64\n}",
-          "replace": "    encoded as u64\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "function": "admission_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w13_c08_publication_step_single_cell": {
       "defect": "Extends a singleton to the first cell.",
       "mutate": [
@@ -314,12 +187,12 @@
       ]
     },
     "w13_c08_publication_step_writer_control": {
-      "defect": "Lets a staged part install a fence.",
+      "defect": "An expiry passes through publication as ordinary work.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/publication/publication_step.rs",
-          "find": "    sweep || reclaim || seed || expire || fence\n}",
-          "replace": "    sweep || reclaim || seed || expire\n}"
+          "find": "sweep || reclaim || seed || expire\n}",
+          "replace": "sweep || reclaim || seed\n}"
         }
       ],
       "expect": [
@@ -1159,6 +1032,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
           "function": "frame_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "request_accepts_zero_tag": {
+      "defect": "A zero tag is accepted at the start of a payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "find": "!matches!(first, Some(0 | 0xff))",
+          "replace": "!matches!(first, Some(0xff))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "function": "payload_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "request_ignores_trailing_bytes": {
+      "defect": "A matching prefix conceals extra bytes at the end of the logged request.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "find": "    encoded == logged\n}",
+          "replace": "    logged.starts_with(encoded)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "function": "canonical_bytes",
           "category": "postcondition not satisfied"
         }
       ]

@@ -237,12 +237,12 @@
       ]
     },
     "w18_c09_frame_needs_order": {
-      "defect": "Asks for a reason beside fences.",
+      "defect": "An effectless frame with metadata asks for a separate order.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "    effectless && !manifest && !metadata && !fences\n",
-          "replace": "    effectless && !manifest && !metadata\n"
+          "find": "effectless && !manifest && !metadata\n}",
+          "replace": "effectless && !manifest\n}"
         }
       ],
       "expect": [
@@ -254,12 +254,12 @@
       ]
     },
     "w18_c09_frame_companions_stand": {
-      "defect": "Takes the fences of a refusal.",
+      "defect": "A rejected frame may carry transaction metadata.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "        Some(sorted) => applied && sorted,",
-          "replace": "        Some(sorted) => sorted,"
+          "find": "!metadata || applied\n}",
+          "replace": "!metadata || !applied\n}"
         }
       ],
       "expect": [

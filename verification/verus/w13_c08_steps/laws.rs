@@ -37,13 +37,6 @@ proof fn committed_suffix_monotone(at: u64, head: u64, later: u64, since: u64)
 {
 }
 
-proof fn admission_includes_both_components(encoded: usize, extra: usize)
-    ensures
-        request_step::charge(encoded, extra) >= encoded,
-        request_step::charge(encoded, extra) >= extra,
-{
-}
-
 fn request_round_trip(second: bool, first: i32, other: i32)
     requires first != other,
 {

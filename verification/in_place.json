@@ -103089,21 +103089,10 @@
         "rtdb_tx::family::request::placed::bind": "rust/crates/tx/src/family/request/placed.rs",
         "rtdb_tx::family::request::placed::split_place": "rust/crates/tx/src/family/request/placed.rs",
         "rtdb_tx::family::request::recorded::recorded_step::arm_fields": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-        "rtdb_tx::family::request::recorded::recorded_step::arm_writes": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-        "rtdb_tx::family::request::recorded::recorded_step::custody_stands": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-        "rtdb_tx::family::request::recorded::recorded_step::fences_named": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
         "rtdb_tx::family::request::recorded::recorded_step::intent_stands": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-        "rtdb_tx::family::request::recorded::recorded_step::keeps_actor": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-        "rtdb_tx::family::request::request_step::admission_bytes": "rust/crates/tx/src/family/request/request_step.rs",
-        "rtdb_tx::family::request::request_step::admission_total": "rust/crates/tx/src/family/request/request_step.rs",
         "rtdb_tx::family::request::request_step::canonical_bytes": "rust/crates/tx/src/family/request/request_step.rs",
-        "rtdb_tx::family::request::request_step::custody_payload": "rust/crates/tx/src/family/request/request_step.rs",
         "rtdb_tx::family::request::request_step::payload_start": "rust/crates/tx/src/family/request/request_step.rs",
-        "rtdb_tx::family::request::request_step::prepend_stamp": "rust/crates/tx/src/family/request/request_step.rs",
         "rtdb_tx::family::request::request_step::read_choice": "rust/crates/tx/src/family/request/request_step.rs",
-        "rtdb_tx::family::request::request_step::read_stamp": "rust/crates/tx/src/family/request/request_step.rs",
-        "rtdb_tx::family::request::request_step::strip_tag": "rust/crates/tx/src/family/request/request_step.rs",
-        "rtdb_tx::family::request::request_step::take_field": "rust/crates/tx/src/family/request/request_step.rs",
         "rtdb_tx::family::request::request_step::valid_publication": "rust/crates/tx/src/family/request/request_step.rs",
         "rtdb_tx::family::request::request_step::wire_choice": "rust/crates/tx/src/family/request/request_step.rs",
         "rtdb_tx::family::typed_step::define_mutation_kind": "rust/crates/tx/src/family/typed_step.rs",
@@ -104004,7 +103993,6 @@
         "rtdb_tx::transact::transact_step::asks_rows_only": "rust/crates/tx/src/transact/transact_step.rs",
         "rtdb_tx::transact::transact_step::capped_size": "rust/crates/tx/src/transact/transact_step.rs",
         "rtdb_tx::transact::transact_step::capped_sum": "rust/crates/tx/src/transact/transact_step.rs",
-        "rtdb_tx::transact::transact_step::custody_count": "rust/crates/tx/src/transact/transact_step.rs",
         "rtdb_tx::transact::transact_step::entry_count": "rust/crates/tx/src/transact/transact_step.rs",
         "rtdb_tx::transact::transact_step::guard_answer": "rust/crates/tx/src/transact/transact_step.rs",
         "rtdb_tx::transact::transact_step::is_rebindable_guard": "rust/crates/tx/src/transact/transact_step.rs",
@@ -105036,12 +105024,6 @@
           "find": "if kept { !primary } else { primary && !blinded }",
           "replace": "if kept { !primary } else { primary }"
         },
-        "tx_arm_writes": {
-          "function": "rtdb_tx::family::request::recorded::recorded_step::arm_writes",
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "find": "lineage && named == writes_binding",
-          "replace": "named == writes_binding"
-        },
         "tx_before_expiry": {
           "function": "rtdb_tx::transact::adapter_resolve::witness::witness_w33_step::before_expiry",
           "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
@@ -105605,8 +105587,8 @@
         "w13_c08_publication_step_writer_control": {
           "function": "rtdb_tx::publication::publication_step::writer_control",
           "file": "rust/crates/tx/src/publication/publication_step.rs",
-          "find": "    sweep || reclaim || seed || expire || fence\n}",
-          "replace": "    sweep || reclaim || seed || expire\n}"
+          "find": "sweep || reclaim || seed || expire\n}",
+          "replace": "sweep || reclaim || seed\n}"
         },
         "w13_c08_receipts_step_abandon": {
           "function": "rtdb_tx::transact::receipts::receipts_step::abandon",
@@ -105674,53 +105656,11 @@
           "find": "    match verdict {\n        Comparison::Replay(receipt) => Ok(receipt),\n        Comparison::Conflict => Err(()),\n    }\n}",
           "replace": "    match verdict {\n        Comparison::Replay(receipt) => Err(()),\n        Comparison::Conflict => Err(()),\n    }\n}"
         },
-        "w13_c08_request_step_admission_bytes": {
-          "function": "rtdb_tx::family::request::request_step::admission_bytes",
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "find": "    admission_total(encoded, admission) as u64\n}",
-          "replace": "    encoded as u64\n}"
-        },
-        "w13_c08_request_step_admission_total": {
-          "function": "rtdb_tx::family::request::request_step::admission_total",
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "find": "    encoded.saturating_add(admission)\n}",
-          "replace": "    encoded.saturating_sub(admission)\n}"
-        },
-        "w13_c08_request_step_custody_payload": {
-          "function": "rtdb_tx::family::request::request_step::custody_payload",
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "find": "    match field {\n        Some(value) => prepend_stamp(tag, &value, &payload),\n        None => payload,\n    }\n}",
-          "replace": "    match field {\n        Some(value) => prepend_stamp(tag, &value, &payload),\n        None => Vec::new(),\n    }\n}"
-        },
-        "w13_c08_request_step_prepend_stamp": {
-          "function": "rtdb_tx::family::request::request_step::prepend_stamp",
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "find": "    let mut bytes = Vec::with_capacity(tag.len() + field.len() + payload.len());\n    bytes.extend_from_slice(tag);\n    bytes.extend_from_slice(field);\n    bytes.extend_from_slice(payload);\n    bytes\n}",
-          "replace": "    let mut bytes = Vec::with_capacity(tag.len() + field.len() + payload.len());\n    bytes.extend_from_slice(tag);\n    bytes.extend_from_slice(payload);\n    bytes\n}"
-        },
         "w13_c08_request_step_read_choice": {
           "function": "rtdb_tx::family::request::request_step::read_choice",
           "file": "rust/crates/tx/src/family/request/request_step.rs",
           "find": "    if tag == first_tag { Some(false) }\n    else if tag == second_tag { Some(true) }\n    else { None }\n}",
           "replace": "    if tag == first_tag { Some(false) }\n    else if tag == second_tag { Some(true) }\n    else { Some(false) }\n}"
-        },
-        "w13_c08_request_step_read_stamp": {
-          "function": "rtdb_tx::family::request::request_step::read_stamp",
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "find": "    match strip_tag(bytes, tag) {\n        None => Ok((None, bytes)),\n        Some(rest) => match take_field(rest, width) {\n            Some((field, payload)) => Ok((Some(field), payload)),\n            None => Err(()),\n        },\n    }\n}",
-          "replace": "    match strip_tag(bytes, tag) {\n        None => Ok((None, bytes)),\n        Some(rest) => match take_field(rest, width) {\n            Some((field, payload)) => Ok((Some(field), payload)),\n            None => Ok((None, bytes)),\n        },\n    }\n}"
-        },
-        "w13_c08_request_step_strip_tag": {
-          "function": "rtdb_tx::family::request::request_step::strip_tag",
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "find": "    if bytes.len() < tag.len() { return None; }\n    let (prefix, rest) = bytes.split_at(tag.len());\n    if prefix == tag {\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(prefix@ =~= tag@); }\n        Some(rest)\n    } else {\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(prefix@ != tag@); }\n        None\n    }\n}",
-          "replace": "    if bytes.len() < tag.len() { return None; }\n    let (prefix, rest) = bytes.split_at(tag.len());\n    if prefix == tag {\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(prefix@ =~= tag@); }\n        Some(prefix)\n    } else {\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(prefix@ != tag@); }\n        None\n    }\n}"
-        },
-        "w13_c08_request_step_take_field": {
-          "function": "rtdb_tx::family::request::request_step::take_field",
-          "file": "rust/crates/tx/src/family/request/request_step.rs",
-          "find": "    if bytes.len() < width { None } else { Some(bytes.split_at(width)) }\n}",
-          "replace": "    if bytes.len() <= width { None } else { Some(bytes.split_at(width)) }\n}"
         },
         "w13_c08_request_step_valid_publication": {
           "function": "rtdb_tx::family::request::request_step::valid_publication",
@@ -105920,12 +105860,6 @@
           "find": "{ left + right }",
           "replace": "{ left }"
         },
-        "w15_c05_transact_custody_count": {
-          "function": "rtdb_tx::transact::transact_step::custody_count",
-          "file": "rust/crates/tx/src/transact/transact_step.rs",
-          "find": "{ entry_count(owes_rows) } else { 0 }",
-          "replace": "{ entry_count(owes_rows) } else { 1 }"
-        },
         "w15_c05_transact_entry_count": {
           "function": "rtdb_tx::transact::transact_step::entry_count",
           "file": "rust/crates/tx/src/transact/transact_step.rs",
@@ -106082,29 +106016,11 @@
           "find": "{ units * 64 }",
           "replace": "{ units * 32 }"
         },
-        "w15_c08_recorded_custody_stands": {
-          "function": "rtdb_tx::family::request::recorded::recorded_step::custody_stands",
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "find": "    typed || !custody\n",
-          "replace": "    typed\n"
-        },
-        "w15_c08_recorded_fences_named": {
-          "function": "rtdb_tx::family::request::recorded::recorded_step::fences_named",
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "find": "    actor == needs_actor && (lineage || !writes_fence)\n",
-          "replace": "    actor == needs_actor\n"
-        },
         "w15_c08_recorded_intent_stands": {
           "function": "rtdb_tx::family::request::recorded::recorded_step::intent_stands",
           "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
           "find": "    manifest || !intent\n",
           "replace": "    !intent\n"
-        },
-        "w15_c08_recorded_keeps_actor": {
-          "function": "rtdb_tx::family::request::recorded::recorded_step::keeps_actor",
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "find": "    lineage || counts\n",
-          "replace": "    lineage\n"
         },
         "w15_c09_routers_step_carried_bytes": {
           "function": "rtdb_tx::typed::routers::routers_step::carried_bytes",
@@ -106426,8 +106342,8 @@
         "w18_c09_frame_companions_stand": {
           "function": "rtdb_tx::adapter::frame::frame_step::companions_stand",
           "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "        Some(sorted) => applied && sorted,",
-          "replace": "        Some(sorted) => sorted,"
+          "find": "!metadata || applied\n}",
+          "replace": "!metadata || !applied\n}"
         },
         "w18_c09_frame_is_effectless": {
           "function": "rtdb_tx::adapter::frame::frame_step::is_effectless",
@@ -106444,8 +106360,8 @@
         "w18_c09_frame_needs_order": {
           "function": "rtdb_tx::adapter::frame::frame_step::needs_order",
           "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "    effectless && !manifest && !metadata && !fences\n",
-          "replace": "    effectless && !manifest && !metadata\n"
+          "find": "effectless && !manifest && !metadata\n}",
+          "replace": "effectless && !manifest\n}"
         },
         "w18_c09_frame_rises": {
           "function": "rtdb_tx::adapter::frame::frame_step::rises",
