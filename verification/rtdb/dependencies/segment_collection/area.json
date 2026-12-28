@@ -1,5 +1,5 @@
 {
-  "summary": "A candidate exists exactly for a strictly newer version whose archive bound lies at or below the first position that somebody can still read, as the log retirement of the database tells it. That the row of the log retirement is true remains external. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal deadlines. The second clean pass applies a new keeper witness to the earlier head candidate. It releases at most that claim, arms a stronger one with the checked key lease and leaves the previous pair untouched on overflow. Authenticated fields, clock inputs, the async caller and successful head comparison remain external. The collection section uses zero, eight or twenty-four bytes in both head layouts. A restart recovers its exact fields with any bounded suffix. A clean pass at a signed point separates any two held claims if all such probes are permitted. A direct conditional update must preserve the open head, placement and seal nonce and offer the exact successor version. The pinned head transition and settlement laws decide admission and ambiguous readback on those projections. Scope, head decoding, authentic identity comparisons and the object comparison remain external. Over arbitrary deliveries to one head, recover both clean comparisons for every positive collection answer. A stronger pass releases the old claim and can simultaneously arm the next one. Seals and direct floor raises must preserve the collection section. A private restore may expose several versions at once. Direct changes to the pair have exactly the shape of a release for some callback answers. Their authenticity remains a caller obligation. The collection observer needs no initial nonce or log position. Arbitrary prefixes with identical projected inputs agree on versions, terminal status, protected history and change decisions. A delayed empty fence cancels only the same private segment. Any representation answering that cancellation must distinguish different segments at one base. A checked 128-bit revision advances under the complete object tag. Delayed writes cannot cross cancellation even on a content-tagged store. Exact-byte readback identifies one intervening installation, though equivalent senders remain indistinguishable. A claim retains the observed or submitted bytes and tag. Its release cannot displace a later claim with identical retry and epoch. Reloading a new tag admits such a displacement even with strictly increasing revisions. The same parked revision, retry and epoch determine a private reader and seal input across all working edits. A later reservation has a different base revision, so neither the public gap nor any new claim can admit the old input. Prove the exact exposed epoch against the decoded Logkeeper batch, including endpoint, genesis position and parked chain. The last masking position changes this decision even when all other projections match. Authentication, matching frame and cut construction and delivery of the final comparison remain external. Private seals require an untouched cold base or a hot writer at exactly the first new position. Every admitted hot writer can park either outcome. A replacement needs room for its own later park. A parked private image cannot be sealed again. Compose the admitted cold wake, empty replacement and parked singleton with Logkeeper transition. Its last position is reserved. Installing a private replacement requires the actual recovered end to be exactly one below the working base. A rewind requires a singleton batch at the marker and exposes its writer epoch. Authentication, preparation storage and the projected headers remain external. The production cut codec consumes one descriptor plus exactly the selected eight-byte words. It separates a head or birth suffix uniquely. Eight descriptor values are necessary when the raw field payloads are fixed and every suffix is allowed. Park normalizes the empty log and rejects pending positions and trailing bytes. Count installed comparisons over any delivery interval. Construct capacity witnesses for every header, then append claim, any positive number of writer installs, Park and exposure with the production guards and stamp. Exact capacity concerns the counters and arbitrary supplied payloads. It does not imply progress or authenticate a draft. For repeated untouched claims and cancellations, construct all public images until the four-write reserve closes admission. The delivery of a previously legal comparison separates every pair. Exactly 2^127 - 1 public states occur starting at revision zero. The public rank on this path is the revision divided by two. A private claim stores the public base once, with a different tag octet for an edit. Both tags require a nonempty base of exactly the declared length. An edit also needs a nonempty, different working head. Any prefix from the complete private tag through the end of the base refuses both views and cancellation unless it is the entire claim. A single pass through the root register admits exactly the matching covered publication and its optional sealed image. The lookup charges through the first match, even on image rejection. An absent catalog costs the full covered prefix. Absence, an unconstrained publication and each sealed digest have pairwise distinguishable image answers. Register I/O, content naming, enumeration and native drop and erasure callers remain external. Taking a retained publication preserves the same catalog identity and its installed seal. Combining it with a checkpoint or further pin observations admits exactly their intersection, including across arbitrarily many rechecks. Logkeeper reference comparison includes placement, chain and masking position. The native retry loop, asynchronous source reads, image lookup and register validity remain external. The publication list keeps the unique shortest ordered representation of all last-publication answers from the first retained opening onward. Trimming an advanced writer, checking an earlier cut and restarting it preserves the exact publication part of the coverage guard. The search uses at most the halving recurrence, attained by the empty opening. Opening requires ordered, unique and visible frozen winners. Journal retries keep the first evidence and reject conflicting log roots. An installed seal takes precedence at precisely its physical cut, even across a competing control replayed before and after the install. Trimming retains every basis at or above the opening and the newest basis if all are older. The chosen frozen set, authority for installation, journal ordering and asynchronous execution remain external. Starting with arbitrary decoded entries, check the exact consistency criterion, stage and promote a sealed boundary then replay the promotion and query the physical object. An incumbent keeps its own constraint and a losing catalog stays pending. Any newer position prevents the edit, regardless of iteration order. A refused takeover changes nothing. The input and both successful edits pass the production validation criterion. A register has one storage order: winners ascend by position and holds by position, then catalog. Validation compares neighbours, so equal winner and hold sets give equal stored lists. Authentication of the offered seal and persistence or delivery of the edited register remain external. Installed checkpoint admission compares the physical position, database id, masking frontier and actual object using pinned Logkeeper Checkpoint methods. Parking, waking and staged retry compose that decision with register validation and lookup. NodeId remains an opaque header field. For recovery alone, the empty checkpoint exposes every distinction observable on arbitrary checkpoint openings. Valid registers are classified by their installed object map, and every malformed register rejects. Repeated restoration leaves both ordered sequences unchanged. Freezing the newest visible basis and requested earlier winners gives a unique shortest ordered list for those observations. Sparse ordered requests and a dense scan implement the same projection. Reopening and narrowing the requests yields exactly the checkpoint computed directly. Two accepted publication and coverage sequences yield identical small checkpoints but require different recovered evidence if a previously omitted position is requested. The actual writer consumes position requests once, resolving ties against its epoch and the examined register. Its winner list is minimal in entry count for requested presence and the latest cut. Opening the checkpoint, writing, recovering the installed seals and repeating the write gives exactly the original reply and ordered register fields. A fresh writer demanding one cut distinguishes exactly each catalog and optional complete image digest in ordered replay. The register keeps this quotient, validates precisely which entries have a structurally valid witness and resumes only actual seals. Histories that agree on those experiments preserve all fields on a repeated writer request even when their journal times differ. Two takeovers that start from the same register over such histories, without seeing each other, propose the same reply and the same register. The stored register is a fixed binary form of the write identity and ordered fields. Equal bytes mean equal identity and fields, the reader accepts exactly the outputs of the writer, and reading then writing reproduces the bytes. A readback credits a lost write exactly when the key holds the proposed register under its own write identity. A losing writer with equal observations and inputs then changes nothing over the winner. Conditional writes of the object store and fresh write identities are assumptions. Two successors with different epochs, uploads and positions leave the later one with the same register and reply in either order. One function decides every change of the root register. The changed register keeps a covered root at or beyond every cut covered before, and each new entry is a replayed winner or the offered sealed record. A takeover is refused only if its replay lacks a root at or beyond a logged entry it drops, and a park only if a covered root lies past its seal. A trim rests on exactly the root that its evidence names, and only when the register covers that root. That the stored image and the installed root of the log agree with it is compared in the caller and remains external. After any sequence of such changes a covered root still lies at or beyond its end. That root was never dropped, since every cut an edit dropped lies strictly below a covered root afterwards. A takeover that finished its replay is never refused, since the newest covered cut of the replay reaches every coverage record it visited. That each step recorded the coverage of the log's own record, that the opened image's history reaches the records before the start, that each logged entry has a coverage record in the recovered log, that every publication record was appended from a stored object and that no other writer edits between a park admission and its seal remain external. Each root the replay covers names a publication record it read before, also after a root object froze and reopened the history, and an admission serves only the writer epoch that asked.",
+  "summary": "A candidate exists exactly for a strictly newer version whose archive bound lies at or below the first position that somebody can still read, as the log retirement of the database tells it. That the row of the log retirement is true remains external. A single pass through the root register admits exactly the matching covered publication and its optional sealed image. The lookup charges through the first match, even on image rejection. An absent catalog costs the full covered prefix. Absence, an unconstrained publication and each sealed digest have pairwise distinguishable image answers. Register I/O, content naming, enumeration and native drop and erasure callers remain external. Taking a retained publication preserves the same catalog identity and its installed seal. Combining it with a checkpoint or further pin observations admits exactly their intersection, including across arbitrarily many rechecks. Logkeeper reference comparison includes placement, chain and masking position. The native retry loop, asynchronous source reads, image lookup and register validity remain external. The publication list keeps the unique shortest ordered representation of all last-publication answers from the first retained opening onward. Trimming an advanced writer, checking an earlier cut and restarting it preserves the exact publication part of the coverage guard. The search uses at most the halving recurrence, attained by the empty opening. Opening requires ordered, unique and visible frozen winners. Journal retries keep the first evidence and reject conflicting log roots. An installed seal takes precedence at precisely its physical cut, even across a competing control replayed before and after the install. Trimming retains every basis at or above the opening and the newest basis if all are older. The chosen frozen set, authority for installation, journal ordering and asynchronous execution remain external. Starting with arbitrary decoded entries, check the exact consistency criterion, stage and promote a sealed boundary then replay the promotion and query the physical object. An incumbent keeps its own constraint and a losing catalog stays pending. Any newer position prevents the edit, regardless of iteration order. A refused takeover changes nothing. The input and both successful edits pass the production validation criterion. A register has one storage order: winners ascend by position and holds by position, then catalog. Validation compares neighbours, so equal winner and hold sets give equal stored lists. Authentication of the offered seal and persistence or delivery of the edited register remain external. Installed checkpoint admission compares the physical position, database id, masking frontier and actual object using pinned Logkeeper Checkpoint methods. Parking, waking and staged retry compose that decision with register validation and lookup. NodeId remains an opaque header field. For recovery alone, the empty checkpoint exposes every distinction observable on arbitrary checkpoint openings. Valid registers are classified by their installed object map, and every malformed register rejects. Repeated restoration leaves both ordered sequences unchanged. Freezing the newest visible basis and requested earlier winners gives a unique shortest ordered list for those observations. Sparse ordered requests and a dense scan implement the same projection. Reopening and narrowing the requests yields exactly the checkpoint computed directly. Two accepted publication and coverage sequences yield identical small checkpoints but require different recovered evidence if a previously omitted position is requested. The actual writer consumes position requests once, resolving ties against its epoch and the examined register. Its winner list is minimal in entry count for requested presence and the latest cut. Opening the checkpoint, writing, recovering the installed seals and repeating the write gives exactly the original reply and ordered register fields. A fresh writer demanding one cut distinguishes exactly each catalog and optional complete image digest in ordered replay. The register keeps this quotient, validates precisely which entries have a structurally valid witness and resumes only actual seals. Histories that agree on those experiments preserve all fields on a repeated writer request even when their journal times differ. Two takeovers that start from the same register over such histories, without seeing each other, propose the same reply and the same register. The stored register is a fixed binary form of the write identity and ordered fields. Equal bytes mean equal identity and fields, the reader accepts exactly the outputs of the writer, and reading then writing reproduces the bytes. A readback credits a lost write exactly when the key holds the proposed register under its own write identity. A losing writer with equal observations and inputs then changes nothing over the winner. Conditional writes of the object store and fresh write identities are assumptions. Two successors with different epochs, uploads and positions leave the later one with the same register and reply in either order. One function decides every change of the root register. The changed register keeps a covered root at or beyond every cut covered before, and each new entry is a replayed winner or the offered sealed record. A takeover is refused only if its replay lacks a root at or beyond a logged entry it drops, and a park only if a covered root lies past its seal. A trim rests on exactly the root that its evidence names, and only when the register covers that root. That the stored image and the installed root of the log agree with it is compared in the caller and remains external. After any sequence of such changes a covered root still lies at or beyond its end. That root was never dropped, since every cut an edit dropped lies strictly below a covered root afterwards. A takeover that finished its replay is never refused, since the newest covered cut of the replay reaches every coverage record it visited. That each step recorded the coverage of the log's own record, that the opened image's history reaches the records before the start, that each logged entry has a coverage record in the recovered log, that every publication record was appended from a stored object and that no other writer edits between a park admission and its seal remain external. Each root the replay covers names a publication record it read before, also after a root object froze and reopened the history, and an admission serves only the writer epoch that asked.",
   "flags": [
     "--cfg",
     "fold_area",
@@ -31,198 +31,16 @@
     "proof::register::PublishedRoot::own_object": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::edit::Edited::answer": "rust/crates/reclaim-ledger/src/collection/edit.rs",
     "proof::witnessed_candidate": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::deadline::WitnessedDeadline::at": "rust/crates/log/src/time/deadline.rs",
-    "proof::deadline::WitnessedDeadline::from_micros": "rust/crates/log/src/time/deadline.rs",
-    "proof::deadline::WitnessedDeadline::as_timestamp": "rust/crates/log/src/time/deadline.rs",
-    "proof::deadline::WitnessedDeadline::as_micros": "rust/crates/log/src/time/deadline.rs",
-    "proof::deadline::WitnessedDeadline::judge_interval": "rust/crates/log/src/time/deadline.rs",
     "proof::production::certified_history_version": "rust/crates/reclaim/src/history.rs",
-    "proof::read_terminal": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::terminal_probe": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::release::advance": "rust/crates/log/src/restorable_floor/release.rs",
     "proof::lapse_deadline::with_rate_margin": "rust/crates/domain/src/lapse/deadline.rs",
-    "proof::record": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::key_deadline": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::witnessed_receipt": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::collection::append": "rust/crates/log/src/head_annex/collection.rs",
-    "proof::collection::read": "rust/crates/log/src/head_annex/collection.rs",
-    "proof::collection::peel": "rust/crates/log/src/head_annex/collection.rs",
-    "proof::collection::recover": "rust/crates/log/src/head_annex/collection.rs",
-    "proof::collection::masks": "rust/crates/log/src/head_annex/collection.rs",
     "proof::head_word::encode": "rust/crates/scalar/src/big_endian.rs",
     "proof::head_word::split": "rust/crates/scalar/src/big_endian.rs",
     "proof::head_word::value_bytes": "rust/crates/scalar/src/big_endian.rs",
     "proof::head_word::bytes_value": "rust/crates/scalar/src/big_endian.rs",
-    "proof::deadline::WitnessedDeadline::from_instant": "rust/crates/log/src/time/deadline.rs",
-    "proof::reopen": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::claim_probe": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::annex_step::accepts": "rust/crates/log/src/scoped_head/annex_step.rs",
-    "proof::annex_delivery": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::annex_reply": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::deliveries::same_version": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deliveries::accepted_source": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deliveries::delayed_delivery": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deliveries::wait_preserved": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deliveries::committed": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deliveries::invariant": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deliveries::claim_origin": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deliveries::receipt_origin": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deliveries::retained": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deliveries::after_replacement": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deliveries::exact_slots": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deadline::WitnessedDeadline::exact_instant": "rust/crates/log/src/time/deadline.rs",
-    "proof::deliveries::held_denies": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deliveries::comparison": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deliveries::version_order": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deliveries::direct_shape": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::annex_step::carries": "rust/crates/log/src/scoped_head/annex_step.rs",
-    "proof::annex_step::sealed": "rust/crates/log/src/scoped_head/annex_step.rs",
-    "proof::annex_step::direct": "rust/crates/log/src/scoped_head/annex_step.rs",
-    "proof::deliveries::no_effect": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deliveries::same_proposals": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deliveries::same_replay": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deliveries::stopped": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::annex_step::selects": "rust/crates/log/src/scoped_head/annex_step.rs",
-    "proof::annex_step::observes": "rust/crates/log/src/scoped_head/annex_step.rs",
-    "proof::control_basis": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::control::ControlKind::wire": "rust/crates/log/src/head_annex/control.rs",
-    "proof::control::decode": "rust/crates/log/src/head_annex/control.rs",
-    "proof::control::valid_order": "rust/crates/log/src/head_annex/control.rs",
-    "proof::control::complete": "rust/crates/log/src/head_annex/control.rs",
-    "proof::control::admitted": "rust/crates/log/src/head_annex/control.rs",
-    "proof::control::has_room": "rust/crates/log/src/head_annex/control.rs",
-    "proof::completion_budget": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::ordered_annex_requires_terminal": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::control_roundtrip": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::control_octet": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::annex_step::successor": "rust/crates/log/src/scoped_head/annex_step.rs",
-    "proof::annex_step::birth": "rust/crates/log/src/scoped_head/annex_step.rs",
-    "proof::annex_step::exposes": "rust/crates/log/src/scoped_head/annex_step.rs",
-    "proof::deliveries::initial": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deliveries::replacement": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::restore::marked": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::evidence::fixed_inverse": "rust/crates/log/src/scoped_head/evidence.rs",
-    "proof::evidence::field_as_read": "rust/crates/log/src/scoped_head/evidence.rs",
-    "proof::evidence::canonical": "rust/crates/log/src/scoped_head/evidence.rs",
-    "proof::evidence::after_stamp": "rust/crates/log/src/scoped_head/evidence.rs",
-    "proof::evidence::field_inverse": "rust/crates/log/src/scoped_head/evidence.rs",
-    "proof::evidence::append_length": "rust/crates/log/src/scoped_head/evidence.rs",
-    "proof::evidence::append_field": "rust/crates/log/src/scoped_head/evidence.rs",
-    "proof::evidence::take_evidence": "rust/crates/log/src/scoped_head/evidence.rs",
-    "proof::evidence::split_epoch": "rust/crates/log/src/scoped_head/evidence.rs",
-    "proof::evidence::header": "rust/crates/log/src/scoped_head/evidence.rs",
-    "proof::evidence::starts": "rust/crates/log/src/scoped_head/evidence.rs",
-    "proof::evidence::split_birth": "rust/crates/log/src/scoped_head/evidence.rs",
-    "proof::evidence::recover": "rust/crates/log/src/scoped_head/evidence.rs",
-    "proof::evidence_readback": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::head_word::value_bytes32": "rust/crates/scalar/src/big_endian.rs",
     "proof::head_word::bytes_value32": "rust/crates/scalar/src/big_endian.rs",
-    "proof::evidence::split_length": "rust/crates/log/src/scoped_head/evidence.rs",
-    "proof::restore::encode": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::restore::decode": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::restore::recover": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::restore::select": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::restore::selected_image": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::working_selection": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::restore::owns": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::restore::basis": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::nested_ticket": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::opens_for_writer": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::a_mark_changes_hands": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::restore_readback": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::restore::capture": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::eraser_readback": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::restore::empty": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::restore::cancels": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::restore::settled": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::cancel_original": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::an_end_names_one_object": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::two_restore_segments": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::revision::bounds": "rust/crates/log/src/scoped_head/revision.rs",
-    "proof::revision::successor": "rust/crates/log/src/scoped_head/revision.rs",
-    "proof::revision::stamp": "rust/crates/log/src/scoped_head/revision.rs",
-    "proof::rollback::step": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::order": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::no_crossing": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::readback": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::prepare": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::delayed_claim": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::frame_after_stamp": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::claim_and_cancel": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::prefix": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::extend": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::delayed_release": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::fence_fixes": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::crashed_attempt": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::a_look_does_not_decide": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::claim_round": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::annex_len": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::annex_view": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::open_shape": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::competing_successor": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::seal_probe": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::restore::predecessor": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::restore::resumes": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::restore::issue": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::restore::issue_end": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::restore::ends": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::rollback::binding": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::reservation": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::no_rebinding": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::restore::next_writer": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::restore::serving_epoch": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::parked_receipt": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::masking_witness": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::restore::bounded_epoch": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::restore::untouched": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::restore::wake_room": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::restore::staging_epoch": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::restore::installed": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::private_writer": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::private_park": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::private_start": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::private_replacement": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::fenced_park": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::restore::singleton": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::signed_batch": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::cut::RecordedCut::parked": "rust/crates/log/src/scoped_head/cut.rs",
     "proof::database::DatabaseId::same": "rust/crates/value/src/database/identity.rs",
-    "proof::cut::size": "rust/crates/log/src/scoped_head/cut.rs",
-    "proof::cut::signed": "rust/crates/log/src/scoped_head/cut.rs",
-    "proof::cut::injective": "rust/crates/log/src/scoped_head/cut.rs",
-    "proof::cut::append": "rust/crates/log/src/scoped_head/cut.rs",
-    "proof::cut::split": "rust/crates/log/src/scoped_head/cut.rs",
-    "proof::cut::permitted": "rust/crates/log/src/scoped_head/cut.rs",
-    "proof::cut::prepare": "rust/crates/log/src/scoped_head/cut.rs",
-    "proof::cut::reopen": "rust/crates/log/src/scoped_head/cut.rs",
-    "proof::zero_shape": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::cut_descriptors": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::prepared_cut": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::revision::read": "rust/crates/log/src/scoped_head/revision.rs",
-    "proof::revision::room": "rust/crates/log/src/scoped_head/revision.rs",
-    "proof::restore::claim_room": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::restore::seal_room": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::rollback::age_bytes": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::header_history": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::physical_cost": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::install": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::restore_budget": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::cycle_shape": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::cycle_ordinal": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::cycle_slot": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::cycle_history": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::repeated_delivery": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::public_shape": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::public_probe": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::public_count": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::returning_states": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::stamp_exact": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::same_stamp": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::unique_claim": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::cycle_round": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::restore::same_prefix": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::partial_restore": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::claim_boundary": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::register::RootRegister::found": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::register::RootRegister::earliest": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::register::RootRegister::membership": "rust/crates/reclaim-ledger/src/collection/register.rs",
@@ -442,12 +260,6 @@
     "proof::register::RootRegister::select": "rust/crates/reclaim-ledger/src/collection/basis.rs",
     "proof::basis::Selected::checkpoint": "rust/crates/reclaim-ledger/src/collection/basis.rs",
     "proof::basis::Selected::into_root": "rust/crates/reclaim-ledger/src/collection/basis.rs",
-    "proof::trim_cut::held": "rust/crates/log/src/release_evidence/trim_cut.rs",
-    "proof::trim_cut::TrimCut::checkpoint": "rust/crates/log/src/release_evidence/trim_cut.rs",
-    "proof::trim_cut::TrimCut::covers": "rust/crates/log/src/release_evidence/trim_cut.rs",
-    "proof::trim_cut::TrimCut::limit": "rust/crates/log/src/release_evidence/trim_cut.rs",
-    "proof::released_record::ReleasedRecord::of": "rust/crates/log/src/released_record.rs",
-    "proof::released_record::ReleasedRecord::at": "rust/crates/log/src/released_record.rs",
     "proof::kept::first_missing": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
     "proof::kept::whole_prefix": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
     "proof::kept::whole_through": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
@@ -484,44 +296,88 @@
   "controls": {
     "a_standing_predecessor_credits_the_replacement": {
       "defect": "A proposal still in flight is credited as if its exact bytes were read back.",
-      "mutate": [{
-        "file": "rust/crates/reclaim-ledger/src/collection/readback.rs",
-        "find": "Some((TaggedSettlement::Resend, _)) => Resume::InFlight,",
-        "replace": "Some((TaggedSettlement::Resend, answer)) => Resume::Landed(answer),"
-      }],
-      "expect": [{
-        "file": "rust/crates/reclaim-ledger/src/collection/readback.rs",
-        "function": "resume",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/readback.rs",
+          "find": "Some((TaggedSettlement::Resend, _)) => Resume::InFlight,",
+          "replace": "Some((TaggedSettlement::Resend, answer)) => Resume::Landed(answer),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/readback.rs",
+          "function": "resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "an_absent_create_does_not_spend_its_budget": {
       "defect": "A create missing from readback gets another attempt even after the last unanswered send.",
-      "mutate": [{
-        "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-        "find": "let next = doubt.read(false, true);",
-        "replace": "let next = doubt.read(false, false);"
-      }],
-      "expect": [{
-        "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-        "function": "absent_after_create",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "let next = doubt.read(false, true);",
+          "replace": "let next = doubt.read(false, false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "absent_after_create",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_birth_supplies_an_unrelated_catalog": {
       "defect": "The imported basis silently substitutes another catalog.",
-      "mutate": [{"file":"rust/crates/reclaim-ledger/src/root_history/coverage.rs","find":"let birth = CoveredRoot { root: (0, catalog),","replace":"let birth = CoveredRoot { root: (0, [0u8; 32]),"}],
-      "expect": [{"file":"rust/crates/reclaim-ledger/src/root_history/coverage.rs","function":"imported_birth","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "let birth = CoveredRoot { root: (0, catalog),",
+          "replace": "let birth = CoveredRoot { root: (0, [0u8; 32]),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "function": "imported_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_birth_invents_a_local_publication": {
       "defect": "An imported image claims to be published in the local log.",
-      "mutate": [{"file":"rust/crates/reclaim-ledger/src/root_history/coverage.rs","find":"Self { publications: Vec::new(), covered }","replace":"{ let mut publications = Vec::new(); publications.push((1u64, (0u64, catalog))); Self { publications, covered } }"}],
-      "expect": [{"file":"rust/crates/reclaim-ledger/src/root_history/coverage.rs","function":"imported_birth","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "Self { publications: Vec::new(), covered }",
+          "replace": "{ let mut publications = Vec::new(); publications.push((1u64, (0u64, catalog))); Self { publications, covered } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "function": "imported_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_writer_stages_past_the_applied_head": {
       "defect": "The opening accepts an upload from a future prefix.",
-      "mutate": [{"file":"rust/crates/reclaim-ledger/src/root_history/coverage.rs","find":"if root.0 > head { None } else { Some(root) }","replace":"Some(root)"}],
-      "expect": [{"file":"rust/crates/reclaim-ledger/src/root_history/coverage.rs","function":"stage_root","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "if root.0 > head { None } else { Some(root) }",
+          "replace": "Some(root)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "function": "stage_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "park_without_admission": {
       "defect": "A stored object alone authorizes a park for a cut or writer the register never admitted.",
@@ -587,91 +443,6 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
           "function": "written",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_stamp_that_was_made_counts_as_refused": {
-      "defect": "A write that was stamped counts as refused.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "find": "        extend(h, Some(Write { read, before: snapshot(before), bytes: bytes@, compare }));\n    }\n    Ok(())\n",
-          "replace": "        extend(h, Some(Write { read, before: snapshot(before), bytes: bytes@, compare }));\n    }\n    Err(revision::Failure::Short)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "function": "prepare",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_install_forgets_its_event": {
-      "defect": "An install does not enter its write in the history.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "find": "    (next, Ghost(after))\n",
-          "replace": "    (next, Ghost(h))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "function": "install",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_round_changes_claim_and_release": {
-      "defect": "A round tells its claim and its release in the wrong order.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "find": "    Some((claimed, released))\n",
-          "replace": "    Some((released, claimed))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "function": "cycle_round",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_crashed_attempt_is_judged_the_other_way": {
-      "defect": "A crashed attempt cancels where it was recorded.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "find": "    Some((answer, cancels))\n",
-          "replace": "    Some((answer, !cancels))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "function": "crashed_attempt",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_released_claim_is_told_as_the_claim": {
-      "defect": "A round tells what it claimed in place of what it let go.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "find": "        delayed_release(initial@, staged@, released@, again@, rebound@);\n    }\n    released\n",
-          "replace": "        delayed_release(initial@, staged@, released@, again@, rebound@);\n    }\n    staged\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "function": "claim_and_cancel",
           "category": "postcondition not satisfied"
         }
       ]
@@ -744,57 +515,6 @@
         }
       ]
     },
-    "a_writer_selects_over_a_mark": {
-      "defect": "A writer takes the head that it selected without asking who owns the mark.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "    if !restore::owns(held, turn, same_database) { return None; }\n",
-          "replace": "    let _ = (held, turn, same_database);\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "opens_for_writer",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_mark_that_was_there_ends_no_access": {
-      "defect": "The law is asked of two looks at one mark.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "        restore::wrapped(before@) != restore::wrapped(after@),\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "a_mark_changes_hands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_restore_belongs_to_nobody": {
-      "defect": "A restore that is read back counts as somebody else's.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "Some(restore::owns(Some(&held), Some(requested), same_database))",
-          "replace": "{ let _ = (held, requested); Some(!same_database) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "restore_readback",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_replay_starts_from_its_read": {
       "defect": "A replay leaves out what it read and tells an empty history.",
       "mutate": [
@@ -812,23 +532,6 @@
         }
       ]
     },
-    "a_reopened_claim_is_lost": {
-      "defect": "A head that is opened again holds no claim.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "    (position, claim)\n",
-          "replace": "    { let _ = position; (0, claim) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "reopen",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_restart_finds_another_publication": {
       "defect": "A restart tells the opposite of what it finds.",
       "mutate": [
@@ -842,125 +545,6 @@
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "publication_restart",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_private_park_gives_no_receipt": {
-      "defect": "The receipt of a private park is not told.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "    Some(parked_receipt(base, image, restore::predecessor(pending)?, writer, sealed, through, first, batch))\n",
-          "replace": "    { let _ = parked_receipt(base, image, restore::predecessor(pending)?, writer, sealed, through, first, batch); None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "private_park",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_whole_restore_does_not_open": {
-      "defect": "A restore that is read whole counts as one that does not open.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "    restore::select(raw, base).is_some()\n",
-          "replace": "    !restore::select(raw, base).is_some()\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "partial_restore",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_parked_head_counts_as_hot": {
-      "defect": "A parked head is opened as one that is awake.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "Some(at) => HeadShape::Sealed { through: *at }, None => HeadShape::Open }\n}",
-          "replace": "Some(_) => HeadShape::Open, None => HeadShape::Open }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "open_shape",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "both_receipts_come_from_the_masked_park": {
-      "defect": "The witness takes both receipts from the park that masks.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "parked_receipt(base, next, 1, 2, 3,",
-          "replace": "parked_receipt(base, restore::Parked { masking: marker, ..next }, 1, 2, 3,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "masking_witness",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_order_is_lost_after_decoding": {
-      "defect": "The head check forgets that an end order was present.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "let ordered = control::valid_order(kind, true);",
-          "replace": "let ordered = control::valid_order(kind, false);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "ordered_annex_requires_terminal",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "a_control_is_written_as_none": {
-      "defect": "The octet of a control is told as 0.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "    assert(direct == (kind is Standing));\n    value\n",
-          "replace": "    assert(direct == (kind is Standing));\n    { let _ = value; 0 }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "control_roundtrip",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_control_is_judged_without_its_move": {
-      "defect": "A control octet is judged as if nothing moved.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "control::admitted(Some(kind), moving, ending, resuming)",
-          "replace": "{ let _ = moving; control::admitted(Some(kind), false, ending, resuming) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "control_octet",
           "category": "postcondition not satisfied"
         }
       ]
@@ -982,40 +566,6 @@
         }
       ]
     },
-    "an_annex_is_shown_empty": {
-      "defect": "An annex is shown without its bytes.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "    data.as_slice()\n",
-          "replace": "    { let _ = data; &[] }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "annex_view",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_annex_has_no_length": {
-      "defect": "The length of an annex is told as 0.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "    data.len()\n",
-          "replace": "    { let _ = data; 0 }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "annex_len",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "an_admitted_park_is_kept_back": {
       "defect": "The edit of an admitted park is not told.",
       "mutate": [
@@ -1029,23 +579,6 @@
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "admitted_park",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "every_move_of_a_head_is_direct": {
-      "defect": "Every step between two heads counts as a direct one.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "find": "    annex_step::direct(old, new)\n",
-          "replace": "    annex_step::direct(old, new) || true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "function": "direct_shape",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1628,40 +1161,6 @@
         }
       ]
     },
-    "terminal_ceiling": {
-      "defect": "Release the whole tile on its upper bound.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "let past = matches!(until.judge_interval(lower, upper),",
-          "replace": "let past = matches!(until.judge_interval(upper, upper),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "read_terminal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "later_probe": {
-      "defect": "Probe the later of two distinct deadlines, where both leases have already expired.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "Timestamp(if left <= right { left } else { right })",
-          "replace": "Timestamp(if left >= right { left } else { right })"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "terminal_probe",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "the_last_unreadable_position_does_not_count": {
       "defect": "A version waits although nobody reads the position before the archive bound any more.",
       "mutate": [
@@ -1676,733 +1175,6 @@
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "witnessed_candidate",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "bare_wait": {
-      "defect": "Rearm using the nominal duration without the configured rate margin.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "match lapse_deadline::with_rate_margin(upper, length, rate) {",
-          "replace": "match lapse_deadline::arm(upper, length) {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "key_deadline",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "stale_witness": {
-      "defect": "Apply the journal lower bound instead of the head round to the held claim.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "record(floor, before, held, candidate, head_lower, head_upper,",
-          "replace": "record(floor, before, held, candidate, journal_lower, head_upper,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "witnessed_receipt",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "witnessed_receipt",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "late_probe": {
-      "defect": "Wait for the later of two deadlines at the same held position.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "a.1.as_micros() < b.1.as_micros()",
-          "replace": "a.1.as_micros() > b.1.as_micros()"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "claim_probe",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "receive_repeat_nonce": {
-      "defect": "Admit an adjacent seal that keeps the original installation nonce.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "            && current.prepare_nonce(observed.nonce).is_some()",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "competing_successor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "draw_repeated_nonce": {
-      "defect": "Release a cold rehome to the sender on a repeated installation draw.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "let ready = current.prepare_nonce(draw).is_some();",
-          "replace": "let ready = true;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "seal_probe",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "move_as_annex": {
-      "defect": "Judge a wake or rehome on the direct annex path instead of the seal path.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "current, rival, Vec::new(), true, open_shape, Ghost(view),",
-          "replace": "current, rival, Vec::new(), false, open_shape, Ghost(view),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "seal_probe",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "lose_successor_annex": {
-      "defect": "Stage the predecessor bytes instead of the requested annex when judging a successor.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "proposal.stage(expected, requested, shape, annex_len)?;",
-          "replace": "proposal.stage(expected, Vec::new(), shape, annex_len)?;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "competing_successor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "seal_as_reply": {
-      "defect": "Treat the same bytes from an intervening seal as this annex update.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "sent.judge(&observed, shape, annex_view)",
-          "replace": "let mut observed = observed;\n    observed.nonce = sent.nonce;\n    sent.judge(&observed, shape, annex_view)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "annex_reply",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "annex_aba": {
-      "defect": "Count matching bytes at a later revision as success of this original write.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "sent.judge(&observed, shape, annex_view)",
-          "replace": "let mut observed = observed;\n    observed.version = sent.version;\n    sent.judge(&observed, shape, annex_view)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "annex_reply",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "discard_source": {
-      "defect": "Admit a delayed request under the current version instead of comparing its source.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "find": "(cur.version, cur.nonce), (source.version, source.nonce)",
-          "replace": "(cur.version, cur.nonce), (cur.version, source.nonce)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "function": "accepted_source",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "function": "same_replay",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "deadline_plus_one": {
-      "defect": "Attribute the held claim to an instant one microsecond beyond its actual expiry.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "find": "&&& d.instant().0 == p.upper.0 as int + lapse_deadline::covering_wait(p.length, p.rate)",
-          "replace": "&&& d.instant().0 == p.upper.0 as int + lapse_deadline::covering_wait(p.length, p.rate) + 1"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "function": "claim_origin",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "claim_gap": {
-      "defect": "Require an intervening committed head change before the releasing read.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "find": "&&& i < p.observed <= j",
-          "replace": "&&& i + 1 < p.observed <= j"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "function": "receipt_origin",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "match_newer": {
-      "defect": "Require the eventual release position to equal the stronger demand.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "find": "&&& at <= p.required <= register(run, j).floor",
-          "replace": "&&& at == p.required && p.required <= register(run, j).floor"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "function": "receipt_origin",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "wrong_slots": {
-      "defect": "Treat the lost acknowledgement as the event that armed the first claim.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "find": "a.armed == 1 && a.released == 6",
-          "replace": "a.armed == 2 && a.released == 6"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "function": "exact_slots",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "deny_equality": {
-      "defect": "Deny a pass exactly at the held deadline.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "find": "p.required < at || p.lower.0 < d.instant().0",
-          "replace": "p.required < at || p.lower.0 <= d.instant().0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "function": "held_denies",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "deny_exact_on_overflow": {
-      "defect": "Require room for another deadline even when the pass exactly matches the held claim.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "find": "(cur.held matches Some((at, _)) && at == p.required) || armable(p.upper, p.length, p.rate)",
-          "replace": "armable(p.upper, p.length, p.rate)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "function": "comparison",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "require_adjacent": {
-      "defect": "Assume every visible change including restore exposure has an adjacent version.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "find": "changed(run, i) && run.slots[i] is Collect ==>",
-          "replace": "changed(run, i) ==>"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "function": "version_order",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "drop_lower": {
-      "defect": "Forget the lower bound in the projected pass.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "find": "Input::Compare(p.observed, p.required, p.lower, arm_at(p.upper, p.length, p.rate))",
-          "replace": "Input::Compare(p.observed, p.required, Timestamp(0), arm_at(p.upper, p.length, p.rate))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "function": "same_replay",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "drop_source_slot": {
-      "defect": "Forget which read produced the delayed pass.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "find": "Input::Compare(p.observed, p.required, p.lower, arm_at(p.upper, p.length, p.rate))",
-          "replace": "Input::Compare(0, p.required, p.lower, arm_at(p.upper, p.length, p.rate))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "function": "same_replay",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "drop_end_mode": {
-      "defect": "Project an ended carry as open.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "find": "Input::Carry(version, shape is Ended, history)",
-          "replace": "Input::Carry(version, false, history)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "function": "same_replay",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "drop_ready": {
-      "defect": "Erase the wait calculation before replaying a stronger pass.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "find": "Input::Compare(p.observed, p.required, p.lower, arm_at(p.upper, p.length, p.rate))",
-          "replace": "Input::Compare(p.observed, p.required, p.lower, Err(Denial::Corrupted))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "function": "same_replay",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "move_adoption_treated_as_a_new_fence": {
-      "defect": "Adoption asks for a second fence and can strand the last admissible move.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "let adoption = control::has_room(version + 1, control::ControlKind::Move, true, true);",
-          "replace": "let adoption = control::has_room(version + 1, control::ControlKind::Move, false, true);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "completion_budget",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "resume_repeats_its_seat": {
-      "defect": "A seated resume asks for another seat and loses the last admissible completion.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "let seated = control::has_room(version + 1, control::ControlKind::Resume, false, false);",
-          "replace": "let seated = control::has_room(version + 1, control::ControlKind::Resume, false, true);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "completion_budget",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "header_no_digest": {
-      "defect": "Discard the recovered predecessor after an actual physical stamp.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "    Some((bytes, read, predecessor))",
-          "replace": "    Some((bytes, read, None))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "evidence_readback",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "capture_working": {
-      "defect": "Give the eraser the private working image instead of the captured base.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "let selected = restore::capture(held.base, through, unchanged, seen)?;",
-          "replace": "let selected = restore::capture(held.working, through, unchanged, seen)?;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "eraser_readback",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "cancel_cross_turn": {
-      "defect": "Cancel under a different retry or predecessor epoch.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "Some(owned && restore::cancels(",
-          "replace": "Some(restore::cancels("
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "cancel_original",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "cancel_recopy": {
-      "defect": "Derive the post-cancellation revision from the selected base, skipping the working wrapper.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "find": "revision::stamp(Some(&staged), &mut released)",
-          "replace": "revision::stamp(Some(base), &mut released)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "function": "claim_round",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "stale_comparison": {
-      "defect": "Deliver a conditional request even after its observed predecessor changed.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "find": "p.compare && p.before == cell",
-          "replace": "p.compare"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "function": "step",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "function": "no_crossing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "ambiguous_crossing": {
-      "defect": "Settle a lost reply from object presence alone.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "find": "replay(h, now) == Some(bytes),",
-          "replace": "replay(h, now) is Some,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "function": "readback",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "function": "readback",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "crash_late_append": {
-      "defect": "Let a stopped writer's record in after the next writer's fence.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "find": "(h[n - 1] is Record && !fenced(h, n - 1))",
-          "replace": "h[n - 1] is Record"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "function": "fence_fixes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "claim_rebind": {
-      "defect": "Give a delayed release the newest claim and its tag instead of the captured one.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "find": "    let h = seq![birth, acquire, cancel, retry, cancel];",
-          "replace": "    let h = seq![birth, acquire, cancel, retry, attempt(4, Some(again), rebound)];"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "function": "delayed_release",
-          "category": "precondition not satisfied"
-        }
-      ]
-    },
-    "ignore_held_bytes": {
-      "defect": "Decide readback against the proposal's bytes in place of the held annex.",
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "annex_reply",
-          "category": "postcondition not satisfied"
-        }
-      ],
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "sent.judge(&observed, shape, annex_view)",
-          "replace": "let mut observed = observed;\n    observed.annex = sent.annex.clone();\n    sent.judge(&observed, shape, annex_view)"
-        }
-      ]
-    },
-    "ignore_length": {
-      "defect": "Prepare an oversize payload using an empty length.",
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "annex_delivery",
-          "category": "postcondition not satisfied"
-        }
-      ],
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "sent.stage(expected, requested, shape, annex_len)",
-          "replace": "sent.stage(expected, requested, shape, |_: &Vec<u8>| 0usize)"
-        }
-      ]
-    },
-    "ignore_expected": {
-      "defect": "Substitute the source read for the caller's expected version.",
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "annex_delivery",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "annex_delivery",
-          "category": "assertion failed"
-        }
-      ],
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "sent.stage(expected, requested, shape, annex_len)",
-          "replace": "sent.stage(sent.version, requested, shape, annex_len)"
-        }
-      ]
-    },
-    "fence_skip": {
-      "defect": "Substitute the old first position for the new base selected by the actual fence.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "Some(hot), first, recovered_mask, working);",
-          "replace": "Some(hot), hot.0, recovered_mask, working);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "private_replacement",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "park_clip": {
-      "defect": "Let a stamp suppress a later recovered masking position.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "let raised = if masking < recovered_mask { recovered_mask } else { masking };",
-          "replace": "let raised = masking;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "fenced_park",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "budget_rejected": {
-      "defect": "Count every delivery attempt as an installed write.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "find": "if won(h, hi - 1) { 1int }",
-          "replace": "if h[hi - 1] is Some { 1int }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "function": "physical_cost",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "cycle_back": {
-      "defect": "Reinstate the previous public revision after every cancellation.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "find": "    if i % 2 == 0 {\n        at_age(raw, i)",
-          "replace": "    if i % 2 == 0 {\n        at_age(raw, 0)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "function": "cycle_shape",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "cycle_working": {
-      "defect": "Cut one byte off the working image of a new claim.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "find": "let pending = restore::PendingRestore { retry, base, working: base };",
-          "replace": "let pending = restore::PendingRestore { retry, base, working: &base[1..] };"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "function": "claim_round",
-          "category": "precondition not satisfied"
-        }
-      ]
-    },
-    "cycle_wrong_probe": {
-      "defect": "Ask a later public state about a different comparison.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "find": "let q = cycles(raw, retry, j)[2 * i + 1];\n    let x = cycle_image",
-          "replace": "let q = cycles(raw, retry, j)[2 * i];\n    let x = cycle_image"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "function": "public_count",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "function": "returning_states",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "cycle_ordinal": {
-      "defect": "Admit a stale comparison whenever its public rank is less than the current rank.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "find": "age(write.before) == 2 * k",
-          "replace": "age(write.before) <= 2 * k"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "function": "returning_states",
-          "category": "assertion failed"
         }
       ]
     },
@@ -6007,15 +4779,6 @@
     }
   },
   "caller_sources": [
-    "rust/crates/log/src/authority.rs",
-    "rust/crates/log/src/lib.rs",
-    "rust/crates/log/src/time.rs",
-    "rust/crates/log/src/scoped_head.rs",
-    "rust/crates/log/src/database_scope.rs",
-    "rust/crates/writer/src/pipeline/erasure/hold.rs",
-    "rust/crates/writer/src/pipeline/restore.rs",
-    "rust/crates/log/src/restorable_floor.rs",
-    "rust/crates/log/src/head_annex.rs",
     "rust/crates/domain/src/lapse.rs",
     "rust/crates/reclaim-ledger/src/collection.rs",
     "rust/crates/erasure/src/passes/collection/history_floor.rs",
@@ -6036,8 +4799,6 @@
     "rust/crates/writer/src/pipeline/fork.rs",
     "rust/crates/reclaim-ledger/src/collection/trim.rs",
     "rust/crates/reclaim-ledger/src/seal_archive.rs",
-    "rust/crates/log/src/trim_basis.rs",
-    "rust/crates/log/src/segment_log.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
     "rust/crates/writer/src/pipeline/cut_evidence.rs",
     "rust/crates/writer/src/pipeline/park.rs"

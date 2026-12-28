@@ -446,9 +446,9 @@ A cancellation publishes the exact stored base with the next revision of the wra
 This avoids rebuilding the scoped evidence and removes the need to draw a fresh random value on every update.
 If a lost reply is followed by exact readback of the proposed bytes, one change occurred between the original read and readback.
 Two callers proposing identical bytes can both observe that change.
-The [delivery proof](../../verification/rtdb/dependencies/segment_collection/rollback.rs) allows arbitrary delay, duplicate requests, cancelled futures and restarts.
-It includes a history where copying the original revision would let a delayed claim take effect after cancellation.
-It also gives an exact state count for the following restricted experiment.
+The delivery proof, which left with the scoped head that it was about, allowed arbitrary delay, duplicate requests, cancelled futures and restarts.
+It included a history where copying the original revision would let a delayed claim take effect after cancellation.
+It also gave an exact state count for the following restricted experiment.
 Start at revision zero, claim the same parked base and cancel before any private seal, reusing one retry identity and epoch.
 At the `k`th return the revision is `2k` and every other public byte is unchanged.
 Admission reserves four writes, so the final return has revision `2^128 - 4` and three writes left.
@@ -508,7 +508,7 @@ Only then may the exact private head comparison expose the Park.
 A journaled, unprotected attempt can be excluded only after observing a public Cold or Hot head beyond the turn's physical base revision.
 An annex edit, wake or pool move does not invalidate this exclusion. The logical version alone decides nothing.
 Logkeeper reopens the exact exclusion and checks the public references and key envelope before retirement.
-The [delivery proof](../../verification/rtdb/dependencies/segment_collection/rollback.rs) constructs this route for arbitrary draft payloads whenever its counters fit.
+The same retired delivery proof constructed this route for arbitrary draft payloads whenever its counters fit.
 It assumes successful comparisons for the constructed route. Concurrent delays and failed comparisons can prevent progress.
 Each replacement must still start at the same physical position.
 If the old writer appended a frame, its successor would start one position later, so the register refuses the replacement.
@@ -611,7 +611,7 @@ After a row deadline or control edit the register checks the final encoded annex
 Seals, move and resume controls, and private restore exposure preserve the floor and both collection fields.
 A direct annex update may raise the floor while retaining the collected position, the pending claim and its signed deadline.
 Changing this pair requires a fixed floor position and can release only a position already held.
-The [section proof](../../verification/rtdb/dependencies/segment_collection/deliveries.rs) characterizes this check exactly on decoded, bounded sections.
+The section proof, which left with the head annex, characterized this check exactly on decoded, bounded sections.
 Every permitted change to the pair can be reproduced by the release step for some callback answers.
 Only the collector can justify those answers from the journal and the clock.
 

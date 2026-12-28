@@ -686,10 +686,10 @@ Only the stored position advances `collected_before`.
 An exact retry clears the claim even when there is no room for a new deadline.
 A stronger pass stages a new deadline for the surplus before modifying either field.
 Overflow keeps the previous pair intact.
-The [joint proof](../../verification/rtdb/dependencies/segment_collection/proof.rs) computes this proposed edit with independent observations of the row and the head.
+The joint proof, which left with the head annex, computed this proposed edit with independent observations of the row and the head.
 Publication still depends on the comparison against the observed head.
 
-The [delivery proof](../../verification/rtdb/dependencies/segment_collection/deliveries.rs) follows one register from creation.
+The delivery proof, which left with it, followed one register from creation.
 It orders writes by their effect, even when the caller was canceled, crashed or lost the reply.
 A duplicate can name any earlier read.
 Every successful collection comparison advances the version by one.

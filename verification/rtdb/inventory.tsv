@@ -2307,12 +2307,12 @@ rust/crates/domain/src/endpoint_step.rs	w44_a03_steps	verus	keep	r-w1-core	W44-A
 rust/crates/domain/src/feed_key.rs	range_change	verus	keep	r-w1-core	Feed key selection and interval admission over the same key bounds used to route changes	design	active
 rust/crates/domain/src/feed_key/selection.rs	range_change	verus	keep	r-w1-core	Admitted feed intervals are proper with both endpoints in bounds. Copying an overlap preserves its exact endpoints and shared keys.	design	active
 rust/crates/domain/src/lapse.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
-rust/crates/domain/src/lapse.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
+rust/crates/domain/src/lapse.rs	segment_collection	verus	keep	r-w3-reclaim	The caller of the wait that covers a lease at the bounded clock rate	design	active
 rust/crates/domain/src/lapse.rs	w19_c02_steps	verus	keep	r-w1-core	W19-C02: Pure decisions for directory evidence, SQL metadata, pin registers, lease clocks, restore ports and erasure walks. (w19_c02_steps)	inferred	active
 rust/crates/domain/src/lapse.rs	w33_c05_steps	verus	keep	r-w1-core	W33-C05: Pure decisions for relational windows, fork ends, recovery reads, feed erases, box relations and witness changes. (w33_c05_steps)	inferred	active
 rust/crates/domain/src/lapse/clock_step.rs	w19_c02_steps	verus	keep	r-w1-core	W19-C02: Pure decisions for directory evidence, SQL metadata, pin registers, lease clocks, restore ports and erasure walks. (w19_c02_steps)	design	active
 rust/crates/domain/src/lapse/deadline.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
-rust/crates/domain/src/lapse/deadline.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
+rust/crates/domain/src/lapse/deadline.rs	segment_collection	verus	keep	r-w3-reclaim	The wait that covers a lease at the bounded clock rate	design	active
 rust/crates/domain/src/lapse/witnessed.rs	receipt_lifetime	verus	keep	r-w1-log-link	Witnessed lower and upper bounds preserve the reopened floor and the strict holder cutoff.	design	active
 rust/crates/domain/src/liveness.rs	adapter_feed_policy	verus	keep	r-w11-adapter	Expiry checks for adapter feed reads with a liveness clock [spec/read.allium]	design	active
 rust/crates/domain/src/liveness.rs	change_images	verus	keep	r-w4-query	RTDB.Transaction.StoredHistory.live: when a row with an expiry is live, and when time alone can end it	design	active
@@ -5834,11 +5834,9 @@ rust/crates/embedded/src/site.rs	w40_c03_steps	verus	keep	r-w1-core	W40-C03: Pur
 rust/crates/embedded/src/site/site_step.rs	w32_c04_steps	verus	keep	r-w1-core	W32-C04: Pure decisions for the site of an embedded database, local log positions and images, claim clocks, ordered pages and replayed changes. (w32_c04_steps)	design	active
 rust/crates/embedded/src/site/site_w40_step.rs	w40_c03_steps	verus	keep	r-w1-core	W40-C03: Pure decisions for the patterns of the key homes, the layout and the claim of an embedded database, frame lookbacks, interest checkpoints, restores in place, slot timers and decoded rows. (w40_c03_steps)	design	active
 rust/crates/log/Cargo.toml	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
-rust/crates/log/src/authority.rs	segment_collection	verus	keep	r-w1-log-link	The prepublication writer authority, private staging and restore seal use the same checked epoch successor	design	active
 rust/crates/log/src/database_scope.rs	dead_key_sweep	verus	retire	r-w1-core	Retired with the dead_key_sweep area	design	retired
 rust/crates/log/src/database_scope.rs	key_needs	verus	retire	r-w1-core	Retired with the key_needs area	design	retired
 rust/crates/log/src/database_scope.rs	older_keys	verus	retire	r-w1-core	Retired with the older_keys area	design	retired
-rust/crates/log/src/database_scope.rs	segment_collection	verus	keep	r-w3-reclaim	Exact annex successor and settlement under the same open head and nonce	design	active
 rust/crates/log/src/database_scope.rs	whole_chain	verus	retire	r-w1-core	Retired with the whole_chain area	design	retired
 rust/crates/log/src/database_scope/dead_key_step.rs	w28_c08_steps	verus	retire	r-w1-core	source deleted, area w28_c08_steps keeps its other files: Logkeeper 1da2852fb retires segments and keepers itself, and one log-retirement row holds what RTDB owes	design	retired
 rust/crates/log/src/database_scope/dead_keys.rs	w28_c08_steps	verus	retire	r-w1-core	source deleted, area w28_c08_steps keeps its other files: Logkeeper 1da2852fb retires segments and keepers itself, and one log-retirement row holds what RTDB owes	inferred	retired
@@ -5859,10 +5857,6 @@ rust/crates/log/src/database_scope/terminal_segments/terminal_segments_w41_step.
 rust/crates/log/src/database_scope/terminal_segments_step.rs	w21_c15_steps	verus	retire	r-w1-core	source deleted, area w21_c15_steps keeps its other files: Logkeeper 1da2852fb retires segments and keepers itself, and one log-retirement row holds what RTDB owes	design	retired
 rust/crates/log/src/database_scope/whole_chain.rs	whole_chain	verus	retire	r-w1-core	area whole_chain deleted: Logkeeper 1da2852fb retires segments and keepers itself, and one log-retirement row holds what RTDB owes	design	retired
 rust/crates/log/src/ended/drop_read.rs	uncovered_extent	verus	retire	r-w1-core	Retired with the uncovered_extent area	design	retired
-rust/crates/log/src/head_annex.rs	segment_collection	verus	keep	r-w3-reclaim	Exact collection readback in both head layouts and separation of held claims	design	active
-rust/crates/log/src/head_annex/collection.rs	segment_collection	verus	keep	r-w3-reclaim	Exact collection readback in both head layouts and separation of held claims	design	active
-rust/crates/log/src/head_annex/control.rs	segment_collection	verus	keep	r-w3-reclaim	Canonical control flags and neutral digest readback, exclusive preparation for move, resume and terminal operations, and the versions a selection keeps	design	active
-rust/crates/log/src/lib.rs	segment_collection	verus	keep	r-w3-reclaim	The scoped head and its annex use the same integer codec	design	active
 rust/crates/log/src/log_address.rs	w40_c05_steps	verus	keep	r-w1-core	W40-C05: Pure decisions for change interests, the answers to an order, the rights of a caller, service groups, the terminal reply of a Submit, embedded reads, cyclic listings and the pages of a custodian. (w40_c05_steps)	inferred	active
 rust/crates/log/src/log_address/log_address_w40_step.rs	w40_c05_steps	verus	keep	r-w1-core	W40-C05: Pure decisions for change interests, the answers to an order, the rights of a caller, service groups, the terminal reply of a Submit, embedded reads, cyclic listings and the pages of a custodian. (w40_c05_steps)	design	active
 rust/crates/log/src/refusal.rs	w16_c07_steps	verus	keep	r-w1-core	W16-C07: Pure decisions for refusal codes, join traversal, selection forms, spilled join frames, pool reads and attested key buckets. (w16_c07_steps)	inferred	active
@@ -5870,17 +5864,9 @@ rust/crates/log/src/refusal.rs	w33_c10_steps	verus	keep	r-w1-core	W33-C10: Pure 
 rust/crates/log/src/refusal.rs	w35_c06_steps	verus	keep	r-w1-core	W35-C06: Pure decisions for exact distances and search margins, failed reads of evidence, placed rows and their valid times, group charges and undated disposals. (w35_c06_steps)	inferred	active
 rust/crates/log/src/refusal.rs	w40_c04_steps	verus	keep	r-w1-core	W40-C04: Pure decisions for registries of derivations, embedded submissions and pages, births, late erases, replayed spatial pages, owner pages of the feed and ended heads. (w40_c04_steps)	inferred	active
 rust/crates/log/src/release_evidence/listed_retirement_step.rs	w36_c05_steps	verus	retire	r-w1-core	source deleted, area w36_c05_steps keeps its other files: Logkeeper 1da2852fb retires segments and keepers itself, and one log-retirement row holds what RTDB owes	design	retired
-rust/crates/log/src/release_evidence/trim_cut.rs	segment_collection	verus	keep	r-w3-reclaim	The cut below which log records may go: one checkpoint whose opened object holds exactly its position, compared with each segment, page and key sweep	design	active
-rust/crates/log/src/released_record.rs	segment_collection	verus	keep	r-w3-reclaim	RTDB.System.Compose.TrimRelease.permits binds the release to a consistent segment, the same database and the exact covered position	design	active
-rust/crates/log/src/restorable_floor.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
-rust/crates/log/src/restorable_floor/release.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
 rust/crates/log/src/scope_step.rs	w42_a01_steps	verus	retire	r-w1-core	No longer an input of w42_a01_steps	design	retired
 rust/crates/log/src/scope_step.rs	w43_a10_steps	verus	retire	r-w1-core	No longer an input of w43_a10_steps	design	retired
-rust/crates/log/src/scoped_head.rs	segment_collection	verus	keep	r-w3-reclaim	Exact annex successor and settlement under the same open head and nonce. A private park uses the issued turn and publication checks the selected working image.	design	active
-rust/crates/log/src/scoped_head/annex_step.rs	segment_collection	verus	keep	r-w3-reclaim	Exact annex successor and settlement under the same open head and nonce	design	active
 rust/crates/log/src/scoped_head/cut.rs	own_cut	verus	keep	r-w2-fold	Native journal record carrying the timestamp observation and evidence retained only by the journal	design	active
-rust/crates/log/src/scoped_head/cut.rs	segment_collection	verus	keep	r-w3-reclaim	Exact cut encoding, shape, suffix and prepared birth transfer	design	active
-rust/crates/log/src/scoped_head/evidence.rs	segment_collection	verus	keep	r-w3-reclaim	Physical scope stamping preserves exact epoch, predecessor, birth, restores and suffix	design	active
 rust/crates/log/src/scoped_head/installed_keepers.rs	seal_draft	verus	retire	r-w1-core	source deleted, area seal_draft keeps its other files: Logkeeper 1da2852fb retires segments and keepers itself, and one log-retirement row holds what RTDB owes	design	retired
 rust/crates/log/src/scoped_head/installed_keepers.rs	w22_c02_steps	verus	retire	r-w1-core	source deleted, area w22_c02_steps keeps its other files: Logkeeper 1da2852fb retires segments and keepers itself, and one log-retirement row holds what RTDB owes	inferred	retired
 rust/crates/log/src/scoped_head/installed_keepers.rs	w31_c08_steps	verus	retire	r-w1-core	source deleted, area w31_c08_steps keeps its other files: Logkeeper 1da2852fb retires segments and keepers itself, and one log-retirement row holds what RTDB owes	inferred	retired
@@ -5894,14 +5880,8 @@ rust/crates/log/src/scoped_head/installed_keepers/pages/tree/tree_w31_step.rs	w3
 rust/crates/log/src/scoped_head/replaced_members.rs	w19_c19_steps	verus	retire	r-w1-core	source deleted, area w19_c19_steps keeps its other files: Logkeeper 1da2852fb retires segments and keepers itself, and one log-retirement row holds what RTDB owes	inferred	retired
 rust/crates/log/src/scoped_head/replaced_members.rs	w25_c18_steps	verus	retire	r-w1-core	source deleted, area w25_c18_steps keeps its other files: Logkeeper 1da2852fb retires segments and keepers itself, and one log-retirement row holds what RTDB owes	inferred	retired
 rust/crates/log/src/scoped_head/replaced_members_step.rs	w25_c18_steps	verus	retire	r-w1-core	source deleted, area w25_c18_steps keeps its other files: Logkeeper 1da2852fb retires segments and keepers itself, and one log-retirement row holds what RTDB owes	design	retired
-rust/crates/log/src/scoped_head/restore.rs	segment_collection	verus	keep	r-w3-reclaim	Private restore framing, original and working byte selection, public write exclusion, predecessor checks and exact working image exposure	design	active
-rust/crates/log/src/scoped_head/revision.rs	segment_collection	verus	keep	r-w3-reclaim	Strict revision advance for every scoped conditional write, including restore cancellation	design	active
 rust/crates/log/src/segment_log.rs	covered_drop	verus	retire	r-w1-core	Retired with the covered_drop area	inferred	retired
-rust/crates/log/src/segment_log.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	inferred	active
 rust/crates/log/src/segment_log/drop_step.rs	covered_drop	verus	retire	r-w1-core	area covered_drop deleted: Logkeeper 1da2852fb retires segments and keepers itself, and one log-retirement row holds what RTDB owes	design	retired
-rust/crates/log/src/time.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
-rust/crates/log/src/time/deadline.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
-rust/crates/log/src/trim_basis.rs	segment_collection	verus	keep	r-w3-reclaim	Pass the checked segment identity and position to ReleasedRecord::of with the selected cut	design	active
 rust/crates/log/src/unread.rs	stored_nowhere	verus	retire	r-w1-core	Retired with the stored_nowhere area	design	retired
 rust/crates/log/src/unread.rs	uncovered_extent	verus	retire	r-w1-core	Retired with the uncovered_extent area	design	retired
 rust/crates/log/src/unread/accounting.rs	uncovered_extent	verus	retire	r-w1-core	Retired with the uncovered_extent area	design	retired
@@ -7128,7 +7108,7 @@ rust/crates/scalar/src/big_endian.rs	run_read	verus	keep	r-w4-query	RUN-READ-1..
 rust/crates/scalar/src/big_endian.rs	schema_text	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
 rust/crates/scalar/src/big_endian.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
 rust/crates/scalar/src/big_endian.rs	seek_window	verus	keep	r-w4-query	RTDB.Query.IndexBounds window_exact, Exact.both: the window of a typed seek holds exactly the present values that satisfy its comparisons	design	active
-rust/crates/scalar/src/big_endian.rs	segment_collection	verus	keep	r-w3-reclaim	Exact collection readback in both head layouts and separation of held claims	design	active
+rust/crates/scalar/src/big_endian.rs	segment_collection	verus	keep	r-w3-reclaim	The integer codec of the stored root register	design	active
 rust/crates/scalar/src/big_endian.rs	signed_envelope	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
 rust/crates/scalar/src/big_endian.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history [rtdb-scalar]	inferred	active
 rust/crates/scalar/src/big_endian.rs	sql_key_order	verus	keep	r-w4-query	RTDB.Query.IndexBounds range_exact: the order of stored keys is the SQL order of the values (READ-KEY-8)	design	active
@@ -11780,7 +11760,6 @@ rust/crates/writer/src/pipeline/erasure.rs	system_time	verus	keep	r-w4-temporal	
 rust/crates/writer/src/pipeline/erasure/cover_step.rs	cover_step	verus	keep	r-w1-core	who runs the erase job that a new root owes	design	active
 rust/crates/writer/src/pipeline/erasure/erasure_step.rs	coord_engine_steps	verus	keep	r-w1-core	COORD-ENGINE-STEPS-1..8: pure verified publish_record, registry, membership, writer-erasure and row-deadlines decision steps (coord_engine_steps)	design	active
 rust/crates/writer/src/pipeline/erasure/finish_run.rs	erase_due	verus	keep	r-w1-core	An erase is recorded only under the due that finishes it, and that due goes only once no erase is left or can still land (erase_due)	design	active
-rust/crates/writer/src/pipeline/erasure/hold.rs	segment_collection	verus	keep	r-w3-reclaim	Erasure captures only the parked predecessor after its private rewind settles	design	active
 rust/crates/writer/src/pipeline/erasure/hold.rs	w14_c04_steps	verus	keep	r-w1-core	W14-C04: chart, buffer and boundary rules of the geometry generators, query boxes, undone intervals of a hold, configuration bounds, row deadline copies and append shapes (w14_c04_steps)	inferred	active
 rust/crates/writer/src/pipeline/erasure/hold.rs	w41_c05_steps	verus	keep	r-w1-core	W41-C05: Pure decisions for the heads that a hold settles and reads, carried restore markers, hashed label lengths, scans of member advertisements, key home counters, deadline page starts, index routers, named versions and kept restore orders. (w41_c05_steps)	inferred	active
 rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs	w14_c04_steps	verus	keep	r-w1-core	W14-C04: chart, buffer and boundary rules of the geometry generators, query boxes, undone intervals of a hold, configuration bounds, row deadline copies and append shapes (w14_c04_steps)	design	active
@@ -11934,7 +11913,6 @@ rust/crates/writer/src/pipeline/restore.rs	restore_path	verus	keep	r-w1-core	Whi
 rust/crates/writer/src/pipeline/restore.rs	restore_spans	verus	keep	r-w1-core	An interrupted restore's evidence is settled before the next restore, so the head hides exactly what the log undid [N-T, A9]	design	active
 rust/crates/writer/src/pipeline/restore.rs	restored_erase	verus	keep	r-w1-core	An erase reaches a restored database (restored_erase)	design	active
 rust/crates/writer/src/pipeline/restore.rs	rewind_run	verus	keep	r-w1-core	What stands before a restore makes the record that goes back (rewind_run)	design	active
-rust/crates/writer/src/pipeline/restore.rs	segment_collection	verus	keep	r-w3-reclaim	A delayed empty fence cancels only the same private restore segment	design	active
 rust/crates/writer/src/pipeline/restore.rs	show_run	verus	keep	r-w1-core	In which order a decided rewind becomes the head that everybody reads: the head is shown over a whole restore only (show_run)	design	active
 rust/crates/writer/src/pipeline/restore.rs	succession	verus	keep	r-w1-core	RTDB.Lineage succession: every debt at a cut is taken over with its timer, named as lost or ended with a reason (inherit, timers, takes_over) (succession)	design	active
 rust/crates/writer/src/pipeline/restore.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
@@ -13094,12 +13072,8 @@ verification/rtdb/dependencies/restore_pages/walk.rs	-	verus	keep	r-w1-log-link	
 verification/rtdb/dependencies/restore_pages/walk.rs	restore_pages	verus	keep	r-w1-log-link	A paged restore walk has the verdict of the same entries in one page, bound to its database and every unresolved newer cap [N-T, A9]	design	active
 verification/rtdb/dependencies/segment_collection/area.json	-	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 verification/rtdb/dependencies/segment_collection/area.json	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
-verification/rtdb/dependencies/segment_collection/deliveries.rs	-	verus	keep	r-w3-reclaim	Two committed collection comparisons across arbitrary late delivery and writer replacement	design	active
-verification/rtdb/dependencies/segment_collection/deliveries.rs	segment_collection	verus	keep	r-w3-reclaim	Two committed collection comparisons across arbitrary late delivery and writer replacement	design	active
 verification/rtdb/dependencies/segment_collection/proof.rs	-	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 verification/rtdb/dependencies/segment_collection/proof.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
-verification/rtdb/dependencies/segment_collection/rollback.rs	-	verus	keep	r-w3-reclaim	Delayed comparisons and exact readback across scoped restore cancellation	design	active
-verification/rtdb/dependencies/segment_collection/rollback.rs	segment_collection	verus	keep	r-w3-reclaim	Delayed comparisons and exact readback across scoped restore cancellation	design	active
 verification/rtdb/selftest-stale.allow	-	shell	keep	r-w0-infra	Negative controls clear their stale exceptions when they bind again [RTDB shell gate]	design	active
 verification/rtdb/shells/adapter-controls.json	-	shell	keep	r-w11-adapter	the data writer sees only its own unordered frame at the original charge [rtdb-adapter-services]	design	active
 verification/rtdb/shells/adapter-erase.json	-	shell	keep	r-w6-tenure	maintenance settlement before lookup, fresh order before epoch comparison, a recorded retry denies a frame and needs a clear scan from its stored attempt [rtdb-writer, rtdb-query, rtdb-typed-model, rtdb-database]	design	active
