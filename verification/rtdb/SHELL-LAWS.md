@@ -382,7 +382,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`shard-disposal`](shells/shard-disposal.json) | 6 | 0 | - | `erasure`, `reclaim-ledger`, `writer` |
 | [`shard-expiry`](shells/shard-expiry.json) | 2 | 0 | - | `tx` |
 | [`shard-flush-erasure`](shells/shard-flush-erasure.json) | 13 | 0 | - | `reclaim`, `tx`, `writer` |
-| [`shard-holder-reads`](shells/shard-holder-reads.json) | 5 | 1 | - | `domain`, `tx`, `typed-model`, `value` |
+| [`shard-holder-reads`](shells/shard-holder-reads.json) | 4 | 2 | - | `domain`, `tx`, `typed-model`, `value` |
 | [`shard-lifecycle-guard`](shells/shard-lifecycle-guard.json) | 6 | 1 | - | `cell`, `fold-persisted`, `writer` |
 | [`shard-placement`](shells/shard-placement.json) | 2 | 0 | - | `history` |
 | [`shard-ranked-merge`](shells/shard-ranked-merge.json) | 4 | 1 | - | `index`, `typed-engine`, `typed-model` |

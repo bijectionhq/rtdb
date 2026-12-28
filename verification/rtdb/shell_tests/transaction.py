@@ -699,6 +699,11 @@ class TransactionShellTests(ShellCase):
             "mod stored;", ("mod stored; mod generation_name;", "mod stored; mod held_form;"),
         )
         self.check_forbidden_replacements(
+            "shard-holder-reads", "the typed model has no table for retired held copies",
+            "pub use rtdb_value::key_id::UNITS;",
+            ("pub use rtdb_value::key_id::UNITS; use rtdb_value::id::RETENTION_HOLD_TABLE;",),
+        )
+        self.check_forbidden_replacements(
             "shard-holder-reads", "table identity has no special routing for retired held copies",
             "table.table.as_str() == RECEIPTS_NAME", ("table.table.as_str() == RECEIPTS_NAME || table.stores_retention_holds()",),
         )
@@ -5792,11 +5797,13 @@ class TransactionShellTests(ShellCase):
         shell = "embedded-reservation"
         for law, original, replacement in (
             ("only a turn whose footprint the decision changes blocks a reserved attempt",
-             "rival.footprint.iter().any(|footprint| footprint.changed(changes, delta, occupied))", "true"),
+             "rival.footprint.iter().any(|footprint| footprint.changed(changes, delta))", "true"),
             ("a guard matches its signed dependency",
-             "instant.0 < expires", "true"),
+             "reservation_step::row_conflict(self.image_touch(change))", "false"),
             ("a guard matches its signed dependency",
-             "registry_replaced || row_changed || dependency.matcher(Use::Unchanged).commit(delta, read) == Effect::Recheck", "true"),
+             "reservation_step::posting_read(at.map(|instant| instant.0), expires)", "true"),
+            ("a guard matches its signed dependency",
+             "dependency.matcher(Use::Unchanged).commit(delta, read) == Effect::Recheck", "false"),
             ("answer footprints come only from an authenticated observation of the conflicting submission",
              "self.reservation_footprint(request, guard, visibility.read_scope()),", "Ok(Vec::new()),"),
             ("answer footprints come only from an authenticated observation of the conflicting submission",

@@ -440,7 +440,7 @@ class HistoryShellTests(ShellCase):
              "db.read_erases_once().await?;\n                    db.require_prefix()", "db.require_prefix()"),
         ):
             self.check_rejected_replacements("captured-erasure", law, original, (mutant,))
-        named = "self.columns.iter().any(|column| !column_identifier(&column.name))"
+        named = "self.columns.iter().any(|column| !declared_identifier(&column.name))"
         self.check_rejected_replacements(
             "captured-erasure", "typed declarations exclude the engine prefix and share the stored attachment name", named, ("false",))
         self.check_forbidden_replacements(

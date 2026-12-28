@@ -12,8 +12,8 @@
       "paths": [
         "rust/crates/typed-model/src/model.rs"
       ],
-      "require": {
-        "the definition of the typed held table uses the canonical rtdb.held identity (SHARD-v2 R33, R75)": "pub fn retention_hold_definition\\(\\) -> TableDef \\{[\\s\\S]*?table: TableName \\{ schema: rtdb_value::id::RETENTION_HOLD_TABLE\\.0\\.to_owned\\(\\), name: rtdb_value::id::RETENTION_HOLD_TABLE\\.1\\.to_owned\\(\\) \\},"
+      "forbid": {
+        "the typed model has no table for retired held copies": "\\b(?:retention_hold_definition|RETENTION_HOLD_TABLE)\\b"
       }
     },
     {

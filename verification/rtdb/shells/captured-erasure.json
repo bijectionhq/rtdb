@@ -329,7 +329,7 @@
         "rust/crates/typed-model/src/model.rs"
       ],
       "require": {
-        "typed declarations exclude the engine prefix and share the stored attachment name": "fn declared_identifier\\(name: &str\\) -> bool \\{\\s*declared_name::is_declared\\(name\\.as_bytes\\(\\), MAX_NAME_BYTES\\)\\s*\\}[\\s\\S]*?pub use rtdb_value::key_id::UNITS;[\\s\\S]*?self\\.columns\\.iter\\(\\)\\.any\\(\\|column\\| !column_identifier\\(&column\\.name\\)\\)"
+        "typed declarations exclude the engine prefix and share the stored attachment name": "(?s)pub use rtdb_domain::typed_tables::\\{[^}]*\\bdeclared_identifier\\b[^}]*\\};.*?pub use rtdb_value::key_id::UNITS;.*?if self\\.columns\\.iter\\(\\)\\.any\\(\\|column\\| !declared_identifier\\(&column\\.name\\)\\)\\s*\\|\\| self\\.indexes\\.iter\\(\\)\\.any\\(\\|index\\| !declared_identifier\\(&index\\.name\\)\\)\\s*\\{\\s*return Err\\("
       }
     },
     {
