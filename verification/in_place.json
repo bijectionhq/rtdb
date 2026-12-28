@@ -74858,13 +74858,10 @@
         "rtdb_native_api::grpc::query::sent_rows::sent_rows_step::row_at": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
         "rtdb_native_api::grpc::query::sent_rows::sent_rows_step::row_bytes": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
         "rtdb_native_api::grpc::session_service::session_service_step::is_query": "rust/crates/native-api/src/grpc/session_service_step.rs",
-        "rtdb_native_api::grpc::session_service::session_service_step::is_served": "rust/crates/native-api/src/grpc/session_service_step.rs",
         "rtdb_native_api::grpc::session_service::session_service_step::plan_answers": "rust/crates/native-api/src/grpc/session_service_step.rs",
         "rtdb_native_api::grpc::session_service::session_service_step::plans_full": "rust/crates/native-api/src/grpc/session_service_step.rs",
         "rtdb_native_api::grpc::session_service::session_service_step::request_charge": "rust/crates/native-api/src/grpc/session_service_step.rs",
         "rtdb_native_api::grpc::session_service::session_service_step::right_asked": "rust/crates/native-api/src/grpc/session_service_step.rs",
-        "rtdb_native_api::grpc::session_service::session_service_step::runs_statement": "rust/crates/native-api/src/grpc/session_service_step.rs",
-        "rtdb_native_api::grpc::session_service::session_service_step::sees_every_row": "rust/crates/native-api/src/grpc/session_service_step.rs",
         "rtdb_native_api::transact::transact_step::interval_step": "rust/crates/native-api/src/transact_step.rs",
         "rtdb_native_api::transact::transact_step::bound": "rust/crates/native-api/src/transact_step.rs",
         "rtdb_native_api::transact::transact_step::columns_match": "rust/crates/native-api/src/transact_step.rs",
@@ -74964,12 +74961,6 @@
           "find": "    !writes && !selects_settings\n",
           "replace": "    let _ = writes;\n    !selects_settings\n"
         },
-        "w16_c04_native_is_served": {
-          "function": "rtdb_native_api::grpc::session_service::session_service_step::is_served",
-          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
-          "find": "Method::Unknown => false,\n    }\n}\n\n",
-          "replace": "Method::Unknown => true,\n    }\n}\n\n"
-        },
         "w16_c04_native_plan_answers": {
           "function": "rtdb_native_api::grpc::session_service::session_service_step::plan_answers",
           "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
@@ -74993,18 +74984,6 @@
           "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
           "find": "if any_erases && every_erases {",
           "replace": "if any_erases {"
-        },
-        "w16_c04_native_runs_statement": {
-          "function": "rtdb_native_api::grpc::session_service::session_service_step::runs_statement",
-          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
-          "find": "        Method::Query | Method::Transact => true,\n        Method::Capabilities |",
-          "replace": "        Method::Query => true,\n        Method::Transact | Method::Capabilities |"
-        },
-        "w16_c04_native_sees_every_row": {
-          "function": "rtdb_native_api::grpc::session_service::session_service_step::sees_every_row",
-          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
-          "find": "    all_labels && unrestricted\n",
-          "replace": "    all_labels || unrestricted\n"
         },
         "native_interval_start_reversed": {
           "function": "rtdb_native_api::transact::transact_step::interval_step",

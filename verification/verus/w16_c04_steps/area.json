@@ -55,9 +55,6 @@
     "proof::session_service_step::plan_answers": "rust/crates/native-api/src/grpc/session_service_step.rs",
     "proof::session_service_step::plans_full": "rust/crates/native-api/src/grpc/session_service_step.rs",
     "proof::session_service_step::is_query": "rust/crates/native-api/src/grpc/session_service_step.rs",
-    "proof::session_service_step::sees_every_row": "rust/crates/native-api/src/grpc/session_service_step.rs",
-    "proof::session_service_step::is_served": "rust/crates/native-api/src/grpc/session_service_step.rs",
-    "proof::session_service_step::runs_statement": "rust/crates/native-api/src/grpc/session_service_step.rs",
     "proof::admit_step::seat_stands": "rust/crates/restore-plan/src/admit_step.rs",
     "proof::admit_step::awaits_register": "rust/crates/restore-plan/src/admit_step.rs",
     "proof::admit_step::looks_up_time": "rust/crates/restore-plan/src/admit_step.rs",
@@ -729,57 +726,6 @@
         {
           "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
           "function": "is_query",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c04_native_sees_every_row": {
-      "defect": "Serves a caller who may read only some rows.",
-      "mutate": [
-        {
-          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
-          "find": "    all_labels && unrestricted\n",
-          "replace": "    all_labels || unrestricted\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
-          "function": "sees_every_row",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c04_native_is_served": {
-      "defect": "Serves a method that the service does not have.",
-      "mutate": [
-        {
-          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
-          "find": "Method::Unknown => false,\n    }\n}\n\n",
-          "replace": "Method::Unknown => true,\n    }\n}\n\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
-          "function": "is_served",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c04_native_runs_statement": {
-      "defect": "Leaves a transaction without the default time.",
-      "mutate": [
-        {
-          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
-          "find": "        Method::Query | Method::Transact => true,\n        Method::Capabilities |",
-          "replace": "        Method::Query => true,\n        Method::Transact | Method::Capabilities |"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
-          "function": "runs_statement",
           "category": "postcondition not satisfied"
         }
       ]

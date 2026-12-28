@@ -163,7 +163,6 @@
     "proof::native_fields::group_width": "rust/crates/native-api/src/native_fields.rs",
     "proof::native_fields::count_guard": "rust/crates/native-api/src/native_fields.rs",
     "proof::native_fields::count_constraint": "rust/crates/native-api/src/native_fields.rs",
-    "proof::native_fields::restored_message": "rust/crates/native-api/src/native_fields.rs",
     "proof::native_fields::window": "rust/crates/native-api/src/native_fields.rs",
     "proof::native_fields::write": "rust/crates/native-api/src/native_fields.rs",
     "proof::said_limits::key_bound": "rust/crates/fold-persisted/src/said_limits.rs",
@@ -1719,23 +1718,6 @@
           "file": "verification/verus/told/laws.rs",
           "function": "a_field_outside_the_table_is_never_passed_over",
           "category": "assertion failed"
-        }
-      ]
-    },
-    "a_restore_is_told_backwards": {
-      "defect": "A feed is told that the restore went back to its own record.",
-      "mutate": [
-        {
-          "file": "rust/crates/native-api/src/native_fields.rs",
-          "find": "ChangesRestored { position: Some(position), cap_micros, at: Some(at) }",
-          "replace": "ChangesRestored { position: Some(at), cap_micros, at: Some(position) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/native-api/src/native_fields.rs",
-          "function": "restored_message",
-          "category": "postcondition not satisfied"
         }
       ]
     },

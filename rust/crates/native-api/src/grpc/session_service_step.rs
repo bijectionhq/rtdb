@@ -1,4 +1,4 @@
-//! What a call of `rtdb.v1` is charged, which right it asks for, and which plan, reader and time it is served with.
+//! What a call of `rtdb.v1` is charged, which right it asks for, and which plan may answer it.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -12,17 +12,6 @@ pub(super) enum Asked {
     Read,
     Write,
     Erase,
-}
-
-/// The method that a path names.
-#[derive(Clone, Copy)]
-pub(super) enum Method {
-    Capabilities,
-    Query,
-    Transact,
-    TxStatus,
-    Changes,
-    Unknown,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -81,26 +70,4 @@ pub(super) fn plans_full(kept: usize, room: usize) -> bool {
 ))]
 pub(super) fn is_query(writes: bool, selects_settings: bool) -> bool {
     !writes && !selects_settings
-}
-
-/// Whether the service has the method.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !(method is Unknown),
-))]
-pub(super) fn is_served(method: Method) -> bool {
-    match method {
-        Method::Capabilities | Method::Query | Method::Transact | Method::TxStatus | Method::Changes => true,
-        Method::Unknown => false,
-    }
-}
-
-/// Whether a method runs a statement, which the default time of the node then bounds.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> method is Query || method is Transact,
-))]
-pub(super) fn runs_statement(method: Method) -> bool {
-    match method {
-        Method::Query | Method::Transact => true,
-        Method::Capabilities | Method::TxStatus | Method::Changes | Method::Unknown => false,
-    }
 }
