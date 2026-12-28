@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{
+    contract_step::AbortSeen,
     error::{Error, Result},
     key::ObjectKey,
     namespace::NamespaceId,
@@ -62,17 +63,23 @@ pub enum AbortOutcome {
 }
 
 impl AbortOutcome {
+    pub(crate) fn abort_seen(&self) -> AbortSeen<&BlobMeta> {
+        match self {
+            Self::Revoked => AbortSeen::Revoked,
+            Self::AlreadyEnded { completed: None } => AbortSeen::EndedUnpublished,
+            Self::AlreadyEnded { completed: Some(meta) } => AbortSeen::EndedPublished(meta),
+            Self::Unconfirmed => AbortSeen::Unconfirmed,
+        }
+    }
+
     /// Whether the provider fenced any future write from this staged upload handle.
     pub fn is_fenced(&self) -> bool {
-        matches!(self, Self::Revoked | Self::AlreadyEnded { .. })
+        self.abort_seen().fenced()
     }
 
     /// Returns the verified object metadata if this exact upload had already completed.
     pub fn completed(&self) -> Option<&BlobMeta> {
-        match self {
-            Self::Revoked | Self::Unconfirmed => None,
-            Self::AlreadyEnded { completed } => completed.as_ref(),
-        }
+        self.abort_seen().publication()
     }
 }
 

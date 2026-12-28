@@ -3313,7 +3313,6 @@ rust/crates/blob/src/consulted.rs	read	shell	draws the effect, reads the inner s
 rust/crates/blob/src/consulted.rs	replace	shell	runs replace of the inner store through call, named by the object key
 rust/crates/blob/src/consulted.rs	stage	shell	runs stage of the inner store through call, named by the object key
 rust/crates/blob/src/consulted.rs	transfer_fork	shell	runs transfer_fork of the inner store through call, named by the key of the token
-rust/crates/blob/src/contract.rs	abort_seen	shell	names the variant of an abort answer; contract_step says which answers hold
 rust/crates/blob/src/contract.rs	aborts_for_good	shell	contract suite: stages and aborts an upload; contract_step judges both abort answers
 rust/crates/blob/src/contract.rs	completes_once	shell	contract suite: asserts that one completed upload publishes and its later abort tells of it
 rust/crates/blob/src/contract.rs	creates_once	shell	contract suite: asserts the answers of a create, a second create and the reads behind them
@@ -3447,16 +3446,17 @@ rust/crates/blob/src/memory.rs	without_native_sha256	shell	in-memory simulated B
 rust/crates/blob/src/memory.rs	write	shell	asks Condition::holds of the current tag, then stores the bytes under the next version with the tag of its mode
 rust/crates/blob/src/namespace.rs	fmt	shell	writes the identity as its text is written
 rust/crates/blob/src/namespace.rs	from_probe	shell	names_something decides whether the identity is refused
+rust/crates/blob/src/object.rs	abort_seen	shell	Borrows the published metadata and names each abort case for the shared AbortSeen projections.
 rust/crates/blob/src/object.rs	advance	shell	translates a listing walk refusal into a provider error
 rust/crates/blob/src/object.rs	as_hex	shell	renders the simple UUID representation
 rust/crates/blob/src/object.rs	body	shell	The fork token delegates to its native token. The native token lends its opaque bytes to format_tag::body with the requested format.
 rust/crates/blob/src/object.rs	check	shell	passes the digest and size to holds and reports corruption
-rust/crates/blob/src/object.rs	completed	shell	borrows completion metadata when present
+rust/crates/blob/src/object.rs	completed	shell	Returns the borrowed metadata selected by AbortSeen::publication.
 rust/crates/blob/src/object.rs	digest_mismatch	shell	constructs the payload corruption error
 rust/crates/blob/src/object.rs	fmt	shell	writes the public token or cursor fields
 rust/crates/blob/src/object.rs	from_provider_entries	shell	Collects direct keys from ObjectKey::listed_child and reports duplicates, unreadable names and page overflow to Unsaid.
 rust/crates/blob/src/object.rs	into_verified_bytes	shell	reads the payload and checks its digest and size
-rust/crates/blob/src/object.rs	is_fenced	shell	reports whether the provider confirmed completion or revocation
+rust/crates/blob/src/object.rs	is_fenced	shell	Delegates the borrowed abort observation to AbortSeen::fenced.
 rust/crates/blob/src/object.rs	listed_directory	shell	Borrows the component selected by directory_bounds and reports duplicate names through listed_entry.
 rust/crates/blob/src/object.rs	listed_entry	shell	translates the entry_kind result to a provider observation
 rust/crates/blob/src/object.rs	mint	shell	initializes a tagged upload token or a fresh operation identity
@@ -3522,7 +3522,7 @@ rust/crates/blob/src/profile.rs	read	shell	one read of the file
 rust/crates/blob/src/profile.rs	seek	shell	one seek of the file
 rust/crates/blob/src/provider.rs	abort	shell	Reads the stage, dispatches abort_action and looks up completion only for a published receipt.
 rust/crates/blob/src/provider.rs	allocate_fork	shell	Uses fork_fits before minting the token and storing the allocation marker.
-rust/crates/blob/src/provider.rs	cancel_fork	shell	Maps the abort response to the corresponding fork fence status.
+rust/crates/blob/src/provider.rs	cancel_fork	shell	Aborts the native upload and translates is_fenced into the corresponding fork cancellation reply.
 rust/crates/blob/src/provider.rs	certifies_tagged_absence	shell	The remote provider never certifies tagged absence.
 rust/crates/blob/src/provider.rs	check_precondition	shell	The default driver accepts a tag without additional provider checks.
 rust/crates/blob/src/provider.rs	children	shell	Deduplicates borrowed child_listing_name results, filters by precedes and after_cursor, and emits the page and its continuation.

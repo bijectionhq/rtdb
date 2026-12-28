@@ -2,6 +2,7 @@
   "summary": "Pure decisions for the digest of a drop order, the answers to an abort, columnar calls with a NULL operand, and the shipped search for a receipt.",
   "caller_sources": [
     "rust/crates/blob/src/contract.rs",
+    "rust/crates/blob/src/object.rs",
     "rust/crates/eval/src/run/column/calls.rs",
     "rust/crates/fold-persisted/src/sections/addresses.rs",
     "rust/crates/domain/src/end_order.rs"
@@ -28,7 +29,9 @@
     "proof::laws::evaluated_arguments_return_to_their_places": "verification/verus/w28_c06_steps/laws.rs",
     "proof::laws::a_repeated_abort_answer_is_unconfirmed": "verification/verus/w28_c06_steps/laws.rs",
     "proof::laws::an_abort_never_tells_of_a_publication": "verification/verus/w28_c06_steps/laws.rs",
-    "proof::laws::a_receipt_stands_once": "verification/verus/w28_c06_steps/laws.rs"
+    "proof::laws::a_receipt_stands_once": "verification/verus/w28_c06_steps/laws.rs",
+    "proof::contract_step::AbortSeen::fenced": "rust/crates/blob/src/contract_step.rs",
+    "proof::contract_step::AbortSeen::publication": "rust/crates/blob/src/contract_step.rs"
   },
   "controls": {
     "w28_c06_value_end_order_mark": {
@@ -70,8 +73,8 @@
       "mutate": [
         {
           "file": "rust/crates/blob/src/contract_step.rs",
-          "find": "        AbortSeen::EndedUnpublished | AbortSeen::EndedPublished => false,\n",
-          "replace": "        AbortSeen::EndedUnpublished | AbortSeen::EndedPublished => true,\n"
+          "find": "        AbortSeen::EndedUnpublished | AbortSeen::EndedPublished(_) => false,\n",
+          "replace": "        AbortSeen::EndedUnpublished | AbortSeen::EndedPublished(_) => true,\n"
         }
       ],
       "expect": [
@@ -87,8 +90,8 @@
       "mutate": [
         {
           "file": "rust/crates/blob/src/contract_step.rs",
-          "find": "        AbortSeen::Revoked | AbortSeen::EndedPublished => false,\n",
-          "replace": "        AbortSeen::Revoked | AbortSeen::EndedPublished => true,\n"
+          "find": "        AbortSeen::Revoked | AbortSeen::EndedPublished(_) => false,\n",
+          "replace": "        AbortSeen::Revoked | AbortSeen::EndedPublished(_) => true,\n"
         }
       ],
       "expect": [
@@ -180,6 +183,40 @@
         {
           "file": "rust/crates/fold-persisted/src/sections/addresses/receipt_place.rs",
           "function": "place_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_abortseen_fenced": {
+      "defect": "Treats an unconfirmed abort as a fence and loses the fence on an unpublished end.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/contract_step.rs",
+          "find": "Self::Revoked | Self::EndedUnpublished | Self::EndedPublished(_)",
+          "replace": "Self::Revoked | Self::Unconfirmed | Self::EndedPublished(_)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/contract_step.rs",
+          "function": "fenced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_abortseen_publication": {
+      "defect": "Discards the owned publication when reporting an ended upload.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/contract_step.rs",
+          "find": "Self::EndedPublished(meta) => Some(meta),",
+          "replace": "Self::EndedPublished(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/contract_step.rs",
+          "function": "publication",
           "category": "postcondition not satisfied"
         }
       ]

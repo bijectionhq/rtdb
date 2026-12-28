@@ -641,6 +641,7 @@ rust/crates/blob/src/object.rs	blob_evidence	verus	keep	r-w1-core	READ-BACK-1/2,
 rust/crates/blob/src/object.rs	page_reach	verus	keep	r-w3-reclaim	Listing entry point preserves the terminal token and maps invalid continuations to provider failure	design	active
 rust/crates/blob/src/object.rs	provider_text	verus	keep	r-w1-core	TEXT-1..5: a provider's text about a response, a body, a tag or a page of children is refused, or read as exactly what it says, and a page never drops a name in silence	design	active
 rust/crates/blob/src/object.rs	w13_c03_steps	verus	keep	r-w1-core	Catalog publication, unit evidence and write pressure, blob response and I/O admission, and temporal polygon allocation. (w13_c03_steps)	inferred	active
+rust/crates/blob/src/object.rs	w28_c06_steps	verus	keep	r-w1-core	Abort fencing and publication evidence shared with the store contract.	inferred	active
 rust/crates/blob/src/object.rs	whole_walk	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	inferred	active
 rust/crates/blob/src/object/delete_outcome.rs	blob_evidence	verus	keep	r-w1-core	READ-BACK-1/2, RANGE-1, DELETE-1, WALK-1/2: what an answer about an object proves of its content, of its removal, of the bytes asked for and of a name that a walk did not meet	design	active
 rust/crates/blob/src/object/gathering.rs	family_end	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	design	active

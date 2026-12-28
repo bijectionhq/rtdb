@@ -1,21 +1,16 @@
 //! Reusable behavioural contract suite for [`BlobStore`] implementations and decorators
 //! (Pass O §3.2, N10(b), N23).
 
-#[path = "contract_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod contract_step;
-
 use bytes::Bytes;
 
 use crate::{
-    Tag,
+    Tag, contract_step,
     error::Error,
     io_region::ReadContext,
     key::ObjectKey,
     object::{AbortOutcome, CreateOutcome, DeleteOutcome, ReplaceOutcome, StagePayload, UploadToken},
     store::{BlobStore, list_all},
 };
-use contract_step::AbortSeen;
 
 /// Exercises create/occupied, replace/conflict, read/range, head, get_tagged, list_page,
 /// staged upload + complete/abort, and tagged delete over any [`BlobStore`].
@@ -71,25 +66,16 @@ async fn aborts_for_good(store: &dyn BlobStore, key: &ObjectKey, ctx: &ReadConte
     assert!(matches!(store.read(key, None, ctx).await, Err(Error::MissingObject(_))));
     let first_abort = store.abort(&aborted).await.unwrap();
     assert!(
-        contract_step::first_abort_holds(abort_seen(&first_abort)),
+        contract_step::first_abort_holds(first_abort.abort_seen()),
         "first abort of an uncompleted upload must be Revoked (fencing store) or Unconfirmed (S3/Azure): {first_abort:?}"
     );
     let second_abort = store.abort(&aborted).await.unwrap();
     assert!(
-        contract_step::second_abort_holds(abort_seen(&second_abort)),
+        contract_step::second_abort_holds(second_abort.abort_seen()),
         "second abort of an uncompleted upload must not fabricate completion: {second_abort:?}"
     );
     assert!(store.complete(&aborted).await.is_err());
     aborted
-}
-
-fn abort_seen(outcome: &AbortOutcome) -> AbortSeen {
-    match outcome {
-        AbortOutcome::Revoked => AbortSeen::Revoked,
-        AbortOutcome::AlreadyEnded { completed: None } => AbortSeen::EndedUnpublished,
-        AbortOutcome::AlreadyEnded { completed: Some(_) } => AbortSeen::EndedPublished,
-        AbortOutcome::Unconfirmed => AbortSeen::Unconfirmed,
-    }
 }
 
 async fn completes_once(store: &dyn BlobStore, key: &ObjectKey, aborted: &UploadToken) {

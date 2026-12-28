@@ -7910,6 +7910,8 @@
     },
     "rust/crates/blob": {
       "required": {
+        "rtdb_blob::contract_step::AbortSeen::fenced": "rust/crates/blob/src/contract_step.rs",
+        "rtdb_blob::contract_step::AbortSeen::publication": "rust/crates/blob/src/contract_step.rs",
         "rtdb_blob::object::listing::ListContinuation::precedes": "rust/crates/blob/src/object/listing.rs",
         "rtdb_blob::key::path::ObjectKey::child_listing_name": "rust/crates/blob/src/key/path.rs",
         "rtdb_blob::key::path::ObjectKey::directory_bounds": "rust/crates/blob/src/key/path.rs",
@@ -7925,8 +7927,8 @@
         "rtdb_blob::io_lane::io_lane_step::QueueLoad::admits": "rust/crates/blob/src/io_lane_step.rs",
         "rtdb_blob::io_lane::io_lane_step::Head::earlier": "rust/crates/blob/src/io_lane_step.rs",
         "rtdb_blob::io_lane::io_lane_step::Head::fits_reserve": "rust/crates/blob/src/io_lane_step.rs",
-        "rtdb_blob::contract::contract_step::first_abort_holds": "rust/crates/blob/src/contract_step.rs",
-        "rtdb_blob::contract::contract_step::second_abort_holds": "rust/crates/blob/src/contract_step.rs",
+        "rtdb_blob::contract_step::first_abort_holds": "rust/crates/blob/src/contract_step.rs",
+        "rtdb_blob::contract_step::second_abort_holds": "rust/crates/blob/src/contract_step.rs",
         "rtdb_blob::error::error_step::either_is_unknown": "rust/crates/blob/src/error/error_step.rs",
         "rtdb_blob::error::error_step::is_unknown": "rust/crates/blob/src/error/error_step.rs",
         "rtdb_blob::error::error_step::local_fault": "rust/crates/blob/src/error/error_step.rs",
@@ -8124,6 +8126,20 @@
         "rtdb_blob::upload::upload_step::settle_staged_upload": "rust/crates/blob/src/upload/upload_step.rs"
       },
       "controls": {
+        "blob_abortseen_fenced": {
+          "function": "rtdb_blob::contract_step::AbortSeen::fenced",
+          "file": "rust/crates/blob/src/contract_step.rs",
+          "find": "Self::Revoked | Self::EndedUnpublished | Self::EndedPublished(_)",
+          "replace": "Self::Revoked | Self::Unconfirmed | Self::EndedPublished(_)",
+          "defect": "Treats an unconfirmed abort as a fence and loses the fence on an unpublished end."
+        },
+        "blob_abortseen_publication": {
+          "function": "rtdb_blob::contract_step::AbortSeen::publication",
+          "file": "rust/crates/blob/src/contract_step.rs",
+          "find": "Self::EndedPublished(meta) => Some(meta),",
+          "replace": "Self::EndedPublished(_) => None,",
+          "defect": "Discards the owned publication when reporting an ended upload."
+        },
         "blob_listcontinuation_precedes": {
           "function": "rtdb_blob::object::listing::ListContinuation::precedes",
           "file": "rust/crates/blob/src/object/listing.rs",
@@ -8929,16 +8945,16 @@
           "replace": "    match root { Some(_) => Prefix::Bare, None => Prefix::Bare }\n"
         },
         "w28_c06_blob_contract_first_abort_holds": {
-          "function": "rtdb_blob::contract::contract_step::first_abort_holds",
+          "function": "rtdb_blob::contract_step::first_abort_holds",
           "file": "rust/crates/blob/src/contract_step.rs",
-          "find": "        AbortSeen::EndedUnpublished | AbortSeen::EndedPublished => false,\n",
-          "replace": "        AbortSeen::EndedUnpublished | AbortSeen::EndedPublished => true,\n"
+          "find": "        AbortSeen::EndedUnpublished | AbortSeen::EndedPublished(_) => false,\n",
+          "replace": "        AbortSeen::EndedUnpublished | AbortSeen::EndedPublished(_) => true,\n"
         },
         "w28_c06_blob_contract_second_abort_holds": {
-          "function": "rtdb_blob::contract::contract_step::second_abort_holds",
+          "function": "rtdb_blob::contract_step::second_abort_holds",
           "file": "rust/crates/blob/src/contract_step.rs",
-          "find": "        AbortSeen::Revoked | AbortSeen::EndedPublished => false,\n",
-          "replace": "        AbortSeen::Revoked | AbortSeen::EndedPublished => true,\n"
+          "find": "        AbortSeen::Revoked | AbortSeen::EndedPublished(_) => false,\n",
+          "replace": "        AbortSeen::Revoked | AbortSeen::EndedPublished(_) => true,\n"
         },
         "w37_c02_upload_cancel_physically_settled": {
           "function": "rtdb_blob::upload::upload_step::cancel_physically_settled",

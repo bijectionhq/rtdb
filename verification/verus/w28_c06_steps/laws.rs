@@ -59,14 +59,14 @@ proof fn evaluated_arguments_return_to_their_places<T>(left_first: bool, left: T
 }
 
 /// Only a store that cannot fence an upload may answer both aborts alike.
-proof fn a_repeated_abort_answer_is_unconfirmed(seen: AbortSeen)
+proof fn a_repeated_abort_answer_is_unconfirmed<T>(seen: AbortSeen<T>)
     requires contract_step::may_come_first(seen), contract_step::may_come_again(seen),
     ensures seen is Unconfirmed,
 {
 }
 
 /// No abort of an upload that never completed may say that it published.
-proof fn an_abort_never_tells_of_a_publication(seen: AbortSeen)
+proof fn an_abort_never_tells_of_a_publication<T>(seen: AbortSeen<T>)
     requires contract_step::may_come_first(seen) || contract_step::may_come_again(seen),
     ensures !(seen is EndedPublished),
 {

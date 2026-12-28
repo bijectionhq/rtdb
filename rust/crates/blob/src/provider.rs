@@ -411,10 +411,8 @@ impl BlobStore for Provider {
     }
 
     async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
-        let status = match self.abort(&self.fork_upload(token)?).await? {
-            AbortOutcome::Unconfirmed => ForkCancellation::Unconfirmed,
-            AbortOutcome::Revoked | AbortOutcome::AlreadyEnded { .. } => ForkCancellation::Fenced,
-        };
+        let abort = self.abort(&self.fork_upload(token)?).await?;
+        let status = if abort.is_fenced() { ForkCancellation::Fenced } else { ForkCancellation::Unconfirmed };
         Ok(token.reply((), status))
     }
 

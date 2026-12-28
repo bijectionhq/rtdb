@@ -8,6 +8,8 @@
 
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "Only tests call it. A broken promise fails the test.")]
 pub mod contract;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod contract_step;
 pub mod error;
 #[cfg(any(test, feature = "test-support"))]
 pub mod consulted;
@@ -188,7 +190,18 @@ mod tests {
         let meta2 = s1.completed(&token2).await.unwrap().expect("token2 completed");
         assert_eq!(meta2.tag, published.tag);
         assert_eq!(s1.completed(&token).await.unwrap(), None);
-        assert_eq!(s1.abort(&token2).await.unwrap(), AbortOutcome::AlreadyEnded { completed: Some(meta2) });
+        let ended = s1.abort(&token2).await.unwrap();
+        assert!(ended.is_fenced());
+        assert_eq!(ended.completed(), Some(&meta2));
+        assert_eq!(ended, AbortOutcome::AlreadyEnded { completed: Some(meta2) });
+        for (outcome, fenced) in [
+            (AbortOutcome::Revoked, true),
+            (AbortOutcome::AlreadyEnded { completed: None }, true),
+            (AbortOutcome::Unconfirmed, false),
+        ] {
+            assert_eq!(outcome.is_fenced(), fenced);
+            assert_eq!(outcome.completed(), None);
+        }
         assert_eq!(s1.abort(&token).await.unwrap(), AbortOutcome::AlreadyEnded { completed: None });
     }
 
