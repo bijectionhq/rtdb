@@ -24030,7 +24030,7 @@ rust/crates/log/src/seat.rs	holds	shell	turn::must_leave decides; thin async I/O
 rust/crates/log/src/seat.rs	install_rolled	shell	seat_step::install_blocked, turn::installs decides; thin async I/O shell over log ports
 rust/crates/log/src/seat.rs	install_settled	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/seat.rs	installed_head	shell	thin adapter delegating to log contract or runtime primitives
-rust/crates/log/src/seat.rs	intervening	shell	selection::between, turn::tenure_holds decides; thin structural adapter
+rust/crates/log/src/seat.rs	intervening	shell	Excludes the active and unowned source segments and passes the ordered tail and owned predecessor links to selection::between.
 rust/crates/log/src/seat.rs	into_withdrawn	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/seat.rs	is_current_authority	shell	turn::standing, selection::select, selection::prior_roll decides; thin structural adapter
 rust/crates/log/src/seat.rs	is_registered	shell	turn::registered decides; thin structural adapter
@@ -24090,7 +24090,7 @@ rust/crates/log/src/seat.rs	roll_claims	shell	Checks standing and the cell fence
 rust/crates/log/src/seat.rs	roll_due	shell	thin log engine shell
 rust/crates/log/src/seat.rs	roll_from	shell	Drains sends under the exclusive lock, checks prior_roll or roll_claims, reseals and disarms the guard on roll_concluded.
 rust/crates/log/src/seat.rs	roll_onward	shell	thin async I/O shell delegating to head, segment, or keeper ports
-rust/crates/log/src/seat.rs	rolled_end	shell	selection::between, turn::tenure_holds decides; thin structural adapter
+rust/crates/log/src/seat.rs	rolled_end	shell	Reads the predecessor end from the first intervening segment or the active segment on a direct roll.
 rust/crates/log/src/seat.rs	same_opening	shell	thin predicate/accessor over log state
 rust/crates/log/src/seat.rs	seal_hot	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/seat.rs	seal_linked	shell	thin async I/O shell delegating to head, segment, or keeper ports
@@ -24155,7 +24155,7 @@ rust/crates/log/src/segment_log.rs	decode_record_frame	shell	thin structural dis
 rust/crates/log/src/segment_log.rs	drain	shell	landing::joins decides; thin async I/O shell over log ports
 rust/crates/log/src/segment_log.rs	drop	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/segment_log.rs	effective_bounds	shell	thin adapter delegating to log contract or runtime primitives
-rust/crates/log/src/segment_log.rs	encode_entry	shell	thin log engine shell
+rust/crates/log/src/segment_log.rs	encode_entry	shell	Projects folded witnesses to positions and wire bounds, rejecting missing bounds before record_frame::encode selects the representation.
 rust/crates/log/src/segment_log.rs	end	shell	authority::goes_on, prepared::bind decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	ended_error	shell	projects the ended head; ended::head_end says whether a split ended it
 rust/crates/log/src/segment_log.rs	eq	shell	cover::extend decides; thin structural adapter
@@ -24270,10 +24270,10 @@ rust/crates/log/src/segment_log.rs	step	shell	thin async I/O shell delegating to
 rust/crates/log/src/segment_log.rs	take	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/segment_log.rs	trimmed_page	shell	Combines Logkeeper trimmed_read with trimmed_page_step to return the floor, an active empty page or corruption.
 rust/crates/log/src/segment_log.rs	unanswered_head	shell	thin async I/O shell delegating to head, segment, or keeper ports
-rust/crates/log/src/segment_log.rs	unchanged_tail	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	unchanged_tail	shell	Requests one row, returns None on trimming and passes the applied position, floors, head and page records to replay_order::unchanged.
 rust/crates/log/src/segment_log.rs	unframe	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/segment_log.rs	unframe_frame_payload	shell	thin structural dispatch over log state and verified helpers
-rust/crates/log/src/segment_log.rs	unframe_payload	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	unframe_payload	shell	Supplies persisted witness restoration and zstd decompression to record_frame::decode and reports its entry or compression failure.
 rust/crates/log/src/segment_log.rs	untaken	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/segment_log.rs	upper	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/segment_log.rs	validate_retained_operation	shell	thin log engine shell
@@ -24309,7 +24309,7 @@ rust/crates/log/src/segment_log/commitment.rs	open_frame_point	shell	opens one c
 rust/crates/log/src/segment_log/commitment.rs	opened	shell	unpacks accepted bytes and decodes the opening
 rust/crates/log/src/segment_log/commitment.rs	opening	shell	dispatches the selected representation to its decoder
 rust/crates/log/src/segment_log/commitment.rs	opening_bytes	shell	dispatches the selected representation to its unpacker
-rust/crates/log/src/segment_log/commitment.rs	packet_openings	shell	Fetches each packet::next page and checks the segment, page bounds and opening commitments.
+rust/crates/log/src/segment_log/commitment.rs	packet_openings	shell	Reads the pages requested by packet::next, checks the segment and packet::page bounds and supplies commitment-checked openings to packet::append.
 rust/crates/log/src/segment_log/commitment.rs	puncture_predecessor	shell	Reads one predecessor, authenticates the link and uses told to interpret an intervening gap.
 rust/crates/log/src/segment_log/commitment.rs	reopen	shell	passes encoded opening and plaintext to the charge codec
 rust/crates/log/src/segment_log/commitment.rs	retained_birth	shell	maps retained history to birth evidence or loss
