@@ -148313,6 +148313,426 @@
           "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
           "find": "    if room < requests { room } else { requests }\n}",
           "replace": "    requests\n}"
+        },
+        "a_taken_burst_stays": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::take",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "        left\n    }",
+          "replace": "        *self = left;\n        Self::Idle\n    }",
+          "defect": "Answers an idle burst and leaves the taken state where it was."
+        },
+        "a_ready_burst_sends_past_its_gate": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::can_dispatch",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "Self::Ready { gate, .. } => Some(*gate),",
+          "replace": "Self::Ready { .. } => None,",
+          "defect": "Sends the next group of a ready burst while its gate is shut."
+        },
+        "a_stopped_burst_takes_writes": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::allows_intake",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "Self::Stopped { .. } => false,",
+          "replace": "Self::Stopped { .. } => true,",
+          "defect": "Takes fresh writes into a burst that a failure ended."
+        },
+        "a_stopped_burst_is_idle": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::is_idle",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "matches!(self, Self::Idle) }",
+          "replace": "matches!(self, Self::Idle | Self::Stopped { .. }) }",
+          "defect": "Calls a burst idle that still holds the writes of its failure."
+        },
+        "a_ready_burst_is_preparing": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::is_preparing",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "matches!(self, Self::Preparing { .. }) }",
+          "replace": "matches!(self, Self::Preparing { .. } | Self::Ready { .. }) }",
+          "defect": "Says that a preparation runs while the burst holds its authority itself."
+        },
+        "an_idle_burst_is_stopped": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::is_stopped",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "matches!(self, Self::Stopped { .. }) }",
+          "replace": "matches!(self, Self::Stopped { .. } | Self::Idle) }",
+          "defect": "Says that a burst failed before it started."
+        },
+        "an_idle_burst_leaves_groups_unclaimed": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::agrees",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "Self::Idle => in_flight == 0 && unclaimed == 0,",
+          "replace": "Self::Idle => in_flight == 0,",
+          "defect": "Accepts an idle burst while groups wait to be claimed."
+        },
+        "a_fresh_authority_waits_for_a_landing": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::acquire",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "*self = Self::Ready { authority, gate: SendGate::Open };",
+          "replace": "*self = Self::Ready { authority, gate: SendGate::Busy };",
+          "defect": "Shuts the gate of a burst that has nothing in flight."
+        },
+        "a_stop_loses_the_waiting_writes": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::stop",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "*self = Self::Stopped { waiters, error };\n    }",
+          "replace": "*self = Self::Stopped { waiters: Vec::new(), error };\n    }",
+          "defect": "Stops the burst without the writes that wait for an answer."
+        },
+        "only_an_open_gate_shows_the_authority": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::authority",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "Self::Ready { authority, .. } => Some(authority),",
+          "replace": "Self::Ready { authority, gate: SendGate::Open } => Some(authority),\n            Self::Ready { .. } => None,",
+          "defect": "Hides the authority of a ready burst whose gate is shut."
+        },
+        "a_preparation_opens_the_gate": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::start_preparing",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "*self = Self::Preparing { preparing: build(authority), gate };",
+          "replace": "*self = Self::Preparing { preparing: build(authority), gate: SendGate::Open };",
+          "defect": "Forgets a shut gate when a preparation starts."
+        },
+        "a_burst_without_a_preparation_is_cleared": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::take_preparing",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "Some((preparing, gate)),\n            other => {\n                *self = other;",
+          "replace": "Some((preparing, gate)),\n            _ => {\n                *self = Self::Idle;",
+          "defect": "Drops the state of a burst that prepares nothing."
+        },
+        "a_failed_preparation_leaves_the_burst_ready": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::finish_preparing",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "Ok((_, Err(error))) => *self = Self::Stopped { waiters, error },",
+          "replace": "Ok((authority, Err(_))) => *self = Self::Ready { authority, gate },",
+          "defect": "Goes on after a failed preparation and drops its writes and its error."
+        },
+        "a_busy_seat_shuts_the_gate_with_nothing_before": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::on_send_busy",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "if behind_others { self.set_gate(SendGate::Busy); }",
+          "replace": "self.set_gate(SendGate::Busy);",
+          "defect": "Waits for a landing when no group is in flight before this one."
+        },
+        "a_refusal_waits_for_one_landing": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::on_send_refused",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "self.set_gate(SendGate::Drain);",
+          "replace": "self.set_gate(SendGate::Busy);",
+          "defect": "Tries a refused group again before every group ahead of it is settled."
+        },
+        "a_preparation_keeps_its_old_gate": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::set_gate",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "Self::Preparing { preparing, .. } => *self = Self::Preparing { preparing, gate: to },",
+          "replace": "Self::Preparing { preparing, gate } => *self = Self::Preparing { preparing, gate },",
+          "defect": "Leaves the gate of a preparing burst as it was."
+        },
+        "a_landing_does_not_move_a_preparing_gate": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::on_landing",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "Self::Preparing { gate, .. } => gate.after_landing(remaining),",
+          "replace": "Self::Preparing { gate, .. } => *gate,",
+          "defect": "Keeps the gate of a preparing burst shut after a landing."
+        },
+        "a_reopened_gate_is_busy": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::reopen_gate",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "{ self.set_gate(SendGate::Open); }",
+          "replace": "{ self.set_gate(SendGate::Busy); }",
+          "defect": "Waits for a landing when nothing is in flight any more."
+        },
+        "a_stopped_burst_is_not_cleared": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::clear_to_idle",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "{ *self = Self::Idle; }",
+          "replace": "{ if !self.is_stopped() { *self = Self::Idle; } }",
+          "defect": "Leaves a stopped burst in its failure."
+        },
+        "a_burst_that_did_not_stop_is_cleared": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::take_stopped",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "Some((waiters, error)),\n            other => {\n                *self = other;",
+          "replace": "Some((waiters, error)),\n            _ => {\n                *self = Self::Idle;",
+          "defect": "Drops the state of a burst that no failure ended."
+        },
+        "a_drain_loses_the_preparing_writes": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::drain_pending_waiters",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "Self::Preparing { preparing, .. } => preparing_waiters(preparing),",
+          "replace": "Self::Preparing { .. } => Vec::new(),",
+          "defect": "Ends a burst without the writes of its preparation."
+        },
+        "an_unsettled_job_root_is_refused": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::admit_maintenance_step",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "MaintenanceClass::JobRoot => MaintenanceDecision::ReplyNone,",
+          "replace": "MaintenanceClass::JobRoot => MaintenanceDecision::RefuseUnsettled,",
+          "defect": "Refuses a job root that is answered with none over an unsettled prefix."
+        },
+        "a_log_roll_reverses_the_schedule": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::next_cut_schedule",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    if log_rolls_next {",
+          "replace": "    if !log_rolls_next {",
+          "defect": "Drains when no log roll is pending, and hands off when one is."
+        },
+        "waiting_publications_reverse_the_schedule": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::step_cut_schedule",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    if waiting_empty {\n        requested",
+          "replace": "    if !waiting_empty {\n        requested",
+          "defect": "Hands off while publications wait, and drains when none does."
+        },
+        "an_advance_notes_the_space": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::cut_effects",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "note_space: !is_advance,",
+          "replace": "note_space: is_advance,",
+          "defect": "Notes the space after an advance and after nothing else."
+        },
+        "an_idle_cut_over_an_unsettled_prefix": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::allows_idle_cut",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    !cut_active && nonzero_max_age && prefix_settled\n}",
+          "replace": "    !cut_active && nonzero_max_age\n}",
+          "defect": "Plans an idle cut while the prefix is unsettled."
+        },
+        "an_earlier_epoch_matches": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::epoch_matches",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    settled_epoch == expected_epoch\n}",
+          "replace": "    settled_epoch <= expected_epoch\n}",
+          "defect": "Takes a prefix that an earlier epoch settled."
+        },
+        "a_purge_without_a_subject_is_settled": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::router_purge_settled",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    subject_present && !unlogged\n}",
+          "replace": "    !unlogged\n}",
+          "defect": "Retires a router generation whose subject is absent."
+        },
+        "any_own_receipt_tells_an_erase": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::tells_own_erase",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    has_erasure && same_database\n}",
+          "replace": "    same_database\n}",
+          "defect": "Reports an erase for a receipt that carries none."
+        },
+        "a_set_limit_gives_way_to_the_adaptive_one": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::adaptive_burst_capacity",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "let chosen = if configured == default_cap {",
+          "replace": "let chosen = if configured != default_cap {",
+          "defect": "Replaces a limit that was set, and keeps the default one."
+        },
+        "the_trust_answer_is_reversed": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::needs_writer_fold_reload",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "        Some(v) => v,\n",
+          "replace": "        Some(v) => !v,\n",
+          "defect": "Reverses what the decoded sections say of a reload."
+        },
+        "a_mask_that_is_not_admitted_runs": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::post_burst_mask_allowed",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    !leaving && admits_masks\n}",
+          "replace": "    !leaving\n}",
+          "defect": "Masks inherited erases where no mask is admitted."
+        },
+        "a_router_commit_in_time_is_refused": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::router_overtaken_refused",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    !is_erase && ledger_overtaken\n}",
+          "replace": "    !is_erase\n}",
+          "defect": "Refuses a commit whose plan the ledger did not pass."
+        },
+        "a_refused_key_is_not_in_doubt": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::key_in_doubt",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    needs_reseal || key_refused\n}",
+          "replace": "    needs_reseal\n}",
+          "defect": "Trusts a segment key that was refused."
+        },
+        "an_empty_window_is_not_exhausted": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::flush_window_exhausted",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    window == 0\n}",
+          "replace": "    window == 1\n}",
+          "defect": "Applies no backpressure at zero."
+        },
+        "no_cut_makes_bytes_due": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::settled_bytes_due",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    cut_none && policy_bytes_due\n}",
+          "replace": "    cut_none || policy_bytes_due\n}",
+          "defect": "Calls bytes due as soon as no cut is active."
+        },
+        "the_first_failed_shipment_is_a_stall": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::reports_ship_stall",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    failed && stalled\n}",
+          "replace": "    failed\n}",
+          "defect": "Reports an incident before the backoff reached its maximum."
+        },
+        "half_a_permit_target_is_enough": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::permit_target_matches",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    same_database && same_request\n}",
+          "replace": "    same_database || same_request\n}",
+          "defect": "Accepts a permit on another database or for another request."
+        },
+        "a_public_sweep_is_allowed": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::public_submit_allowed",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    !(sweep || expiry || reclaim || seed)\n}",
+          "replace": "    !(expiry || reclaim || seed)\n}",
+          "defect": "Lets a caller submit a sweep that is reserved to the host."
+        },
+        "an_unavailable_prefix_is_not_shown": {
+          "function": "rtdb_writer::pipeline::seat::phase::Health::prefix",
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "Health::Unavailable(Some(prefix)) => Some(prefix),",
+          "replace": "Health::Unavailable(Some(_)) => None,",
+          "defect": "Hides a prefix that is still there."
+        },
+        "a_handed_off_prefix_is_not_read": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::prefix",
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "Phase::HandedOff { prefix } => prefix.prefix(),",
+          "replace": "Phase::HandedOff { .. } => None,",
+          "defect": "Hides the prefix of a seat that a successor holds."
+        },
+        "a_handed_off_seat_is_not_ready": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::ready",
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "            Phase::HandedOff { prefix: Health::Ready(prefix) } => Some(prefix),\n",
+          "replace": "",
+          "defect": "Does not read the ready prefix of a seat that a successor holds."
+        },
+        "a_fault_of_a_handed_off_seat_is_not_told": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::regressed",
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "            Phase::HandedOff { prefix: Health::Regressed { error, .. } } => Some(error),\n",
+          "replace": "",
+          "defect": "Hides the fault of a seat that a successor holds."
+        },
+        "a_parking_writer_is_not_shown": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::occupant",
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "Option<&Occupant<W, O, M>> {\n        match self {\n            Phase::Writing { occupant, .. } => Some(occupant),",
+          "replace": "Option<&Occupant<W, O, M>> {\n        match self {\n            Phase::Writing { occupant, .. } => match occupant.admits {\n                Admits::Batches => Some(occupant),\n                Admits::NothingWhileParking => None,\n            },",
+          "defect": "Shows no writer on a seat that a park is flushing."
+        },
+        "a_vacant_seat_redirects": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::occupancy",
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "Phase::Vacant { .. } => SeatOccupancy::Vacated,",
+          "replace": "Phase::Vacant { .. } => SeatOccupancy::HandedOff,",
+          "defect": "Sends the requests of a vacant seat to a successor that is not there."
+        },
+        "a_parked_seat_reads_as_handed_off": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::handed_off",
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "Phase::HandedOff { .. } => true,",
+          "replace": "Phase::HandedOff { .. } | Phase::Parked { .. } => true,",
+          "defect": "Says that a successor holds a parked seat."
+        },
+        "an_admitting_writer_reads_as_parking": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::parking",
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "Admits::Batches => false,",
+          "replace": "Admits::Batches => true,",
+          "defect": "Says that a park flushes a writer that takes new batches."
+        },
+        "an_install_ends_a_park": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::install",
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "Phase::Parked { prefix: _, opened } => Phase::Parked { prefix: Health::Ready(prefix), opened },",
+          "replace": "Phase::Parked { prefix: _, opened } => Phase::Vacant { prefix: Health::Ready(prefix), opened },",
+          "defect": "Makes a parked seat vacant when a prefix is installed."
+        },
+        "a_held_health_ends_a_park": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::hold",
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "Phase::Parked { prefix: _, opened } => Phase::Parked { prefix: health, opened },",
+          "replace": "Phase::Parked { prefix: _, opened } => Phase::Vacant { prefix: health, opened },",
+          "defect": "Makes a parked seat vacant when its health is recorded."
+        },
+        "a_seat_with_a_writer_reads_as_opened": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::reopen",
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "                return Err(());",
+          "replace": "                return Ok(());",
+          "defect": "Says that an open took a seat which its writer still holds."
+        },
+        "an_unseated_database_redirects": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::depart",
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "Departure::Unseated => Phase::Unseated { prefix },",
+          "replace": "Departure::Unseated => Phase::HandedOff { prefix },",
+          "defect": "Names a successor for a seat that the database only left."
+        },
+        "a_started_park_is_not_told": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::hold_batches",
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "                    Some(opened)\n",
+          "replace": "                    None\n",
+          "defect": "Stops the batches of a writer and says that no park started."
+        },
+        "an_unfenced_vacant_seat_is_closed": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::end_parking",
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "else { Phase::Vacant { prefix, opened } }",
+          "replace": "else { Phase::Unseated { prefix } }",
+          "defect": "Forgets the opened seat when a park ends without a fence."
+        },
+        "an_unwitnessed_speculation_is_promoted": {
+          "function": "rtdb_writer::pipeline::writer::stages::publish_order::promotes",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "    allowed && witnessed_only && serves && occupant.0 == group_epoch.0 && acknowledged.0 == head.0\n}",
+          "replace": "    allowed && serves && occupant.0 == group_epoch.0 && acknowledged.0 == head.0\n}",
+          "defect": "Applies a speculation whose anchors are not all witnessed times."
+        },
+        "a_reload_is_folded_as_anchors": {
+          "function": "rtdb_writer::pipeline::writer::stages::publish_order::publication_kind",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "    if reload {\n        PublicationKind::Reload",
+          "replace": "    if reload {\n        PublicationKind::Anchored",
+          "defect": "Folds a group into the pipeline that its frame must rebuild."
+        },
+        "a_later_writer_authorizes_the_group": {
+          "function": "rtdb_writer::pipeline::writer::stages::publish_order::Installed::authorized",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "if epoch.0 == self.group.epoch().0 => Some(AuthorizedNow",
+          "replace": "if epoch.0 >= self.group.epoch().0 => Some(AuthorizedNow",
+          "defect": "Admits a group of an earlier writer."
+        },
+        "the_full_packs_answer_for_the_rolled": {
+          "function": "rtdb_writer::pipeline::writer::stages::publish_order::Due::rolled",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "{ self.rolled }",
+          "replace": "{ self.full }",
+          "defect": "Answers whether the full packs are due."
+        },
+        "the_rolled_packs_answer_for_the_full": {
+          "function": "rtdb_writer::pipeline::writer::stages::publish_order::Due::full",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "{ self.full }",
+          "replace": "{ self.rolled }",
+          "defect": "Answers whether the packs of fenced segments are due."
+        },
+        "a_later_end_releases_the_group": {
+          "function": "rtdb_writer::pipeline::writer::stages::publish_order::ConfirmedNow::released",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "if acknowledged.0 == self.group.through().0 {",
+          "replace": "if acknowledged.0 >= self.group.through().0 {",
+          "defect": "Releases a group at an acknowledged end that is not its own."
+        },
+        "the_last_entry_is_not_held": {
+          "function": "rtdb_writer::pipeline::writer::stages::publish_order::Released::holds",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "position.0 <= self.group.through().0\n",
+          "replace": "position.0 < self.group.through().0\n",
+          "defect": "Does not answer the last entry of the released group."
         }
       }
     },
