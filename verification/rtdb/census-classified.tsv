@@ -36233,7 +36233,6 @@ rust/crates/typed-model/src/operators/planning.rs	plan_validated_order	shell	thi
 rust/crates/typed-model/src/operators/planning.rs	plan_vector_rank	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/operators/planning.rs	plan_with_evidence	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/operators/planning.rs	plan_without_snapshot	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-model/src/operators/planning.rs	probe_access	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/operators/planning.rs	probe_base_table_stats	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/operators/planning.rs	probe_overhead_milli	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/operators/planning.rs	resolve_mean_fanout	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step

@@ -31,7 +31,11 @@
     "proof::seek_step::read_seek_score_admitted": "rust/crates/typed-model/src/operators/seek/seek_step.rs",
     "proof::seek_step::consumed": "rust/crates/typed-model/src/operators/seek/seek_step.rs",
     "proof::planning_step::choose_join_access": "rust/crates/typed-model/src/planning/planning_step.rs",
-    "proof::planning_step::choose_probe_access": "rust/crates/typed-model/src/planning/planning_step.rs",
+    "proof::planning_step::ProbeInputs::fresh": "rust/crates/typed-model/src/planning/planning_step.rs",
+    "proof::planning_step::ProbeInputs::batched": "rust/crates/typed-model/src/planning/planning_step.rs",
+    "proof::planning_step::ProbeInputs::ran": "rust/crates/typed-model/src/planning/planning_step.rs",
+    "proof::planning_step::adaptive_right_window": "rust/crates/typed-model/src/planning/planning_step.rs",
+    "proof::planning_step::probe_access": "rust/crates/typed-model/src/planning/planning_step.rs",
     "proof::planning_step::adaptive_target_bytes": "rust/crates/typed-model/src/planning/planning_step.rs",
     "proof::planning_step::adaptive_window_rows": "rust/crates/typed-model/src/planning/planning_step.rs",
     "proof::planning_step::mean_fanout_milli_calc": "rust/crates/typed-model/src/planning/planning_step.rs",
@@ -467,19 +471,104 @@
         }
       ]
     },
-    "w9_plan_probe_ignores_backoff": {
-      "defect": "Batches probes even when runs < backoff.",
+    "typed_planning_probeinputs_fresh": {
+      "defect": "A new probe starts with a missed batch.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "    if unsettled < 2 || room < 2 || runs < backoff {\n        ProbeAccessTag::Run\n    } else {",
-          "replace": "    if unsettled < 2 || room < 2 {\n        ProbeAccessTag::Run\n    } else {"
+          "find": "Self { unsettled, room, misses: 0, runs: 0 }",
+          "replace": "Self { unsettled, room, misses: 1, runs: 0 }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "function": "choose_probe_access",
+          "function": "fresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_planning_probeinputs_batched": {
+      "defect": "A batch that settles a probe keeps its earlier misses.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "find": "if settled_any { 0 } else { self.misses.saturating_add(1) }",
+          "replace": "if settled_any { self.misses } else { self.misses.saturating_add(1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "function": "batched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_planning_probeinputs_ran": {
+      "defect": "One settled run advances the count by two.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "find": "self.runs = self.runs.saturating_add(1);",
+          "replace": "self.runs = self.runs.saturating_add(2);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "function": "ran",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_plan_probe_wraps_wait": {
+      "defect": "A missed batch at the counter width permits immediate rebatching.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "find": "let backoff = if misses >= usize::BITS { usize::MAX }",
+          "replace": "let backoff = if misses >= usize::BITS { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "function": "probe_access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_planning_adaptive_right_window": {
+      "defect": "The window takes the whole read limit regardless of remaining memory.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "find": "    RightWindow { rows, target_bytes }\n",
+          "replace": "    RightWindow { rows, target_bytes: inputs.max_read_bytes }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "function": "adaptive_right_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_plan_probe_ignores_backoff": {
+      "defect": "Batches probes even when runs < backoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "find": "    if unsettled < 2 || room < 2 || runs < backoff {\n        ProbeAccess::Run\n    } else {",
+          "replace": "    if unsettled < 2 || room < 2 {\n        ProbeAccess::Run\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "function": "probe_access",
           "category": "postcondition not satisfied"
         }
       ]

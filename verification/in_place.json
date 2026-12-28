@@ -131905,11 +131905,14 @@
         "rtdb_typed_model::planning::join_runs::place": "rust/crates/typed-model/src/planning/join_runs.rs",
         "rtdb_typed_model::planning::join_runs::rises": "rust/crates/typed-model/src/planning/join_runs.rs",
         "rtdb_typed_model::planning::join_runs::stands_in_turn": "rust/crates/typed-model/src/planning/join_runs.rs",
+        "rtdb_typed_model::planning::planning_step::ProbeInputs::batched": "rust/crates/typed-model/src/planning/planning_step.rs",
+        "rtdb_typed_model::planning::planning_step::ProbeInputs::fresh": "rust/crates/typed-model/src/planning/planning_step.rs",
+        "rtdb_typed_model::planning::planning_step::ProbeInputs::ran": "rust/crates/typed-model/src/planning/planning_step.rs",
+        "rtdb_typed_model::planning::planning_step::adaptive_right_window": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::planning_step::adaptive_target_bytes": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::planning_step::adaptive_window_rows": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::planning_step::adjusted_fanout": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::planning_step::choose_join_access": "rust/crates/typed-model/src/planning/planning_step.rs",
-        "rtdb_typed_model::planning::planning_step::choose_probe_access": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::planning_step::dp_candidate_better": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::planning_step::inner_or_left_multiplier": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::planning_step::join_order_determine_verdict": "rust/crates/typed-model/src/planning/planning_step.rs",
@@ -131920,6 +131923,7 @@
         "rtdb_typed_model::planning::planning_step::may_reject_candidate": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::planning_step::mean_fanout_milli_calc": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::planning_step::multiplier_clamp_bps": "rust/crates/typed-model/src/planning/planning_step.rs",
+        "rtdb_typed_model::planning::planning_step::probe_access": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::planning_step::probe_overhead_by_shape": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::planning_step::receipt_push_admitted": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::planning_step::relationship_count_valid": "rust/crates/typed-model/src/planning/planning_step.rs",
@@ -132976,10 +132980,6 @@
         "rtdb_typed_model::ordered_merge::step_parts::parts": "rust/crates/typed-model/src/ordered_merge/step_parts.rs",
         "rtdb_typed_model::ordered_merge::step_parts::share": "rust/crates/typed-model/src/ordered_merge/step_parts.rs",
         "rtdb_typed_model::ordered_merge::step_parts::unless_empty": "rust/crates/typed-model/src/ordered_merge/step_parts.rs",
-        "rtdb_typed_model::operators::planning::ProbeInputs::batched": "rust/crates/typed-model/src/operators/planning.rs",
-        "rtdb_typed_model::operators::planning::ProbeInputs::fresh": "rust/crates/typed-model/src/operators/planning.rs",
-        "rtdb_typed_model::operators::planning::ProbeInputs::ran": "rust/crates/typed-model/src/operators/planning.rs",
-        "rtdb_typed_model::operators::planning::adaptive_right_window": "rust/crates/typed-model/src/operators/planning.rs",
         "rtdb_typed_model::operators::query::aggregate::aggregate_step::account": "rust/crates/typed-model/src/operators/query/aggregate_step.rs",
         "rtdb_typed_model::operators::query::aggregate::aggregate_step::count_base": "rust/crates/typed-model/src/operators/query/aggregate_step.rs",
         "rtdb_typed_model::operators::query::aggregate::aggregate_step::group_storage": "rust/crates/typed-model/src/operators/query/aggregate_step.rs",
@@ -138127,10 +138127,16 @@
           "replace": "    } else if any_staged {\n        OrderDetermineVerdict::NeedsSnapshot\n    } else {"
         },
         "w9_plan_probe_ignores_backoff": {
-          "function": "rtdb_typed_model::planning::planning_step::choose_probe_access",
+          "function": "rtdb_typed_model::planning::planning_step::probe_access",
           "file": "rust/crates/typed-model/src/planning/planning_step.rs",
-          "find": "    if unsettled < 2 || room < 2 || runs < backoff {\n        ProbeAccessTag::Run\n    } else {",
-          "replace": "    if unsettled < 2 || room < 2 {\n        ProbeAccessTag::Run\n    } else {"
+          "find": "    if unsettled < 2 || room < 2 || runs < backoff {\n        ProbeAccess::Run\n    } else {",
+          "replace": "    if unsettled < 2 || room < 2 {\n        ProbeAccess::Run\n    } else {"
+        },
+        "w9_plan_probe_wraps_wait": {
+          "function": "rtdb_typed_model::planning::planning_step::probe_access",
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "find": "let backoff = if misses >= usize::BITS { usize::MAX }",
+          "replace": "let backoff = if misses >= usize::BITS { 0 }"
         },
         "w9_plan_probe_overhead_drops_base": {
           "function": "rtdb_typed_model::planning::planning_step::probe_overhead_by_shape",
@@ -138752,26 +138758,26 @@
           "replace": "0,"
         },
         "typed_planning_adaptive_right_window": {
-          "function": "rtdb_typed_model::operators::planning::adaptive_right_window",
-          "file": "rust/crates/typed-model/src/operators/planning.rs",
+          "function": "rtdb_typed_model::planning::planning_step::adaptive_right_window",
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
           "find": "    RightWindow { rows, target_bytes }\n",
           "replace": "    RightWindow { rows, target_bytes: inputs.max_read_bytes }\n"
         },
         "typed_planning_probeinputs_batched": {
-          "function": "rtdb_typed_model::operators::planning::ProbeInputs::batched",
-          "file": "rust/crates/typed-model/src/operators/planning.rs",
+          "function": "rtdb_typed_model::planning::planning_step::ProbeInputs::batched",
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
           "find": "if settled_any { 0 } else { self.misses.saturating_add(1) }",
           "replace": "if settled_any { self.misses } else { self.misses.saturating_add(1) }"
         },
         "typed_planning_probeinputs_fresh": {
-          "function": "rtdb_typed_model::operators::planning::ProbeInputs::fresh",
-          "file": "rust/crates/typed-model/src/operators/planning.rs",
+          "function": "rtdb_typed_model::planning::planning_step::ProbeInputs::fresh",
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
           "find": "Self { unsettled, room, misses: 0, runs: 0 }",
           "replace": "Self { unsettled, room, misses: 1, runs: 0 }"
         },
         "typed_planning_probeinputs_ran": {
-          "function": "rtdb_typed_model::operators::planning::ProbeInputs::ran",
-          "file": "rust/crates/typed-model/src/operators/planning.rs",
+          "function": "rtdb_typed_model::planning::planning_step::ProbeInputs::ran",
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
           "find": "self.runs = self.runs.saturating_add(1);",
           "replace": "self.runs = self.runs.saturating_add(2);"
         },

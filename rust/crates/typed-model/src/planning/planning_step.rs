@@ -34,12 +34,21 @@ pub enum JoinAccessTag {
     Batch,
 }
 
-/// Pure tag mirroring `planning::ProbeAccess`.
+/// How a batched right side reads the next probe of a left
+/// window that no batched right window has settled. Either access returns the probe's run in right
+/// index order, so the choice changes reads, never pairs, their order, a
+/// resume position or the probes the read set covers.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum ProbeAccessTag {
+pub enum ProbeAccess {
+    /// One batched window over the unsettled probes of the left window,
+    /// in ascending key order from the least of them. It settles each
+    /// strictly below its last key, so it settles its least probe or proves
+    /// that probe's run alone fills the window. Successive windows advance
+    /// in key order whatever the left order, so no probe is batched twice.
     Batch,
+    /// This probe's run alone, as resumable pages.
     Run,
 }
 
@@ -141,23 +150,131 @@ pub fn choose_join_access(
     }
 }
 
-/// Decides between single-run and batched right probing given unsettled count, pair room, and exponential backoff.
+/// What the caller observed about an unsettled probe, all from admitted
+/// reads of this request. No statistic is consulted, so an absent or stale
+/// estimate cannot steer the choice and a scoped reader learns nothing that
+/// its own reads did not return. Nothing here enters a position or seal: a
+/// resumed request starts again from `ProbeInputs::fresh`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct ProbeInputs {
+    /// Distinct present probes from this one to the end of the left window.
+    pub unsettled: usize,
+    /// Pairs this request may still emit.
+    pub room: usize,
+    /// Consecutive batched windows of this request that settled no probe,
+    /// because the run at their first probe alone filled the window.
+    pub misses: u32,
+    /// Runs read since the last batched window.
+    pub runs: usize,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ProbeInputs {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.unsettled == unsettled, out.room == room, out.misses == 0, out.runs == 0,
+    ))]
+    pub fn fresh(unsettled: usize, room: usize) -> Self { Self { unsettled, room, misses: 0, runs: 0 } }
+
+    /// Records a batched window. It settled at least one probe, or it
+    /// proved its first probe hot.
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        final(self).unsettled == old(self).unsettled, final(self).room == old(self).room,
+        final(self).runs == 0,
+        final(self).misses as int == if settled_any { 0int } else if old(self).misses == u32::MAX {
+            u32::MAX as int
+        } else { old(self).misses + 1 },
+    ))]
+    pub fn batched(&mut self, settled_any: bool) {
+        self.misses = if settled_any { 0 } else { self.misses.saturating_add(1) };
+        self.runs = 0;
+    }
+
+    /// Records a settled run.
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        final(self).unsettled == old(self).unsettled, final(self).room == old(self).room,
+        final(self).misses == old(self).misses,
+        final(self).runs as int == if old(self).runs == usize::MAX { usize::MAX as int } else { old(self).runs + 1 },
+    ))]
+    pub fn ran(&mut self) { self.runs = self.runs.saturating_add(1); }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+/// The low `misses` bits set, capped at the width of the run counter.
+pub open spec fn runs_before_batch(misses: u32) -> int {
+    if misses >= usize::BITS { usize::MAX as int } else { usize::MAX as int - (usize::MAX << misses) as int }
+}
+}
+
+/// Replans after every settled run, so one hot key does not turn every
+/// later probe of the window into its own read. A batch either settles its
+/// first probe or proves it hot, and a hot first probe is then read as a
+/// run. After `m` consecutive batches that proved hot keys, the next batch
+/// waits for `2^m - 1` runs, so a window of only hot keys wastes at most
+/// `log2(probes) + 1` batches beyond its runs, while a single hot key costs
+/// one batch, its run and one batch for everything after it. A single probe
+/// or a single pair of room reads the run, whose page is no wider than the
+/// room.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Run <==> (unsettled < 2usize || room < 2usize || runs < backoff),
-        out is Batch <==> (unsettled >= 2usize && room >= 2usize && runs >= backoff),
+        out is Batch <==> inputs.unsettled >= 2 && inputs.room >= 2 && inputs.runs >= runs_before_batch(inputs.misses),
+        out is Run <==> inputs.unsettled < 2 || inputs.room < 2 || inputs.runs < runs_before_batch(inputs.misses),
 ))]
-pub fn choose_probe_access(
-    unsettled: usize,
-    room: usize,
-    runs: usize,
-    backoff: usize,
-) -> ProbeAccessTag {
+pub fn probe_access(inputs: ProbeInputs) -> ProbeAccess {
+    let ProbeInputs { unsettled, room, misses, runs } = inputs;
+    let backoff = if misses >= usize::BITS { usize::MAX } else { usize::MAX - (usize::MAX << misses) };
     if unsettled < 2 || room < 2 || runs < backoff {
-        ProbeAccessTag::Run
+        ProbeAccess::Run
     } else {
-        ProbeAccessTag::Batch
+        ProbeAccess::Batch
     }
+}
+
+/// Exact disclosed inputs for sizing one right-side equality join window.
+/// Consults no hidden rows or global statistics, and never enters a cursor or seal.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct RightWindowInputs {
+    /// Remaining disclosed memory headroom in the request's account.
+    pub remaining_bytes: u64,
+    /// Caller's maximum row count for this read (clamped to `1..=SIDE_LIMIT`).
+    pub max_rows: usize,
+    /// Mean disclosed bytes per right row observed earlier in this request, if any.
+    pub observed_row_bytes: Option<u64>,
+    /// Maximum scan/read byte cap for one side read (e.g., `PageWork::DEFAULT_BYTES`).
+    pub max_read_bytes: u64,
+}
+
+/// Adaptive row limit and disclosed-row byte target for one right-side read.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct RightWindow {
+    /// Row limit for the right side read (`1..=SIDE_LIMIT`).
+    pub rows: usize,
+    /// Disclosed-row byte target at which a multi-row window stops early with `done = false`.
+    /// Row 0 is always admitted if it fits remaining memory, even when wider than `target_bytes`.
+    pub target_bytes: u64,
+}
+
+/// Size one right-side batch or run page from disclosed request headroom and observed row width.
+/// Reserves half the remaining account (and at most half the side-read byte budget) so keys,
+/// lowering and output rows retain room beside the window. Always admits at least one row so a
+/// caller either makes progress or refuses `ResourceExhausted` on that row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    1 <= out.rows <= SIDE_LIMIT,
+    1 <= inputs.max_rows <= SIDE_LIMIT ==> out.rows <= inputs.max_rows,
+    out.target_bytes <= inputs.remaining_bytes,
+    out.target_bytes == 0 <==> inputs.remaining_bytes == 0,
+    inputs.max_read_bytes >= 2 ==> out.target_bytes <= inputs.max_read_bytes / 2,
+))]
+pub fn adaptive_right_window(inputs: RightWindowInputs) -> RightWindow {
+    let target_bytes = adaptive_target_bytes(inputs.remaining_bytes, inputs.max_read_bytes);
+    let rows = adaptive_window_rows(target_bytes, inputs.observed_row_bytes, inputs.max_rows);
+    RightWindow { rows, target_bytes }
 }
 
 /// Computes the disclosed-row byte target for one adaptive right-side join window.

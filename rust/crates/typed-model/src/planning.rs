@@ -14,6 +14,7 @@ pub mod planning_step;
 
 pub use scope_admitted::{RejectionReason, SelectionBasis, StatsProvenance, StatsSource};
 pub use join_runs::{JoinStrategy, Run};
+pub use planning_step::ProbeAccess;
 use join_runs::JoinRuns;
 use checked::may_list;
 
@@ -370,22 +371,6 @@ pub enum JoinAccess {
     /// One ordered membership range over the probes, truncated at the
     /// window. A truncated window settles every probe below its last key.
     Batch,
-}
-
-/// How a [`JoinAccess::Batch`] right side reads the next probe of a left
-/// window that no batched right window has settled. Either access returns the probe's run in right
-/// index order, so the choice changes reads, never pairs, their order, a
-/// resume position or the probes the read set covers.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ProbeAccess {
-    /// One batched window over the unsettled probes of the left window,
-    /// in ascending key order from the least of them. It settles each
-    /// strictly below its last key, so it settles its least probe or proves
-    /// that probe's run alone fills the window. Successive windows advance
-    /// in key order whatever the left order, so no probe is batched twice.
-    Batch,
-    /// This probe's run alone, as resumable pages.
-    Run,
 }
 
 impl From<JoinStrategy> for PhysicalStrategy {
