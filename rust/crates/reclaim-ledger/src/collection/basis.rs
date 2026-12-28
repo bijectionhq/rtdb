@@ -183,5 +183,7 @@ impl Selected {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.named()))]
     pub(super) fn checkpoint(&self) -> &DurableRoot { &self.checkpoint }
 
+    /// The checkpoint that the register selected, and no other, becomes the basis of the trim.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.named()))]
     pub(super) fn into_root(self) -> DurableRoot { self.checkpoint }
 }

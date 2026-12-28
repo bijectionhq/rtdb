@@ -98174,6 +98174,7 @@
     "rust/crates/reclaim-ledger": {
       "required": {
         "rtdb_reclaim_ledger::collection::basis::Selected::checkpoint": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+        "rtdb_reclaim_ledger::collection::basis::Selected::into_root": "rust/crates/reclaim-ledger/src/collection/basis.rs",
         "rtdb_reclaim_ledger::collection::basis::TrimEvidence::checkpoint": "rust/crates/reclaim-ledger/src/collection/basis.rs",
         "rtdb_reclaim_ledger::collection::codec::array": "rust/crates/reclaim-ledger/src/collection/codec.rs",
         "rtdb_reclaim_ledger::collection::codec::put_entry": "rust/crates/reclaim-ledger/src/collection/codec.rs",
@@ -98972,6 +98973,13 @@
           "find": "*out == self.named()))]\n    pub(super) fn checkpoint",
           "replace": "*out != self.named()))]\n    pub(super) fn checkpoint",
           "defect": "Claims the checkpoint differs from the one chosen by the root register."
+        },
+        "selection_gives_away_another_checkpoint": {
+          "function": "rtdb_reclaim_ledger::collection::basis::Selected::into_root",
+          "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+          "find": "out == self.named()))]\n    pub(super) fn into_root",
+          "replace": "out != self.named()))]\n    pub(super) fn into_root",
+          "defect": "Claims the basis of the trim differs from the checkpoint chosen by the root register."
         },
         "the_first_position_is_never_asked_for": {
           "function": "rtdb_reclaim_ledger::collection::winners::request",
