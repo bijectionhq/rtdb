@@ -3,7 +3,6 @@
 
 use crate::model_step::*;
 use crate::seal_evidence_step::*;
-use crate::service_step::*;
 use vstd::prelude::*;
 
 verus! {
@@ -31,24 +30,6 @@ fn tx_model_floor_and_guard_sound<C, I>(
     ensures clear <==> (floor <= position && claims@.len() == 0 && *incarnation is None),
 {
     !answer_floor_passed(position, floor) && crate::premises_step::fence_premises_empty(claims, incarnation)
-}
-
-/// Cell service dispatch partitions all 32 call ordinals into disjoint bounded groups,
-/// and saturates watch reply reservations above the 512-byte overhead floor.
-proof fn cell_service_dispatch_and_limits_sound(
-    encoded_len: usize,
-    ordinal: u8,
-)
-    requires
-        ordinal <= 2u8,
-    ensures
-        !(ordinal >= 3u8),
-        (if encoded_len + WATCH_REPLY_RESERVE_OVERHEAD <= usize::MAX {
-            encoded_len + WATCH_REPLY_RESERVE_OVERHEAD
-        } else {
-            usize::MAX as int
-        }) >= WATCH_REPLY_RESERVE_OVERHEAD as int,
-{
 }
 
 /// Seal evidence validation rejects 31-byte frame digests, refuses LSN arithmetic overflow

@@ -1298,19 +1298,19 @@ The same native deadline rule as an erase applies to each new drop, including an
 It rounds the configured bound up to whole microseconds and refuses overflow before sealing.
 The order for a branch says that the branch's parent recorded its end (`EndedBranch`), and it is refused if it names another parent than the birth record.
 For the successor of a declared loss it names the successor and the parent of the branch that was lost.
-`rtdb.admin.v1.Admin` is the whole lifecycle of a named database for a configured account: `CreateDatabase`, `ForkDatabase`, `SuspendDatabase`, `RestoreDatabase`, `ResumeDatabase` and `DeleteDatabase`.
+The Admin service creates, forks, suspends, restores, resumes and deletes databases, advances retention floors and reports lifecycle status.
 The package has a second service, `RegionAdmin`, with the one call `FailoverRegion`. It carries every order about a lost cell and can end the writers of a whole one, so Control alone serves it, to operators, on its operator listener ([storage.md](storage.md)).
 Administrators identify the database by id when suspending or restoring it.
 The desk records the current writer in the suspension receipt before dispatch so a repeat cannot suspend a different writer.
-The client keeps the physical scope private and returns the suspension that a resume or delete must name.
+SuspendDatabase returns an opaque token that a resume or delete must present for that database.
 `RestoreDatabase` takes a database that serves back to one of its versions in one call (`cell/lifecycle/in_place.rs`). It is built and unverified.
 It suspends the database, compares the fence with the `expected_head` that the caller judged, restores under exactly that suspension, and resumes where the restore left it. So nothing is committed between the comparison and the cut, and a caller keeps no record of steps.
 Each step is an order of the desk. Its retry key has the time of the caller's key and a digest of the whole request and of the step, so a repeat goes on where the last attempt stopped and another request under the same key takes over none of its steps.
 A refused restore is followed by the resume before it is answered, so the database serves as before. The resume follows a head that an erase moved, up to 8 times.
-Only a call that was cut short, or that is answered as open, can leave the database suspended. The same request ends that. An administrator can also read the suspension and resume it.
+A disconnected caller repeats the same order to settle the restore.
 An account that the birth of the database names restores it as its custodian, because no capability reaches what an account created. For any other account the call restores a standalone database alone, and a managed one is `Forbidden`.
-`ForkDatabase` is the desk's fork in one step, which binds the name and keeps the parent's audience. A filtered fork, a fork for another audience and one that takes its parent's place stay orders of `rtdb.admin.v1` under a capability.
-`rtdb.admin.v1.Admin/DeleteDatabase` returns the database name, the encoded `rtdb.admin.v1.Dropped` reply and the unreadability deadline copied from that reply.
+ForkDatabase binds the child name and keeps the parent’s audience.
+DeleteDatabase returns the database name, opaque deletion record and unreadability deadline.
 With `cascade_forks` it ends the database and every database that descends from it (`lifecycle/family.rs`). It is built and unverified.
 The decision is one write: the End of the root selects a drop record that says so (`DropOrigin::cascade_forks`), so the whole tree is decided or nothing is. What follows carries it out.
 Before that write the pool asks for every member of the tree. If it cannot answer for one, because another pool serves it, the order is refused with `rtdb.cell/family-elsewhere` and nothing has ended.

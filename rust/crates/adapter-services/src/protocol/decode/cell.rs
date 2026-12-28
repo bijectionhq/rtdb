@@ -1,4 +1,4 @@
-//! Parse-don't-validate `TryFrom<proto>` decoders for `rtdb.admin.observation.v1` requests (I09-54).
+//! Parse-don't-validate `TryFrom<proto>` decoders for `rtdb.peer.observation.v1` requests (I09-54).
 
 use std::{collections::BTreeSet, sync::LazyLock, time::Duration};
 
@@ -459,7 +459,6 @@ impl TryFrom<proto::DropRequest> for DecodedDrop {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodedRestore {
-    pub custody_edep: Option<u64>,
     pub scope: ScopeRef,
     pub target: TerminalCut,
     pub retry_key: Bytes,
@@ -487,7 +486,6 @@ impl TryFrom<proto::RestoreRequest> for DecodedRestore {
         Ok(Self {
             scope,
             target,
-            custody_edep: request.custody_edep,
             retry_key: request.retry_key,
             statement,
             mode,
@@ -508,17 +506,6 @@ impl TryFrom<&proto::SuspendRequest> for DecodedSuspend {
         let scope = decode_scope(request.scope.as_ref())?;
         crate::protocol::fields::retry_key(&request.retry_key)?;
         Ok(Self { scope, retry_key: request.retry_key.clone() })
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DecodedReadSuspension(pub ScopeRef);
-
-impl TryFrom<&proto::ReadSuspensionRequest> for DecodedReadSuspension {
-    type Error = Status;
-
-    fn try_from(request: &proto::ReadSuspensionRequest) -> std::result::Result<Self, Status> {
-        decode_scope(request.scope.as_ref()).map(Self)
     }
 }
 

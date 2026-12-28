@@ -134,7 +134,7 @@ impl ChildBasis {
         let point = &self.point;
         ForkRoot {
             parent, at: point.at, frontier: point.frontier, root: point.root, cut, depth: point.depth, window, birth_time: self.birth_time, terms,
-            shared: None, owed: self.owed.clone(), custody_edep: None, witnessed_floor: self.witnessed_floor,
+            shared: None, owed: self.owed.clone(), witnessed_floor: self.witnessed_floor,
         }
     }
 }
@@ -417,7 +417,7 @@ impl Forks<'_> {
     /// birth admitted on another root of the same version, the successor inherits that one. A root of another version is no
     /// such root, and the register refuses the newest.
     pub async fn fork_lost(
-        &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>,
+        &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp,
         terms: BirthTerms,
     ) -> Result<ColdImage> {
         Box::pin(async move {
@@ -443,7 +443,7 @@ impl Forks<'_> {
             };
             basis.registered(self.database.store.as_ref(), child).await?;
             // The successor continues the lost database's history, so it keeps its window.
-            let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database, inherited: None }, point.window, terms)?.with_birth_custody_edep(custody_edep)?;
+            let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database, inherited: None }, point.window, terms)?;
             rtdb_fold_persisted::durable_roots::put_birth_root(
                 self.database.store.as_ref(), child, &cold, Some(witnessed),
             ).await?;

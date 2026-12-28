@@ -90,38 +90,10 @@
     },
     {
       "paths": [
-        "rust/crates/crypto/src/signing_domain.rs"
-      ],
-      "require": {
-        "the recovery certificate read signing domain keeps its version": "^signing_domains!\\s*\\{\\s*cose\\s*\\{[^}]*?^[ \\t]+RecoveryCertificateRead = \"rtdb\\.data\\.v1/recovery-certificate-read/v2\",$"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/dr-recovery/src/family_head/recovery/destroyed.rs"
       ],
       "require": {
         "a recovery bucket is destroyed and closed only on a keeper round past its expiry": "(?s)pub fn of\\(live: &LiveBucket, now: OnlineBounds\\) -> Option<Self> \\{\\s*match IrreversibleDeadline::at\\(live\\.bucket\\.expires_at\\.0\\)\\.judge\\(now\\.into_bounded_interval\\(\\)\\) \\{\\s*DeadlineVerdict::Past => Some\\(Self\\(live\\.bucket\\.clone\\(\\)\\)\\),\\s*DeadlineVerdict::NotYet \\| DeadlineVerdict::Undetermined => None,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs"
-      ],
-      "require": {
-        "read attestation verifies the outstanding route and challenge under the selected slot": "(?s)pub fn verify\\(.*?if slot\\.key\\(\\)\\.algorithm\\(\\) != SignatureAlgorithm::Ed25519 \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*let expected = Statement::from_read\\(read, context, slot\\.version\\(\\)\\)\\.ok_or_else\\(invalid\\)\\?;\\s*let signed = Signed::<Statement>::from_bytes\\(&read\\.seal\\)\\?\\.verify\\(slot\\.key\\(\\)\\)\\?;\\s*if signed != expected \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}.*?let certified = Certified::from_head\\(read\\.certified_head\\.as_ref\\(\\)\\?\\)\\?;\\s*let checked = from_family\\(read\\.checked_family_head\\.as_ref\\(\\)\\?\\)\\?;\\s*let stated = certificate_step::Route \\{\\s*generation: read\\.route_generation, database: &certified\\.database, writer_epoch: certified\\.writer_epoch,\\s*\\};\\s*let asked = certificate_step::Route \\{\\s*generation: context\\.route_generation\\.get\\(\\), database: &context\\.database\\.0, writer_epoch: context\\.writer_epoch\\.get\\(\\),\\s*\\};\\s*let now = certificate_step::attested_time\\(\\s*\\(activation, read\\.sealed_certificate\\.len\\(\\)\\), stated, asked,\\s*certificate_step::Family \\{ revision: checked\\.revision, digest: &checked\\.digest \\},\\s*certificate_step::Family \\{ revision: certified\\.family\\.revision, digest: &certified\\.family\\.digest \\},\\s*\\(certified\\.bucket_time, certified\\.expires_at\\), read\\.witnessed_now_micros,\\s*\\)\\?;\\s*Some\\(Self \\{\\s*activation,\\s*cell: context\\.cell\\.as_str\\(\\)\\.into\\(\\),\\s*pool: context\\.pool\\.as_str\\(\\)\\.into\\(\\),\\s*route_generation: read\\.route_generation,\\s*challenge: context\\.challenge,\\s*checked,\\s*now,\\s*certified,\\s*sealed_digest: Sha256::digest\\(&read\\.sealed_certificate\\)",
-        "the relayed canonical seal distinguishes the logical cut from the keeper position": "(?s)const DOMAIN: SigningDomain = SigningDomain::RecoveryCertificateRead;.*?wire\\.array\\(9\\)\\.u64\\(self\\.activation\\).*?put_family\\(wire, self\\.checked\\).*?wire\\.i64\\(self\\.now\\).*?self\\.certified\\.encode\\(wire\\).*?wire\\.bytes\\(&self\\.sealed_digest\\).*?wire\\.array\\(14\\)\\.array\\(3\\)\\.bytes\\(&self\\.database\\)\\.u64\\(self\\.version\\)\\.i64\\(self\\.cut_time\\).*?put_family\\(wire, self\\.family\\);\\s*wire\\.u64\\(self\\.log_position\\)\\.i64\\(self\\.bucket_time\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-services/src/data/service/recovery.rs"
-      ],
-      "require": {
-        "disabled recovery reads check the request, exact bound authority and unrestricted scope before admitting unavailability": "(?s)decode::data::database\\(&body\\.database_id\\)\\?;.*?match call_step::recovery_request\\(\\s*database != DatabaseId::default\\(\\), !body\\.database\\.is_empty\\(\\), body\\.expected_writer_epoch, body\\.challenge\\.len\\(\\),\\s*\\) \\{\\s*RecoveryRequest::Database => return Err\\(invalid_request_status\\([^\\n]+?\\)\\),\\s*RecoveryRequest::Name => return Err\\(invalid_request_status\\([^\\n]+?\\)\\),\\s*RecoveryRequest::Epoch => return Err\\(invalid_request_status\\([^\\n]+?\\)\\),\\s*RecoveryRequest::Challenge => return Err\\(invalid_request_status\\([^\\n]+?\\)\\),\\s*RecoveryRequest::Accept => \\{\\}\\s*\\}\\s*rtdb_auth::require_unrestricted_read\\(&request\\.admitted\\.principal\\(\\)\\.reader_scope\\(&body\\.database\\)\\).*?self\\.unary_writer_read\\(.*?\\(&body\\.database, Some\\(body\\.expected_writer_epoch\\), &body\\.database_id\\).*?match call\\.bound_scope\\(\\)\\.await.*?require_unrestricted_read\\(&call\\.reader_scope\\(\\)\\).*?Outcome::RecoveryCertificateUnavailable"
-      },
-      "forbid": {
-        "disabled recovery reads cannot answer certified coverage or affirmative absence": "Outcome::(?:Certificate|NoRecoveryCertificate)\\("
       }
     },
     {
@@ -298,7 +270,7 @@
       ],
       "require": {
         "an image with an erase that its family head does not hold bears no replacement": "state\\.apply_log\\(&source_log,[\\s\\S]*?owed_notice\\(\\)\\.filter\\(\\|erase\\|\\s+erase\\.at\\(\\)\\s+==\\s+Version\\(record\\.version\\)\\)\\s+\\{\\s+require_sealed_erase\\(image,\\s+erase\\)\\?;[\\s\\S]*?projection\\.rebuild\\(",
-        "a replacement writes its files under every closure its birth owes": "let\\s+owed\\s+=\\s+image\\.birth_closures\\(\\);\\s+let\\s+masks\\s+=\\s+Arc::new\\(rtdb_erase_ledger::erase_ledger::birth_masks\\(&owed\\)\\?\\);\\s+let\\s+head\\s+=[^;]*\\.admit_lineage_erasures\\(&masks\\);[\\s\\S]*?rewrite_excluding\\(&closed\\)\\?;[\\s\\S]*?projection\\.rebuild\\(&head,\\s+Selection::Whole,[\\s\\S]*?ImportedRoot\\s+\\{[\\s\\S]*?\\bowed,\\s+custody_edep:"
+        "a replacement writes its files under every closure its birth owes": "let\\s+owed\\s+=\\s+image\\.birth_closures\\(\\);\\s+let\\s+masks\\s+=\\s+Arc::new\\(rtdb_erase_ledger::erase_ledger::birth_masks\\(&owed\\)\\?\\);\\s+let\\s+head\\s+=[^;]*\\.admit_lineage_erasures\\(&masks\\);[\\s\\S]*?rewrite_excluding\\(&closed\\)\\?;[\\s\\S]*?projection\\.rebuild\\(&head,\\s+Selection::Whole,[\\s\\S]*?ImportedRoot\\s+\\{[\\s\\S]*?\\bowed,"
       }
     },
     {

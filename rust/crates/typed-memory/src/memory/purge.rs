@@ -168,7 +168,6 @@ struct Member {
     lease: Weak<MemberHistory>,
     terminal: Option<Terminal>,
     closed_units: Shared<BTreeSet<KeyId>>,
-    mask_cover: Option<u64>,
 }
 
 /// Weak access to the retained cuts while their database is alive.
@@ -307,7 +306,7 @@ impl Family {
         let member = Arc::new(MemberHistory::default());
         self.members.insert(id, Member {
             parent, lease: Arc::downgrade(&member), terminal: None,
-            closed_units: Shared::default(), mask_cover: None,
+            closed_units: Shared::default(),
         });
         Ok(member)
     }
@@ -473,11 +472,6 @@ impl Family {
         false
     }
 
-    /// Conservatively cover every admitted mask on this database's lineage.
-    pub(super) fn mask_cover(&self, id: DatabaseId) -> Result<Option<u64>> {
-        Ok(self.lineage(id).filter_map(|(_, member)| member.mask_cover).max())
-    }
-
     pub(super) fn erase_epoch(&self) -> usize { self.epoch }
 
     /// Whether an erase after the family's `epoch` reached a fold of `folded` on database `id`. An inherited erase names
@@ -581,7 +575,7 @@ impl Family {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn record(
         &mut self, erased: TimedCut, requested_at: Option<Timestamp>, ids: &[[u8; 16]], units: BTreeSet<KeyId>, tables: BTreeSet<TableName>,
-        kept_totals: BTreeSet<KeptTotalIdentity>, cover: Option<u64>,
+        kept_totals: BTreeSet<KeptTotalIdentity>,
     ) -> Result<()> {
         let from = Timestamp(purge_step::erase_deadline_origin(requested_at.map(|t| t.0), erased.system_time.0));
         let erase_by = legal_erase_by(from).ok_or_else(|| Anomaly::from_code(
@@ -590,7 +584,6 @@ impl Family {
         let target = match purge_target(erased.system_time) { Some(t) => t, None => erase_by };
         let issuer = DatabaseId(erased.basis.database_id());
         let issuer_member = self.members.get_mut(&issuer).expect("an erase issuer is registered");
-        issuer_member.mask_cover = issuer_member.mask_cover.max(cover);
         for unit in &units {
             issuer_member.closed_units.insert(*unit);
         }
@@ -1116,7 +1109,7 @@ impl Family {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "Linked databases require a family checkpoint"));
         }
-        snapshot_write!(out, (member.terminal.as_ref().map(Terminal::store), member.mask_cover, self.erases.len()));
+        snapshot_write!(out, (member.terminal.as_ref().map(Terminal::store), self.erases.len()));
         for erase in self.erases.values() {
             let Some(MemberPurge::Settled { observed, work }) = erase.members.get(&id) else {
                 return Err(super::snapshot::invalid());
@@ -1128,7 +1121,7 @@ impl Family {
     }
 
     pub(super) fn decode_snapshot(id: DatabaseId, head: u64, input: &mut &[u8]) -> Result<(Self, Arc<MemberHistory>)> {
-        let (terminal, cover, count): (Option<StoredTerminal>, Option<u64>, usize) = snapshot_read!(input);
+        let (terminal, count): (Option<StoredTerminal>, usize) = snapshot_read!(input);
         let mut family = Self::default();
         let lease = family.join(id, None)?;
         let mut previous = 0;
@@ -1144,7 +1137,7 @@ impl Family {
             ) {
                 return Err(super::snapshot::invalid());
             }
-            family.record(cut, requested_at, &ids, units, tables, totals, Default::default())?;
+            family.record(cut, requested_at, &ids, units, tables, totals)?;
             let erase = family.erases.get_mut(&(id, Version(at))).ok_or_else(super::snapshot::invalid)?;
             erase.published_at = published_at;
             erase.members.insert(id, MemberPurge::Settled { observed, work: PurgeWork { snapshots, sections, names_keys } });
@@ -1152,7 +1145,6 @@ impl Family {
         }
         let member = family.members.get_mut(&id).ok_or_else(super::snapshot::invalid)?;
         member.terminal = terminal.map(|seal| Terminal::load(id.0, seal)).transpose()?;
-        member.mask_cover = cover;
         Ok((family, lease))
     }
 
@@ -1183,7 +1175,6 @@ impl Family {
                 member.parent,
                 member.terminal.as_ref().map(Terminal::store),
                 &*member.closed_units,
-                member.mask_cover,
             ));
         }
         snapshot_write!(out, self.erases.len());
@@ -1212,13 +1203,13 @@ impl Family {
     ) -> Result<BTreeMap<DatabaseId, Member>> {
         let mut members = BTreeMap::new();
         for _ in 0..member_count {
-            let (member_id, parent, terminal, closed_units, mask_cover): (
-                DatabaseId, Option<(DatabaseId, Version)>, Option<StoredTerminal>, BTreeSet<KeyId>, Option<u64>,
+            let (member_id, parent, terminal, closed_units): (
+                DatabaseId, Option<(DatabaseId, Version)>, Option<StoredTerminal>, BTreeSet<KeyId>,
             ) = snapshot_read!(input);
             let member = Member {
                 parent, lease: histories.get(&member_id).map(Arc::downgrade).unwrap_or_default(),
                 terminal: terminal.map(|seal| Terminal::load(member_id.0, seal)).transpose()?,
-                closed_units: Shared(Arc::new(closed_units)), mask_cover,
+                closed_units: Shared(Arc::new(closed_units)),
             };
             if members.insert(member_id, member).is_some() { return Err(super::snapshot::invalid()); }
         }

@@ -1,31 +1,13 @@
 syntax = "proto3";
 
-package rtdb.admin.observation.v1;
+package rtdb.peer.observation.v1;
 
-import "admin/heads.proto";
-import "admin/lifecycle.proto";
+import "peer/heads.proto";
+import "peer/lifecycle.proto";
 import "v1/evidence.proto";
 import "v1/outcome.proto";
 import "v1/types.proto";
 // A new subscription ID must exceed all previously sent subscription IDs.
-
-message WatchSessionRequest {
-  uint64 subscription_id = 1;
-  oneof command {
-    SubscribeRequest subscribe = 2;
-    rtdb.v1.tables.Empty unsubscribe = 3;
-  }
-}
-
-message WatchSessionReply {
-  uint64 subscription_id = 1;
-  oneof outcome {
-    rtdb.v1.tables.Empty subscribed = 2;
-    rtdb.v1.tables.Empty unsubscribed = 3;
-    SubscriptionEvent event = 4;
-    rtdb.v1.tables.Refusal refusal = 5;
-  }
-}
 
 message SubscribeRequest {
   bytes database_id = 1;

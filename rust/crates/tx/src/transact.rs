@@ -215,11 +215,10 @@ impl GuardedWrite {
         Ok(self)
     }
 
-    /// The publication intent a typed Publish's receipt row retains: its intent bound to its custody dependency and client admission
-    /// tag. `None` for a request that publishes nothing.
+    /// The publication intent retained in a typed Publish receipt.
     pub(crate) fn retained_publication_intent(&self) -> Option<[u8; 32]> {
         let adapter = self.adapter.as_ref()?;
-        Some(crate::publication::retained_intent(adapter.publication_intent?, adapter.custody_edep))
+        adapter.publication_intent
     }
 
     /// The transaction an adapter submission by `principal` resolves as, under its principal-scoped receipt key.
@@ -297,7 +296,7 @@ impl GuardedWrite {
             otherwise: Effects::default(),
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
-                principal, span: None, submit, custody_edep: None, decision: None, work: None, append: Default::default(), publication_manifest, publication_intent, publication_settlement: None,
+                principal, span: None, submit, decision: None, work: None, append: Default::default(), publication_manifest, publication_intent, publication_settlement: None,
                 fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None, fence_actor: None,
                 publication_live_until: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
@@ -599,7 +598,6 @@ impl ResolvedTransact {
         rtdb_fold_core::erasure::Held {
             rows,
             entries: step::entry_count(owes_rows),
-            custody: step::custody_count(self.custody_edep().is_some(), owes_rows),
             closed: units,
             erases: usize::from(units != 0),
             erase_units: units,

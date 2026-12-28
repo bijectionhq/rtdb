@@ -1277,32 +1277,29 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- Losing a routed exchange preserves the transport status and carries NotApplied for a read or MayHaveApplied for a mutation.
 -- A directory request bound to a writer epoch names it in its typed writer_epoch field; the directory reads go straight to their evidence route and wake no database.
 -- Admin.SuspendDatabase enters through ordinary call admission before lifecycle dispatch.
--- The admitted Route, ServingScope and ConfirmScopes calls decode database identities before the directory reads them.
--- WriterContinuation answers from one head observation whether the serving writer continues the epoch that the caller knew, in the incarnation that the named restore opened: current, continued, or broken because the epoch was retired or because another restore opened the live incarnation.
--- Hosted and embedded callers apply the same history rule, including when a restore changes the opening without advancing the epoch.
--- It names the restore by the log position of its marker. It wakes nothing, and a head that ServingScope would refuse is refused alike. An epoch above the head is refused Unavailable, so broken is always a decision.
--- A restore of a suspended database retires the epoch as well. WriterContinuation then names the restore, and it names the retirement only when the restore that the caller named still opened the live incarnation.
--- ConfirmScopes names between one and 1024 distinct databases and returns their scopes or refusals in request order.
--- It asks for the cell's region after it read each scope, and refuses the scope where another region replaced the cell or may have. Its caller renews on the answer its permission to send rows that it already holds.
+-- The peer directory decodes database identities before reading their routes.
 -- An admitted TableStorageTotals request decodes distinct database identities before the directory reads them, and a positive head version where it names one.
 -- It answers HeadChanged only to a request that names a head version. It carries the totals at its cut and the moment that dates them, and no sum over time.
--- Every cut of a census is a version. The log position of a recorded cut has a field of its own, because the two differ on an imported database.
+-- A census identifies its cut by database version.
 -- An admitted RetainedFootprint request decodes each distinct database identity, retaining a malformed identity in its own refusal entry in request order.
 -- RetainedFootprint judges whether the caller may read footprints at all before it looks at the identities: a malformed identity is refused as InvalidRequest to a caller with the right and as Unauthorized to one without it.
 -- A capability has the right by its own rights over all labels, and a configured account by its default or any of its named grants. The right on a named database is judged afterwards in its entry.
 -- A RetainedFootprint request without a database asks only for that right. It is answered with an empty page, or with a refusal of the whole reply.
--- TableStorageTotals, RetainedFloor and RestorableFloors judge the same right before they look at the identities or at the expected head versions. A caller without it is refused Unauthorized, in each entry of the reply.
--- The all-zero identity names no database, and the four footprint reads refuse it as they refuse a malformed one, before the audience is asked.
+-- TableStorageTotals and RetainedFloor judge the same right before they look at the identities or at the expected head versions. A caller without it is refused Unauthorized, in each entry of the reply.
+-- The all-zero identity names no database, and the footprint reads refuse it as they refuse a malformed one, before the audience is asked.
 -- To a caller with the right they refuse a malformed identity, or a head version of zero, as an invalid argument.
 -- An empty census, one of more than 1024 entries and one that repeats an identity are refused as invalid before the right is judged.
 -- RetainedFootprint reports the recorded data time of each cut when present.
 -- The serving head keeps its expiry clock internal across restores.
--- The storage totals, retained footprint, retained floor and restorable floor tables of Data.Read require ReadFootprint on the whole target before opening counts, bytes, floors or redirects.
+-- The storage totals, retained footprint, retained floor tables of Data.Read require ReadFootprint on the whole target before opening counts, bytes, floors or redirects.
 -- An unauthorized entry carries only its requested identity and the Unauthorized refusal with NotApplied.
 -- Directory storage or routing failures while resolving a footprint target carry Unavailable without target evidence.
 -- The pool feed and feed position are bound to no writer epoch, and naming one is refused Forbidden.
--- WatchSession requires a keyed client certificate on a direct connection and binds no writer epoch.
--- It accepts only database subscriptions and unsubscribe commands.
+-- Admin serves CreateDatabase, ForkDatabase, RestoreDatabase, SuspendDatabase, ResumeDatabase, DeleteDatabase, AdvanceRetentionFloor and DatabaseStatus.
+-- DatabaseStatus requires the database administration grant and discloses only the requested identity and lifecycle state.
+-- Quarantine takes precedence over the live service state and an ended database reports Ended.
+-- SuspendDatabase returns an opaque token bound to the stopped database. Resume and delete return it unchanged.
+-- No administration call publishes writer epochs, placement, physical positions or seal chains.
 -- The router polls the pool feed with PeerPort.PoolWatch.
 -- A parked head and an ended change carry the chain digest at their cut, the digest of the root reference and the proof that the head register holds.
 -- The proof is empty for a log that holds no record. Otherwise it is the checkpoint, which names that root digest, position and chain.
@@ -1316,12 +1313,12 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The service names control, ingress and keepers cannot be destinations.
 -- A head without an End is never told as ended.
 -- An event told as continued, dropped or lost carries no detail.
--- PoolWatch and per-database WatchSession subscriptions report head changes.
+-- PoolWatch reports head changes to the router.
 -- Operator retirement requires a live mTLS operator permit naming the pool.
 -- The ingress rejects PoolWatch, FeedPosition, Route, RouteChanges, RouteSnapshot and PoolEnvelope on the client listener.
 -- Only the authenticated ingress connection can carry those PeerPort calls to a pool.
 -- Within that connection any capability of the cell admits PoolEnvelope.
--- The capability's Read right admits the other directory reads and WatchSession.
+-- The capability grants the other directory reads only with Read.
 -- Placed lifecycle actions require an authenticated assignment with the corresponding operation.
 -- Only the receiving node's authenticated peer handler may issue a host read authority for a lifecycle request.
 -- It binds one terminal seal from Control or a live member of the same pool.
@@ -1338,7 +1335,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The local pool desk executes its admitted seal without issuing or consuming peer authority.
 -- The desk records the request and its retry under the grant subject key.
 -- A first Create may wait for the pool’s published view within the act deadline when a member is already eligible and the view has not been loaded.
--- The pool's rtdb.admin.v1.Admin listener admits CreateDatabase, DeleteDatabase, ForkDatabase, RestoreDatabase, SuspendDatabase and ResumeDatabase under the host's database administration grants and dispatches the lifecycle's create, drop, fork, restore, suspend and resume.
+-- The pool listener checks the database administration grant before dispatching lifecycle orders and status reads.
 -- A principal with the grant to create alone orders none of the others.
 -- ForkDatabase, RestoreDatabase, SuspendDatabase and ResumeDatabase are orders of the configured account under a retry key that the account chose. Their refusals speak of every attempt under that key, as those of a capability's orders do.
 -- ForkDatabase branches a whole database at a version that the caller names, under a name and an unused id that it names too. The child keeps its parent's audience, explicit ceilings and birth statement. It needs no Attach.
@@ -1979,7 +1976,7 @@ rule RestoreDatabaseAdvancesWriterEpoch {
     -- For a standalone birth the operator may instead state standalone custody or supply the digest of a signed release. Either covers a serving database only, and names the last commit that the operator saw before looking at the holds.
     -- The last commit of the head must be exactly that one, when the order is judged and again on the parked head that the restore replaces. Records that only maintain storage are no commits.
     -- A refusal leaves the suspension as it was. The write that shows the restored head ends it and retires every epoch through the head that it replaced.
-    -- A restore to the head undoes nothing and leaves the suspension. With a custody dependency it is refused on a suspended database.
+    -- A restore to the current head undoes nothing and leaves the suspension.
     -- The retry digest covers the retry key, the cut and the decision, and not the pool. Two orders for one cut are two restores.
     -- A repeat is answered from the record of its own order before it is judged. A record counts only while the head lists its restore. If a later restore to that cut or below dropped it from the list, the record still answers: it was written only after the restore was committed for good, so the head showed it before the later one began.
     -- A repeat that may start nothing (REPLAY_ONLY) finishes a committed record first, and answers NoDecision only when its receipt would still be kept in this pool and none is there.
@@ -3131,10 +3128,6 @@ entity ScopeDueAdvance {
 -- The due stays while the row owes something. For a database with a writer its collection also arms Maintenance, because only that writer knows a root that is new enough.
 -- A stale successful fire cannot clear a rearmed claim or another generation.
 -- A Home scope job uses one hold-close key per issuer.
-
--- R123b: Data and Cell ingress admit structured erasure dependency stamps before dispatch.
--- A client stamp appears in the lifecycle retry fingerprint even when its entries are empty.
--- A stamped restore to head keeps the serving scope and appends one Beacon, retaining its receipt under the same retry identity.
 
 -- One node residency entry owns each database's writer state, lifecycle turn, wake reservations, local attachment admission, maintenance plan and visit deadline.
 -- Concurrent wake attempts for one database reserve one awake slot until the seat is released and the last wake attempt finishes.

@@ -1,7 +1,7 @@
 //! What must survive from seal judgement through replacement and publication.
 use crate::judge_w50_step::{Review, adopts_selected, review_for};
 use crate::last_question_w50_step::{Answer, answer_for};
-use crate::register_w50_step::{Replacement, accepts_attachment, accepts_held, replacement_for};
+use crate::register_w50_step::{Replacement, accepts_held, replacement_for};
 use crate::staging_w50_step::{Write, can_publish, write_for};
 use vstd::prelude::*;
 
@@ -22,14 +22,13 @@ proof fn public_move_requires_the_selected_annex(hidden: bool, selected: bool, e
 {
 }
 
-proof fn publishing_an_attached_birth(
-    same_log: bool, fresh: bool, successor: bool, private: bool, prior: Option<bool>, selected: bool, parked: bool,
+proof fn publishing_a_selected_park(
+    same_log: bool, fresh: bool, successor: bool, selected: bool, parked: bool,
 )
     requires
         write_for(same_log, fresh, successor) == Write::Install,
-        accepts_attachment(private, prior),
         can_publish(same_log, selected, parked),
-    ensures same_log && fresh && successor && private && prior != Some(false) && selected && parked,
+    ensures same_log && fresh && successor && selected && parked,
 {
 }
 

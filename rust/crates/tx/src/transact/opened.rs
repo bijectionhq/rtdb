@@ -99,8 +99,6 @@ impl ResolvedTransact {
     /// The checks an opening makes of the record, on the decision it will record. `encode_tx_entry` makes the ones on the
     /// owner sections.
     pub(crate) fn check_opens(&self) -> Result<()> {
-        self.check_custody_edep()?;
-        self.check_custody_edep_binding()?;
         self.validate_admission()?;
         self.check_carried()?;
         let restored = match (self.submit_frame()?, &self.adapter_frame) {

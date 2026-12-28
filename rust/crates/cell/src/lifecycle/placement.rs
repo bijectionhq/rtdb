@@ -21,8 +21,6 @@ use super::desk::{CallerScope, FounderProvision, LifecycleDesk, LifecycleRequest
 #[serde(deny_unknown_fields)]
 pub struct PlacedCreate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub custody_edep: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stale_work_bound_micros: Option<u64>,
     pub ordering: rtdb_cell_registers::records::DatabaseOrdering,
     pub pool_class: PoolClass,
@@ -80,7 +78,6 @@ impl DatabaseCreate {
             planned: self.database,
             custody: rtdb_history::disposal::Custody::Managed,
             statement: self.statement,
-            custody_edep: None,
             audience,
             // The audience is the administrator's proved account, which takes Erase and Export from configured grants.
             ceilings: rtdb_domain::tenant::KeyGrants::NONE,

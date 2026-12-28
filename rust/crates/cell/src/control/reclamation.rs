@@ -1309,7 +1309,7 @@ mod tests {
 
     fn placed_create(harness: &TestControlHarness, database: Db, name: &str) -> PlacedCreate {
         PlacedCreate {
-            statement: BirthStatement::new([0x5a; 32]).unwrap(), custody_edep: None,
+            statement: BirthStatement::new([0x5a; 32]).unwrap(),
             ordering: rtdb_cell_registers::records::DatabaseOrdering::Shared, stale_work_bound_micros: None,
             pool_class: PoolClass::parse("hot").unwrap(), name: DatabaseName::parse(name).unwrap(), database, history_window: None,
             custody: rtdb_history::disposal::Custody::Standalone, 

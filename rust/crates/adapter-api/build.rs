@@ -1,6 +1,6 @@
 //! One Prost configuration for Data clients and services, including field admission before decode.
 
-const PROTOS: &[&str] = &["rtdb.v1.proto", "rtdb.peer.v1.proto", "rtdb.admin.v1.proto", "rtdb.operator.v1.proto", "rtdb.maintenance.v1.proto"];
+const PROTOS: &[&str] = &["peer/floors.proto", "rtdb.v1.proto", "rtdb.peer.v1.proto", "rtdb.admin.v1.proto", "rtdb.operator.v1.proto", "rtdb.maintenance.v1.proto"];
 
 const WIRE_PACKAGES: &[(&str, &str)] = &[
     ("rtdb.disposal.v1", "::rtdb_wire::disposal::v1"),
@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         config.extern_path(format!(".{package}"), *module);
     }
     config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
-    config.bytes([".rtdb.v1.QueryRequest.database_id", ".rtdb.v1.QueryRequest.identity.database_id", ".rtdb.v1.QueryFrame", ".rtdb.v1.ChangesFrame", ".rtdb.v1.tables", ".rtdb.admin.observation.v1", ".rtdb.peer.directory.v1"]);
+    config.bytes([".rtdb.v1.QueryRequest.database_id", ".rtdb.v1.QueryRequest.identity.database_id", ".rtdb.v1.QueryFrame", ".rtdb.v1.ChangesFrame", ".rtdb.v1.tables", ".rtdb.peer.observation.v1", ".rtdb.peer.directory.v1"]);
     config.enable_type_names();
     config.skip_source_info();
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?);

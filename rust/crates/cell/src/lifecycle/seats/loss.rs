@@ -381,7 +381,7 @@ impl Seats {
     /// The successor is born before the loss is sealed. So a database that has ended already was dropped, sealed or lost to
     /// another order meanwhile, and nothing continues it from here.
     pub(super) async fn loss_successor_root(
-        &self, lost: Db, successor: Db, evidence: &decide::LossEvidence, custody_edep: Option<u64>,
+        &self, lost: Db, successor: Db, evidence: &decide::LossEvidence,
         terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<RootImage> {
         let observed = self.observe(lost).await?.ok_or_else(no_head)?;
@@ -397,11 +397,11 @@ impl Seats {
         let witnessed = rtdb_log::KeeperTime::new(&lost_log).witness().await?;
         let cold = match durable.basis.own_checkpoint() {
             Some(checkpoint) => {
-                self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(&lost_log, checkpoint, successor.0, witnessed.upper(), custody_edep, terms).await?
+                self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(&lost_log, checkpoint, successor.0, witnessed.upper(), terms).await?
             }
             None => {
                 let buffers = self.databases.opener().buffers();
-                rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(buffers.object_store().as_ref(), lost.0, successor.0, witnessed, custody_edep).await?
+                rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(buffers.object_store().as_ref(), lost.0, successor.0, witnessed).await?
             }
         };
         // A birth root carries the lost database's own terms, which its birth record gives as well.

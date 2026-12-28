@@ -2,7 +2,7 @@
 //!
 //! Covers decided-record withholding, wire-format header classification, record
 //! coherence invariants, journal install predecessor/successor gating, pin-fence
-//! settlement checks, custody-edep advancement, and the commits that decide change interests.
+//! settlement checks, and the commits that decide change interests.
 //!
 //! `verification/verus/w7_typed_mem_steps` mounts this file.
 
@@ -65,33 +65,6 @@ pub fn pin_fence_verdict(
         PinFenceVerdict::OutsideLateWindow
     } else {
         PinFenceVerdict::Allowed
-    }
-}
-
-/// Computes the monotonic updated custody-edep watermark for a committed decision.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        !raises_cover ==> out == current,
-        raises_cover ==> match (current, cover) {
-            (Some(a), Some(b)) => out == Some(if a >= b { a } else { b }),
-            (Some(a), None) => out == Some(a),
-            (None, Some(b)) => out == Some(b),
-            (None, None) => out is None,
-        },
-))]
-pub fn custody_edep_next(
-    current: Option<u64>,
-    cover: Option<u64>,
-    raises_cover: bool,
-) -> Option<u64> {
-    if !raises_cover {
-        return current;
-    }
-    match (current, cover) {
-        (Some(a), Some(b)) => Some(if a >= b { a } else { b }),
-        (Some(a), None) => Some(a),
-        (None, Some(b)) => Some(b),
-        (None, None) => None,
     }
 }
 

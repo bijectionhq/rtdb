@@ -10,7 +10,6 @@ use rtdb_adapter_api::{AdminClient, RtdbClient};
 use rtdb_adapter_services::protocol::{
     WriterBinding, decode_status_refusal, proto,
 };
-use rtdb_adapter_services::cell::service::CellRoutes;
 use rtdb_adapter_services::data::adapter::{AdapterIngress, FollowerFanout, ReadIndexRouting, ReaderTarget, WriterPurpose, WriterTarget};
 use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::Principal;
@@ -336,61 +335,6 @@ async fn submit_refusals_report_only_the_work_this_attempt_reached() {
     let work = entry.submit.as_ref().unwrap();
     assert!(work.receipt_checks > 0);
     assert_eq!((work.witness_checks, work.guard_checks, work.mutation_checks), (0, 0, 0));
-    running.stop().await;
-}
-
-#[tokio::test]
-async fn recovery_certificate_read_requires_exact_current_unrestricted_authority() {
-    use proto::{read_recovery_certificate_reply::Outcome, Reason, refusal::{GoneCause}};
-    use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
-
-    let password = rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret", rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap());
-    let auth = AuthConfig::UserList {
-        users: [("full".into(), password.clone()), ("public".into(), password)].into(),
-        rules: vec![MethodRule::any(Method::Password)],
-        grants: [
-            ("full".into(), [("tenant".into(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadProtected)))].into()),
-            ("public".into(), [("tenant".into(), PolicyGrant::rights(RightSet::only(Right::Read)))].into()),
-        ].into(),
-    };
-    let running = Running::start_with_grpc(
-        None, FlightTransport::default(), FlightPorts::default(),
-        Grpc { data: Some(DataRoutes::Catalog), auth: Some(auth), ..Default::default() }, &["tenant"],
-    ).await;
-    let epoch = running.seat("tenant").handle().adapter_writer().await.unwrap().epoch;
-    let request = proto::ReadRecoveryCertificateRequest {
-        database_id: Bytes::copy_from_slice(&running.database_id("tenant")), database: "tenant".into(),
-        expected_writer_epoch: epoch, challenge: Bytes::from_static(&[25; 32]),
-    };
-
-    let mut full = Data::connect(&running.server, Some("full:secret")).await;
-    let reply = full.client.read_lookup(full.request(request.clone())).await.unwrap().into_inner();
-    assert_eq!(reply.outcome, Some(Outcome::RecoveryCertificateUnavailable(proto::Empty {})));
-
-    let stale = proto::ReadRecoveryCertificateRequest { expected_writer_epoch: epoch + 1, ..request.clone() };
-    let reply = full.client.read_lookup(full.request(stale)).await.unwrap().into_inner();
-    assert!(matches!(reply.outcome, Some(Outcome::Refusal(refused))
-        if matches!(refused.reason(), Some(Reason::Unavailable(_)))));
-
-    let rebound = proto::ReadRecoveryCertificateRequest { database_id: Bytes::from_static(&[42; 16]), ..request.clone() };
-    let error = full.client.read_lookup(full.request(rebound)).await.unwrap_err();
-    assert!(matches!(decode_status_refusal(&error).unwrap().reason(), Some(Reason::Gone(gone))
-        if gone.cause == GoneCause::Rebound as i32));
-
-    for malformed in [
-        proto::ReadRecoveryCertificateRequest { database_id: Bytes::from_static(&[1; 15]), ..request.clone() },
-        proto::ReadRecoveryCertificateRequest { database_id: Bytes::from_static(&[0; 16]), ..request.clone() },
-        proto::ReadRecoveryCertificateRequest { database: String::new(), ..request.clone() },
-        proto::ReadRecoveryCertificateRequest { expected_writer_epoch: 0, ..request.clone() },
-        proto::ReadRecoveryCertificateRequest { challenge: Bytes::from_static(&[1; 31]), ..request.clone() },
-    ] {
-        assert_eq!(full.client.read_lookup(full.request(malformed)).await.unwrap_err().code(), Code::InvalidArgument);
-    }
-
-    let mut public = Data::connect(&running.server, Some("public:secret")).await;
-    let error = public.client.read_lookup(public.request(request)).await.unwrap_err();
-    assert!(matches!(decode_status_refusal(&error).unwrap().reason(), Some(Reason::Unsupported(feature))
-        if feature.feature == rtdb_trust::principal::ROW_VISIBILITY));
     running.stop().await;
 }
 
@@ -1228,7 +1172,7 @@ mod pool_desk {
                     stale_work_bound_micros: request.stale_work_bound_micros, id_chosen: false,
                 },
                 name: request.name, pool: Pool::new("p"), history_window: request.history_window,
-                planned: request.database, custody: request.custody, custody_edep: request.custody_edep,
+                planned: request.database, custody: request.custody,
                 audience: request.audience, ceilings: Default::default(),
             }).await
         }
@@ -1331,6 +1275,7 @@ impl rtdb_adapter_services::admin::database::DatabaseAdminAuthority for Administ
         assert!(matches!(action,
             rtdb_adapter_services::admin::database::DatabaseAdminAction::Create { name: "ledger" }
                 | rtdb_adapter_services::admin::database::DatabaseAdminAction::Delete { name: "ledger" }
+                | rtdb_adapter_services::admin::database::DatabaseAdminAction::Status { .. }
                 | rtdb_adapter_services::admin::database::DatabaseAdminAction::Suspend { .. }));
         Ok(())
     }
@@ -1366,10 +1311,6 @@ async fn databases_are_administered_through_the_lifecycle_desk_over_admin_grpc()
     assert!(matches!(control.as_slice(), [request] if request.name.as_str() == "ledger" && request.database.0.as_bytes() == &TENANT.0 && request.actor == actor));
     assert_eq!(created, admin::NamedDatabase {
         name: "ledger".into(), basis: None, database_id: TENANT.0.to_vec(),
-        scope: Some(admin::ServingScope {
-            r#ref: Some(admin::ScopeRef { database_id: TENANT.0.to_vec(), writer_epoch: 1 }),
-            pool: "p".into(), cell: "c".into(),
-        }),
     });
     let mut retry_key = rtdb_effects::system::wall().now().as_millis().to_be_bytes().to_vec();
     retry_key.extend([9; 8]);
@@ -1377,15 +1318,20 @@ async fn databases_are_administered_through_the_lifecycle_desk_over_admin_grpc()
         retry_key: retry_key.clone(), database_id: TENANT.0.to_vec(),
     };
     let suspension = client.suspend_database(cell.request(suspend.clone())).await.unwrap().into_inner();
+    assert!(!suspension.token.is_empty());
+    let status = client.database_status(cell.request(admin::DatabaseStatusRequest { database_id: TENANT.0.to_vec() }))
+        .await.unwrap().into_inner();
+    assert_eq!(status.database_id, TENANT.0.to_vec());
+    assert_eq!(status.state, admin::database_status::State::Suspended as i32);
     assert_eq!(suspension, admin::Suspension {
-        scope: created.scope.clone(), retry_key,
+        token: suspension.token.clone(), retry_key,
         fence: Some(admin::Cut { database_id: TENANT.0.to_vec(), position: Some(0), time_micros: None }),
     });
     assert_eq!(client.suspend_database(cell.request(suspend)).await.unwrap().into_inner(), suspension, "a repeat answers the first receipt");
     let unnamed = client.delete_database(cell.request(admin::DeleteDatabaseRequest { name: "ledger".into(), ..Default::default() }))
         .await.unwrap_err();
     assert_eq!(unnamed.code(), tonic::Code::InvalidArgument, "a drop names the writer it suspended");
-    let deleted = client.delete_database(cell.request(admin::DeleteDatabaseRequest { name: "ledger".into(), writer_epoch: 1, owed_counters_abandoned: true, statement: Some(rtdb_wire::disposal::v1::DropStatement { dropped_database_id: TENANT.0.to_vec(), listed_database_id: TENANT.0.to_vec(), hidden_restore_id: None, coverage: Some(rtdb_wire::disposal::v1::drop_statement::Coverage::TargetOnly(Default::default())) }) }))
+    let deleted = client.delete_database(cell.request(admin::DeleteDatabaseRequest { name: "ledger".into(), suspension_token: suspension.token.clone(), owed_counters_abandoned: true, statement: Some(rtdb_wire::disposal::v1::DropStatement { dropped_database_id: TENANT.0.to_vec(), listed_database_id: TENANT.0.to_vec(), hidden_restore_id: None, coverage: Some(rtdb_wire::disposal::v1::drop_statement::Coverage::TargetOnly(Default::default())) }) }))
         .await.unwrap().into_inner();
     assert_eq!(deleted.name, "ledger");
     let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
@@ -1432,26 +1378,6 @@ async fn database_administration_without_a_grant_is_unimplemented_and_is_not_ser
     running.stop().await;
 }
 
-#[tokio::test]
-async fn a_cell_directory_read_is_unimplemented_where_no_directory_route_is_served() {
-    let running = Running::start_with_grpc(
-        Some("secret"),
-        FlightTransport::default(),
-        FlightPorts::default(),
-        Grpc { cell: Some(CellRoutes::default()), ..Grpc::default() },
-        &["tenant"],
-    )
-    .await;
-    let mut client = Cell::connect(&running.server, Some("rtdb:secret")).await;
-    let request = client.request(proto::HeadsRequest::default());
-    let refused = client.client.heads(request).await.unwrap_err();
-    assert_eq!(refused.code(), Code::Unimplemented);
-    assert!(decode_status_refusal(&refused).is_some());
-    let mut anonymous = Cell::connect(&running.server, None).await;
-    assert_eq!(anonymous.client.heads(proto::HeadsRequest::default()).await.unwrap_err().code(), Code::Unauthenticated);
-    let mut operator = rtdb_adapter_api::OperatorClient::new(running.server.channel().await);
-    running.stop().await;
-}
 
 mod writer_scope {
     use super::*;
@@ -1772,7 +1698,6 @@ use rtdb_adapter_services::data::service::DataRoutes;
     async fn status(client: &mut Data, erasure: &Bytes) -> erase_status_reply::Outcome {
         let request = client.request(proto::EraseStatusRequest {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), erasure: erasure.clone(),
-            bound: Some(proto::erase_status_request::Bound::AnyEpoch(proto::Empty {})),
         });
         client.client.read_lookup(request).await.unwrap().into_inner().outcome.unwrap()
     }
@@ -2271,7 +2196,6 @@ use rtdb_adapter_services::data::service::DataRoutes;
         let mut ask = async |erasure: Bytes| {
             let request = client.request(proto::EraseStatusRequest {
                 database: "fork".into(), database_id: FORK.as_bytes().to_vec().into(), erasure,
-                bound: Some(proto::erase_status_request::Bound::AnyEpoch(proto::Empty {})),
             });
             client.client.read_lookup(request).await.unwrap().into_inner()
         };

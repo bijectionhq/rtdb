@@ -73,24 +73,9 @@ proof fn predecessor_through_and_unchanged_sound(
 {
 }
 
-/// Entry admission rejects more than one `RowsOwed` effect, refuses `CustodyEdep` on refused
-/// transactions, and rejects orphaned qualifier sections when `TxBatch` is absent.
-proof fn entry_rows_owed_edep_and_orphan_sound(
-    owed_count: usize,
-    has_edep: bool,
-    writes_edep: bool,
-    instant_edits_empty: bool,
-    is_refused: bool,
-    has_adapter_frame: bool,
-    own_order: bool,
-)
-    requires
-        owed_count > 1,
-        has_edep,
-        is_refused,
-    ensures
-        !(owed_count == 0 || owed_count == 1),
-        !((writes_edep || !instant_edits_empty) && !is_refused && (has_adapter_frame || own_order)),
+proof fn entry_rows_owed_sound(owed_count: usize)
+    requires owed_count > 1,
+    ensures !(owed_count == 0 || owed_count == 1),
 {
 }
 

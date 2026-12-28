@@ -38,7 +38,7 @@
     {
       "paths": ["rust/crates/tx/src/transact.rs"],
       "require": {
-        "the retained publication intent retains the same tag commitment": "retained_intent\\(adapter\\.publication_intent\\?, adapter\\.custody_edep, self\\.client_admission_digest\\(\\)\\)"
+        "the retained publication intent retains the same tag commitment": "retained_intent\\(adapter\\.publication_intent\\?, self\\.client_admission_digest\\(\\)\\)"
       }
     }
   ]

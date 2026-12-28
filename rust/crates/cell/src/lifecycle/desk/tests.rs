@@ -283,7 +283,6 @@ async fn a_create_claims_its_id_on_its_receipts_first_dispatch_only() {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: Some(30), id_chosen: false },
         audience: DatabaseAudience::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
-        custody_edep: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
         history_window: None,
@@ -325,7 +324,6 @@ async fn the_caller_that_reserved_a_birth_continues_it_under_a_later_key() {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Reserved(provision.clone()),
         audience: DatabaseAudience::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
-        custody_edep: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
         history_window: None,
@@ -376,7 +374,6 @@ async fn a_birth_that_ended_unborn_says_so_to_its_own_caller_alone_before_and_af
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: true },
         audience: DatabaseAudience::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
-        custody_edep: None,
         name: DatabaseName::parse(name).unwrap(),
         pool: Pool::new("p1"),
         history_window: None,
@@ -466,7 +463,6 @@ async fn a_chosen_id_is_continued_by_its_caller_and_a_planned_one_by_nobody() {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen },
         audience: DatabaseAudience::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
-        custody_edep: None,
         name: DatabaseName::parse(name).unwrap(),
         pool: Pool::new("p1"),
         history_window: None,
@@ -513,7 +509,6 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
         audience: DatabaseAudience::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
-        custody_edep: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
         history_window: Some(Duration::from_secs(7200)),
@@ -536,7 +531,6 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
         audience: DatabaseAudience::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
-        custody_edep: None,
         name: DatabaseName::parse("billing").unwrap(),
         pool: Pool::new("p1"),
         history_window: None,
@@ -555,7 +549,6 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
         audience: DatabaseAudience::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
-        custody_edep: None,
         name: DatabaseName::parse("erasable").unwrap(),
         pool: Pool::new("p1"),
         history_window: None,
@@ -573,7 +566,6 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
         audience: DatabaseAudience::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
-        custody_edep: None,
         name: DatabaseName::parse("big").unwrap(),
         pool: Pool::new("p1"),
         history_window: Some(Duration::from_secs(90_000)),
@@ -646,7 +638,6 @@ async fn concurrent_retry_race_returns_the_recorded_outcome_to_both_callers() {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
         audience: DatabaseAudience::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
-        custody_edep: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
         history_window: None,
@@ -703,7 +694,6 @@ async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_wat
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
         audience: DatabaseAudience::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
-        custody_edep: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: pool.clone(),
         history_window: None,
@@ -961,7 +951,6 @@ async fn a_keyless_move_from_another_pool_learns_nothing_of_a_route_at_its_targe
 #[test]
 fn the_request_fingerprint_binds_every_field_that_changes_the_act() {
     let base = LifecycleRequest::Fork {
-        custody_edep: None,
         parent: DatabaseName::parse("orders").unwrap(),
         parent_db: Db(Uuid::from_u128(1)),
         cut_position: rtdb_storage_encoding::coord::Version(10),
@@ -973,7 +962,7 @@ fn the_request_fingerprint_binds_every_field_that_changes_the_act() {
     let LifecycleRequest::Fork { parent, parent_db, child, pool, history_window, planned, .. } = base.clone() else {
         unreachable!()
     };
-    let moved_cut = LifecycleRequest::Fork { custody_edep: None, parent, parent_db, cut_position: rtdb_storage_encoding::coord::Version(11), child, pool, history_window, planned };
+    let moved_cut = LifecycleRequest::Fork { parent, parent_db, cut_position: rtdb_storage_encoding::coord::Version(11), child, pool, history_window, planned };
     assert_ne!(base.fingerprint().unwrap(), moved_cut.fingerprint().unwrap());
     assert_eq!(base.fingerprint().unwrap(), base.clone().fingerprint().unwrap());
 }
@@ -1059,7 +1048,7 @@ fn hex_digest(hex: &str) -> [u8; 32] {
 }
 
 fn declared_loss(evidence: LossEvidence) -> LossDeclaration {
-    LossDeclaration { name: DatabaseName::parse("orders").unwrap(), evidence, custody_edep: None }
+    LossDeclaration { name: DatabaseName::parse("orders").unwrap(), evidence }
 }
 
 /// A retry key issued at 1000 ms.
@@ -1086,7 +1075,6 @@ fn a_loss_digest_binds_every_part_of_the_statement() {
     let evidence = complete_evidence();
     let others = [
         LossDeclaration { name: DatabaseName::parse("other").unwrap(), ..base.clone() },
-        LossDeclaration { custody_edep: Some(0), ..base.clone() },
         declared_loss(LossEvidence { statement: "another statement".into(), ..evidence.clone() }),
         declared_loss(LossEvidence { keepers: vec![1, 3], ..evidence.clone() }),
         declared_loss(LossEvidence { replaced: vec![4, 5, 6], ..evidence.clone() }),
@@ -1269,7 +1257,7 @@ fn standalone(restored: Db) -> RestoreStatement {
 fn a_restore_order_is_known_by_its_key_and_not_by_its_pool() {
     let db = Db(Uuid::from_u128(72));
     let order = |pool: &str, time_micros| LifecycleRequest::Restore {
-        custody_edep: None, name: None, pool: Pool::new(pool), db, target: TerminalCut { position: 15, time_micros },
+        name: None, pool: Pool::new(pool), db, target: TerminalCut { position: 15, time_micros },
         statement: standalone(db), sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"), 
     };
     let key = |key: &str| ReceiptKey { issued_at_millis: 10, principal: "alice".into(), key: key.into() };
@@ -1279,7 +1267,7 @@ fn a_restore_order_is_known_by_its_key_and_not_by_its_pool() {
     assert_ne!(first, order("p1", Some(5)).restore_digest(&key("first")).unwrap());
     assert_ne!(order("p1", None).fingerprint().unwrap(), order("p1", Some(5)).fingerprint().unwrap());
     let elsewhere = LifecycleRequest::Restore {
-        custody_edep: None, name: None, pool: Pool::new("p1"), db, target: TerminalCut { position: 15, time_micros: None },
+        name: None, pool: Pool::new("p1"), db, target: TerminalCut { position: 15, time_micros: None },
         statement: standalone(Db(Uuid::from_u128(73))), sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"), 
     };
     assert_ne!(order("p1", None).fingerprint().unwrap(), elsewhere.fingerprint().unwrap());

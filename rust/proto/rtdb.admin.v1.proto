@@ -2,31 +2,19 @@ syntax = "proto3";
 package rtdb.admin.v1;
 
 import public "admin/messages.proto";
-import "admin/watch.proto";
-import "admin/heads.proto";
-import "admin/scope.proto";
-import "admin/lifecycle.proto";
 import "v1/erasure_and_retention.proto";
 
 // A tonic gRPC service (Pass N §3.3): the whole lifecycle of a named database, on the pool's one HTTP/2 listener beside
 // Flight SQL, behind the listener's shared admission and the host's database administration grant. An administrator
 // needs no other package for it. The node relays CreateDatabase to the cell's control process. The other calls are
-// orders to the pool that serves the database. The names in x-rtdb-require are judged as in rtdb.admin.observation.v1.
+// orders to the pool that serves the database.
 //
 // ForkDatabase, RestoreDatabase, SuspendDatabase and ResumeDatabase take a retry key of 16 to 64 bytes that belongs to the
 // calling principal. Its first 8 bytes are the time the caller made it, in Unix milliseconds and big-endian. The same
 // request under the same key answers the first outcome until the key expires, about a day after that time. An expired
 // key is refused KeyExpired, which leaves open whether an earlier attempt took effect.
 service Admin {
-  rpc WatchSession(stream rtdb.admin.observation.v1.WatchSessionRequest) returns (stream rtdb.admin.observation.v1.WatchSessionReply);
-  rpc Heads(rtdb.admin.observation.v1.HeadsRequest) returns (rtdb.admin.observation.v1.HeadsReply);
-  rpc SealsAfter(rtdb.admin.observation.v1.SealsAfterRequest) returns (rtdb.admin.observation.v1.SealsAfterReply);
-  rpc RestoreChain(rtdb.admin.observation.v1.RestoreChainRequest) returns (rtdb.admin.observation.v1.RestoreChainReply);
-  rpc ServingScope(rtdb.admin.observation.v1.ServingScopeRequest) returns (rtdb.admin.observation.v1.ServingScopeReply);
-  rpc WriterContinuation(rtdb.admin.observation.v1.WriterContinuationRequest) returns (rtdb.admin.observation.v1.WriterContinuationReply);
-  rpc DatabaseEnd(rtdb.admin.observation.v1.DatabaseEndRequest) returns (rtdb.admin.observation.v1.DatabaseEndReply);
-  rpc ConfirmScopes(rtdb.admin.observation.v1.ConfirmScopesRequest) returns (rtdb.admin.observation.v1.ConfirmScopesReply);
-  rpc ReadSuspension(rtdb.admin.observation.v1.ReadSuspensionRequest) returns (rtdb.admin.observation.v1.ReadSuspensionReply);
+  rpc DatabaseStatus(DatabaseStatusRequest) returns (rtdb.admin.v1.DatabaseStatus);
 
   // Requires control authority or an assignment with the floor right on this exact database.
   rpc AdvanceRetentionFloor(rtdb.v1.tables.AdvanceRetentionFloorRequest) returns (rtdb.v1.tables.AdvanceRetentionFloorReply);
@@ -54,7 +42,7 @@ service Admin {
   // statement of a DeleteDatabase are ordered over. A RestoreDatabase needs no suspension.
   // Refused Suspended while another suspension stands.
   rpc SuspendDatabase(SuspendDatabaseRequest) returns (Suspension);
-  // Lifts exactly the suspension that the request names, and admits a new writer epoch at the head.
+  // Lifts exactly the suspension that the request names, and resumes writes at the head.
   rpc ResumeDatabase(ResumeDatabaseRequest) returns (ResumedDatabase);
 }
 

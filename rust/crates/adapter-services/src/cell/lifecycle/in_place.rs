@@ -101,7 +101,6 @@ impl<'a> Stopped<'a> {
     fn restore(&self) -> DecodedRestore {
         let scope = self.scope;
         DecodedRestore {
-            custody_edep: None,
             scope,
             target: self.order.target,
             retry_key: self.order.retry_key.clone(),

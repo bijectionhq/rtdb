@@ -551,7 +551,7 @@ use "./read.allium" as read
 -- A retry of that erase reads its receipt, also after the resume and after the turn ended. It writes nothing and ends no turn.
 -- So the holder of such a turn can order one more write under its ticket after the resume, and that write ends the turn. The turn then gives its holder two commits, and other writers wait no longer than its lapse.
 -- Within the same incarnation a recorded retry returns its original receipt even after its turn has ended or lapsed.
--- Embedded retries check the authenticated request fingerprint with its erasure dependency stamp before reservation admission.
+-- Embedded retries check the authenticated request fingerprint before reservation admission.
 -- A single-log restore ends earlier turns and releases their stock at the restore marker.
 -- The book, ticket admission and conflict redemption use the applied Home position, including a restore marker beyond the visible row cut.
 -- The writer replays a surviving comparable receipt before checking a prior incarnation's ticket.

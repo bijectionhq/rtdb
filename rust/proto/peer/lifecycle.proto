@@ -1,9 +1,9 @@
 syntax = "proto3";
 
-package rtdb.admin.observation.v1;
+package rtdb.peer.observation.v1;
 
-import "admin/administration.proto";
-import "admin/heads.proto";
+import "peer/administration.proto";
+import "peer/heads.proto";
 import "v1/evidence.proto";
 import "v1/outcome.proto";
 import "v1/types.proto";
@@ -113,10 +113,6 @@ message RestoreRequest {
   rtdb.v1.tables.ScopeRef scope = 5;
   bytes retry_key = 2;
   rtdb.v1.tables.NamedCut to = 6;
-  reserved 7;
-  reserved "edep_stamp";
-  // Refused when the restore would undo nothing on a suspended database.
-  optional uint64 custody_edep = 8;
   // Required: the retry key and the fence of the suspension of scope, as its receipt answers them.
   bytes suspension_retry_key = 9;
   rtdb.v1.tables.NamedCut fence_cut = 13;
@@ -129,7 +125,6 @@ message RestoreRequest {
 message RestoreDone {
   // The rewind marker every feed crossing it receives.
   // A restore to head undoes nothing and leaves this absent.
-  // With custody_edep it appends one Beacon. Without custody_edep it writes no record.
   rtdb.v1.tables.ChangesRestored restored = 1;
   // The scopes immediately before the restore and at its installed head.
   // They are identical for a restore that undoes nothing.
@@ -192,7 +187,7 @@ message RestoreReply {
 // describes a table, is still refused Suspended.
 // A retry with the same scope and retry key returns the original receipt as
 // long as the key is kept, also after a resume or a drop: it says that this
-// order applied, and ReadSuspension says whether the suspension still stands.
+// order applied.
 // After that the retry is refused KeyExpired.
 // Another key under a scope that a resume retired is refused Gone.
 // A suspend of a database already suspended under another retry key or scope
@@ -204,7 +199,7 @@ message RestoreReply {
 // The scope names the current writer epoch, the parked head's epoch, or an epoch the database ran under before it parked.
 // A newer epoch is refused Fenced, and one that a resume retired is Gone.
 // Whatever epoch is named, the suspension freezes the database as it is now, serving or parked.
-// Suspend, ReadSuspension and Resume each need their own access bit over the
+// Suspend and Resume each need their own access bit over the
 // database.
 
 message SuspendRequest {
@@ -242,26 +237,6 @@ message SuspendReply {
   }
 }
 
-// ReadSuspension. Reads the suspension alone, waking nothing: the receipt while a suspension stands, else the scope
-// as asked, which nothing suspends. A scope that a resume or a restore retired is refused Gone, also while a later
-// suspension stands. current_scope then names the suspended scope, or the serving one if nothing is suspended: ask
-// again for that one. Every other scope than the suspended one is refused Suspended, also one under which an erase
-// wrote while the suspension stood. If the writer that a resume seated is quarantined, its own scope is refused
-// WriterQuarantined. A restore whose record is committed is finished first, so the answer is never older than it.
-
-message ReadSuspensionRequest {
-  rtdb.v1.tables.ScopeRef scope = 1;
-}
-
-message ReadSuspensionReply {
-  bytes database_id = 100;
-  oneof state {
-    rtdb.v1.tables.ServingScope running = 1;
-    SuspensionReceipt suspended = 2;
-    rtdb.v1.tables.Refusal refusal = 3;
-  }
-}
-
 // Resume. Clears the suspension of scope and admits a new
 // writer epoch at the database's current head, which lies past the fence
 // cut only by erases.
@@ -295,8 +270,7 @@ message ResumeRequest {
   bytes retry_key = 2;
   // The version of the head with its recorded time, as the receipt of the suspension answers it, or HeadMoved after an erase.
   rtdb.v1.tables.NamedCut expected_head = 5;
-  // The retry_key of the suspension, as Suspend sent it and ReadSuspension
-  // answers it.
+  // The retry key that began the suspension.
   bytes suspension_retry_key = 4;
 }
 

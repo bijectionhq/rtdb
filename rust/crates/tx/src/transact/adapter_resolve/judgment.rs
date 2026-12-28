@@ -432,7 +432,6 @@ fn finish_writes(
     // in the ledger's readers, and each part of the erase a few more.
     if judgment_step::record_debt(rows_owed) { decided.effects.push(Effect::RowsOwed { subjects: 3 * rows_owed as u64 }); }
     decided.metadata.set_instant_series(Version(position), writes);
-    decided.metadata.set_custody_edep(adapter.custody_edep, &decided.effects);
     if let Some(settlement) = &adapter.publication_settlement {
         decided.metadata.settle_staging(settlement.clone());
     }

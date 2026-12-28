@@ -191,8 +191,8 @@ pub fn lower_data_submit(
         DataFrame::Decode(size) => size,
     };
     let transaction = decode_transaction(request, frame.within, append_bytes, memory)?;
-    if native_step::ordered_transaction(!transaction.fences.is_empty(), request.custody_edep.is_some()) {
-        return Err(invalid_request_status("An expected incarnation and erasure dependency stamps require an ordered adapter submission").into());
+    if !transaction.fences.is_empty() {
+        return Err(invalid_request_status("Fence premises require an ordered adapter submission").into());
     }
     Ok(transaction.bind(writer.db_log))
 }
@@ -207,7 +207,6 @@ pub struct SubmitOrder {
     pub basis: Option<SpeculativeGeneration>,
     pub report_work: bool,
     pub commit_requirement: rtdb_frame_evidence::commit_proof::CommitRequirement,
-    pub custody_edep: Option<u64>,
     /// The versions a fresh decision requires.
     pub versions: Option<rtdb_domain::table_versions::VersionExpectation>,
     /// The digest the decision's signed commitment binds.
@@ -217,14 +216,12 @@ pub struct SubmitOrder {
 impl DecodedSubmit {
     pub fn decode(request: &proto::SubmitRequest, wire_bytes: usize, memory: &Arc<MemoryBudget>) -> Result<Self, Status> {
         let frame = submit(request, wire_bytes)?;
-        let custody_edep = request.custody_edep;
         let versions = crate::protocol::table_versions::expectation(request.expect_versions.as_ref())?;
         let order = frame.append_bytes.map(|append_bytes| SubmitOrder {
             transaction: decode_transaction(request, frame.within, append_bytes, memory),
             basis: frame.basis,
             report_work: request.report_work,
             commit_requirement: rtdb_frame_evidence::commit_proof::CommitRequirement::for_reply(request.require_keeper_quorum),
-            custody_edep,
             versions,
             request: rtdb_adapter_api::evidence::request::submit_digest(request),
         });

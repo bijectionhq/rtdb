@@ -1178,7 +1178,7 @@ impl WriteCall {
         let result = self.attachment()
             .adapter_submit_ordered(
                 epoch, principal, submit, grant,
-                visibility, work, options, fences, order.custody_edep, &self.cancellation,
+                visibility, work, options, fences, &self.cancellation,
             ).await;
         self.finish_submit(writer, principal, retry_key, order.commit_requirement, expected_versions, result).await
     }

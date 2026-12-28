@@ -136,7 +136,7 @@ impl LifecycleDesk {
             }
         };
         self.admit_until(caller, receipt_key, now_millis, LifecycleRequest::Drop {
-            name, pool, db: database, record, scope: DropScope::Ordinary, lost: None,
+            name, pool, db: database, record, scope: DropScope::Ordinary,
         }, budget).await
     }
 
@@ -343,12 +343,11 @@ impl LifecycleDesk {
         let planned = request.plan_receipt()?;
         let home = request.receipt_home();
         let pool_ref = &pool;
-        if let LifecycleRequest::Restore { db, target, statement, sender, custody_edep, .. } = &request {
+        if let LifecycleRequest::Restore { db, target, statement, sender, .. } = &request {
             let retry_digest = request.restore_digest(receipt_key)?;
             let refused = match self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, home, ReceiptClaim::Ordinary(planned),
                 |_, _| async move {
                     self.dispatch(pool_ref, LifecycleAct::Restore {
-                        custody_edep: *custody_edep,
                         db: *db,
                         target: *target,
                         statement: statement.clone(),
@@ -370,7 +369,7 @@ impl LifecycleDesk {
         &self, request: LifecycleRequest, publication: Publication<'_>,
     ) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         let Publication { caller, receipt_key, now_millis, budget, pool_ref, fingerprint, .. } = publication;
-        if let LifecycleRequest::Drop { name, db, record, scope, lost, .. } = &request {
+        if let LifecycleRequest::Drop { name, db, record, scope, .. } = &request {
             record.require_writer()?;
             self.refuse_foreign_branch_end(*db, &record.basis).await?;
             let mut selected = record.clone();
@@ -387,7 +386,7 @@ impl LifecycleDesk {
                         .filter(|plan| plan.database == *db && &plan.name == name)
                         .ok_or_else(|| Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "The original Drop plan is unavailable"))?;
                     self.dispatch(pool_ref, LifecycleAct::Drop {
-                        name: plan.name, db: plan.database, record: plan.record, scope: *scope, lost: lost.clone(),
+                        name: plan.name, db: plan.database, record: plan.record, scope: *scope,
                     }, budget).await
                 },
             ).await;
@@ -400,11 +399,10 @@ impl LifecycleDesk {
     // Check HistoryPolicy before writing a receipt or dispatching an act.
     fn publication_act(&self, request: &LifecycleRequest, receipt_key: &ReceiptKey, fingerprint: [u8; 32]) -> Result<LifecycleAct> {
         Ok(match request {
-            LifecycleRequest::Create { name, history_window, planned, custody, statement, custody_edep, audience, ceilings, .. } => {
+            LifecycleRequest::Create { name, history_window, planned, custody, statement, audience, ceilings, .. } => {
                 ceilings.require_within(audience)?;
                 let window = self.policy.resolve(*history_window)?;
                 LifecycleAct::Create {
-                    custody_edep: *custody_edep,
                     name: name.clone(),
                     db: *planned,
                     window,
@@ -414,10 +412,9 @@ impl LifecycleDesk {
                     claim: IdClaim::First,
                 }
             }
-            LifecycleRequest::Fork { parent_db, cut_position, child, history_window, planned, custody_edep, .. } => {
+            LifecycleRequest::Fork { parent_db, cut_position, child, history_window, planned, .. } => {
                 let window = self.policy.asked(*history_window)?;
                 LifecycleAct::Fork {
-                    custody_edep: *custody_edep,
                     child: child.clone(),
                     db: *planned,
                     parent: *parent_db,

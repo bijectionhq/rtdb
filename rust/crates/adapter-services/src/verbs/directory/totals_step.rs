@@ -30,13 +30,6 @@ pub(super) fn name_fits(bytes: usize, complete: bool) -> bool {
     complete && bytes != 0
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> epoch > 0 && key,
-))]
-pub(super) fn suspension_bound(epoch: u64, key: bool) -> bool {
-    key && epoch != 0
-}
-
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -57,12 +50,5 @@ mod tests {
         assert!(!name_fits(0, true));
         assert!(!name_fits(1, false));
         assert!(name_fits(1, true));
-    }
-
-    #[test]
-    fn a_suspension_has_a_real_epoch_and_a_valid_key() {
-        assert!(!suspension_bound(0, true));
-        assert!(!suspension_bound(1, false));
-        assert!(suspension_bound(u64::MAX, true));
     }
 }

@@ -627,9 +627,9 @@ async fn restorable_floor_survives_a_crash_before_gc_and_can_be_restored_after_g
     let scope = RestoreScopeChange {
         database: DATABASE.into_bytes(), retry_digest: [9; 32], predecessor_epoch: observed.version.0,
         successor_epoch: observed.version.0 + 1, pool: log.db.pool.name.to_string(), cell: log.db.cell.to_string(),
-        cut_time_micros: None, proof: None, 
+        cut_time_micros: None, proof: None,
     };
-    let (restored, receipt) = reader.forks().restore_cold_cut(&log, to, observed.version, scope, None, None).await.unwrap();
+    let (restored, receipt) = reader.forks().restore_cold_cut(&log, to, observed.version, scope, None).await.unwrap();
     assert_eq!(receipt.unwrap().restore.position, floor.position);
     assert_eq!(RestorableFloor::from_head(&restored), Ok(floor));
 }
@@ -1280,9 +1280,9 @@ async fn a_park_sealed_on_a_chain_other_than_the_recovered_one_is_refused() {
 }
 
 #[tokio::test]
-async fn stamped_head_restore_appends_one_beacon_and_replays_its_receipt() {
+async fn restore_at_head_appends_nothing_even_after_interruption() {
     use rtdb_history::lineage::restore::RestoreScopeChange;
-    use rtdb_storage_encoding::coord::{TerminalCut, Version};
+    use rtdb_storage_encoding::coord::TerminalCut;
 
     let cell = Cell::new();
     let handle = cell.logs.scoped_log(1, DATABASE);
@@ -1294,9 +1294,8 @@ async fn stamped_head_restore_appends_one_beacon_and_replays_its_receipt() {
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let epoch = handle.observe_head().await.unwrap().writer_epoch.0;
-    let at = Lsn(base.value.recorded().0 + 1);
     let scope = RestoreScopeChange {
-        database: DATABASE.into_bytes(), retry_digest: [8; 32], 
+        database: DATABASE.into_bytes(), retry_digest: [8; 32],
         predecessor_epoch: epoch, successor_epoch: base.version.0 + 1,
         pool: handle.db.pool.name.as_str().into(), cell: handle.db.cell.as_str().into(),
         cut_time_micros: None, proof: None,
@@ -1306,7 +1305,7 @@ async fn stamped_head_restore_appends_one_beacon_and_replays_its_receipt() {
     assert!(applied > written.basis.version());
     let to = TerminalCut { position: applied.0, time_micros: Some(written.system_time.0) };
     assert_eq!(
-        reader.forks().restore_cold_cut(&handle, to, base.version, scope.clone(), None, None).await.unwrap(),
+        reader.forks().restore_cold_cut(&handle, to, base.version, scope.clone(), None).await.unwrap(),
         (base.clone(), None),
     );
     // Lose the writer after its private wake, before the first append.
@@ -1321,62 +1320,10 @@ async fn stamped_head_restore_appends_one_beacon_and_replays_its_receipt() {
         drop(writer);
     }
     assert_eq!(
-        reader.forks().restore_cold_cut(&handle, to, base.version, scope.clone(), None, None).await.unwrap(),
+        reader.forks().restore_cold_cut(&handle, to, base.version, scope.clone(), None).await.unwrap(),
         (base.clone(), None),
     );
     assert_eq!(handle.head().await.unwrap(), base);
-    // A fold that refuses the record before it is sent ends the attempt, so the stamped restore below starts afresh.
-    {
-        use crate::pipeline::restore::{RestoreAttempt, RestoreStep, Unsent};
-
-        let registers = handle.scoped_heads().unwrap();
-        let (_, working, claim) = registers.begin_restore(&handle.db, base.version, scope.retry_digest, epoch).await.unwrap();
-        let private = handle.for_restore(&claim).await.unwrap();
-        let mut attempt = RestoreAttempt::new(&private, Some(&claim), working);
-        attempt.reserve(at).await.unwrap();
-        let skipping = rtdb_log::segment_log::Entry {
-            epoch: rtdb_storage_encoding::coord::WriterEpoch(scope.successor_epoch), record: rtdb_format::log_record::ContinuingRecord::Beacon,
-            sections: rtdb_history::Entry::default(), witnessed: Vec::new(), fork: None, coordinates: Default::default(),
-        };
-        let folded = reader.forks().fold_restore_record(Lsn(at.0 + 1), (skipping, 0), ([0; 32], [0; 32])).await;
-        let refused = folded.unwrap_err();
-        let ended: Unsent<()> = Unsent::of(Err(refused.clone()));
-        assert_eq!(attempt.finish(ended).await.err().map(|error| error.code), Some(refused.code));
-        assert!(registers.restore_state(&handle.db, scope.retry_digest, epoch).await.unwrap().is_none(), "no restore stays pending");
-        assert_eq!(handle.head().await.unwrap(), base);
-
-        // A restore with nothing to do is declined too, from a claim that reserved nothing.
-        let (_, working, claim) = registers.begin_restore(&handle.db, base.version, scope.retry_digest, epoch).await.unwrap();
-        let private = handle.for_restore(&claim).await.unwrap();
-        let attempt = RestoreAttempt::new(&private, Some(&claim), working);
-        assert!(attempt.finish(Unsent::<()>::of(Ok(RestoreStep::Unchanged))).await.unwrap().is_none());
-        assert_eq!(handle.head().await.unwrap(), base);
-    }
-    // A suspension of a parked head writes its annex alone, so it can land between the judgment of the order and its claim.
-    let judged = |found| Some(crate::JudgedStanding { found, next: None });
-    let another = judged(bytes::Bytes::from_static(b"the standing before another act"));
-    let moved = reader.forks().restore_cold_cut(&handle, to, base.version, scope.clone(), None, another).await.unwrap_err();
-    assert_eq!(moved.code, crate::errors::RESTORE_HEAD_MOVED);
-    let pending = handle.scoped_heads().unwrap().restore_state(&handle.db, scope.retry_digest, epoch).await.unwrap();
-    assert!(pending.is_none(), "the refused order leaves the head visible");
-    assert_eq!(handle.head().await.unwrap(), base);
-    let cover = 11;
-    let found = judged(handle.control_annex(&base).await.unwrap());
-    let (head, rewind) = reader.forks().restore_cold_cut(&handle, to, base.version, scope.clone(), Some(cover), found).await.unwrap();
-    assert!(rewind.is_none());
-    assert_eq!(head.value.recorded(), at);
-    assert_eq!(handle.observe_head().await.unwrap().writer_epoch.0, epoch);
-    let restored = reader.head();
-    let index = restored.meta.index();
-    assert_eq!(index.edep_at(Version(at.0 - 1)), None);
-    assert_eq!(index.edep_at(Version(at.0)), Some(cover));
-
-    let mut restarted = cell.storage.reader_state(DATABASE).await.unwrap();
-    assert_eq!(
-        restarted.forks().restore_cold_cut(&handle, to, base.version, scope, Some(cover), None).await.unwrap(),
-        (head, None),
-    );
-    assert_eq!(handle.head().await.unwrap().value.recorded(), at);
 }
 
 #[tokio::test]
@@ -1402,12 +1349,12 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     let stale = HeadVersion(predecessor.version.0 - 1);
     assert_eq!(restorer.forks().restore_cold(&handle, first.system_time, stale).await.unwrap_err().code.name, "rtdb/restore-head-moved");
     let scope = RestoreScopeChange {
-        database: DATABASE.into_bytes(), retry_digest: [7; 32], 
+        database: DATABASE.into_bytes(), retry_digest: [7; 32],
         predecessor_epoch: predecessor.version.0, successor_epoch: predecessor.version.0 + 1,
         pool: handle.db.pool.name.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
     let to = rtdb_storage_encoding::coord::TerminalCut { position: cap, time_micros: Some(first.system_time.0) };
-    let (sealed, recorded) = restorer.forks().restore_cold_cut(&handle, to, predecessor.version, scope.clone(), None, None).await.unwrap();
+    let (sealed, recorded) = restorer.forks().restore_cold_cut(&handle, to, predecessor.version, scope.clone(), None).await.unwrap();
     let recorded = recorded.unwrap();
     let at = Lsn(predecessor.value.recorded().0 + 1);
     assert!(!log.holds_key(parked_segment.id));
@@ -1449,7 +1396,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
 
     let mut retry = cell.storage.reader_state(DATABASE).await.unwrap();
     assert_eq!(retry.fork_history().recorded_restore([7; 32]).await.unwrap(), Some(recorded.clone()));
-    let replayed = retry.forks().restore_cold_cut(&handle, to, predecessor.version, scope, None, None).await.unwrap();
+    let replayed = retry.forks().restore_cold_cut(&handle, to, predecessor.version, scope, None).await.unwrap();
     assert_eq!(replayed, (sealed.clone(), Some(recorded)));
 
     let woken = wake(&cell, &handle, sealed).await;
@@ -1484,12 +1431,12 @@ async fn a_root_cut_right_after_a_restore_names_the_restores_own_packet() {
     let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let mut restorer = cell.storage.reader_state(DATABASE).await.unwrap();
     let scope = RestoreScopeChange {
-        database: DATABASE.into_bytes(), retry_digest: [7; 32], 
+        database: DATABASE.into_bytes(), retry_digest: [7; 32],
         predecessor_epoch: base.version.0, successor_epoch: base.version.0 + 1,
         pool: handle.db.pool.name.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
     let to = rtdb_storage_encoding::coord::TerminalCut { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
-    let (restored, recorded) = restorer.forks().restore_cold_cut(&handle, to, base.version, scope, None, None).await.unwrap();
+    let (restored, recorded) = restorer.forks().restore_cold_cut(&handle, to, base.version, scope, None).await.unwrap();
     let at = restored.value.recorded();
     assert_eq!(recorded.unwrap().restore.at, at.0);
     let checkpoint = restored.value.checkpoint().expect("a restored head keeps its certified root").clone();
@@ -1530,12 +1477,12 @@ async fn a_restore_below_the_newest_covered_root_is_refused_with_the_parked_head
 
     let mut restorer = cell.storage.reader_state(DATABASE).await.unwrap();
     let scope = RestoreScopeChange {
-        database: DATABASE.into_bytes(), retry_digest: [7; 32], 
+        database: DATABASE.into_bytes(), retry_digest: [7; 32],
         predecessor_epoch: base.version.0, successor_epoch: base.version.0 + 1,
         pool: handle.db.pool.name.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
     let to = rtdb_storage_encoding::coord::TerminalCut { position: first.basis.position(), time_micros: Some(first.system_time.0) };
-    let refused = restorer.forks().restore_cold_cut(&handle, to, base.version, scope, None, None).await.unwrap_err();
+    let refused = restorer.forks().restore_cold_cut(&handle, to, base.version, scope, None).await.unwrap_err();
     assert_eq!(refused.code, rtdb_reclaim_ledger::errors::ROOT_REGRESSED);
     assert_eq!(handle.head().await.unwrap(), base);
     assert!(log.holds_key(parked_segment), "the refusal comes before the parked segment is dropped");
@@ -1637,16 +1584,16 @@ async fn a_restore_below_the_fork_childs_inherited_cut_is_retired() {
     let position = fork_parent(&forked).through.0;
     assert_eq!(born.value.recorded(), Lsn(0));
     let scope = rtdb_history::lineage::restore::RestoreScopeChange {
-        database: CHILD.into_bytes(), retry_digest: [7; 32], 
+        database: CHILD.into_bytes(), retry_digest: [7; 32],
         predecessor_epoch: born.version.0, successor_epoch: born.version.0 + 1,
         pool: child.db.pool.name.as_str().into(), cell: child.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
     let mut restorer = cell.storage.reader_state(CHILD).await.unwrap();
     let below = rtdb_storage_encoding::coord::TerminalCut { position: position - 1, time_micros: None };
-    let refused = restorer.forks().restore_cold_cut(&child, below, born.version, scope.clone(), None, None).await.unwrap_err();
+    let refused = restorer.forks().restore_cold_cut(&child, below, born.version, scope.clone(), None).await.unwrap_err();
     assert_eq!(refused.code.name, rtdb_value::error::CUT_RETIRED);
     let floor = rtdb_storage_encoding::coord::TerminalCut { position, time_micros: None };
-    assert_eq!(restorer.forks().restore_cold_cut(&child, floor, born.version, scope, None, None).await.unwrap(), (born.clone(), None));
+    assert_eq!(restorer.forks().restore_cold_cut(&child, floor, born.version, scope, None).await.unwrap(), (born.clone(), None));
     assert_eq!(child.head().await.unwrap(), born);
 }
 
@@ -2334,7 +2281,7 @@ async fn a_loss_successor_carries_its_marker_and_a_loss_link_that_outlives_its_b
     else { panic!("a flush root object carries its checkpoint") };
 
     let successor = Uuid::from_u128(0x3001);
-    let cold = cell.storage.reader_state(DATABASE).await.unwrap().forks().fork_lost(&handle, &durable, successor, Timestamp(1_000), None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+    let cold = cell.storage.reader_state(DATABASE).await.unwrap().forks().fork_lost(&handle, &durable, successor, Timestamp(1_000), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     let born = handle.sibling(successor).create(cold.root.clone()).await.unwrap();
     assert_eq!(*fork_parent(&cold), *durable, "the successor's basis names the lost database's newest checkpoint");
     assert_eq!((durable.through, born.value.recorded()), (newest.through, Lsn(0)), "the successor's own log is new");
@@ -2364,7 +2311,7 @@ async fn a_loss_successor_keeps_its_inherited_floor_after_prefix_disposal_and_re
     else { panic!("a flush root object carries its checkpoint") };
 
     let successor = Uuid::from_u128(0x3004);
-    let cold = cell.storage.reader_state(DATABASE).await.unwrap().forks().fork_lost(&handle, &durable, successor, Timestamp(1_000), None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+    let cold = cell.storage.reader_state(DATABASE).await.unwrap().forks().fork_lost(&handle, &durable, successor, Timestamp(1_000), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     let successor_log = handle.sibling(successor);
     successor_log.create(cold.root.clone()).await.unwrap();
     let mut first = wake_db(&cell, &handle, successor).await;
@@ -2674,7 +2621,7 @@ async fn parked_fork_restore_and_loss_refuse_a_checkpoint_missing_from_the_root_
     let retired = rtdb_fold_persisted::errors::BASIS_RETIRED.name;
     assert_eq!(reader.forks().cold_fork_point(CHILD, ForkFrom::Head).await.unwrap_err().code.name, crate::errors::FORK_UNROOTED.name);
     assert_eq!(reader.forks().restore_cold(&handle, first.system_time, head.version).await.unwrap_err().code.name, retired);
-    let refused = reader.forks().fork_lost(&handle, durable, CHILD, Timestamp(1_000), None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await;
+    let refused = reader.forks().fork_lost(&handle, durable, CHILD, Timestamp(1_000), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await;
     assert!(matches!(refused, Err(error) if error.code.name == retired));
     assert_eq!(handle.head().await.unwrap(), head);
     assert!(rtdb_unit_store::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
@@ -2859,7 +2806,7 @@ async fn fork_birth_open_and_unflushed_loss_require_the_registered_birth() {
     assert_eq!(super::visible_docs(&reader).await, 1);
     rtdb_unit_store::lineage::withdraw_birth_root(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
     let witnessed = rtdb_log::KeeperTime::new(&parent.sibling(CHILD)).witness().await.unwrap();
-    let refused = put_unflushed_loss_successor(cell.store.as_ref(), CHILD, COPY, witnessed, None).await;
+    let refused = put_unflushed_loss_successor(cell.store.as_ref(), CHILD, COPY, witnessed).await;
     assert!(matches!(refused, Err(error) if error.code.name == retired));
     assert!(rtdb_fold_persisted::durable_roots::birth_object(cell.store.as_ref(), COPY).await.unwrap().is_none());
 }
@@ -2930,7 +2877,7 @@ async fn a_paused_fork_cannot_borrow_a_replacement_pin_or_publish_below_a_new_fe
     writer.forks().shared_birth(CHILD, &replacement, window, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     lineage::fence_forks(store, DATABASE, u64::MAX).await.unwrap();
     let retired = Kind::Conflict(rtdb_value::error::ConflictKind::EraseRetired);
-    let lost = writer.forks().fork_lost(&parent, &picked.parent, COPY, picked.birth_time, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await;
+    let lost = writer.forks().fork_lost(&parent, &picked.parent, COPY, picked.birth_time, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await;
     assert!(matches!(lost, Err(error) if error.code.kind == retired));
     let refused = rtdb_fold_persisted::durable_roots::put_birth_root(store, CHILD, &image, None).await.unwrap_err();
     assert_eq!(refused.code.kind, Kind::Conflict(rtdb_value::error::ConflictKind::EraseRetired));
@@ -3107,7 +3054,7 @@ async fn an_exact_restore_cut_below_the_history_floor_is_retired() {
     let park = writer.seat_lifecycle().park_cold().await.unwrap();
     let parked = writer.seat_lifecycle().seal_parked(park).await.unwrap();
     let scope = rtdb_history::lineage::restore::RestoreScopeChange {
-        database: DATABASE.into_bytes(), retry_digest: [7; 32], 
+        database: DATABASE.into_bytes(), retry_digest: [7; 32],
         predecessor_epoch: parked.version.0, successor_epoch: parked.version.0 + 1,
         pool: handle.db.pool.name.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
@@ -3115,7 +3062,7 @@ async fn an_exact_restore_cut_below_the_history_floor_is_retired() {
         position: first.basis.position(), time_micros: Some(first.system_time.0),
     };
     let mut restorer = cell.storage.reader_state(DATABASE).await.unwrap();
-    let refused = restorer.forks().restore_cold_cut(&handle, target, parked.version, scope, None, None).await.unwrap_err();
+    let refused = restorer.forks().restore_cold_cut(&handle, target, parked.version, scope, None).await.unwrap_err();
     assert_eq!(refused.code.name, rtdb_value::error::CUT_RETIRED);
     assert_eq!(handle.head().await.unwrap(), parked);
 }
@@ -3772,7 +3719,7 @@ async fn an_unflushed_bitemporal_fork_keeps_its_cut_across_successive_losses() {
     let (mut lost, mut succeeded) = (CHILD, Vec::new());
     for successor in [Uuid::from_u128(0x3002), Uuid::from_u128(0x3003)] {
         let witnessed = rtdb_log::KeeperTime::new(&handle.sibling(lost)).witness().await.unwrap();
-        let cold = put_unflushed_loss_successor(cell.store.as_ref(), lost, successor, witnessed, None).await.unwrap();
+        let cold = put_unflushed_loss_successor(cell.store.as_ref(), lost, successor, witnessed).await.unwrap();
         handle.sibling(successor).create(cold.root.clone()).await.unwrap();
         let root = cold.opened().unwrap();
         let reopened = rtdb_tx::replay::Committed::from_cold(
@@ -3811,7 +3758,7 @@ async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_a
 
     let successor = Uuid::from_u128(0x3002);
     let witnessed = rtdb_log::KeeperTime::new(&handle.sibling(CHILD)).witness().await.unwrap();
-    let cold = rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(cell.store.as_ref(), CHILD, successor, witnessed, None).await.unwrap();
+    let cold = rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(cell.store.as_ref(), CHILD, successor, witnessed).await.unwrap();
     assert_eq!(cold.basis, child_root_basis, "the successor adopts the lost child's own `RootBasis::Fork`");
     let ColdRoot::Fork(fork) = cold.decode().unwrap() else { panic!("a fork child's successor is born on a fork root") };
     assert_eq!((fork.parent, fork.cut), (DATABASE, rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost: CHILD, inherited: None }),
@@ -3851,7 +3798,7 @@ async fn a_failed_birth_attempt_keeps_the_reference_of_a_successor_another_attem
     let store = cell.store.as_ref();
     let [admitted, unadmitted] = [0x3002, 0x3003].map(Uuid::from_u128);
     let witnessed = rtdb_log::KeeperTime::new(&handle.sibling(CHILD)).witness().await.unwrap();
-    let successor = put_unflushed_loss_successor(store, CHILD, admitted, witnessed, None).await.unwrap();
+    let successor = put_unflushed_loss_successor(store, CHILD, admitted, witnessed).await.unwrap();
     let reference = lineage::birth_root_reference(store, DATABASE, admitted).await.unwrap();
     assert!(reference.is_some());
     cell.lose(birth_object_path(admitted).unwrap().key()).await;
@@ -3864,7 +3811,7 @@ async fn a_failed_birth_attempt_keeps_the_reference_of_a_successor_another_attem
     assert!(!lineage::refuse_birth(store, DATABASE, admitted).await.unwrap(), "the manifest already admitted the birth");
     assert_eq!(lineage::birth_root_reference(store, DATABASE, admitted).await.unwrap(), reference);
 
-    assert_eq!(put_unflushed_loss_successor(store, CHILD, unadmitted, witnessed, None).await.unwrap_err().code, retired);
+    assert_eq!(put_unflushed_loss_successor(store, CHILD, unadmitted, witnessed).await.unwrap_err().code, retired);
     assert_eq!(lineage::birth_root_reference(store, DATABASE, unadmitted).await.unwrap(), None);
 }
 
@@ -3892,7 +3839,7 @@ async fn an_unflushed_lost_forks_erase_still_hides_what_its_successor_inherits()
 
     let successor = Uuid::from_u128(0x3002);
     let witnessed = rtdb_log::KeeperTime::new(&handle.sibling(CHILD)).witness().await.unwrap();
-    let cold = put_unflushed_loss_successor(cell.store.as_ref(), CHILD, successor, witnessed, None).await.unwrap();
+    let cold = put_unflushed_loss_successor(cell.store.as_ref(), CHILD, successor, witnessed).await.unwrap();
     handle.sibling(successor).create(cold.root).await.unwrap();
     let mut born = wake_db(&cell, &handle, successor).await;
     born.erasure_work().refresh_ledgers_now().await.unwrap();
@@ -3985,7 +3932,7 @@ async fn a_never_flushed_empty_databases_loss_successor_is_created_empty_and_bor
 
     let successor = Uuid::from_u128(0x3003);
     let witnessed = rtdb_log::KeeperTime::new(&handle).witness().await.unwrap();
-    let cold = rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(cell.store.as_ref(), DATABASE, successor, witnessed, None).await.unwrap();
+    let cold = rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(cell.store.as_ref(), DATABASE, successor, witnessed).await.unwrap();
     assert_eq!(cold.basis, RootBasis::Empty);
         "the successor's root names the loss it succeeds, so it serves only once the lost End names it");
     let successor_log = handle.sibling(successor);
@@ -5365,7 +5312,7 @@ async fn a_boundary_root_is_recovered_from_the_sealed_predecessor_with_no_writer
     let reader = cell.storage.recorded_reader_state_at_head(handle.clone(), after.head).await.unwrap();
     assert_eq!(super::visible_docs(&reader).await, 2, "the recovered root folds to every sealed record");
     let mut lost = cell.storage.reader_state(DATABASE).await.unwrap();
-    lost.forks().fork_lost(&handle, &recovered, CHILD, Timestamp(10), None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await
+    lost.forks().fork_lost(&handle, &recovered, CHILD, Timestamp(10), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await
         .expect("the recovered root is registered, so a loss successor inherits it");
 
     // C02-5: a recovery that judged the point before this one published runs to its end. The first published root stays.
@@ -5412,11 +5359,11 @@ async fn a_root_whose_publication_never_landed_is_no_durable_point_and_no_loss_i
     assert_eq!(point, published);
 
     let mut lost = cell.storage.reader_state(DATABASE).await.unwrap();
-    let refused = lost.forks().fork_lost(&handle, &staged, CHILD, Timestamp(10), None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap_err();
+    let refused = lost.forks().fork_lost(&handle, &staged, CHILD, Timestamp(10), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap_err();
     assert_eq!(refused.code, rtdb_fold_persisted::errors::BASIS_RETIRED, "{refused:?}");
     assert!(rtdb_unit_store::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty(), "a refused birth opens no edge");
     let durable = point.basis.own_checkpoint().expect("a flushed database's point is a checkpoint").clone();
-    lost.forks().fork_lost(&handle, &durable, CHILD, Timestamp(10), None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.expect("the published root is inherited");
+    lost.forks().fork_lost(&handle, &durable, CHILD, Timestamp(10), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.expect("the published root is inherited");
 }
 
 #[tokio::test]
@@ -7283,7 +7230,7 @@ async fn a_restore_that_stops_before_its_append_leaves_the_parked_head() {
         let observed = log.observe_head().await.unwrap();
         let epoch = observed.writer_epoch.0;
         let scope = RestoreScopeChange {
-            database: DATABASE.into_bytes(), retry_digest: [7; 32], 
+            database: DATABASE.into_bytes(), retry_digest: [7; 32],
             predecessor_epoch: epoch, successor_epoch: base.version.0 + 1,
             pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
         };
@@ -7303,7 +7250,7 @@ async fn a_restore_that_stops_before_its_append_leaves_the_parked_head() {
         let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
         let to = restorer.fork_history().resolve_restore_time(&log, &observed, kept).await.unwrap();
         cell.faults.fail_next_write("/census-");
-        restorer.forks().restore_cold_cut(&log, to, base.version, scope.clone(), None, None).await.unwrap_err();
+        restorer.forks().restore_cold_cut(&log, to, base.version, scope.clone(), None).await.unwrap_err();
         assert_eq!(cell.faults.failures(), 1, "{stopped:?}");
         assert!(registers.restore_state(&log.db, scope.retry_digest, epoch).await.unwrap().is_none(), "no mark after {stopped:?}");
         assert_eq!(log.head().await.unwrap(), base, "{stopped:?}");
@@ -7311,7 +7258,7 @@ async fn a_restore_that_stops_before_its_append_leaves_the_parked_head() {
 
         let mut other = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
         let scope = RestoreScopeChange { retry_digest: [9; 32], ..scope };
-        let (sealed, recorded) = other.forks().restore_cold_cut(&log, to, base.version, scope, None, None).await.unwrap();
+        let (sealed, recorded) = other.forks().restore_cold_cut(&log, to, base.version, scope, None).await.unwrap();
         assert!(recorded.is_some(), "{stopped:?}");
         let woken = wake(&cell, &log, sealed).await;
         assert_eq!(super::visible_docs(&woken).await, 1, "{stopped:?}");
@@ -7330,20 +7277,20 @@ async fn an_interrupted_parked_restore_resumes_after_its_receipt_or_its_evidence
         drop(writer);
         let observed = log.observe_head().await.unwrap();
         let scope = RestoreScopeChange {
-            database: DATABASE.into_bytes(), retry_digest: [7; 32], 
+            database: DATABASE.into_bytes(), retry_digest: [7; 32],
             predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
             pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
         };
         let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
         let to = restorer.fork_history().resolve_restore_time(&log, &observed, kept).await.unwrap();
         cell.faults.fail_next_write(lost);
-        restorer.forks().restore_cold_cut(&log, to, base.version, scope.clone(), None, None).await.unwrap_err();
+        restorer.forks().restore_cold_cut(&log, to, base.version, scope.clone(), None).await.unwrap_err();
         assert_eq!(cell.faults.failures(), 1, "{lost}");
         drop(restorer);
         crate::cell_logs::past_quiet().await;
 
         let mut retry = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
-        let (sealed, recorded) = retry.forks().restore_cold_cut(&log, to, base.version, scope.clone(), None, None).await.unwrap();
+        let (sealed, recorded) = retry.forks().restore_cold_cut(&log, to, base.version, scope.clone(), None).await.unwrap();
         let recorded = recorded.expect("the restore is recorded");
         assert_eq!(retry.fork_history().recorded_restore([7; 32]).await.unwrap(), Some(recorded.clone()), "{lost}");
         assert_eq!(named_restore(&log).await, Some(recorded.restore.at), "{lost}");
@@ -7417,10 +7364,7 @@ async fn a_later_act_ends_or_finishes_the_restore_another_caller_left() {
 
     // The parked root's object is written between the private park and the exposure.
     let parked_root = format!("db/{DATABASE}/roots/");
-    for (lost, custody_edep) in [
-        ("/restores/", None), ("/restore-openings/", None), ("/restore-versions/", None), ("/restores/", Some(11)),
-        (parked_root.as_str(), None), (parked_root.as_str(), Some(11)),
-    ] {
+    for lost in ["/restores/", "/restore-openings/", "/restore-versions/", parked_root.as_str()] {
         let cell = Cell::new();
         let (log, mut writer, kept) = restorable(&cell).await;
         let parked = writer.seat_lifecycle().park_cold().await.unwrap();
@@ -7428,19 +7372,14 @@ async fn a_later_act_ends_or_finishes_the_restore_another_caller_left() {
         drop(writer);
         let observed = log.observe_head().await.unwrap();
         let scope = RestoreScopeChange {
-            database: DATABASE.into_bytes(), retry_digest: [7; 32], 
+            database: DATABASE.into_bytes(), retry_digest: [7; 32],
             predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
             pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
         };
         let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
-        let to = match custody_edep {
-            None => restorer.fork_history().resolve_restore_time(&log, &observed, kept).await.unwrap(),
-            Some(_) => TerminalCut {
-                position: restorer.state().stream.version(restorer.state().head).unwrap().0, time_micros: None,
-            },
-        };
+        let to = restorer.fork_history().resolve_restore_time(&log, &observed, kept).await.unwrap();
         cell.faults.fail_next_write(lost);
-        let error = restorer.forks().restore_cold_cut(&log, to, base.version, scope.clone(), custody_edep, None).await.unwrap_err();
+        let error = restorer.forks().restore_cold_cut(&log, to, base.version, scope.clone(), None).await.unwrap_err();
         assert_eq!(cell.faults.failures(), 1, "{lost}");
         assert!(error.prior_use_unknown(), "the record is committed, so the restore may have been applied: {lost}");
         drop(restorer);
@@ -7450,7 +7389,7 @@ async fn a_later_act_ends_or_finishes_the_restore_another_caller_left() {
         assert_eq!(matches!(working.value, Head::Sealed { .. }), lost == parked_root, "{lost}");
         assert!(working.version > base.version, "{lost}");
         drop(claim);
-        if custody_edep.is_none() && lost != "/restores/" {
+        if lost != "/restores/" {
             let reader = cell.storage.reader_state(DATABASE).await.unwrap();
             assert!(reader.fork_history().recorded_restore([7; 32]).await.unwrap().is_some(), "{lost}");
             let hidden = reader.fork_history().visible_restore(&log, [7; 32]).await.unwrap_err();
@@ -7459,7 +7398,7 @@ async fn a_later_act_ends_or_finishes_the_restore_another_caller_left() {
 
         let mut later = cell.storage.reader_state(DATABASE).await.unwrap();
         let finished = later.forks().settle_standing_restore(&log, None).await.unwrap();
-        assert_eq!(finished.is_some(), custody_edep.is_none(), "{lost}");
+        assert_eq!(finished.is_some(), true, "{lost}");
         let sealed = log.head().await.expect("the head is public again");
         assert_eq!(sealed.value.recorded(), Lsn(base.value.recorded().0 + 1), "{lost}");
         assert!(later.forks().settle_standing_restore(&log, None).await.unwrap().is_none(), "nothing is pending any more: {lost}");
@@ -7469,12 +7408,12 @@ async fn a_later_act_ends_or_finishes_the_restore_another_caller_left() {
         }
         // The first caller comes back after all, and finds its own restore.
         let mut first = cell.storage.reader_state(DATABASE).await.unwrap();
-        let (head, recorded) = first.forks().restore_cold_cut(&log, to, base.version, scope, custody_edep, None).await.unwrap();
+        let (head, recorded) = first.forks().restore_cold_cut(&log, to, base.version, scope, None).await.unwrap();
         assert_eq!((head, recorded), (sealed.clone(), finished), "{lost}");
         let shown = first.fork_history().visible_restore(&log, [7; 32]).await.unwrap();
-        assert_eq!(shown.is_some(), custody_edep.is_none(), "the visible head shows the rewind: {lost}");
+        assert_eq!(shown.is_some(), true, "the visible head shows the rewind: {lost}");
         let woken = wake(&cell, &log, sealed).await;
-        let docs = if custody_edep.is_none() { 1 } else { 2 };
+        let docs = 1;
         assert_eq!(super::visible_docs(&woken).await, docs, "{lost}");
     }
 }
@@ -7490,14 +7429,14 @@ async fn receipted_rewind_without_keepers(cell: &Cell, lost: &str) -> (DatabaseL
     drop(writer);
     let observed = log.observe_head().await.unwrap();
     let scope = RestoreScopeChange {
-        database: DATABASE.into_bytes(), retry_digest: [7; 32], 
+        database: DATABASE.into_bytes(), retry_digest: [7; 32],
         predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
         pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
     let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
     let to = restorer.fork_history().resolve_restore_time(&log, &observed, kept).await.unwrap();
     cell.faults.fail_next_write(lost);
-    restorer.forks().restore_cold_cut(&log, to, base.version, scope, None, None).await.unwrap_err();
+    restorer.forks().restore_cold_cut(&log, to, base.version, scope, None).await.unwrap_err();
     assert_eq!(cell.faults.failures(), 1, "{lost}");
     assert!(restorer.fork_history().recorded_restore([7; 32]).await.unwrap().is_some(), "{lost}");
     let (_, working, _) = log.scoped_heads().unwrap()
@@ -7602,9 +7541,8 @@ async fn a_finisher_behind_the_erases_of_the_receipt_or_without_a_readable_one_i
     let good = recorded.encode().unwrap();
 
     recorded.erased = rtdb_fold_core::erasure::LedgerMark(vec![(DATABASE.into_bytes(), Some(u64::MAX))]);
-    let damaged_stamp = bytes::Bytes::from_static(b"RTDB-STAMPED-HEAD\x01");
     for refused in [
-        recorded.encode().unwrap(), good.slice(..good.len() - 1), bytes::Bytes::from_static(b"RTDB-RESTORED\x05"), damaged_stamp,
+        recorded.encode().unwrap(), good.slice(..good.len() - 1), bytes::Bytes::from_static(b"RTDB-RESTORED\x05"),
     ] {
         let known = !refused.starts_with(b"RTDB-RESTORED\x05");
         replace_receipt(&cell, &base, refused).await;
@@ -7643,7 +7581,7 @@ async fn a_restore_refused_for_good_is_given_up_before_and_under_a_running_attem
     drop(writer);
     let observed = log.observe_head().await.unwrap();
     let scope = |retry_digest| RestoreScopeChange {
-        database: DATABASE.into_bytes(), retry_digest, 
+        database: DATABASE.into_bytes(), retry_digest,
         predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
         pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
@@ -7654,7 +7592,7 @@ async fn a_restore_refused_for_good_is_given_up_before_and_under_a_running_attem
         assert!(judge.forks().give_up_refused_restore(&log, [7; 32]).await.unwrap(), "a repeat stores the same word");
         assert_eq!(judge.fork_history().recorded_restore([7; 32]).await.unwrap_err().code, crate::errors::RESTORE_GIVEN_UP);
     }
-    running.forks().restore_cold_cut(&log, to, base.version, scope([7; 32]), None, None).await.unwrap_err();
+    running.forks().restore_cold_cut(&log, to, base.version, scope([7; 32]), None).await.unwrap_err();
     crate::cell_logs::past_quiet().await;
     let mut later = cell.storage.reader_state(DATABASE).await.unwrap();
     assert!(later.forks().settle_standing_restore(&log, None).await.unwrap().is_none());
@@ -7662,7 +7600,7 @@ async fn a_restore_refused_for_good_is_given_up_before_and_under_a_running_attem
 
     cell.faults.fail_next_write("/restores/");
     let mut pending = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
-    pending.forks().restore_cold_cut(&log, to, base.version, scope([9; 32]), None, None).await.unwrap_err();
+    pending.forks().restore_cold_cut(&log, to, base.version, scope([9; 32]), None).await.unwrap_err();
     crate::cell_logs::past_quiet().await;
     assert!(!later.forks().give_up_refused_restore(&log, [9; 32]).await.unwrap(), "its record may be committed");
     let mut finisher = cell.storage.reader_state(DATABASE).await.unwrap();
@@ -7681,14 +7619,14 @@ async fn given_up_restore_goes_back(keepers_lost: bool) {
     drop(writer);
     let observed = log.observe_head().await.unwrap();
     let scope = |retry_digest| RestoreScopeChange {
-        database: DATABASE.into_bytes(), retry_digest, 
+        database: DATABASE.into_bytes(), retry_digest,
         predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
         pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
     let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
     let to = restorer.fork_history().resolve_restore_time(&log, &observed, kept).await.unwrap();
     cell.faults.fail_next_write("/restores/");
-    restorer.forks().restore_cold_cut(&log, to, base.version, scope([7; 32]), None, None).await.unwrap_err();
+    restorer.forks().restore_cold_cut(&log, to, base.version, scope([7; 32]), None).await.unwrap_err();
     assert!(log.head().await.is_err(), "the record is committed and the mark stands");
 
     let word = crate::pipeline::restore::GivenUpRestore { database: DATABASE.into_bytes(), retry: [7; 32] };
@@ -7709,10 +7647,10 @@ async fn given_up_restore_goes_back(keepers_lost: bool) {
     assert!(later.forks().settle_standing_restore(&log, None).await.unwrap().is_none());
     assert_eq!(log.head().await.unwrap(), base);
     let mut retry = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
-    let refused = retry.forks().restore_cold_cut(&log, to, base.version, scope([7; 32]), None, None).await.unwrap_err();
+    let refused = retry.forks().restore_cold_cut(&log, to, base.version, scope([7; 32]), None).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::RESTORE_GIVEN_UP);
     let mut next = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
-    let (sealed, recorded) = next.forks().restore_cold_cut(&log, to, base.version, scope([9; 32]), None, None).await.unwrap();
+    let (sealed, recorded) = next.forks().restore_cold_cut(&log, to, base.version, scope([9; 32]), None).await.unwrap();
     assert!(recorded.is_some(), "another key restores over the same positions");
     let woken = wake(&cell, &log, sealed).await;
     assert_eq!(super::visible_docs(&woken).await, 1);
@@ -7735,13 +7673,13 @@ async fn a_restore_receipt_answers_after_a_later_restore_reached_below_its_cut()
     for (retry_digest, time) in [([7; 32], undone), ([9; 32], kept)] {
         let observed = log.observe_head().await.unwrap();
         let scope = RestoreScopeChange {
-            database: DATABASE.into_bytes(), retry_digest, 
+            database: DATABASE.into_bytes(), retry_digest,
             predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
             pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
         };
         let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
         let to = restorer.fork_history().resolve_restore_time(&log, &observed, time).await.unwrap();
-        let (sealed, recorded) = restorer.forks().restore_cold_cut(&log, to, base.version, scope, None, None).await.unwrap();
+        let (sealed, recorded) = restorer.forks().restore_cold_cut(&log, to, base.version, scope, None).await.unwrap();
         assert!(recorded.is_some());
         assert_eq!(restorer.fork_history().visible_restore(&log, retry_digest).await.unwrap(), recorded);
         first = first.or(recorded);

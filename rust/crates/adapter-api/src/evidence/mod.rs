@@ -3,7 +3,6 @@
 //! The caller supplies the pool signer for signing or the selected signer slot for verification.
 //! After verification, the caller checks the returned cell and pool against the expected scope.
 //! [`certificate`] judges a reply's cut certificate or single-log evidence (R79 §3.3).
-//! Custody dependency evidence uses the opening admitted for its cut.
 
 use rtdb_crypto::cbor::Writer;
 
@@ -33,7 +32,6 @@ pub mod request;
 pub mod recovery_certificate;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod recovery_certificate_step;
-pub mod recovery_certificate_read;
 pub mod recovery_envelope;
 
 pub mod routes;

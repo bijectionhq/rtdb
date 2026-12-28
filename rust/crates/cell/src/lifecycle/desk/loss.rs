@@ -23,7 +23,6 @@ const LOSS_PRINCIPAL: &str = "declare-loss";
 pub(crate) struct LossDeclaration {
     pub name: DatabaseName,
     pub evidence: LossEvidence,
-    pub custody_edep: Option<u64>,
 }
 
 impl LossDeclaration {
@@ -32,7 +31,7 @@ impl LossDeclaration {
             h.update(loss_step::frame_length(bytes.len()).to_be_bytes());
             h.update(bytes);
         }
-        let Self { name, evidence: LossEvidence { keepers, replaced, terminated, statement, confirmed }, custody_edep } = self;
+        let Self { name, evidence: LossEvidence { keepers, replaced, terminated, statement, confirmed } } = self;
         let mut h = Sha256::new_with_prefix(b"rtdb/declare-loss/v4\0");
         framed(&mut h, name.as_str().as_bytes());
         for named in [keepers, replaced] {
@@ -48,9 +47,7 @@ impl LossDeclaration {
             framed(&mut h, instance.as_bytes());
         }
         framed(&mut h, statement.as_bytes());
-        let (flags, custody) = loss_step::trailer(*confirmed, *custody_edep);
-        h.update(flags);
-        h.update(custody.to_be_bytes());
+        h.update([loss_step::flag(*confirmed)]);
         h.finalize().into()
     }
 }
@@ -132,9 +129,9 @@ impl LifecycleDesk {
             let held = self.records.receipts().read(key).await?.map(|record| record.value);
             let LossPlan { database, pool, successor, expected_version, window, stated } =
                 recorded_plan(held, fingerprint)?.ok_or_else(plan_unavailable)?;
-            let LossDeclaration { name, evidence, custody_edep } = declaration;
+            let LossDeclaration { name, evidence } = declaration;
             self.dispatch(&pool, LifecycleAct::DeclareLost {
-                custody_edep, successor: (name.clone(), successor), name, db: database, expected_version, window, evidence, stated,
+                successor: (name.clone(), successor), name, db: database, expected_version, window, evidence, stated,
             }, budget).await
         }).await.map(Some).map_err(Anomaly::from)
     }

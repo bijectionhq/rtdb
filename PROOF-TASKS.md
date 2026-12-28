@@ -515,16 +515,6 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE-rev3 B.2, B.3, UB7″, UB11, RM2 and `spec/erasure.allium`.
 - mutation-controls: ignore the typed window or grant expiry, extend a running park after the wall clock changes, or let a frozen bound attach proceed.
 
-## D5 scalar custody dependency
-
-- status: todo
-- files: `rust/crates/fold-persisted/src/history/custody_edep.rs`, `rust/crates/fold-core/src/erasure/mask.rs`, `rust/crates/adapter-api/src/evidence/edep.rs`, `spec/history.allium`, `spec/read.allium`.
-- obligation: Max over optional unsigned versions is associative, commutative, idempotent and monotone.
-  Verify first enrollment including zero, strictly increasing retained values, authenticated admission on reopen, and selection and trim at their respective boundaries.
-  Reject retired evidence before decoding and require the observation and cut opening to agree before consuming the reply.
-- maps-to: `edep-upper-bound`, `owner-edep`, `edep-wire-cutover`, `read-reply-edep`, `edep-mask-hit`, PO-1.
-- mutation-controls: map zero to absence, retain a dominated value, drop the trim predecessor, or admit a mismatched opening.
-
 ## R105 scan continuity and reused page evidence
 
 - status: todo

@@ -116,7 +116,6 @@ fn unborn(db: Db, unborn: Unborn<Anomaly>) -> Anomaly {
 /// What a create births: its history window and lineage policy.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Created {
-    pub custody_edep: Option<u64>,
     pub window: Duration,
     pub custody: rtdb_history::disposal::Custody,
     pub access: TenantAccess,
@@ -403,7 +402,7 @@ impl LifecycleActs {
 
     /// Create: births `db` `Sealed(Empty)` under its window, and binds `name` to it with its lineage policy, fixed for the database's life.
     pub async fn create(&self, db: Db, name: &DatabaseName, created: Created) -> Result<LifecycleOutcome> {
-        let Created { window, custody, access, statement, claim, custody_edep } = created;
+        let Created { window, custody, access, statement, claim } = created;
         let founder = self.records.open_founder_birth(&self.cell, db, &self.pool).await?;
         // A reserved id has its record before its founder entry, and every other one gets its record from its first attempt, with
         // the seed of the founder entry. Neither seed changes, so each attempt signs the same bytes.
@@ -412,7 +411,7 @@ impl LifecycleActs {
             custody, birth_access: Some(access), audience_seed: Some(match reserved { Some(seed) => seed, None => founder.birth_seed()? }),
             ..NamedRecord::new(name.as_str(), statement)
         };
-        let born = self.execute_birth(db, BirthPlan::Created { founder, window, custody_edep }, named, claim).await?;
+        let born = self.execute_birth(db, BirthPlan::Created { founder, window }, named, claim).await?;
         Ok(LifecycleOutcome::Created {
             database: db,
             writer_epoch: born.writer_epoch,
@@ -430,11 +429,10 @@ impl LifecycleActs {
         name: &DatabaseName,
         cut_position: u64,
         window: Option<Duration>,
-        custody_edep: Option<u64>,
     ) -> Result<LifecycleOutcome> {
         let forked = async {
             self.settle_hidden_restore(parent).await?;
-            self.fork_under_turn(parent, child, name, cut_position, window, custody_edep).await
+            self.fork_under_turn(parent, child, name, cut_position, window).await
         }.await;
         match forked {
             Err(refused) => {
@@ -453,7 +451,6 @@ impl LifecycleActs {
         name: &DatabaseName,
         cut_position: u64,
         window: Option<Duration>,
-        custody_edep: Option<u64>,
     ) -> Result<LifecycleOutcome> {
         if !birth_w46_step::distinct_child(parent.0.as_u128(), child.0.as_u128()) {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::FORK, "A fork requires a distinct child database"));
@@ -471,7 +468,7 @@ impl LifecycleActs {
             audience_seed: Some(seed.of_fork(child.0.into())),
             ..NamedRecord::new(name.as_str(), terms.statement)
         };
-        let plan = BirthPlan::Forked { parent: source, cut_position, window, custody_edep };
+        let plan = BirthPlan::Forked { parent: source, cut_position, window };
         let born = self.execute_birth(child, plan, named, IdClaim::Again).await?;
         Ok(LifecycleOutcome::Forked {
             child,

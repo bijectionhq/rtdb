@@ -1081,22 +1081,6 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
 
-    def test_recovery_read_attestation_uses_independent_route_and_witness(self):
-        for original, mutant in (
-            ("(activation, read.sealed_certificate.len()), stated, asked,", "(activation, read.sealed_certificate.len()), asked, asked,"),
-            ("database: &context.database.0,", "database: &certified.database,"),
-            ("writer_epoch: context.writer_epoch.get(),", "writer_epoch: certified.writer_epoch,"),
-            ("generation: context.route_generation.get(), database:", "generation: read.route_generation, database:"),
-            ("revision: checked.revision, digest: &checked.digest", "revision: checked.revision, digest: &certified.family.digest"),
-            ("(certified.bucket_time, certified.expires_at),", "(certified.cut_time, certified.expires_at),"),
-            ("challenge: context.challenge,", "challenge: [0; 32],"),
-            ("if signed != expected {", "if signed.activation != expected.activation {"),
-        ):
-            self.check_rejected_replacements(
-                "recovery-certificate", "read attestation verifies the outstanding route and challenge under the selected slot",
-                original, (mutant,),
-            )
-
     def test_bucket_signed_floor_mutants(self):
         for law, original, mutant in (
             ("live bucket admission preserves the inclusive signed restore floor",
@@ -1164,13 +1148,6 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
 
-    def test_recovery_read_admission_keeps_the_callers_epoch_and_challenge(self):
-        self.check_rejected_replacements(
-            "recovery-certificate",
-            "disabled recovery reads check the request, exact bound authority and unrestricted scope before admitting unavailability",
-            "body.expected_writer_epoch, body.challenge.len()",
-            ("1, body.challenge.len()", "body.expected_writer_epoch, 32"))
-
     def test_checked_recovery_image_mutants(self):
         for law, original, mutant in (
             ("both registered regional readbacks and the keeper tenure precede signing",
@@ -1189,7 +1166,7 @@ class StorageShellTests(ShellCase):
             ("a replacement writes its files under every closure its birth owes",
              ".admit_lineage_erasures(&masks);", ";"),
             ("a replacement writes its files under every closure its birth owes",
-             "owed, custody_edep:", "owed: Vec::new(), custody_edep:"),
+             "owed,", "owed: Vec::new(),"),
             ("an image ships every cold manifest its roots and suffix records name, with the objects of its runs",
              "manifests.extend(head.archived_manifests()", "drop(head.archived_manifests()"),
             ("an image ships every cold manifest its roots and suffix records name, with the objects of its runs",
@@ -1200,16 +1177,12 @@ class StorageShellTests(ShellCase):
              "(input.str()? == SUFFIX_DOMAIN).then_some(())?;\n        ImageSalt::skip(input)?;", "(input.str()? == SUFFIX_DOMAIN).then_some(())?;\n        let _: [u8; 32] = fixed(input)?;"),
             ("every shipped image object draws its own salt, and an object without one does not open",
              "(salt != [0; 32]).then_some(Self(salt))", "Some(Self(salt))"),
-            ("the relayed canonical seal distinguishes the logical cut from the keeper position",
-             "= SigningDomain::RecoveryCertificateRead;", "= SigningDomain::MemberRead;"),
             ("the fence of a lost cell never says that a loss which it sent or found recorded was not applied",
              "behind_what_stands(sent, current.select_fence(loss))?;",
              "current.select_fence(loss)?;"),
             ("the fence of a lost cell never says that a loss which it sent or found recorded was not applied",
              "return behind_what_stands(true, Err(writer_fenced()));",
              "return Err(writer_fenced());"),
-            ("the recovery certificate read signing domain keeps its version",
-             '"rtdb.data.v1/recovery-certificate-read/v2"', '"rtdb.data.v1/recovery-certificate-read/v1"'),
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
 

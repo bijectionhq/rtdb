@@ -1307,7 +1307,7 @@ mod birth_cut {
             };
             seal_erasure(&mut receipt, &child().0, &issuer, Origin { cell: "cell", pool: "pool" }, &pool).unwrap();
             let reply = proto::EraseStatusReply {
-                database_id: Bytes::copy_from_slice(&child().0), issuer_lineage: lineage,
+                database_id: Bytes::copy_from_slice(&child().0), issuer_lineage: lineage.iter().map(|proof| prost::Message::encode_to_vec(proof).into()).collect(),
                 outcome: Some(proto::erase_status_reply::Outcome::Certificate(receipt)), ..Default::default()
             };
             ReplyVerifier::new("cell", child().0, &trust)
@@ -1714,7 +1714,7 @@ mod single_log_recovery {
     #[test]
     fn a_single_log_never_stands_in_for_a_quorum() {
         let single = envelope(LOCAL_CELL, DecisionKind::Submit, 0, 1);
-        let view = rtdb_adapter_api::admin::observation::v1::CellRecoveryView::default();
+        let view = rtdb_adapter_api::peer::observation::v1::CellRecoveryView::default();
         let refused = verify_recovery_certificate(&single, RecoveryTrustRoots::HostedQuorum { cell: LOCAL_CELL, view: &view }).unwrap_err();
         assert!(refused.to_string().contains("Downgrade"));
         assert!(single.open_hosted_quorum().is_err());

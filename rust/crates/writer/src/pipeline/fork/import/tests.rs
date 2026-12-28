@@ -1330,7 +1330,7 @@ async fn a_boundary_recovery_hands_an_unresolved_imported_erase_to_the_loss_succ
         restore_unwoken_fork(&cell, &owed, OWED_UNIT).await;
 
         let born = cell.storage.reader_state(REPLACEMENT).await.unwrap().forks()
-            .fork_lost(&log, &recovered, SUCCESSOR, Timestamp(1_000), None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+            .fork_lost(&log, &recovered, SUCCESSOR, Timestamp(1_000), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
         assert_eq!(born.decode().unwrap().owed(), owed, "the successor is born owing what the lost database owed");
     }
 }
@@ -1553,11 +1553,10 @@ async fn restore_unwoken_fork(
     };
     let to = TerminalCut { position: inherited.0, time_micros: None };
     let mut restorer = cell.storage.reader_state(CHILD).await.unwrap();
-    let (head, rewind) = restorer.forks().restore_cold_cut(&child, to, born.version, scope, Some(11), None).await.unwrap();
-    assert!(rewind.is_none(), "the restore stamped the head");
+    let (head, rewind) = restorer.forks().restore_cold_cut(&child, to, born.version, scope, None).await.unwrap();
+    assert!(rewind.is_none());
+    assert_eq!(head, born);
     let restored = cell.logs.image_of(CHILD, &head).await;
-    let ColdRoot::Root(root) = restored.decode().unwrap() else { panic!("a root of its own") };
-    assert_eq!(root.owed, owed, "no writer resolved the erase, so the restored root still owes it");
 
     let mut unseated = cell.storage.reader_state(CHILD).await.unwrap();
     unseated.forks().load_newest_root().await.unwrap();
@@ -1612,7 +1611,7 @@ async fn an_erase_of_a_lost_replacement_reaches_every_unflushed_successor_and_it
         for successor in [first, second] {
             let predecessor = chain[0].0;
             let witnessed = cell.logs.keeper_time(predecessor).witness().await.unwrap();
-            let born = put_unflushed_loss_successor(cell.store.as_ref(), predecessor, successor, witnessed, None).await.unwrap();
+            let born = put_unflushed_loss_successor(cell.store.as_ref(), predecessor, successor, witnessed).await.unwrap();
             cell.logs.bear(successor, &born).await.unwrap();
             let mut writer = cell.writer(successor, 1).await;
             writer.erasure_work().refresh_ledgers_now().await.unwrap();
@@ -1667,7 +1666,7 @@ async fn a_lost_replacement_without_a_root_keeps_its_files_for_the_successor_tha
         assert!(matches!(point.basis, rtdb_log::RootBasis::Empty), "no root object stands for the imported catalog");
 
         let witnessed = cell.logs.keeper_time(REPLACEMENT).witness().await.unwrap();
-        let born = put_unflushed_loss_successor(store, REPLACEMENT, CHILD, witnessed, None).await.unwrap();
+        let born = put_unflushed_loss_successor(store, REPLACEMENT, CHILD, witnessed).await.unwrap();
         cell.logs.bear(CHILD, &born).await.unwrap();
         let lost = cell.logs.declare_loss(REPLACEMENT, CHILD, 0).await.unwrap();
         drop(cell.writer(CHILD, 1).await);

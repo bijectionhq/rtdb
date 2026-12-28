@@ -179,7 +179,7 @@ async fn adapter_server() -> Result<()> {
                 vector.features,
             )?;
             runner.require_revision(revision).await?;
-            runner.serving_epoch(&fixture.pool).await?;
+            runner.require_serving().await?;
             run(&mut runner, &vector).await
         })
         .catch_unwind();

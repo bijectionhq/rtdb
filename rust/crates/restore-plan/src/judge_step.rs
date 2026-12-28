@@ -47,7 +47,6 @@ pub enum StoredWord {
     /// Whole bytes in a format that this build does not know. Another build can read them, so they prove nothing.
     OtherFormat,
     GivenUp,
-    Stamp,
     /// Whether its end is the one of the private segment. `None` where there is no segment to compare with.
     Rewind { fits: Option<bool> },
 }
@@ -58,7 +57,6 @@ pub enum HiddenVerdict {
     /// Whoever settles it can finish it or release it.
     Settles,
     /// The keepers of its segment are needed.
-    NeedsKeepers,
     /// Nobody can finish it.
     Lost,
     /// What stands there was not read, so nothing is known of it.
@@ -83,7 +81,6 @@ pub open spec fn unfinishable(word: StoredWord, parked: bool) -> bool {
         StoredWord::Damaged => true,
         StoredWord::OtherFormat => false,
         StoredWord::GivenUp => false,
-        StoredWord::Stamp => false,
         StoredWord::Rewind { fits } => !parked && fits == Some(false),
     }
 }
@@ -128,7 +125,6 @@ pub fn kept(floor: u64, position: u64) -> bool { floor <= position }
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Lost <==> unfinishable(word, parked),
-        out is NeedsKeepers <==> word is Stamp && !parked,
         out is Unread <==> word is OtherFormat,
 ))]
 pub fn hidden(word: StoredWord, parked: bool) -> HiddenVerdict {
@@ -137,7 +133,6 @@ pub fn hidden(word: StoredWord, parked: bool) -> HiddenVerdict {
         StoredWord::Damaged => HiddenVerdict::Lost,
         StoredWord::OtherFormat => HiddenVerdict::Unread,
         StoredWord::GivenUp => HiddenVerdict::Settles,
-        StoredWord::Stamp => if parked { HiddenVerdict::Settles } else { HiddenVerdict::NeedsKeepers },
         StoredWord::Rewind { fits: Some(false) } => if parked { HiddenVerdict::Settles } else { HiddenVerdict::Lost },
         StoredWord::Rewind { .. } => HiddenVerdict::Settles,
     }

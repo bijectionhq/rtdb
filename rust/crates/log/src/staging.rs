@@ -550,7 +550,7 @@ impl ScopedHeadRegisters {
     /// version alone cannot show that this private claim was installed.
     pub(crate) async fn expose_restore(
         &self, turn: &RestoreTurn, retry: [u8; 32], expected: &Versioned<Head>, evidence: RecordedCut,
-        rewind: Option<&LastRestoreEvidence>,
+        rewind: &LastRestoreEvidence,
     ) -> rtdb_value::error::Result<()> {
         let corrupt = || crate::log_error(Cause::Corrupted);
         let busy = || crate::log_error(Cause::Busy);
@@ -580,10 +580,9 @@ impl ScopedHeadRegisters {
     }
 
     fn rewind_batch<'a>(
-        db: &LogRef, cut: RecordedCut, rewind: Option<&'a LastRestoreEvidence>,
-    ) -> rtdb_value::error::Result<Option<(u64, u64, &'a BatchSeal)>> {
+        db: &LogRef, cut: RecordedCut, marker: &'a LastRestoreEvidence,
+    ) -> rtdb_value::error::Result<(u64, u64, &'a BatchSeal)> {
         let corrupt = || crate::log_error(Cause::Corrupted);
-        let Some(marker) = rewind else { return Ok(None) };
         if !scoped_head_w32_step::rewind_cut(
             marker.sealed.genesis.log_ref == *db,
             cut == RecordedCut::parked(marker.cap_time_micros(), marker.frame.opening.header.digest()),
@@ -591,7 +590,7 @@ impl ScopedHeadRegisters {
             return Err(corrupt());
         }
         let seal = marker.sealed.seal.as_ref().ok_or_else(corrupt)?;
-        Ok(Some((marker.marker_position().0, marker.sealed.genesis.base.0, seal)))
+        Ok((marker.marker_position().0, marker.sealed.genesis.base.0, seal))
     }
 
     fn publication_cuts<'a>(
@@ -612,9 +611,8 @@ impl ScopedHeadRegisters {
     }
 
     fn restore_chain(
-        &self, db: &LogRef, prior: &[u8], rewind: Option<&LastRestoreEvidence>,
+        &self, db: &LogRef, prior: &[u8], marker: &LastRestoreEvidence,
     ) -> rtdb_value::error::Result<Option<Vec<u8>>> {
-        let Some(marker) = rewind else { return Ok(None) };
         let existing = decode_restores(db, prior, self.facts, self.replication)?;
         encode_restores(existing, db, marker, self.facts, self.replication)
     }

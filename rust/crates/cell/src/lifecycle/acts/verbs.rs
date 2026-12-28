@@ -120,18 +120,18 @@ impl LifecycleActs {
 
     async fn dispatch_change(&self, act: LifecycleAct) -> Result<LifecycleOutcome> {
         match act {
-            LifecycleAct::Create { name, db, window, custody, access, statement, claim, custody_edep } => {
-                self.create(db, &name, super::Created { window, custody, access, statement, claim, custody_edep }).await
+            LifecycleAct::Create { name, db, window, custody, access, statement, claim } => {
+                self.create(db, &name, super::Created { window, custody, access, statement, claim }).await
             }
-            LifecycleAct::Fork { child, db, parent, cut_position, window, custody_edep } => {
-                self.fork(parent, db, &child, cut_position, window, custody_edep).await
+            LifecycleAct::Fork { child, db, parent, cut_position, window } => {
+                self.fork(parent, db, &child, cut_position, window).await
             }
-            LifecycleAct::Drop { name, db, record, scope, lost } => self.drop_database(db, &name, record, scope, lost).await,
-            LifecycleAct::Restore { db, target, statement, sender, retry_digest, custody_edep } => {
-                self.restore(db, super::RestoreOrder { target, statement, sender, retry_digest, custody_edep }).await
+            LifecycleAct::Drop { name, db, record, scope } => self.drop_database(db, &name, record, scope).await,
+            LifecycleAct::Restore { db, target, statement, sender, retry_digest } => {
+                self.restore(db, super::RestoreOrder { target, statement, sender, retry_digest }).await
             }
-            LifecycleAct::DeclareLost { name, db, successor, expected_version, window, evidence, stated, custody_edep } => {
-                self.declare_lost(db, &name, successor, expected_version, window, evidence, stated, custody_edep).await
+            LifecycleAct::DeclareLost { name, db, successor, expected_version, window, evidence, stated } => {
+                self.declare_lost(db, &name, successor, expected_version, window, evidence, stated).await
             }
             pool => self.dispatch_pool(pool).await,
         }

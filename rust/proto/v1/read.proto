@@ -466,9 +466,7 @@ message SystemQuery {
   string table = 1;
   oneof keys {
     EraseStatusRequest erasure_status = 2;
-    ReadRecoveryCertificateRequest recovery_certificate = 3;
     RetainedFootprintRequest retained_footprint = 4;
-    RestorableFloorsRequest restorable_floors = 5;
     RetainedFloorRequest retained_floor = 6;
     TableStorageTotalsRequest table_storage_totals = 7;
   }

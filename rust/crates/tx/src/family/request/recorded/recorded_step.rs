@@ -42,8 +42,3 @@ pub(super) fn keeps_actor(lineage: bool, counts: bool) -> bool {
     lineage || counts
 }
 
-/// Whether an erase's custody may stand. An ordinary request takes none.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (custody ==> typed)))]
-pub(super) fn custody_stands(custody: bool, typed: bool) -> bool {
-    typed || !custody
-}

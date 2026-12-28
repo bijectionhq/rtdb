@@ -1,5 +1,5 @@
 {
-  "summary": "What a restore to an ordered cut appends, for the awake route and the parked one: nothing at the head, one stamp there with a custody dependency, exactly one marker with the ordered cap below the head, and a refusal where no published root holds the head.",
+  "summary": "What a restore to an ordered cut appends, for the awake route and the parked one: nothing at the head, exactly one marker with the ordered cap below the head, and a refusal where no published root holds the head.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/restore.rs"
   ],

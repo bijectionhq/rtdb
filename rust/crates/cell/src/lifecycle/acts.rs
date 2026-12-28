@@ -151,9 +151,8 @@ pub enum SealOp {
     Drop { expected_version: u64, standing: Standing, evidence: DropEvidence },
     /// Seal a Drop at the parked base under a restore that no writer can finish
     /// ([`HeadAuthority::base_under_lost_restore`]). The End takes the restore with it.
-    /// `lost` is the operator's evidence that the keepers of a stamp's segment are lost.
     DropUnderRestore {
-        expected_version: u64, evidence: DropEvidence, lost: Option<LossEvidence>,
+        expected_version: u64, evidence: DropEvidence,
         /// The code of the last try to finish the restore, if that says that something is damaged or gone.
         damaged: Option<String>,
     },
@@ -168,7 +167,6 @@ pub enum SealOp {
         target_time: Option<i64>,
         admitted: AdmittedRestore,
         retry_digest: [u8; 32],
-        custody_edep: Option<u64>,
         source: Rebuildable,
     },
     /// Park the source and verify the owner streams are ready for a destination pull.
@@ -218,21 +216,20 @@ pub struct RestoreOrder {
     pub sender: SuspensionParty,
     /// Names the order, not only what it asks: two orders for the same cut are two restores.
     pub retry_digest: [u8; 32],
-    pub custody_edep: Option<u64>,
 }
 
 /// What a birth seals: the database is born `Sealed` with no writer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BirthPlan {
     /// A new empty database, born with its lineage policy.
-    Created { founder: rtdb_cell_registers::records::OpenedFounder, window: Duration, custody_edep: Option<u64> },
+    Created { founder: rtdb_cell_registers::records::OpenedFounder, window: Duration },
     /// A child of `parent` at its `cut_position`.
     /// It keeps `window`, or its parent's where none was asked.
     Forked {
-        parent: Rebuildable, cut_position: u64, window: Option<Duration>, custody_edep: Option<u64>,
+        parent: Rebuildable, cut_position: u64, window: Option<Duration>,
     },
     /// The successor of a database declared lost under `evidence`, inheriting its newest durable root.
-    LossSuccessor { lost: Rebuildable, evidence: LossEvidence, window: Duration, custody_edep: Option<u64> },
+    LossSuccessor { lost: Rebuildable, evidence: LossEvidence, window: Duration },
 }
 
 impl BirthPlan {
@@ -275,7 +272,6 @@ pub struct LossOrder {
     pub successor_name: DatabaseName,
     pub successor: Db,
     pub window: Duration,
-    pub custody_edep: Option<u64>,
     pub evidence: LossEvidence,
     /// Who made the statement in `evidence`, when, and with what answer about legal holds.
     pub stated: rtdb_cell_registers::records::LossStated,
@@ -398,11 +394,11 @@ pub trait HeadAuthority: Send + Sync {
     /// recorded.
     async fn give_up_refused_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<bool>;
     /// The version, position and `Standing` of the parked head under a committed restore that nobody can finish: an erase ledger
-    /// that every writer of `db` reads lost an entry, the restore's receipt is proven unreadable, or `lost` shows that a stamp
-    /// lost its keepers. `gives_up_counters` is the statement of the order, which ends the database also where an entry or the
+    /// that every writer reads lost an entry or the restore receipt is unreadable.
+    /// The order can give up counters where an entry or the
     /// receipt can only not be read now, or where `damaged`, the code of the last try to finish the restore, says that a root or
     /// the history is damaged or gone. Only a Drop may go on from it. It writes nothing.
-    async fn base_under_lost_restore(&self, db: Db, lost: Option<&LossEvidence>, gives_up_counters: bool, damaged: Option<&str>) -> Result<Option<(u64, u64, Standing)>>;
+    async fn base_under_lost_restore(&self, db: Db, gives_up_counters: bool, damaged: Option<&str>) -> Result<Option<(u64, u64, Standing)>>;
     /// The logical frontier, last commit and writer epoch of the recorded head at `expected`.
     async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<RestoreFrontier>;
     /// The committed head's version and where it is from this node; `None` when `db` does not exist.

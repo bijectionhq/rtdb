@@ -18,16 +18,12 @@ pub enum Verb {
     Changes,
     AdvanceRetentionFloor,
     Capabilities,
-    WatchSession,
+    DatabaseStatus,
     Heads,
-    SealsAfter,
     RestoreChain,
     FeedPosition,
     PoolWatch,
-    ServingScope,
-    WriterContinuation,
     Route,
-    DatabaseEnd,
     RetirePool,
     RouteChanges,
     RouteSnapshot,
@@ -36,7 +32,6 @@ pub enum Verb {
     Drop,
     Restore,
     Suspend,
-    ReadSuspension,
     Resume,
     CreateDatabase,
     DeleteDatabase,
@@ -71,13 +66,12 @@ pub(crate) fn work(verb: Verb) -> Work {
         | Verb::DeleteDatabase | Verb::ForkDatabase | Verb::RestoreDatabase | Verb::SuspendDatabase | Verb::ResumeDatabase => Work::ChangesByOrder,
         Verb::Query
         | Verb::Changes
-        | Verb::Capabilities | Verb::WatchSession
-        | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain
+        | Verb::Capabilities | Verb::DatabaseStatus
+        | Verb::Heads | Verb::RestoreChain
         | Verb::FeedPosition | Verb::PoolWatch
 
-        | Verb::ServingScope | Verb::WriterContinuation
-        | Verb::Route | Verb::DatabaseEnd | Verb::RouteChanges | Verb::RouteSnapshot | Verb::PoolEnvelope | Verb::ConfirmScopes
-        | Verb::ReadSuspension => Work::Reads,
+        | Verb::Route | Verb::RouteChanges | Verb::RouteSnapshot | Verb::PoolEnvelope | Verb::ConfirmScopes
+        => Work::Reads,
     }
 }
 

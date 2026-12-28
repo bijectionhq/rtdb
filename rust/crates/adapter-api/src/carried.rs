@@ -20,7 +20,7 @@ use rtdb_wire::{
 };
 
 use crate::{
-    admin::observation::v1::{RegionLoss, RestoreRequest},
+    peer::observation::v1::{RegionLoss, RestoreRequest},
     v1::tables::{
         changes_open, history_window::{End, Start}, index_def::{total::{Bound as BoundOfTotal, Limit}, Total}, instant_series_edit::{span, Span}, sealed_range, valid_time_bound::Bound,
         ChangesOpen, ChangesRestored, Empty, AtomicAdd, HistoryWindow, NamedCut,
@@ -91,7 +91,6 @@ pub struct SealedForm {
 
 #[derive(Clone, Copy)]
 pub struct FloorForm {
-    pub writer_epoch: Option<u64>,
     pub floor: Option<u64>,
 }
 
@@ -220,7 +219,7 @@ pub fn statement(wire: &DropStatement) -> StatementForm<'_> {
 ))]
 pub fn restore(wire: &RestoreRequest) -> RestoreForm<'_> {
     let RestoreRequest {
-        scope: _, retry_key, to, custody_edep: _, suspension_retry_key, fence_cut, mode: _,
+        scope: _, retry_key, to, suspension_retry_key, fence_cut, mode: _,
     } = wire;
     RestoreForm { to: to.as_ref(), fence_cut: fence_cut.as_ref(), retry_key, suspension_retry_key }
 }
@@ -327,10 +326,10 @@ pub fn sealed_changes(open: &ChangesOpen, range: &SealedRange) -> SealedForm {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.writer_epoch == wire.writer_epoch, out.floor == wire.floor))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.floor == wire.floor))]
 pub fn floor(wire: &AdvanceRetentionFloorRequest) -> FloorForm {
-    let AdvanceRetentionFloorRequest { database_id: _, database: _, writer_epoch, floor } = wire;
-    FloorForm { writer_epoch: *writer_epoch, floor: *floor }
+    let AdvanceRetentionFloorRequest { database_id: _, database: _, floor } = wire;
+    FloorForm { floor: *floor }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

@@ -2,9 +2,9 @@ syntax = "proto3";
 
 package rtdb.peer.directory.v1;
 
-import "admin/administration.proto";
-import "admin/heads.proto";
-import "admin/lifecycle.proto";
+import "peer/administration.proto";
+import "peer/heads.proto";
+import "peer/lifecycle.proto";
 import "v1/outcome.proto";
 import "v1/types.proto";
 // Route: where a database lives (round 28 G3). Any node of any pool of the

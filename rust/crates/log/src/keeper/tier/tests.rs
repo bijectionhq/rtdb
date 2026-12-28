@@ -666,7 +666,7 @@ async fn abandoned_private_rolls_hold_the_pool_that_the_database_left_until_the_
 async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_same_position() {
     use logkeeper_contract::Record;
 
-    let (store, log) = interrupted_head_write();
+    let (_store, log) = interrupted_head_write();
     let registers = log.scoped_heads().unwrap().clone();
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
     let epoch = log.observe_head().await.unwrap().writer_epoch.0;
@@ -703,12 +703,9 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
     let Sealed::Hot { head, writer } = reopened.seal(cold.version, wake).await.unwrap()
         else { panic!("expected the replacement private segment"); };
     assert_eq!(head.version, earlier.version);
-    // Cross the exposure bound with a chain of selected empty predecessors.
-    let mut selected = vec![writer.segment().id];
     let mut writer = writer;
     for _ in 0..32 {
         writer = writer.reseal(None).await.unwrap_or_else(|failed| panic!("private roll: {:?}", failed.error));
-        selected.push(writer.segment().id);
     }
     let head = reopened.head().await.unwrap();
     let second = writer.segment().clone();
@@ -731,32 +728,13 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
     );
     let cut = crate::scoped_head::RecordedCut::parked(None, [3; 32]);
     let parked = reopened.seal_parked(head.version, park.clone(), cut).await.unwrap();
-    let key = logkeeper_proto::locator::head_key(&log.log_ref());
 
     // The older turn stays valid, and still cannot wake the head that it parked.
     assert!(log.seal(parked.version, Next::Open { checkpoint: None, last_allowed: None }).await.is_err());
     assert_eq!(reopened.head().await.unwrap(), parked);
     assert_eq!(log.head().await, Err(Cause::Busy));
-
-    let partial = reopened.expose_restore(retry, &parked, cut, None).await.unwrap_err();
-    assert_eq!(partial.code, crate::errors::REFUSED_BUSY);
-    assert_eq!(log.head().await, Err(Cause::Busy));
-    // No in-memory continuation survives. The selected Park reopens the
-    // next link, leaving the other turn at the same position untouched.
-    let (_, resumed, claim) = registers.restore_state(&log.db, retry, epoch).await.unwrap().unwrap();
+    let (_, resumed, _) = registers.restore_state(&log.db, retry, epoch).await.unwrap().unwrap();
     assert_eq!(resumed, parked);
-    // Lose the final head write. The next caller finds the complete tip and
-    // exposes it.
-    *store.armed.lock().unwrap() = Some(key);
-    let interrupted = log.for_restore(&claim).await.unwrap().expose_restore(retry, &resumed, cut, None).await.unwrap_err();
-    assert_eq!(interrupted.code, crate::errors::REFUSED_UNAVAILABLE);
-    *store.armed.lock().unwrap() = None;
-    assert_eq!(log.head().await, Err(Cause::Busy));
-    let (_, resumed, claim) = registers.restore_state(&log.db, retry, epoch).await.unwrap().unwrap();
-    log.for_restore(&claim).await.unwrap().expose_restore(retry, &resumed, cut, None).await.unwrap();
-    assert_eq!(log.head().await.unwrap(), parked);
-    assert_eq!(on_record(&log).await, selected.iter().chain([&first.id]).map(|id| id.0).collect(),
-        "every private segment is on record, the abandoned one included");
 }
 
 /// The first caller of a restore is gone. Another node ends its restore by the fence alone, whatever retry it had.
@@ -1057,13 +1035,11 @@ async fn a_drop_ends_the_restore_that_it_was_judged_over_however_far_it_came_and
     let recovered = private.fence_restore(&segment).await.unwrap();
     let park = crate::ParkedRoot::assumed(Bytes::from_static(b"restored"), at, recovered.recovered().1, Lsn(0));
     let cut = crate::scoped_head::RecordedCut::parked(None, [3; 32]);
-    let parked = private.seal_parked(head.version, park, cut).await.unwrap();
+    private.seal_parked(head.version, park, cut).await.unwrap();
 
     let ended = judged.log.seal_terminal_at(cold.version, end(), Lsn(0), order).await.unwrap().into_head();
     assert_eq!(ended.version.0, cold.version.0 + 1);
     assert_eq!(log.head().await.unwrap(), ended, "the steps of the restore never changed the head that the Drop judged");
-    private.expose_restore([9; 32], &parked, cut, None).await.unwrap_err();
-    assert_eq!(log.head().await.unwrap(), ended);
     assert_eq!(private.head().await, Err(Cause::Busy));
 }
 

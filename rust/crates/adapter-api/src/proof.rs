@@ -1,6 +1,6 @@
 //! Adapter bindings for the closed RTDB evidence formats.
 use rtdb_history::proof;
-use crate::{admin::observation::v1::GenesisStart, v1::tables::{CommitProof, HistoryProof, SealEvidence}};
+use crate::{peer::observation::v1::GenesisStart, v1::tables::{CommitProof, HistoryProof, SealEvidence}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod proof_w45_step;

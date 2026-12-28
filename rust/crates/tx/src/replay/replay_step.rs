@@ -103,20 +103,6 @@ pub fn fence_enrollment_valid(
     is_beacon && section_count == 1 && enrolled_epoch == entry_epoch
 }
 
-/// Whether a frame carrying `CustodyEdep` admits that schema in `CheckedEntry::next_admissions`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> has_edep && (has_app_batch || has_restored || has_edep_restore),
-))]
-pub fn custody_edep_admits(
-    has_edep: bool,
-    has_app_batch: bool,
-    has_restored: bool,
-    has_edep_restore: bool,
-) -> bool {
-    has_edep && (has_app_batch || has_restored || has_edep_restore)
-}
-
 /// Whether a `RootPublish` is already folded into the opened root state.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -331,15 +317,6 @@ pub fn staged_settlement_valid(
 ))]
 pub fn standalone_root_observation_valid(is_beacon: bool, section_count: usize) -> bool {
     is_beacon && section_count == 1
-}
-
-/// Validates an `EdepHeadRestore` stamped restore beacon against its frame version.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> is_beacon && marker_cut < frame_version,
-))]
-pub fn edep_head_restore_valid(is_beacon: bool, marker_cut: u64, frame_version: u64) -> bool {
-    is_beacon && marker_cut < frame_version
 }
 
 /// Validates that `TextEraseCorrections` accompanies either a `TxBatch` or a `LineageMask`.

@@ -59,18 +59,16 @@ pub enum ImportEndOutcome {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out <==> (same_name && same_succ_name && same_succ && same_window
-            && same_edep && same_evidence && same_holds),
+            && same_evidence),
 ))]
 pub fn declaration_matches_order(
     same_name: bool,
     same_succ_name: bool,
     same_succ: bool,
     same_window: bool,
-    same_edep: bool,
     same_evidence: bool,
-    same_holds: bool,
 ) -> bool {
-    same_name && same_succ_name && same_succ && same_window && same_edep && same_evidence && same_holds
+    same_name && same_succ_name && same_succ && same_window && same_evidence
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

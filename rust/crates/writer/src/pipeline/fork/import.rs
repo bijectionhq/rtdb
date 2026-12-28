@@ -209,7 +209,7 @@ impl WriterCore {
             writer_history_floor: source_publish.writer_history_floor,
         };
         let imported = ImportedRoot {
-            owner: replacement, terms: image.birth().replacement_terms(realm)?, lost: None, binding: *binding, root_publish, owed, custody_edep: None,
+            owner: replacement, terms: image.birth().replacement_terms(realm)?, lost: None, binding: *binding, root_publish, owed,
             witnessed_floor: state.transactions.head().meta.witnessed_lo(),
         };
         ColdImage::of(&ColdRoot::Imported(imported), RootBasis::Empty)

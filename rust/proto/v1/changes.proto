@@ -534,19 +534,13 @@ message WitnessInvalidated {
 // floors. A rise without a floor raise (a promotable fork disposed) is read
 // at the next raise. An advance is delivered under each live interest's own
 // authority, never the opener's: it names the interests whose authority
-// admits a RestorableFloors read of the database (a capability granting
-// ReadFootprint, or configured credentials reading its head), and is pushed
-// only when one does. A listener serving no directory reads carries none; a
-// client registering or reopening reads RestorableFloors for the floors in
-// force.
+// grants footprint access to the database.
 message RestorableFloorsAdvanced {
   // The feed position the advance is ordered at: every page through at
   // precedes it and every page after at follows it.
   uint64 at = 1;
-  // The floors as RestorableFloors answers them, sealed alike, by the pool
-  // signer of an admitting interest's capability (unsealed when every
-  // admitting interest reads under configured credentials).
-  RestorableFloors floors = 2;
+  // Opaque proof of the new floors.
+  bytes proof = 2;
   // The ids of the live interests it is delivered under, ascending.
   repeated uint64 interests = 3;
 }

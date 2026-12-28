@@ -1200,11 +1200,11 @@ impl HostedDatabase {
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed_model::submit::Submit,
         grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         work: Option<rtdb_typed_engine::submit::SubmitWork>, options: rtdb_tx_contract::adapter::AdapterSubmitOptions,
-        fences: rtdb_tx_contract::premises::FencePremises, custody_edep: Option<u64>,
+        fences: rtdb_tx_contract::premises::FencePremises,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed_model::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.serve_keyed(cancellation, self.handle.adapter_submit_ordered(
-            epoch, principal, submit, grant, visibility, Default::default(), work, options, fences, custody_edep,
+            epoch, principal, submit, grant, visibility, Default::default(), work, options, fences,
         )).await
     }
 

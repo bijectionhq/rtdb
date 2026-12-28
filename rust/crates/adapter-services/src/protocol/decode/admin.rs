@@ -1,5 +1,6 @@
 //! Parse-don't-validate decoders for the lifecycle orders of `rtdb.admin.v1`.
 
+use prost::Message;
 use bytes::Bytes;
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
 use rtdb_cell_registers::{
@@ -105,7 +106,7 @@ struct NamedSuspension {
 impl NamedSuspension {
     fn of(wire: Option<&admin::Suspension>) -> Result<Self, Status> {
         let wire = present("suspension", wire).map_err(field_refused)?;
-        let scope = scope(wire.scope.as_ref().and_then(|placed| placed.r#ref.as_ref()))?;
+        let scope = suspension_scope(&wire.token)?;
         retry_key(&wire.retry_key)?;
         cut("suspension.fence", wire.fence.as_ref(), scope.database_id)?;
         Ok(Self { scope, retry_key: wire.retry_key.clone() })
@@ -116,9 +117,10 @@ fn name(name: &str) -> Result<DatabaseName, Status> {
     DatabaseName::parse(name).map_err(|error| invalid_request_status(error.to_string()))
 }
 
-fn scope(wire: Option<&admin::ScopeRef>) -> Result<ScopeRef, Status> {
-    let wire = present("scope", wire).map_err(field_refused)?;
-    require(scope_writer_epoch_valid(wire.writer_epoch), "A scope requires an installed writer epoch")?;
+pub(crate) fn suspension_scope(token: &[u8]) -> Result<ScopeRef, Status> {
+    let wire = crate::protocol::proto::ScopeRef::decode(token).map_err(|_| invalid_request_status("Invalid suspension token"))?;
+    require(wire.encode_to_vec() == token, "Invalid suspension token")?;
+    require(scope_writer_epoch_valid(wire.writer_epoch), "Invalid suspension token")?;
     Ok(ScopeRef { database_id: reserved_uuid(&wire.database_id)?, writer_epoch: wire.writer_epoch })
 }
 
@@ -142,9 +144,9 @@ mod tests {
     }
 
     fn suspension() -> admin::Suspension {
-        let reference = admin::ScopeRef { database_id: DATABASE.to_vec(), writer_epoch: 3 };
+        let reference = crate::protocol::proto::ScopeRef { database_id: DATABASE.to_vec().into(), writer_epoch: 3 };
         admin::Suspension {
-            scope: Some(admin::ServingScope { r#ref: Some(reference), pool: "p".into(), cell: "c".into() }),
+            token: reference.encode_to_vec(),
             retry_key: vec![1; 16],
             fence: Some(at(DATABASE, Some(12))),
         }

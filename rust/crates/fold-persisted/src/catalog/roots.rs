@@ -187,9 +187,6 @@ pub fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add_lazy::<crate::history::SetGlobals>().expect("unique schema family");
     inventory.add_lazy::<crate::history::OwnerCounterEdit>().expect("unique schema family");
     inventory.add_lazy::<crate::history::OwnerCounterSnapshot>().expect("unique schema family");
-    inventory.add_lazy::<crate::history::custody_edep::EdepHeadRestore>().expect("unique schema family");
-    inventory.add_lazy::<crate::history::custody_edep::CustodyEdep>().expect("unique schema family");
-    inventory.add_lazy::<crate::history::custody_edep::CustodyEdepHistory>().expect("unique schema family");
     inventory.add::<crate::history::DecidedThrough>().expect("unique schema family");
     inventory.add::<crate::history::IndexRows>().expect("unique schema family");
     inventory.add_lazy::<crate::history::PrincipalRevocationCheckpoint>().expect("unique schema family");
@@ -960,7 +957,7 @@ mod tests {
             parent: PARENT, at: pin.root_lsn.0, frontier: parent.head().basis.version(), root: pin.root, cut: ForkCut::Exact { position, time, cap: Some(time), valid_time: None },
             depth: 1, window: parent.readable_window(), birth_time, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
             shared: Some(CappedFork { owner: CHILD, digest: root.digest, time }),
-            owed: Vec::new(), custody_edep: None, witnessed_floor: Some(Timestamp(1234)),
+            owed: Vec::new(), witnessed_floor: Some(Timestamp(1234)),
         });
         let decode = |root: ColdRoot| match ColdRoot::decode(&root.encode().unwrap()).unwrap() {
             ColdRoot::Fork(fork) => fork,

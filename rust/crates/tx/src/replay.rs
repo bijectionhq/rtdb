@@ -543,7 +543,6 @@ impl CheckedEntry {
     fn next_admissions(
         &self, sections: &rtdb_history::Entry, previous: &AdmittedSchemas, inventory: &SchemaInventory,
     ) -> Result<AdmittedSchemas> {
-        use rtdb_fold_persisted::history::custody_edep::{CustodyEdep, EdepHeadRestore};
         use rtdb_history::lineage::Restored;
         use rtdb_storage_encoding::schema::Schema;
 
@@ -553,14 +552,6 @@ impl CheckedEntry {
         };
         if let Some(EntryBatch::Application(_)) = &self.batch {
             next = admit_application_sections(sections, next, inventory)?;
-        }
-        if replay_step::custody_edep_admits(
-            sections.decode_section::<CustodyEdep>()?.is_some(),
-            matches!(self.batch, Some(EntryBatch::Application(_))),
-            sections.section(Restored::NAME).is_some(),
-            sections.section(EdepHeadRestore::NAME).is_some(),
-        ) {
-            next = CustodyEdep::admitted(&next, inventory)?;
         }
         Ok(next)
     }
@@ -1175,7 +1166,7 @@ impl Committed {
     /// A state over `head`, with no log record applied yet.
     ///
     /// The standing starts at the opened head's own cut, and equals the head's cut between any two folds: only a fold moves
-    /// the cut (`Held::appended`, `Held::restored_to_its_end`), and every other change of the head goes through
+    /// the cut (`Held::appended`), and every other change of the head goes through
     /// `Held::replaced`, which refuses another cut. A fold that fails rolls the head back and leaves the standing. So the
     /// check in [`Committed::shown`] refuses no valid replay.
     pub async fn over(head: HeadState, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration, floor: Lsn, root: Option<RootPublished>) -> Result<Self> {
@@ -1255,8 +1246,8 @@ impl Committed {
     ) -> Result<Self> {
         use rtdb_fold_persisted::durable_roots::ColdRoot;
         match cold {
-            ColdRoot::Empty { window, lost, custody_edep, .. } =>
-                Self::from_cold_empty(database, catalogs, receipt_retention, *window, *lost, custody_edep).await,
+            ColdRoot::Empty { window, lost, .. } =>
+                Self::from_cold_empty(database, catalogs, receipt_retention, *window, *lost).await,
             ColdRoot::Root(root) => Self::from_cold_root(database, catalogs, receipt_retention, root, cold).await,
             ColdRoot::Imported(imported) => Self::from_cold_imported(database, catalogs, receipt_retention, imported, cold).await,
             ColdRoot::Fork(fork) => {
@@ -1267,8 +1258,6 @@ impl Committed {
                 let (head, cut) = rtdb_fold_persisted::catalog::roots::open_fork_birth(&birth, catalogs).await?;
                 let first_lsn = next(birth.image().through)?;
                 let mut state = Self::over(head, catalogs, receipt_retention, first_lsn, None).await?;
-                let first = state.stream.version(first_lsn)?;
-                state.transactions.fold_control(|head| head.with_edep_at(first, fork.custody_edep))?;
                 let point = ForkPoint { cut };
                 let origin = match fork.cut {
                     rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost, .. } =>
@@ -1296,12 +1285,11 @@ impl Committed {
     async fn from_cold_empty(
         database: Uuid, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
         window: std::time::Duration, lost: Option<Uuid>,
-        custody_edep: &Option<u64>,
     ) -> Result<Self> {
         let head = rtdb_fold_persisted::catalog::roots::empty(database, catalogs);
         let mut meta = DbHead::clone(&head.meta);
         if let Some(lost) = lost { meta = meta.succeeding_loss(*lost.as_bytes()); }
-        let head = head.with_meta(Arc::new(meta.with_edep_at(Version(1), *custody_edep)?));
+        let head = head.with_meta(Arc::new(meta));
         let mut state = Self::over(head, catalogs, receipt_retention, Lsn(1), None).await?;
         state.stream_fixed = true;
         state.born_with_window(window)?;
@@ -2400,18 +2388,14 @@ impl Committed {
         let masks = Self::entry_masks(&entry, &batch);
         let frame_version = resolve_version(self, lsn, &entry)?;
         self.fold_witnesses(&entry)?;
-        let is_unwritten_birth = replay_w50_step::unwritten_birth(self.root.is_some(), lsn.0, self.log_floor.0);
-        // A stamped restore to the head decides nothing, and is the one control record that moves the head's cut.
-        let moves_cut = matches!(batch, Some(EntryBatch::Application(_))) || entry.sections.section(
-            <rtdb_fold_persisted::history::custody_edep::EdepHeadRestore as rtdb_storage_encoding::schema::Schema>::NAME,
-        ).is_some();
+        let moves_cut = matches!(batch, Some(EntryBatch::Application(_)));
         let standing = due.folded(moves_cut, frame_version.0);
         self.check_segment(lsn, segment, &entry)?;
         self.fold_genesis(lsn, frame_version, &entry, &admission)?;
         let mut effects = FrameEffects::default();
         for section in entry.sections.sections() {
             let family = Self::section_family(section)?;
-            self.fold_section(lsn, frame_version, segment, &entry, section, family, is_unwritten_birth,
+            self.fold_section(lsn, frame_version, segment, &entry, section, family,
                 &mut admission, &mut batch, &mut effects).await?;
         }
         self.fold_record(&entry, frame_version)?;
@@ -2493,7 +2477,7 @@ impl Committed {
 
     async fn fold_section(
         &mut self, lsn: Lsn, frame_version: Version, segment: FrameSegment, entry: &Entry<Record>,
-        section: &rtdb_storage_encoding::schema::Framed, family: SectionFamily, is_unwritten_birth: bool,
+        section: &rtdb_storage_encoding::schema::Framed, family: SectionFamily,
         admission: &mut Option<SchemaAdmitted>, batch: &mut Option<EntryBatch>, effects: &mut FrameEffects,
     ) -> Result<()> {
         use SectionFamily as Family;
@@ -2508,8 +2492,8 @@ impl Committed {
             Family::RootCovered | Family::RootPublish => self.fold_root_section(lsn, section, family, effects).await,
             Family::TxBatch => self.fold_tx_section(frame_version, batch, effects).await,
             Family::TableDefinitions | Family::ScopedHoldEdit | Family::FenceEdits | Family::InstantSeriesDelta | Family::SetGlobals | Family::OwnerCounterEdit
-            | Family::DecisionBinding | Family::TextWriteUpdates | Family::RowAddresses | Family::EdepHeadRestore | Family::CustodyEdep | Family::TextEraseCorrections =>
-                self.fold_owner_section(entry, family, frame_version, is_unwritten_birth),
+            | Family::DecisionBinding | Family::TextWriteUpdates | Family::RowAddresses | Family::TextEraseCorrections =>
+                self.fold_owner_section(entry, family),
         }
     }
 
@@ -2583,7 +2567,6 @@ impl Committed {
             let restored = self.transactions.head().restored(restore)?;
             let meta = restored.meta.as_ref().clone().with_restore_staging(predecessor, entry.sections.decode_section()?)?;
             let restored = restored.with_meta(Arc::new(meta));
-            let restored = restored.with_restored_custody_edep(frame_version, &entry.sections)?;
             self.install_restore_census(frame_version, restored).await?;
         }
         Ok(())
@@ -2793,7 +2776,7 @@ impl Committed {
     }
 
     fn fold_owner_section(
-        &mut self, entry: &Entry<Record>, family: SectionFamily, frame_version: Version, is_unwritten_birth: bool,
+        &mut self, entry: &Entry<Record>, family: SectionFamily,
     ) -> Result<()> {
         let carries = |family: SectionFamily| entry.sections.section(family.name()).is_some();
         match family {
@@ -2808,32 +2791,11 @@ impl Committed {
                     return Err(invalid("A transaction owner section requires its batch"));
                 }
             }
-            SectionFamily::EdepHeadRestore => self.fold_stamped_head(entry, frame_version, is_unwritten_birth)?,
-            SectionFamily::CustodyEdep => {
-                if !control_order::one_carrier(
-                    carries(SectionFamily::TxBatch), carries(SectionFamily::Restored), carries(SectionFamily::EdepHeadRestore),
-                ) {
-                    return Err(invalid("A custody dependency section requires one committing carrier"));
-                }
-            }
             _ => {
                 if !replay_step::text_erase_carrier_valid(carries(SectionFamily::TxBatch), carries(SectionFamily::LineageMask)) {
                     return Err(invalid("Text statistics erase evidence requires its transaction or inherited mask"));
                 }
             }
-        }
-        Ok(())
-    }
-
-    fn fold_stamped_head(&mut self, entry: &Entry<Record>, frame_version: Version, is_unwritten_birth: bool) -> Result<()> {
-        use rtdb_fold_persisted::history::custody_edep::EdepHeadRestore;
-        let (marker, cover) = EdepHeadRestore::read(&entry.sections)?
-            .ok_or_else(|| invalid("A stamped restore Beacon requires a restore order"))?;
-        if !replay_step::edep_head_restore_valid(entry.record == Record::Beacon, marker.cut.0, frame_version.0) {
-            return Err(invalid("A stamped restore Beacon must follow its cut"));
-        }
-        if !self.rooted(frame_version) {
-            self.transactions.fold_stamped_restore(frame_version, |head| head.with_stamped_restore_head(frame_version, cover, is_unwritten_birth))?;
         }
         Ok(())
     }
@@ -3204,40 +3166,6 @@ mod schema_admission_tests {
         assert_eq!(state.retained_bytes(), 8);
         state.trim_to(Lsn(4));
         assert_eq!(state.retained_bytes(), 0);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn a_stamped_restore_to_the_head_moves_its_cut_and_no_other_control_record_does() -> Result<()> {
-        use super::*;
-        use rtdb_fold_persisted::history::custody_edep::EdepHeadRestore;
-
-        let catalogs = crate::follower::tests::test_catalogs();
-        let head = rtdb_fold_persisted::catalog::roots::empty(Uuid::from_u128(42), &catalogs);
-        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await?;
-        let beacon = |sections| Entry {
-            record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::default(),
-            sections, fork: None, witnessed: Vec::new(),
-        };
-        let stamped = |cut, cover| EdepHeadRestore { cut: Version(cut), retry_digest: [7; 32] }.entry(cover).map(beacon);
-        let time = state.transactions.cut().system_time;
-
-        state.apply(Lsn(1), stamped(0, 11)?, 0).await?;
-        assert_eq!((state.transactions.cut().basis.position(), state.transactions.cut().system_time), (1, time));
-        state.apply(Lsn(2), beacon(rtdb_history::Entry::default()), 0).await?;
-        assert_eq!(state.transactions.cut().basis.position(), 1, "a bare Beacon leaves the cut");
-        state.apply(Lsn(3), stamped(2, 13)?, 0).await?;
-        assert_eq!((state.transactions.cut().basis.position(), state.transactions.cut().system_time), (3, time));
-        let index = Arc::clone(state.transactions.head().meta.index());
-        assert_eq!([0, 1, 2, 3].map(|at| index.edep_at(Version(at))), [None, Some(11), Some(11), Some(13)]);
-
-        let moves = |head: &rtdb_fold_persisted::history::DbHead| head.with_stamped_restore_head(Version(5), 17, false);
-        assert!(state.transactions.fold_control(moves).is_err(), "a control fold may not move the cut");
-        assert!(state.transactions.fold_stamped_restore(Version(4), moves).is_err(), "nor may the restore move it past its record");
-        assert!(state.transactions.fold_stamped_restore(Version(5), |head| Ok(head.clone())).is_err(), "nor leave it behind");
-        assert_eq!(state.transactions.cut().basis.position(), 3);
-        state.transactions.fold_stamped_restore(Version(5), moves)?;
-        assert_eq!(state.transactions.cut().basis.position(), 5);
         Ok(())
     }
 
@@ -4170,7 +4098,7 @@ mod stream_index_tests {
             parent, at: root_lsn.0, frontier: parent_version, root: root.digest, cut: ForkCut::Head,
             depth: 1, window, birth_time: Timestamp(200), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
             shared: None,
-            owed: Vec::new(), custody_edep: None, witnessed_floor: None,
+            owed: Vec::new(), witnessed_floor: None,
         });
         let birth = ColdImage::of(&cold, RootBasis::Fork { parent: Box::new(checkpoint) }).unwrap();
         put_birth_root(store, child, &birth, None).await.unwrap();

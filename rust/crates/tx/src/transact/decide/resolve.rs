@@ -34,7 +34,7 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
     }, *part);
     let (key, fingerprint) = resolution.retry();
     if !resolve_step::resolution_receipt(
-        request == &canonical_resolution(&resolution, request.custody_edep()?),
+        request == &canonical_resolution(&resolution),
         same_slot(key.key.as_bytes(), key.namespace, tx.receipt.key.as_bytes(), tx.receipt_namespace),
         tx.fingerprint == fingerprint, matches!(tx.receipt.outcome, Outcome::Then), tx.adapter_frame.is_some(),
         tx.admitted_at.0, tx.receipt.system_time.0,
@@ -54,9 +54,9 @@ fn check_resolution_metadata(tx: &ResolvedTransact) -> Result<()> {
     Ok(())
 }
 
-fn canonical_resolution(resolution: &FamilyResolution, dependency: Option<u64>) -> RecordedRequest {
+fn canonical_resolution(resolution: &FamilyResolution) -> RecordedRequest {
     let payload = resolve_step::request_payload(ADMISSION_DOMAIN, &resolution.admission());
-    RecordedRequest::order(payload, dependency)
+    RecordedRequest::order(payload)
 }
 
 pub(crate) fn decide_resolution<'v>(view: &View<'v>, resolution: &FamilyResolution, frame: Frame, now: Timestamp, legal_erasure_bound: std::time::Duration,
@@ -90,8 +90,6 @@ pub(crate) fn decide_resolution<'v>(view: &View<'v>, resolution: &FamilyResoluti
     let erase_by = Timestamp(crate::time_window::resolution_deadline(
         cut.system_time.0, erase_by.0, masks.family_due(issuer, erased_at).map(|due| due.0), first,
     ));
-    let dependency = masks.custody_edep(issuer, erased_at);
-    metadata.set_custody_edep(dependency, &effects);
     let receipt = Receipt {
         key: key.key.clone(),
         basis: cut.basis,
@@ -102,7 +100,7 @@ pub(crate) fn decide_resolution<'v>(view: &View<'v>, resolution: &FamilyResoluti
         adapter: None,
         reservation_guard: None, decision: None,
     };
-    let request = canonical_resolution(resolution, dependency);
+    let request = canonical_resolution(resolution);
     let tx = ResolvedTransact {
         receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
         fingerprint,
@@ -162,7 +160,7 @@ mod tests {
                 outcome: Outcome::Then, replayed: false, erasure: Some(Timestamp(40)), adapter: None,
                 reservation_guard: None, decision: None,
             },
-            fingerprint, receipt_namespace: key.namespace, request: Some(canonical_resolution(&resolution, None)),
+            fingerprint, receipt_namespace: key.namespace, request: Some(canonical_resolution(&resolution)),
             effects: vec![Effect::FamilyErase { issuer: [1; 16], position: 5, units: vec![[3; 32]], part: 0, more: false }],
             metadata: Metadata::default(), receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
             admitted_at: Timestamp(30), census_moment: Timestamp(30), adapter_frame: None,
@@ -189,7 +187,7 @@ mod tests {
         let part = FamilyResolution { budget: 1, ..FamilyResolution::new([2; 16], resolution.erase.clone(), 1) };
         let (key, fingerprint) = part.retry();
         assert_eq!((key.clone(), fingerprint), FamilyResolution::new([2; 16], resolution.erase.clone(), 1).retry(), "a smaller part is the same part");
-        (tx.receipt.key, tx.fingerprint, tx.request) = (key.key, fingerprint, Some(canonical_resolution(&part, None)));
+        (tx.receipt.key, tx.fingerprint, tx.request) = (key.key, fingerprint, Some(canonical_resolution(&part)));
         validate_admission(&tx)?;
         tx.receipt.key = RetryIdentity::perpetual([9; 16])?;
         assert!(validate_admission(&tx).is_err());
@@ -213,7 +211,7 @@ mod tests {
                         outcome: Outcome::Then, replayed: false, erasure: Some(Timestamp(40)), adapter: None,
                         reservation_guard: None, decision: None,
                     },
-                    fingerprint, receipt_namespace: key.namespace, request: Some(canonical_resolution(&resolution, None)),
+                    fingerprint, receipt_namespace: key.namespace, request: Some(canonical_resolution(&resolution)),
                     effects: vec![Effect::FamilyErase { issuer: [1; 16], position: 5, units: vec![[3; 32]], part, more: false }],
                     metadata: Metadata::default(), receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
                     admitted_at: Timestamp(30), census_moment: Timestamp(30), adapter_frame: None,
@@ -231,17 +229,14 @@ mod tests {
     }
 
     #[test]
-    fn internal_resolution_requests_keep_their_payload_with_or_without_a_dependency() -> Result<()> {
+    fn internal_resolution_requests_keep_their_payload() -> Result<()> {
         let admission = proto::ResolutionAdmission {
             issuer: Some(vec![1; 16]), position: Some(2), units: vec![vec![3; 32]], part: None, member: Some(vec![4; 16]),
         }.encode_to_vec();
         let payload = [ADMISSION_DOMAIN, &admission].concat();
-        for dependency in [None, Some(4)] {
-            let request = RecordedRequest::order(payload.clone(), dependency);
-            assert_eq!(request.custody_edep()?, dependency);
-            assert_eq!(request.payload()?, payload.as_slice());
-            assert!(request.decode().is_err(), "An internal resolution cannot decode as a client request");
-        }
+        let request = RecordedRequest::order(payload.clone());
+        assert_eq!(request.payload()?, payload.as_slice());
+        assert!(request.decode().is_err(), "An internal resolution cannot decode as a client request");
         Ok(())
     }
 }

@@ -186,9 +186,6 @@
 -- A retry binds the scoped key, intent, lineage, fence premises and custody.
 -- At a comparable occupied slot, agreement with symbolic retry requires separation only for the two different requests under comparison.
 -- Fingerprint equality alone never establishes the database, anchor, namespace or principal-scoped retry key.
--- R123 binds an optional custody dependency to the same decision fingerprint.
--- When a successful decision writes rows, each participating owner records the stamp beside the batch that reached it.
--- Replay requires the associated section precisely where the authenticated request and the owner's effects call for it.
 -- Each part's claims enter the authenticated part body and apply to the whole batch of the assembled publication.
 -- The ordered owner compares a keyed Submit's retained receipt before checking its current fence incarnation or enrollment.
 -- The retained slot gives replay, conflict, expiration or unverifiability under the existing canonical comparison and witnessed retention rule.
@@ -914,7 +911,7 @@ entity TypedRecord {
     -- The journal of an embedded engine installs a recorded decision in the same way.
     -- The v6 decided submission carries the native changes once. A host schema directory is never a second source of events.
     -- A record holds no predicate of a guard, only a commitment to it, so a predicate that admission refuses since changes no replay, and its retry key still answers.
-    -- The canonical fingerprint is the ordered submission fingerprint of what the record keeps of its request: the submit, manifest and intent, fence premises, custody dependency and client admission commitment.
+    -- The canonical fingerprint is the ordered submission fingerprint of what the record keeps of its request: the submit, manifest and intent, fence premises and client admission commitment.
     -- Separate commitments bind the guards and the ordered mutations.
     -- Replay uses the recorded verdict without judging guards at a later predecessor.
     -- The decision's read scope and write labels are request-local and enter neither the canonical request, its record nor the fingerprint.

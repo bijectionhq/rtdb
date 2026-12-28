@@ -523,15 +523,12 @@
 -- Logkeeper authenticates the retained tip and quorum at the current segment's exact cut and commits the Park by its ordinary seal comparison.
 -- A lost comparison can settle only the identical posted record. This operation never opens a writer.
 -- A seal read at a later version remains available for settling the older request.
--- The same ticket authorizes a private birth under the working genesis and publication of its matched parked image.
+-- The same ticket authorizes publication of the matched parked image.
 -- The scoped head and Park preparation share one cut prefix. Its descriptor is 128 plus the payload length in eight-byte words.
 -- The optional fields occur in descending width. Digest, pending position and time, and recorded time occupy four, two and one words.
 -- At position zero Park records the empty cut. At other positions Park refuses a pending time.
--- Only a private Park with a frame digest admits a suffix. A private genesis stamp uses that suffix for its birth.
--- The exact segment, frame digest, singleton batch and the masking mark of the replaced annex are checked again at the head comparison.
--- One conditional write of the live head installs both the birth and parked image. An ordinary public birth never edits a mark or a manifest.
+-- A prepared Park cut rejects any suffix.
 -- A private publication appends one physical position and uses the last seal at the parked successor version.
--- With an unchanged last masking position, a dependency stamp retains the predecessor epoch.
 -- A rewind masks the new position and exposes the first private seal epoch, the original base version plus one.
 -- Its singleton batch begins at that position, covers it from the previous parked through and ends at the new parked chain.
 -- The recorded cut must agree with the cap time and frame digest in the verified opening.

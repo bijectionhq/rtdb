@@ -1,10 +1,10 @@
 syntax = "proto3";
 
-package rtdb.admin.observation.v1;
+package rtdb.peer.observation.v1;
 
-import "admin/administration.proto";
-import "admin/heads.proto";
-import "admin/lifecycle.proto";
+import "peer/administration.proto";
+import "peer/heads.proto";
+import "peer/lifecycle.proto";
 import "v1/outcome.proto";
 import "v1/types.proto";
 // ServingScope.

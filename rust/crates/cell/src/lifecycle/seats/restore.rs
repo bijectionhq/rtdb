@@ -21,7 +21,6 @@ struct Ordered {
     target: TerminalCut,
     admitted: AdmittedRestore,
     retry_digest: [u8; 32],
-    custody_edep: Option<u64>,
 }
 
 /// Acts for [`settle_run`] on one parked head, under the caller's turn.
@@ -116,7 +115,7 @@ impl SettlePort<'_> {
             let reader = seats.databases.reader_database(DatabaseId::from(db.0)).await?;
             return Ok(reader.settle_standing_restore(&self.log, Some(standing)).await?.is_some());
         };
-        let Ordered { version, target, retry_digest, custody_edep, .. } = *order;
+        let Ordered { version, target, retry_digest, .. } = *order;
         let predecessor = self.observed()?.writer_epoch;
         let successor_epoch = next_u64(version,
             || Anomaly::from_code(rtdb_cell_registers::errors::RESTORE_EPOCH, "The restore head version is exhausted"))?;
@@ -133,7 +132,7 @@ impl SettlePort<'_> {
         let reader = seats.databases.reader_database(DatabaseId::from(db.0)).await?;
         // The writer marks every refusal behind a record, and every refusal where one can stand. A lost answer is open by its kind.
         let (head, restored) = crate::lifecycle::own_write(
-            reader.restore_cold_cut(&self.log, target, HeadVersion(version), scope_change, custody_edep, Some(standing)),
+            reader.restore_cold_cut(&self.log, target, HeadVersion(version), scope_change, Some(standing)),
             |answer| matches!(answer, Err(refused) if refused.effect() == OutcomeEffect::NotApplied),
         ).await?;
         self.sealed = Some((head, predecessor));
@@ -146,7 +145,6 @@ struct AnswerPort<'a> {
     seats: &'a Seats,
     db: Db,
     retry_digest: [u8; 32],
-    stamp: Option<rtdb_writer::RecordedHeadRestore>,
     rewind: Option<rtdb_writer::RecordedRestore>,
 }
 
@@ -157,7 +155,6 @@ impl AnswerPort<'_> {
         let Self { seats, db, .. } = *self;
         let log = seats.log(db);
         Ok(match ask {
-            Ask::Stamp => Told::Yes(self.read_stamp(log).await?),
             Ask::Rewind => Told::Yes(self.read_rewind(log).await?),
             // A head that cannot be read now says nothing of the timers. Only an ended, removed or moved database owes none here.
             Ask::Keeps => Told::Yes(match log.head().await {
@@ -173,13 +170,6 @@ impl AnswerPort<'_> {
 }
 
 impl AnswerPort<'_> {
-    async fn read_stamp(&mut self, log: DatabaseLog) -> Result<bool> {
-        let Self { seats, db, retry_digest, .. } = *self;
-        let reader = seats.databases.reader_database(DatabaseId::from(db.0)).await?;
-        self.stamp = reader.recorded_stamped_head(log, retry_digest).await?;
-        Ok(self.stamp.is_some())
-    }
-
     async fn read_rewind(&mut self, log: DatabaseLog) -> Result<bool> {
         let Self { seats, db, retry_digest, .. } = *self;
         let reader = seats.databases.reader_database(DatabaseId::from(db.0)).await?;
@@ -278,11 +268,10 @@ impl Seats {
         target: TerminalCut,
         admitted: AdmittedRestore,
         retry_digest: [u8; 32],
-        custody_edep: Option<u64>,
     ) -> Result<SealOutcome> {
         // The writer compares a named time with the recorded one before it writes the restore record.
         let job = Job::New { expected: version, ends: admitted.ends_suspension(), timed: target.time_micros.is_some() };
-        let order = Ordered { version, target, admitted, retry_digest, custody_edep };
+        let order = Ordered { version, target, admitted, retry_digest };
         let (head, writer_epoch) = self.settle(db, job, Some(order)).await?.ok_or_else(astray)?;
         Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: writer_epoch.0 })
     }
@@ -353,37 +342,19 @@ impl Seats {
     /// Reads the recorded restore receipt (including its cut proof and marker seal) for `retry_digest`, if
     /// storage already recorded that restore for `db`.
     pub async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<RestoreReceipt>> {
-        let port = AnswerPort { seats: self, db, retry_digest, stamp: None, rewind: None };
+        let port = AnswerPort { seats: self, db, retry_digest, rewind: None };
         let Ok((end, port)) = drive(lent(answer_run::begin(), port), |(ask, mut port)| async move {
             let told = port.answer(ask).await.unwrap_or_else(answer_run::Told::Failed);
             Ok::<_, Infallible>((told, port))
         }).await;
         let recorded = match end {
             Ok(answer_run::Shown::Nothing) => return Ok(None),
-            Ok(answer_run::Shown::Stamp) => {
-                let recorded = port.stamp.ok_or_else(astray)?;
-                return Ok(Some(self.stamped_receipt(db, &recorded)));
-            }
             Ok(answer_run::Shown::Rewind) => port.rewind.ok_or_else(astray)?,
             Err(answer_run::Refusal::Failed(error)) => return Err(error),
             Err(answer_run::Refusal::Stray) => return Err(astray()),
         };
         rewound_receipt(recorded).map(Some)
     }
-
-    /// The receipt of a restore that stamped the head of `db` where it stood.
-    fn stamped_receipt(&self, db: Db, recorded: &rtdb_writer::RecordedHeadRestore) -> RestoreReceipt {
-        let scope = ServingScope {
-            r#ref: ScopeRef { database_id: db, writer_epoch: recorded.serving_epoch },
-            pool: self.pool.clone(),
-            cell: self.cell.clone(),
-        };
-        RestoreReceipt {
-            predecessor: scope.clone(), successor: scope, restored: None,
-            marker_home_lsn: Some(rtdb_storage_encoding::coord::Lsn(recorded.at)),
-        }
-    }
-
 
     pub(in crate::lifecycle) async fn kept_seal(&self, db: Db, named: Option<EvidenceDigest>) -> Result<Option<KeptSeal>> {
         crate::kept_seal::read(&self.log(db), named).await
@@ -540,7 +511,6 @@ fn rewound_receipt(recorded: rtdb_writer::RecordedRestore) -> Result<RestoreRece
             sealed_restore: recorded.sealed_restore,
         }),
         // A cold restore is one log's (SHARD-v2 R60 S7: the fields of a restore of shards stay absent).
-        marker_home_lsn: None,
     };
     Ok(receipt)
 }

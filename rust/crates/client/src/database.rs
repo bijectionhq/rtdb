@@ -192,7 +192,7 @@ impl HostedDatabase {
         let verify = verify != Verify::No;
         rtdb_adapter_api::v1::QueryRequest {
             identity: Some(rtdb_adapter_api::v1::query_request::Identity::of(Some(self.id_bytes()))), selector: answers::selector(at).to_wire(),
-            database: self.config.name.clone(), writer_epoch: None,
+            database: self.config.name.clone(),
             expect_versions: expected.map(typed::table_versions::expectation_to_wire),
             require_cut_evidence: verify, signed_cut: verify.then(proto::SignedCutRequest::default),
             ..Default::default()
@@ -525,7 +525,7 @@ impl Database for HostedDatabase {
 
     async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<rtdb_client_api::Cut>, Anomaly> {
         let message = proto::AdvanceRetentionFloorRequest {
-            database_id: self.id_bytes(), database: self.config.name.clone(), writer_epoch: None,
+            database_id: self.id_bytes(), database: self.config.name.clone(),
             floor: Some(floor.0),
         };
         let raised = self.repeated(|| self.in_time(async {
@@ -552,7 +552,7 @@ impl Database for HostedDatabase {
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> {
         let message = rtdb_adapter_api::v1::QueryRequest {
             identity: Some(rtdb_adapter_api::v1::query_request::Identity::of(Some(self.id_bytes()))), selector: typed::ReadAt::Head.to_wire(),
-            database: self.config.name.clone(), writer_epoch: None, ..Default::default()
+            database: self.config.name.clone(), ..Default::default()
         };
         self.repeated(|| self.in_time(async {
             let request = self.admitted(message.clone()).await?;

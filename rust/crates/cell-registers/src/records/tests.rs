@@ -152,7 +152,7 @@ fn one_log_receipt() -> RestoreReceipt {
         pool: Pool::new("p1"),
         cell: Cell::new("c1"),
     };
-    RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None, marker_home_lsn: None, }
+    RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None, }
 }
 
 #[test]

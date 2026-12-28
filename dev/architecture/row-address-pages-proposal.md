@@ -167,7 +167,6 @@ With a window of 100 years neither moves, so what only they trim is never trimme
 | Instant series | visibility and retained edit indexes | raise, read floor, erase of the units | [format 35](storage.md#instant-series-value-pages) stores payloads separately |
 | Versions of globals (`GlobalGenerations`) | about 5 bytes for each `SetGlobal` | **nothing** | 160 MB a year, if each commit sets one ([row 65](format-changes-before-first-data.md)) |
 | Owner counters | each add and each settlement keeps an image, about 30 bytes | raise | 1 GB a year, if each commit counts |
-| Cover of custody (`CustodyEdepHistory`) | about 10 bytes for each rise of the dependency | raise | small: it rises with erases and imports |
 | Kept counts of erased rows | one for each projection, place and time of an erase | read floor | with erases only |
 | Copies held for an erase (`held_copies`) | one for each preparation of an erase | raise | with erases only |
 | Applied erases of a fork family | one for each erase of another member | raise | with erases only |

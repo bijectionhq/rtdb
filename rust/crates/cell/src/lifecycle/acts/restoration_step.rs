@@ -7,13 +7,6 @@
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (dependency is Some),
-))]
-pub(crate) fn records_custody(dependency: Option<u64>) -> bool {
-    dependency.is_some()
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (busy == Some(true)),
 ))]
 pub(crate) fn settle_hidden(busy: Option<bool>) -> bool {

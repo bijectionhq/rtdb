@@ -922,7 +922,7 @@ impl WriterHandle {
         self.adapter_submit_with_fences(
             epoch, principal, submit, grant, visibility,
             Default::default(), None, AdapterSubmitOptions::default(),
-            Default::default(), None,
+            Default::default(),
         ).await
     }
 
@@ -934,14 +934,14 @@ impl WriterHandle {
         turn: rtdb_typed_model::reservation::Turn, work: Option<rtdb_typed_engine::submit::SubmitWork>, options: AdapterSubmitOptions,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_with_fences(epoch, principal, submit, grant, visibility, turn, work, options,
-            Default::default(), None).await
+            Default::default()).await
     }
 
     pub async fn adapter_submit_with_fences(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed_model::submit::Submit,
         grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         turn: rtdb_typed_model::reservation::Turn, work: Option<rtdb_typed_engine::submit::SubmitWork>, options: AdapterSubmitOptions,
-        fences: rtdb_tx_contract::premises::FencePremises, custody_edep: Option<u64>,
+        fences: rtdb_tx_contract::premises::FencePremises,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         maintenance_authority::require_public_submit(&submit).map_err(Anomaly::with_prior_use_unknown)?;
         let database = Uuid::from_bytes(self.database_id);
@@ -955,7 +955,6 @@ impl WriterHandle {
             .with_looked_up(Arc::clone(&looked_up))
             .with_span(options.span)
             .with_fence_premises(fences).map_err(|lack| Anomaly::from(lack).with_prior_use_unknown())?
-            .with_custody_edep(custody_edep).map_err(|lack| Anomaly::from(lack).with_prior_use_unknown())?
             .with_decision(super::bind_decision(self.buffers.object_store().keys().entropy().as_ref(), options.request).map_err(Anomaly::with_prior_use_unknown)?)
             .with_fence_actor(options.fence_actor.take())
             .with_append_mark(options.append.clone())

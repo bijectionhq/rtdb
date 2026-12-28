@@ -18,7 +18,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::kept_arm::{self, Answered, SubmissionKind};
 use super::{
-    CanonicalRequest, bind_custody_edep, bind_place, split_anchor, split_custody_edep,
+    CanonicalRequest, bind_place, split_anchor,
 };
 use crate::adapter::{arm_commitment, commitments};
 use crate::errors::invalid_record;
@@ -49,7 +49,6 @@ impl Answered {
 pub struct Recorded {
     pub(crate) key: RetryIdentity,
     anchor: Place,
-    custody_edep: Option<u64>,
     body: Body,
 }
 
@@ -221,12 +220,10 @@ impl Recorded {
         }
     }
 
-    pub(crate) fn custody_edep(&self) -> Option<u64> { self.custody_edep }
-
     pub(crate) fn anchor(&self) -> Place { self.anchor }
 
     pub(crate) fn retained_publication_intent(&self) -> Option<Digest> {
-        Some(crate::publication::retained_intent(self.submission()?.publication_intent?, self.custody_edep ))
+        self.submission()?.publication_intent
     }
 
     /// What a record of `request` keeps under `answered`. An ordinary request keeps no part, whatever its answer: `canonical`
@@ -234,7 +231,6 @@ impl Recorded {
     fn of(request: &GuardedWrite, canonical: &CanonicalRequest, answered: Answered) -> Result<Self> {
         Ok(Self {
             key: request.key.clone(), anchor: request.anchor,
-            custody_edep: request.adapter.as_ref().and_then(|adapter| adapter.custody_edep),
             body: Self::body_of(request, canonical, answered)?,
         })
     }
@@ -279,26 +275,23 @@ impl Recorded {
                 Body::Typed(submission) => Wire::Submission(submission.message()),
             }),
         }.encode_to_vec();
-        let payload = bind_custody_edep(payload, self.custody_edep);
         RecordedRequest(bind_place(payload, self.anchor))
     }
 
     fn decode(bytes: &[u8]) -> Result<Self> {
         use proto::recorded_request::Body as Wire;
         let (anchor, payload) = split_anchor(bytes);
-        let (custody_edep, payload) = split_custody_edep(payload)?;
         let message = proto::RecordedRequest::decode(payload).map_err(|_| invalid_record())?;
         let recorded = Self {
             key: RetryIdentity::decode_ledger_bytes(&required(message.key, "a request's key")?).map_err(|_| invalid_record())?,
             anchor,
-            custody_edep,
             body: match required(message.body, "a request's body")? {
                 Wire::Native(commitment) => Body::Native(array(commitment, "request commitment")?),
                 Wire::Submission(submission) => Body::Typed(Box::new(RecordedSubmission::of_message(submission)?)),
             },
         };
         // A part the message has no field for would be skipped above and is refused here.
-        if !step::custody_stands(custody_edep.is_some(), recorded.submission().is_some()) || recorded.encode().as_bytes() != bytes {
+        if recorded.encode().as_bytes() != bytes {
             return Err(invalid_record());
         }
         Ok(recorded)
@@ -332,18 +325,14 @@ impl RecordedRequest {
     }
 
     /// An order of the database's own, which names its subject and carries nothing a client wrote.
-    pub(crate) fn order(payload: Vec<u8>, custody_edep: Option<u64>) -> Self { Self(bind_custody_edep(payload, custody_edep)) }
+    pub(crate) fn order(payload: Vec<u8>) -> Self { Self(payload) }
 
     /// The place the request anchored its receipt at.
     pub fn anchor(&self) -> Place { split_anchor(&self.0).0 }
 
     pub(crate) fn payload(&self) -> Result<&[u8]> {
-        let payload = split_custody_edep(split_anchor(&self.0).1)?.1;
+        let payload = split_anchor(&self.0).1;
         Ok(payload)
-    }
-
-    pub(crate) fn custody_edep(&self) -> Result<Option<u64>> {
-        Ok(split_custody_edep(split_anchor(&self.0).1)?.0)
     }
 
     pub fn decode(&self) -> Result<Recorded> { Recorded::decode(&self.0) }
@@ -391,7 +380,7 @@ mod tests {
             let opened = recorded.decode().unwrap();
             let submission = opened.submission().unwrap();
             assert_eq!(submission.answered, answered);
-            assert_eq!(crate::adapter::recorded_fingerprint(submission, None, None).unwrap(), whole, "{answered:?}");
+            assert_eq!(crate::adapter::recorded_fingerprint(submission).unwrap(), whole, "{answered:?}");
             assert_eq!(opened.encode(), recorded);
         }
     }
@@ -419,7 +408,7 @@ mod tests {
                 assert_eq!(has(blinding.of_part(part).expose()), kept == Some(part), "{part:?} under {answered:?}");
             }
             let opened = recorded.decode().unwrap();
-            assert_eq!(crate::adapter::recorded_fingerprint(opened.submission().unwrap(), None, None).unwrap(), whole);
+            assert_eq!(crate::adapter::recorded_fingerprint(opened.submission().unwrap()).unwrap(), whole);
         }
         // The writer that decides a forwarded request needs the value.
         let reopened = GuardedWrite::decode_canonical_request(request.canonical_request().unwrap().as_bytes()).unwrap();

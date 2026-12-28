@@ -400,7 +400,7 @@ class ProtocolsShellTests(ShellCase):
             ("Data decodes the first tag before routing",
              "let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes, admitted.memory())?;", ""),
             ("Publish compares the client's tag commitment before any fresh effect",
-             "custody_edep, client_admission_tag.as_ref().map(ClientAdmissionTag::commitment),", "custody_edep, None,"),
+             "client_admission_tag.as_ref().map(ClientAdmissionTag::commitment),", "None,"),
             ("only the original tag permits a committed Submit replay",
              "send(&mut client, tagged(vec![0xff, 0, 4])).await;", "send(&mut client, request.clone()).await;"),
         ):
@@ -728,7 +728,7 @@ class ProtocolsShellTests(ShellCase):
             ("the data writer sees only its own unordered frame at the original charge",
              "DataFrame::Decode(size) => size", "DataFrame::Decode(_) => 0"),
             ("the data writer sees only its own unordered frame at the original charge",
-             "!transaction.fences.is_empty(), request.custody_edep.is_some()", "!transaction.fences.is_empty(), false"),
+             "!transaction.fences.is_empty()", "false"),
             ("a validation binds the receipt database and the exact head log, and never passes for a receipt of fences",
              "receipt.basis.database_id(), receipt.adapter.as_ref()", "database.0, receipt.adapter.as_ref()"),
             ("a validation binds the receipt database and the exact head log, and never passes for a receipt of fences",
@@ -2971,8 +2971,6 @@ class ProtocolsShellTests(ShellCase):
              "request.database.map(|id| u128::from_be_bytes(id.0)), u128::from_be_bytes(basis.database_id()),",
              ("None, u128::from_be_bytes(basis.database_id()),",)),
             ("a relay checks the cut of a peer's pages against the read and its certificate",
-             "observe_wire_edep(report, refusal.admitted_edep())?;", ("",)),
-            ("a relay checks the cut of a peer's pages against the read and its certificate",
              "check_relayed_page(asked, certified.as_ref(), page.cut.as_ref(), verbs::data::page_cut(page)?)?;", ("",)),
             ("the follower relay carries the certified basis separately from the query",
              "request.metadata_mut().insert_bin(READ_INDEX_HEADER, tonic::metadata::MetadataValue::from_bytes(&basis.to_bytes()));",
@@ -3033,26 +3031,6 @@ class ProtocolsShellTests(ShellCase):
                "        None"),)),
         ):
             self.check_rejected_replacements("certified-read-index", law, original, replacements)
-
-    def test_r103_registry_discovery_rejects_refusal_without_edep(self):
-        self.check_rejected_replacements(
-            "registry-discovery-edep", "R103 a refused live witness carries the report of its own discovery",
-            "                    Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &report))),\n                }",
-            ("                    Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &ReadReport::default()))),\n                }",),
-        )
-
-    def test_r103_read_reply_edep_mutants(self):
-        for law, original, mutant in (
-            ("R103 both live refusal exits carry examined evidence",
-             "yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work)));\n                    break;",
-             "yield reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true)));\n                    break;"),
-            ("R103 sealed and live refusals encode the same report maximum",
-             "attach_read_evidence(&mut refusal, work.evidence())", "Ok(())"),
-            ("R103 both live refusal exits carry examined evidence",
-             "yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work)));\n                return;",
-             "yield reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true)));\n                return;"),
-        ):
-            self.check_rejected_replacements("read-reply-edep", law, original, (mutant,))
 
     def test_r91_typed_place_hints(self):
         shell = "typed-place-hint"

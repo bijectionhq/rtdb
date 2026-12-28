@@ -15,8 +15,6 @@ use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 pub struct Order {
     /// The version that the database goes back to.
     pub target: u64,
-    /// The order carries a custody dependency, which needs a record of its own.
-    pub custody: bool,
 }
 
 pub enum Ask {
@@ -44,8 +42,6 @@ pub enum Reason {
     /// The cut lies past the head.
     PastHead,
     /// The order would end the suspension, but nothing is undone at the head.
-    AtHead,
-    /// The cut is not kept, or nothing proves it.
     NoCut,
 }
 
@@ -54,7 +50,7 @@ pub enum Told<R, S, E> {
     /// The receipt under the order's key, if one stands there.
     Receipt(Option<R>),
     /// The order is admitted over a head whose last version is `frontier`.
-    Admitted { frontier: u64, ends_suspension: bool },
+    Admitted { frontier: u64 },
     /// The act was refused for a reason that can last. Nothing was undone.
     Refused(Reason, E),
     Sealed(S),
@@ -79,8 +75,6 @@ pub enum Refusal<E> {
     Refused(E),
     /// The cut lies past the head. `greatest` is the last one that this order could name.
     PastHead { greatest: u64, frontier: u64 },
-    /// The order would end the suspension and undo nothing.
-    Suspended,
     Quarantined,
     /// An answer belongs to another step.
     Stray,
@@ -90,9 +84,7 @@ pub enum Refusal<E> {
 #[derive(Clone, Copy)]
 pub enum Way {
     PastHead { greatest: u64 },
-    Suspended,
     Unchanged,
-    /// The writer appends one record: a marker that undoes, or a stamp at the head.
     Record,
 }
 
@@ -128,18 +120,16 @@ pub uninterp spec fn own<R>(receipt: R) -> bool;
 /// After what was pending was settled, no receipt stood under the order's key.
 pub uninterp spec fn unrecorded() -> bool;
 /// The order names the last commit of the head, whose last version is `frontier`, or ends its suspension.
-pub uninterp spec fn admitted(frontier: u64, ends_suspension: bool) -> bool;
+pub uninterp spec fn admitted(frontier: u64) -> bool;
 /// The writer restored the database as `sealed` says.
 pub uninterp spec fn restored<S>(sealed: S) -> bool;
 /// Every repeat of the order is refused.
 pub uninterp spec fn barred() -> bool;
 
-pub open spec fn way_of(order: Order, frontier: u64, ends_suspension: bool) -> Way {
+pub open spec fn way_of(order: Order, frontier: u64) -> Way {
     if order.target > frontier {
-        Way::PastHead { greatest: if order.custody && ends_suspension && frontier > 0 { (frontier - 1) as u64 } else { frontier } }
-    } else if order.target == frontier && order.custody && ends_suspension {
-        Way::Suspended
-    } else if order.target == frontier && !order.custody {
+        Way::PastHead { greatest: frontier }
+    } else if order.target == frontier {
         Way::Unchanged
     } else {
         Way::Record
@@ -148,8 +138,8 @@ pub open spec fn way_of(order: Order, frontier: u64, ends_suspension: bool) -> W
 
 /// The order was admitted, and the head lets it go the way `undoes` says.
 pub open spec fn goes(order: Order, undoes: bool) -> bool {
-    exists|frontier: u64, ends: bool| #[trigger] admitted(frontier, ends)
-        && way_of(order, frontier, ends) == if undoes { Way::Record } else { Way::Unchanged }
+    exists|frontier: u64| #[trigger] admitted(frontier)
+        && way_of(order, frontier) == if undoes { Way::Record } else { Way::Unchanged }
 }
 
 pub open spec fn answered<R, S, E>(ask: Ask, told: Told<R, S, E>) -> bool {
@@ -160,7 +150,7 @@ pub open spec fn answered<R, S, E>(ask: Ask, told: Told<R, S, E>) -> bool {
             Some(receipt) => own(receipt),
             None => unrecorded(),
         },
-        (Ask::Judge, Told::Admitted { frontier, ends_suspension }) => admitted(frontier, ends_suspension),
+        (Ask::Judge, Told::Admitted { frontier }) => admitted(frontier),
         (Ask::Judge, Told::Refused(..)) => true,
         (Ask::Seal, Told::Sealed(sealed)) => restored(sealed),
         (Ask::Seal, Told::Refused(..)) => true,
@@ -208,7 +198,6 @@ pub open spec fn lasting<E>(order: Order, refusal: Refusal<E>) -> bool {
     match refusal {
         Refusal::Refused(_) => true,
         Refusal::PastHead { greatest, frontier } => greatest <= frontier < order.target,
-        Refusal::Suspended => order.custody,
         _ => false,
     }
 }
@@ -244,15 +233,11 @@ impl<R, S, E> Law<Ask, Told<R, S, E>, End<R, S, E>> for RestoreRun<S, E> {
 } // verus!
 
 /// What an admitted `order` asks of a head whose last version is `frontier`.
-#[cfg_attr(all(verus_keep_ghost, cell_model), verus_spec(out => ensures out == way_of(order, frontier, ends_suspension)))]
-pub fn way(order: Order, frontier: u64, ends_suspension: bool) -> Way {
-    // A stamp would move the head and undo nothing, so no restored head would end the suspension.
-    let stamps_suspended = order.custody && ends_suspension;
+#[cfg_attr(all(verus_keep_ghost, cell_model), verus_spec(out => ensures out == way_of(order, frontier)))]
+pub fn way(order: Order, frontier: u64) -> Way {
     if order.target > frontier {
-        Way::PastHead { greatest: if stamps_suspended && frontier > 0 { frontier - 1 } else { frontier } }
-    } else if order.target == frontier && stamps_suspended {
-        Way::Suspended
-    } else if order.target == frontier && !order.custody {
+        Way::PastHead { greatest: frontier }
+    } else if order.target == frontier {
         Way::Unchanged
     } else {
         Way::Record
@@ -269,26 +254,22 @@ pub fn begin<R, S, E>(order: Order) -> Step<R, S, E> {
 /// The way of an order that was admitted at `frontier`.
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_spec(out =>
     ensures
-        settled() && unrecorded() && admitted(frontier, ends_suspension) ==>
+        settled() && unrecorded() && admitted(frontier) ==>
             leads::<Ask, Told<R, S, E>, End<R, S, E>, RestoreRun<S, E>>(out, order),
         out matches Next::Ask(_, run) ==> run.rest() <= 5,
 ))]
-fn go<R, S, E>(order: Order, frontier: u64, ends_suspension: bool) -> Step<R, S, E> {
-    let undoes = match way(order, frontier, ends_suspension) {
+fn go<R, S, E>(order: Order, frontier: u64) -> Step<R, S, E> {
+    let undoes = match way(order, frontier) {
         Way::PastHead { greatest } => {
             let stage = Stage::Weighing(Refusal::PastHead { greatest, frontier });
             return Next::Ask(Ask::Weigh(Reason::PastHead), RestoreRun { order, stage, sealed: None });
-        }
-        Way::Suspended => {
-            let stage = Stage::Weighing(Refusal::Suspended);
-            return Next::Ask(Ask::Weigh(Reason::AtHead), RestoreRun { order, stage, sealed: None });
         }
         Way::Unchanged => false,
         Way::Record => true,
     };
     #[cfg(all(verus_keep_ghost, cell_model))]
     proof! {
-        if admitted(frontier, ends_suspension) {
+        if admitted(frontier) {
             assert(goes(order, undoes));
         }
     }
@@ -311,7 +292,7 @@ impl<R, S, E> Plan<Ask, Told<R, S, E>, End<R, S, E>> for RestoreRun<S, E> {
             (Stage::Recorded, Told::Receipt(Some(receipt)), _) => Next::Done(Ok(Answer::Recorded(receipt))),
             (Stage::Recorded, Told::Receipt(None), _) =>
                 Next::Ask(Ask::Judge, RestoreRun { order, stage: Stage::Judging, sealed: None }),
-            (Stage::Judging, Told::Admitted { frontier, ends_suspension }, _) => go(order, frontier, ends_suspension),
+            (Stage::Judging, Told::Admitted { frontier }, _) => go(order, frontier),
             (Stage::Judging, Told::Refused(reason, why), _) | (Stage::Sealing, Told::Refused(reason, why), None) =>
                 Next::Ask(Ask::Weigh(reason), RestoreRun { order, stage: Stage::Weighing(Refusal::Refused(why)), sealed: None }),
             (Stage::Sealing, Told::Sealed(sealed), None) =>

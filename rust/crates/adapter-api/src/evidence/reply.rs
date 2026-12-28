@@ -17,7 +17,7 @@ use super::reply_step::{self as step, ErasedForm, Refusal, UnsignedHeader};
 use super::request::DecisionRequest;
 
 use super::certificate::{AppliedOpening, exact_frame_at, required, told_cut};
-use crate::admin::observation::v1 as cell;
+use crate::peer::observation::v1 as cell;
 use crate::v1::tables as proto;
 
 const _: () = assert!(

@@ -125,7 +125,6 @@ impl DbHead {
             catalog: _, // kept: it names the source's root by digest, which nothing opens
             global_generations: _, // kept
             owner_counters: _, // kept
-            custody_edep: _, // kept
             revocations: _, // kept
             fence_floors: _, // the admissions were dropped above, the floors stay
             live: _, // kept
@@ -387,7 +386,6 @@ impl DbHead {
             catalog: _, // (2): the child's catalog folds its own records
             owner_counters: _, // (2): the parent delivers its own; the opener gives them to the successor of its loss
             global_generations, // (1): the definitions of named globals at the selected cut
-            custody_edep, // (1): the owner custody dependency history at the selected cut
             revocations: _, // The parent carries its terminal Control facts at the authenticated head.
             fence_floors: _, // (1): the parent's fence floors at its head, with fresh admission at birth
 
@@ -408,7 +406,6 @@ impl DbHead {
             erasure: self.fork_erasure(selected),
             grouped_expiry_carries: grouped_expiry_carries.through(selected),
             global_generations: global_generations.through(selected.basis.version()),
-            custody_edep: custody_edep.through(selected.basis.version()),
             live: live.clone(),
             table_versions: super::TableVersionHistory::inherited(table_versions.head().advanced_all()),
             index_rows: super::IndexRows::inherited(self.index_rows_whole()),

@@ -43,14 +43,6 @@ pub fn rewind_record_valid(
     masking && same_through && same_root && same_previous
 }
 
-/// Whether a decoded head-stamp record is an unmasked beacon carrying the expected marker.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (!masking && is_beacon && marker_matches),
-))]
-pub fn stamp_record_valid(masking: bool, is_beacon: bool, marker_matches: bool) -> bool {
-    !masking && is_beacon && marker_matches
-}
-
 /// Whether a parked restore base has a Cold checkpoint whose segment must be settled before claiming.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (is_cold && has_checkpoint)))]
 pub fn base_needs_settle(is_cold: bool, has_checkpoint: bool) -> bool {
@@ -69,12 +61,6 @@ pub fn cut_time_agrees(asked: Option<i64>, recorded: Option<i64>) -> bool {
         },
         None => true,
     }
-}
-
-/// Whether a public head at `recorded_lsn` already shows a stamp committed at `stamp_at`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (recorded_lsn >= stamp_at)))]
-pub fn head_shows_stamp(recorded_lsn: u64, stamp_at: u64) -> bool {
-    recorded_lsn >= stamp_at
 }
 
 /// Whether an observed sealed head stands at an unwoken birth root matching `root_lsn`.

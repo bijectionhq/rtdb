@@ -58,15 +58,6 @@ pub fn fence_time(read: Option<Option<i64>>) -> i64 {
     }
 }
 
-/// Whether a decoded record can hold the marker of a stamp, which is an unmasked beacon.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> !masking && beacon,
-))]
-pub fn can_mark(masking: bool, beacon: bool) -> bool {
-    !masking && beacon
-}
-
 /// Whether a refused order leaves nothing to give up. `standing` is none without scoped heads, which hold no mark, and else says whether a restore stands.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -82,10 +73,10 @@ pub fn leaves_nothing(standing: Option<bool>) -> bool {
 /// Whether this build knows the format of what a key holds.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        !out <==> !rewind && !stamp && !given_up,
+        !out <==> !rewind && !given_up,
 ))]
-pub fn knows_format(rewind: bool, stamp: bool, given_up: bool) -> bool {
-    rewind || stamp || given_up
+pub fn knows_format(rewind: bool, given_up: bool) -> bool {
+    rewind || given_up
 }
 
 /// Whether a log owes its head no restore. `scoped` is none without a seat, and else says whether a register keeps the head.

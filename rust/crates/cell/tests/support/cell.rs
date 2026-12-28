@@ -631,7 +631,6 @@ impl<L> Node<L> {
                 rtdb_domain::names::CellName::try_from(self.acts.cell().to_string())?, "rtdb", rtdb_domain::tenant::AccountIncarnation::ROOT,
             )?,
             claim: IdClaim::First,
-            custody_edep: None,
         };
         match self.acts.create(db, &name, created).await? {
             LifecycleOutcome::Created { database, .. } => Ok(database),

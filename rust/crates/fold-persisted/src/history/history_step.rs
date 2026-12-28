@@ -1,7 +1,7 @@
 //! Pure verified state-decision steps for `history.rs`.
 //!
 //! Covers changed-table and accelerator predicates, instant-series floor compaction and lineage-mask guards, erasure head bounds,
-//! checkpoint family claim checks, register claim disjointness, fold cut/time/edep
+//! checkpoint family claim checks, register claim disjointness, fold cut/time
 //! validation, and `HeadReader::wait_for_cut` verdicts.
 //!
 //! `verification/verus/w9_ffcb_steps` mounts this file and `rust/crates/fold-persisted` verifies it in place.
@@ -88,14 +88,6 @@ pub fn fold_cut_advances(same_db: bool, current_ver: u64, next_ver: u64) -> bool
     same_db && next_ver > current_ver
 }
 
-/// Whether an entry carrying `CustodyEdep` satisfies the requirement of riding with a restore.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (!has_edep || has_restored),
-))]
-pub fn fold_edep_valid(has_edep: bool, has_restored: bool) -> bool {
-    !has_edep || has_restored
-}
-
 /// Whether a folded entry's system time does not regress behind the current head's time.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (next_time >= current_time),
@@ -140,14 +132,3 @@ pub fn wait_cut_verdict(
     }
 }
 
-/// Maximum of four version watermarks used to bound checkpoint custody-edep history.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out >= a && out >= b && out >= c && out >= d,
-        out == a || out == b || out == c || out == d,
-))]
-pub fn checkpoint_edep_ceiling(a: u64, b: u64, c: u64, d: u64) -> u64 {
-    let ab = if a >= b { a } else { b };
-    let cd = if c >= d { c } else { d };
-    if ab >= cd { ab } else { cd }
-}

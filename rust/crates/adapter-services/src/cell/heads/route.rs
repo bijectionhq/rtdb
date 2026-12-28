@@ -1,4 +1,4 @@
-//! The adapter's batched head read (`rtdb.admin.v1.Admin/Heads`) on a node, for databases of any pool of its cell.
+//! Internal directory observations on the serving node.
 //!
 //! Each authorized database is answered from one head register observation. Parked evidence
 //! matches the cut of that observation.

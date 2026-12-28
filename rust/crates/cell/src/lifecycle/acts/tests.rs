@@ -146,17 +146,10 @@ impl HeadAuthority for Trace {
     }
 
     async fn base_under_lost_restore(
-        &self, _db: Db, lost: Option<&crate::decide::LossEvidence>, gives_up_counters: bool, damaged: Option<&str>,
+        &self, _db: Db, gives_up_counters: bool, damaged: Option<&str>,
     ) -> Result<Option<(u64, u64, Standing)>> {
         if let Some(refusal) = self.receipt_refusal.lock().clone().filter(|_| !gives_up_counters) { return Err(refusal); }
-        let keepers = self.lost_restore_keepers.lock().clone();
-        let named = match lost {
-            Some(lost) if !keepers.is_empty() && lost.keepers != keepers =>
-                return Err(Anomaly::from_code(rtdb_cell_registers::errors::LOSS_EVIDENCE, "the evidence names other keepers")),
-            Some(_) => !keepers.is_empty(),
-            None => false,
-        };
-        Ok((*self.pending_restore.lock() && (*self.lost_erase_entry.lock() || named
+        Ok((*self.pending_restore.lock() && (*self.lost_erase_entry.lock()
             || gives_up_counters && (damaged.is_some() || self.receipt_refusal.lock().is_some()))).then(|| self.standing.lock().clone()))
     }
 
@@ -909,7 +902,7 @@ async fn an_act_finishes_the_resume_that_broke_off_before_it_reads_the_head() {
                 };
                 records.create_named(acts.cell(), db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
                 records.bind_name(acts.cell(), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
-                acts.drop_database(db, &name("orders"), order, DropScope::Ordinary, None).await.unwrap();
+                acts.drop_database(db, &name("orders"), order, DropScope::Ordinary).await.unwrap();
             }
             // The restore itself needs a birth record, which this database has none of.
             _ => { let _ = acts.restore(db, restore_to(db, 5, 9)).await; }
@@ -971,7 +964,7 @@ async fn a_resume_that_no_writer_can_finish_is_withdrawn_by_a_suspend_and_a_drop
         admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: rtdb_cell_registers::records::DropOrigin::default(),
         basis: rtdb_cell_registers::records::DropBasis::Unbound,
     };
-    let dropped = acts.drop_database(db, &name("orders"), record, DropScope::Ordinary, None).await.unwrap();
+    let dropped = acts.drop_database(db, &name("orders"), record, DropScope::Ordinary).await.unwrap();
     assert!(matches!(dropped, LifecycleOutcome::Dropped { database, end_position: 10, .. } if database == db));
     assert!(trace.standing.lock().2.is_ended());
     *trace.lost_erase_entry.lock() = false;
@@ -1224,7 +1217,7 @@ fn restore_to(db: Db, position: u64, retry: u8) -> super::RestoreOrder {
         target: TerminalCut { position, time_micros: None },
         statement: RestoreStatement { restored: db, basis: rtdb_cell_registers::records::RestoreBasis::Standalone { last_commit: 10 } },
         sender: SuspensionParty::operator("operator"),
-        retry_digest: [retry; 32], custody_edep: None,
+        retry_digest: [retry; 32],
     }
 }
 
@@ -1246,7 +1239,7 @@ async fn a_hosted_create_with_no_committed_founder_cannot_birth_a_database() {
         let error = acts.act(LifecycleAct::Create {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             name: name("orders"), db, window: Duration::from_secs(60), custody: rtdb_history::disposal::Custody::Standalone, 
-            custody_edep: None, access: test_birth_access(&acts.cell, "alice"), claim,
+            access: test_birth_access(&acts.cell, "alice"), claim,
         }).await.unwrap_err();
         assert!(error.has_detail(public::FOUNDER_UNDECLARED));
         assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
@@ -1263,7 +1256,7 @@ async fn an_attempt_past_its_bound_writes_neither_a_birth_nor_its_record() {
     let create = || LifecycleAct::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         name: name("orders"), db, window: Duration::from_secs(60), custody: rtdb_history::disposal::Custody::Standalone, 
-        custody_edep: None, access: test_birth_access(&acts.cell, "alice"), claim: IdClaim::First,
+        access: test_birth_access(&acts.cell, "alice"), claim: IdClaim::First,
     };
     *trace.outlived.lock() = true;
     assert_eq!(acts.act(create()).await.unwrap_err().code, rtdb_cell_registers::errors::ACT_OUTCOME);
@@ -1284,7 +1277,7 @@ async fn create_births_cold_binds_the_name_and_reports_exact_before_answering_an
         records.create_founder_authority(&acts.cell, founder, &acts.pool, rtdb_domain::stale_work::StaleWorkBound::Undeclared, &control).await.unwrap();
     }
 
-    let created = acts.act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("orders"), db, window, custody: rtdb_history::disposal::Custody::Standalone, claim: IdClaim::First }).await.unwrap();
+    let created = acts.act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), name: name("orders"), db, window, custody: rtdb_history::disposal::Custody::Standalone, claim: IdClaim::First }).await.unwrap();
     assert_eq!(
         created,
         LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: Pool::new("p1"), birth_bytes: db.0.as_bytes().to_vec() }
@@ -1300,7 +1293,7 @@ async fn create_births_cold_binds_the_name_and_reports_exact_before_answering_an
     assert!(residency.get(db).is_none(), "a birth leaves no tenancy behind");
 
     trace.events.lock().clear();
-    let replayed = acts.act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("orders"), db, window, custody: rtdb_history::disposal::Custody::Standalone, claim: IdClaim::First }).await.unwrap();
+    let replayed = acts.act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), name: name("orders"), db, window, custody: rtdb_history::disposal::Custody::Standalone, claim: IdClaim::First }).await.unwrap();
     assert_eq!(replayed, created);
     assert_eq!(*trace.events.lock(), vec![format!("birth-replayed:{db}"), "exact:v1".into(), "hygiene".into()]);
 
@@ -1309,18 +1302,18 @@ async fn create_births_cold_binds_the_name_and_reports_exact_before_answering_an
     let another_creator = acts.act(LifecycleAct::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         access: test_birth_access(&acts.cell, "bob"),
-        custody_edep: None, name: name("orders"), db, window, custody: rtdb_history::disposal::Custody::Standalone, 
+        name: name("orders"), db, window, custody: rtdb_history::disposal::Custody::Standalone,
         claim: IdClaim::Again,
     }).await.unwrap_err();
     assert_eq!(another_creator.code, rtdb_cell_registers::errors::CLAIMED_ID_BOUND);
     assert!(trace.armed_births.lock().is_empty() && trace.events.lock().is_empty(), "refused before the timer and the root");
     assert_eq!(records.binding(&Cell::new("c1"), db).await.unwrap().unwrap().access, binding.access);
 
-    let other = acts.act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("billing"), db, window, custody: rtdb_history::disposal::Custody::Standalone, claim: IdClaim::First }).await.unwrap_err();
+    let other = acts.act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), name: name("billing"), db, window, custody: rtdb_history::disposal::Custody::Standalone, claim: IdClaim::First }).await.unwrap_err();
     assert_eq!(other.code, rtdb_cell_registers::errors::CLAIMED_ID_TAKEN);
 
     let taken = acts
-        .act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("orders"), db: Db(Uuid::from_u128(23)), window, custody: rtdb_history::disposal::Custody::Standalone, claim: IdClaim::First })
+        .act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), name: name("orders"), db: Db(Uuid::from_u128(23)), window, custody: rtdb_history::disposal::Custody::Standalone, claim: IdClaim::First })
         .await
         .unwrap_err();
     assert_eq!(taken.code.name, "rtdb/name-taken", "a name another database holds is never rebound by a birth");
@@ -1335,7 +1328,6 @@ async fn a_first_claim_is_born_only_where_nothing_used_the_id_and_a_retry_finish
     let create = |claim| LifecycleAct::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         access: test_birth_access(&acts.cell, "alice"),
-        custody_edep: None,
         name: name("orders"),
         db,
         window,
@@ -1346,7 +1338,7 @@ async fn a_first_claim_is_born_only_where_nothing_used_the_id_and_a_retry_finish
     records.create_founder_authority(&acts.cell, db, &acts.pool, rtdb_domain::stale_work::StaleWorkBound::Undeclared, &control).await.unwrap();
     let founder = records.open_founder_birth(&acts.cell, db, &acts.pool).await.unwrap();
     let salt = founder.birth_seed().unwrap().salt();
-    acts.heads.birth(db, BirthPlan::Created { founder, custody_edep: None, window },
+    acts.heads.birth(db, BirthPlan::Created { founder, window },
         rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(test_birth_access(&acts.cell, "alice").audience(), salt), BirthAdmission::Fresh).await.unwrap();
 
     let refused = acts.act(create(IdClaim::First)).await.unwrap_err();
@@ -1378,7 +1370,7 @@ async fn drop_brackets_the_end_seal_writes_drop_evidence_and_a_retry_finishes_th
     records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
 
     let dropped = acts
-        .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope: DropScope::Ordinary, lost: None })
+        .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope: DropScope::Ordinary })
         .await
         .unwrap();
     assert_eq!(dropped, LifecycleOutcome::Dropped { database: db, end_position: 10, record: record.clone() });
@@ -1391,7 +1383,7 @@ async fn drop_brackets_the_end_seal_writes_drop_evidence_and_a_retry_finishes_th
     let retry = DropRecord { admitted_at_micros: None, unreadable_by_micros: 999, counters: Default::default(), origin: rtdb_cell_registers::records::DropOrigin::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
     let retried = tokio::time::timeout(
         Duration::from_secs(5),
-        acts.act(LifecycleAct::Drop { name: name("orders"), db, record: retry, scope: DropScope::Ordinary, lost: None }),
+        acts.act(LifecycleAct::Drop { name: name("orders"), db, record: retry, scope: DropScope::Ordinary }),
     ).await.expect("the retry completes under its held turn").unwrap();
     assert_eq!(records.dropped(&Pool::new("p1"), db).await.unwrap(), Some(record));
     assert_eq!(retried, dropped);
@@ -1407,7 +1399,7 @@ async fn a_drop_ends_only_the_database_that_its_owner_listed_or_what_continues_i
 
     let [listed, next, last, foreign] = [50, 51, 52, 53].map(|id| Db(Uuid::from_u128(id)));
     let order = |dropped| LifecycleAct::Drop {
-        name: name("orders"), db: dropped, scope: DropScope::Ordinary, lost: None,
+        name: name("orders"), db: dropped, scope: DropScope::Ordinary,
         record: DropRecord {
             admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: DropOrigin::default(),
             basis: DropBasis::ordered(DropStatement {
@@ -1458,7 +1450,7 @@ async fn a_quarantined_database_is_dropped_only_by_an_explicit_drop_of_the_quara
     let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: rtdb_cell_registers::records::DropOrigin::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
 
     let refused = acts
-        .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope: DropScope::Ordinary, lost: None })
+        .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope: DropScope::Ordinary })
         .await
         .unwrap_err();
     assert_eq!(refused.code.name, rtdb_value::error::WRITER_QUARANTINED);
@@ -1469,12 +1461,12 @@ async fn a_quarantined_database_is_dropped_only_by_an_explicit_drop_of_the_quara
         DropScope::Quarantined { version: 3, evidence_digest: [9; 32] },
         DropScope::Quarantined { version: 4, evidence_digest: [8; 32] },
     ] {
-        assert!(acts.act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope, lost: None }).await.is_err());
+        assert!(acts.act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope }).await.is_err());
         assert!(trace.events.lock().is_empty());
     }
     let scope = DropScope::Quarantined { version: 4, evidence_digest: [9; 32] };
     let dropped = acts
-        .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope, lost: None })
+        .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope })
         .await
         .unwrap();
     assert_eq!(dropped, LifecycleOutcome::Dropped { database: db, end_position: 10, record: record.clone() });
@@ -1484,7 +1476,7 @@ async fn a_quarantined_database_is_dropped_only_by_an_explicit_drop_of_the_quara
         ("orders", DropScope::Quarantined { version: 5, evidence_digest: [9; 32] }),
         ("other", DropScope::Quarantined { version: 4, evidence_digest: [9; 32] }),
     ] {
-        let late = acts.act(LifecycleAct::Drop { name: name(named), db, record: record.clone(), scope, lost: None }).await.unwrap_err();
+        let late = acts.act(LifecycleAct::Drop { name: name(named), db, record: record.clone(), scope }).await.unwrap_err();
         assert!(late.is_gone(), "the database is dropped and in no quarantine: {late}");
     }
 }
@@ -2004,7 +1996,6 @@ async fn declared_loss_births_the_successor_then_ends_the_lost_database() {
     records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", lost, RouteClaim::Claim).await.unwrap();
 
     let request = LifecycleAct::DeclareLost {
-            custody_edep: None,
             name: name("orders"),
             db: lost,
             successor: (name("orders"), successor),
@@ -2051,7 +2042,7 @@ fn stated() -> rtdb_cell_registers::records::LossStated {
 
 fn loss_of(lost: Db, successor: Db, statement: &str) -> LifecycleAct {
     LifecycleAct::DeclareLost {
-        custody_edep: None, name: name("orders"), db: lost, successor: (name("orders"), successor), expected_version: 4,
+        name: name("orders"), db: lost, successor: (name("orders"), successor), expected_version: 4,
         window: Duration::from_secs(60),
         stated: stated(),
         evidence: crate::decide::LossEvidence {
@@ -2082,7 +2073,7 @@ async fn a_loss_whose_caller_stopped_after_the_seal_is_finished_by_any_later_cal
         records.bind_name(&cell, &pool, "orders", lost, RouteClaim::Claim).await.unwrap();
         let LifecycleAct::DeclareLost { evidence, window, .. } = loss_of(lost, successor, "terminated by the operator") else { unreachable!() };
         *trace.loss_evidence.lock() = Some(LossOrder {
-            name: name("orders"), successor_name: name("orders"), successor, window, custody_edep: None, evidence,
+            name: name("orders"), successor_name: name("orders"), successor, window, evidence,
             stated: stated(),
             born: Born { version: 1, lsn: 10, writer_epoch: 1, birth_bytes: Vec::new(), loss_cut: None },
         });
@@ -2126,7 +2117,7 @@ async fn a_repeated_create_frees_the_name_of_a_dropped_database_only() {
         let create = || LifecycleAct::Create {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             name: name("orders"), db, window: Duration::from_secs(60), custody: rtdb_history::disposal::Custody::Standalone, 
-            custody_edep: None, access: test_birth_access(&acts.cell, "alice"), claim: IdClaim::First,
+            access: test_birth_access(&acts.cell, "alice"), claim: IdClaim::First,
         };
         acts.act(create()).await.unwrap();
         trace.standing.lock().2 = Standing::Ended(end.clone());
@@ -2149,7 +2140,7 @@ async fn one_of_the_publication_and_the_timer_wins_the_head() {
     let create = || LifecycleAct::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         name: name("orders"), db, window: Duration::from_secs(60), custody: rtdb_history::disposal::Custody::Standalone, 
-        custody_edep: None, access: test_birth_access(&cell, "alice"), claim: IdClaim::First,
+        access: test_birth_access(&cell, "alice"), claim: IdClaim::First,
     };
     for timer_first in [false, true] {
         let (trace, acts, records, _) = harness((1, 0, Standing::at_birth()));
@@ -2338,7 +2329,7 @@ async fn an_act_settles_the_restore_another_caller_left() {
         admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: rtdb_cell_registers::records::DropOrigin::default(),
         basis: rtdb_cell_registers::records::DropBasis::Unbound,
     };
-    acts.act(LifecycleAct::Drop { name: name("orders"), db, record, scope: DropScope::Ordinary, lost: None }).await.unwrap();
+    acts.act(LifecycleAct::Drop { name: name("orders"), db, record, scope: DropScope::Ordinary }).await.unwrap();
 }
 
 /// The plan of either act reads the parked head under the restore and leaves the restore alone. The act ends it.
@@ -2386,47 +2377,11 @@ async fn a_drop_ends_a_database_under_a_restore_that_a_lost_erase_entry_keeps_fr
         admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: rtdb_cell_registers::records::DropOrigin::default(),
         basis: rtdb_cell_registers::records::DropBasis::Unbound,
     };
-    let order = async || acts.drop_database(db, &name("orders"), record.clone(), crate::lifecycle::desk::DropScope::Ordinary, None).await;
+    let order = async || acts.drop_database(db, &name("orders"), record.clone(), crate::lifecycle::desk::DropScope::Ordinary).await;
     let dropped = order().await.unwrap();
     assert!(matches!(dropped, LifecycleOutcome::Dropped { database, end_position: 10, .. } if database == db));
     assert!(!*trace.pending_restore.lock() && trace.standing.lock().2.is_ended());
     assert_eq!(order().await.unwrap(), dropped);
-}
-
-/// A stamp whose segment lost its keepers ends with its database only when the order carries evidence that names them. A
-/// read that proves nothing leaves the settlement's own refusal, and changes nothing.
-#[tokio::test]
-async fn a_drop_ends_a_database_under_a_stamp_only_with_evidence_of_its_lost_keepers() {
-    let db = Db(Uuid::from_u128(109));
-    let (trace, acts, records, _) = harness((4, 10, Standing::default()));
-    records.create_named(acts.cell(), db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
-    records.bind_name(acts.cell(), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
-    *trace.pending_restore.lock() = true;
-    *trace.lost_restore_keepers.lock() = vec![1, 2];
-    let record = rtdb_cell_registers::records::DropRecord {
-        admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: rtdb_cell_registers::records::DropOrigin::default(),
-        basis: rtdb_cell_registers::records::DropBasis::Unbound,
-    };
-    let order = async |keepers: Option<Vec<u128>>| {
-        let lost = keepers.map(|keepers| crate::decide::LossEvidence {
-            keepers, replaced: Vec::new(), terminated: vec!["i-1".into(), "i-2".into()], statement: "terminated by the operator".into(), confirmed: true,
-        });
-        acts.drop_database(db, &name("orders"), record.clone(), crate::lifecycle::desk::DropScope::Ordinary, lost).await
-    };
-    let settlement = order(None).await.unwrap_err();
-    assert_eq!(settlement.code, UNAVAILABLE);
-    assert_eq!(order(Some(vec![8, 9])).await.unwrap_err().code, rtdb_cell_registers::errors::LOSS_EVIDENCE);
-    *trace.receipt_refusal.lock() = Some(Anomaly::from_code(rtdb_blob::error::REMOTE, "the store does not answer"));
-    let unproven = order(Some(vec![1, 2])).await.unwrap_err();
-    assert_eq!(unproven.code, settlement.code);
-    let told = unproven.message.unwrap();
-    assert!(told.starts_with(settlement.message.as_deref().unwrap()) && told.ends_with("the store does not answer"), "{told}");
-    assert!(*trace.pending_restore.lock() && !trace.standing.lock().2.is_ended());
-
-    *trace.receipt_refusal.lock() = None;
-    let dropped = order(Some(vec![1, 2])).await.unwrap();
-    assert!(matches!(dropped, LifecycleOutcome::Dropped { database, end_position: 10, .. } if database == db));
-    assert_eq!(order(None).await.unwrap(), dropped, "a repeat finds its own End and needs no evidence");
 }
 
 /// A receipt or an entry that nobody can read now, and maybe never, keeps the database only until its owner gives the owed
@@ -2444,7 +2399,7 @@ async fn the_statement_ends_a_database_under_a_restore_that_cannot_be_judged() {
             admitted_at_micros: None, unreadable_by_micros: 77, counters: rtdb_cell_registers::records::DropCounters::ordered(abandoned),
             origin: rtdb_cell_registers::records::DropOrigin::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound,
         };
-        acts.drop_database(db, &name("orders"), record, crate::lifecycle::desk::DropScope::Ordinary, None).await
+        acts.drop_database(db, &name("orders"), record, crate::lifecycle::desk::DropScope::Ordinary).await
     };
     order(false).await.unwrap_err();
     assert!(*trace.pending_restore.lock() && !trace.standing.lock().2.is_ended());
@@ -2466,7 +2421,7 @@ async fn the_statement_ends_a_database_under_a_restore_over_a_damaged_root() {
             admitted_at_micros: None, unreadable_by_micros: 77, counters: rtdb_cell_registers::records::DropCounters::ordered(abandoned),
             origin: rtdb_cell_registers::records::DropOrigin::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound,
         };
-        acts.drop_database(db, &name("orders"), record, crate::lifecycle::desk::DropScope::Ordinary, None).await
+        acts.drop_database(db, &name("orders"), record, crate::lifecycle::desk::DropScope::Ordinary).await
     };
     for (cause, abandoned) in [
         (rtdb_blob::error::REMOTE, true), (rtdb_writer::errors::RESTORE_EVIDENCE, true), (rtdb_blob::error::CORRUPT_UNIT, false),

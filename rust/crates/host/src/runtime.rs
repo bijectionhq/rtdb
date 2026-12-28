@@ -500,8 +500,7 @@ impl ListenerSetup<'_> {
         }, admission.bearers().cloned(), settings.typed_read_time);
         let cell = rtdb_adapter_services::cell::service::Observations::new(
             rtdb_adapter_services::cell::service::CellRoutes {
-                lifecycle: config.adapter_lifecycle.clone(), heads: config.adapter_heads.clone(),
-                recovery_coverage: placed.recovery_coverage.take(),
+                heads: config.adapter_heads.clone(),
             },
         );
         #[cfg(feature = "native-api")]
@@ -523,7 +522,7 @@ impl ListenerSetup<'_> {
         rtdb_adapter_server::AdapterServer {
             rtdb: admission.admit(data),
             directory: admission.admit(cell.peer_directory()),
-            admin: admission.admit(admin.with_observations(cell)),
+            admin: admission.admit(admin),
         }.register(router);
     }
 

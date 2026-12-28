@@ -230,11 +230,6 @@ message SubmitRequest {
   reserved "external_tenure";
   reserved 24;
   reserved "tenancy_claims";
-  reserved 25;
-  reserved "edep_stamp";
-  reserved 26;
-  reserved "edep_cover";
-  optional uint64 custody_edep = 27;
   reserved 30, 31;
   reserved "dedicated_turn", "reserve_dedicated_turn_before_micros";
   reserved 33;

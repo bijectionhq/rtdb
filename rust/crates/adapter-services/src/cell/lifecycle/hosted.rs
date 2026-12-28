@@ -10,13 +10,13 @@ use bytes::Bytes;
 use rtdb_cell::lifecycle::placement::DatabaseCreate;
 use rtdb_cell::lifecycle::desk::{
     CallerScope, DeskReads, DropScope, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest,
-    LifecycleRequest, OrderRefused, OutsiderStep, OwnOrder, SealedView, TerminalReplay,
+    LifecycleRequest, OrderRefused, OutsiderStep, OwnOrder, TerminalReplay,
 };
 use rtdb_cell_records::gone_answer::HeadSeen;
 use rtdb_cell_registers::name::DatabaseName;
 use rtdb_cell_registers::standing::ReceiptKey;
 use rtdb_cell_registers::records::{
-    Cell, DatabaseEnd, Db, DropBasis, DropOrigin, DropStatement,
+    Cell, Db, DropBasis, DropOrigin, DropStatement,
     LifecycleOutcome, NamePlace, Pool, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
@@ -33,11 +33,10 @@ use rtdb_storage_encoding::coord::{TerminalCut, Version};
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, OutcomeEffect, Result};
 
 use rtdb_adapter_api::carried::{self, RestoredForm};
-use super::{Done, ForkedChild, Ordered, Request, custody_seal, hosted_step, reads::LifecycleReads};
-use super::suspension_step::{ScopeAnswer, Stands, scope_answer};
-use crate::protocol::proto::{Reason, Unsupported, refusal::{GoneCause}};
+use super::{Done, Ordered, Request, custody_seal, hosted_step, reads::LifecycleReads};
+use crate::protocol::proto::{Reason, Unsupported};
 use crate::protocol::proto::{self, Empty};
-use crate::protocol::{Outcome as Reply, SuspensionRead, lifecycle::{refusal, unavailable}, status::Refused};
+use crate::protocol::{Outcome as Reply, lifecycle::{refusal, unavailable}, status::Refused};
 
 
 pub(super) struct LifecycleApi {
@@ -102,7 +101,7 @@ impl LifecycleApi {
         frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
         replication: Replication,
     ) -> Arc<Self> {
-        let reads = Arc::new(LifecycleReads::new(DeskReads::new(Arc::clone(&desk)), pool.clone(), replication));
+        let reads = Arc::new(LifecycleReads::new(DeskReads::new(Arc::clone(&desk))));
         Arc::new(Self { desk, reads, pool, wall, placement, frame_facts, replication })
     }
 
@@ -167,6 +166,23 @@ impl LifecycleApi {
         }
     }
 
+    pub(super) async fn database_status(&self, caller: &CallerScope, database: Db) -> Reply<admin::DatabaseStatus> {
+        use admin::database_status::State;
+
+        let head = self.reads.desk.suspension(caller, &self.pool, database).await.map_err(|error| refusal(&error))?.ok_or_else(unavailable)?;
+        let state = match &head.view().standing {
+            Standing::Ended(_) => State::Ended,
+            Standing::Live { quarantine: Some(_), .. } => State::Quarantined,
+            Standing::Live { service, quarantine: None, .. } => match service {
+                Service::Serving { .. } => State::Serving,
+                Service::Suspending { .. } => State::Suspending,
+                Service::Suspended { .. } => State::Suspended,
+                Service::Resuming { .. } => State::Resuming,
+            },
+        };
+        Ok(admin::DatabaseStatus { database_id: database.0.as_bytes().to_vec(), state: state as i32 })
+    }
+
     /// The scope that serves `database` now.
     pub(super) async fn serving(&self, caller: &CallerScope, database: Db) -> Reply<proto::ServingScope> {
         let head = self.reads.desk.suspension(caller, &self.pool, database).await.map_err(|error| refusal(&error))?.ok_or_else(unavailable)?;
@@ -207,7 +223,6 @@ impl LifecycleApi {
         let (now, key) = self.receipt_key(caller, &order.retry_key).map_err(before)?;
         let parent = DatabaseName::parse(&order.parent.to_string()).map_err(|error| before(refusal(&error)))?;
         let request = LifecycleRequest::Fork {
-            custody_edep: None,
             parent,
             parent_db: order.parent,
             cut_position: order.at,
@@ -227,6 +242,7 @@ impl LifecycleApi {
         caller: &CallerScope,
         request: &admin::DeleteDatabaseRequest,
         statement: DropStatement,
+        writer_epoch: u64,
     ) -> Ordered<Done> {
         let before = Refused::before_order;
         let name = DatabaseName::parse(&request.name).map_err(|e| before(refusal(&e)))?;
@@ -234,7 +250,7 @@ impl LifecycleApi {
         let basis = DropBasis::ordered(statement, db).map_err(|e| before(refusal(&e)))?;
         let lo_micros = self.fork_time_lower(caller).await.map_err(|e| before(refusal(&e)))?;
         let record = self.desk.drop_record(lo_micros, DropOrigin {
-            caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: Some(request.writer_epoch),
+            caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: Some(writer_epoch),
         }, basis, rtdb_cell_registers::records::DropCounters::ordered(request.owed_counters_abandoned)).map_err(|e| before(refusal(&e)))?;
         let (now, key) = self.fresh_receipt_key(caller);
         let req = LifecycleRequest::Drop {
@@ -243,7 +259,6 @@ impl LifecycleApi {
             db,
             record,
             scope: DropScope::Ordinary,
-            lost: None,
         };
         let outcome = self.desk.admit(caller, &key, now, req).await.map_err(|error| Refused::open(refusal(&error)))?;
         self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e))))
@@ -347,7 +362,6 @@ impl LifecycleApi {
             target: req.target,
             statement: req.statement,
             sender: sender(caller, acts),
-            custody_edep: req.custody_edep,
         };
         self.require_reach_or_own_order(capability, creator, req.scope.database_id, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;
         if mode == proto::LifecycleMode::ReplayOnly {
@@ -493,25 +507,16 @@ impl LifecycleApi {
         Ok(Done::Created(proto::Created { database_id: wire(database), scope: Some(scope_proto(&scope)), audience_salt, birth }))
     }
 
-    async fn render_forked_outcome(
-        &self, child: &Db, writer_epoch: &u64, pool: &Pool, birth_bytes: &[u8], cell: &Cell,
-    ) -> Result<Done> {
-        let scope = ServingScope { r#ref: ScopeRef { database_id: *child, writer_epoch: *writer_epoch }, pool: pool.clone(), cell: cell.clone() };
-        Ok({
-            let sealed_birth = SealedBirth::decode_with_replication(birth_bytes, self.replication)?;
-            let birth = crate::protocol::seal_evidence::fork_birth(&sealed_birth)?;
-            let audience_salt = self.receipt_salt(*child).await;
-            Done::Forked(ForkedChild { child: *child, scope: scope_proto(&scope), birth, audience_salt })
-        })
-    }
-
     async fn render_outcome(&self, outcome: &LifecycleOutcome) -> Result<Ordered<Done>> {
         let cell = self.desk.cell();
         Ok(Ok(match outcome {
             LifecycleOutcome::Created { database, writer_epoch, pool, birth_bytes } =>
                 self.render_created_outcome(*database, *writer_epoch, pool, birth_bytes, cell).await?,
-            LifecycleOutcome::Forked { child, writer_epoch, pool, birth_bytes, .. } =>
-                self.render_forked_outcome(child, writer_epoch, pool, birth_bytes, cell).await?,
+            LifecycleOutcome::Forked { child, birth_bytes, .. } => {
+                let sealed = SealedBirth::decode_with_replication(birth_bytes, self.replication)?;
+                crate::protocol::seal_evidence::fork_birth(&sealed)?;
+                Done::Forked(*child)
+            }
             LifecycleOutcome::Dropped { database, record, .. } => {
                 Done::Dropped(proto::Dropped {
                     database_id: wire(*database),
@@ -613,54 +618,6 @@ fn render_resumed_outcome(
     }))
 }
 
-pub(super) fn told_end(db: Db, end: &DatabaseEnd) -> Reason {
-    crate::cell::heads::name_gone(rtdb_cell::head_evidence::NameGone::of_end(db, end))
-}
-
-fn standing_service_parts<'a>(
-    service: &'a Service, pool: &'a Pool,
-) -> (Stands, Option<(&'a SuspensionId, &'a SuspensionCut, &'a Pool)>) {
-    match service {
-        Service::Serving { .. } => (Stands::Serving, None),
-        Service::Suspending { identity, .. } => (Stands::Suspending { epoch: identity.writer_epoch }, None),
-        Service::Suspended { identity, fence, .. } =>
-            (Stands::Held { epoch: identity.writer_epoch }, Some((identity, fence, pool))),
-        Service::Resuming { identity, selected, .. } => (
-            Stands::Held { epoch: identity.writer_epoch },
-            Some((identity, &selected.fence, &selected.pool)),
-        ),
-    }
-}
-
-/// Answers for the scope `asked`. An epoch that was retired before the suspension that stands is gone: a caller that asks
-/// what became of its suspension must not be told that its scope still runs. That refusal carries the suspended scope, or the
-/// scope of the `current` epoch if nothing is suspended, so that nobody takes the database for an ended one. Whoever asks
-/// again for that scope is told how the database stands ([`scope_answer`]). Every later epoch than the suspended one is
-/// refused with the suspension, also the one that an erase under it wrote with.
-pub(super) fn render_standing_read(
-    asked: ScopeRef, seen: &SealedView, pool: &Pool, cell: &Cell, replication: Replication,
-) -> Result<Reply<SuspensionRead>> {
-    let (current, standing) = (seen.view().writer_epoch, &seen.view().standing);
-    let (service, quarantined) = match standing {
-        Standing::Live { service, quarantine, .. } => (service, quarantine.is_some()),
-        Standing::Ended(decision) => return Ok(Err(told_end(asked.database_id, &DatabaseEnd::decided(decision, None)))),
-    };
-    let (stands, held) = standing_service_parts(service, pool);
-    Ok(match (scope_answer(asked.writer_epoch, current, service.retired_through(), stands), held) {
-        (ScopeAnswer::Retired { in_force }, _) => Err(Reason::Gone(proto::refusal::Gone {
-            cause: GoneCause::Unspecified.into(), rescope: None,
-            current_scope: Some(placed_scope(ScopeRef { writer_epoch: in_force, ..asked }, pool, cell)),
-        })),
-        (ScopeAnswer::AnotherSuspension, Some((identity, fence, ..))) => Err(refusal(&identity.refusal(fence, pool, cell))),
-        (ScopeAnswer::Receipt, Some((identity, fence, pool))) => {
-            Ok(SuspensionRead::Suspended(render_suspension_receipt(identity, fence, seen.fence_seal(), pool, cell, replication)?))
-        }
-        (ScopeAnswer::Running, _) => Ok(SuspensionRead::Running(placed_scope(asked, pool, cell))),
-        (ScopeAnswer::NoWriter, _) if hosted_step::standing_quarantine_refused(true, quarantined) => Err(Reason::WriterQuarantined(Empty {})),
-        (ScopeAnswer::NoWriter | ScopeAnswer::NotYet, _) | (ScopeAnswer::AnotherSuspension | ScopeAnswer::Receipt, None) => Err(unavailable()),
-    })
-}
-
 fn told_cut(db: Db, cut: &SuspensionCut) -> proto::Cut {
     let told = cut.told();
     proto::Cut { database_id: wire(db), position: Some(told.position), time_micros: told.time_micros }
@@ -736,157 +693,5 @@ fn restore_cut_anchor(exact: &rtdb_history::lineage::restore::RestoredCutSeal) -
         sealed: custody_seal(Some(&exact.sealed))?,
         certificate: None,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rtdb_cell::lifecycle::desk::HeadView;
-    use rtdb_cell_registers::standing::TerminalDecision;
-
-    fn seen(writer_epoch: u64, standing: &Standing, seal: Option<&KeptSeal>) -> SealedView {
-        let view = HeadView { version: 3, position: rtdb_storage_encoding::coord::Lsn(0), time_micros: None, writer_epoch, standing: standing.clone() };
-        SealedView::of(view, seal.cloned()).unwrap()
-    }
-
-    /// The steps of a caller that asks for `asked` and then for the scope that each refusal names.
-    fn follow(asked: u64, current: u64, standing: &Standing) -> (Vec<u64>, Reply<SuspensionRead>) {
-        let (db, pool, cell) = (Db(uuid::Uuid::from_u128(1)), Pool::new("p"), Cell::new("c"));
-        let mut asked = vec![asked];
-        loop {
-            let scope = ScopeRef { database_id: db, writer_epoch: *asked.last().unwrap() };
-            let answer = render_standing_read(scope, &seen(current, standing, None), &pool, &cell, Replication::Standard).unwrap();
-            let named = match &answer {
-                Err(Reason::Gone(told)) => told.current_scope.as_ref(),
-                Err(Reason::Suspended(told)) => told.scope.as_ref(),
-                _ => None,
-            };
-            let Some(named) = super::super::placed_ref(named) else { return (asked, answer) };
-            asked.push(named.writer_epoch);
-            assert!(asked.len() < 4, "{asked:?} at {current} leads nowhere");
-        }
-    }
-
-    #[test]
-    fn a_refusal_that_names_a_scope_leads_to_where_the_database_stands() {
-        let serving = |retired_through| Standing::Live {
-            service: Service::Serving { retired_through, resumed: None }, quarantine: None, retired_move: None, unbound: false,
-        };
-        // Epoch 4 was suspended and resumed, 8 is suspended now, and two erases wrote as 10 and 12 under that suspension.
-        let suspended = |retired_through| {
-            let cut = SuspensionCut { head_position: 0, cut_version: Version(0), head_version: 9, time_micros: None, frame_digest: None };
-            Standing::Live {
-                service: Service::Suspended {
-                    identity: SuspensionId {
-                        database_id: uuid::Uuid::from_u128(1), writer_epoch: 8, retry_key: vec![9; 16],
-                        began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner"),
-                    },
-                    fence: cut, cut, verified_through: 0, non_erase_at: None, retired_through, relied_on: false, fence_sealed: None,
-                },
-                quarantine: None, retired_move: None, unbound: false,
-            }
-        };
-        for (current, retired) in [(8, 4), (10, 10), (12, 12)] {
-            let standing = suspended(retired);
-            for asked in 1..=13 {
-                let (steps, answer) = follow(asked, current, &standing);
-                assert!(matches!(answer, Ok(SuspensionRead::Suspended(_))), "{asked} at {current}");
-                assert_eq!(steps, if asked == 8 { vec![8] } else { vec![asked, 8] });
-            }
-        }
-        // The resume retired the epochs of the erases too. The serving scope is named again, not the one that was suspended.
-        for asked in 1..=14 {
-            let (steps, answer) = follow(asked, 14, &serving(12));
-            assert!(matches!(answer, Ok(SuspensionRead::Running(_))), "{asked}");
-            assert_eq!(steps, if asked <= 12 { vec![asked, 14] } else { vec![asked] });
-        }
-        // The writer that a resume seated was quarantined, which retires its own epoch 14.
-        let mut quarantined = serving(14);
-        if let Standing::Live { quarantine, .. } = &mut quarantined {
-            *quarantine = Some(rtdb_cell_registers::standing::Quarantine { evidence_digest: [7; 32], verified_through: None });
-        }
-        for asked in [8, 14] {
-            assert_eq!(follow(asked, 14, &quarantined).1, Err(Reason::WriterQuarantined(Empty {})), "{asked}");
-        }
-        assert_eq!(follow(8, 14, &serving(14)).1, Err(unavailable()), "a writer is not seated yet");
-        let (steps, answer) = follow(8, 14, &Standing::Ended(TerminalDecision::Dropped { end_position: 9 }));
-        assert!(steps == [8] && matches!(answer, Err(Reason::Gone(told)) if told.cause == i32::from(GoneCause::Dropped)));
-    }
-
-    fn standing_read_maps_suspended_and_serving_cleanly() {
-        let db = Db(uuid::Uuid::from_u128(1));
-        let pool = Pool::new("p");
-        let cell = Cell::new("c");
-        let identity = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: vec![9; 16], began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
-        let cut = SuspensionCut { head_position: 7, cut_version: Version(107), head_version: 6, time_micros: Some(7), frame_digest: Some([3; 32]) };
-        let writer = logkeeper_contract::Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
-        let segment = crate::protocol::seal_evidence::tests::genesis(&writer, 1, crate::protocol::seal_evidence::tests::empty());
-        let frame = crate::protocol::seal_evidence::tests::frame_at(&writer, &segment, 3, 7, 7, 100);
-        let kept = KeptSeal::of(&frame).unwrap();
-        let suspended = Standing::Live {
-            service: Service::Suspended { identity, fence: cut, cut, verified_through: 7, non_erase_at: None, retired_through: 0, relied_on: false, fence_sealed: Some(kept.digest().unwrap()) },
-            quarantine: None,
-            retired_move: None, unbound: false,
-        };
-        let read = render_standing_read(ScopeRef { database_id: db, writer_epoch: 4 }, &seen(4, &suspended, Some(&kept)), &pool, &cell, Replication::Standard).unwrap().unwrap();
-        let SuspensionRead::Suspended(receipt) = read else {
-            panic!("expected suspended read");
-        };
-        assert_eq!(receipt.fence_cut.as_ref().and_then(|c| c.position), Some(107), "the version, and not the log position");
-        assert_eq!(receipt.sealed, custody_seal(frame.witness.bytes().as_deref()).unwrap(), "the read answers the seal kept with the fence");
-        let told = receipt.cut_evidence.unwrap();
-        assert_eq!(told.anchor, Some(proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record {
-            frame_digest: Bytes::copy_from_slice(&frame.digest()),
-        })));
-        assert_eq!(told.frame, Some(crate::protocol::seal_evidence::frame_evidence(&frame.frame).unwrap()), "with the frame that states it");
-        assert_eq!(super::super::placed_ref(receipt.scope.as_ref()).map(|s| s.writer_epoch), Some(4));
-
-        let other = render_standing_read(ScopeRef { database_id: db, writer_epoch: 3 }, &seen(4, &suspended, Some(&kept)), &pool, &cell, Replication::Standard).unwrap();
-        assert!(matches!(other, Err(Reason::Suspended(_))), "a scope that is not the suspended one gets no receipt");
-
-        let Standing::Live { service: Service::Suspended { identity, fence, cut, fence_sealed, .. }, .. } = suspended.clone() else {
-            panic!("expected a suspension");
-        };
-        let resuming = Standing::Live {
-            service: Service::Resuming {
-                identity, retired_through: 4,
-                selected: Box::new(rtdb_cell_registers::standing::ResumeSelection {
-                    order: rtdb_cell_registers::standing::ResumeOrder {
-                        key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() }, fingerprint: [0; 32], retry_key: vec![7; 16],
-                    },
-                    pool: pool.clone(), fence, cut, verified_through: 7, successor_epoch: 8, fence_sealed, sealed: None,
-                    due: Default::default(),
-                }),
-            },
-            quarantine: None,
-            retired_move: None, unbound: false,
-        };
-        let read = |epoch| render_standing_read(ScopeRef { database_id: db, writer_epoch: epoch }, &seen(4, &resuming, Some(&kept)), &pool, &cell, Replication::Standard).unwrap();
-        assert!(matches!(read(4), Ok(SuspensionRead::Suspended(_))), "the suspension is answered until its resume is done");
-        assert!(matches!(read(3), Err(Reason::Gone(_))));
-        assert!(matches!(read(5), Err(Reason::Suspended(_))), "the receipt of one scope is no answer for another");
-
-        let resumed = suspended.after_restore(4).unwrap().expect("a restore ends the suspension");
-        let ended = render_standing_read(ScopeRef { database_id: db, writer_epoch: 4 }, &seen(5, &resumed, None), &pool, &cell, Replication::Standard).unwrap();
-        let Err(Reason::Gone(retired)) = ended else { panic!("the suspended epoch is retired, so its scope does not run") };
-        assert_eq!(super::super::placed_ref(retired.current_scope.as_ref()).map(|scope| scope.writer_epoch), Some(5), "the database lives");
-
-        let asked = ScopeRef { database_id: db, writer_epoch: 5 };
-        let running = render_standing_read(asked, &seen(5, &resumed, None), &pool, &cell, Replication::Standard).unwrap().unwrap();
-        let SuspensionRead::Running(scope) = running else {
-            panic!("expected running read");
-        };
-        assert_eq!(super::super::placed_ref(Some(&scope)).map(|s| s.writer_epoch), Some(5));
-
-        for (decision, cause) in [
-            (TerminalDecision::Dropped { end_position: 9 }, GoneCause::Dropped),
-            (TerminalDecision::Lost { successor: uuid::Uuid::from_u128(8), end_position: 9 }, GoneCause::Lost),
-        ] {
-            let Err(Reason::Gone(told)) = render_standing_read(asked, &seen(5, &Standing::Ended(decision), None), &pool, &cell, Replication::Standard).unwrap() else {
-                panic!("an ended database has no suspension");
-            };
-            assert_eq!(told.cause, i32::from(cause), "each end is told as what it is");
-        }
-    }
 }
 

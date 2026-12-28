@@ -91,10 +91,10 @@ pub(super) open spec fn normalized(through: u64, cut: RecordedCut) -> RecordedCu
     }
 }
 
-pub(super) open spec fn admissible(through: u64, private: bool, cut: RecordedCut, tail: Seq<u8>) -> bool {
+pub(super) open spec fn admissible(through: u64, cut: RecordedCut, tail: Seq<u8>) -> bool {
     &&& cut.pending is None
     &&& normalized(through, cut) == cut
-    &&& (tail.len() == 0 || (private && cut.frame_digest is Some))
+    &&& tail.len() == 0
 }
 
 proof fn signed(x: i64, y: i64)
@@ -224,44 +224,42 @@ pub(super) fn split(bytes: &[u8]) -> Option<(RecordedCut, &[u8])> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == admissible(through, private, cut, tail@),
+    ensures out == admissible(through, cut, tail@),
 ))]
-fn permitted(through: u64, private: bool, cut: RecordedCut, tail: &[u8]) -> bool {
+fn permitted(through: u64, cut: RecordedCut, tail: &[u8]) -> bool {
     cut.pending.is_none()
         && (through != 0 || (cut.time_micros.is_none() && cut.frame_digest.is_none()))
-        && (tail.is_empty() || (private && cut.frame_digest.is_some()))
+        && tail.is_empty()
 }
 
-/// A Park with no log position carries no frame evidence. Otherwise a
-/// staged attachment is meaningful only on a private cut with a digest.
+/// A Park records exactly one cut and carries no frame evidence at position zero.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Some <==> admissible(through, private, normalized(through, cut), tail@),
-        out matches Some(bytes) ==> bytes@ == body(normalized(through, cut)) + tail@,
+        out is Some <==> admissible(through, normalized(through, cut), Seq::empty()),
+        out matches Some(bytes) ==> bytes@ == body(normalized(through, cut)),
 ))]
-pub(super) fn prepare(through: u64, private: bool, cut: RecordedCut, tail: &[u8]) -> Option<Vec<u8>> {
+pub(super) fn prepare(through: u64, cut: RecordedCut) -> Option<Vec<u8>> {
     let cut = if through == 0 {
         RecordedCut { time_micros: None, frame_digest: None, pending: None }
     } else {
         cut
     };
-    if !permitted(through, private, cut, tail) { return None; }
+    if !permitted(through, cut, &[]) { return None; }
     let mut bytes = Vec::new();
     append(&mut bytes, cut);
-    bytes.extend_from_slice(tail);
     Some(bytes)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out matches Some((cut, tail)) ==> {
-            &&& bytes@ == body(cut) + tail@
-            &&& admissible(through, private, cut, tail@)
+        out matches Some(cut) ==> {
+            &&& bytes@ == body(cut)
+            &&& admissible(through, cut, Seq::empty())
         },
         forall |c: RecordedCut, suffix: Seq<u8>| bytes@ == #[trigger] (body(c) + suffix)
-            ==> (out is Some <==> admissible(through, private, c, suffix)),
+            ==> (out is Some <==> admissible(through, c, suffix)),
 ))]
-pub(super) fn reopen(through: u64, private: bool, bytes: &[u8]) -> Option<(RecordedCut, &[u8])> {
+pub(super) fn reopen(through: u64, bytes: &[u8]) -> Option<RecordedCut> {
     let decoded = split(bytes);
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -274,6 +272,6 @@ pub(super) fn reopen(through: u64, private: bool, bytes: &[u8]) -> Option<(Recor
         }
     }
     let (cut, tail) = decoded?;
-    if !permitted(through, private, cut, tail) { return None; }
-    Some((cut, tail))
+    if !permitted(through, cut, tail) { return None; }
+    Some(cut)
 }

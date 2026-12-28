@@ -1,4 +1,4 @@
-//! Pure Verus-verified transaction metadata, owner-section admission, custody-edep,
+//! Pure Verus-verified transaction metadata, owner-section admission,
 //! and entry-framing decisions for `tx/src/transact/entry.rs`.
 //!
 //! `verification/verus/w10_wte_steps` mounts this file and `rust/crates/tx` verifies it in place.
@@ -20,14 +20,13 @@ pub enum EntrySectionGate {
 /// Whether `Metadata` carries any stored owner-section edit.
 #[cfg_attr(verus_keep_ghost, verus_spec(has =>
     ensures
-        has == (has_non_staging || has_staging || has_custody_edep),
+        has == (has_non_staging || has_staging),
 ))]
 pub fn metadata_has_stored_edits(
     has_non_staging: bool,
     has_staging: bool,
-    has_custody_edep: bool,
 ) -> bool {
-    has_non_staging || has_staging || has_custody_edep
+    has_non_staging || has_staging
 }
 
 /// Whether `Metadata` carries any stored non-staging edit.
@@ -44,15 +43,6 @@ pub fn metadata_has_non_staging(
     has_counter: bool,
 ) -> bool {
     !defines_empty || has_hold || has_fence || has_globals || has_series || has_counter
-}
-
-/// Whether a transaction's effects or instant-series edits carry custody-edep coverage.
-#[cfg_attr(verus_keep_ghost, verus_spec(applicable =>
-    ensures
-        applicable == (writes_edep || !instant_edits_empty),
-))]
-pub fn custody_edep_applicable(writes_edep: bool, instant_edits_empty: bool) -> bool {
-    writes_edep || !instant_edits_empty
 }
 
 /// Whether `InstantSeriesDelta` is non-empty (has registrations or sample edits).
@@ -103,27 +93,6 @@ pub fn rows_owed_admitted(
     }
 }
 
-/// Whether a `CustodyEdep` section is valid on this transaction record.
-#[cfg_attr(verus_keep_ghost, verus_spec(valid =>
-    ensures
-        !has_edep ==> valid,
-        has_edep ==> (valid == ((writes_edep || !instant_edits_empty) && !is_refused && (has_adapter_frame || own_order))),
-))]
-pub fn custody_edep_valid(
-    has_edep: bool,
-    writes_edep: bool,
-    instant_edits_empty: bool,
-    is_refused: bool,
-    has_adapter_frame: bool,
-    own_order: bool,
-) -> bool {
-    if !has_edep {
-        true
-    } else {
-        (writes_edep || !instant_edits_empty) && !is_refused && (has_adapter_frame || own_order)
-    }
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(gate =>
     ensures
         (has_anchor_attempts) ==> (gate is ExtensionUnsupported),
@@ -140,22 +109,14 @@ pub fn entry_section_gate(has_anchor_attempts: bool) -> EntrySectionGate {
 /// Whether an entry lacking `TxBatch` illegally carries an orphaned transaction qualifier section.
 #[cfg_attr(verus_keep_ghost, verus_spec(orphan =>
     ensures
-        orphan == ((has_edep && !has_restored && !has_edep_restore)
-            || has_series || has_counter || has_binding),
+        orphan == (has_series || has_counter || has_binding),
 ))]
 pub fn orphan_qualifier_without_batch(
-    has_edep: bool,
-    has_restored: bool,
-    has_edep_restore: bool,
     has_series: bool,
     has_counter: bool,
     has_binding: bool,
 ) -> bool {
-    (has_edep && !has_restored && !has_edep_restore)
-        || has_series
-        || has_counter
-
-        || has_binding
+    has_series || has_counter || has_binding
 }
 
 /// Only the home owner may apply its counter edit through transaction metadata.

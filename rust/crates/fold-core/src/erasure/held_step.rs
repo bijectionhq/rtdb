@@ -20,8 +20,6 @@ pub struct Held {
     pub rows: usize,
     /// Entries: the position of each, twice, and until when work from before it is served.
     pub entries: usize,
-    /// Entries with a custody dependency.
-    pub custody: usize,
     /// Closed units, each with both of its deadlines.
     pub closed: usize,
     /// Erases that closed a unit, each with its legal deadline.
@@ -40,7 +38,7 @@ verus! {
 impl Held {
     /// All records together, without a bound.
     pub open spec fn total(self) -> nat {
-        self.rows as nat + self.entries as nat + self.custody as nat + self.closed as nat + self.erases as nat
+        self.rows as nat + self.entries as nat + self.closed as nat + self.erases as nat
             + self.erase_units as nat + self.resolutions as nat + self.parts as nat
     }
 }
@@ -56,7 +54,7 @@ impl Held {
             self.total() > usize::MAX ==> out == usize::MAX,
     ))]
     pub fn subjects(self) -> usize {
-        self.rows.saturating_add(self.entries).saturating_add(self.custody).saturating_add(self.closed).saturating_add(self.erases)
+        self.rows.saturating_add(self.entries).saturating_add(self.closed).saturating_add(self.erases)
             .saturating_add(self.erase_units).saturating_add(self.resolutions).saturating_add(self.parts)
     }
 }

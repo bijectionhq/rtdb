@@ -189,7 +189,7 @@ impl<E> Plan<Ask, Told<E>, End<E>> for RewindRun {
             } else {
                 Next::Ask(Ask::Flush, RewindRun { hidden, stage: Stage::Flush { position } })
             },
-            (Stage::Judge, Told::Ordered(RestoreOrder::Stamp | RestoreOrder::Unrooted)) => Next::Done(Err(Refusal::Unfit)),
+            (Stage::Judge, Told::Ordered(RestoreOrder::Unrooted)) => Next::Done(Err(Refusal::Unfit)),
             (Stage::Flush { position }, Told::Done) =>
                 Next::Ask(Ask::Keep { position }, RewindRun { hidden, stage: Stage::Keep { position } }),
             (Stage::Keep { position }, Told::Done) =>

@@ -380,35 +380,14 @@ impl ScopedHeadRegisters {
         let Transition { current: before, evidence, next, record, epoch, rolls, moves, ticket } = seal;
         let (current, ..) = before;
         let own = matches!(source, CutSource::Own { .. });
-        let supplied;
-        let (cut, birth) = if let (Head::Open { .. }, Head::Sealed { cut: parked, .. }) = (&current.head, &next.head) {
-            let (cut, attached) = self.open_park_cut(&next.log_ref, current.version, parked, &next.annex, ticket).await?;
-            if attached.is_empty() {
-                (cut, evidence)
-            } else {
-                // A private birth and its parked cut have one comparison. Verify the exact genesis again against this head.
-                let prior = (!evidence.birth.is_empty()).then_some(evidence.birth == attached.as_slice());
-                if !register_w50_step::attached_birth(ticket.is_some(), prior) { return Err(malformed().into()); }
-                self.check_attachment(current, next, parked, cut, &attached)?;
-                supplied = attached;
-                (cut, BirthEvidence { birth: &supplied, ..evidence })
-            }
+        let cut = if let (Head::Open { .. }, Head::Sealed { cut: parked, .. }) = (&current.head, &next.head) {
+            self.open_park_cut(&next.log_ref, current.version, parked, &next.annex, ticket).await?
         } else {
-            (self.cut(source, next, Some(before)).await.map_err(cut_refusal)?, evidence)
+            self.cut(source, next, Some(before)).await.map_err(cut_refusal)?
         };
         let wakes = self.seal_control(current, next, ticket, own, moves).await?;
-        let birth = if rolls { birth } else { birth.after_seal(&next.head, epoch) };
+        let birth = if rolls { evidence } else { evidence.after_seal(&next.head, epoch) };
         Ok((encode_with_birth(epoch, cut, record, birth, next.version)?, wakes))
-    }
-
-    fn check_attachment(
-        &self, current: &HeadRecord, next: &HeadRecord, parked: &SealedCut, cut: RecordedCut, attached: &[u8],
-    ) -> Result<(), Unwritten> {
-        let proof = decode_birth(&current.log_ref, attached, self.replication)?.ok_or_else(malformed)?;
-        seal_preparations::check_park_birth(
-            &current.head, masked_through(&current.annex)?, parked, masked_through(&next.annex)?, cut, &proof,
-        )?;
-        Ok(())
     }
 
     async fn seal_control(

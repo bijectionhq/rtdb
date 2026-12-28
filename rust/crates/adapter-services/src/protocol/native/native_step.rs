@@ -20,7 +20,6 @@ pub(crate) enum CommitTarget {
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(crate) open spec fn frame_control(versions: bool, quorum: bool) -> bool { versions || quorum }
-pub(crate) open spec fn transaction_control(fences: bool, custody: bool) -> bool { fences || custody }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -53,13 +52,6 @@ pub(super) fn data_frame(bytes: Option<usize>, ordered: bool, named: [u8; 16], w
     #[cfg(verus_keep_ghost)]
     proof! { assert(named =~= writer); }
     DataFrame::Decode(size)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == transaction_control(fences, custody),
-))]
-pub(crate) fn ordered_transaction(fences: bool, custody: bool) -> bool {
-    fences || custody
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

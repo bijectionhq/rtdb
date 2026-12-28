@@ -57,7 +57,6 @@ pub struct OwedNotice {
     /// The erase by unit whose rows it names in part, by its issuer and position.
     part_of: Option<([u8; 16], u64)>,
     kept_totals: BTreeSet<KeptTotalIdentity>,
-    custody_edep: Option<u64>,
     erase_ordinals: BTreeSet<u32>,
     /// The place of each row the record's erases name, by its keyed digest.
     places: BTreeSet<(TableRef, Iid)>,
@@ -68,7 +67,7 @@ impl ErasedRows {
     pub fn due(self, erase_by: Timestamp, requested_at: Option<Timestamp>) -> OwedNotice {
         OwedNotice {
             rows: self, erase_by, requested_at, rows_owed: taint_step::leaves_rows_at_first(), part_of: None,
-            kept_totals: BTreeSet::new(), custody_edep: None,
+            kept_totals: BTreeSet::new(),
             erase_ordinals: BTreeSet::new(), places: BTreeSet::new(),
         }
     }
@@ -137,12 +136,6 @@ impl OwedNotice {
     pub fn erased(&self) -> &[(TableRef, Iid, u64)] { &self.rows.erased }
     pub fn versions(&self) -> &[(TableRef, Iid, EraseMark)] { &self.rows.versions }
     pub fn units(&self) -> &[[u8; 32]] { &self.rows.units }
-    pub fn custody_edep(&self) -> Option<u64> { self.custody_edep }
-
-    pub fn with_custody_edep(mut self, cover: Option<u64>) -> Self {
-        self.custody_edep = cover;
-        self
-    }
 
     pub fn resolves(&self) -> &[([u8; 16], u64)] { &self.rows.resolves }
     pub fn rows_owed(&self) -> bool { self.rows_owed }

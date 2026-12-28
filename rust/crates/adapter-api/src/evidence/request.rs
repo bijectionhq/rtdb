@@ -57,7 +57,6 @@ pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
         rows: request.rows.clone(),
         incarnation: request.incarnation.clone(),
         conditions: request.conditions,
-        custody_edep: request.custody_edep,
         blinding: request.blinding.clone(),
         retry_identity: request.retry_identity.clone(),
         database: Default::default(),
@@ -80,7 +79,7 @@ mod tests {
     fn a_submit_digest_changes_with_the_write_and_not_with_the_attempt() {
         let request = proto::SubmitRequest {
             database_id: Bytes::from_static(&[1; 16]), mutations: vec![proto::Mutation::default()],
-            custody_edep: Some(3), within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
+            within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
         };
         let digest = submit_digest(&request);
         let attempts: [fn(&mut proto::SubmitRequest); 6] = [
@@ -103,7 +102,6 @@ mod tests {
             |request| request.within = Some(Default::default()),
             |request| request.rows.push(Default::default()),
             |request| request.incarnation = Some(proto::submit_request::Incarnation::of(Some(Bytes::from_static(&[5; 16])))),
-            |request| request.custody_edep = None,
             |request| request.blinding = Some(Bytes::from_static(&[6; 32])),
             |request| request.retry_identity = Some(Default::default()),
         ];

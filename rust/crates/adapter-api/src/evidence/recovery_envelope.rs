@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use self::recovery_envelope_step::LogStanding;
 use super::{certificate, commit, recovery_certificate};
-use crate::{admin::observation::v1 as cell, v1::tables as proto};
+use crate::{peer::observation::v1 as cell, v1::tables as proto};
 
 // Embedded evidence never enters the public descriptor.
 #[derive(Clone, PartialEq, prost::Message)]

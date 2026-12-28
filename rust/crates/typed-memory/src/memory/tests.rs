@@ -118,7 +118,7 @@ mod managed_writers {
             let (answer, _) = directory.transact_registered(
                 permit, id, &mut members, attempt, Ok::<_, ()>(&request), |route| match route {
                     Admission::Fresh(turn) if fresh => turn.execute(&visibility).unwrap(),
-                    Admission::Retained(_, replay) if !fresh => replay.answer(false, None, |_, answer| answer).unwrap(),
+                    Admission::Retained(_, replay) if !fresh => replay.answer(false, |_, answer| answer).unwrap(),
                     _ => panic!("unexpected admission"),
                 },
             ).unwrap();
@@ -426,95 +426,6 @@ fn apply(db: &mut MemoryDatabase, time: u8, ops: Vec<Mutation>) -> Evidence {
         guards: Vec::new(), within: None, ops,
     };
     db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time))).unwrap()
-}
-
-fn cover(version: u64) -> u64 {
-
-    version
-}
-
-#[test]
-fn stamped_submits_bind_receipts_and_apply_the_family_mask() {
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut db, 1, vec![definition()]);
-    let before = db.cut().basis.position();
-    let visibility = DecisionScope::unrestricted();
-    let order = reservation::Order { attempt: None };
-    let mut request = Submit {
-        fence_lineage: None, blinding: None,
-        database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
-        guards: Vec::new(), within: None, ops: vec![put(1, "body", b"unit/subject")],
-    };
-    let read = |db: &MemoryDatabase, at| complete(db.read(
-        &[Query { shape: Shape::Count, ..text() }], Some(at), &ScopeFilter::Unrestricted,
-        1 << 20, db.cut().system_time, None,
-    )).unwrap();
-    let survivor = cover(11);
-    let SubmitOrder::Settled(recorded @ Evidence::Applied { .. }) = db.submit_ordered_with_erasure(
-        &request, [4; 32], &visibility, Timestamp(2), &order, Some(survivor),
-    ) else { panic!("the stamped submission must apply") };
-    let committed = db.cut().basis.position();
-    assert_eq!(db.custody_at(before).unwrap(), None);
-    assert_eq!(db.custody_at(committed).unwrap(), Some(survivor));
-    assert!(db.custody_at(committed + 1).is_err());
-    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, Some(survivor)),
-        SubmitOrder::Settled(replay) if replay == recorded));
-    let inherited = cover(41);
-    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, Some(inherited)),
-        SubmitOrder::Refused(Refusal::KeyConflict)));
-    assert_eq!(db.cut().basis.position(), committed);
-
-    request.retry_key = perpetual_key(3);
-    request.ops = vec![put(2, "other", b"unit/other")];
-    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, Some(inherited)),
-        SubmitOrder::Settled(Evidence::Applied { .. })));
-
-    request.retry_key = perpetual_key(4);
-    request.ops = vec![Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [1; 32], requested_at: None })];
-    let erase = cover(90);
-    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(4), &order, Some(erase)),
-        SubmitOrder::Settled(Evidence::Applied { .. })));
-    let masked = read(&db, committed);
-    assert_eq!(db.custody_at(committed).unwrap(), Some(erase));
-    assert_eq!(db.custody_at(before).unwrap(), Some(erase));
-    assert_eq!(masked.result.answers[0].answer, Answer::Count(0));
-
-    let unknown = Query {
-        predicate: Predicate { table: TableName::new("app", "missing").unwrap(), ..text().predicate },
-        shape: Shape::Count, ..text()
-    };
-    let refused = complete(db.read(&[unknown], Some(committed), &ScopeFilter::Unrestricted, 1 << 20, Timestamp(4), None))
-        .err().expect("unknown table");
-    assert_eq!(refused.reason.code, rtdb_typed_model::errors::UNKNOWN_TABLE);
-}
-
-#[test]
-fn retained_custody_follows_ancestor_masks_without_importing_sibling_decisions() {
-    let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut parent, 1, vec![definition()]);
-    apply(&mut parent, 2, vec![put(1, "body", b"unit/subject")]);
-    let at = parent.cut().basis.position();
-    let mut child = parent.fork([2; 16], at, [8; 32]).unwrap();
-    let sibling = parent.fork([3; 16], at, [7; 32]).unwrap();
-    let close = |db: &mut MemoryDatabase, time: u8, cover| {
-        let request = Submit {
-            fence_lineage: None, blinding: None,
-            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: vec![], within: None, ops: vec![erase_unit(b"unit/subject")],
-        };
-        assert!(matches!(db.submit_ordered_with_erasure(
-            &request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)),
-            &reservation::Order { attempt: None }, Some(cover),
-        ), SubmitOrder::Settled(Evidence::Applied { .. })));
-    };
-    close(&mut child, 3, 0);
-    assert_eq!(child.custody_at(at).unwrap(), Some(0));
-    assert_eq!(parent.custody_at(at).unwrap(), None);
-    assert_eq!(sibling.custody_at(at).unwrap(), None);
-    close(&mut parent, 4, 17);
-    for member in [&parent, &child, &sibling] {
-        assert_eq!(member.custody_at(at).unwrap(), Some(17));
-    }
 }
 
 #[test]
@@ -4100,8 +4011,8 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
         guards: Vec::new(), within: None,
         ops: vec![Mutation::Erase(EraseUnits { units: [b"unit/right".to_vec()].into(), permit: [1; 32], requested_at: None })],
     };
-    assert!(matches!(db.submit_ordered_with_erasure(
-        &erase, [4; 32], &DecisionScope::unrestricted(), Timestamp(4), &reservation::Order { attempt: None }, Some(90),
+    assert!(matches!(db.submit_ordered(
+        &erase, [4; 32], &DecisionScope::unrestricted(), Timestamp(4), &reservation::Order { attempt: None },
     ), SubmitOrder::Settled(Evidence::Applied { .. })));
     assert!(historical(&db, stale).is_err());
     let masked = historical(&db, join(None, 100)).unwrap();
@@ -5936,7 +5847,7 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     let predecessor = db.cut();
     let stale = rtdb_domain::table_versions::VersionExpectation::new(Some(0), None, vec![]).unwrap();
     assert!(matches!(db.submit_ordered_with_versions(
-        &write(7), writer, &visibility, Timestamp(5), &later_yield, None, Some(&stale),
+        &write(7), writer, &visibility, Timestamp(5), &later_yield, Some(&stale),
     ), Err(rtdb_domain::table_versions::VersionRefusal::Mismatch(_))));
     assert_eq!(db.cut(), predecessor);
     assert_eq!(db.retry_route(writer, &write(7).retry_key, None), RetryRoute::Fresh);
@@ -5966,11 +5877,11 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     let live = reservation::Order { attempt: Some(&lapsed.ticket) };
     let stale = rtdb_domain::table_versions::VersionExpectation::new(Some(99), None, Vec::new()).unwrap();
     let changed = Submit { ops: vec![put(1, "other", b"unit/subject")], ..write(5) };
-    assert!(matches!(db.submit_ordered_with_versions(&write(5), writer, &visibility, Timestamp(10), &live, None, Some(&stale)),
+    assert!(matches!(db.submit_ordered_with_versions(&write(5), writer, &visibility, Timestamp(10), &live, Some(&stale)),
         Ok(SubmitOrder::Settled(replayed)) if replayed == original));
     assert!(matches!(db.submit_ordered(&changed, writer, &visibility, Timestamp(10), &live),
         SubmitOrder::Refused(Refusal::KeyConflict)));
-    assert!(matches!(db.submit_ordered_with_versions(&write(10), writer, &visibility, Timestamp(10), &live, None, Some(&stale)),
+    assert!(matches!(db.submit_ordered_with_versions(&write(10), writer, &visibility, Timestamp(10), &live, Some(&stale)),
         Err(rtdb_domain::table_versions::VersionRefusal::Mismatch(_))));
     assert!(db.reservations.get(lapsed.ticket.sequence()).is_some());
     assert!(matches!(db.submit(&write(11), writer, &visibility, Timestamp(10)),
@@ -5981,13 +5892,10 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
         SubmitOrder::ReservationRefused(reservation::Refusal::Expired)));
     assert_eq!(db.cut(), predecessor);
     let Ok(SubmitOrder::Settled(replay)) = db.submit_ordered_with_versions(
-        &write(5), writer, &visibility, Timestamp(15), &early_yield, None, Some(&stale),
+        &write(5), writer, &visibility, Timestamp(15), &early_yield, Some(&stale),
     )
     else { panic!("the settled submission replays after its turn lapses"); };
     assert_eq!(replay, original);
-    let different_stamp = cover(1);
-    assert!(matches!(db.submit_ordered_with_erasure(&write(5), writer, &visibility, Timestamp(15), &early_yield, Some(different_stamp)),
-        SubmitOrder::Refused(Refusal::KeyConflict)));
     let changed = Submit { ops: vec![put(1, "different request", b"unit/subject")], ..write(5) };
     assert!(matches!(db.submit_ordered(&changed, writer, &visibility, Timestamp(15), &early_yield),
         SubmitOrder::Refused(Refusal::KeyConflict)));
@@ -10116,9 +10024,9 @@ mod costed_join_plan_stats {
             retry_key: perpetual_key(3), guards: Vec::new(), within: None,
             ops: vec![erase_unit(b"unit/skew")],
         };
-        assert!(matches!(db.submit_ordered_with_erasure(
+        assert!(matches!(db.submit_ordered(
             &erase, [4; 32], &DecisionScope::unrestricted(), Timestamp(3),
-            &reservation::Order { attempt: None }, Some(90),
+            &reservation::Order { attempt: None },
         ), SubmitOrder::Settled(Evidence::Applied { .. })));
         // Even a historical plan sees today's mask. The temporal fallback
         // still has exactly the same order and diagnostic receipt.
@@ -11536,10 +11444,8 @@ fn a_fingerprint_binds_every_part_the_key_the_cover_and_the_blinding() {
     for edit in edits {
         let mut other = request.clone();
         edit(&mut other);
-        for cover in [None, Some(0), Some(42)] {
-            assert_eq!(fingerprint(&other, cover).unwrap(), fingerprint(&other.clone(), cover).unwrap());
-            assert!(seen.insert(fingerprint(&other, cover).unwrap()), "each part and the cover move the fingerprint");
-        }
+            assert_eq!(fingerprint(&other).unwrap(), fingerprint(&other.clone()).unwrap());
+            assert!(seen.insert(fingerprint(&other).unwrap()), "each part moves the fingerprint");
     }
 }
 

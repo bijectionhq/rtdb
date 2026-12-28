@@ -285,7 +285,6 @@ mod restore_tests {
         let reference = proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 7 };
         let to = proto::Cut { database_id, position: Some(0), time_micros: None };
         let asked = DecodedRestore::try_from(proto::RestoreRequest {
-            custody_edep: None,
             scope: Some(reference.clone()),
             to: Some(proto::NamedCut { database_id: to.database_id.clone(), position: Some(0), time_micros: None }),
             retry_key: vec![8; 16].into(),
@@ -556,13 +555,11 @@ mod suspension_tests {
 
     #[test]
     fn suspension_decoders_admit_a_scope_and_retry_key_and_bind_resume_to_the_same_database() {
-        use crate::protocol::decode::cell::{DecodedReadSuspension, DecodedResume, DecodedSuspend};
+        use crate::protocol::decode::cell::{DecodedResume, DecodedSuspend};
 
         assert!(DecodedSuspend::try_from(&proto::SuspendRequest { scope: Some(scope(4)), retry_key: vec![9; 16].into() }).is_ok());
         assert!(DecodedSuspend::try_from(&proto::SuspendRequest { scope: None, retry_key: vec![9; 16].into() }).is_err());
         assert!(DecodedSuspend::try_from(&proto::SuspendRequest { scope: Some(scope(4)), retry_key: vec![9; 4].into() }).is_err());
-        assert!(DecodedReadSuspension::try_from(&proto::ReadSuspensionRequest { scope: Some(proto::ScopeRef { database_id: vec![1; 3].into(), writer_epoch: 4 }) }).is_err());
-        assert!(DecodedReadSuspension::try_from(&proto::ReadSuspensionRequest { scope: Some(scope(0)) }).is_err());
         let asked = proto::ResumeRequest {
             scope: Some(scope(4)), retry_key: vec![9; 16].into(), expected_head: Some(named(7)), suspension_retry_key: vec![7; 16].into(),
         };

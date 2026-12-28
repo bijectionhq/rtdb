@@ -263,7 +263,7 @@ impl World {
             pool: self.handle.db.pool.name.to_string(), cell: self.handle.db.cell.to_string(), cut_time_micros: None, proof: None,
         };
         let mut restorer = self.cell.storage.reader_state(DATABASE).await.map_err(told)?;
-        restorer.forks().restore_cold_cut(&self.handle, to, base.version, scope, None, None).await.map(drop).map_err(told)
+        restorer.forks().restore_cold_cut(&self.handle, to, base.version, scope, None).await.map(drop).map_err(told)
     }
 
     async fn collect(&self, passes: &rtdb_erasure::ErasureStorage, log: &DatabaseLog) -> Stopped {

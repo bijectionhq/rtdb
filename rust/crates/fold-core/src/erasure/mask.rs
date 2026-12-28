@@ -196,7 +196,6 @@ pub struct LineageErasures {
     projected_entries: Option<Arc<BTreeMap<([u8; 16], Version), Standing>>>,
     dependents: Dependents,
     closure_stamp: ClosureStamp,
-    custody_edeps: BTreeMap<([u8; 16], u64), u64>,
     issuers: BTreeSet<[u8; 16]>,
     /// The erases by unit another database of the chain issued, by issuer and position, each with its units: what the
     /// reading database owes a resolution of its own history.
@@ -486,20 +485,6 @@ impl LineageErasures {
             self.table(table).is_some_and(|rows| rows.names_version_of(iid)),
             first_left(&self.left_out, |of, _| of == table).is_some(),
         )
-    }
-
-    /// Keep each authenticated ledger contribution through projection and rewind of the owner history.
-    pub fn record_custody_edep(&mut self, issuer: [u8; 16], version: u64, dependency: u64) {
-        self.closure_stamp = ClosureStamp::default();
-        note(&mut self.custody_edeps, (issuer, version), dependency, further);
-    }
-
-    pub fn admitted_custody_edeps(&self) -> impl Iterator<Item = u64> + '_ {
-        self.custody_edeps.values().copied()
-    }
-
-    pub fn custody_edep(&self, issuer: [u8; 16], version: u64) -> Option<u64> {
-        self.custody_edeps.get(&(issuer, version)).copied()
     }
 
     /// These masks without what the erases of `issuer` above `through` name row by row, and those rows; none where they name
@@ -876,20 +861,7 @@ impl LineageErasures {
             digest.update(database);
             digest.update(position.to_be_bytes());
         }
-        if mask_step::custody_edep_section(self.custody_edeps.len()) {
-            self.hash_custody_edeps(&mut digest);
-        }
         digest.finalize().into()
-    }
-
-    fn hash_custody_edeps(&self, digest: &mut sha2::Sha256) {
-        use sha2::Digest;
-        digest.update(b"rtdb.read/custody-edep/v1\0");
-        for ((database, version), dependency) in &self.custody_edeps {
-            digest.update(database);
-            digest.update(version.to_be_bytes());
-            digest.update(dependency.to_be_bytes());
-        }
     }
 
     /// Masks exactly the version of `iid` in `table` at `version`, erased by an erase admitted at `t_e`; the earliest
@@ -959,7 +931,7 @@ impl LineageErasures {
         self.closure_stamp = ClosureStamp::default();
         // Each field is named, so that a new one has to say how it is joined.
         let Self {
-            tables, local, boundaries, entries, issuers, custody_edeps, family_due, closings, closed, due,
+            tables, local, boundaries, entries, issuers, family_due, closings, closed, due,
             inflight_until, retired, runs, left_out,
             // Whose family erases and resolutions they are decides here: `extend` and `extend_inherited` join them.
             family: _, resolved: _, rows_owed: _, parts: _, inherited: _,
@@ -975,7 +947,6 @@ impl LineageErasures {
         join(&mut self.family_due, family_due, sooner);
         join(&mut self.inflight_until, inflight_until, sooner);
         self.issuers.extend(issuers);
-        join(&mut self.custody_edeps, custody_edeps, further);
         self.merge_boundaries(boundaries);
         for (table, iids) in tables { self.tables.entry(table.clone()).or_default().merge(iids); }
         for (table, iids) in local { self.local.entry(table.clone()).or_default().merge(iids); }
@@ -1172,7 +1143,6 @@ impl LineageErasures {
         Held {
             rows: masked + boundaries + left_out,
             entries: self.entries.len(),
-            custody: self.custody_edeps.len(),
             closed: self.closed.len(),
             erases: self.family.len(),
             erase_units: self.family.values().map(|units| units.0.len()).sum(),
@@ -1927,16 +1897,9 @@ mod tests {
 
 #[cfg(test)]
 #[test]
-fn the_mask_commits_sorted_custody_scalar_coordinates_and_preserves_zero() {
+fn empty_mask_fingerprint_is_stable() {
     let mut mask = LineageErasures::default();
     assert_eq!(mask.read_fingerprint(), [0x39, 0x9f, 0xa2, 0x0a, 0xc9, 0x54, 0x0b, 0xb2, 0x2c, 0x04, 0xee, 0xc6, 0x80, 0x52, 0xbb, 0x61, 0xb1, 0x90, 0x6a, 0x68, 0x81, 0xfd, 0x2d, 0x4b, 0x1a, 0xdf, 0x9e, 0x76, 0x09, 0x6f, 0xea, 0x2a]);
-    mask.record_custody_edep([2; 16], 1, 99);
-    mask.record_custody_edep([1; 16], 4, 0);
-    mask.record_custody_edep([2; 16], 1, 4);
-    assert_eq!(mask.custody_edep([1; 16], 4), Some(0));
-    assert_eq!(mask.custody_edep([1; 16], 3), None);
-    assert_eq!(mask.admitted_custody_edeps().max(), Some(99));
-    assert_eq!(mask.read_fingerprint(), [0x1c, 0xc2, 0x71, 0x5c, 0x79, 0x26, 0x90, 0xaf, 0xd5, 0x99, 0xbc, 0xdb, 0xd1, 0x7e, 0xf3, 0x64, 0xc2, 0x05, 0x1d, 0xbe, 0x82, 0xf6, 0x58, 0xa0, 0x28, 0xad, 0x40, 0x44, 0x41, 0xb7, 0x74, 0xb0]);
 }
 
 #[cfg(test)]
@@ -1973,8 +1936,6 @@ fn a_warmed_closure_revision_follows_every_part_of_the_admission() {
         revision = next;
     };
     mask.close_units([[1; 32]], Timestamp(3));
-    change(&mask);
-    mask.record_custody_edep([2; 16], 1, 2);
     change(&mask);
     mask.retire_through([2; 16], 1);
     change(&mask);

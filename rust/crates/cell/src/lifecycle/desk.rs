@@ -157,7 +157,6 @@ impl DropScope {
 pub enum LifecycleRequest {
     Create {
         founder: FounderProvision,
-        custody_edep: Option<u64>,
         name: DatabaseName,
         pool: Pool,
         history_window: Option<Duration>,
@@ -171,7 +170,6 @@ pub enum LifecycleRequest {
         ceilings: rtdb_domain::tenant::KeyGrants,
     },
     Fork {
-        custody_edep: Option<u64>,
         parent: DatabaseName,
         parent_db: Db,
         /// The last version of the parent that the child takes over.
@@ -187,11 +185,8 @@ pub enum LifecycleRequest {
         db: Db,
         record: DropRecord,
         scope: DropScope,
-        /// The operator's evidence of lost keepers. Only a database that a stamp hides needs it, and only an operator gives it.
-        lost: Option<LossEvidence>,
     },
     Restore {
-        custody_edep: Option<u64>,
         name: Option<DatabaseName>,
         pool: Pool,
         db: Db,
@@ -342,15 +337,6 @@ impl LifecycleRequest {
         self.fingerprint_disposition(&mut h)?;
         self.fingerprint_tenure(&mut h);
         self.fingerprint_order(&mut h);
-        let custody_edep = match self {
-            Self::Create { custody_edep, .. } | Self::Fork { custody_edep, .. } |
-            Self::Restore { custody_edep, .. } => custody_edep,
-            _ => &None,
-        };
-        if let Some(cover) = custody_edep {
-            h.update(b"rtdb.lifecycle/custody-edep/v1\0");
-            h.update(cover.to_be_bytes());
-        }
         Ok(h.finalize().into())
     }
 
@@ -407,14 +393,13 @@ impl LifecycleRequest {
     fn fingerprint_disposition(&self, h: &mut Sha256) -> Result<()> {
         match self {
             // The receipt keeps the first statement, even if a retry carries a later one.
-            Self::Drop { db, record, scope, lost, .. } => {
+            Self::Drop { db, record, scope, .. } => {
                 self.fingerprint_header(h, Tag::Drop);
                 h.update(db.0.as_bytes());
                 json(h, &record.origin.caller_label)?;
                 json(h, &record.origin.scope_epoch)?;
                 json(h, &record.counters.abandoned)?;
                 json(h, scope)?;
-                json(h, lost)?;
             }
             Self::ClearQuarantine { db, seal, .. } => {
                 self.fingerprint_header(h, Tag::ClearQuarantine);
@@ -501,10 +486,10 @@ impl LifecycleRequest {
     /// for the same cut and each is a restore of its own. It leaves the pool out, so a repeat after a pool move finds its
     /// record. Refused for any other request.
     pub(super) fn restore_digest(&self, key: &ReceiptKey) -> Result<[u8; 32]> {
-        let Self::Restore { db, target, statement, custody_edep, name: _, pool: _, sender: _ } = self else {
+        let Self::Restore { db, target, statement, name: _, pool: _, sender: _ } = self else {
             return Err(rtdb_cell_registers::extension::unsupported());
         };
-        let order = serde_json::to_vec(&(key, db, target, statement, custody_edep))
+        let order = serde_json::to_vec(&(key, db, target, statement))
             .map_err(|error| Anomaly::from_code(rtdb_cell_registers::errors::REQUEST_FINGERPRINT, error.to_string()))?;
         Ok(Sha256::new_with_prefix(b"rtdb.restore-order/v1\0").chain_update(order).finalize().into())
     }
@@ -538,8 +523,6 @@ pub enum LifecycleAct {
     /// A cell register act executed locally by the control process's desk.
     RetirePool { pool: Pool, mode: PoolRetirement },
     Create {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        custody_edep: Option<u64>,
         name: DatabaseName,
         db: Db,
         window: Duration,
@@ -549,8 +532,6 @@ pub enum LifecycleAct {
         claim: IdClaim,
     },
     Fork {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        custody_edep: Option<u64>,
         child: DatabaseName, db: Db, parent: Db, cut_position: u64,
         /// `None` keeps the parent's window, which the act reads with the image.
         window: Option<Duration> },
@@ -559,12 +540,8 @@ pub enum LifecycleAct {
         db: Db,
         record: DropRecord,
         scope: DropScope,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        lost: Option<LossEvidence>,
     },
     Restore {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        custody_edep: Option<u64>,
         db: Db,
         target: TerminalCut,
         statement: RestoreStatement,
@@ -586,8 +563,6 @@ pub enum LifecycleAct {
     ClearQuarantine { name: DatabaseName, db: Db, seal: Vec<u8> },
     SealTerminal { db: Db, evidence: TerminalSealEvidenceRecord },
     DeclareLost {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        custody_edep: Option<u64>,
         name: DatabaseName, db: Db, successor: (DatabaseName, Db),
         /// The version of the lost head that the loss seal replaces.
         expected_version: u64,
@@ -601,8 +576,8 @@ impl LifecycleAct {
     /// This act as a retry of its receipt dispatches it: a create no longer claims its id.
     fn retried(self) -> Self {
         match self {
-            Self::Create { name, db, window, custody, custody_edep, access, statement, .. } => {
-                Self::Create { name, db, window, custody, custody_edep, access, statement, claim: IdClaim::Again }
+            Self::Create { name, db, window, custody, access, statement, .. } => {
+                Self::Create { name, db, window, custody, access, statement, claim: IdClaim::Again }
             }
             other => other,
         }

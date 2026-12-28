@@ -4,7 +4,6 @@
     "rust/crates/typed-memory/src/durable/local/family/journal.rs",
     "rust/crates/value/src/hash.rs",
     "rust/crates/cell/src/control/store_admission.rs",
-    "rust/crates/fold-persisted/src/history/custody_edep/stamp.rs",
     "rust/crates/host/src/providers.rs",
     "rust/crates/tx-contract/src/slot_order.rs"
   ],
@@ -37,14 +36,6 @@
     "proof::store_admission_step::advance": "rust/crates/cell/src/control/store_admission_step.rs",
     "proof::store_admission_step::hold_until": "rust/crates/cell/src/control/store_admission_step.rs",
     "proof::store_admission_step::unwitnessed": "rust/crates/cell/src/control/store_admission_step.rs",
-    "proof::stamp_step::has_version": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-    "proof::stamp_step::can_follow": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-    "proof::stamp_step::covers_stamp": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-    "proof::stamp_step::increase": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-    "proof::stamp_step::offer": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-    "proof::stamp_step::against_tip": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-    "proof::stamp_step::first_offer": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-    "proof::stamp_step::classify": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
     "proof::providers_step::node_name": "rust/crates/host/src/providers_step.rs",
     "proof::providers_step::worker_name": "rust/crates/host/src/providers_step.rs",
     "proof::providers_step::follower_name": "rust/crates/host/src/providers_step.rs",
@@ -65,8 +56,6 @@
     "proof::laws::one_byte_then_length": "verification/verus/w27_c11_steps/laws.rs",
     "proof::laws::holding_never_moves_the_wall_back": "verification/verus/w27_c11_steps/laws.rs",
     "proof::laws::a_larger_clock_bound_never_shortens_the_hold": "verification/verus/w27_c11_steps/laws.rs",
-    "proof::laws::a_new_stamp_covers_its_retry": "verification/verus/w27_c11_steps/laws.rs",
-    "proof::laws::a_second_increase_needs_the_birth_path": "verification/verus/w27_c11_steps/laws.rs",
     "proof::laws::storage_diagnostics_preserve_the_port_role": "verification/verus/w27_c11_steps/laws.rs",
     "proof::laws::routing_diagnostics_preserve_the_port_role": "verification/verus/w27_c11_steps/laws.rs",
     "proof::laws::absent_and_named_neither_match_nor_reach_the_word": "verification/verus/w27_c11_steps/laws.rs",
@@ -426,142 +415,6 @@
         {
           "file": "rust/crates/cell/src/control/store_admission_step.rs",
           "function": "unwitnessed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c11_stamp_has_version": {
-      "defect": "Treat the absent version as a live cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-          "find": "    at != 0\n",
-          "replace": "    at == 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-          "function": "has_version",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c11_stamp_can_follow": {
-      "defect": "Reject repeat offers at the same cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-          "find": "at >= last",
-          "replace": "at > last"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-          "function": "can_follow",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c11_stamp_covers_stamp": {
-      "defect": "Fail to cover a retry of the same stamp.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-          "find": "held >= stamp",
-          "replace": "held > stamp"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-          "function": "covers_stamp",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c11_stamp_increase": {
-      "defect": "Accept a second increase at the same version.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-          "find": "    if last == at { Rise::Twice } else { Rise::Higher }\n",
-          "replace": "    Rise::Higher\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-          "function": "increase",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c11_stamp_offer": {
-      "defect": "Enter a stamp already held.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-          "find": "{ Rise::Held } else { increase(last, at) }",
-          "replace": "{ Rise::Higher } else { increase(last, at) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-          "function": "offer",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c11_stamp_against_tip": {
-      "defect": "Discharge a late stamp as covered.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-          "find": "offer(last, held, at, stamp) } else { Rise::Late }",
-          "replace": "offer(last, held, at, stamp) } else { Rise::Held }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-          "function": "against_tip",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c11_stamp_first_offer": {
-      "defect": "Lose the first stamp of a live line.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-          "find": "if has_version(at) { Rise::Higher }",
-          "replace": "if has_version(at) { Rise::Held }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-          "function": "first_offer",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c11_stamp_classify": {
-      "defect": "Refuse every stamp on an empty line.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-          "find": "None => first_offer(at),",
-          "replace": "None => Rise::Late,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs",
-          "function": "classify",
           "category": "postcondition not satisfied"
         }
       ]

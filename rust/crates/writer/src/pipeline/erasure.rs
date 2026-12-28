@@ -1112,7 +1112,7 @@ impl ErasureView<'_> {
             position, t_e: owed.t_e(), erase_by: owed.erase_by(), requested_at: owed.requested_at(), erased: owed.erased(), versions: owed.versions(), places: owed.places(), units: owed.units(),
             resolves: owed.resolves(), rows_owed: owed.rows_owed(), part_of: owed.part_of(), scope,
             inflight: self.database.options.erase_inflight,
-        }, owed.kept_totals().clone(), owed.custody_edep()).await
+        }, owed.kept_totals().clone()).await
     }
 }
 

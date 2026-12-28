@@ -563,13 +563,6 @@ impl HeadState {
         Ok(Self::new(snapshot, catalog, meta))
     }
 
-    /// Installs the cover recorded on a restore after the owner has been rewound to the selected cut.
-    pub fn with_restored_custody_edep(self, marker: Version, sections: &rtdb_history::Entry) -> Result<Self> {
-        let cover = sections.decode_section::<crate::history::custody_edep::CustodyEdep>()?;
-        let meta = self.meta.with_edep_at(marker, cover.map(|section| section.0))?;
-        Ok(self.with_meta(Arc::new(meta)))
-    }
-
     pub fn with_census(self, census: crate::census::CensusFold) -> Self {
         let meta = Arc::new(self.meta.as_ref().clone().with_census_fold(census));
         self.replacing_meta(meta)

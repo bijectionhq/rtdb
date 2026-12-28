@@ -195,7 +195,6 @@ impl IndexHead {
             catalog: _, // keep: the catalog head folds its own records
             global_generations, // rewind
             owner_counters, // rewind
-            custody_edep, // rewind
             revocations: _, // keep: terminal Control facts
             fence_floors, // keep entries and seals; clear confirmations
             live: _, // keep: the marker's census section replaces it
@@ -213,7 +212,6 @@ impl IndexHead {
         definitions.restore(position, changed);
         global_generations.rewind(rtdb_storage_encoding::coord::Version(position));
         owner_counters.rewind(rtdb_storage_encoding::coord::Version(position));
-        custody_edep.rewind(rtdb_storage_encoding::coord::Version(position));
         text_epochs.rewind(rtdb_storage_encoding::coord::Version(position))?;
         row_addresses.rewind(rtdb_storage_encoding::coord::Version(position));
         *staging = staging.without_pending();

@@ -144,12 +144,12 @@ pub mod v1 {
     }
 }
 
-pub mod admin {
+pub mod peer {
     pub mod observation {
         pub mod v1 {
             use crate::v1::tables::NamedCut;
             pub struct RestoreRequest {
-                pub scope: u8, pub retry_key: Vec<u8>, pub to: Option<NamedCut>, pub custody_edep: u8,
+                pub scope: u8, pub retry_key: Vec<u8>, pub to: Option<NamedCut>,
                 pub suspension_retry_key: Vec<u8>, pub fence_cut: Option<NamedCut>, pub mode: u8,
             }
             pub struct RegionLoss {

@@ -19,7 +19,7 @@ use rtdb_value::error::Result;
 use sha2::{Digest as _, Sha256};
 
 use super::cut::judge::{AnswerClaim, answers};
-use crate::{admin::observation::v1 as cell, v1::tables as proto};
+use crate::{peer::observation::v1 as cell, v1::tables as proto};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer_step;

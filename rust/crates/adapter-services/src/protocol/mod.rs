@@ -2,7 +2,7 @@
 
 pub mod proto {
     pub use rtdb_adapter_api::peer::directory::v1::*;
-    pub use rtdb_adapter_api::admin::observation::v1::*;
+    pub use rtdb_adapter_api::peer::observation::v1::*;
     pub use rtdb_adapter_api::v1::tables::*;
 }
 
@@ -60,7 +60,7 @@ pub use change_feed::{ChangeFeedPort, FeedPage, FeedRead};
 pub use watch::{watch_bytes_refusal, watch_memory, watch_subscription_refusal};
 pub use ports::{
     EraseAnswer, Outcome, PoolFeedSubscription, ReadStream, RowChangeResponse,
-    SubmitResult, Subscription, SuspensionRead, WriteOutcome, WriterBinding,
+    SubmitResult, Subscription, WriteOutcome, WriterBinding,
 };
 
 pub enum SealedChangeResponse {

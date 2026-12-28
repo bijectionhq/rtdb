@@ -27,7 +27,7 @@ use rtdb_value::error::Result;
 use super::answer::{self, Origin};
 use super::certificate::{required, told_cut};
 use super::reply::ReplyVerifier;
-use crate::{admin::observation::v1 as cell, v1::tables as proto};
+use crate::{peer::observation::v1 as cell, v1::tables as proto};
 pub use judge::CutStanding;
 use judge::{SignedTip, continues, reaches};
 
@@ -80,8 +80,9 @@ impl ReplyVerifier<'_> {
         let (position, _) = rtdb_typed_model::submit::erasure_of(*erasure).ok_or_else(malformed)?;
         let mut child = self.database;
         let mut births = Vec::with_capacity(reply.issuer_lineage.len());
-        for evidence in &reply.issuer_lineage {
-            let (frame, opened) = super::certificate::birth_frame(evidence, child)?;
+        for bytes in &reply.issuer_lineage {
+            let evidence = <proto::ReadCutEvidence as prost::Message>::decode(bytes.clone()).map_err(|_| malformed())?;
+            let (frame, opened) = super::certificate::birth_frame(&evidence, child)?;
             ReplyVerifier::new(self.cell, child, self.writers).admit_writer(&frame)?;
             let source = opened.birth.point().ok_or_else(malformed)?.cut.basis;
             births.push(ancestry::Birth { child, source: source.database_id(), through: source.position() });

@@ -2185,7 +2185,7 @@ async fn a_live_successor_stops_at_its_next_standing_read_and_clear_keeps_what_i
             let (_, version) = second.head_version(db).await.unwrap();
             let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: now_micros() + 60_000_000, counters: Default::default(), origin: Default::default(), basis: DropBasis::Unbound };
             let scope = DropScope::Quarantined { version: version.0, evidence_digest };
-            match second.acts().drop_database(db, &DatabaseName::parse("orders").unwrap(), record, scope, None).await {
+            match second.acts().drop_database(db, &DatabaseName::parse("orders").unwrap(), record, scope).await {
                 Ok(outcome) => return assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db)),
                 Err(_) => tokio::time::sleep(Duration::from_millis(200)).await,
             }
@@ -2235,7 +2235,7 @@ async fn an_operator_drops_a_quarantined_database_only_by_naming_its_quarantine(
         statement: DropStatement {
             dropped, listed: dropped, restore: None, coverage: DropCoverage::Family { statement: [9; 32], fence_version: None },
         },
-        holds_read_after_quarantine: quarantine, lost_keepers: None, owed_counters_abandoned: false,
+        holds_read_after_quarantine: quarantine, owed_counters_abandoned: false,
     };
     let code = rtdb_cell_registers::errors::DROP_QUARANTINE.name;
     for named in [None, Some([8; 32])] {
@@ -3478,7 +3478,7 @@ async fn drop_frozen_saying(
         counters: DropCounters::ordered(abandoned), origin: DropOrigin { scope_epoch: Some(writer_epoch), ..DropOrigin::default() },
         basis: DropBasis::ordered(DropStatement { dropped: db, listed: db, restore: None, coverage }, db)?,
     };
-    node.acts().drop_database(db, &DatabaseName::parse(name)?, record, rtdb_cell::lifecycle::desk::DropScope::Ordinary, None).await
+    node.acts().drop_database(db, &DatabaseName::parse(name)?, record, rtdb_cell::lifecycle::desk::DropScope::Ordinary).await
 }
 
 /// Suspends `db` at the writer epoch of its head, which the answer names.
@@ -3780,9 +3780,9 @@ async fn a_birth_that_stalled_over_the_drop_of_its_parent_bears_nothing() {
     let source = node.registers().control_records().require_rebuildable(
         &rtdb_cell_registers::records::Cell::new(support::CELL), parent,
     ).await.unwrap();
-    let kept = BirthPlan::Forked { custody_edep: None, parent: source.clone(), cut_position: position, window: None };
+    let kept = BirthPlan::Forked { parent: source.clone(), cut_position: position, window: None };
     let successor = BirthPlan::LossSuccessor {
-        lost: source, window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, custody_edep: None,
+        lost: source, window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
         evidence: LossEvidence {
             keepers: vec![1, 2], replaced: Vec::new(), terminated: vec!["i-keeper-a".into()], statement: "terminated".into(), confirmed: true,
         },
@@ -4131,7 +4131,7 @@ async fn a_fork_that_no_writer_opened_ends_at_the_head_that_the_refused_order_wa
     let source = records.require_rebuildable(&cell_name, parent).await.unwrap();
     let (terms, seed) = records.birth_terms(&cell_name, unopened).await.unwrap();
     let born = node.seats().birth(unopened, &BirthPlan::Forked {
-        custody_edep: None, parent: source, cut_position: version, window: None,
+        parent: source, cut_position: version, window: None,
     }, terms.signed(seed.salt()), BirthAdmission::Fresh).await.unwrap();
     assert!(born.birth_bytes.is_empty(), "no writer signed the birth");
 

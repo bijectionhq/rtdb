@@ -90,15 +90,6 @@ pub fn own_read_header(own_read_through: Option<u64>) -> (u8, u64) {
     }
 }
 
-/// Whether `read_fingerprint` appends the custody-edep domain section.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> custody_count > 0,
-))]
-pub fn custody_edep_section(custody_count: usize) -> bool {
-    custody_count > 0
-}
-
 /// Joins two `ResolutionParts` values: adds entry counts saturating at `u64::MAX` and takes the earlier deadline.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

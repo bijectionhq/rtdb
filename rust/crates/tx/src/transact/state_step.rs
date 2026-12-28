@@ -80,19 +80,18 @@ pub(crate) fn bound_write<T>(key_matches: bool, write: T) -> Option<T> {
     if key_matches { Some(write) } else { None }
 }
 
-/// Whether an adapter submission carries no spans, EDEP, fences, work counter, or publication state.
+/// Whether an adapter submission carries no spans, fences, work counter, or publication state.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == (no_span && no_edep && no_fences && no_work && no_publication),
+        out == (no_span && no_fences && no_work && no_publication),
 ))]
 pub fn plain_adapter_fences_and_pub(
     no_span: bool,
-    no_edep: bool,
     no_fences: bool,
     no_work: bool,
     no_publication: bool,
 ) -> bool {
-    no_span && no_edep && no_fences && no_work && no_publication
+    no_span && no_fences && no_work && no_publication
 }
 
 /// Whether an adapter submission carries no staged guards, witnesses, turn/ancestor state, or holds.
