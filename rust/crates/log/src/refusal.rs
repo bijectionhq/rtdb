@@ -33,7 +33,7 @@ mod refusal_w40_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod refusal_w43_step;
 use refusal_w43_step::{Definite, Detail, EvidenceCode, Gone, HeadReport, Observed, RequestCode, SegmentReport, Writer};
-use refusal_step::{self as step, Naming};
+use refusal_step::{self as step, WriteReply};
 use refusal_w35_step::Ground;
 
 /// What RTDB ruled over a head or its evidence, before Logkeeper was asked for anything.
@@ -219,8 +219,8 @@ pub fn is_retired_unborn(refusal: &Cause) -> bool {
 
 /// [`is_retired_unborn`] of the head itself, as Logkeeper's own read of the register returns it.
 pub fn is_retired_head(head: &Versioned<Head>) -> bool {
-    matches!(&head.value, Head::Ended { cause: EndCause::Closed { last: None, held: None, memo, .. }, .. }
-        if memo.as_ref() == crate::unborn::UNBORN_MEMO)
+    let Head::Ended { cause: EndCause::Closed { last, held, memo, .. }, .. } = &head.value else { return false };
+    step::retired_before_birth(last.is_some(), held.is_some(), memo.as_ref(), crate::unborn::UNBORN_MEMO)
 }
 
 /// `error`, or why the head that it shows as ended cannot be read. Such a head tells only that it is damaged, because a split
@@ -239,8 +239,15 @@ fn ended_by_split(head: &Versioned<Head>) -> bool { false }
 /// RTDB refused a seal because its predecessor is quarantined. It is final: the head waits for its resolution. A caller that
 /// knows only Logkeeper's causes sees [`Cause::NotWriter`] there, and that writer can't go on either.
 pub fn refused_by_quarantine<E: Clone + Into<HeadRefusal>>(error: &WriteFailure<E>) -> bool {
-    matches!(error, WriteFailure::Definite(refusal)
-        if matches!(refusal.clone().into(), HeadRefusal::Ruled(Ruling::Quarantined) | HeadRefusal::Log(Cause::NotWriter)))
+    let reply = match error {
+        WriteFailure::Definite(refusal) => match refusal.clone().into() {
+            HeadRefusal::Ruled(Ruling::Quarantined) => WriteReply::Quarantined,
+            HeadRefusal::Log(Cause::NotWriter) => WriteReply::NotWriter,
+            HeadRefusal::Ruled(_) | HeadRefusal::Log(_) => WriteReply::OtherRefusal,
+        },
+        WriteFailure::Unknown(_) => WriteReply::Unknown,
+    };
+    step::quarantine(reply)
 }
 
 /// Whether evidence is sound and only this node can't judge it. A node that has the extension, or the replication policy, reads it.
@@ -309,11 +316,7 @@ pub fn register_denial(error: &Anomaly, operation: ObjectOperation) -> Option<Re
     }
     let text = |name: &str| error.context.get(name).and_then(serde_json::Value::as_str);
     let operation = refusal_w35_step::denied_operation(text("operation").and_then(named_operation), operation);
-    let object = match step::naming(text("object").is_some(), text("key").is_some()) {
-        Naming::Object => text("object"),
-        Naming::Key => text("key"),
-        Naming::Path => text("path"),
-    };
+    let object = step::denied_object(text("object"), text("key"), text("path"));
     Some(RegisterError::denied(operation, object.unwrap_or_default()))
 }
 
@@ -790,6 +793,20 @@ mod tests {
             assert_eq!(register_denial(&error, ObjectOperation::Put), Some(RegisterError::denied(ObjectOperation::Get, "dir/c/d/p/head")));
         }
         assert_eq!(register_denial(&log_error(Cause::NotWriter), ObjectOperation::Get), None);
+    }
+
+    #[test]
+    fn a_denial_uses_the_first_present_text_even_when_empty() {
+        let denied = Anomaly::from_code(rtdb_blob::error::PERMISSION_DENIED, "denied");
+        let check = |error: &Anomaly, name: &str| {
+            assert_eq!(register_denial(error, ObjectOperation::Get), Some(RegisterError::denied(ObjectOperation::Get, name)));
+        };
+        check(&denied, "");
+        let denied = denied.with_context("path", "dir".into());
+        check(&denied, "dir");
+        let denied = denied.with_context("key", "dir/head".into());
+        check(&denied, "dir/head");
+        check(&denied.with_context("object", "".into()), "");
     }
 
     #[test]

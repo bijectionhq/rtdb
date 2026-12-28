@@ -58,6 +58,32 @@ pub(crate) fn same_name(left: &[u8], right: &[u8]) -> bool {
     true
 }
 
+/// A closed head with a segment or a held batch cannot be an unborn retirement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !last && !held && memo@ == marker@,
+))]
+pub(super) fn retired_before_birth(last: bool, held: bool, memo: &[u8], marker: &[u8]) -> bool {
+    !last && !held && same_name(memo, marker)
+}
+
+/// A definite refusal can reach the caller as the ruling or as its Logkeeper translation.
+pub(super) enum WriteReply {
+    Quarantined,
+    NotWriter,
+    OtherRefusal,
+    Unknown,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> reply is Quarantined || reply is NotWriter,
+))]
+pub(super) fn quarantine(reply: WriteReply) -> bool {
+    match reply {
+        WriteReply::Quarantined | WriteReply::NotWriter => true,
+        WriteReply::OtherRefusal | WriteReply::Unknown => false,
+    }
+}
+
 /// What a code says for good, by the groups that name it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == coded(lost, retired, ended, damaged)))]
 pub(crate) fn said_by_groups(lost: bool, retired: bool, ended: bool, damaged: bool) -> Word {
@@ -102,6 +128,18 @@ pub(crate) fn naming(object: bool, key: bool) -> Naming {
         Naming::Key
     } else {
         Naming::Path
+    }
+}
+
+/// Keep the selected object itself, including an explicit empty name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if object is Some { object } else if key is Some { key } else { path },
+))]
+pub(super) fn denied_object<T>(object: Option<T>, key: Option<T>, path: Option<T>) -> Option<T> {
+    match naming(object.is_some(), key.is_some()) {
+        Naming::Object => object,
+        Naming::Key => key,
+        Naming::Path => path,
     }
 }
 

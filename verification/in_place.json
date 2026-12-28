@@ -67633,6 +67633,9 @@
         "rtdb_log::refusal::refusal_step::beside_record": "rust/crates/log/src/refusal/refusal_step.rs",
         "rtdb_log::refusal::refusal_step::carried": "rust/crates/log/src/refusal/refusal_step.rs",
         "rtdb_log::refusal::refusal_step::naming": "rust/crates/log/src/refusal/refusal_step.rs",
+        "rtdb_log::refusal::refusal_step::retired_before_birth": "rust/crates/log/src/refusal/refusal_step.rs",
+        "rtdb_log::refusal::refusal_step::quarantine": "rust/crates/log/src/refusal/refusal_step.rs",
+        "rtdb_log::refusal::refusal_step::denied_object": "rust/crates/log/src/refusal/refusal_step.rs",
         "rtdb_log::refusal::refusal_step::said_by_groups": "rust/crates/log/src/refusal/refusal_step.rs",
         "rtdb_log::refusal::refusal_step::same_name": "rust/crates/log/src/refusal/refusal_step.rs",
         "rtdb_log::refusal::refusal_step::told_as_damaged": "rust/crates/log/src/refusal/refusal_step.rs",
@@ -69505,6 +69508,24 @@
           "file": "rust/crates/log/src/refusal/refusal_step.rs",
           "find": "    if object {",
           "replace": "    if object && !key {"
+        },
+        "w16_c07_refusal_retired_before_birth": {
+          "function": "rtdb_log::refusal::refusal_step::retired_before_birth",
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "find": "!last && !held && same_name(memo, marker)",
+          "replace": "!last && same_name(memo, marker)"
+        },
+        "w16_c07_refusal_quarantine": {
+          "function": "rtdb_log::refusal::refusal_step::quarantine",
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "find": "WriteReply::OtherRefusal | WriteReply::Unknown => false,",
+          "replace": "WriteReply::OtherRefusal => false,\n        WriteReply::Unknown => true,"
+        },
+        "w16_c07_refusal_denied_object": {
+          "function": "rtdb_log::refusal::refusal_step::denied_object",
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "find": "Naming::Key => key,",
+          "replace": "Naming::Key => path,"
         },
         "w16_c07_refusal_said_by_groups": {
           "function": "rtdb_log::refusal::refusal_step::said_by_groups",

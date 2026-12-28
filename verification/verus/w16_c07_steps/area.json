@@ -93,7 +93,10 @@
     "proof::laws::a_hyphen_is_no_digit": "verification/verus/w16_c07_steps/laws.rs",
     "proof::laws::another_bucket_is_never_attested": "verification/verus/w16_c07_steps/laws.rs",
     "proof::word::may_tell": "rust/crates/log/src/refusal/word.rs",
-    "proof::word::unopened": "rust/crates/log/src/refusal/word.rs"
+    "proof::word::unopened": "rust/crates/log/src/refusal/word.rs",
+    "proof::refusal_step::retired_before_birth": "rust/crates/log/src/refusal/refusal_step.rs",
+    "proof::refusal_step::quarantine": "rust/crates/log/src/refusal/refusal_step.rs",
+    "proof::refusal_step::denied_object": "rust/crates/log/src/refusal/refusal_step.rs"
   },
   "controls": {
     "w16_c07_refusal_same_name": {
@@ -1248,6 +1251,57 @@
         {
           "file": "rust/crates/typed-model/src/operators/query/join_traversal/traversal_step.rs",
           "function": "is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_refusal_retired_before_birth": {
+      "defect": "A held batch is ignored when recognizing an unborn retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "find": "!last && !held && same_name(memo, marker)",
+          "replace": "!last && same_name(memo, marker)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "function": "retired_before_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_refusal_quarantine": {
+      "defect": "An uncertain write is treated as a definitive quarantine.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "find": "WriteReply::OtherRefusal | WriteReply::Unknown => false,",
+          "replace": "WriteReply::OtherRefusal => false,\n        WriteReply::Unknown => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "function": "quarantine",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c07_refusal_denied_object": {
+      "defect": "A key denial reports a path in place of its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "find": "Naming::Key => key,",
+          "replace": "Naming::Key => path,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "function": "denied_object",
           "category": "postcondition not satisfied"
         }
       ]

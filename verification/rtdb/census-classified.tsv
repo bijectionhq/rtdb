@@ -23769,7 +23769,7 @@ rust/crates/log/src/refusal.rs	head_anomaly	shell	Pairs each writer head report 
 rust/crates/log/src/refusal.rs	head_failure	shell	maps a Logkeeper failure to the head failure, case by case
 rust/crates/log/src/refusal.rs	head_observation	shell	Reads the head or fence variant for the two refusal reports.
 rust/crates/log/src/refusal.rs	history_observation	shell	Identifies a missing, retained or lost segment from the keeper reply.
-rust/crates/log/src/refusal.rs	is_retired_head	shell	compares an ended head with the memo of the unborn tombstone
+rust/crates/log/src/refusal.rs	is_retired_head	shell	Projects the closed head’s last segment, held batch and memo into retired_before_birth with the register marker.
 rust/crates/log/src/refusal.rs	is_retired_unborn	shell	compares the code of the judge with one name
 rust/crates/log/src/refusal.rs	log_anomaly	shell	weighs the row of a refusal by its word
 rust/crates/log/src/refusal.rs	log_error	shell	weighs the row of a refusal by its word
@@ -23783,8 +23783,8 @@ rust/crates/log/src/refusal.rs	observation	shell	Projects Logkeeper variants int
 rust/crates/log/src/refusal.rs	proves	shell	names the word of each refusal, without a wildcard
 rust/crates/log/src/refusal.rs	read_end	shell	reads the end of an ended head; refusal_w40_step::told_end picks what is told
 rust/crates/log/src/refusal.rs	record_observation	shell	Projects the record or policy refusal without inspecting its payload.
-rust/crates/log/src/refusal.rs	refused_by_quarantine	shell	asks whether the code is one of the quarantine
-rust/crates/log/src/refusal.rs	register_denial	shell	names the object of a denial from the context that the step picks
+rust/crates/log/src/refusal.rs	refused_by_quarantine	shell	Projects the definitive ruling, Logkeeper refusal or unknown write into the quarantine decision.
+rust/crates/log/src/refusal.rs	register_denial	shell	Reads the permission context and passes the operation and object chosen by denied_operation and denied_object to RegisterError::denied.
 rust/crates/log/src/refusal.rs	request_code	shell	Names each verified request classification with its RTDB code.
 rust/crates/log/src/refusal.rs	request_for	shell	Maps each storage access variant to its corresponding object operation for refusal reporting.
 rust/crates/log/src/refusal.rs	ruling_row	shell	maps each ruling to its anomaly
