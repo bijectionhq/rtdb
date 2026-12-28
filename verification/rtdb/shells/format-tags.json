@@ -67,8 +67,8 @@
         "rust/crates/erase-ledger/src/retirement.rs"
       ],
       "require": {
-        "an erase retirement is decoded only behind its tag": "rtdb_value::cbor_record::decode\\(format_tag::body\\(RECORD, bytes\\)\\.ok_or_else\\(invalid\\)\\?\\)",
-        "the head of the erase retirements is decoded only behind its tag": "rtdb_value::cbor_record::decode\\(format_tag::body\\(HEAD, &bytes\\)\\.ok_or_else\\(invalid\\)\\?\\)"
+        "an erase retirement is read only under the format version of its family": "const RECORD: RegisterFamily = RegisterFamily::new\\(\\s*GrantClass::DomainMutable, WriteDiscipline::CreateOnly, rtdb_register_schema::register_owner!\\(\\), \"erase-retirement\", 1,\\s*\\);[\\s\\S]*?store\\.register_family::<Retirement>\\(RECORD\\)\\.read\\(&key\\)",
+        "the head of the erase retirements is read only under the format version of its family": "const HEAD: RegisterFamily = RegisterFamily::new\\(\\s*GrantClass::DomainMutable, WriteDiscipline::Cas, rtdb_register_schema::register_owner!\\(\\), \"erase-retirement-head\", 1,\\s*\\);[\\s\\S]*?store\\.register_family::<Head>\\(HEAD\\)\\.read\\(key\\)"
       }
     },
     {

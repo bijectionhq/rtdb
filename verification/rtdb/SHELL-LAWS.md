@@ -153,7 +153,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`frame-facts`](shells/frame-facts.json) | 9 | 5 | - | `**`, `adapter-api`, `adapter-services`, `frame-evidence`, `log`, `pool-feed`, every crate |
 | [`frame-overhead`](shells/frame-overhead.json) | 6 | 0 | - | `frame-evidence`, `history`, `log` |
 | [`funded-clock-range`](shells/funded-clock-range.json) | 51 | 1 | - | `database`, `fold-persisted`, `native-api`, `resolve`, `session`, `tx`, `writer` |
-| [`generation-floor`](shells/generation-floor.json) | 19 | 1 | - | `adapter-api`, `adapter-services`, `erase-ledger`, `storage-encoding`, `submit`, `tx-contract`, `tx`, `wire`, `writer` |
+| [`generation-floor`](shells/generation-floor.json) | 11 | 1 | - | `adapter-api`, `adapter-services`, `storage-encoding`, `submit`, `tx-contract`, `tx`, `wire`, `writer` |
 | [`geometry-evaluation`](shells/geometry-evaluation.json) | 7 | 0 | - | `geometry` |
 | [`geometry-heights`](shells/geometry-heights.json) | 3 | 0 | - | `geometry` |
 | [`geometry-spatial`](shells/geometry-spatial.json) | 73 | 0 | - | `geometry` |
@@ -161,7 +161,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`group-commit`](shells/group-commit.json) | 86 | 1 | - | `cell-bridge`, `fold-persisted`, `log`, `tx`, `writer` |
 | [`head-annex-budget`](shells/head-annex-budget.json) | 7 | 0 | - | `log` |
 | [`head-decisions`](shells/head-decisions.json) | 2 | 0 | - | `fold-persisted`, `storage-encoding` |
-| [`held-copy-subject-erase`](shells/held-copy-subject-erase.json) | 20 | 7 | - | `adapter-feeds`, `database`, `erase-ledger`, `fold-persisted`, `tx` |
+| [`held-copy-subject-erase`](shells/held-copy-subject-erase.json) | 17 | 7 | - | `adapter-feeds`, `database`, `fold-persisted`, `tx` |
 | [`held-data-frame-reader`](shells/held-data-frame-reader.json) | 2 | 0 | - | `tx`, `writer` |
 | [`held-image-erasure`](shells/held-image-erasure.json) | 27 | 1 | - | `catalog`, `domain`, `erasure`, `fold-persisted`, `maintenance`, `query`, `resolve`, `storage-encoding`, `tx`, `typed-model` |
 | [`history-evidence-requests`](shells/history-evidence-requests.json) | 3 | 0 | - | `adapter-services` |
@@ -2232,8 +2232,8 @@ The selftest controls follow `822db90f21` (retire settled tombstones by witnesse
 
 | Prior law | Disposition | Binding and mutation controls |
 | --- | --- | --- |
-| `erase-retirement-refused-until-safe`: enabled retirement refuses until the readiness check passes, and startup, domain assembly and database open each call it. | GONE BY DESIGN. The readiness check was a constant `true` and was removed with its three callers. | `EnabledRetirement::authorize` is the sole authority gate. Mutants invert or disable the refusal. |
-| `retirement-gate`: authorize checks readiness before the producer. | MOVED to the refusal without `typed.unit-binding-adoption`, and since 2026-12-25 to a second one: with that producer it refuses while a condition in `OPEN_CONDITIONS` is open. The authority rests on the question for closed units too: `erase_ledger::closes_one` refuses a unit that has to be looked up, nothing else judges the three answers, and a new caller that asks memory alone is refused until it was read. | Mutants invert or disable the refusal, take the open answer for closed or for open, or ask past `closes_one`. The `retire_through` signature mutant is anchored on its archive parameter so it cannot match `retire_bulk_through`. |
+| `erase-retirement-refused-until-safe`: enabled retirement refuses until the readiness check passes, and startup, domain assembly and database open each call it. | GONE BY DESIGN. The readiness check was a constant `true` and was removed with its three callers. | `EnabledRetirement::authorize` is the sole authority gate, and it refuses while a condition in `OPEN_CONDITIONS` is open. Mutants take the list as empty or give the authority whatever it holds. |
+| `retirement-gate`: authorize checks readiness before the producer. | MOVED to the refusal while a condition in `OPEN_CONDITIONS` is open. The check that the configuration declares `typed.unit-binding-adoption` left with the unit proposals in `1792720c18`. The authority rests on the question for closed units too: `erase_ledger::closes_one` refuses a unit that has to be looked up, nothing else judges the three answers, and a new caller that asks memory alone is refused until it was read. | Mutants disable the refusal, take the open answer for closed or for open, or ask past `closes_one`. The `retire_through` signature mutant is anchored on its archive parameter so it cannot match `retire_bulk_through`. |
 | Only a position strictly below the signed family floor can retire. | GONE BY DESIGN. Ordinary retirement no longer consults history roots; the published floor is `through + 1`. | `erase-retirement.json` binds the strictly monotonic frontier and the checked floor. Mutants weaken the frontier comparison, skip the elapsed check or drop the `+ 1`. |
 | The signed floor covers recursive forks and applies the least checked published floor. | GONE BY DESIGN with the signed lineage floor. | Time-only retirement instead requires each resolved ancestor's own retirement record before advancing. The mutant skips that check. |
 | `shared-reach`: a placed lineage member cannot supply an aligned signed floor. | GONE BY DESIGN. `SignedLineageFloor` no longer exists. | No control remains. |

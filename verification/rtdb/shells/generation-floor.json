@@ -27,34 +27,7 @@
         "rust/crates/tx/src/transact/opened.rs"
       ],
       "require": {
-        "opening checks the signed frame and the exact floor map even when it is empty": "fn check_opens\\(&self\\) -> Result<\\(\\)> \\{\\s*self\\.validate_admission\\(\\)\\?;\\s*self\\.check_carried\\(\\)\\?;\\s*let restored = match \\(self\\.submit_frame\\(\\)\\?, &self\\.adapter_frame\\) \\{\\s*\\(Some\\(frame\\), Some\\(bytes\\)\\) => \\{\\s*frame\\.check_metadata_digest\\(self\\.metadata\\.submit_digest\\(\\)\\?\\)\\?;\\s*Some\\(frame\\.evidence\\(batch_digest\\(bytes\\)\\)\\)\\s*\\}\\s*_ => None,\\s*\\};\\s*if restored\\.is_some\\(\\) \\{ self\\.decoded_request\\(\\)\\?; \\}\\s*let floors = restored_floors\\(restored\\.as_ref\\(\\), \\|\\| self\\.decoded_request\\(\\)\\)\\?;\\s*let expected = opened_step::expected_floors\\(floors\\.is_empty\\(\\), &floors\\);\\s*if !opened_step::agrees\\(self\\.receipt\\.adapter == restored, self\\.metadata\\.generation_floors\\(\\) == expected\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}",
-        "an applied erase cannot skip the selected branch when deriving floors": "let Some\\(Evidence::Applied \\{ branch, erasures, \\.\\. \\}\\) = evidence else \\{ return Ok\\(GenerationFloors::default\\(\\)\\) \\};\\s*if erasures\\.is_empty\\(\\) \\{ return Ok\\(GenerationFloors::default\\(\\)\\); \\}\\s*let ops = request\\(\\)\\?\\.submission\\(\\)\\.and_then\\(\\|submission\\| submission\\.applied_ops\\(\\*branch\\)\\)\\.ok_or_else\\(invalid_record\\)\\?;",
-        "a framed erase takes its requested time from the kept operations or propagates the read error": "let Some\\(request\\) = opened_step::erase_source\\(self\\.adapter_frame\\.is_some\\(\\), \\|\\| self\\.decoded_request\\(\\)\\) else \\{\\s*return Ok\\(None\\);\\s*\\};\\s*Ok\\(request\\?\\.submission\\(\\)\\.and_then\\(\\|submission\\| rtdb_submit::submit::erase_requested\\(submission\\.kept_ops\\(\\)\\)\\)\\)",
-        "both record carriers derive raises from the applied branch": "let ops = request\\(\\)\\?\\.submission\\(\\)\\.and_then\\(\\|submission\\| submission\\.applied_ops\\(\\*branch\\)\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*Ok\\(GenerationFloors::of_arm\\(ops\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
-      ],
-      "require": {
-        "replay checks even an empty derived map after checking fences": "_ => return Err\\(invalid_record\\(\\)\\),\\s*\\}\\s*tx\\.metadata\\.check_generation_floors\\(ops\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/entry.rs"
-      ],
-      "require": {
-        "the selected arm determines both presence and the entire floor map": "let expected = GenerationFloors::of_arm\\(ops\\);\\s*if self\\.generation_floors\\(\\) != \\(!expected\\.is_empty\\(\\)\\)\\.then_some\\(&expected\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/state.rs"
-      ],
-      "require": {
-        "the family notice projects only the checked arm": "let purged = tx\\.metadata\\.generation_floors\\(\\)\\.map\\(\\|arm\\| arm\\.purged\\(\\)\\)\\.unwrap_or_default\\(\\);\\s*Ok\\(notice\\.with_erase_ordinals\\(ordinals\\)\\.with_purged_generations\\(purged\\)"
+        "opening checks the signed frame and the adapter evidence that it restores": "fn check_opens\\(&self\\) -> Result<\\(\\)> \\{\\s*self\\.validate_admission\\(\\)\\?;\\s*self\\.check_carried\\(\\)\\?;\\s*let restored = match \\(self\\.submit_frame\\(\\)\\?, &self\\.adapter_frame\\) \\{\\s*\\(Some\\(frame\\), Some\\(bytes\\)\\) => \\{\\s*frame\\.check_metadata_digest\\(self\\.metadata\\.submit_digest\\(\\)\\?\\)\\?;\\s*Some\\(frame\\.evidence\\(batch_digest\\(bytes\\)\\)\\)\\s*\\}\\s*_ => None,\\s*\\};\\s*if restored\\.is_some\\(\\) \\{ self\\.decoded_request\\(\\)\\?; \\}\\s*if self\\.receipt\\.adapter != restored \\{\\s*return Err\\(invalid_record\\(\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
       }
     },
     {
@@ -63,23 +36,6 @@
       ],
       "require": {
         "the ordered generation decision uses a live clock observation": "async fn stage_witnessed\\(\\s*&mut self, request: &GuardedWrite, order: TransactionOrder<'_>, claims: &dyn ClaimVerifier,\\s*prefetched: Option<Prefetched>, fresh: FreshWrite,\\s*\\) \\-> Result<Planned> \\{\\s*let FreshWrite \\{ mut admission, buffers, opening, witnessed, write_features, kernel \\} = fresh;\\s*let scope = order\\.authority\\(\\);\\s*let now = witnessed\\.lower\\(\\);\\s*let writer_epoch = self\\.database\\.authority\\(\\)\\?;\\s*let census_moment = Box::pin\\(self\\.fresh_census_moment\\(request, witnessed\\.upper\\(\\)\\)\\)\\.await\\?;\\s*let answer_replays = Arc::new\\(rtdb_tx::transact::answer_replay::AnswerReplays::new\\(&self\\.database\\.options\\.memory\\)\\);\\s*let write_ctx = rtdb_tx::decide::WriteContext::new\\(write_features, claims, scope\\)\\.with_visibility\\(order\\.visibility\\(\\)\\)\\s*\\.with_answer_replays\\(&answer_replays\\);\\s*self\\.check_fresh_opening\\(opening, &witnessed\\)\\?;\\s*let checked = self\\.database\\.check_local_turn\\(request, self\\.database\\.reservation_now\\(\\)\\.max\\(now\\)\\)\\?;\\s*let stream = self\\.database\\.require_prefix\\(\\)\\?\\.stream;\\s*let family_mask_read = self\\.database\\.family_hold_mask_read\\(\\)\\?;\\s*let writer = self\\.database\\.seat\\.phase\\.writer_mut\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*let grant = writer\\.grant_witnessed\\(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of\\(request\\)\\)\\?;\\s*let \\(head, keys\\) = writer\\.pipeline\\.read_keys_for\\(&kernel, scope\\)\\?;\\s*let reads = first_reads\\(&writer\\.pipeline, &head, &kernel, keys, prefetched, &mut admission\\)\\?;\\s*let context = rtdb_tx::decide::DecisionContext::for_write\\(\\s*grant\\.frame\\(\\)\\.with_witnessed_lower\\(witnessed\\.lower\\(\\)\\)\\.with_witnessed_upper\\(witnessed\\.upper\\(\\)\\)\\s*\\.with_census_moment\\(census_moment\\), now,\\s*write_ctx\\.with_counter_epoch\\(writer_epoch\\.epoch\\)\\);\\s*let \\(decision, admission\\) = resolve_reads\\(\\s*&writer\\.pipeline,\\s*head,\\s*&buffers,\\s*reads,\\s*admission,\\s*Some\\(&answer_replays\\),\\s*checked\\.as_ref\\(\\),\\s*&kernel,\\s*context,\\s*None,\\s*Preparation::Pinned,\\s*\\)\\.await\\?\\.pinned\\(\\)\\?;\\s*let mut planned = stage_ordered\\(writer, decision, grant, writer_epoch, stream, family_mask_read\\)\\?\\.holding\\(admission\\);\\s*self\\.attach_fresh_metadata\\(&mut planned, request\\);\\s*Ok\\(planned\\)\\s*\\}[\\s\\S]*?async fn fresh_census_moment\\(&mut self, request: &GuardedWrite, upper: Timestamp\\) \\-> Result<Timestamp> \\{\\s*use decision_step::CensusSource;\\s*match decision_step::census_source\\(request\\.publication_live_until\\(\\)\\.map\\(\\|t\\| t\\.0\\), request\\.has_generation_lease\\(\\)\\) \\{\\s*CensusSource::Live\\(cutoff\\) => \\{\\s*let at = self\\.database\\.publication_decision_time\\(upper\\)\\?;\\s*self\\.database\\.require_live_publication_time\\(at, Timestamp\\(cutoff\\)\\)\\.await\\?;\\s*Ok\\(at\\)\\s*\\}\\s*CensusSource::Publication => self\\.database\\.publication_decision_time\\(upper\\),\\s*CensusSource::Ordinary => self\\.database\\.census_moment_at\\(upper\\),\\s*\\}\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs",
-        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
-      ],
-      "require": {
-        "commit admission joins the local floor with the captured family purge": "self\\.generation_floors\\.get\\(protection\\)\\.including_purge\\(self\\.family_erasures\\.purged_generation\\(protection\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/erase-ledger/src/erase_ledger.rs"
-      ],
-      "require": {
-        "the committed erase ledger restores the purged generations": "erased\\.close_units\\(self\\.units\\.iter\\(\\)\\.copied\\(\\), deadline\\);\\s*erased\\.close_generations\\(&self\\.purged_generations\\);"
       }
     },
     {

@@ -157,22 +157,13 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("typed-place-hint", law, original, (mutant,))
 
-    def test_record_open_checks_retained_evidence_and_the_exact_floor_map(self):
-        opening = "opening checks the signed frame and the exact floor map even when it is empty"
-        branch = "an applied erase cannot skip the selected branch when deriving floors"
-        asked = "a framed erase takes its requested time from the kept operations or propagates the read error"
+    def test_record_open_checks_the_retained_evidence(self):
+        opening = "opening checks the signed frame and the adapter evidence that it restores"
         for law, original, mutant in (
             (opening, "self.validate_admission()?;", ""),
             (opening, "frame.check_metadata_digest(self.metadata.submit_digest()?)?;", ""),
             (opening, "if restored.is_some() { self.decoded_request()?; }", ""),
-            (opening, "restored_floors(restored.as_ref(),", "restored_floors(None,"),
-            (opening, "opened_step::expected_floors(floors.is_empty(), &floors)", "Some(&floors)"),
-            (opening, "self.receipt.adapter == restored", "true"),
-            (opening, "self.metadata.generation_floors() == expected", "expected.is_none() || self.metadata.generation_floors() == expected"),
-            (branch, "if erasures.is_empty()", "if !erasures.is_empty()"),
-            (branch, "submission.applied_ops(*branch)", "submission.applied_ops(0)"),
-            (asked, "opened_step::erase_source(self.adapter_frame.is_some(),", "opened_step::erase_source(false,"),
-            (asked, "request?.submission()", "request.ok().and_then(|r| r.submission())"),
+            (opening, "if self.receipt.adapter != restored {", "if false {"),
         ):
             self.check_rejected_replacements("generation-floor", law, original, (mutant,))
 
@@ -1969,8 +1960,7 @@ class TransactionShellTests(ShellCase):
             ("a remask past a moved ancestor's mark closes the units its new entries name (R5b)",
              "entry.read_into(delta, db, position, &subjects)?;", "let _ = (&entry, &subjects);"),
             ("an entry read masks its versions, closes its units, and owes or resolves its family erase (R5c)",
-             "erased.close_units(self.units.iter().copied(), deadline);\n        erased.close_generations(&self.purged_generations);",
-             "erased.close_generations(&self.purged_generations);"),
+             "erased.close_units(self.units.iter().copied(), deadline);", ""),
             ("a descendant's lineage erasures hold every closure of each ledger it merges (R5b)",
              "        join(&mut self.closed, closed, sooner);\n", ""),
             ("a descendant's lineage erasures hold every closure of each ledger it merges (R5b)",
@@ -4287,16 +4277,6 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_forbidden_replacements("held-copy-subject-erase", law, original, (mutant,))
 
-    def test_the_ledger_and_the_receipt_repeat_the_copies_that_the_record_counts(self):
-        shell = "held-copy-subject-erase"
-        law = "a replayed record counts copies only where one of its erases has a hold, and a refusal counts none"
-        self.check_rejected_replacements(shell, law, " if erase.hold.is_some()))", ("))",))
-        self.check_rejected_replacements(shell, law, "|| !tx.metadata.is_empty() || tx.retained_copies != 0", ("|| !tx.metadata.is_empty()",))
-        self.check_rejected_replacements(shell, "the ledger notice of an erase repeats the count of copies of its record",
-            ".with_retained_copies(tx.retained_copies)", ("",))
-        self.check_rejected_replacements(shell, "the stored receipt counts the copies of its ledger entry",
-            "&& self.evidence.held == entry.retained_copies &&", ("&&",))
-
     def test_no_subject_erase_masks_purges_or_refuses_a_held_copy(self):
         shell, law = "held-copy-subject-erase", "no subject erase masks, purges or refuses a held copy"
         judged = "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    "
@@ -5319,36 +5299,10 @@ class TransactionShellTests(ShellCase):
              "let closed = Vec::new();"),
             ("shares reserve the former generation map",
              'reserved "generation_floors";', 'optional OwnerSection generation_floors = 5;'),
-            ("both record carriers derive raises from the applied branch",
-             "let ops = request()?.submission().and_then(|submission| submission.applied_ops(*branch)).ok_or_else(invalid_record)?;",
-             "let ops = request()?.submission().ok_or_else(invalid_record)?.kept_ops();"),
-            ("replay checks even an empty derived map after checking fences",
-             "tx.metadata.check_generation_floors(ops)?;",
-             "if tx.metadata.generation_floors().is_some() { tx.metadata.check_generation_floors(ops)?; }"),
-            ("the selected arm determines both presence and the entire floor map",
-             "if self.generation_floors() != (!expected.is_empty()).then_some(&expected) {",
-             "if self.generation_floors().is_some() && self.generation_floors() != Some(&expected) {"),
-            ("the family notice projects only the checked arm",
-             "tx.metadata.generation_floors().map(|arm| arm.purged()).unwrap_or_default()",
-             "after.generation_floors().purged()"),
             ("the ordered generation decision uses a live clock observation",
              "request.publication_live_until().map(|t| t.0), request.has_generation_lease()", "request.publication_live_until().map(|t| t.0), false"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
-        self.check_rejected_replacements(
-            shell, "the selected arm checks new wrapping units before staging a put",
-            "raised.require(predecessor_floor, judged.generations, &row.units, mutation)?;\n            }\n            unerased(view, &closing, &write, mutation)?;",
-            ("Ok(())?;\n            }\n            unerased(view, &closing, &write, mutation)?;",),
-        )
-        for before in (
-            "for (mutation, write) in initial.into_iter().enumerate() {\n        ",
-            "// Held images carry the original generations as exact purge attachments.\n            ",
-        ):
-            self.check_rejected_replacements(
-                shell, "the selected arm checks new wrapping units before staging a put",
-                before + "if let Write::Put { table, row } = &write && !table.is_retention_hold() {",
-                (before + "if let Write::Put { table, row } = &write {", before + "if let Write::Put { table, row } = &write && false {"),
-            )
         append = "an accepted declared interest appends even without row writes or results"
         sorted_as = "every operation has the sort that tells whether a record must hold it"
         for sort in ("Self::InstantSeries(_) => Sort::Series,", "Self::AddOwnerCounter(_) => Sort::AddCounter,",
@@ -5368,20 +5322,10 @@ class TransactionShellTests(ShellCase):
             ("", ("\n"
               "            && true"),),
         )
-        self.check_rejected_replacements(
-            shell, "commit admission joins the local floor with the captured family purge",
-            ".including_purge(self.family_erasures.purged_generation(protection))",
-            ("",),
-        )
         self.check_forbidden_replacements(
             shell, "opaque unit keys do not also maintain a generation purge ledger",
             "pub use stored::KeyId;",
             ("pub use stored::{KeyId, PurgedGenerations};",),
-        )
-        self.check_rejected_replacements(
-            shell, "the committed erase ledger restores the purged generations",
-            "erased.close_generations(&self.purged_generations);",
-            ("",),
         )
 
     def test_expiry_counts_only_compact_history_outside_retention(self):

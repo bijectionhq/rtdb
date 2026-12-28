@@ -5,7 +5,7 @@
         "rust/crates/erase-ledger/src/retirement.rs"
       ],
       "require": {
-        "retirement authority refuses unless its producer is declared": "pub fn authorize\\(windows: Windows, producers: &BTreeSet<String>\\) -> Result<Self> \\{\\s*if !producers\\.contains\\(\\\"typed\\.unit-binding-adoption\\\"\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_format::errors::FORMAT_UNSUPPORTED,"
+        "retirement authority refuses while a condition is open": "pub fn authorize\\(windows: Windows\\) -> Result<Self> \\{\\s*match OPEN_CONDITIONS \\{\\s*\\[\\] => Ok\\(Self\\(windows\\)\\),\\s*open => Err\\(Anomaly::from_code\\(rtdb_value::errors::FORMAT_UNSUPPORTED, format!\\(\\s*\"[^\"\\n]+\",\\s*open\\.join\\(\"; \"\\)\\)\\)\\),\\s*\\}\\s*\\}"
       },
       "note": "Unconditional check_erase_retirement removed; EnabledRetirement::authorize remains the sole retirement authority gate."
     }

@@ -69,7 +69,7 @@
         "rust/crates/erase-ledger/src/erase_ledger.rs"
       ],
       "require": {
-        "an entry read records the legal deadline of each unit it closes (K11)": "erased\\.close_generations\\(&self\\.purged_generations\\);\\s*erased\\.due_units\\(self\\.units\\.iter\\(\\)\\.copied\\(\\),\\s*self\\.removal_due\\(\\)\\);"
+        "an entry read records the legal deadline of each unit it closes (K11)": "erased\\.close_units\\(self\\.units\\.iter\\(\\)\\.copied\\(\\), deadline\\);\\s*erased\\.due_units\\(self\\.units\\.iter\\(\\)\\.copied\\(\\), self\\.removal_due\\(\\)\\);"
       }
     },
     {

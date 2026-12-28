@@ -5691,11 +5691,12 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_erase_retirement_refused_until_safe(self):
         shell = "erase-retirement-refused-until-safe"
-        law = "retirement authority refuses unless its producer is declared"
-        original = 'if !producers.contains("typed.unit-binding-adoption") {'
-        self.check_rejected_replacements(shell, law, original, (
-            'if producers.contains("typed.unit-binding-adoption") {',
-            'if false {',
+        law = "retirement authority refuses while a condition is open"
+        self.check_rejected_replacements(shell, law, "        match OPEN_CONDITIONS {\n", (
+            "        match &[] as &[&str] {\n",
+        ))
+        self.check_rejected_replacements(shell, law, "            [] => Ok(Self(windows)),\n", (
+            "            _ => Ok(Self(windows)),\n",
         ))
 
     def test_single_log_owner_archive_mutants(self):

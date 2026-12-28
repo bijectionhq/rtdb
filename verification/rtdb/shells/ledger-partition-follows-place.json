@@ -5,7 +5,7 @@
         "rust/crates/erase-ledger/src/masking_mark.rs"
       ],
       "require": {
-        "each owner of the Home mask register writes only what its step answered over the register it was shown": "(?s)async fn change\\(.*?self\\.store\\.exchange\\(place\\(key\\), Attempts::UpTo\\(DEFAULT_CAS_BUDGET\\), step\\)\\.await\\? \\{.*?Exchanged::Unsettled => Err\\(unsettled\\(key\\)\\),.*?async fn close_database\\(.*?self\\.change\\(&Self::masking_mark_key\\(domain, db\\)\\?, closing\\).*?pub async fn open_masking_mark\\(.*?self\\.change\\(&Self::masking_mark_key\\(domain, db\\)\\?, opening\\).*?pub async fn advance_masking_mark\\(.*?self\\.change\\(&key, \\|held\\| advancing\\(held, to, after, number\\)\\)"
+        "each owner of the Home mask register writes only what its step answered over the register it was shown": "(?s)async fn change\\(.*?self\\.store\\.family::<MarkRegister>\\(FAMILY\\)\\.exchange\\(key, Attempts::UpTo\\(DEFAULT_CAS_BUDGET\\), step\\)\\.await\\? \\{.*?Exchanged::Unsettled => Err\\(unsettled\\(key\\.as_str\\(\\)\\)\\),.*?async fn close_database\\(.*?self\\.change\\(&Self::masking_mark_key\\(domain, db\\)\\?, closing\\).*?pub async fn open_masking_mark\\(.*?self\\.change\\(&Self::masking_mark_key\\(domain, db\\)\\?, opening\\).*?pub async fn advance_masking_mark\\(.*?self\\.change\\(&key, \\|held\\| advancing\\(held, to, after, number\\)\\)"
       }
     }
   ]

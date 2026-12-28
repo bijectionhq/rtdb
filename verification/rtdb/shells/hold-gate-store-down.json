@@ -5,7 +5,7 @@
         "rust/crates/unit-store/src/lineage/fork_fence/gate.rs"
       ],
       "require": {
-        "H.15.10 a renewal that fails refuses gated sends Busy until one succeeds; no gated send is admitted on a stale view (\u00a72.10-H.15.10)": "if self\\.current\\(&state\\) \\{\\s*frames\\.check_gating\\(&state\\.gating\\(\\)\\)\\?;[\\s\\S]*?self\\.renew\\(\\)\\.await\\.map_err\\(gate_error\\)\\?;[\\s\\S]*?fn current\\(&self, state: &GateState\\) -> bool \\{\\s*let age = state\\.read_at\\.map\\(\\|read_at\\| \\(self\\.monotonic\\.now\\(\\) - read_at\\)\\.as_nanos\\(\\)\\);\\s*let is_open = state\\.lease\\.held\\(\\)\\.is_some_and\\(\\|\\(lease, _\\)\\| matches!\\(lease\\.state, FenceLeaseState::Open \\{ \\.\\. \\}\\)\\);\\s*gate_w33_step::view_current\\(age, self\\.interval\\.as_nanos\\(\\), is_open\\)\\s*\\}"
+        "H.15.10 a renewal that fails refuses gated sends Busy until one succeeds; no gated send is admitted on a stale view (§2.10-H.15.10)": "if self\\.current\\(&state\\) \\{\\s*frames\\.check_gating\\(&state\\.gating\\(\\)\\)\\?;[\\s\\S]*?self\\.renew\\(\\)\\.await\\.map_err\\(gate_error\\)\\?;[\\s\\S]*?fn current\\(&self, state: &GateState\\) -> bool \\{\\s*let age = state\\.read_at\\.map\\(\\|read_at\\| read_at\\.elapsed\\(self\\.monotonic\\.as_ref\\(\\)\\)\\.as_nanos\\(\\)\\);\\s*let is_open = state\\.lease\\.held\\(\\)\\.is_some_and\\(\\|\\(lease, _\\)\\| matches!\\(lease\\.state, FenceLeaseState::Open \\{ \\.\\. \\}\\)\\);\\s*gate_w33_step::view_current\\(age, self\\.interval\\.as_nanos\\(\\), is_open\\)\\s*\\}"
       }
     }
   ]

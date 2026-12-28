@@ -40,30 +40,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
-      ],
-      "require": {
-        "a replayed record counts copies only where one of its erases has a hold, and a refusal counts none": "(?s)\\|\\| tx\\.retained_copies != 0\\s*\\|\\| tx\\.effects.*?if tx\\.retained_copies != 0 && !ops\\.iter\\(\\)\\.any\\(\\|op\\| matches!\\(op, adapter::Mutation::Erase\\(erase\\) if erase\\.hold\\.is_some\\(\\)\\)\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);.*?!tx\\.metadata\\.is_empty\\(\\) \\|\\| tx\\.retained_copies != 0"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/erase-ledger/src/purge_archive.rs"
-      ],
-      "require": {
-        "the stored receipt counts the copies of its ledger entry": "&& self\\.evidence\\.held == entry\\.retained_copies &&"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/state.rs"
-      ],
-      "require": {
-        "the ledger notice of an erase repeats the count of copies of its record": "\\.with_retained_copies\\(tx\\.retained_copies\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "forbid": {

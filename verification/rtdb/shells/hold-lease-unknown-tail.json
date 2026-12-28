@@ -6,7 +6,7 @@
       ],
       "require": {
         "H.15.1 publishing a lease never waits on the stream: it records the sent extent every released ticket raised (\u00a72.10-H.15.1)": "FenceLeaseState::Open \\{ fence_seen: view\\.gating_gen, sent_through: self\\.sent_through\\(\\) \\}",
-        "H.15.1 the sent extent only rises with released tickets; only recovery republishes it at the recovered end (\u00a72.10-H.15.1, H.19 U1)": "impl Drop for GateTicket \\{\\s*fn drop\\(&mut self\\) \\{\\s*if let Some\\(last\\) = self\\.last \\{\\s*self\\.sent_through\\.fetch_max\\(last\\.0, Ordering::AcqRel\\);[\\s\\S]*?pub async fn settle_recovered\\(&self, through: KeeperLsn\\) -> Result<\\(\\)> \\{[\\s\\S]*?self\\.sent_through\\.store\\(through\\.0, Ordering::Release\\);"
+        "H.15.1 the sent extent only rises with released tickets; only recovery republishes it at the recovered end (§2.10-H.15.1, H.19 U1)": "impl Drop for GateTicket \\{\\s*fn drop\\(&mut self\\) \\{\\s*if let Some\\(last\\) = self\\.last \\{\\s*self\\.sent_through\\.fetch_max\\(last\\.0, Ordering::AcqRel\\);[\\s\\S]*?pub async fn settle_recovered\\(&self, through: Lsn\\) -> Result<\\(\\)> \\{[\\s\\S]*?self\\.sent_through\\.store\\(through\\.0, Ordering::Release\\);"
       }
     },
     {
