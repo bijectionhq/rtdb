@@ -14,7 +14,7 @@
   "required_functions": {
     "proof::pool_rule::check_sole_header": "rust/crates/wire/src/pool_rule.rs",
     "proof::ingress_call_step::feed_end": "rust/crates/adapter-services/src/ingress_call_step.rs",
-    "proof::laws::feed_failure_keeps_the_claim": "verification/verus/ingress_route/laws.rs",
+    "proof::laws::feed_failure_keeps_the_error": "verification/verus/ingress_route/laws.rs",
     "proof::pool_connections_step::slot_action": "rust/crates/cell-ingress/src/pool_connections_step.rs",
     "proof::laws::closed_slots_cannot_reuse_a_handshake": "verification/verus/ingress_route/laws.rs",
     "proof::ingress_step::answer": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
@@ -67,8 +67,8 @@
       "expect": [
         {
           "file": "verification/verus/ingress_route/laws.rs",
-          "function": "feed_failure_keeps_the_claim",
-          "category": "assertion failed"
+          "function": "feed_failure_keeps_the_error",
+          "category": "postcondition not satisfied"
         }
       ]
     },

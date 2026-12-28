@@ -80,11 +80,11 @@ proof fn a_name_has_one_cut(name: Seq<u8>, one: int, other: int)
     }
 }
 
-/// What a feed claims after its first request for a pin does not depend on the requests that follow.
-proof fn a_claimed_pin_stays_claimed<P>(before: bool, after: bool, held: P, free: P)
-    requires before ==> after, call::claim(before, held, free) != free,
-    ensures call::claim(after, held, free) == held,
+/// The command channel reports no failure exactly when the forwarded stream can finish normally.
+fn feed_finishes_without_a_command_error(failed: Result<u64, ()>) -> (out: bool)
+    ensures out == (failed is Err),
 {
+    call::feed_end(failed).is_ok()
 }
 
 /// M59. Serializing the database id as its bytes and reading it keeps every bit, including leading zeroes.

@@ -26,11 +26,11 @@ fn method_frame_round_trip(path: &[u8], start: usize)
     }
 }
 
-/// Delivery of a command error preserves the attempted pin and the exact failure.
-fn feed_failure_keeps_the_claim(asked: bool, error: u64) {
-    let claimed = feed::feed_claim(asked, true, false);
-    let ending = feed::feed_end::<u64, ()>(Ok(error));
-    assert(claimed == asked && ending == Err::<(), u64>(error));
+/// A failed command ends the forwarded feed with that command's error.
+fn feed_failure_keeps_the_error(error: u64) -> (out: Result<(), u64>)
+    ensures out == Err::<(), u64>(error),
+{
+    feed::feed_end::<u64, ()>(Ok(error))
 }
 
 /// A full cache shares the in-flight dial and its live connection, then demands eviction on closure.

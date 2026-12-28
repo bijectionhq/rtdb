@@ -56,10 +56,27 @@
     "proof::laws::a_control_stands_under_one_id": "verification/verus/w24_c08_steps/laws.rs",
     "proof::laws::a_control_is_cut_at_one_time": "verification/verus/w24_c08_steps/laws.rs",
     "proof::laws::a_name_has_one_cut": "verification/verus/w24_c08_steps/laws.rs",
-    "proof::laws::a_claimed_pin_stays_claimed": "verification/verus/w24_c08_steps/laws.rs",
+    "proof::laws::feed_finishes_without_a_command_error": "verification/verus/w24_c08_steps/laws.rs",
     "proof::laws::only_a_flush_reports_one": "verification/verus/w24_c08_steps/laws.rs"
   },
   "controls": {
+    "violate_feed_finishes_without_a_command_error": {
+      "defect": "Invert the success of the command stream.",
+      "mutate": [
+        {
+          "file": "verification/verus/w24_c08_steps/laws.rs",
+          "find": "call::feed_end(failed).is_ok()",
+          "replace": "call::feed_end(failed).is_err()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w24_c08_steps/laws.rs",
+          "function": "feed_finishes_without_a_command_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "drop_a_named_database": {
       "defect": "Admission rejects even a database with a nonzero byte.",
       "mutate": [{"file":"rust/crates/adapter-services/src/admin/maintenance_step.rs","find":"            return Some(id);","replace":"            return None;"}],

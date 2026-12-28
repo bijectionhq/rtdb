@@ -2,9 +2,8 @@
 // refusal-armed pins only on a definite NOT_APPLIED). The caller, `protocol::status::effect_for`, answers
 // what `WriteState::effect` says of the state that `write_behind` gives.
 use crate::class::{number, outcome_unknown, retry_is_final, told, unbinds, Class, Told};
-use crate::effect::{behind_error, detail_leaves_key_open, ends_session, feed_write, write_behind, FeedPin};
+use crate::effect::{behind_error, detail_leaves_key_open, ends_session, write_behind};
 use crate::effect::{order_settled, order_unappended, replay_knowledge, OrderKnowledge};
-use crate::effect::{has_read_evidence, pin_needs_write, requested_pin};
 use crate::table::{is_keyed_write, is_mutating, is_order, order_is_open, work, Verb};
 use crate::outcome::OutcomeEffect;
 use vstd::prelude::*;
@@ -120,12 +119,12 @@ pub(crate) fn a_keyed_write_is_a_change(verb: Verb) {
     assert(keyed ==> changes);
 }
 
-/// Before hand-off, only a Submit and an order leave open whether an attempt applied.
+/// Before hand-off, only a keyed transaction, its status and an order leave open whether an attempt applied.
 pub(crate) fn before_handoff_only_a_keyed_write_or_an_order_is_open(verb: Verb, unknown: bool) {
     let open = order_is_open(verb, false);
     let effect = write_behind(false, open, is_keyed_write(verb), is_mutating(verb), false, unknown).effect();
     assert((effect is MayHaveApplied)
-        == (verb is Submit || work(verb) is ChangesByOrder));
+        == (verb is Transact || verb is TxStatus || work(verb) is ChangesByOrder));
 }
 
 /// A verb that changes state never answers an unknown outcome as NOT_APPLIED.
@@ -144,7 +143,7 @@ pub(crate) fn a_session_goes_on_only_past_a_closed_request(unbound: bool, open: 
 
 /// A Submit whose outcome is lost ends its session, unless its reason says that no retry of it applies.
 pub(crate) fn a_lost_submit_ends_its_session(unbound: bool) {
-    let open = write_behind(false, false, is_keyed_write(Verb::Submit), is_mutating(Verb::Submit), true, true).effect();
+    let open = write_behind(false, false, is_keyed_write(Verb::Transact), is_mutating(Verb::Transact), true, true).effect();
     let ends = ends_session(unbound, matches!(open, OutcomeEffect::MayHaveApplied), false);
     assert(ends);
 }
@@ -155,41 +154,22 @@ pub(crate) fn a_settled_refusal_keeps_the_session(retry_is_final: bool) {
     assert(!ends);
 }
 
-/// A lost open on the writer path is unsettled exactly when admission demanded the pin right.
-pub(crate) fn a_lost_open_preserves_the_pin_claim(cursor: Option<u64>) {
-    let needs_write = pin_needs_write(false, cursor);
-    let effect = feed_write(requested_pin(cursor), true).effect();
-    assert(needs_write == (effect is MayHaveApplied));
-    assert((cursor is None) == (effect is NotApplied));
-}
-
-/// Adding dependencies to a refusal cannot erase the evidence already owed.
-pub(crate) fn refusal_evidence_is_monotone(covered: bool, before: usize, after: usize)
-    requires before <= after,
+/// The Changes stream is a read at both sides of the hand-off.
+pub(crate) fn a_change_stream_is_a_read(after: bool, unknown: bool) -> (out: OutcomeEffect)
+    ensures out is NotApplied,
 {
-    let owed = has_read_evidence(covered, before);
-    let retained = has_read_evidence(covered, after);
-    assert(owed ==> retained);
-    assert(!retained ==> !covered && after == 0);
+    let verb = Verb::Changes;
+    let state = write_behind(false, false, is_keyed_write(verb), is_mutating(verb), after, unknown);
+    state.effect()
 }
 
-/// A feed never denies a pin that its writer granted.
-pub(crate) fn a_held_pin_is_never_denied(unknown: bool) {
-    let effect = feed_write(FeedPin::Held, unknown).effect();
-    assert(effect is MayHaveApplied);
-}
-
-/// An open of Changes that enrols a pin answers a refused enrolment as PinFeed does.
-pub(crate) fn an_enrolment_answers_as_pin_feed(unknown: bool) {
-    let feed = feed_write(FeedPin::Asked, unknown).effect();
-    let pin_feed = write_behind(false, false, is_keyed_write(Verb::PinFeed), is_mutating(Verb::PinFeed), true, unknown).effect();
-    assert((feed is MayHaveApplied) == (pin_feed is MayHaveApplied));
-}
-
-/// An open that enrols no pin is a read.
-pub(crate) fn a_feed_without_a_pin_is_a_read(unknown: bool) {
-    let effect = feed_write(FeedPin::Unasked, unknown).effect();
-    assert(effect is NotApplied);
+/// A status request before hand-off cannot exclude an earlier use of the same retry key.
+pub(crate) fn status_preserves_key_uncertainty(unknown: bool) -> (out: OutcomeEffect)
+    ensures out is MayHaveApplied,
+{
+    let status = Verb::TxStatus;
+    let prior = write_behind(false, false, is_keyed_write(status), is_mutating(status), false, unknown);
+    prior.effect()
 }
 
 /// A client may read these codes as "nothing happened, and the request is at fault". No class of an open outcome has one.
@@ -231,7 +211,7 @@ pub(crate) fn a_session_ends_with_its_writer(class: Class, open: bool)
 /// Whatever the class, a session never goes on over a submit whose retry can still apply.
 pub(crate) fn a_session_never_passes_an_open_submit(class: Class) {
     let unknown = outcome_unknown(class);
-    let write = write_behind(false, false, is_keyed_write(Verb::Submit), is_mutating(Verb::Submit), true, unknown);
+    let write = write_behind(false, false, is_keyed_write(Verb::Transact), is_mutating(Verb::Transact), true, unknown);
     let open = matches!(write.effect(), OutcomeEffect::MayHaveApplied);
     let last = retry_is_final(class);
     let ends = ends_session(unbinds(class), open, last);
