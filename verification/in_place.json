@@ -26468,6 +26468,7 @@
         "rtdb_domain::retry_identity::ledger::BoundedIdentity::horizon": "rust/crates/domain/src/retry_identity/ledger.rs",
         "rtdb_domain::retry_identity::ledger::BoundedIdentity::into_bytes": "rust/crates/domain/src/retry_identity/ledger.rs",
         "rtdb_domain::retry_identity::ledger::BoundedIdentity::nonce": "rust/crates/domain/src/retry_identity/ledger.rs",
+        "rtdb_domain::retry_identity::ledger::Invalid::said": "rust/crates/domain/src/retry_identity/ledger.rs",
         "rtdb_domain::retry_identity::ledger::PerpetualIdentity::as_bytes": "rust/crates/domain/src/retry_identity/ledger.rs",
         "rtdb_domain::retry_identity::ledger::PerpetualIdentity::into_bytes": "rust/crates/domain/src/retry_identity/ledger.rs",
         "rtdb_domain::retry_identity::ledger::PerpetualIdentity::payload": "rust/crates/domain/src/retry_identity/ledger.rs",
@@ -26665,6 +26666,27 @@
           "file": "rust/crates/domain/src/names.rs",
           "find": "valid_data_pool(name)",
           "replace": "valid_segment(name)"
+        },
+        "retry_ledger_message": {
+          "function": "rtdb_domain::retry_identity::ledger::Invalid::said",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "Self::ZeroNonce => \"A bounded retry identity nonce must not be all zero\",",
+          "replace": "Self::ZeroNonce => \"A retry identity cannot be empty\",",
+          "defect": "Reports a zero nonce as an empty ledger word."
+        },
+        "retry_ledger_tag_reason": {
+          "function": "rtdb_domain::retry_identity::ledger::inspect",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "return Err(Invalid::Untagged);",
+          "replace": "return Err(Invalid::Truncated);",
+          "defect": "Treats an untagged word as a truncated bounded identity."
+        },
+        "retry_ledger_lost_reason": {
+          "function": "rtdb_domain::retry_identity::ledger::decode",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "let horizon = inspect(bytes)?;",
+          "replace": "let horizon = match inspect(bytes) { Ok(h) => h, Err(_) => return Err(Invalid::Empty) };",
+          "defect": "Replaces every inspection failure with the empty-word refusal."
         },
         "a_bounded_identity_gives_no_bytes": {
           "function": "rtdb_domain::retry_identity::ledger::BoundedIdentity::into_bytes",

@@ -55,6 +55,39 @@ pub(super) enum Invalid {
     ContradictoryHorizon,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Invalid {
+    /// What the caller of a refused identity reads.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out@ == match self {
+            Self::Empty => "A retry identity cannot be empty"@,
+            Self::TooLong => "A retry identity exceeds 64 bytes"@,
+            Self::Untagged => "Untagged retry identity bytes (leading byte 0x01..=0x7F) are refused"@,
+            Self::InvalidPayloadLength => "A perpetual retry identity needs a payload of 16 to 63 bytes"@,
+            Self::ZeroPayload => "A perpetual retry identity payload must not be all zero"@,
+            Self::Truncated => "A bounded retry identity must contain 24 to 64 bytes"@,
+            Self::InvalidHorizonOrNonceLength =>
+                "A bounded retry identity needs a horizon at or after the Unix epoch and a nonce of 16 to 56 bytes"@,
+            Self::ZeroNonce => "A bounded retry identity nonce must not be all zero"@,
+            Self::ContradictoryHorizon => "A stored receipt horizon is invalid or disagrees with its retry key"@,
+        },
+    ))]
+    pub(super) fn said(self) -> &'static str {
+        match self {
+            Self::Empty => "A retry identity cannot be empty",
+            Self::TooLong => "A retry identity exceeds 64 bytes",
+            Self::Untagged => "Untagged retry identity bytes (leading byte 0x01..=0x7F) are refused",
+            Self::InvalidPayloadLength => "A perpetual retry identity needs a payload of 16 to 63 bytes",
+            Self::ZeroPayload => "A perpetual retry identity payload must not be all zero",
+            Self::Truncated => "A bounded retry identity must contain 24 to 64 bytes",
+            Self::InvalidHorizonOrNonceLength =>
+                "A bounded retry identity needs a horizon at or after the Unix epoch and a nonce of 16 to 56 bytes",
+            Self::ZeroNonce => "A bounded retry identity nonce must not be all zero",
+            Self::ContradictoryHorizon => "A stored receipt horizon is invalid or disagrees with its retry key",
+        }
+    }
+}
+
 /// A perpetual retry identity. The leading zero is separate from every payload byte.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -173,6 +206,20 @@ pub open spec fn is_bounded(bytes: Seq<u8>) -> bool {
 
 pub open spec fn canonical(bytes: Seq<u8>) -> bool {
     is_perpetual(bytes) || is_bounded(bytes)
+}
+
+/// The envelope length takes precedence over the tag, then the payload length over its contents.
+pub(super) open spec fn refused_as(bytes: Seq<u8>, reason: Invalid) -> bool {
+    match reason {
+        Invalid::Empty => bytes.len() == 0,
+        Invalid::TooLong => bytes.len() > 64,
+        Invalid::Untagged => 0 < bytes.len() <= 64 && 0 < bytes[0] < 128,
+        Invalid::InvalidPayloadLength => 0 < bytes.len() < 17 && bytes[0] == 0,
+        Invalid::ZeroPayload => 17 <= bytes.len() <= 64 && bytes[0] == 0 && !nonzero(bytes.skip(1)),
+        Invalid::Truncated => 0 < bytes.len() < 24 && bytes[0] >= 128,
+        Invalid::ZeroNonce => 24 <= bytes.len() <= 64 && bytes[0] >= 128 && !nonzero(bytes.skip(8)),
+        Invalid::InvalidHorizonOrNonceLength | Invalid::ContradictoryHorizon => false,
+    }
 }
 
 pub open spec fn derived(bytes: Seq<u8>) -> bool {
@@ -319,6 +366,7 @@ fn has_payload(bytes: &[u8], start: usize) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Ok <==> canonical(bytes@),
+        out matches Err(reason) ==> refused_as(bytes@, reason),
         out matches Ok(h) ==> h == deadline(bytes@),
 ))]
 pub(super) fn inspect(bytes: &[u8]) -> Result<Option<Timestamp>, Invalid> {
@@ -428,6 +476,7 @@ pub(super) fn bounded(horizon: Timestamp, nonce: &[u8]) -> Result<BoundedIdentit
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Ok <==> canonical(bytes@),
+        out matches Err(reason) ==> refused_as(bytes@, reason),
         out matches Ok(key) ==> key.valid() && key.wire() == bytes@,
 ))]
 pub(super) fn decode(bytes: &[u8]) -> Result<RetryIdentity, Invalid> {
