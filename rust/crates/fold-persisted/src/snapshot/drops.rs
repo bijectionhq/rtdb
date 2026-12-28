@@ -28,11 +28,6 @@ impl ShownRows {
     pub(crate) fn at(drops: Option<&TableDrops>, table: &TableRef, instant: Timestamp) -> Self {
         Self(drops.and_then(|drops| Some((shown_definition(drops.tables.get(table)?, instant.0)?, drops.cut))))
     }
-
-    /// The version of the drop that the shown table follows, zero without one. `None` while the table is dropped.
-    pub fn generation(&self) -> Option<u64> {
-        generation_step::shown_generation(self.0.map(|(line, _)| (line.dropped, line.generation)))
-    }
 }
 
 #[cfg(test)]
@@ -53,13 +48,16 @@ mod tests {
         let table = TableRef::new("public", "docs");
         let line = |position, generation, dropped| DefinitionLine { position, set: Some(position as i64 * 10), generation, dropped };
         let drops = TableDrops {
-            cut: Timestamp(100), tables: [(table.clone(), vec![line(1, 0, false), line(5, 5, true), line(7, 5, false)])].into(),
+            cut: Timestamp(100), tables: [(table.clone(), vec![line(1, 0, false), line(5, 5, true), line(7, 5, false), line(9, 5, false)])].into(),
         };
         let shown = |instant| ShownRows::at(Some(&drops), &table, Timestamp(instant));
         let admits = |instant| [row(Some(3), 30), row(Some(8), 80), row(None, 30), row(None, 101)].map(|row| shown(instant).admits(&row));
         assert_eq!(admits(49), [true; 4], "before the drop");
         assert_eq!(admits(50), [false; 4], "while the table is dropped");
         assert_eq!(admits(100), [false, true, false, true], "the table defined again");
+        assert_eq!([49, 50, 100].map(|instant| shown(instant).all_since(5)), [false, true, true]);
+        assert!(!shown(100).all_since(6));
+        assert_eq!(ShownRows::ALL.generation(), Some(0));
         assert_eq!([49, 50, 100].map(|instant| shown(instant).generation()), [Some(0), None, Some(5)]);
         assert!(ShownRows::at(Some(&drops), &TableRef::new("public", "other"), Timestamp(100)).admits(&row(Some(3), 30)));
     }

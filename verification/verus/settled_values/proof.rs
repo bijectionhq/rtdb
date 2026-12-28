@@ -47,6 +47,8 @@ mod census {
     #[cfg(verus_keep_ghost)]
     pub use crate::hidden::commit_of;
 }
+#[path = "../../../rust/crates/fold-persisted/src/snapshot/drops/generation_step.rs"]
+mod generation_step;
 #[path = "../../../rust/crates/fold-persisted/src/snapshot/drops/shown.rs"]
 mod shown;
 #[path = "../../../rust/crates/fold-persisted/src/history/lineage/caps.rs"]

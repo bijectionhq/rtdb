@@ -31,6 +31,7 @@
     "proof::range::PlacedRange::holds": "rust/crates/fold-persisted/src/history/placement_values/range.rs",
     "proof::hidden::commit_version": "rust/crates/fold-persisted/src/census/hidden.rs",
     "proof::hidden::hidden_by_drop": "rust/crates/fold-persisted/src/census/hidden.rs",
+    "proof::shown::ShownRows::generation": "rust/crates/fold-persisted/src/snapshot/drops/shown.rs",
     "proof::shown::ShownRows::admits": "rust/crates/fold-persisted/src/snapshot/drops/shown.rs",
     "proof::shown::ShownRows::all_since": "rust/crates/fold-persisted/src/snapshot/drops/shown.rs",
     "proof::caps::one_more": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
@@ -43,6 +44,23 @@
     "proof::caps::Caps::clear": "rust/crates/fold-persisted/src/history/lineage/caps.rs"
   },
   "controls": {
+    "a_definition_change_restarts_the_generation": {
+      "defect": "A definition change without a drop hides rows of the existing generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/drops/shown.rs",
+          "find": "Some((line.dropped, line.generation))",
+          "replace": "Some((line.dropped, line.position))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/drops/shown.rs",
+          "function": "generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_rewrite_keeps_its_cap": {
       "defect": "a cap at the rewritten version stays",
       "mutate": [
