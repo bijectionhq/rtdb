@@ -2282,23 +2282,25 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
 
-    def test_capability_proof_cutoff_mutants(self):
+    def test_bearer_proof_cutoff_mutants(self):
         for law, original, replacement in (
-            ("capability proof lifetime advances from the retained monotonic wall sample",
-             "WallTime::from_micros(judged.at)", "wall"),
+            ("bearer proof lifetime advances from the retained monotonic wall sample",
+             "(now.tick(), WallTime::from_micros(upper))", "(now.tick(), WallTime::from_micros(wall))"),
+            ("bearer proof lifetime advances from the retained monotonic wall sample",
+             "self.witnessed.passed().map(|passed| passed.0)", "None"),
             ("a window held since both clocks were read ends by its ticks and the suspend on top of them",
              "window.saturating_sub(suspended)", "window"),
             ("a window held since both clocks were read ends by its ticks and the suspend on top of them",
              "(now < until).then_some(until)", "(now <= until).then_some(until)"),
-            ("capability proof lifetime advances from the retained monotonic wall sample",
-             "chain.verify_member(&roots, proved_key, Timestamp(upper.as_micros()))?;",
-             "chain.verify_member(&roots, proved_key, Timestamp(now.as_micros()))?;"),
-            ("one fresh snapshot supplies both root register positions and validates the leaf root",
-             "let fresh_until = fresh_until.min(self.proof_until);", "let fresh_until = fresh_until;"),
-            ("one fresh snapshot supplies both root register positions and validates the leaf root",
-             "if sample >= fresh_until {", "if sample > fresh_until {"),
-            ("one fresh snapshot supplies both root register positions and validates the leaf root",
-             "let judged = HeldSince::now(&self.roots.monotonic);", ""),
+            ("bearer proof lifetime advances from the retained monotonic wall sample",
+             "token.verify(&policy, proved_key, Timestamp(upper.as_micros()))?;",
+             "token.verify(&policy, proved_key, Timestamp(now.as_micros()))?;"),
+            ("an observed root set stays fresh for its refresh window of awake and suspended time",
+             "set.versions().reach(versions) && started.until(POLICY_REFRESH, &self.monotonic).is_some())",
+             "set.versions().reach(versions))"),
+            ("an observed root set stays fresh for its refresh window of awake and suspended time",
+             "Observation::Fresh { set, started, .. } => started.until(POLICY_REFRESH, &self.monotonic)",
+             "Observation::Fresh { set, started, .. } => started.until(Duration::MAX, &self.monotonic)"),
         ):
             self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
 

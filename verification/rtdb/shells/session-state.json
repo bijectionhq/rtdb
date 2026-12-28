@@ -60,19 +60,6 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/visibility.rs"
-      ],
-      "require": {
-        "the empty follower searches earlier visible writes of the dropped table at their own cuts": "let labelled = scope_column_at_cut\\(head, table, Basis::new\\(database, at\\)\\)\\.is_some\\(\\);\\s*match image_step::drop_query\\(labelled, starts_empty\\) \\{\\s*DropQuery::Ignore => false,\\s*DropQuery::CheckBatch => true,\\s*DropQuery::FindWrite => applied\\.iter\\(\\)\\.filter\\(\\|batch\\| batch\\.cut\\.basis\\.position\\(\\) < at\\)\\s*\\.any\\(\\|batch\\| batch\\.writes\\.iter\\(\\)\\.any\\(\\|write\\| \\{\\s*write\\.table == \\*table && event_visible\\(head, table, batch\\.cut\\.basis, &write\\.event, &self\\.labels\\)\\s*\\}\\)\\),",
-        "only a batch named in the current scope can supply a projected drop": "while let Some\\(\\(at, table\\)\\) = source\\.drop_end\\(&request\\.tables, after, upper, may_hold\\) \\{\\s*let named = source\\.storage\\.batch_names\\(head, source\\.memory, &self\\.labels, at\\)\\.await\\?;\\s*if image_step::named_drop\\(named\\) \\{\\s*return Ok\\(Some\\(\\(at, self\\.number_at\\(source, at\\)\\.await\\?, table\\)\\)\\);\\s*\\}\\s*after = at;",
-        "only ascending pages consult drops through their projected upper bound": "let dropped = if descending \\{ None \\} else \\{\\s*self\\.drop_end\\(&source, request, &applied, after == 0, raw_after\\.position\\(\\), bound\\.through\\)\\.await\\?\\.filter\\(\\|\\(_, number, _\\)\\| \\*number <= upper\\)\\s*\\};",
-        "the scoped erase projects its own batch and preserves the raw stop": "let ends = source\\.erase_end\\(&request\\.tables, &scope, after == 0, raw_after\\.position\\(\\), bound\\.through, \\|_, _, _\\| false\\)\\.await\\?;\\s*let ends = match ends \\{\\s*Some\\(end\\) => match page_step::erase_at\\(end, self\\.number_at\\(&source, end\\)\\.await\\?, upper, descending\\) \\{\\s*ScopedErase::Beyond => None,\\s*ScopedErase::Stop\\(raw\\) => Some\\(raw\\),\\s*ScopedErase::Expired => return Err\\(cursor_expired\\(\\)\\),\\s*\\},\\s*None => None,\\s*\\};[\\s\\S]*?let stop = first_stop\\(ends, dropped\\.as_ref\\(\\)\\.map\\(\\|\\(at, _, _\\)\\| \\*at\\)\\);",
-        "the scoped scan checks raw retention and the projected interval of the same batch": "let projected = storage\\.projected\\(head, memory, &self\\.labels, batch\\.cut\\)\\.await\\?;\\s*if !page_step::in_page\\(batch\\.cut\\.basis\\.position\\(\\), source\\.floor, projected\\.position\\(\\), after, upper\\) \\{ continue; \\}\\s*let rows = scoped_batch_rows\\(&self\\.labels, source, request, batch\\)\\.await\\?;",
-        "a partial scoped page resumes from its last emitted projected group": "let coverage = interval\\.page\\(groups\\.last\\(\\)\\.filter\\(\\|_\\| more\\)\\.map\\(\\|group\\| \\{\\s*let last = group\\.cut\\.basis\\.position\\(\\);\\s*page_step::resume_at\\(last, descending\\)\\s*\\}\\)\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/session/src/restart.rs"
       ],
       "require": {

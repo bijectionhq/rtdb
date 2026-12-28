@@ -26,10 +26,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/head_access/audience.rs"
+        "rust/crates/cell/src/head_access.rs"
       ],
       "require": {
-        "only an audience check makes the proof that a read of the cell demands": "pub struct AdmittedDatabase\\(Uuid\\);\\s*impl AdmittedDatabase \\{\\s*pub\\(super\\) fn admitted\\(database: Uuid\\) -> Self \\{ Self\\(database\\) \\}\\s*(?:///[^\\n]*\\s*)*#\\[cfg\\(any\\(test, feature = \\\"test-support\\\"\\)\\)\\]\\s*pub fn unasked\\(database: Uuid\\)"
+        "only an audience check makes the proof that a read of the cell demands": "pub struct AdmittedDatabase\\(Uuid\\);\\s*impl AdmittedDatabase \\{\\s*fn admitted\\(database: Uuid\\) -> Self \\{ Self\\(database\\) \\}\\s*(?:///[^\\n]*\\s*)*#\\[cfg\\(any\\(test, feature = \\\"test-support\\\"\\)\\)\\]\\s*pub fn unasked\\(database: Uuid\\)"
       }
     }
   ]

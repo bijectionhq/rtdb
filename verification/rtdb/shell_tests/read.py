@@ -258,22 +258,12 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
-    def test_scoped_drops_and_masks_do_not_disclose_a_hidden_write(self):
+    def test_a_mask_does_not_disclose_a_hidden_write(self):
         mask = "a hidden change closes visible history without its payload"
-        earlier = "the empty follower searches earlier visible writes of the dropped table at their own cuts"
-        named = "only a batch named in the current scope can supply a projected drop"
-        direction = "only ascending pages consult drops through their projected upper bound"
         for law, original, mutant in (
             (mask, "visible(&written), has_readable_predecessor", "true, has_readable_predecessor"),
             (mask, "written.operation = StoredOperation::DELETE;", ""),
             (mask, "Image::Omit => continue,", "Image::Omit => {}"),
-            (earlier, "image_step::drop_query(labelled, starts_empty)", "image_step::drop_query(labelled, false)"),
-            (earlier, "batch.cut.basis.position() < at", "batch.cut.basis.position() <= at"),
-            (earlier, "write.table == *table && event_visible", "event_visible"),
-            (named, "image_step::named_drop(named)", "named.is_some()"),
-            (named, "self.number_at(source, at).await?", "at"),
-            (direction, "let dropped = if descending", "let dropped = if !descending"),
-            (direction, "|(_, number, _)| *number <= upper", "|(_, number, _)| *number < upper"),
         ):
             self.check_rejected_replacements("session-state", law, original, (mutant,))
 
@@ -341,22 +331,6 @@ class ReadShellTests(ShellCase):
             (diagnose, "tx.error().cloned().unwrap_or_else", "None.unwrap_or_else"),
             (diagnose, "crate::errors::COMMIT_MODE,", "crate::errors::INVALID_SNAPSHOT_TOKEN,"),
             (opening, "timezone, statement_timeout, parent)?", "timezone, None, parent)?"),
-        ):
-            self.check_rejected_replacements("session-state", law, original, (mutant,))
-
-    def test_scoped_pages_respect_both_coordinate_systems(self):
-        erase = "the scoped erase projects its own batch and preserves the raw stop"
-        window = "the scoped scan checks raw retention and the projected interval of the same batch"
-        cursor = "a partial scoped page resumes from its last emitted projected group"
-        for law, original, mutant in (
-            (erase, "self.number_at(&source, end).await?", "end"),
-            (erase, "ScopedErase::Stop(raw) => Some(raw)", "ScopedErase::Stop(raw) => Some(upper)"),
-            (erase, "ScopedErase::Expired => return Err(cursor_expired())", "ScopedErase::Expired => None"),
-            (window, "source.floor, projected.position(), after, upper", "after, batch.cut.basis.position(), after, upper"),
-            (window, "scoped_batch_rows(&self.labels, source, request, batch)",
-             "scoped_batch_rows(&self.labels, source, request, &applied[0])"),
-            (cursor, "groups.last().filter(|_| more)", "groups.first().filter(|_| more)"),
-            (cursor, "page_step::resume_at(last, descending)", "last"),
         ):
             self.check_rejected_replacements("session-state", law, original, (mutant,))
 

@@ -100,10 +100,10 @@
     },
     {
       "paths": [
-        "rust/crates/trust/src/trust_roots.rs"
+        "rust/crates/auth/src/policy_cache.rs"
       ],
       "require": {
-        "a root monitor never switches streams": "&& last\\.stream\\(\\)\\.is_none_or\\(\\|stream\\| roots\\.stream\\(\\) == Some\\(stream\\)\\)"
+        "a root monitor never switches streams": "let authority = cache_step::same_authority\\(\\s*last\\.cell\\(\\) == roots\\.cell\\(\\), last\\.pool\\(\\) == roots\\.pool\\(\\),\\s*last\\.stream\\(\\)\\.map\\(\\|stream\\| roots\\.stream\\(\\) == Some\\(stream\\)\\),"
       }
     },
     {

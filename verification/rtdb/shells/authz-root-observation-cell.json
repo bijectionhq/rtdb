@@ -10,19 +10,19 @@
     },
     {
       "paths": [
-        "rust/crates/trust/src/capability.rs"
+        "rust/crates/auth/src/token.rs"
       ],
       "require": {
-        "the shared chain and prefix verifier refuses foreign cells before looking up roots": "(?s)fn verify_at_root<T>.*?if self\\.cell != \\*roots\\.cell\\(\\) \\{\\s*return Err\\(self\\.root\\.refused\\(invalid_capability\\(\\), self\\.root_version, None\\)\\);\\s*\\}\\s*let \\(observed_version, ceiling, root_rule\\) = roots\\.resolve\\(&self\\.root\\)"
+        "a bearer of another cell or pool, or one that would retire pools, is refused": "let claims = self\\.signed\\.verify\\(issuer\\)\\?;[\\s\\S]*?if !token_step::admits\\(\\s*claims\\.cell == \\*policy\\.cell\\(\\), subject == \\[0; 32\\], claims\\.subject_key == subject,\\s*claims\\.pool_ceiling\\.admits\\(policy\\.pool\\(\\)\\), claims\\.rights\\.contains\\(Right::RetirePool\\), current,\\s*\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*Ok\\(DatabaseRole \\{"
       }
     },
     {
       "paths": [
-        "rust/crates/trust/src/trust_roots.rs"
+        "rust/crates/auth/src/policy_cache.rs"
       ],
       "require": {
-        "advancing one cell's observation cannot use another cell's higher version": "same_place: last\\.cell\\(\\) == roots\\.cell\\(\\) && last\\.pool\\(\\) == roots\\.pool\\(\\)",
-        "issuing a due ticket takes the signer from the fresh exact cell and pool": "(?s)pub fn issue_database_chain\\(.*?match &\\*self\\.observation\\.borrow\\(\\) \\{\\s*Observation::Fresh \\{ set, started, signer: Some\\(signer\\) \\}\\s*if set\\.cell\\(\\) == cell && set\\.pool\\(\\) == pool && started\\.until\\(ROOT_SET_REFRESH, &self\\.monotonic\\)\\.is_some\\(\\) => Arc::clone\\(signer\\),.*?signer\\.issue\\(cell, pool, database, birth_key, subject_key,"
+        "advancing one cell's observation cannot use another cell's higher version": "let authority = cache_step::same_authority\\(\\s*last\\.cell\\(\\) == roots\\.cell\\(\\), last\\.pool\\(\\) == roots\\.pool\\(\\),",
+        "the pool signer is taken only from a fresh observation": "pub fn signer\\(&self\\) -> Option<Arc<PoolSigner>> \\{\\s*match &\\*self\\.observation\\.borrow\\(\\) \\{\\s*Observation::Fresh \\{ started, signer, \\.\\. \\} if started\\.until\\(POLICY_REFRESH, &self\\.monotonic\\)\\.is_some\\(\\) => signer\\.clone\\(\\),\\s*_ => None,"
       }
     }
   ]

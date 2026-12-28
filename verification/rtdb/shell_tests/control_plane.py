@@ -453,26 +453,14 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_pool_retirement_requires_operator_and_capability(self):
+    def test_pool_retirement_requires_the_operator_permit_of_the_pool(self):
         for law, original, replacement in (
-            ("retirement requires an operator permit bound to the exact pool and certificate key",
-             'let proved_key = permit.actor().proved_key();', 'unchecked'),
-            ("retirement requires an operator permit bound to the exact pool and certificate key",
-             'pool: pool.to_string() }) || !permit.writes()', 'unchecked'),
-            ("a refused retirement names a database only to a caller that may list them",
-             "if lists_databases { refused } else { refused.without_pool_database() }", "refused"),
-            ("Control verifies the live grant for the target pool before retirement",
-             "&& permit.rights_on(AccessTarget::Cell, now)?.contains(Right::Read);", ";"),
-            ("Control verifies the live grant for the target pool before retirement",
-             'let permit = current.admit(chain, proved_key, now)?;', 'unchecked'),
-            ("Control verifies the live grant for the target pool before retirement",
-             'if !permit.leaf().admits_pool_retirement(target_pool)', 'unchecked'),
-            ("Control verifies the live grant for the target pool before retirement",
-             'permit.check(self.wall.now())?;', 'unchecked'),
-            ("a retirement leaf needs cell coverage and the retirement right plus recover for assigned access",
-             "self.pool_ceiling.admits(pool), self", "true, self"),
-            ("a retirement leaf needs cell coverage and the retirement right plus recover for assigned access",
-             "self.coverage.admits(AccessTarget::Cell))", "true)"),
+            ("retirement requires a writing operator permit for the exact pool and re-reads it before the order",
+             "retire_permit_admitted(target_ok, permit.writes())", "retire_permit_admitted(true, permit.writes())"),
+            ("retirement requires a writing operator permit for the exact pool and re-reads it before the order",
+             "retire_permit_admitted(target_ok, permit.writes())", "retire_permit_admitted(target_ok, true)"),
+            ("retirement requires a writing operator permit for the exact pool and re-reads it before the order",
+             "self.advance_operator(permit).await?;\n        self.desk.retire_pool", "self.desk.retire_pool"),
         ):
             self.check_rejected_replacements("lifecycle-receipts", law, original, (replacement,))
 
@@ -903,13 +891,17 @@ class ControlPlaneShellTests(ShellCase):
             ("observations use the authenticated source cell and signer pool",
              "let cell = CellName::try_from(self.cell.as_str().to_owned())?;\n        let pool = PoolName",
              "let cell = CellName::try_from(self.pool.as_str().to_owned())?;\n        let pool = PoolName"),
-            ("the shared chain and prefix verifier refuses foreign cells before looking up roots",
-             "if self.cell != *roots.cell() {", "if false {"),
+            ("a bearer of another cell or pool, or one that would retire pools, is refused",
+             "claims.cell == *policy.cell(), subject", "true, subject"),
+            ("a bearer of another cell or pool, or one that would retire pools, is refused",
+             "claims.pool_ceiling.admits(policy.pool()), claims", "true, claims"),
+            ("a bearer of another cell or pool, or one that would retire pools, is refused",
+             "claims.rights.contains(Right::RetirePool), current", "false, current"),
             ("advancing one cell's observation cannot use another cell's higher version",
-             "last.cell() == roots.cell() && last.pool() == roots.pool()", "last.pool() == roots.pool()"),
-            ("issuing a due ticket takes the signer from the fresh exact cell and pool",
-             "set.cell() == cell && set.pool() == pool && started.until(ROOT_SET_REFRESH, &self.monotonic).is_some()",
-             "set.pool() == pool && started.until(ROOT_SET_REFRESH, &self.monotonic).is_some()"),
+             "last.cell() == roots.cell(), last.pool() == roots.pool(),", "true, last.pool() == roots.pool(),"),
+            ("the pool signer is taken only from a fresh observation",
+             "Observation::Fresh { started, signer, .. } if started.until(POLICY_REFRESH, &self.monotonic).is_some() =>",
+             "Observation::Fresh { signer, .. } =>"),
         ):
             self.check_rejected_replacements("authz-root-observation-cell", law, original, (mutant,))
 
@@ -1176,7 +1168,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the stream predecessor is installed before activation",
              "install_epoch(cell, plan.successor).await?;", ""),
             ("a root monitor never switches streams",
-             "&& last.stream().is_none_or(|stream| roots.stream() == Some(stream))", ""),
+             "last.stream().map(|stream| roots.stream() == Some(stream)),", "None,"),
             ("the permit captures the lease and both version coordinates of its observation",
              "positions: observation.versions(),", "positions: PolicyVersions::default(),"),
             ("the permit captures the lease and both version coordinates of its observation",
@@ -5499,14 +5491,15 @@ class ControlPlaneShellTests(ShellCase):
             "check_attachment().map_err(WriteEnd::behind)?;", ("check_attachment().map_err(WriteEnd::answered)?;", ""),
         )
 
-    def test_capability_root_observation_samples_one_validated_snapshot(self):
-        law = "one fresh snapshot supplies both root register positions and validates the leaf root"
+    def test_a_role_lease_samples_one_fresh_snapshot(self):
+        law = "one fresh snapshot supplies both register versions and the cutoff of a role lease"
         for original, replacement in (
-            ("versions: observed.versions(), position, root_version, fresh_until", "versions: self.roots.versions(), position, root_version, fresh_until"),
-            ("let position = observed.position().transpose()", "let position = None::<Result<_>>.transpose()"),
-            ("let current = observed.root_version(root);", "let current = Some(version);"),
-            ("authorization::decision::root_live(root_version, version, upper.as_micros(), self.leaf.expires_at.0)",
-             "authorization::decision::root_live(root_version, version, upper.as_micros(), i64::MAX)"),
+            ("Ok((policy.versions(), fresh))", "Ok((self.versions(), fresh))"),
+            ("let fresh = until.min(deadline);", "let fresh = until;"),
+            ("lease_live(upper.as_micros(), expires.as_micros(), sample < fresh, separate)",
+             "lease_live(upper.as_micros(), i64::MAX, sample < fresh, separate)"),
+            ("lease_live(upper.as_micros(), expires.as_micros(), sample < fresh, separate)",
+             "lease_live(upper.as_micros(), expires.as_micros(), sample <= fresh, separate)"),
         ):
             self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
 

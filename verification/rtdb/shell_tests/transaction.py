@@ -2232,17 +2232,6 @@ class TransactionShellTests(ShellCase):
              "router_rules::activated(self.state, self.id.staged_at, at, coverage.complete())",
              ("router_rules::activated(self.state, self.id.staged_at, at, true)",
               "router_rules::activated(self.state, at, at, coverage.complete())")),
-            ("SQL activation checks complete coverage and a matching lease on populated generations",
-             "coverage.get(&target.key).is_none_or(|held| !preparation.allows_activation(held.counts()))",
-             ("coverage.get(&target.key).is_none_or(|held| !held.complete())",
-              "coverage.get(&target.key).is_some_and(|held| !preparation.allows_activation(held.counts()))",
-              "coverage.get(&target.key).is_none_or(|held| !staged && held.held != 0)")),
-            ("SQL activation matches the exact staged definition at the deciding time",
-             "stage.lease.valid_at(time.0) && stage.declaration.same_definition(declaration)",
-             ("stage.lease.valid_at(time.0)", "stage.declaration.same_definition(declaration)")),
-            ("an explicit SQL preparation checks its lease and installs stage metadata",
-             "if held.is_some_and(|prior| prior.lease.owner != lease.owner) {",
-             ("if false {",)),
             ("a refused record carries no metadata, and write effects only beside its typed frame",
              "record_shape::is_outcome_kept(refused, !tx.metadata.is_empty(), tx.adapter_frame.is_some(), !tx.effects.is_empty())",
              ("record_shape::is_outcome_kept(refused, false, tx.adapter_frame.is_some(), !tx.effects.is_empty())",
@@ -3589,20 +3578,6 @@ class TransactionShellTests(ShellCase):
              ("if true {",)),
         ):
             self.check_rejected_replacements("text-statistics-epoch", law, original, mutants)
-
-    def test_sql_activation_uses_guarded_coverage_and_preparation(self):
-        guarded = "coverage.get(&target.key).is_none_or(|held| !preparation.allows_activation(held.counts()))"
-        self.check_rejected_replacements(
-            "section-coverage", "SQL activation checks complete coverage and a matching lease on populated generations",
-            guarded,
-            ("coverage.get(&target.key).is_none_or(|held| !staged && held.held != 0)",
-             "coverage.get(&target.key).is_none_or(|held| !held.complete())"),
-        )
-        self.check_forbidden_replacements(
-            "section-coverage", "covered placed SQL declarations activate through the same decision as home (wave 46 I5/I9)",
-            guarded,
-            (f"placed_activation || {guarded}",),
-        )
 
     def test_a_row_iid_and_a_sql_place_key_share_one_locality_derivation(self):
         shell = "placed-row-keys"
