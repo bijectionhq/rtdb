@@ -84,6 +84,28 @@ impl Ord for Iid {
     }
 }
 
+/// Key order already includes direction and null placement. Only a tied, bounded IID needs ordering.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match bound {
+        Some(limit) if keys == Ordering::Equal => if descending {
+            byte_order(limit.0@, iid.0@)
+        } else {
+            byte_order(iid.0@, limit.0@)
+        },
+        _ => keys,
+    },
+))]
+pub(crate) fn resolve_tie(keys: Ordering, iid: Iid, bound: Option<Iid>, descending: bool) -> Ordering {
+    if keys != Ordering::Equal { return keys; }
+    let Some(limit) = bound else { return Ordering::Equal };
+    if descending { limit.cmp(&iid) } else { iid.cmp(&limit) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (order == Ordering::Less)))]
+pub(crate) fn strictly_before(order: Ordering) -> bool {
+    matches!(order, Ordering::Less)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

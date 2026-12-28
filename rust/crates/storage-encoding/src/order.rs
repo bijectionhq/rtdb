@@ -5,37 +5,6 @@ use rtdb_value::order::{Direction, OrderKey, OwnedOrderKey};
 use std::cmp::Ordering;
 use serde::{Deserialize, Serialize};
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod cursor {
-    use super::{Iid, Ordering};
-    #[cfg(verus_keep_ghost)]
-    use rtdb_value::byte_order_keys::byte_order;
-    #[cfg(verus_keep_ghost)]
-    use vstd::prelude::*;
-
-    /// Key order already includes direction and null placement. Only a tied, bounded IID needs ordering.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == match bound {
-            Some(limit) if keys == Ordering::Equal => if descending {
-                byte_order(limit.0@, iid.0@)
-            } else {
-                byte_order(iid.0@, limit.0@)
-            },
-            _ => keys,
-        },
-    ))]
-    pub(super) fn resolve_tie(keys: Ordering, iid: Iid, bound: Option<Iid>, descending: bool) -> Ordering {
-        if keys != Ordering::Equal { return keys; }
-        let Some(limit) = bound else { return Ordering::Equal };
-        if descending { limit.cmp(&iid) } else { iid.cmp(&limit) }
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (order == Ordering::Less)))]
-    pub(super) fn strictly_before(order: Ordering) -> bool {
-        matches!(order, Ordering::Less)
-    }
-}
-
 /// An owned lower bound on remaining rows in a cursor's direction (cross-pass X4').
 /// Owns its [`OwnedOrderKey`] because it outlives the batch from which it was read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,12 +35,12 @@ impl OrderBound {
     /// When `self.iid` is `None`, ties on `key` return [`Ordering::Equal`] (any iid at that key).
     pub fn compare_row(&self, key: &OrderKey<'_>, iid: Iid) -> Ordering {
         let keys = self.direction.compare_key(key, &self.key);
-        cursor::resolve_tie(keys, iid, self.iid, self.direction.descending)
+        crate::iid_order::resolve_tie(keys, iid, self.iid, self.direction.descending)
     }
 
     /// Returns `true` if `(key, iid)` falls strictly before this bound in `self.direction`.
     pub fn precedes(&self, key: &OrderKey<'_>, iid: Iid) -> bool {
-        cursor::strictly_before(self.compare_row(key, iid))
+        crate::iid_order::strictly_before(self.compare_row(key, iid))
     }
 }
 

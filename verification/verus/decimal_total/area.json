@@ -9,6 +9,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::coefficients::read_word": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+    "proof::coefficients::decode": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+    "proof::coefficients::write_word": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+    "proof::coefficients::encode": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+    "proof::coefficients::sign_bit": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+    "proof::coefficients::add_modulo": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
     "proof::state::LinearSum::retained_bytes": "rust/crates/storage-encoding/src/exact_sum/state.rs",
     "proof::coefficients::six": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
     "proof::coefficients::its_sign_is_repeated": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",

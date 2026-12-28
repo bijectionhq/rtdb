@@ -32037,15 +32037,15 @@ rust/crates/storage-encoding/src/exact_sum.rs	to_decimal_128	shell	zeros_after, 
 rust/crates/storage-encoding/src/exact_sum.rs	total	shell	names the case that the proved chosen gives
 rust/crates/storage-encoding/src/exact_sum.rs	unscaled_at	shell	Forwards an exact rescale to the coefficient narrowing operation.
 rust/crates/storage-encoding/src/exact_sum.rs	value	shell	Reinterprets the rounded bits supplied by ExactSum::bits as an f64.
-rust/crates/storage-encoding/src/exact_sum/coefficient.rs	add	shell	Decodes both operands and wraps the result of limbs::add_modulo.
-rust/crates/storage-encoding/src/exact_sum/coefficient.rs	coefficient	shell	Constructs the physical coefficient from limbs::encode without changing its bytes.
+rust/crates/storage-encoding/src/exact_sum/coefficient.rs	add	shell	Decodes both operands and wraps the result of coefficients::add_modulo.
+rust/crates/storage-encoding/src/exact_sum/coefficient.rs	coefficient	shell	Constructs the physical coefficient from coefficients::encode without changing its bytes.
 rust/crates/storage-encoding/src/exact_sum/coefficient.rs	from_le_bytes	shell	Stores the 32 supplied bytes unchanged in the non-Arrow coefficient.
 rust/crates/storage-encoding/src/exact_sum/coefficient.rs	narrow	shell	Passes the four decoded limbs to read_integer for the sign-extension check.
 rust/crates/storage-encoding/src/exact_sum/coefficient.rs	negate	shell	Wraps the two’s-complement limbs returned by magnitude::negated.
-rust/crates/storage-encoding/src/exact_sum/coefficient.rs	negative	shell	Passes the decoded coefficient to limbs::sign_bit.
+rust/crates/storage-encoding/src/exact_sum/coefficient.rs	negative	shell	Passes the decoded coefficient to coefficients::sign_bit.
 rust/crates/storage-encoding/src/exact_sum/coefficient.rs	to_le_bytes	shell	Returns the non-Arrow coefficient’s complete byte array.
 rust/crates/storage-encoding/src/exact_sum/coefficient.rs	widen	shell	Wraps the sign-extended limbs from wide_integer as a coefficient.
-rust/crates/storage-encoding/src/exact_sum/coefficient.rs	words	shell	Passes the physical coefficient bytes to limbs::decode.
+rust/crates/storage-encoding/src/exact_sum/coefficient.rs	words	shell	Passes the physical coefficient bytes to coefficients::decode.
 rust/crates/storage-encoding/src/exact_sum/wide.rs	at_least	shell	compares two whole numbers by one num_bigint call; the exact_sum area states its result as trusted
 rust/crates/storage-encoding/src/exact_sum/wide.rs	bits	shell	reads the bit length by one num_bigint call; the exact_sum area states its result as trusted
 rust/crates/storage-encoding/src/exact_sum/wide.rs	of	shell	passes the four digits of wide_step::halves to of_halves
@@ -32127,12 +32127,12 @@ rust/crates/storage-encoding/src/object.rs	from_str	shell	preserves both parts f
 rust/crates/storage-encoding/src/object.rs	history_name	shell	Pairs the database producer space with the original sequence.
 rust/crates/storage-encoding/src/object.rs	producer	shell	Converts the producer space for the given allocation into an ObjectSpace.
 rust/crates/storage-encoding/src/object.rs	published_object_key	shell	formats the recovered object or reports UNRESOLVABLE_OBJECT_NAME
-rust/crates/storage-encoding/src/order.rs	compare_row	shell	Passes the directed key comparison and both row identities to cursor::resolve_tie.
+rust/crates/storage-encoding/src/order.rs	compare_row	shell	Passes the directed key comparison and both row identities to iid_order::resolve_tie.
 rust/crates/storage-encoding/src/order.rs	direction	shell	Copies the stored ordering direction.
 rust/crates/storage-encoding/src/order.rs	iid	shell	Copies the optional row identity from the bound.
 rust/crates/storage-encoding/src/order.rs	key	shell	Borrows the owned cursor key.
 rust/crates/storage-encoding/src/order.rs	new	shell	Stores the supplied key, optional row identity and direction together.
-rust/crates/storage-encoding/src/order.rs	precedes	shell	Passes the bound comparison to cursor::strictly_before.
+rust/crates/storage-encoding/src/order.rs	precedes	shell	Passes the bound comparison to iid_order::strictly_before.
 rust/crates/storage-encoding/src/page_layout.rs	chunk_count	shell	thin shell delegating paging layout rules to verified layout_step
 rust/crates/storage-encoding/src/page_layout.rs	fixed	shell	thin shell delegating paging layout rules to verified layout_step
 rust/crates/storage-encoding/src/page_layout.rs	invalid	shell	Wraps the supplied layout diagnostic in the PAGE_LAYOUT anomaly.

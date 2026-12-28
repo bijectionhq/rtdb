@@ -97461,10 +97461,8 @@
       "in_part": [
         "rust/crates/storage-encoding/src/exact_sum.rs",
         "rust/crates/storage-encoding/src/hash.rs",
-        "rust/crates/storage-encoding/src/order.rs",
         "rust/crates/storage-encoding/src/coord.rs",
         "rust/crates/storage-encoding/src/object.rs",
-        "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
         "rust/crates/storage-encoding/src/aligned.rs",
         "rust/crates/storage-encoding/src/hll.rs",
         "rust/crates/storage-encoding/src/page_layout.rs"
@@ -98041,8 +98039,8 @@
         "rtdb_storage_encoding::valid_coverage::join_connected": "rust/crates/storage-encoding/src/valid_coverage.rs",
         "rtdb_storage_encoding::valid_coverage::take_out": "rust/crates/storage-encoding/src/valid_coverage.rs",
         "rtdb_storage_encoding::zone_label::zone_label_w41_step::hashed_length": "rust/crates/storage-encoding/src/zone_label/zone_label_w41_step.rs",
-        "rtdb_storage_encoding::order::cursor::resolve_tie": "rust/crates/storage-encoding/src/order.rs",
-        "rtdb_storage_encoding::order::cursor::strictly_before": "rust/crates/storage-encoding/src/order.rs",
+        "rtdb_storage_encoding::iid_order::resolve_tie": "rust/crates/storage-encoding/src/iid_order.rs",
+        "rtdb_storage_encoding::iid_order::strictly_before": "rust/crates/storage-encoding/src/iid_order.rs",
         "rtdb_storage_encoding::order_time::OrderTime::of_head": "rust/crates/storage-encoding/src/order_time.rs",
         "rtdb_storage_encoding::order_time::OrderTime::timestamp": "rust/crates/storage-encoding/src/order_time.rs",
         "rtdb_storage_encoding::order_time::OrderTime::as_micros": "rust/crates/storage-encoding/src/order_time.rs",
@@ -98055,12 +98053,12 @@
         "rtdb_storage_encoding::object::ObjectSpace::from_bytes": "rust/crates/storage-encoding/src/object.rs",
         "rtdb_storage_encoding::object::ObjectSpace::bytes": "rust/crates/storage-encoding/src/object.rs",
         "rtdb_storage_encoding::id::placement_rule::reserved_column": "rust/crates/storage-encoding/src/id/placement_rule.rs",
-        "rtdb_storage_encoding::exact_sum::coefficient::limbs::read_word": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
-        "rtdb_storage_encoding::exact_sum::coefficient::limbs::decode": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
-        "rtdb_storage_encoding::exact_sum::coefficient::limbs::write_word": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
-        "rtdb_storage_encoding::exact_sum::coefficient::limbs::encode": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
-        "rtdb_storage_encoding::exact_sum::coefficient::limbs::sign_bit": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
-        "rtdb_storage_encoding::exact_sum::coefficient::limbs::add_modulo": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
+        "rtdb_storage_encoding::exact_sum::coefficients::read_word": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+        "rtdb_storage_encoding::exact_sum::coefficients::decode": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+        "rtdb_storage_encoding::exact_sum::coefficients::write_word": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+        "rtdb_storage_encoding::exact_sum::coefficients::encode": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+        "rtdb_storage_encoding::exact_sum::coefficients::sign_bit": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+        "rtdb_storage_encoding::exact_sum::coefficients::add_modulo": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
         "rtdb_storage_encoding::page_merge::Part::default": "rust/crates/storage-encoding/src/page_merge.rs",
         "rtdb_storage_encoding::exact_sum::state::ExactSum::default": "rust/crates/storage-encoding/src/exact_sum.rs",
         "rtdb_storage_encoding::exact_sum::state::LinearSum::default": "rust/crates/storage-encoding/src/exact_sum.rs",
@@ -99518,14 +99516,14 @@
           "defect": "Changes the low bit of the projected catalog identifier."
         },
         "ascending_cursor_reverses_iids": {
-          "function": "rtdb_storage_encoding::order::cursor::resolve_tie",
-          "file": "rust/crates/storage-encoding/src/order.rs",
+          "function": "rtdb_storage_encoding::iid_order::resolve_tie",
+          "file": "rust/crates/storage-encoding/src/iid_order.rs",
           "find": "if descending { limit.cmp(&iid) } else { iid.cmp(&limit) }",
           "replace": "limit.cmp(&iid)"
         },
         "cursor_includes_equal": {
-          "function": "rtdb_storage_encoding::order::cursor::strictly_before",
-          "file": "rust/crates/storage-encoding/src/order.rs",
+          "function": "rtdb_storage_encoding::iid_order::strictly_before",
+          "file": "rust/crates/storage-encoding/src/iid_order.rs",
           "find": "matches!(order, Ordering::Less)",
           "replace": "matches!(order, Ordering::Less | Ordering::Equal)"
         },
@@ -99608,38 +99606,38 @@
           "replace": "|| column == \"_valid_from\""
         },
         "coefficient_drops_limb_bit": {
-          "function": "rtdb_storage_encoding::exact_sum::coefficient::limbs::read_word",
-          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
+          "function": "rtdb_storage_encoding::exact_sum::coefficients::read_word",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
           "find": "u64::from_le_bytes(part)",
           "replace": "u64::from_le_bytes(part) & !1u64"
         },
         "coefficient_repeats_low_word": {
-          "function": "rtdb_storage_encoding::exact_sum::coefficient::limbs::decode",
-          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
+          "function": "rtdb_storage_encoding::exact_sum::coefficients::decode",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
           "find": "read_word(&bytes, 8)",
           "replace": "read_word(&bytes, 0)"
         },
         "coefficient_writes_zero_word": {
-          "function": "rtdb_storage_encoding::exact_sum::coefficient::limbs::write_word",
-          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
-          "find": "        part\n    }",
-          "replace": "        [0u8; 8]\n    }"
+          "function": "rtdb_storage_encoding::exact_sum::coefficients::write_word",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "find": "    part\n}",
+          "replace": "    [0u8; 8]\n}"
         },
         "coefficient_loses_high_word": {
-          "function": "rtdb_storage_encoding::exact_sum::coefficient::limbs::encode",
-          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
+          "function": "rtdb_storage_encoding::exact_sum::coefficients::encode",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
           "find": "let d = write_word(words[3]);",
           "replace": "let d = write_word(words[2]);"
         },
         "coefficient_uses_low_sign": {
-          "function": "rtdb_storage_encoding::exact_sum::coefficient::limbs::sign_bit",
-          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
-          "find": "sum_step::is_negative(words[3])",
-          "replace": "sum_step::is_negative(words[0])"
+          "function": "rtdb_storage_encoding::exact_sum::coefficients::sign_bit",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "find": "sign_of(words[3]) != 0",
+          "replace": "sign_of(words[0]) != 0"
         },
         "coefficient_doubles_left": {
-          "function": "rtdb_storage_encoding::exact_sum::coefficient::limbs::add_modulo",
-          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
+          "function": "rtdb_storage_encoding::exact_sum::coefficients::add_modulo",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
           "find": "add_limbs(&mut result, &right);",
           "replace": "add_limbs(&mut result, &left);"
         },
