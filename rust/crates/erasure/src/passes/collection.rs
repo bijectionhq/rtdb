@@ -574,13 +574,13 @@ impl rtdb_fold_persisted::catalog::roots::SuccessorSource for ByReachability {
 /// root object, which is still stored and certifies no generation).
 pub(super) async fn newest_rooted(store: &UnitStore, database: Uuid) -> Result<Option<u64>> {
     use durable_roots::ColdRoot;
-    Ok(match durable_roots::newest_readable(store, database).await? {
-        Some(Ok(ColdRoot::Root(root))) => Some(root.through.0),
+    let newest = durable_roots::newest_readable(store, database).await?;
+    Ok(collection_w50_step::root_generation(newest.map(|root| match root {
+        Ok(ColdRoot::Root(root)) => Some(root.through.0),
         // Every birth root lies at position zero of its own log. A root object that does not open is still stored, and it
         // certifies no generation.
-        Some(Ok(ColdRoot::Fork(_) | ColdRoot::Empty { .. } | ColdRoot::Imported(_)) | Err(_)) => Some(0),
-        None => None,
-    })
+        Ok(ColdRoot::Fork(_) | ColdRoot::Empty { .. } | ColdRoot::Imported(_)) | Err(_) => None,
+    })))
 }
 
 async fn disposing_coverage(store: &UnitStore, domain: &str, database: Uuid) -> Result<Coverage> {
@@ -2008,7 +2008,9 @@ impl Reclamation<'_> {
         let Some(rtdb_log::State::Parked { through, digest }) = self.time.state(id).await
             .map_err(rtdb_log::StorageRefusal::anomaly)? else { return Ok(None) };
         let root = self.time.durable_root(id).await.map_err(rtdb_log::StorageRefusal::anomaly)?;
-        Ok(root.filter(|root| root.cursor().database() == id && root.cursor().through() == through && root.digest() == digest))
+        Ok(root.filter(|root| collection_w50_step::same_parked_root(
+            root.cursor().database() == id, root.cursor().through() == through, root.digest() == digest,
+        )))
     }
 
     async fn retire_parked_log(&self, database: Uuid) -> Result<bool> {
@@ -4071,11 +4073,9 @@ impl Reclamation<'_> {
         log.check_head(&head.value).map_err(rtdb_log::log_error)?;
         if !records.has_lost_cut(lost).await? { records.record_lost_cut(lost, log.loss_line(&head).await?).await?; }
         records.release_lost_pins(lost.db()).await?;
-        match records.retire_ended_log(self.time.as_ref(), &released).await {
-            Ok(row) => Ok(!row.is_gone()),
-            Err(error) if error.category() == rtdb_value::error::AnomalyCategory::Busy => Ok(true),
-            Err(error) => Err(error),
-        }
+        let gone = records.retire_ended_log(self.time.as_ref(), &released).await.map(|row| row.is_gone());
+        let busy = gone.as_ref().is_err_and(|error| error.category() == rtdb_value::error::AnomalyCategory::Busy);
+        collection_w50_step::lost_log_waits(gone, busy)
     }
 
     /// `read`, what a pass read of the declared loss of `database`, and a notice when it does not say where the successor

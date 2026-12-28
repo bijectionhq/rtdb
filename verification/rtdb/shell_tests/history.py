@@ -494,7 +494,7 @@ class HistoryShellTests(ShellCase):
              "if entry.number != number { return Err(gap(issuer, position)); }", ""),
             ("the erases that name a table come only from a ledger without a gap",
              "Ok((newest >= Some(through)).then_some(naming))", "Ok(Some(naming))"),
-            (sweep, "if active.short.is_some() && crate::storage::ledger_sweep_begun(self.store().as_ref(), issuer).await? {", "if active.short.is_some() {"),
+            (sweep, "active.short.is_some() && crate::storage::ledger_sweep_begun(self.store().as_ref(), issuer).await?;", "active.short.is_some();"),
             (sweep_begun, "Ok(crate::overlooked::sweep_begun(lineage.is_spent(), admitted, lineage.is_closed_and_free()))",
              "Ok(lineage.is_spent() || lineage.is_closed_and_free())"),
             (sweep_begun, "Ok(crate::overlooked::sweep_begun(lineage.is_spent(), admitted, lineage.is_closed_and_free()))", "Ok(lineage.is_spent() || admitted)"),

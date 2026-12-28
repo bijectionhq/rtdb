@@ -6,7 +6,8 @@
     "rust/crates/cell-registers/src/records/control_members.rs",
     "rust/crates/query/src/trace.rs",
     "rust/crates/typed-model/src/read/series.rs",
-    "rust/crates/erasure/src/storage.rs"
+    "rust/crates/erasure/src/storage.rs",
+    "rust/crates/erasure/src/passes/erasure.rs"
   ],
   "flags": [
     "--edition",
@@ -87,6 +88,7 @@
     "proof::storage_step::purge_source": "rust/crates/erasure/src/storage_step.rs",
     "proof::storage_step::unmarked": "rust/crates/erasure/src/storage_step.rs",
     "proof::storage_step::ledger_short": "rust/crates/erasure/src/storage_step.rs",
+    "proof::storage_step::unexplained": "rust/crates/erasure/src/storage_step.rs",
     "proof::storage_step::refusal": "rust/crates/erasure/src/storage_step.rs",
     "proof::storage_step::silence": "rust/crates/erasure/src/storage_step.rs",
     "proof::storage_step::sweep_confirmed": "rust/crates/erasure/src/storage_step.rs",
@@ -821,6 +823,40 @@
         {
           "file": "rust/crates/erasure/src/storage_step.rs",
           "function": "ledger_short",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c13_storage_unexplained": {
+      "defect": "Tells of a short ledger whose entries a disposal swept.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/storage_step.rs",
+          "find": "    if swept { None } else { short }\n",
+          "replace": "    short\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/storage_step.rs",
+          "function": "unexplained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c13_storage_unexplained_silent": {
+      "defect": "Hides a short ledger that no sweep explains.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/storage_step.rs",
+          "find": "    if swept { None } else { short }\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/storage_step.rs",
+          "function": "unexplained",
           "category": "postcondition not satisfied"
         }
       ]

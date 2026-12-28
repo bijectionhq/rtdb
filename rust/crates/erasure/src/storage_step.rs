@@ -59,6 +59,16 @@ pub(crate) fn ledger_short(ledger_error: bool, lost: bool) -> bool {
     lost || ledger_error
 }
 
+/// What a short ledger is still told for. A sweep that may have begun explains each missing entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        swept ==> out is None,
+        !swept ==> out == short,
+))]
+pub(crate) fn unexplained<T>(short: Option<T>, swept: bool) -> Option<T> {
+    if swept { None } else { short }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match message { Some(m) => m, None => empty },
 ))]

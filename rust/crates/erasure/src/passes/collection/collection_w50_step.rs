@@ -104,9 +104,67 @@ pub(super) fn warn_custody(late: bool, waiting: bool, released: bool) -> bool {
     late && waiting && !released
 }
 
+/// The generation that the newest stored root certifies. `found` is what reading it gave: the position of a cold root, or
+/// `Some(None)` for a birth root or one that does not open. Such a root is still stored, so it answers position zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> found is None,
+    found matches Some(None) ==> out == Some(0u64),
+    found matches Some(Some(through)) ==> out == Some(through),
+))]
+pub(super) fn root_generation(found: Option<Option<u64>>) -> Option<u64> {
+    match found {
+        None => None,
+        Some(None) => Some(0),
+        Some(Some(through)) => Some(through),
+    }
+}
+
+/// Whether the durable root read after a parked state is the root that the state named.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (database && position && digest)))]
+pub(super) fn same_parked_root(database: bool, position: bool, digest: bool) -> bool {
+    database && position && digest
+}
+
+/// Whether the log of a released loss still waits for its retirement. `gone` is the answer of the retirement: a busy one
+/// waits for the next pass, and any other refusal is told.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    gone matches Ok(done) ==> out == Ok::<bool, E>(!done),
+    gone is Err && busy ==> out == Ok::<bool, E>(true),
+    gone is Err && !busy ==> out == gone,
+))]
+pub(super) fn lost_log_waits<E>(gone: Result<bool, E>, busy: bool) -> Result<bool, E> {
+    match gone {
+        Ok(done) => Ok(!done),
+        Err(error) => if busy { Ok(true) } else { Err(error) },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stored_root_that_certifies_nothing_still_answers_position_zero() {
+        assert_eq!(root_generation(None), None);
+        assert_eq!(root_generation(Some(None)), Some(0));
+        assert_eq!(root_generation(Some(Some(7))), Some(7));
+    }
+
+    #[test]
+    fn a_parked_root_is_trimmed_only_where_every_coordinate_agrees() {
+        assert!(same_parked_root(true, true, true));
+        assert!(!same_parked_root(false, true, true));
+        assert!(!same_parked_root(true, false, true));
+        assert!(!same_parked_root(true, true, false));
+    }
+
+    #[test]
+    fn only_a_busy_retirement_waits_without_an_answer() {
+        assert_eq!(lost_log_waits::<()>(Ok(true), false), Ok(false));
+        assert_eq!(lost_log_waits::<()>(Ok(false), false), Ok(true));
+        assert_eq!(lost_log_waits(Err("busy"), true), Ok(true));
+        assert_eq!(lost_log_waits(Err("damaged"), false), Err("damaged"));
+    }
 
     #[test]
     fn a_puncture_counts_as_page_loss_before_deletion() {

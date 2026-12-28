@@ -443,7 +443,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "a missing entry is excused only once the sweep of a disposal may have begun": "let read = rtdb_erase_ledger::erase_ledger::active_erases\\([^;]*;\\s*let mut active = self\\.told_of_ledger\\(issuer, read\\)\\?;\\s*if active\\.short\\.is_some\\(\\) && crate::storage::ledger_sweep_begun\\(self\\.store\\(\\)\\.as_ref\\(\\), issuer\\)\\.await\\? \\{\\s*active\\.short = None;\\s*\\}[\\s\\S]*?if let Some\\(refused\\) = &active\\.short \\{[\\s\\S]*?ErasureIncident::LedgerShort \\{[\\s\\S]*?\\}\\.raise\\(self\\.incidents\\(\\)\\);"
+        "a missing entry is excused only once the sweep of a disposal may have begun": "let read = rtdb_erase_ledger::erase_ledger::active_erases\\([^;]*;\\s*let mut active = self\\.told_of_ledger\\(issuer, read\\)\\?;\\s*let swept = active\\.short\\.is_some\\(\\) && crate::storage::ledger_sweep_begun\\(self\\.store\\(\\)\\.as_ref\\(\\), issuer\\)\\.await\\?;\\s*active\\.short = crate::storage::storage_step::unexplained\\(active\\.short, swept\\);[\\s\\S]*?if let Some\\(refused\\) = &active\\.short \\{[\\s\\S]*?ErasureIncident::LedgerShort \\{[\\s\\S]*?\\}\\.raise\\(self\\.incidents\\(\\)\\);"
       }
     },
     {

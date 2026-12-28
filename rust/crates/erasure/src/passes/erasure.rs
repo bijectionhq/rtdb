@@ -469,9 +469,8 @@ impl ErasureStorage {
             self.store().as_ref(), self.domain_name(), self.masking_marks(), issuer,
         ).await;
         let mut active = self.told_of_ledger(issuer, read)?;
-        if active.short.is_some() && crate::storage::ledger_sweep_begun(self.store().as_ref(), issuer).await? {
-            active.short = None;
-        }
+        let swept = active.short.is_some() && crate::storage::ledger_sweep_begun(self.store().as_ref(), issuer).await?;
+        active.short = crate::storage::storage_step::unexplained(active.short, swept);
         if let Some(refused) = &active.short {
             ErasureIncident::LedgerShort {
                 issuer, code: refused.code.name.to_owned(), refusal: refused.message.clone().unwrap_or_default(),

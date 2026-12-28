@@ -11706,6 +11706,7 @@ rust/crates/erasure/src/passes/collection.rs	disposal_progress	shell	thin collec
 rust/crates/erasure/src/passes/collection.rs	dispose	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	dispose_ordered	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	dispose_pass	shell	passes the call to collect_disposal; open callees: collect_disposal (this file)
+rust/crates/erasure/src/passes/collection.rs	disposing_coverage	shell	hands the newest stored root to coverage::disposing
 rust/crates/erasure/src/passes/collection.rs	end_act	shell	Dispatches end_run actions to the patch reader, mark, inventory and closure ports, reporting outstanding leased swaps before listing.
 rust/crates/erasure/src/passes/collection.rs	end_and_list	shell	drive the ledger ending and read the disposal inventory in probe batches
 rust/crates/erasure/src/passes/collection.rs	ended_reach	shell	thin async I/O shell over verified collection steps
@@ -11741,6 +11742,7 @@ rust/crates/erasure/src/passes/collection.rs	leased_swap_claim	shell	thin collec
 rust/crates/erasure/src/passes/collection.rs	leased_swap_object	shell	Finds the first object with any leased_swap_claim in the inventory.
 rust/crates/erasure/src/passes/collection.rs	list_audit_candidates	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	lost_predecessor	shell	thin collection shell; lineage::lineage decides
+rust/crates/erasure/src/passes/collection.rs	lost_retirement_pending	shell	records the cut and releases the pins before the retirement; lost_log_waits judges its answer
 rust/crates/erasure/src/passes/collection.rs	lost_since	shell	thin collection shell; ring_step::lost_since_requires_probe decides
 rust/crates/erasure/src/passes/collection.rs	member_birth	shell	Queries final retirement only under needs_birth before requesting the birth image.
 rust/crates/erasure/src/passes/collection.rs	micros	shell	thin collection shell; ring_step::saturating_micros decides
@@ -11751,6 +11753,7 @@ rust/crates/erasure/src/passes/collection.rs	names_all	shell	thin collection pro
 rust/crates/erasure/src/passes/collection.rs	needs_lost	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	new	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	new_upload_claim	shell	fence expired swaps and compare listings after the probes
+rust/crates/erasure/src/passes/collection.rs	newest_rooted	shell	reads the newest stored root; root_generation decides what it certifies
 rust/crates/erasure/src/passes/collection.rs	next_disposal_pass	shell	thin collection shell; disposal_plan::next_disposal_micros decides
 rust/crates/erasure/src/passes/collection.rs	none	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	of	shell	thin collection shell; retirement_seals::settlement_order decides
@@ -11764,6 +11767,7 @@ rust/crates/erasure/src/passes/collection.rs	page_kept_suspension	shell	thin asy
 rust/crates/erasure/src/passes/collection.rs	page_unfinished_drop	shell	passes the call to the collector; open callees: page_unfinished_drop (erasure/src/passes/collector.rs)
 rust/crates/erasure/src/passes/collection.rs	page_unneeded	shell	asks the reach kernel about one unclaimed page
 rust/crates/erasure/src/passes/collection.rs	pages	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	parked_root	shell	reads the parked state and then the durable root; same_parked_root decides whether they agree
 rust/crates/erasure/src/passes/collection.rs	passes	shell	Supplies the walk and both observations to page_gap under reverse-birth.
 rust/crates/erasure/src/passes/collection.rs	pending_roots	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	pinned_cut	shell	Reads the register before lineage pins and excludes position zero when the birth catalog belongs to another member.

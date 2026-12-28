@@ -21,6 +21,9 @@
     "proof::collection_w50_step::separate_batch": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::page_gone": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::warn_custody": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+    "proof::collection_w50_step::root_generation": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+    "proof::collection_w50_step::same_parked_root": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+    "proof::collection_w50_step::lost_log_waits": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::claim_waits": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::release_ring": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::probe_upload": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
@@ -108,6 +111,74 @@
         {
           "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
           "function": "warn_custody",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-root-generation": {
+      "defect": "Reports that no root is stored where a stored root certifies no generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "        Some(None) => Some(0),\n",
+          "replace": "        Some(None) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "function": "root_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-same-parked-root": {
+      "defect": "Trims a parked log against a root of another digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    database && position && digest\n",
+          "replace": "    database && position\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "function": "same_parked_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-lost-log-waits": {
+      "defect": "Hides a refused retirement of a lost log as one that waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "if busy { Ok(true) } else { Err(error) }",
+          "replace": "Ok(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "function": "lost_log_waits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-lost-log-gone": {
+      "defect": "Counts a lost log that is gone as pending, and one that stays as done.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "        Ok(done) => Ok(!done),\n",
+          "replace": "        Ok(done) => Ok(done),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "function": "lost_log_waits",
           "category": "postcondition not satisfied"
         }
       ]
