@@ -76171,6 +76171,7 @@
         "rtdb_plan::physical_step::order_slot": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::order_step": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::replayable_limit": "rust/crates/plan/src/physical_step.rs",
+        "rtdb_plan::physical_step::replay_source_step": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::reread": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::trace_key_step": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::resolve_projection": "rust/crates/plan/src/physical_step.rs",
@@ -77278,6 +77279,13 @@
           "file": "rust/crates/plan/src/node_walk.rs",
           "find": "pending.push(first);",
           "replace": "pending.push(second);"
+        },
+        "plan_replays_filtered_input": {
+          "function": "rtdb_plan::physical_step::replay_source_step",
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "Operator::ArrowLiteralPages { .. } => ReplaySource::ArrowPages,\n        Operator::List { .. } | Operator::ColumnTable { .. } | Operator::Ordinality { .. }\n        | Operator::Let { .. } | Operator::Reference { .. } | Operator::Filter { .. }",
+          "replace": "Operator::ArrowLiteralPages { .. } | Operator::Filter { .. } => ReplaySource::ArrowPages,\n        Operator::List { .. } | Operator::ColumnTable { .. } | Operator::Ordinality { .. }\n        | Operator::Let { .. } | Operator::Reference { .. }",
+          "defect": "A filter can evaluate its predicate again when the window reopens its input."
         },
         "plan_replays_computed_projection": {
           "function": "rtdb_plan::physical_step::reread",

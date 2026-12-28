@@ -18,6 +18,7 @@
   ],
   "required_functions": {
     "proof::physical_step::order_step": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::replay_source_step": "rust/crates/plan/src/physical_step.rs",
     "proof::physical_step::reread": "rust/crates/plan/src/physical_step.rs",
     "proof::physical_step::scan_candidate": "rust/crates/plan/src/physical_step.rs",
     "proof::physical_step::scan_replay": "rust/crates/plan/src/physical_step.rs",
@@ -88,6 +89,23 @@
     "proof::physical_step::order_flags_step": "rust/crates/plan/src/physical_step.rs"
   },
   "controls": {
+    "plan_replays_filtered_input": {
+      "defect": "A filter can evaluate its predicate again when the window reopens its input.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "Operator::ArrowLiteralPages { .. } => ReplaySource::ArrowPages,\n        Operator::List { .. } | Operator::ColumnTable { .. } | Operator::Ordinality { .. }\n        | Operator::Let { .. } | Operator::Reference { .. } | Operator::Filter { .. }",
+          "replace": "Operator::ArrowLiteralPages { .. } | Operator::Filter { .. } => ReplaySource::ArrowPages,\n        Operator::List { .. } | Operator::ColumnTable { .. } | Operator::Ordinality { .. }\n        | Operator::Let { .. } | Operator::Reference { .. }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "function": "replay_source_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "malformed_surviving_cap": {
       "defect": "A valid marker vouches for a malformed surviving cap.",
       "mutate": [{"file":"rust/crates/adapter-services/src/verbs/data/reply_step.rs","find":"is_of_database(marker.valid, expected) && cap.valid","replace":"is_of_database(marker.valid, expected)"}],

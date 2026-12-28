@@ -475,6 +475,76 @@ pub(crate) enum ReplaySource<T> {
     Other,
 }
 
+/// Only projections may inherit replayability, and only from their own child.
+/// Inspect row contents or scan bounds only for the corresponding source.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires match op {
+        Operator::Project { expressions } | Operator::Rename { expressions, .. } | Operator::Extend { expressions } =>
+            call_requires(positional, (expressions,)),
+        Operator::Scan { scan, source, .. } => call_requires(inspect, (scan, source)),
+        Operator::Values { rows } => call_requires(literal, (rows,)),
+        Operator::LiteralPages { pages } => call_requires(paged, (pages,)),
+        _ => true,
+    },
+    ensures match op {
+        Operator::Project { expressions } | Operator::Rename { expressions, .. } | Operator::Extend { expressions } =>
+            match out {
+                ReplaySource::Projection { positional: direct, child: input } =>
+                    input == child && call_ensures(positional, (expressions,), direct),
+                _ => false,
+            },
+        Operator::Scan { scan, source, .. } => match out {
+            ReplaySource::CandidateScan { valid_literal, system_literal } =>
+                call_ensures(inspect, (scan, source), Some((valid_literal, system_literal))),
+            ReplaySource::Other => call_ensures(inspect, (scan, source), None::<(bool, bool)>),
+            _ => false,
+        },
+        Operator::Values { rows } => match out {
+            ReplaySource::Rows { literal: all } => call_ensures(literal, (rows,), all),
+            _ => false,
+        },
+        Operator::LiteralPages { pages } => match out {
+            ReplaySource::Rows { literal: all } => call_ensures(paged, (pages,), all),
+            _ => false,
+        },
+        Operator::ArrowLiteralPages { .. } => out is ArrowPages,
+        _ => out is Other,
+    },
+))]
+pub(crate) fn replay_source_step<
+    Rows, Pages, Arrow, ExprRef, FieldRef, PageSize, Scope, ScanRef, Source, Path, Projections, Prefix,
+    Binding, RowLimit, Join, Bound, Evidence, Arguments, Apply, OptionalField, Aggregates, Partition, Order,
+    Windows, InputOrder, Set, Id, Endpoint, Dispatch, Args, T,
+    P: FnOnce(Projections) -> bool, S: FnOnce(ScanRef, Source) -> Option<(bool, bool)>,
+    R: FnOnce(Rows) -> bool, L: FnOnce(Pages) -> bool,
+>(
+    op: Operator<
+        Rows, Pages, Arrow, ExprRef, FieldRef, PageSize, Scope, ScanRef, Source, Path, Projections, Prefix,
+        Binding, RowLimit, Join, Bound, Evidence, Arguments, Apply, OptionalField, Aggregates, Partition, Order,
+        Windows, InputOrder, Set, Id, Endpoint, Dispatch, Args,
+    >,
+    child: Option<T>, positional: P, inspect: S, literal: R, paged: L,
+) -> ReplaySource<T> {
+    match op {
+        Operator::Project { expressions } | Operator::Rename { expressions, .. } | Operator::Extend { expressions } =>
+            ReplaySource::Projection { positional: positional(expressions), child },
+        Operator::Scan { scan, source, .. } => match inspect(scan, source) {
+            Some((valid_literal, system_literal)) => ReplaySource::CandidateScan { valid_literal, system_literal },
+            None => ReplaySource::Other,
+        },
+        Operator::Values { rows } => ReplaySource::Rows { literal: literal(rows) },
+        Operator::LiteralPages { pages } => ReplaySource::Rows { literal: paged(pages) },
+        Operator::ArrowLiteralPages { .. } => ReplaySource::ArrowPages,
+        Operator::List { .. } | Operator::ColumnTable { .. } | Operator::Ordinality { .. }
+        | Operator::Let { .. } | Operator::Reference { .. } | Operator::Filter { .. }
+        | Operator::Join { .. } | Operator::Apply { .. } | Operator::Mark { .. }
+        | Operator::Aggregate { .. } | Operator::Window { .. } | Operator::Sort { .. }
+        | Operator::SortLimit { .. } | Operator::Limit { .. } | Operator::Distinct
+        | Operator::Set { .. } | Operator::Unnest { .. } | Operator::PatchGaps { .. }
+        | Operator::Effect { .. } => ReplaySource::Other,
+    }
+}
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Replay<T> { Inspect(T), Answer(bool) }
 

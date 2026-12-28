@@ -156,38 +156,26 @@ fn replayable(mut input: &PhysicalNode) -> bool {
 }
 
 fn replay_source(input: &PhysicalNode) -> ReplaySource<&PhysicalNode> {
-    match input.operator() {
-        PhysicalOperator::Rename { expressions, .. }
-        | PhysicalOperator::Project { expressions }
-        | PhysicalOperator::Extend { expressions } => ReplaySource::Projection {
-            positional: expressions.iter().all(NamedExpr::is_positional),
-            child: input.children().first().map(Arc::as_ref),
-        },
-        PhysicalOperator::Scan { scan, source, .. } => scan_replay_source(scan, source),
-        PhysicalOperator::Values { rows } => ReplaySource::Rows {
-            literal: literal_rows(rows.iter()),
-        },
-        PhysicalOperator::LiteralPages { pages } => ReplaySource::Rows {
-            literal: literal_rows(pages.iter().flatten()),
-        },
-        PhysicalOperator::ArrowLiteralPages { .. } => ReplaySource::ArrowPages,
-        _ => ReplaySource::Other,
-    }
+    physical_step::replay_source_step(
+        input.operator(), input.children().first().map(Arc::as_ref),
+        |expressions| expressions.iter().all(NamedExpr::is_positional),
+        scan_replay_source,
+        |rows| literal_rows(rows.iter()),
+        |pages| literal_rows(pages.iter().flatten()),
+    )
 }
 
 fn literal_rows<'a>(rows: impl Iterator<Item = &'a Vec<Expr>>) -> bool {
     rows.flatten().all(|expr| matches!(expr, Expr::Literal(_)))
 }
 
-fn scan_replay_source(scan: &Scan, source: TableSource) -> ReplaySource<&PhysicalNode> {
+fn scan_replay_source(scan: &Scan, source: TableSource) -> Option<(bool, bool)> {
     if !physical_step::scan_candidate(source.is_stored(), scan.access.is_plain(), scan.predicates.len()) {
-        return ReplaySource::Other;
+        return None;
     }
     let literal = |time: &crate::TemporalFilter| time.expressions().into_iter()
         .all(|expr| matches!(expr, Expr::Literal(_)));
-    ReplaySource::CandidateScan {
-        valid_literal: literal(&scan.valid_time), system_literal: literal(&scan.system_time),
-    }
+    Some((literal(&scan.valid_time), literal(&scan.system_time)))
 }
 
 impl JoinBuildReason {
@@ -364,6 +352,29 @@ mod tests {
         arguments.push((0, comparison.clone()));
         let correlated = PhysicalOperator::Mark { arguments: &arguments, condition: &None, comparison: &comparison, output: &output };
         assert_eq!(correlated.name(), "apply-mark-join");
+    }
+
+    #[test]
+    fn replay_inspects_only_the_selected_source_and_never_looks_through_a_filter() {
+        let classify = |op: PhysicalOperator<'_>| physical_step::replay_source_step(
+            op, Some(7), |expressions| expressions.is_empty(), |_, _| panic!(),
+            |rows| literal_rows(rows.iter()), |pages| literal_rows(pages.iter().flatten()),
+        );
+        let expressions = Vec::new();
+        for op in [
+            PhysicalOperator::Project { expressions: &expressions },
+            PhysicalOperator::Extend { expressions: &expressions },
+            PhysicalOperator::Rename { prefix: "p", expressions: &expressions },
+        ] {
+            assert!(matches!(classify(op), ReplaySource::Projection { positional: true, child: Some(7) }));
+        }
+        let column = i64_field(1, "key").expression();
+        let filter = PhysicalOperator::Filter { predicate: &column, row_number_limit: None };
+        assert!(matches!(classify(filter), ReplaySource::Other));
+        let rows = vec![vec![Expr::Literal(Value::I64(1))]];
+        assert!(matches!(classify(PhysicalOperator::Values { rows: &rows }), ReplaySource::Rows { literal: true }));
+        let pages = vec![rows, vec![vec![column]]];
+        assert!(matches!(classify(PhysicalOperator::LiteralPages { pages: &pages }), ReplaySource::Rows { literal: false }));
     }
 
     #[test]
