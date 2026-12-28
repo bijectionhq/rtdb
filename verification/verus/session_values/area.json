@@ -7,6 +7,7 @@
     "rust/crates/session/src/txn.rs",
     "rust/crates/session/src/settings.rs",
     "rust/crates/session/src/session.rs",
+    "rust/crates/session/src/session/query_basis.rs",
     "rust/crates/session/src/session/state.rs",
     "rust/crates/tx-contract/src/transaction_result.rs"
   ],
@@ -44,6 +45,7 @@
     "proof::phase::TxnState::is_read_write": "rust/crates/session/src/session/state/phase.rs",
     "proof::instant::Instant::at_or_before": "rust/crates/storage-encoding/src/instant_text/instant.rs",
     "proof::applied::head_covers": "rust/crates/session/src/session/state/applied.rs",
+    "proof::applied::uncovered": "rust/crates/session/src/session/state/applied.rs",
     "proof::named::same_database": "rust/crates/session/src/snapshot_token/named.rs",
     "proof::named::is_named": "rust/crates/session/src/snapshot_token/named.rs",
     "proof::limit::Limit::of": "rust/crates/session/src/statement_time/limit.rs",
@@ -376,6 +378,23 @@
         {
           "file": "rust/crates/storage-encoding/src/instant_text/instant.rs",
           "function": "at_or_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_uncovered_time_is_not_told": {
+      "defect": "A read of a time that the database has not applied is answered.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/applied.rs",
+          "find": "{ None } else { Some(at) }",
+          "replace": "{ None } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/applied.rs",
+          "function": "uncovered",
           "category": "postcondition not satisfied"
         }
       ]

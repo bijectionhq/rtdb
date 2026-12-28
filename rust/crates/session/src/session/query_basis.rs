@@ -4,7 +4,7 @@ use rtdb_storage_encoding::instant_text::Instant;
 use rtdb_storage_encoding::position::{TimeBasis, TransactionKey};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
-use super::state::applied::head_covers;
+use super::state::applied::uncovered;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueryBasis<C> {
@@ -31,10 +31,10 @@ impl<C> QueryBasis<C> {
 
     pub fn require_applied(&self, database: &str, applied: Option<TransactionKey>) -> Result<()> {
         let requested = self.snapshot.databases.get(database).and_then(|partitions| partitions.first()).copied().flatten();
-        if let Some(requested) = requested.filter(|requested| !head_covers(applied, *requested)) {
-            return Err(unindexed_tx(requested, applied));
+        match uncovered(applied, requested) {
+            Some(requested) => Err(unindexed_tx(requested, applied)),
+            None => Ok(()),
         }
-        Ok(())
     }
 }
 

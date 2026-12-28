@@ -105786,6 +105786,7 @@
         "rtdb_session::connection::control::show_step::needs_progress_authority": "rust/crates/session/src/connection/control/show_step.rs",
         "rtdb_session::connection::control::show_step::progress_shown": "rust/crates/session/src/connection/control/show_step.rs",
         "rtdb_session::connection::control::show_step::tells_progress": "rust/crates/session/src/connection/control/show_step.rs",
+        "rtdb_session::connection::control_kind::columns_step::columns_of": "rust/crates/session/src/connection/control_kind/columns_step.rs",
         "rtdb_session::connection::placed_write::found_step::first_mode": "rust/crates/session/src/connection/placed_write/found_step.rs",
         "rtdb_session::connection::placed_write::found_step::found": "rust/crates/session/src/connection/placed_write/found_step.rs",
         "rtdb_session::connection::placed_write::found_step::resolution_basis": "rust/crates/session/src/connection/placed_write/found_step.rs",
@@ -105879,6 +105880,7 @@
         "rtdb_session::session::option_update::OptionUpdate::is_unchanged": "rust/crates/session/src/session/option_update.rs",
         "rtdb_session::session::session_w35_step::selects_snapshot": "rust/crates/session/src/session/session_w35_step.rs",
         "rtdb_session::session::state::applied::head_covers": "rust/crates/session/src/session/state/applied.rs",
+        "rtdb_session::session::state::applied::uncovered": "rust/crates/session/src/session/state/applied.rs",
         "rtdb_session::session::state::end_step::last_decision": "rust/crates/session/src/session/state/end_step.rs",
         "rtdb_session::session::state::end_step::stand_after": "rust/crates/session/src/session/state/end_step.rs",
         "rtdb_session::session::state::session_state_step::attach_recorded_tx_id": "rust/crates/session/src/session/state/session_state_step.rs",
@@ -107883,6 +107885,20 @@
           "find": "Some(head) => requested.at_or_before(head.system_time),",
           "replace": "Some(_) => true,",
           "defect": "Says that a head covers an instant after it."
+        },
+        "a_setting_is_promised_a_value": {
+          "function": "rtdb_session::connection::control_kind::columns_step::columns_of",
+          "file": "rust/crates/session/src/connection/control_kind/columns_step.rs",
+          "find": "ShownName::Setting => Columns::MaybeText,",
+          "replace": "ShownName::Setting => Columns::Text,",
+          "defect": "Describes a setting that a session may lack as never null."
+        },
+        "an_uncovered_time_is_not_told": {
+          "function": "rtdb_session::session::state::applied::uncovered",
+          "file": "rust/crates/session/src/session/state/applied.rs",
+          "find": "{ None } else { Some(at) }",
+          "replace": "{ None } else { None }",
+          "defect": "Answers a read of a time that is not applied."
         }
       }
     },

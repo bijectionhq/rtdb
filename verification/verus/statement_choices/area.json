@@ -1,10 +1,11 @@
 {
-  "summary": "What a session's statement does by the facts that its shell reads: which attachment a request takes or waits for (`placement_step`), what a SHOW reads of the progress of a database and who may (`show_step`), whether a prepared statement binds the arguments of a call and where it is planned (`rebind_step`), and how a query opens over an Arrow row (`arrow_step`). That each fact is read as its name says is in the shell and not proved. What a prepared statement gives (`prepared_result`).",
+  "summary": "What a session's statement does by the facts that its shell reads: which attachment a request takes or waits for (`placement_step`), what a SHOW reads of the progress of a database and who may (`show_step`), by which columns it is described before it runs (`columns_step`), whether a prepared statement binds the arguments of a call and where it is planned (`rebind_step`), and how a query opens over an Arrow row (`arrow_step`). That each fact is read as its name says is in the shell and not proved. What a prepared statement gives (`prepared_result`).",
   "caller_sources": [
     "rust/crates/session/src/connection/attached_connection.rs",
     "rust/crates/session/src/statement.rs",
     "rust/crates/session/src/statement_read.rs",
-    "rust/crates/session/src/connection/control.rs"
+    "rust/crates/session/src/connection/control.rs",
+    "rust/crates/session/src/connection/control_kind.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -20,6 +21,7 @@
     "proof::show_step::tells_progress": "rust/crates/session/src/connection/control/show_step.rs",
     "proof::show_step::needs_progress_authority": "rust/crates/session/src/connection/control/show_step.rs",
     "proof::show_step::progress_shown": "rust/crates/session/src/connection/control/show_step.rs",
+    "proof::columns_step::columns_of": "rust/crates/session/src/connection/control_kind/columns_step.rs",
     "proof::prepared_result::PreparedResult::is_dml": "rust/crates/session/src/statement/prepared_result.rs",
     "proof::prepared_result::PreparedResult::schema": "rust/crates/session/src/statement/prepared_result.rs",
     "proof::prepared_result::PreparedResult::projects_parameters": "rust/crates/session/src/statement/prepared_result.rs",
@@ -320,6 +322,23 @@
         {
           "file": "rust/crates/session/src/connection/attached_connection/placement_step.rs",
           "function": "reopen_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_setting_is_promised_a_value": {
+      "defect": "A SHOW of a setting that the session may lack is described as never null.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/control_kind/columns_step.rs",
+          "find": "ShownName::Setting => Columns::MaybeText,",
+          "replace": "ShownName::Setting => Columns::Text,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/control_kind/columns_step.rs",
+          "function": "columns_of",
           "category": "postcondition not satisfied"
         }
       ]

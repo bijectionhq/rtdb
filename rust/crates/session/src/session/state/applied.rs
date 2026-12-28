@@ -22,6 +22,19 @@ pub(crate) fn head_covers(head: Option<TransactionKey>, requested: Instant) -> b
     }
 }
 
+/// The time that a read asks for, where the history through `head` does not cover it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some ==> out == requested,
+    out is None <==> (requested matches Some(at) ==> (at.since_epoch() <= i64::MIN * 1_000
+        || (head matches Some(head) && at.since_epoch() <= head.system_time.0 * 1_000))),
+))]
+pub(crate) fn uncovered(head: Option<TransactionKey>, requested: Option<Instant>) -> Option<Instant> {
+    match requested {
+        Some(at) => if head_covers(head, at) { None } else { Some(at) },
+        None => None,
+    }
+}
+
 #[cfg(test)]
 #[test]
 fn a_head_covers_its_own_microsecond_and_no_nanosecond_after_it() {
@@ -32,4 +45,7 @@ fn a_head_covers_its_own_microsecond_and_no_nanosecond_after_it() {
     assert!(!head_covers(head(1_000_001), at(1, 1_001)));
     assert!(head_covers(head(-1), at(-1, 999_999_000)) && !head_covers(head(-1), at(-1, 999_999_001)));
     assert!(head_covers(None, Timestamp(i64::MIN).into()) && !head_covers(None, at(-1, 0)));
+    assert_eq!(uncovered(head(1_000_001), Some(at(1, 1_001))), Some(at(1, 1_001)));
+    assert_eq!(uncovered(head(1_000_001), Some(at(1, 1_000))), None);
+    assert_eq!(uncovered(None, None), None);
 }

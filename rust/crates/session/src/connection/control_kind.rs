@@ -3,6 +3,11 @@ use rtdb_schema_vocab::control_modes::DiscardTarget;
 use rtdb_storage_encoding::logical::{LogicalType, ScalarType, TimeUnit};
 use rtdb_value::error::Result;
 
+use columns_step::{Columns, ShownName, columns_of};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod columns_step;
+
 /// A control's connection effects and wire-visible result, without its expressions.
 #[derive(Clone, Copy)]
 pub struct SessionControl<'a>(pub(crate) &'a ControlStatement);
@@ -99,12 +104,25 @@ pub fn control_schema(statement: &ControlStatement) -> Result<Option<Schema>> {
 fn show_control_schema_fields(name: &str, text: LogicalType) -> Vec<(&str, LogicalType)> {
     let integer = LogicalType::Scalar(ScalarType::I64).maybe();
     let instant = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+    match columns_of(shown_name(name)) {
+        Columns::Instant => vec![(name, instant)],
+        Columns::Text => vec![(name, text)],
+        Columns::MaybeFlag => vec![(name, LogicalType::Scalar(ScalarType::Bool).maybe())],
+        Columns::Submitted => vec![("tx_id", integer), ("system_time", instant.maybe()), ("committed", LogicalType::Scalar(ScalarType::Bool).maybe()), ("error", text.clone().maybe()), ("await_token", text.maybe())],
+        Columns::Completed => vec![("db_name", text), ("part", LogicalType::Scalar(ScalarType::I32)), ("tx_id", integer), ("system_time", instant.maybe())],
+        Columns::MaybeText => vec![(name, text.maybe())],
+    }
+}
+
+fn shown_name(name: &str) -> ShownName {
     match name {
-        "clock_time" => vec![(name, instant)],
-        "snapshot_token" | "timezone" | "rtdb_bounded_retry" => vec![(name, text)],
-        "standard_conforming_strings" => vec![(name, LogicalType::Scalar(ScalarType::Bool).maybe())],
-        "latest_submitted_tx" => vec![("tx_id", integer), ("system_time", instant.maybe()), ("committed", LogicalType::Scalar(ScalarType::Bool).maybe()), ("error", text.clone().maybe()), ("await_token", text.maybe())],
-        "latest_completed_txs" => vec![("db_name", text), ("part", LogicalType::Scalar(ScalarType::I32)), ("tx_id", integer), ("system_time", instant.maybe())],
-        _ => vec![(name, text.maybe())],
+        "clock_time" => ShownName::ClockTime,
+        "snapshot_token" => ShownName::SnapshotToken,
+        "timezone" => ShownName::TimeZone,
+        "rtdb_bounded_retry" => ShownName::BoundedRetry,
+        "standard_conforming_strings" => ShownName::StandardStrings,
+        "latest_submitted_tx" => ShownName::LatestSubmitted,
+        "latest_completed_txs" => ShownName::LatestCompleted,
+        _ => ShownName::Setting,
     }
 }
