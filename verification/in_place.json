@@ -37263,6 +37263,7 @@
         "rtdb_fold_persisted::persisted::timeseries_store::slot_end::mask_follows": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::slot_end::masks": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::standing_slot::standing": "rust/crates/fold-persisted/src/persisted/timeseries_store/standing_slot.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::store_step::release_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_base_retraction_allowed": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_extents_match": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
@@ -37290,6 +37291,8 @@
         "rtdb_fold_persisted::persisted::timeseries_store::timeseries_store_w39_step::is_spent": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::timeseries_store_w39_step::packed_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::timeseries_store_w39_step::saturated": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::timeseries_store_w43_step::same_projection": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::timeseries_store_w43_step::same_extent": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::timeseries_store_w43_step::reusable": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::undone::UndoneVersions::enter": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::undone::UndoneVersions::new": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
@@ -37516,6 +37519,27 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "fold_series_release_charge": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::store_step::release_charge",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "else if bytes > held {",
+          "replace": "else if bytes >= held {",
+          "defect": "Refuses a release of the entire resident charge."
+        },
+        "fold_series_same_projection": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::timeseries_store_w43_step::same_projection",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "same_block && cut == through",
+          "replace": "same_block && cut <= through",
+          "defect": "Reuses a projection made at an earlier value cut."
+        },
+        "fold_series_same_extent": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::timeseries_store_w43_step::same_extent",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "left.2 == right.2 && slots()",
+          "replace": "left.2 == right.2 && !slots()",
+          "defect": "Inverts slot equality when all three extent sizes match."
+        },
         "sql_routes_empty_place": {
           "function": "rtdb_fold_persisted::index::sql::sql_step::check_place",
           "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",

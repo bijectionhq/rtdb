@@ -20,7 +20,9 @@
     "proof::read_w43_step::may_filter_spatial": "rust/crates/typed-engine/src/read/read_w43_step.rs",
     "proof::read_w43_step::may_order_expiry": "rust/crates/typed-engine/src/read/read_w43_step.rs",
     "proof::laws::spatial_filtering_needs_a_live_clock": "verification/verus/w43_a03_steps/laws.rs",
-    "proof::laws::membership_or_a_resume_excludes_lifetime_order": "verification/verus/w43_a03_steps/laws.rs"
+    "proof::laws::membership_or_a_resume_excludes_lifetime_order": "verification/verus/w43_a03_steps/laws.rs",
+    "proof::timeseries_store_w43_step::same_extent": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::same_projection": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs"
   },
   "controls": {
     "w43-a03-read-resolve": {
@@ -87,6 +89,40 @@
         {
           "file": "rust/crates/typed-engine/src/read/read_w43_step.rs",
           "function": "may_order_expiry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_series_same_extent": {
+      "defect": "Inverts slot equality when all three extent sizes match.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "left.2 == right.2 && slots()",
+          "replace": "left.2 == right.2 && !slots()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
+          "function": "same_extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_series_same_projection": {
+      "defect": "Reuses a projection made at an earlier value cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "same_block && cut == through",
+          "replace": "same_block && cut <= through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
+          "function": "same_projection",
           "category": "postcondition not satisfied"
         }
       ]

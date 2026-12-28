@@ -360,3 +360,35 @@ pub(super) fn settlement_target(latest: Option<u64>, retained: u64) -> Option<u6
         _ => None,
     }
 }
+
+pub(super) enum Release {
+    Unchanged,
+    Settle(usize),
+    Underflow,
+}
+
+/// Only a positive release replaces the current scratch reservation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Unchanged <==> bytes == 0,
+    out is Underflow <==> bytes > held,
+    out is Settle <==> 0 < bytes <= held,
+    out matches Release::Settle(next) ==> next + bytes == held,
+))]
+pub(super) fn release_charge(held: usize, bytes: usize) -> Release {
+    if bytes == 0 {
+        Release::Unchanged
+    } else if bytes > held {
+        Release::Underflow
+    } else {
+        Release::Settle(held - bytes)
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn releasing_the_last_byte_settles_at_zero() {
+    assert!(matches!(release_charge(2, 0), Release::Unchanged));
+    assert!(matches!(release_charge(2, 1), Release::Settle(1)));
+    assert!(matches!(release_charge(2, 2), Release::Settle(0)));
+    assert!(matches!(release_charge(2, 3), Release::Underflow));
+}

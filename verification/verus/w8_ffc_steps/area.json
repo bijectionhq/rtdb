@@ -100,7 +100,8 @@
     "proof::store_step::settled_edit_is_sound": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::settled_sample_decode_needed": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::table_names_nonempty": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
-    "proof::store_step::transaction_follows_floor": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs"
+    "proof::store_step::transaction_follows_floor": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::release_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs"
   },
   "controls": {
     "fold-head-step-compaction-plan": {
@@ -1646,6 +1647,23 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
           "function": "transaction_follows_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_series_release_charge": {
+      "defect": "Refuses a release of the entire resident charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "else if bytes > held {",
+          "replace": "else if bytes >= held {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "release_charge",
           "category": "postcondition not satisfied"
         }
       ]

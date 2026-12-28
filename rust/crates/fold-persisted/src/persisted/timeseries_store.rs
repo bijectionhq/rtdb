@@ -212,8 +212,11 @@ struct InlineExtent {
 // Projection provenance is local to the writer and absent on cold restore.
 impl PartialEq for InlineExtent {
     fn eq(&self, other: &Self) -> bool {
-        self.decode_bytes == other.decode_bytes && self.packing_bytes == other.packing_bytes
-            && self.slots == other.slots && self.catalog_bytes == other.catalog_bytes
+        timeseries_store_w43_step::same_extent(
+            (self.decode_bytes, self.packing_bytes, self.catalog_bytes),
+            (other.decode_bytes, other.packing_bytes, other.catalog_bytes),
+            || self.slots == other.slots,
+        )
     }
 }
 impl Eq for InlineExtent {}
@@ -294,7 +297,7 @@ impl DecodeBudget<'_> {
     /// the fields still owned by the record accumulator forward.
     pub(crate) fn charge(&mut self, more: usize, scratch: usize) -> Result<()> {
         if let Self::Opening { held, require } = self {
-            let next = held.saturating_add(more);
+            let next = store_step::root_add(*held, more);
             require(next, scratch)?;
             *held = next;
         }
@@ -302,10 +305,15 @@ impl DecodeBudget<'_> {
     }
 
     fn release(&mut self, bytes: usize) -> Result<()> {
-        if bytes == 0 { return Ok(()); }
         if let Self::Opening { held, require } = self {
-            *held = held.checked_sub(bytes).ok_or_else(|| invalid("Inconsistent series decode charge"))?;
-            require(*held, 0)?;
+            match store_step::release_charge(*held, bytes) {
+                store_step::Release::Unchanged => (),
+                store_step::Release::Underflow => return Err(invalid("Inconsistent series decode charge")),
+                store_step::Release::Settle(next) => {
+                    *held = next;
+                    require(next, 0)?;
+                }
+            }
         }
         Ok(())
     }

@@ -188,6 +188,17 @@ impl InstantSeriesManifest {
         Ok(())
     }
 
+    /// Independently packed runs can share a projection and its directory counts.
+    /// The block pass still installs the latest masks and checks their cut.
+    fn reuse_projection(&self, before: &InlineExtent, source: ([u8; 32], u64), slots: &[SlotImage]) -> Result<bool> {
+        let previous = before.projected_from.map(|(id, cut)| (id == source.0, cut));
+        if !timeseries_store_w43_step::same_projection(previous, source.1) { return Ok(false); }
+        for (id, length) in slots.iter().filter_map(|slot| slot.value) {
+            if !self.pages.contains(&id, length) { return Err(invalid("Missing series value extent")); }
+        }
+        Ok(true)
+    }
+
     fn checkpoint_store(
         &self, store: &PersistedTimeSeriesStore, old: &PersistedTimeSeriesStore, through: Version, changes: &mut Directory,
     ) -> Result<PersistedTimeSeriesStore> {
@@ -200,16 +211,8 @@ impl InstantSeriesManifest {
             };
             let block = store.blocks.entries.get(&index).ok_or_else(|| invalid("Missing inline block"))?;
             let source = (block.block_id, self.value_through);
-            // The checkpoint and live head can independently pack the same
-            // run. Its revision is new, but its projection and counts stand.
-            // The block pass below still checks the cut and installs masks.
             if let Some(before) = before {
-                if before.projected_from == Some(source) {
-                    for (id, length) in extent.slots.iter().filter_map(|slot| slot.value) {
-                        if !self.pages.contains(&id, length) { return Err(invalid("Missing series value extent")); }
-                    }
-                    return Ok(Some(before.clone()));
-                }
+                if self.reuse_projection(before, source, &extent.slots)? { return Ok(Some(before.clone())); }
                 before.release(changes)?;
             }
             if values_step::is_projected(block.created_at.0, self.value_through) {

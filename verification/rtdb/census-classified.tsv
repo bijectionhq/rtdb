@@ -16540,6 +16540,7 @@ rust/crates/fold-persisted/src/persisted/timeseries_store.rs	apply_delta	shell	t
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	apply_store_displacements	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	block	shell	Looks up a numbered block or sends block_charge to the opening budget.
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	block_mut	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
+rust/crates/fold-persisted/src/persisted/timeseries_store.rs	charge	shell	Checks the root_add total with the opening budget before retaining it, passing scratch separately.
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	collect_delta_reductions	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	collect_displaced_masks	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	collect_manifest_edits	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
@@ -16572,6 +16573,7 @@ rust/crates/fold-persisted/src/persisted/timeseries_store.rs	encode_manifest_ser
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	encode_registered_tables	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	encode_sample	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	encode_standalone	shell	gives back what `encode_manifest_proto`, `encode_to_vec` answer for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/timeseries_store.rs	eq	shell	Supplies the three stored sizes and a lazy comparison of slot images to same_extent, excluding writer-local provenance.
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	erased_at	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	estimate_inline_decode_bytes	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	fold_commit	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
@@ -16592,6 +16594,7 @@ rust/crates/fold-persisted/src/persisted/timeseries_store.rs	read_samples	shell	
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	rebuild_evidence	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	record_edits	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	reduce_ops	shell	pushes each operation in order
+rust/crates/fold-persisted/src/persisted/timeseries_store.rs	release	shell	Applies the release_charge verdict to the opening reservation and reports any underflow.
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	replay	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	require_creations	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	require_cut	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
@@ -16727,6 +16730,7 @@ rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs	project_bloc
 rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs	reference	shell	splits a commitment, and looks it up where is_committed says that the sample has one
 rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs	release	shell	Records one removal for each committed slot through occurrence.
 rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs	retain_slots	shell	Looks up each committed slot in the installed pages and records its occurrence.
+rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs	reuse_projection	shell	Checks directory membership of committed slots only when same_projection admits reuse of the block at this value cut.
 rust/crates/fold-persisted/src/persisted/visible.rs	by_valid	shell	gives the valid time of each version; an erase is valid at every time
 rust/crates/fold-persisted/src/persisted/visible.rs	default	shell	uses HistoryWindow::always and the same empty prefix constructor as a requested window under version-time
 rust/crates/fold-persisted/src/persisted/visible.rs	finish_closure	shell	Installs the collected events and reports completion through Scan::with_settlement.
