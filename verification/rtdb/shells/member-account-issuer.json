@@ -56,7 +56,7 @@
         "rust/crates/iam/src/lib.rs"
       ],
       "require": {
-        "unconditional typed register writes are denied in their physical space": "Statement::deny\\(\"DenyUnconditionalWrites\",\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::Root\\(Store::Log,\\ \"\\*\"\\)\\],\\ Condition::Unconditional\\)[\\s\\S]*?Statement::deny\\(\"DenyUnconditionalWrites\",\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::TypedRegisters\\],\\ Condition::Unconditional\\)[\\s\\S]*?Self::TypedRegisters\\ =>\\ vec!\\[typed_registers_path\\(\\)\\],[\\s\\S]*?Resource::TypedRegisters\\ =>\\ one\\(typed_registers_path\\(\\)\\),"
+        "unconditional typed register writes are denied in their physical space": "Statement::deny\\(\"DenyUnconditionalWrites\",\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::Root\\(Store::Log,\\ \"\\*\"\\)\\],\\ Condition::Unconditional\\)[\\s\\S]*?Statement::deny\\(\"DenyUnconditionalWrites\",\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::TypedRegisters\\],\\ Condition::Unconditional\\)[\\s\\S]*?Self::TypedRegisters\\ =>\\ vec!\\[typed_registers_path\\(\\)\\],[\\s\\S]*?fn template_path\\(resource: &Resource\\)[\\s\\S]*?Resource::TypedRegisters => typed_registers_path\\(\\),[\\s\\S]*?let Some\\(path\\) = template_path\\(resource\\) else"
       }
     },
     {
@@ -80,7 +80,7 @@
         "rust/crates/iam/src/lib.rs"
       ],
       "require": {
-        "cell policy scopes use the physical register prefix": "RegisterScope::Cell => facts\\.cell\\.as_str\\(\\),[\\s\\S]*?vec!\\[locator\\.path\\(binding, str::to_owned\\)\\][\\s\\S]*?RegisterScope::Cell => \"\\$\\{cell\\}\",[\\s\\S]*?one\\(locator\\.path\\(binding, literal\\)\\)"
+        "cell policy scopes use the physical register prefix": "RegisterScope::Cell => facts\\.cell\\.as_str\\(\\),[\\s\\S]*?let binding = concrete_binding\\(locator\\.scope, facts, pool\\);\\s*vec!\\[locator\\.path\\(binding, str::to_owned\\)\\][\\s\\S]*?RegisterScope::Cell => \"\\$\\{cell\\}\",[\\s\\S]*?Resource::Register\\(locator\\) => locator\\.path\\(template_binding\\(locator\\.scope\\), literal\\),"
       }
     },
     {

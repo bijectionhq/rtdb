@@ -2216,8 +2216,8 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "unconditional typed register writes are denied in their physical space",
-                'Resource::TypedRegisters => one(typed_registers_path()),',
-                'Resource::TypedRegisters => one("rtdb/*".into()),',
+                'Resource::TypedRegisters => typed_registers_path(),',
+                'Resource::TypedRegisters => "rtdb/*".into(),',
             ),
             (
                 "protected node compare and set remains refused",
@@ -2231,8 +2231,8 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "cell policy scopes use the physical register prefix",
-                'one(locator.path(binding, literal))',
-                'one(format!("rtdb/cell/{binding}/*"))',
+                'locator.path(template_binding(locator.scope), literal)',
+                'format!("rtdb/cell/{}/*", template_binding(locator.scope))',
             ),
             (
                 "member invocation is restricted to the organization and IAM function URL",
