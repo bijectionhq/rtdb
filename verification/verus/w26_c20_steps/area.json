@@ -5,6 +5,7 @@
     "rust/crates/columnar/src/documents/stored.rs",
     "rust/crates/telemetry/src/metrics/incidents.rs",
     "rust/crates/host/src/meters/keeper_premises.rs",
+    "rust/crates/host/src/keeper_time.rs",
     "rust/crates/query/src/erase/dated_work.rs"
   ],
   "flags": [
@@ -38,6 +39,9 @@
     "proof::keeper_premises_step::direction": "rust/crates/host/src/meters/keeper_premises_step.rs",
     "proof::keeper_premises_step::gauge": "rust/crates/host/src/meters/keeper_premises_step.rs",
     "proof::keeper_premises_step::wall_gauges": "rust/crates/host/src/meters/keeper_premises_step.rs",
+    "proof::keeper_time_step::distance": "rust/crates/host/src/keeper_time_step.rs",
+    "proof::keeper_time_step::wall_error": "rust/crates/host/src/keeper_time_step.rs",
+    "proof::keeper_time_step::raised": "rust/crates/host/src/keeper_time_step.rs",
     "proof::earliest_end::finite": "rust/crates/query/src/erase/dated_work/earliest_end.rs",
     "proof::earliest_end::fixed_expiry": "rust/crates/query/src/erase/dated_work/earliest_end.rs",
     "proof::earliest_end::request_window": "rust/crates/query/src/erase/dated_work/earliest_end.rs",
@@ -48,10 +52,97 @@
     "proof::laws::the_fallback_follows_every_registered_key": "verification/verus/w26_c20_steps/laws.rs",
     "proof::laws::registration_overhead_is_part_of_the_charge": "verification/verus/w26_c20_steps/laws.rs",
     "proof::laws::each_wall_reading_keeps_its_label": "verification/verus/w26_c20_steps/laws.rs",
+    "proof::laws::a_wall_clock_is_never_both_behind_and_ahead": "verification/verus/w26_c20_steps/laws.rs",
+    "proof::laws::the_order_of_two_rounds_does_not_change_what_has_passed": "verification/verus/w26_c20_steps/laws.rs",
     "proof::laws::a_fixed_window_ends_strictly_after_mint": "verification/verus/w26_c20_steps/laws.rs",
     "proof::laws::a_larger_window_cannot_recover_an_overflow": "verification/verus/w26_c20_steps/laws.rs"
   },
   "controls": {
+    "wall_error_reads_the_round_backwards": {
+      "defect": "The reading of the start of the round stands in for the reading of its end.",
+      "mutate": [
+        {
+          "file": "verification/verus/w26_c20_steps/laws.rs",
+          "find": "keeper_time_step::wall_error(before, after, lower, upper)",
+          "replace": "keeper_time_step::wall_error(after, before, lower, upper)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w26_c20_steps/laws.rs",
+          "function": "a_wall_clock_is_never_both_behind_and_ahead",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "second_round_is_dropped": {
+      "defect": "One order of the rounds loses what the first of them proved.",
+      "mutate": [
+        {
+          "file": "verification/verus/w26_c20_steps/laws.rs",
+          "find": "keeper_time_step::raised(Some(keeper_time_step::raised(held, b)), a)",
+          "replace": "keeper_time_step::raised(Some(keeper_time_step::raised(held, b)), b)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w26_c20_steps/laws.rs",
+          "function": "the_order_of_two_rounds_does_not_change_what_has_passed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "w26_c20_keeper_time_distance": {
+      "defect": "Reports no error for a clock that is further off than the range can say.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/keeper_time_step.rs",
+          "find": "None => i64::MAX }",
+          "replace": "None => 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/keeper_time_step.rs",
+          "function": "distance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_keeper_time_wall_error": {
+      "defect": "Judges how far the clock is ahead by its reading at the end of the round.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/keeper_time_step.rs",
+          "find": "ahead_us: distance(before, upper) }",
+          "replace": "ahead_us: distance(after, upper) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/keeper_time_step.rs",
+          "function": "wall_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_keeper_time_raised": {
+      "defect": "Takes back a proven instant when an earlier round ends late.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/keeper_time_step.rs",
+          "find": "if held > lower { held } else { lower }",
+          "replace": "if held > lower { lower } else { held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/keeper_time_step.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "copy_charges_second_row_twice": {
       "defect": "The reverse traversal estimates the second row twice.",
       "mutate": [{"file":"verification/verus/w26_c20_steps/laws.rs","find":"Some(first) => rows_only_step::add_estimate(first, a),","replace":"Some(first) => rows_only_step::add_estimate(first, b),"}],

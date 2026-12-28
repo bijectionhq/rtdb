@@ -20238,6 +20238,7 @@ rust/crates/host/src/driver.rs	stopped	shell	waits for the stopped status and ha
 rust/crates/host/src/driver.rs	watch	shell	spawns the watcher as a component; open callees: spawn (this file)
 rust/crates/host/src/follower.rs	admits_pool_node	shell	Membership::admits_data_peer decides; open callees: admits_data_peer (cell-membership/src/membership.rs)
 rust/crates/host/src/follower.rs	drain	shell	closes the relays, tells the pool and waits for the reads in flight
+rust/crates/host/src/follower.rs	keep_time	shell	Asks for the time every KEEPER_TIME_EVERY until cancellation and logs a refused round; the clock stays at the last answer.
 rust/crates/host/src/follower.rs	reader	shell	admits the caller to the followed database and attaches the replica
 rust/crates/host/src/follower.rs	recheck_certified_read	shell	admits the caller again and compares the database by follower_step::still_names
 rust/crates/host/src/follower.rs	serving_node	shell	names the node of the follower
@@ -20278,6 +20279,7 @@ rust/crates/host/src/jobs.rs	build_under	shell	PoolWriters::require decides; pas
 rust/crates/host/src/jobs.rs	require	shell	reads the entry of the writer; jobs_step::admitted decides
 rust/crates/host/src/jobs.rs	route	shell	serves each admitted channel and logs the error that ends one
 rust/crates/host/src/jobs.rs	unseen	shell	logs each cause of a refusal and names it
+rust/crates/host/src/keeper_time.rs	time_window	shell	Reads the wall clock on both sides of one round, stores what step::raised and step::wall_error answer after the await, and hands the window back unchanged.
 rust/crates/host/src/key_births.rs	answered	shell	names what Control said
 rust/crates/host/src/key_births.rs	bind	shell	one call and its answer
 rust/crates/host/src/key_births.rs	bind_at_control	shell	asks Control once each; births_step::differs, judged_horizon and binds_here decide
@@ -20342,6 +20344,7 @@ rust/crates/host/src/process.rs	checking_statements	shell	hands the check of con
 rust/crates/host/src/process.rs	client	shell	hands the stream and its proof to the server; open callees: as_tcp (net/src/lib.rs)
 rust/crates/host/src/process.rs	connect_pool	shell	process_step::owns_domain decides; opens the custody of the pool under its recorded address
 rust/crates/host/src/process.rs	count_certified	shell	passes the call to place_certified; open callees: place_certified (host/src/read_demand.rs)
+rust/crates/host/src/process.rs	covers_unpublished	shell	step::covers_unpublished decides; a refusal becomes QUOTA_BELOW_UNPUBLISHED with both byte counts.
 rust/crates/host/src/process.rs	erasure_policy	shell	EraseInflight::new and ErasurePolicy::with_bounds decide
 rust/crates/host/src/process.rs	fmt	shell	prints the names that are no secret
 rust/crates/host/src/process.rs	followed_attachment	shell	opens the reader of a database and hands it its access and scope; open callees: reader (this file)
@@ -20358,7 +20361,6 @@ rust/crates/host/src/process.rs	reader	shell	the admission of the pool reads, th
 rust/crates/host/src/process.rs	recheck_certified_read	shell	the admission of the pool reads and still_serves decide
 rust/crates/host/src/process.rs	require_policy	shell	Checks the cell with serves_policy before asking the observed roots to validate the policy digest.
 rust/crates/host/src/process.rs	root_resolver	shell	clones the resolver held by the logs or reports the missing log tier input
-rust/crates/host/src/process.rs	run_keepers	shell	Waits for cancellation or the refresh interval, reports acknowledgements and logs any failure to refresh keeper hints.
 rust/crates/host/src/process.rs	served_by_pool	shell	builds the dialer of the node and the reader of the claims over it
 rust/crates/host/src/process.rs	serves_no_reader	shell	builds one anomaly
 rust/crates/host/src/process.rs	serving_node	shell	projects the name of the node
@@ -20371,8 +20373,7 @@ rust/crates/host/src/process.rs	sync_analytical_directory	shell	hands the pool v
 rust/crates/host/src/process.rs	watch_node	shell	hands the watchers that the node has to its driver
 rust/crates/host/src/process.rs	worker_jobs	shell	refuses media of another key role by their type and wires the jobs
 rust/crates/host/src/process.rs	writer	shell	the principal, its capability and the mover decide; dispatches by the purpose of the writer
-rust/crates/host/src/proof_clock.rs	of	shell	Wires the monotonic clock and optional keeper floor into CredentialClock.
-rust/crates/host/src/proof_clock.rs	passed	shell	Forwards the keeper floor read to WallGap::passed without changing the optional timestamp.
+rust/crates/host/src/proof_clock.rs	of	shell	Wires the monotonic clock and the host's KeeperTime floor into CredentialClock.
 rust/crates/host/src/providers.rs	role_name	shell	Projects the sealed provider variant into the diagnostic role selected by providers_step.
 rust/crates/host/src/providers.rs	service	shell	Borrows the shared service directly or through its retirement capability.
 rust/crates/host/src/providers.rs	standing	shell	Clones the fixed receiver or requests the current receiver from the renewal handle.
@@ -20394,17 +20395,13 @@ rust/crates/host/src/resources.rs	home	shell	opens the publication key home over
 rust/crates/host/src/resources.rs	keyrings	shell	opens the pool lineage over the publication home; open callees: home (this file)
 rust/crates/host/src/resources.rs	metrics	shell	requests live rows
 rust/crates/host/src/resources.rs	new	shell	binds the key media and runtime to the domain
-rust/crates/host/src/resources.rs	newest	shell	Reads the pool's current key generation through SegmentKeys and maps failures with custody_error.
 rust/crates/host/src/resources.rs	node_home	shell	pairs the opened home with the second bucket
 rust/crates/host/src/resources.rs	open_disk_cache	shell	opens and registers the cache with the chosen capacity source
 rust/crates/host/src/resources.rs	reclaim_incidents	shell	chains incident sources into the registry
 rust/crates/host/src/resources.rs	register_disk_cache	shell	reserves and registers the cache metrics provider
-rust/crates/host/src/resources.rs	rotate	shell	Forwards the pool and expected generation to rotate_group_kek, converts the outcome and maps failures with custody_error.
 rust/crates/host/src/resources.rs	rows	shell	reads gauges and projects observed counters into reserved rows
 rust/crates/host/src/resources.rs	sample_step	shell	requests rolled rows
 rust/crates/host/src/resources.rs	secondary	shell	clones the secondary bucket as a bucket port
-rust/crates/host/src/resources.rs	segment_home	shell	Checks the two buckets through the medium and caches the opened segment key home on successful initialization.
-rust/crates/host/src/resources.rs	segment_keys	shell	Passes the opened segment key home and domain key to SegmentKeys::new.
 rust/crates/host/src/resources.rs	session_state_keys	shell	checks the three names and hands the buckets to SessionStateKeys::new
 rust/crates/host/src/runtime.rs	assemble	shell	Pairs listener and exporter handles with the drivers owned by the server.
 rust/crates/host/src/runtime.rs	assign_slice_uris	shell	cycles through selected and distinct static URIs

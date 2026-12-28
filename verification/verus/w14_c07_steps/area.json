@@ -96,6 +96,7 @@
     "proof::process_step::may_start": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::open_limit": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::view_cache_bytes": "rust/crates/host/src/process/process_step.rs",
+    "proof::process_step::covers_unpublished": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::compaction_threads": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::compacts": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::serves_clients": "rust/crates/host/src/process/process_step.rs",
@@ -129,6 +130,23 @@
     "proof::laws::a_plain_axis_is_the_only_one": "verification/verus/w14_c07_steps/laws.rs"
   },
   "controls": {
+    "w14_c07_process_covers_unpublished": {
+      "defect": "Refuses a quota that is exactly the bound on what a database holds unpublished.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    unpublished <= quota\n}",
+          "replace": "    unpublished < quota\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "function": "covers_unpublished",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w14_c07_scan_multiple": {
       "defect": "Admit the first element of a batch as a strict scan.",
       "mutate": [

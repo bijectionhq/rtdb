@@ -75155,6 +75155,9 @@
         "rtdb_host::host_effects::host_effects_step::entry": "rust/crates/host/src/host_effects_step.rs",
         "rtdb_host::host_effects::host_effects_step::text": "rust/crates/host/src/host_effects_step.rs",
         "rtdb_host::jobs::jobs_step::admitted": "rust/crates/host/src/jobs/jobs_step.rs",
+        "rtdb_host::keeper_time::keeper_time_step::distance": "rust/crates/host/src/keeper_time_step.rs",
+        "rtdb_host::keeper_time::keeper_time_step::raised": "rust/crates/host/src/keeper_time_step.rs",
+        "rtdb_host::keeper_time::keeper_time_step::wall_error": "rust/crates/host/src/keeper_time_step.rs",
         "rtdb_host::key_births::births_step::binds_here": "rust/crates/host/src/key_births/births_step.rs",
         "rtdb_host::key_births::births_step::differs": "rust/crates/host/src/key_births/births_step.rs",
         "rtdb_host::key_births::births_step::is_confirmed": "rust/crates/host/src/key_births/births_step.rs",
@@ -75199,6 +75202,7 @@
         "rtdb_host::meters::untaken_jobs::untaken_jobs_step::kinds": "rust/crates/host/src/meters/untaken_jobs_step.rs",
         "rtdb_host::process::process_step::compaction_threads": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::compacts": "rust/crates/host/src/process/process_step.rs",
+        "rtdb_host::process::process_step::covers_unpublished": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::endpoint_joins": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::may_start": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::member_stands": "rust/crates/host/src/process/process_step.rs",
@@ -75268,6 +75272,34 @@
         "rtdb_host::process::process_step::owns_domain": "rust/crates/host/src/process/process_step.rs"
       },
       "controls": {
+        "w26_c20_keeper_time_distance": {
+          "function": "rtdb_host::keeper_time::keeper_time_step::distance",
+          "file": "rust/crates/host/src/keeper_time_step.rs",
+          "find": "None => i64::MAX }",
+          "replace": "None => 0 }",
+          "defect": "Reports no error for a clock that is further off than the range can say."
+        },
+        "w26_c20_keeper_time_raised": {
+          "function": "rtdb_host::keeper_time::keeper_time_step::raised",
+          "file": "rust/crates/host/src/keeper_time_step.rs",
+          "find": "if held > lower { held } else { lower }",
+          "replace": "if held > lower { lower } else { held }",
+          "defect": "Takes back a proven instant when an earlier round ends late."
+        },
+        "w26_c20_keeper_time_wall_error": {
+          "function": "rtdb_host::keeper_time::keeper_time_step::wall_error",
+          "file": "rust/crates/host/src/keeper_time_step.rs",
+          "find": "ahead_us: distance(before, upper) }",
+          "replace": "ahead_us: distance(after, upper) }",
+          "defect": "Judges how far the clock is ahead by its reading at the end of the round."
+        },
+        "w14_c07_process_covers_unpublished": {
+          "function": "rtdb_host::process::process_step::covers_unpublished",
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    unpublished <= quota\n}",
+          "replace": "    unpublished < quota\n}",
+          "defect": "Refuses a quota that is exactly the bound on what a database holds unpublished."
+        },
         "configured_authentication": {
           "function": "rtdb_host::config::setting_step::authentication_step",
           "file": "rust/crates/host/src/config/setting_step.rs",

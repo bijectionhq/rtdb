@@ -1,6 +1,6 @@
 //! Composition of the production steps at their callers' boundaries.
 
-use crate::{earliest_end, incidents_step, keeper_premises_step, rows_only_step, lifetime_step};
+use crate::{earliest_end, incidents_step, keeper_premises_step, keeper_time_step, rows_only_step, lifetime_step};
 use vstd::prelude::*;
 
 verus! {
@@ -46,6 +46,20 @@ proof fn each_wall_reading_keeps_its_label(names: (u8, u8), gap: (i64, i64))
         keeper_premises_step::reading(false, names, gap),
     ) == seq![(names.0, gap.0), (names.1, gap.1)],
 {
+}
+
+fn a_wall_clock_is_never_both_behind_and_ahead(before: i64, after: i64, lower: i64, upper: i64)
+    requires before <= after, lower <= upper,
+{
+    let error = keeper_time_step::wall_error(before, after, lower, upper);
+    assert(error.behind_us == 0 || error.ahead_us == 0);
+}
+
+fn the_order_of_two_rounds_does_not_change_what_has_passed(held: Option<i64>, a: i64, b: i64) {
+    let ab = keeper_time_step::raised(Some(keeper_time_step::raised(held, a)), b);
+    let ba = keeper_time_step::raised(Some(keeper_time_step::raised(held, b)), a);
+    assert(ab == ba);
+    assert(ab >= a && ab >= b);
 }
 
 fn a_fixed_window_ends_strictly_after_mint(mint: i64, window: u64)
