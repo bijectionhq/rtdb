@@ -31,7 +31,8 @@
     "proof::laws::a_typed_name_is_told_first": "verification/verus/w41_c03_steps/laws.rs",
     "proof::laws::no_statement_is_the_empty_one": "verification/verus/w41_c03_steps/laws.rs",
     "proof::registered_w41_step::since_checkpoint": "rust/crates/embedded/src/registered/registered_w41_step.rs",
-    "proof::laws::rotation_at_limit": "verification/verus/w41_c03_steps/laws.rs"
+    "proof::laws::rotation_at_limit": "verification/verus/w41_c03_steps/laws.rs",
+    "proof::simulation_w41_step::image": "rust/crates/local-log/src/simulation/simulation_w41_step.rs"
   },
   "controls": {
     "w41-c03-reservation-fixed-refusal": {
@@ -268,6 +269,23 @@
         {
           "file": "verification/verus/w41_c03_steps/laws.rs",
           "function": "rotation_at_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c03-simulation-image": {
+      "defect": "Loses the image name and directs every write to the same file.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/simulation/simulation_w41_step.rs",
+          "find": "path.push_str(name);",
+          "replace": "path.push_str(IMAGE_PREFIX);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/simulation/simulation_w41_step.rs",
+          "function": "image",
           "category": "postcondition not satisfied"
         }
       ]

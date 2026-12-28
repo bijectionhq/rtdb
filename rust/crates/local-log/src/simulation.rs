@@ -7,11 +7,10 @@ use crate::site::{AlreadyOpen, Files, ImageTurns, Kind, Profile, Session, Site, 
 
 mod simulation_step;
 mod simulation_w41_step;
+use simulation_w41_step::{IMAGE_PREFIX, image};
 
 /// Where the files beside the log are. Logkeeper has namespaces of its own on the disk.
 const APP: &str = "app";
-/// An image is a file beside the marker of the site.
-const IMAGE_PREFIX: &str = "images-";
 
 /// Called when every task of the log waits. It ends the earliest wait of the clock that the log was opened with.
 pub type Idle = Arc<dyn Fn() + Send + Sync>;
@@ -101,8 +100,6 @@ impl Simulation {
         Ok(Site::simulated(session, image_turn, self.memory.clone(), Arc::new(self.clone()), self.clone()))
     }
 }
-
-fn image(name: &str) -> String { format!("{IMAGE_PREFIX}{name}") }
 
 impl Files for Simulation {
     fn lock_images(&self) -> io::Result<Session> { self.turns.lock() }
@@ -200,6 +197,19 @@ mod tests {
         disk.set_faults(DiskFaults::NONE);
         assert_eq!(simulation.open()?.files.get("root")?, b"before");
         assert!(!simulation.holds(b"after"));
+        Ok(())
+    }
+
+    #[test]
+    fn image_names_cannot_overwrite_publication_markers() -> io::Result<()> {
+        let (_, simulation) = on(5);
+        let (_, ready) = markers(Profile::Standalone);
+        simulation.disk().put(APP, ready, b"")?;
+        simulation.put(ready, b"image")?;
+        assert_eq!(simulation.names()?, [ready]);
+        assert_eq!(simulation.get(ready)?, b"image");
+        simulation.remove(ready)?;
+        assert_eq!(simulation.listed()?, [ready]);
         Ok(())
     }
 
