@@ -3,7 +3,7 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-use rtdb_typed_model::{fence::FenceRefusal, submit::Refusal};
+use rtdb_client_api::{fence::FenceRefusal, submit::Refusal};
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, Ord, PartialEq, PartialOrd))]
@@ -136,5 +136,11 @@ impl RefusalKind {
             Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } => Self::GlobalChanged,
             Refusal::IncarnationChanged => Self::IncarnationChanged,
         }
+    }
+}
+
+impl From<&Refusal> for RefusalKind {
+    fn from(refusal: &Refusal) -> Self {
+        Self::classify(refusal)
     }
 }

@@ -181,7 +181,7 @@ CLI_USES = {'adapter-api', 'deploy', 'deploy-config', 'effects', 'host', 'iam', 
 SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'storage-encoding', 'typed-model', 'value'}
 # Consumers name database requests, answers and storage evidence through the public client facade.
 INTERNAL = {
-    'rtdb-budget', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-storage-encoding', 'rtdb-typed-engine', 'rtdb-typed-memory', 'rtdb-typed-model',
+    'rtdb-budget', 'rtdb-conformance', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-storage-encoding', 'rtdb-typed-engine', 'rtdb-typed-memory', 'rtdb-typed-model',
 }
 PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOCOL_CLIENTS
 
@@ -349,13 +349,19 @@ def points_upward(src, dst):
 
 
 def permits(src_crate, dst_crate, kind):
+    if src_crate == 'rtdb-conformance':
+        return kind == 'normal' and dst_crate in {'rtdb-client-api', 'rtdb-value'}
+    if dst_crate == 'rtdb-conformance':
+        return kind == 'dev' and src_crate in {'rtdb-acceptance', 'rtdb-embedded', 'rtdb-testkit'}
+    if src_crate == 'rtdb-acceptance' and dst_crate == 'rtdb-client-api':
+        return kind == 'dev'
     # Only the local log opens a local Logkeeper installation. The keeper itself stays behind `logkeeper-local`, for tests as
     # well. The embedded composition joins the typed writer to that log, so it takes the writer and the log.
     if src_crate == 'rtdb-local-log':
         return kind == 'normal' and dst_crate in LOCAL_LOG_USES
     if src_crate == 'rtdb-embedded':
         return (kind == 'normal' and dst_crate in EMBEDDED_USES
-                or kind == 'dev' and dst_crate in {'bijection-effects', 'rtdb-effects', 'logkeeper-contract', 'logkeeper-proto', 'rtdb-conformance'})
+                or kind == 'dev' and dst_crate in {'bijection-effects', 'rtdb-effects', 'logkeeper-contract', 'logkeeper-proto', 'rtdb-index'})
     if dst_crate == 'logkeeper-local':
         return False
     source, target = MAP[src_crate], MAP[dst_crate]
@@ -604,6 +610,8 @@ def outright_reason(entry):
     kind, src, dst = entry
     if kind == 'module':
         return CLIENT_MODULE_REASON if dst.startswith('rtdb-typed-model::') else MODULE_REASON
+    if 'rtdb-conformance' in (src, dst) and not permits(src, dst, kind):
+        return 'Only RTDB tests may drive the public database contract through rtdb-conformance.'
     if src in LOGKEEPER_QUARANTINE and dst in LOGKEEPER_INTERFACE and kind != 'dev':
         return QUARANTINE_REASON
     return FORBIDDEN.get((src, dst))
@@ -821,6 +829,12 @@ def check_internal(target, consumers):
     return problems
 
 
+def check_conformance_manifest(manifest):
+    if manifest['package'].get('publish') is False:
+        return []
+    return ['rtdb-conformance must explicitly set publish = false']
+
+
 def check_value_surface(source):
     """Keep engine modules and the answer limit out of the public value crate, even without a new edge."""
     internal = {
@@ -850,6 +864,7 @@ def check_main(meta):
     target = TARGET.read_text()
     locked = tomllib.loads((REPO / 'Cargo.lock').read_text())['package']
     problems = (check(packages, found, allowed) + check_doc(target, allowed) + check_internal(target, CONSUMERS.read_text())
+                + check_conformance_manifest(tomllib.loads((REPO / 'rust/crates/conformance/Cargo.toml').read_text()))
                 + check_value_surface((REPO / 'rust/crates/value/src/lib.rs').read_text())
                 + check_lock_edges(packages, locked) + third_party.check(packages))
     for problem in problems:

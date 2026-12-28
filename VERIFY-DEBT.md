@@ -12290,6 +12290,18 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Run `python3 verification/rtdb/check_verus_bindings.py`, `python3 verification/rtdb/shell_gate.py`, `python3 verification/rtdb/census.py` and `python3 verification/verify_queue.py --since bfc7211661d`.
   Recheck Allium, Lean, Verus and TLA+ obligations for ordered restore, marker publication, head cuts, loss, erasure, transaction history, client evidence, peer feeds and admin dispatch.
 
+- [ ] refactor(conformance): confine database contract vectors to RTDB tests (unverified) — Wave 31, cut 94
+  - [ ] Check the hand-edited lock entries with locked metadata and build all targets of `rtdb-conformance`, `rtdb-embedded`, `rtdb-testkit` and `rtdb-acceptance`.
+    Regenerate and review the wire and adapter bindings for query, changes and admin.
+    Run targeted Clippy, `dev/check-static.sh`, `dev/lint-vocabulary.sh` and the crate graph self-test and check, including the production feature and external consumer gates.
+  - [ ] Run `cargo test --locked -p rtdb-embedded --test session embedded_database_contract`, `cargo test --locked -p rtdb-testkit --test hosted hosted_database_contract`, `cargo test --locked -p rtdb-embedded --lib conformance` and `cargo test --locked -p rtdb-acceptance --test family_conformance`.
+    Check replay, refusal classes, exact cuts, guards, feed progress, contributor projections, total frames and retention clamps.
+    With a disposable Atlas fixture run `cargo test --locked -p rtdb-acceptance --test family_conformance adapter_server -- --ignored`.
+    Update the release guide and Atlas signing and dispatch inputs for the moved adapter target, and confirm the downstream Bijection manifest drops the harness.
+  - [ ] Rebind the Verus sources and controls for `conformance_checks`, `conformance_vectors` and `hosted_case` to the client API imports, frame builders and moved acceptance test files.
+    Refresh the verification inventories and census, then run the affected Verus, Lean, Link, shell, mutation and TLA+ obligations selected by the verification queue.
+    Source and diff inspection only.
+
 - `refactor(index): share wide coefficient arithmetic without requiring Arrow (unverified)`
   - [ ] Run `cargo test --locked -p rtdb-storage-encoding --no-default-features exact_sum::coefficient::` and `cargo test --locked -p rtdb-storage-encoding --features arrow exact_sum::coefficient::`.
   - [ ] Run `cargo test --locked -p rtdb-index total::`, `cargo test --locked -p rtdb-index section::`, `cargo test --locked -p rtdb-index-witness a_clamped_total`, `cargo test --locked -p rtdb-text-epochs partials::` and `cargo test --locked -p rtdb-fold-persisted grouped_measures_preserve_both_signed_extrema`.

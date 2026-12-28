@@ -32,6 +32,7 @@ tokio.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+rtdb-index.workspace = true
 logkeeper-proto.workspace = true
 rtdb-conformance = { path = "../conformance" }
 rtdb-effects = { workspace = true, features = ["host"] }

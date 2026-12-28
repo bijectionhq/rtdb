@@ -3,11 +3,11 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 use rtdb_adapter_api::v1::tables::Reason;
-use rtdb_typed_model::{
+use rtdb_client_api::{
     interest::ChangeProjection, model::{F64, TableDef, TableName},
     query::{Answer, FusedHit, RankedPage}, submit::Mutation,
 };
-use crate::{Database, ReadAnswer};
+use rtdb_conformance::{Database, ReadAnswer};
 
 /// A missing fork must never route its request to the parent.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -228,13 +228,6 @@ pub(super) fn reached(end: u64, through: u64, partial: bool) -> bool {
 ))]
 pub(super) fn in_window(at: u64, through: u64) -> bool {
     through >= at
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> reply && reference && pool != Some(false),
-))]
-pub(super) fn commissioned(reply: bool, reference: bool, pool: Option<bool>) -> bool {
-    reply && reference && pool.unwrap_or(true)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

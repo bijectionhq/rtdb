@@ -1,42 +1,36 @@
-//! Portable data and a shared executor for the typed engine contract.
+//! Internal database contracts shared by RTDB test targets.
 //!
 //! Each vector requires an isolated table namespace and a runner starting on its parent database.
 
 #![forbid(unsafe_code)]
 
-#[cfg(feature = "adapter")]
-pub mod adapter;
+mod client;
 mod checks;
-mod hosted;
+pub mod hosted;
 mod kind;
-mod refusal;
-mod vectors;
+pub mod vectors;
 
 use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
-use rtdb_index::lifecycle::SectionCoverage;
-use rtdb_typed_model::{
+use rtdb_client_api::{
+    DatabaseId, LogId, RetryIdentity, Submit,
     changes::ChangeAction,
-    interest::Selection, model::{Row, TableDef, TableName, Value},
-    query::{Group, Query}, read::Described,
+    interest::Selection, model::{PrimaryKey, Row, TableDef, Value},
+    query::{self, Answer, Group, Query}, Described,
     submit::{Guard, HistoryWindow, Mutation, Refusal},
 };
-use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_value::timestamp::Timestamp;
 
 pub use checks::EventKind;
 pub use hosted::HostedCase;
 pub use vectors::bounded_request;
 pub use kind::RefusalKind;
-pub use refusal::refusal_catalogue;
+pub use client::check_database;
+pub use checks::applied_position;
 pub use vectors::vectors;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 pub type Mark = &'static str;
-
-/// Signed statements of how a database ended, with their payloads and the key that signs them, as JSON. A verifier that is
-/// written in another language checks its bytes against them.
-pub const DATABASE_END_VECTORS: &str = include_str!("../../adapter-api/testdata/database-end-v1.json");
 
 #[derive(Clone, Debug)]
 pub struct Vector {
@@ -58,10 +52,22 @@ pub struct Batch {
 }
 
 impl Batch {
+    pub fn request(&self, database: DatabaseId, retry_key: RetryIdentity) -> Submit {
+        Submit {
+            database_id: LogId::of(database).bytes(),
+            retry_key,
+            fence_lineage: self.fence_lineage(),
+            blinding: None,
+            guards: self.guards.clone(),
+            ops: self.ops.clone(),
+            within: self.within,
+        }
+    }
+
     /// The conformance actor's single lineage, named exactly when the batch carries a fence write.
-    pub fn fence_lineage(&self) -> Option<rtdb_typed_model::fence::FenceLineageName> {
+    fn fence_lineage(&self) -> Option<rtdb_client_api::fence::FenceLineageName> {
         checks::has_fence(&self.ops)
-            .then(|| rtdb_typed_model::fence::FenceLineageName::new("conformance").expect("a canonical lineage name"))
+            .then(|| rtdb_client_api::fence::FenceLineageName::new("conformance").expect("a canonical lineage name"))
     }
 }
 
@@ -113,7 +119,7 @@ pub enum Evidence {
         witness: Mark,
     },
     /// Redeem after `after`, the last contributor an earlier page delivered, or from the first.
-    CountContributors { query: Query, at: Mark, columns: BTreeSet<String>, after: Option<rtdb_typed_model::count_contributors::Position> },
+    CountContributors { query: Query, at: Mark, columns: BTreeSet<String>, after: Option<ContributorCursor> },
 }
 
 /// Operations on a live history, including advancing its floor.
@@ -171,12 +177,48 @@ pub enum ReadAnswer {
     UnknownTable,
 }
 
+impl ReadAnswer {
+    pub fn complete<C: std::fmt::Debug, D: std::fmt::Debug>(answer: Answer<rtdb_client_api::AdapterRow, C, D>) -> Result<Self> {
+        Ok(match answer {
+            Answer::Rows { rows, resume: None } => {
+                ReadAnswer::Rows(rows.into_iter().map(|(row, _)| row).collect())
+            }
+            Answer::Ranked(page) if page.resume.is_none() => {
+                ReadAnswer::Ranked(page.rows.into_iter().map(|((row, _), _)| row).collect())
+            }
+            Answer::Nearest { page, .. } if page.resume.is_none() => {
+                ReadAnswer::Nearest(page.rows.into_iter().map(|((row, _), _)| row).collect())
+            }
+            Answer::Fused { page, .. } if page.resume.is_none() => {
+                ReadAnswer::Fused(page.rows.into_iter().map(|(hit, _)| hit.row.0).collect())
+            }
+            Answer::Count(value) => ReadAnswer::Count(value),
+            Answer::Groups(groups) => ReadAnswer::Groups(groups),
+            Answer::Total { count, sums } => ReadAnswer::Total { count, sums },
+            Answer::Described(description) => ReadAnswer::Described(description),
+            other => return Err(format!("unexpected typed answer {other:?}").into()),
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ContributorCursor {
+    pub key: Vec<u8>,
+    pub valid_from: i64,
+    pub delivered: u64,
+}
+
+pub struct ContributorPage {
+    pub more: bool,
+    pub rows: Vec<(Row, Option<u64>)>,
+}
+
 pub struct Read {
     pub position: u64,
     pub answer: ReadAnswer,
     pub witness: Option<Vec<u8>>,
-    pub recorded_answer: Option<rtdb_typed_model::recorded_answer::AnswerObservation>,
-    pub count_contributors: Option<rtdb_typed_model::count_contributors::Page>,
+    pub recorded_answer: Option<rtdb_client_api::AnswerObservation>,
+    pub count_contributors: Option<ContributorPage>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -243,7 +285,7 @@ pub enum Expected {
         at_least: Mark,
     },
     Read(ReadAnswer),
-    CountContributors { count: u64, rows: Vec<rtdb_typed_model::model::Row> },
+    CountContributors { count: u64, rows: Vec<rtdb_client_api::model::Row> },
     /// The live samples of one instant series, each by its instant and value.
     Samples(Vec<(i64, Vec<u8>)>),
     Rows {
@@ -275,11 +317,11 @@ pub struct Stage {
     pub coverage: Coverage,
 }
 
-/// A passive port implemented by the engine, adapter and downstream conformance clients.
+/// Native probes for the memory and protocol tests, including operations outside Database.
 pub trait Runner {
+    fn total_frame(live_at: Timestamp, moving_valid_time: bool) -> query::Shape;
+    fn contributor_request(held: rtdb_client_api::AnswerObservation, columns: BTreeSet<String>, after: Option<ContributorCursor>) -> query::Shape;
     fn submit(&mut self, batch: &Batch) -> impl Future<Output = Result<Decision>>;
-    fn submit_on(&mut self, database: Database, batch: &Batch) -> impl Future<Output = Result<Decision>>;
-    fn database_id(&self, database: Database) -> Result<DatabaseId>;
     fn read(
         &mut self,
         database: Database,
@@ -307,15 +349,15 @@ pub trait Runner {
     ) -> impl Future<Output = Result<()>>;
     fn wait_until(&mut self, time: Timestamp) -> impl Future<Output = Result<()>>;
     fn fork(&mut self, at: u64) -> impl Future<Output = Result<()>>;
-    fn raise_floor(&mut self, through: u64) -> impl Future<Output = Result<rtdb_history::history_pin::RaisedFloor<u64>>>;
+    fn raise_floor(&mut self, through: u64) -> impl Future<Output = Result<rtdb_client_api::RaisedFloor<rtdb_client_api::Cut>>>;
 }
 
 #[derive(Default)]
 struct Observations {
     receipts: BTreeMap<Mark, Receipt>,
-    stages: BTreeMap<Mark, ([u8; 32], SectionCoverage)>,
+    stages: BTreeMap<Mark, ([u8; 32], (u64, u64, u32))>,
     witnesses: BTreeMap<Mark, Vec<u8>>,
-    answers: BTreeMap<Mark, rtdb_typed_model::recorded_answer::AnswerObservation>,
+    answers: BTreeMap<Mark, rtdb_client_api::AnswerObservation>,
 }
 
 impl Observations {
@@ -350,7 +392,7 @@ impl Observations {
             (cause, Expected::Refused(wanted)) => assert_eq!(&cause, wanted),
             (Refusal::IndexBuilding { mutation, coverage }, Expected::IndexBuilding { mutation: wanted }) => {
                 assert!(checks::building(mutation, *wanted, coverage.owners, coverage.missing));
-                self.stages.insert("uncovered", ([0; 32], coverage));
+                self.stages.insert("uncovered", ([0; 32], (coverage.held, coverage.missing, coverage.owners)));
             }
             (Refusal::BasisAfterPredecessor { guard, predecessor }, Expected::FutureBasis { guard: wanted, at_least }) => {
                 assert!(checks::future_basis(guard, *wanted, predecessor.0, self.receipt_position(at_least)));
@@ -406,13 +448,13 @@ impl Observations {
                 assert_eq!(actual.definition_digest, stage.definition_digest);
                 assert!(checks::stage_identity(&actual.identity, actual.coverage.owners,
                     actual.declared_at_micros, stage.declared_at.0));
+                let counts = (actual.coverage.held, actual.coverage.missing, actual.coverage.owners);
                 if let Coverage::GrowsFrom(previous) = stage.coverage {
                     let (identity, coverage) = self.stages[previous];
-                    let counts = |c: SectionCoverage| (c.held, c.missing, c.owners);
                     assert!(checks::progressed(previous == "uncovered", actual.identity == identity,
-                        counts(coverage), counts(actual.coverage)));
+                        coverage, counts));
                 }
-                self.stages.insert(stage.remember, (actual.identity, actual.coverage));
+                self.stages.insert(stage.remember, (actual.identity, counts));
             }
             (expected, actual) => panic!("expected stages {expected:?}, received {actual:?}"),
         }
@@ -507,23 +549,21 @@ impl Observations {
         at: Option<Mark>, query: &Query, expected: &Expected) -> Result<()> {
         let cut = at.map(|mark| self.receipt_position(mark));
         let read = runner.read(database, cut, query).await?;
-        self.check_read(vector, query, cut, read, expected);
+        self.check_read(vector, query, cut, read.position, read.answer, expected);
         Ok(())
     }
 
-    fn check_read(&mut self, vector: &Vector, query: &Query, cut: Option<u64>, read: Read, expected: &Expected) {
-        assert!(checks::at_cut(cut, read.position), "expected cut {cut:?}, received {}", read.position);
+    fn check_read(&mut self, vector: &Vector, query: &Query, cut: Option<u64>, position: u64, answer: ReadAnswer, expected: &Expected) {
+        assert!(checks::at_cut(cut, position), "expected cut {cut:?}, received {}", position);
         if matches!(expected, Expected::Rows { .. }) {
-            assert!(checks::row_shape(&query.shape, &read.answer),
-                "{}: wrong answer shape: {:?}", vector.name, read.answer);
+            assert!(checks::row_shape(&query.shape, &answer),
+                "{}: wrong answer shape: {:?}", vector.name, answer);
         }
-        self.answer(read.answer, expected);
+        self.answer(answer, expected);
     }
 
-    async fn contributors(&self, runner: &mut impl Runner, query: &Query, at: Mark,
-        columns: &BTreeSet<String>, after: &Option<rtdb_typed_model::count_contributors::Position>, expected: &Expected) -> Result<()> {
-        use rtdb_typed_model::{count_contributors::Request, query::Shape};
-
+    async fn contributors<R: Runner>(&self, runner: &mut R, query: &Query, at: Mark,
+        columns: &BTreeSet<String>, after: &Option<ContributorCursor>, expected: &Expected) -> Result<()> {
         let Expected::CountContributors { count, rows } = expected else { panic!("expected a count contributor page") };
         let at = self.receipt_position(at);
         let original = runner.read(Database::Parent, Some(at), query).await?;
@@ -531,19 +571,17 @@ impl Observations {
             original.count_contributors.is_some()));
         let held = original.recorded_answer.expect("the count has a recorded answer");
         let mut query = query.clone();
-        query.shape = Shape::CountContributors(Request {
-            handle: held.sealed, answer_recipe: held.recipe, columns: columns.clone(), after: after.clone(),
-        });
+        query.shape = R::contributor_request(held, columns.clone(), after.clone());
         let read = runner.read(Database::Parent, Some(at), &query).await?;
         assert_eq!(read.position, at);
         let page = read.count_contributors.expect("the answer has a count contributor page");
-        assert!(checks::contributor_page(page.next.is_some(), page.contributors.len(), rows.len()));
-        for (contributor, row) in page.contributors.iter().zip(rows) {
+        assert!(checks::contributor_page(page.more, page.rows.len(), rows.len()));
+        for ((contributor, position), row) in page.rows.iter().zip(rows) {
             assert_eq!((&contributor.place, &contributor.id), (&row.place, &row.id));
             assert_eq!(contributor.units, row.units);
             assert_eq!(contributor.valid, row.valid);
             assert_eq!(contributor.columns, row.columns);
-            assert_eq!(contributor.occurrence.as_ref().map(|occurrence| occurrence.position), Some(at));
+            assert_eq!(*position, Some(at));
         }
         Ok(())
     }
@@ -596,7 +634,7 @@ impl Observations {
             .collect::<Vec<_>>();
         assert_eq!(actual_events, expected_events, "{}", vector.name);
         let expected_ranges = ranges.iter()
-            .map(|(place, mark)| (rtdb_storage_encoding::row_key::row_prefix_range(place).expect("a valid place").0, self.receipt_position(mark)))
+            .map(|(place, mark)| (PrimaryKey { prefix: place.clone(), suffix: Vec::new() }.encoded(), self.receipt_position(mark)))
             .collect::<BTreeMap<_, _>>();
         assert_eq!(actual.ranges, expected_ranges, "{}", vector.name);
         assert_eq!(actual.invalidated, invalidated.map(|mark| self.receipt_position(mark)), "{}", vector.name);
@@ -638,9 +676,10 @@ impl Observations {
     }
 
     async fn raise_floor(&self, runner: &mut impl Runner, vector: &Vector, through: Mark, expected: &Expected) -> Result<()> {
-        use rtdb_history::history_pin::{FloorHolder, RaisedFloor};
+        use rtdb_client_api::{FloorHolder, RaisedFloor};
         let requested = self.receipt_position(through);
         let RaisedFloor { floor, clamp } = runner.raise_floor(requested).await?;
+        let floor = floor.basis.position();
         let Expected::FloorPinnedAt(pinned) = expected else { panic!("expected a pinned floor") };
         let birth = self.receipt_position(pinned);
         assert!(checks::pinned_floor(floor, requested, birth, clamp.map(|c| (c.at, c.holder == FloorHolder::ForkBirth))),

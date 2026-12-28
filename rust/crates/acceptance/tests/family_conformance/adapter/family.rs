@@ -1,12 +1,12 @@
 //! Family erasure over a capability-authenticated cell ingress.
 use super::{Adapter, Channel, Decision, Metadata, Result, Target, now};
-use crate::{HostedCase, vectors::{Fixture, row}};
-use rtdb_typed_model::submit::{EraseUnits, Mutation, Refusal};
+use rtdb_conformance::{HostedCase, vectors::{Fixture, row}};
+use rtdb_client_api::submit::{EraseUnits, Mutation, Refusal};
 
 fn fixture() -> Fixture { Fixture { epoch: now() } }
 
 fn applied(decision: Decision) -> Result<u64> {
-    crate::checks::applied_position(&decision)
+    rtdb_conformance::applied_position(&decision)
         .ok_or_else(|| format!("expected a committed decision, got {decision:?}").into())
 }
 

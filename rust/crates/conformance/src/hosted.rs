@@ -26,15 +26,15 @@ pub enum HostedCase {
 }
 
 /// The port a hosted case exercises, with only the probes that port can perform.
-pub(crate) enum Probe {
+pub enum Probe {
     Read(ReadProbe),
     Submit(SubmitProbe),
     ErasedAddress,
     FamilyScopeKeys,
 }
 
-pub(crate) enum ReadProbe { RequestBytes, Selectors, RefusalWork, Unwitnessed, Join }
-pub(crate) enum SubmitProbe { RefusalWork, RecipeBudget }
+pub enum ReadProbe { RequestBytes, Selectors, RefusalWork, Unwitnessed, Join }
+pub enum SubmitProbe { RefusalWork, RecipeBudget }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl HostedCase {
@@ -61,7 +61,7 @@ impl HostedCase {
                 Probe::FamilyScopeKeys => Feature::FamilyScopeKeys,
             },
     ))]
-    pub(crate) const fn probe(self) -> Probe {
+    pub const fn probe(self) -> Probe {
         match self {
             Self::ReadRequestBytes => Probe::Read(ReadProbe::RequestBytes),
             Self::ByteBudgetedSelectors => Probe::Read(ReadProbe::Selectors),

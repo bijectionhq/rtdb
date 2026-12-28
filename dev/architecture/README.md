@@ -490,7 +490,7 @@ The writer takes a transaction that is already resolved.
   `rtdb-restore-plan` may use Foundation only.
 - `rtdb-dr-export -> rtdb-recovery-proof` for the held rows that an exported image states.
 - `rtdb-writer -> rtdb-reclaim` for ledger recording and retirement decisions.
-  `rtdb-adapter-services` and `rtdb-conformance` install it directly only in tests.
+  `rtdb-adapter-services` installs it directly only in tests.
 - `rtdb-erasure -> rtdb-gc` to carry out what collection decides.
   `rtdb-gc` may use Foundation, Storage and log, and Index.
 - `rtdb-erasure -> rtdb-reclaim` for reclaim decisions and evidence.
@@ -727,7 +727,10 @@ The host registers those measurements with the telemetry provider.
 **Owns.** What is shipped or run: binaries, the C library, and the harnesses that other repositories and the acceptance suite drive.
 
 - `rtdb-acceptance` drives the RTDB binary black-box across RTDB-owned SQL, client-driver, bitemporal history and recovery acceptance tiers.
-- `rtdb-conformance` owns the portable typed data conformance vectors exercised through the memory engine and live Data adapter.
+  Its tests drive the native adapter probes and assemble their requests with `rtdb-client-api`.
+- `rtdb-conformance` is an internal test library that takes only `rtdb-client-api` and `rtdb-value`.
+  Embedded and Testkit tests exercise the same database contract through the public interface.
+  Embedded tests also construct native total frames with `rtdb-index` for the memory and recovery probes.
 - `rtdb-ffi` exports the directory-only table.
 - `rtdb-ffi-sql` parses directory SQL with `rtdb-sql-syntax` and reads the embedded engine through typed cursors.
 - `rtdb-ffi-ephemeral` selects the full session table and its ephemeral engine.
@@ -741,13 +744,14 @@ The host registers those measurements with the telemetry provider.
   Its library links no server. Its tests host the cluster simulation, a world of the engine `dst-engine` that `sim_tree` and `stack dst run rtdb-cluster` search, over `rtdb-host` without client-facing HTTP/gRPC/FlightSQL servers (`default-features = false, features = ["sim", "test-support"]`).
 - `rtdb-cli` (the `rtdb` binary) runs the process its configuration document names (`rtdb run --config FILE`) and the operator verbs.
 
-**Forbidden knowledge.** No crate depends on an artifact, except that the tests of `rtdb-acceptance` and `rtdb-sim` may drive one other than `rtdb-ffi`.
+**Forbidden knowledge.** Only tests of `rtdb-acceptance`, `rtdb-embedded` and `rtdb-testkit` may take `rtdb-conformance`.
+Tests of `rtdb-acceptance` and `rtdb-sim` may drive other artifacts except the C libraries.
 
 **Allowed dependencies.** Every band below Assembly, plus these named edges.
 
 - The bench workspace’s `rtdb-filesystem-observer` uses `rtdb-deploy-config` to read the locations of local media.
 - `rtdb-cli` and `rtdb-deploy` may use `rtdb-host` for shared process startup and teardown, and so may the tests of `rtdb-sim`.
-- `rtdb-testkit` takes only `rtdb-auth`, `rtdb-cell-registers`, `rtdb-client`, `rtdb-effects`, `rtdb-host`, `rtdb-log` and `rtdb-net` in this workspace.
+- The library of `rtdb-testkit` takes only `rtdb-auth`, `rtdb-cell-registers`, `rtdb-client`, `rtdb-effects`, `rtdb-host`, `rtdb-log` and `rtdb-net` in this workspace.
 - `rtdb-sim` takes only `rtdb-client-api`, `rtdb-domain`, `rtdb-effects`, `rtdb-embedded`, `rtdb-storage-encoding`, `rtdb-typed-model` and `rtdb-value`, and Logkeeper's simulated disk.
 - `rtdb-cli` takes only `rtdb-adapter-api`, `rtdb-deploy`, `rtdb-deploy-config`, `rtdb-effects`, `rtdb-host`, `rtdb-iam` and `rtdb-value`.
   It constructs the destruction record locally and reaches the cell through `rtdb_deploy::operator`.
@@ -925,7 +929,7 @@ A consumer names a pin or a floor through the types that `rtdb-client-api` expor
 It asks the database to evaluate a join through `Database::query_join` and follows whole commits through `Database::changes`.
 It judges evidence through `rtdb_client::evidence`, and holds the conclusions of `rtdb-client-api::evidence`.
 
-**Internal to RTDB.** `rtdb-budget`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-storage-encoding`, `rtdb-typed-engine`, `rtdb-typed-memory`, `rtdb-typed-model`.
+**Internal to RTDB.** `rtdb-budget`, `rtdb-conformance`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-storage-encoding`, `rtdb-typed-engine`, `rtdb-typed-memory`, `rtdb-typed-model`.
 
 `tools/crate-graph/external-consumers` lists what other repositories pin.
 

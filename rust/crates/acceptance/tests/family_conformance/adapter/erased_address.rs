@@ -1,10 +1,10 @@
 //! What a page with event positions gives of a put whose image is erased.
 use super::{Adapter, Decision, Result, now, typed, wire};
-use crate::{Change, vectors::{Fixture, HERE, row, table_unit}};
-use rtdb_typed_model::{changes::ChangeAction, interest::{ChangeProjection, Selection}, submit::{EraseUnits, Mutation}};
+use rtdb_conformance::{Change, vectors::{Fixture, HERE, row, table_unit}};
+use rtdb_client_api::{changes::ChangeAction, interest::{ChangeProjection, Selection}, submit::{EraseUnits, Mutation}};
 
 fn applied(decision: Decision) -> Result<u64> {
-    crate::checks::applied_position(&decision)
+    rtdb_conformance::applied_position(&decision)
         .ok_or_else(|| format!("expected an applied batch, got {decision:?}").into())
 }
 

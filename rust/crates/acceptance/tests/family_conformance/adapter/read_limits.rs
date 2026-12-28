@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use prost::Message;
 use rtdb_index::read_token::READ_ENVELOPE_BYTES;
-use rtdb_typed_model::model::MAX_KEY_BYTES;
+use rtdb_client_api::model::MAX_KEY_BYTES;
 
 use super::{Adapter, Result, rules, wire};
 use wire::{Refusal, Reason, refusal::{Effect, LimitKind}};
