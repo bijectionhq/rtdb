@@ -524,6 +524,24 @@ fn cell_statements_name_no_pool() {
 }
 
 #[test]
+fn each_policy_selects_its_declared_terraform_file() {
+    let registers = "registers-policy.generated.json.tftpl";
+    let keys = "key-home-policy.generated.json.tftpl";
+    let cell = "aws/terraform/rtdb-cell";
+    let pool = "aws/terraform/rtdb-pool";
+    for (policy, module, file) in [
+        (Policy::Registers(Root::Cell), cell, registers),
+        (Policy::Registers(Root::Pool), pool, registers),
+        (Policy::KeyHome(Root::Cell), cell, keys),
+        (Policy::KeyHome(Root::Pool), pool, keys),
+        (Policy::Log, cell, "log-policy.generated.json.tftpl"),
+        (Policy::Witness, cell, "witness-policy.generated.json.tftpl"),
+    ] {
+        assert_eq!((policy.root().module(), policy.template_file()), (module, file), "{policy:?}");
+    }
+}
+
+#[test]
 fn every_section_is_rendered_in_exactly_one_root() {
     let names = |policy: Policy| {
         let pool = (policy.root() == Root::Pool).then_some("p1");

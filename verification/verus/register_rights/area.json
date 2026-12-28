@@ -1,5 +1,5 @@
 {
-  "summary": "What a role may do with the register records of a grant class. A process of a pool writes only in its own pool and none of the records by which Control rules the cell, an ingress writes nothing, trust is written once, no role lists a class of the cell that it may not read, and the bucket's own policy refuses a node every replacement of what it may only read or create. Premises: the statements that iam.rs renders from the table mean to S3 what their names say, and Principal::ALL and CLASSES name every role and class.",
+  "summary": "Each role and policy belongs to its Terraform root and selects its module and template file. What a role may do with the register records of a grant class. A process of a pool writes only in its own pool and none of the records by which Control rules the cell, an ingress writes nothing, trust is written once, no role lists a class of the cell that it may not read, and the bucket's own policy refuses a node every replacement of what it may only read or create. Premises: the statements that iam.rs renders from the table mean to S3 what their names say, and Principal::ALL and CLASSES name every role and class.",
   "caller_sources": [
     "rust/crates/iam/src/lib.rs",
     "rust/crates/iam/src/register_access.rs"
@@ -9,9 +9,15 @@
     "--verify-module",
     "right_step",
     "--verify-module",
+    "policy_step",
+    "--verify-module",
     "laws"
   ],
   "required_functions": {
+    "proof::policy_step::Root::of": "rust/crates/iam/src/policy_step.rs",
+    "proof::policy_step::Root::module": "rust/crates/iam/src/policy_step.rs",
+    "proof::policy_step::Policy::root": "rust/crates/iam/src/policy_step.rs",
+    "proof::policy_step::Policy::template_file": "rust/crates/iam/src/policy_step.rs",
     "proof::right_step::Grant::read": "rust/crates/iam/src/right_step.rs",
     "proof::right_step::Grant::write": "rust/crates/iam/src/right_step.rs",
     "proof::right_step::cell_family": "rust/crates/iam/src/right_step.rs",
@@ -278,6 +284,74 @@
         {
           "file": "rust/crates/iam/src/right_step.rs",
           "function": "scope_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pool_roles_in_cell": {
+      "defect": "Render pool roles in the cell module.",
+      "mutate": [
+        {
+          "file": "rust/crates/iam/src/policy_step.rs",
+          "find": "Principal::Node | Principal::Worker | Principal::Follower => Self::Pool,",
+          "replace": "Principal::Node | Principal::Worker | Principal::Follower => Self::Cell,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/iam/src/policy_step.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pool_uses_cell_directory": {
+      "defect": "Look up pool templates in the cell module.",
+      "mutate": [
+        {
+          "file": "rust/crates/iam/src/policy_step.rs",
+          "find": "Self::Pool => \"aws/terraform/rtdb-pool\",",
+          "replace": "Self::Pool => \"aws/terraform/rtdb-cell\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/iam/src/policy_step.rs",
+          "function": "module",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "witness_in_pool": {
+      "defect": "Bind the shared witness policy to a single pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/iam/src/policy_step.rs",
+          "find": "Self::Log | Self::Witness => Root::Cell,",
+          "replace": "Self::Log => Root::Cell,\n            Self::Witness => Root::Pool,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/iam/src/policy_step.rs",
+          "function": "root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_home_uses_registers_template": {
+      "defect": "Use the register policy file for key-home grants.",
+      "mutate": [
+        {
+          "file": "rust/crates/iam/src/policy_step.rs",
+          "find": "Self::KeyHome(_) => \"key-home-policy.generated.json.tftpl\",",
+          "replace": "Self::KeyHome(_) => \"registers-policy.generated.json.tftpl\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/iam/src/policy_step.rs",
+          "function": "template_file",
           "category": "postcondition not satisfied"
         }
       ]

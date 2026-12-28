@@ -20317,7 +20317,6 @@ rust/crates/iam/src/lib.rs	managed_register_prefix	shell	gives the constant moun
 rust/crates/iam/src/lib.rs	member_prefixes	shell	may_list decides the classes; lists the prefixes of a pool member
 rust/crates/iam/src/lib.rs	new	shell	scope_of decides the scope of the locator
 rust/crates/iam/src/lib.rs	node_protected	shell	Renders the class descendants at each reach selected by protected_reach.
-rust/crates/iam/src/lib.rs	of	shell	names the root of each role
 rust/crates/iam/src/lib.rs	parse	shell	Looks up the declared root by name or the policy by root and name.
 rust/crates/iam/src/lib.rs	path	shell	writes the parts of a register path in their order
 rust/crates/iam/src/lib.rs	paths	shell	writes the paths of a resource with the facts of a deployment
@@ -20327,7 +20326,6 @@ rust/crates/iam/src/lib.rs	register_sections	shell	hosts_role and cell_section d
 rust/crates/iam/src/lib.rs	request	shell	names the constant tests of the request in each condition
 rust/crates/iam/src/lib.rs	resource_expression	shell	writes the expression of a resource
 rust/crates/iam/src/lib.rs	role_statements	shell	head_right, reads_heads and lists_bucket decide; puts the statements of a role in order
-rust/crates/iam/src/lib.rs	root	shell	Returns the declared policy root, with the log policy owned by the cell.
 rust/crates/iam/src/lib.rs	store	shell	names the bucket of each resource
 rust/crates/iam/src/lib.rs	template	shell	writes a statement or a condition as a line of the template
 rust/crates/iam/src/lib.rs	template_binding	shell	names the variable of each scope

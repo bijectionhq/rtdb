@@ -14,6 +14,8 @@ pub mod register {
 
 #[path = "../../../rust/crates/iam/src/right_step.rs"]
 mod right_step;
+#[path = "../../../rust/crates/iam/src/policy_step.rs"]
+mod policy_step;
 
 mod laws;
 

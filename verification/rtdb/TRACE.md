@@ -1543,7 +1543,7 @@ The table says what is registered. A run record says what passed.
 | [`register_answer`](../verus/register_answer/area.json) | 21 | 23 | `rust/crates/store/src/register/answer_step.rs` |
 | [`register_exchange`](../verus/register_exchange/area.json) | 13 | 15 | `rust/crates/store/src/register/exchange.rs` |
 | [`register_key`](../verus/register_key/area.json) | 13 | 11 | `rust/crates/register-schema/src/register/key_step.rs` |
-| [`register_rights`](../verus/register_rights/area.json) | 13 | 15 | `rust/crates/iam/src/right_step.rs` |
+| [`register_rights`](../verus/register_rights/area.json) | 17 | 19 | `rust/crates/iam/src/policy_step.rs`, `rust/crates/iam/src/right_step.rs` |
 | [`registers_step`](../verus/registers_step/area.json) | 5 | 3 | `rust/crates/cell-registers/src/registers_step.rs` |
 | [`registry_ids`](../verus/registry_ids/area.json) | 5 | 8 | `rust/crates/catalog/src/registry/id_rule.rs` |
 | [`registry_reads`](../verus/registry_reads/area.json) | 2 | 4 | `rust/crates/query/src/sections/query_witness/registry_reads.rs` |

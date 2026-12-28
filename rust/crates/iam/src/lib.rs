@@ -48,6 +48,8 @@ mod iam_step;
 mod iam_w41_step;
 mod key_home;
 mod log_clients;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod policy_step;
 mod register_access;
 mod witness;
 pub use witness::WitnessFacts;
@@ -55,6 +57,7 @@ pub use witness::WitnessFacts;
 mod right_step;
 pub use key_home::KeyHomeFacts;
 pub use log_clients::{LogKeyCopy, LogStores};
+pub use policy_step::{Policy, Root};
 pub use right_step::{Grant, Principal, Reach, Write, grant};
 use iam_step::{self as step, HeadRight, PutTag, SectionPool, WriteForm};
 use iam_w41_step::{CellSection, cell_section, takes_control};
@@ -422,15 +425,6 @@ fn bucket_statements() -> Vec<Statement> {
     statements
 }
 
-/// The Terraform module a section is rendered in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Root {
-    /// The cell module, `aws/terraform/rtdb-cell`: the cell-wide roles and the bucket policies, over no pool.
-    Cell,
-    /// The pool module, `aws/terraform/rtdb-pool`: one pool's node, worker and follower roles.
-    Pool,
-}
-
 impl Root {
     pub const ALL: [Self; 2] = [Self::Cell, Self::Pool];
 
@@ -445,36 +439,6 @@ impl Root {
     pub fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|root| root.as_str() == name)
     }
-
-    /// The root whose module renders `principal`'s statements.
-    pub const fn of(principal: Principal) -> Self {
-        match principal {
-            Principal::Node | Principal::Worker | Principal::Follower => Self::Pool,
-            Principal::Ingress | Principal::Control => Self::Cell,
-        }
-    }
-
-    /// The module directory, from the repository root, that holds this root's templates.
-    pub const fn module(self) -> &'static str {
-        match self {
-            Self::Cell => "aws/terraform/rtdb-cell",
-            Self::Pool => "aws/terraform/rtdb-pool",
-        }
-    }
-}
-
-/// What a template covers, and the root whose module renders it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Policy {
-    /// RTDB's registers bucket, and what the control process and the bucket's own policy say of Logkeeper's.
-    Registers(Root),
-    /// RTDB's key home, and what a role of RTDB asks or refuses beside Logkeeper's rights in the log's.
-    KeyHome(Root),
-    /// What a node and a follower of any pool may do with the stores of the log, in Logkeeper's own words. The cell renders it
-    /// once for all of its pools.
-    Log,
-    /// Recovery witness identities and table policies, including both halves of a commissioned partnership.
-    Witness,
 }
 
 impl Policy {
@@ -495,23 +459,6 @@ impl Policy {
     /// The policy that `root` renders under `name`.
     pub fn parse(root: Root, name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|policy| policy.root() == root && policy.as_str() == name)
-    }
-
-    pub const fn root(self) -> Root {
-        match self {
-            Self::Registers(root) | Self::KeyHome(root) => root,
-            Self::Log | Self::Witness => Root::Cell,
-        }
-    }
-
-    /// The template's name in its root's module.
-    pub const fn template_file(self) -> &'static str {
-        match self {
-            Self::Registers(_) => "registers-policy.generated.json.tftpl",
-            Self::KeyHome(_) => "key-home-policy.generated.json.tftpl",
-            Self::Log => "log-policy.generated.json.tftpl",
-            Self::Witness => "witness-policy.generated.json.tftpl",
-        }
     }
 }
 

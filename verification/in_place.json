@@ -60816,7 +60816,11 @@
         "rtdb_iam::right_step::scope_of": "rust/crates/iam/src/right_step.rs",
         "rtdb_iam::right_step::shields": "rust/crates/iam/src/right_step.rs",
         "rtdb_iam::witness::witness_step::table_scope": "rust/crates/iam/src/witness/witness_step.rs",
-        "rtdb_iam::witness::witness_step::partner_write": "rust/crates/iam/src/witness/witness_step.rs"
+        "rtdb_iam::witness::witness_step::partner_write": "rust/crates/iam/src/witness/witness_step.rs",
+        "rtdb_iam::policy_step::Root::of": "rust/crates/iam/src/policy_step.rs",
+        "rtdb_iam::policy_step::Root::module": "rust/crates/iam/src/policy_step.rs",
+        "rtdb_iam::policy_step::Policy::root": "rust/crates/iam/src/policy_step.rs",
+        "rtdb_iam::policy_step::Policy::template_file": "rust/crates/iam/src/policy_step.rs"
       },
       "controls": {
         "object_arn_prefix": {
@@ -61057,6 +61061,34 @@
           "find": "Some((Write::Conditional | Write::Membership, _))",
           "replace": "Some((Write::Conditional, _))",
           "defect": "Deny replacement even when the node has membership write access."
+        },
+        "pool_roles_in_cell": {
+          "function": "rtdb_iam::policy_step::Root::of",
+          "file": "rust/crates/iam/src/policy_step.rs",
+          "find": "Principal::Node | Principal::Worker | Principal::Follower => Self::Pool,",
+          "replace": "Principal::Node | Principal::Worker | Principal::Follower => Self::Cell,",
+          "defect": "Render pool roles in the cell module."
+        },
+        "pool_uses_cell_directory": {
+          "function": "rtdb_iam::policy_step::Root::module",
+          "file": "rust/crates/iam/src/policy_step.rs",
+          "find": "Self::Pool => \"aws/terraform/rtdb-pool\",",
+          "replace": "Self::Pool => \"aws/terraform/rtdb-cell\",",
+          "defect": "Look up pool templates in the cell module."
+        },
+        "witness_in_pool": {
+          "function": "rtdb_iam::policy_step::Policy::root",
+          "file": "rust/crates/iam/src/policy_step.rs",
+          "find": "Self::Log | Self::Witness => Root::Cell,",
+          "replace": "Self::Log => Root::Cell,\n            Self::Witness => Root::Pool,",
+          "defect": "Bind the shared witness policy to a single pool."
+        },
+        "key_home_uses_registers_template": {
+          "function": "rtdb_iam::policy_step::Policy::template_file",
+          "file": "rust/crates/iam/src/policy_step.rs",
+          "find": "Self::KeyHome(_) => \"key-home-policy.generated.json.tftpl\",",
+          "replace": "Self::KeyHome(_) => \"registers-policy.generated.json.tftpl\",",
+          "defect": "Use the register policy file for key-home grants."
         }
       }
     },
