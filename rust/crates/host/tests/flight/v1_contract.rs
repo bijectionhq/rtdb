@@ -116,6 +116,10 @@ impl Streamed for rtdb_adapter_api::v1::QueryRequest {
         let response = client.query_stream(self).await?;
         let metadata = response.metadata().clone();
         let frames: Vec<rtdb_adapter_api::v1::QueryFrame> = response.into_inner().try_collect().await?;
+        if let Some(Reply::Trailer(trailer)) = frames.last().and_then(|frame| frame.outcome.as_ref()) {
+            let id = trailer.basis.as_ref().map(|basis| rtdb_storage_encoding::coord::Cut::from_bytes(&basis.value).unwrap().database_id());
+            assert!(frames.iter().all(|frame| frame.database_id.as_ref() == id.as_ref().map_or(&[][..], |bytes| bytes.as_slice())));
+        }
         Ok((metadata, frames.into_iter().map(|frame| match frame.outcome.expect("a query frame") {
             Reply::ArrowIpc(bytes) => Frame::Ipc(bytes),
             Reply::Trailer(trailer) => Frame::Trailer(trailer),
@@ -133,6 +137,10 @@ impl Streamed for rtdb_adapter_api::v1::ChangesScan {
         let response = client.native.changes(request).await?;
         let metadata = response.metadata().clone();
         let frames: Vec<rtdb_adapter_api::v1::ChangesFrame> = response.into_inner().try_collect().await?;
+        if let Some(Reply::Trailer(trailer)) = frames.last().and_then(|frame| frame.outcome.as_ref()) {
+            let through = rtdb_storage_encoding::coord::Cut::from_bytes(&trailer.through.as_ref().unwrap().value).unwrap();
+            assert!(frames.iter().all(|frame| frame.database_id.as_ref() == through.database_id().as_slice()));
+        }
         Ok((metadata, frames.into_iter().map(|frame| match frame.outcome.expect("a change frame") {
             Reply::ArrowIpc(bytes) => Frame::Ipc(bytes),
             Reply::ScanRestored(_) => Frame::Restored,
@@ -2282,8 +2290,8 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         })) }],
         ..Default::default()
     }).await.unwrap();
-    let Some(rtdb_adapter_api::v1::receipt::Outcome::Refused(error)) = put.outcome else { panic!("expected an ordered capacity refusal"); };
-    let anomaly = rtdb_wire::error_codec::decode_anomaly(&error);
+    let Some(rtdb_adapter_api::v1::receipt::Outcome::Refusal(refusal)) = put.outcome else { panic!("expected an ordered capacity refusal"); };
+    let anomaly = rtdb_wire::error_codec::decode_anomaly(refusal.error.as_ref().unwrap());
     assert_eq!(anomaly.code.detail, Some(public::CAPACITY_EXCEEDED));
     assert_eq!(anomaly.message.as_deref(), Some("Capacity exceeded"));
     assert!(!format!("{anomaly:?}").contains("event_capacity"));
@@ -2341,7 +2349,12 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
         mutations: vec![put(2, 30)], otherwise: vec![put(3, 40)], ..Default::default()
     };
     let refused = transact_wire(&mut client, stale.clone()).await.unwrap();
-    let Some(Outcome::Refused(refusal)) = &refused.outcome else { panic!("expected refusal"); };
+    let Some(Outcome::Refusal(reason)) = &refused.outcome else { panic!("expected refusal"); };
+    let cut = reason.recorded_cut.as_ref().unwrap();
+    assert_eq!(cut.database_id, refused.database_id);
+    assert_eq!(cut.time_micros, Some(refused.system_time_micros));
+    let refusal = reason.error.as_ref().unwrap();
+    assert_eq!(reason.effect, refusal.diagnostics.as_ref().unwrap().effect);
     assert_eq!(rtdb_wire::error_codec::decode_anomaly(refusal).kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict));
     assert_eq!(refusal.message, "Requirement 0 failed");
     assert!(!refused.replayed);

@@ -2238,6 +2238,8 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- The same guards and mutations lists carry every transaction, including version checks and ordered row operations.
 -- The server inspects prerequisites and alternative mutations even when no guard could select that branch.
 -- Admission refuses a request mixing structured fields and statement fields, or combining a history pin with transaction fields.
+-- A statement refusal carries its error, effect and recorded cut in the same refusal field as a structured decision.
+-- A recorded refusal names the database of the receipt.
 -- A publication is part of the decision receipt and can advance progress only after the outcome has been checked.
 -- Native Transact and TxStatus and SQL accept no key without a horizon, so each receipt and birth binding of a client's key ends by itself.
 -- A native receipt names the key as the client sent it. The ledger holds only its digest under the same horizon, which does not protect against guessing.

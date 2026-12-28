@@ -499,7 +499,11 @@ fn basis(basis: proto::Basis) -> Result<Basis, Status> {
 /// The write is decided, so whatever stops its receipt leaves the key open.
 pub fn receipt(issued: &ClientKey, receipt: NativeReceipt) -> Result<rtdb_adapter_api::v1::Receipt, WriteEnd> {
     use rtdb_adapter_api::v1::receipt::Outcome;
+    let cut = rtdb_adapter_api::typed::table_versions::cut_to_wire(rtdb_storage_encoding::coord::TimedCut {
+        basis: receipt.basis, system_time: receipt.system_time,
+    });
     Ok(rtdb_adapter_api::v1::Receipt {
+        database_id: cut.database_id.clone(),
         key: issued.as_bytes().to_vec(),
         basis: Some(receipt.basis.into()),
         system_time_micros: receipt.system_time.0,
@@ -514,7 +518,12 @@ pub fn receipt(issued: &ClientKey, receipt: NativeReceipt) -> Result<rtdb_adapte
                         crate::errors::RECEIPT_FRAME, "A failed guard's index does not fit in the wire frame",
                     )))?,
             }),
-            NativeOutcome::Refused(anomaly) => Outcome::Refused(rtdb_wire::grpc::detail(anomaly)),
+            NativeOutcome::Refused(anomaly) => Outcome::Refusal(rtdb_adapter_api::v1::tables::Refusal {
+                effect: rtdb_wire::error_codec::table::effect_number(anomaly.effect()),
+                error: Some(rtdb_wire::grpc::detail(anomaly)),
+                recorded_cut: Some(cut),
+                ..Default::default()
+            }),
         }),
         replayed: receipt.replayed,
         erasure: receipt.unreadable_by.map(|time| proto::Erasure { unreadable_by_micros: Some(time.0) }),

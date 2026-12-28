@@ -5,6 +5,9 @@
 -- Query admits one v1 QueryRequest for one database.
 -- A request with both statement inputs and structured query options is refused before execution.
 -- Each QueryFrame directly carries a page, a lookup, a refusal, an Arrow IPC message or the final statement trailer.
+-- Each statement frame repeats the database id of the visible basis.
+-- If scoped access hides the basis, every frame of that query omits its database id.
+-- An Arrow change scan repeats the database id of its through cut on the schema, all batches, any restore marker and the trailer.
 -- Every issued interest of a change window must register at the requested cursor before the window can answer.
 -- Late registration and broken streams reopen at the unchanged cursor under one retry budget.
 -- A moving registration can use its previously admitted stream until its replacement stands.

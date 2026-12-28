@@ -54,7 +54,7 @@ impl Adapter {
                 position: Version(answer.cut.and_then(|cut| cut.position).ok_or("an erased answer lacks its position")?),
             })),
             Outcome::ErasedLate(_) => Err("the erase was not acknowledged by its in-flight deadline".into()),
-            Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::Refused(_) | Outcome::HistoryPin(_) =>
+            Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::HistoryPin(_) =>
                 Err("unexpected receipt for a structured transaction".into()),
             Outcome::Validated(_) => Ok(Decision::Validated),
             Outcome::Refusal(refusal) => refused(refusal.reason().ok_or("submit refusal lacks its reason")?),

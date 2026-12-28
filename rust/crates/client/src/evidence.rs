@@ -192,7 +192,7 @@ impl HandleEvidence {
                 verifier.refused(reply, &owner, request).map(|(_, commitment)| commitment)
             }
             Some(Outcome::AnswerErased(_)) => return verifier.erased(reply).map(|_| None).map_err(unproven),
-            Some(Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::Refused(_) | Outcome::HistoryPin(_)) =>
+            Some(Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::HistoryPin(_)) =>
                 return Err(unproven(crate::answers::malformed())),
             Some(Outcome::Refusal(_) | Outcome::Validated(_)) | None => return Ok(None),
         };

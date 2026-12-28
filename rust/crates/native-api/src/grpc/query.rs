@@ -165,8 +165,18 @@ struct OpenedQuery {
     held: HeldJudgement,
 }
 
+impl OpenedQuery {
+    fn frame_database(&self) -> bytes::Bytes {
+        match &self.trailer.basis {
+            Some(_) => bytes::Bytes::copy_from_slice(&self.page.basis.database_id()),
+            None => bytes::Bytes::new(),
+        }
+    }
+}
+
 /// The running cut and row digest belong to one response, including its prefetched batch.
 struct PageEncoder {
+    database_id: bytes::Bytes,
     schema: wire::OwnedSchema,
     memory: Arc<MemoryBudget>,
     encoder: wire::Encoder,
@@ -182,7 +192,7 @@ impl PageEncoder {
         memory: Arc<MemoryBudget>, encoder: wire::Encoder,
     ) -> Self {
         Self {
-            schema, memory, encoder, skip: opened.page.offset, remaining: opened.limit,
+            database_id: opened.frame_database(), schema, memory, encoder, skip: opened.page.offset, remaining: opened.limit,
             passed: query_step::is_paged(opened.limit).then(SentRows::default),
             first: Some(first),
         }
@@ -203,7 +213,7 @@ impl PageEncoder {
         let declared = rtdb_columnar::conform_batch(slice, &self.schema, &self.memory).map_err(rtdb_wire::grpc::anomaly)?;
         if let Some(passed) = &mut self.passed { passed.pass(declared.batch()).map_err(rtdb_wire::grpc::anomaly)?; }
         let data = self.encoder.declared_batch(&declared, &self.memory).map_err(status::map_status)?
-            .into_iter().map(|frame| query_ipc(frame, &self.memory)).collect::<Result<Vec<_>, Status>>()?;
+            .into_iter().map(|frame| query_ipc(self.database_id.clone(), frame, &self.memory)).collect::<Result<Vec<_>, Status>>()?;
         Ok((data, more))
     }
 
@@ -271,7 +281,7 @@ impl NativeService {
         let service = self.clone();
         let stream: Output<rtdb_adapter_api::v1::QueryFrame> = Box::pin(async_stream::try_stream! {
             let encoder = wire::Encoder::new(&schema, &memory).map_err(status::map_status)?;
-            let schema_frame = query_ipc(wire::schema_data(&schema, &memory).map_err(status::map_status)?, &memory)?;
+            let schema_frame = query_ipc(opened.frame_database(), wire::schema_data(&schema, &memory).map_err(status::map_status)?, &memory)?;
             service.check_target_delivery(&call, &opened.target, &opened.inflight).await?;
             yield schema_frame;
             let mut rows = PageEncoder::start(&opened, first, schema, memory, encoder);
@@ -291,7 +301,7 @@ impl NativeService {
             check_issuer(opened.issuer.as_ref()).await?;
             opened.cursor.check_context().await.map_err(rtdb_wire::grpc::anomaly)?;
             service.check_target_delivery(&call, &opened.target, &opened.inflight).await?;
-            yield rtdb_adapter_api::v1::QueryFrame { database_id: Default::default(), outcome: Some(rtdb_adapter_api::v1::query_frame::Outcome::Trailer(opened.trailer)) };
+            yield rtdb_adapter_api::v1::QueryFrame { database_id: opened.frame_database(), outcome: Some(rtdb_adapter_api::v1::query_frame::Outcome::Trailer(opened.trailer)) };
         });
         let stream: Output<rtdb_adapter_api::v1::QueryFrame> = Box::pin(stream.map_err(move |error| status::page_status(continues, error, rtdb_database::read_progress::page_refusal)));
         let mut response = Response::new(stream);

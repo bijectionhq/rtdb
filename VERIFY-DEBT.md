@@ -12450,3 +12450,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - [ ] refactor(transaction): persist primary keys for row images and point mutations (unverified)
   - [ ] Regenerate transaction bindings and persistence inventories. Build, typecheck and lint transaction, writer, embedded, adapter and client consumers. Exercise stored row and operation round trips, missing and malformed primary keys, unique probes, fingerprints, WAL replay and checkpoints. Recheck Verus told and ordered-tuple-key shell coverage.
+
+- [ ] refactor(api): bind frames to their cut and share transaction refusals (unverified)
+  - [ ] Regenerate v1 bindings and review persistence names. Build, typecheck and lint native API, adapter and client readers. Exercise scoped and unrestricted stream identity, restore and trailer identity, statement and structured refusals, retry and status replay and proof rejection. Recheck stream, receipt and delivery shell and proof coverage.

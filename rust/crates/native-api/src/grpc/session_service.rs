@@ -394,13 +394,13 @@ pub(crate) fn placement_changed() -> Status {
 }
 
 /// The reply frame carrying one Arrow IPC message of a query answer.
-pub(crate) fn query_ipc(frame: FlightData, memory: &Arc<MemoryBudget>) -> Result<rtdb_adapter_api::v1::QueryFrame, Status> {
-    Ok(rtdb_adapter_api::v1::QueryFrame { database_id: Default::default(), outcome: Some(rtdb_adapter_api::v1::query_frame::Outcome::ArrowIpc(frames::encapsulate(frame, memory)?)) })
+pub(crate) fn query_ipc(database_id: bytes::Bytes, frame: FlightData, memory: &Arc<MemoryBudget>) -> Result<rtdb_adapter_api::v1::QueryFrame, Status> {
+    Ok(rtdb_adapter_api::v1::QueryFrame { database_id, outcome: Some(rtdb_adapter_api::v1::query_frame::Outcome::ArrowIpc(frames::encapsulate(frame, memory)?)) })
 }
 
 /// The reply frame carrying one Arrow IPC message of a change page.
-pub(crate) fn changes_ipc(frame: FlightData, memory: &Arc<MemoryBudget>) -> Result<rtdb_adapter_api::v1::ChangesFrame, Status> {
-    Ok(rtdb_adapter_api::v1::ChangesFrame { database_id: Default::default(), outcome: Some(rtdb_adapter_api::v1::changes_frame::Outcome::ArrowIpc(frames::encapsulate(frame, memory)?)) })
+pub(crate) fn changes_ipc(database_id: bytes::Bytes, frame: FlightData, memory: &Arc<MemoryBudget>) -> Result<rtdb_adapter_api::v1::ChangesFrame, Status> {
+    Ok(rtdb_adapter_api::v1::ChangesFrame { database_id, outcome: Some(rtdb_adapter_api::v1::changes_frame::Outcome::ArrowIpc(frames::encapsulate(frame, memory)?)) })
 }
 
 impl rtdb_adapter_api::rpc::Statements for NativeService {

@@ -96,8 +96,8 @@ async fn a_native_transact_writes_no_owned_table_in_either_arm() {
                 let name = format!("{table} alternative={alternative}");
                 match client.transact(request).await {
                     Err(status) => status_refused(&name, status),
-                    Ok(rtdb_adapter_api::v1::Receipt { outcome: Some(rtdb_adapter_api::v1::receipt::Outcome::Refused(error)), .. }) =>
-                        refused(&name, &rtdb_wire::error_codec::decode_anomaly(&error)),
+                    Ok(rtdb_adapter_api::v1::Receipt { outcome: Some(rtdb_adapter_api::v1::receipt::Outcome::Refusal(reason)), .. }) =>
+                        refused(&name, &rtdb_wire::error_codec::decode_anomaly(reason.error.as_ref().unwrap())),
                     Ok(receipt) => panic!("{name}: {receipt:?}"),
                 }
             }

@@ -3,7 +3,6 @@ package rtdb.v1;
 
 import "rtdb.session.v1.proto";
 import "google/protobuf/empty.proto";
-import "rtdb.error.v1.proto";
 import "v1/sql.proto";
 import "v1/types.proto";
 import "v1/evidence.proto";
@@ -140,6 +139,7 @@ message QueryRequest {
 }
 
 message QueryFrame {
+  // Every frame carries the same database id when the caller can see the basis.
   reserved 1, 2;
   bytes database_id = 100;
   oneof outcome {
@@ -268,7 +268,7 @@ message TxStatusRequest {
 
 message Receipt {
   bytes database_id = 100;
-  reserved 1, 2, 3;
+  reserved 1, 2, 3, 26;
   tables.Decided publication = 20;
   bytes key = 21;
   sql.Basis basis = 22;
@@ -278,10 +278,10 @@ message Receipt {
   oneof outcome {
     google.protobuf.Empty then = 24;
     sql.Otherwise otherwise = 25;
-    .rtdb.error.v1.Error refused = 26;
     tables.HistoryPinReceipt history_pin = 29;
     .rtdb.v1.tables.Applied applied = 31;
     .rtdb.v1.tables.Validated validated = 32;
+    // The error and its effect are the same for every transaction program.
     .rtdb.v1.tables.Refusal refusal = 33;
     .rtdb.v1.tables.AnswerErased answer_erased = 7;
     // Only a Submit that erases.

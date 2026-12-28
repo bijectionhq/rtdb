@@ -216,7 +216,7 @@ pub(crate) fn decision(id: DatabaseId, reply: &rtdb_adapter_api::v1::Receipt) ->
         Outcome::ErasedLate(late) => applied_at(id, late.applied.as_ref().ok_or_else(|| unknown(malformed()))?, true),
         Outcome::Validated(validated) => validated_at(id, validated).map_err(unknown),
         Outcome::Refusal(refusal) => refused(refusal),
-        Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::Refused(_) | Outcome::HistoryPin(_) => Err(unknown(malformed())),
+        Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::HistoryPin(_) => Err(unknown(malformed())),
         Outcome::AnswerErased(_) => Err(SubmitError::Forgotten(Anomaly::from_code(
             Kind::Conflict(ConflictKind::RetryHistoryLost).code(), "The submission was applied, and its answer was erased",
         ))),

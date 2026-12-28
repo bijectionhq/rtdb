@@ -5258,7 +5258,6 @@
    "rtdb.v1.Receipt.publication=20",
    "rtdb.v1.Receipt.refusal=33",
    "rtdb.v1.Receipt.refusal_evidence=6",
-   "rtdb.v1.Receipt.refused=26",
    "rtdb.v1.Receipt.replayed=27",
    "rtdb.v1.Receipt.system_time_micros=23",
    "rtdb.v1.Receipt.then=24",

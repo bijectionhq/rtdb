@@ -94,7 +94,8 @@ impl NativeService {
                 service.check_query_delivery(&call, &database)
             };
             let mut encoder = wire::Encoder::new(&schema, &memory).map_err(status::map_status)?;
-            let schema_frame = changes_ipc(wire::schema_data(&schema, &memory).map_err(status::map_status)?, &memory)?;
+            let database_id = bytes::Bytes::copy_from_slice(&through.database_id());
+            let schema_frame = changes_ipc(database_id.clone(), wire::schema_data(&schema, &memory).map_err(status::map_status)?, &memory)?;
             check_page().await?;
             yield schema_frame;
             if let Some(mark) = page.restored {
@@ -106,7 +107,7 @@ impl NativeService {
                     service.check_attachment(&call, &database)?;
                     let batch = change_batch(&row, group.cut, images, observe_positions, &schema, &memory)?;
                     for frame in encoder.batch(&batch, &memory).map_err(status::map_status)? {
-                        let frame = changes_ipc(frame, &memory)?;
+                        let frame = changes_ipc(database_id.clone(), frame, &memory)?;
                         check_page().await?;
                         yield frame;
                     }
@@ -123,7 +124,7 @@ impl NativeService {
 
 fn change_trailer(through: Basis, reach: Reach) -> rtdb_adapter_api::v1::ChangesFrame {
     let trailer = proto::ChangesTrailer { through: Some(through.into()), complete: reach == Reach::Whole };
-    rtdb_adapter_api::v1::ChangesFrame { database_id: Default::default(), outcome: Some(rtdb_adapter_api::v1::changes_frame::Outcome::Trailer(trailer)) }
+    rtdb_adapter_api::v1::ChangesFrame { database_id: bytes::Bytes::copy_from_slice(&through.database_id()), outcome: Some(rtdb_adapter_api::v1::changes_frame::Outcome::Trailer(trailer)) }
 }
 
 fn decode_changes(request: rtdb_adapter_api::v1::ChangesScan, database_id: [u8; 16]) -> Result<(Changes, bool), Status> {

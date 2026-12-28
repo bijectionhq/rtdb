@@ -253,7 +253,7 @@ impl<'a> ReplyVerifier<'a> {
             }),
             // An applied batch always carries its digest and its proof.
             Wire::Applied(_) | Wire::AnswerErased(_) | Wire::ErasedLate(_)
-            | Wire::Then(_) | Wire::Otherwise(_) | Wire::Refused(_) | Wire::HistoryPin(_) => Err(malformed()),
+            | Wire::Then(_) | Wire::Otherwise(_) | Wire::HistoryPin(_) => Err(malformed()),
         }
     }
 

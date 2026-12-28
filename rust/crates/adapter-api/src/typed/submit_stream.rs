@@ -134,7 +134,7 @@ impl Exchange {
 /// The cut that a reply other than a refusal settles at, if its parts agree.
 fn settled_cut(outcome: &Outcome, announced: Option<u64>) -> Option<&proto::Cut> {
     match outcome {
-        Outcome::Refusal(_) | Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::Refused(_) | Outcome::HistoryPin(_) => None,
+        Outcome::Refusal(_) | Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::HistoryPin(_) => None,
         Outcome::Validated(validated) => {
             validated.cut.as_ref().filter(|_| step::can_validate(announced))
         }
@@ -158,7 +158,7 @@ fn is_decision(outcome: &Outcome) -> bool {
         Outcome::Applied(applied) => !applied.batch_digest.is_empty(),
         Outcome::ErasedLate(_) => true,
         Outcome::Refusal(_) | Outcome::Validated(_) | Outcome::AnswerErased(_)
-        | Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::Refused(_) | Outcome::HistoryPin(_) => false,
+        | Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::HistoryPin(_) => false,
     }
 }
 
