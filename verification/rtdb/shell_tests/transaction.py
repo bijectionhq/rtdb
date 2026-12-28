@@ -219,7 +219,9 @@ class TransactionShellTests(ShellCase):
         for original, mutant in (
             ("let ops = adapter.applied_ops()", "let ops = None"),
             ("erased = erasures::take(erased, applied.cut.through, ordinal)", "erased = erasures::take(erased, applied.cut.through, 0)"),
-            ("|| !erased.is_empty() ||", "||"),
+            ("check_ordinals(ops, added, erasures, applied)?;", ""),
+            ("replay_w50_step::ordinals_complete(adds.next().is_some(), erased.len())",
+             "replay_w50_step::ordinals_complete(adds.next().is_some(), 0)"),
         ):
             self.check_rejected_replacements("adapter-judge-step", law, original, (mutant,))
 
@@ -3809,8 +3811,8 @@ class TransactionShellTests(ShellCase):
                     "refuses it (SHARD-v2 X3)")
         for law, original, replacement in (
             (judged, "assignment.map(AssignedTime::time).map_err(Refusal::from)", "Ok(now)"),
-            (judged, "SubmitJudge::judge_at_with_fences(&predecessor, visibility, admitted, now, fingerprint, assign,\n            Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),\n            || fence_gate.judge(view.meta(), &adapter.fences.claims)) {",
-             "SubmitJudge::judge_at_with_fences(&predecessor, visibility, admitted, now, fingerprint, |_| Ok(now),\n            Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),\n            || fence_gate.judge(view.meta(), &adapter.fences.claims)) {"),
+            (judged, "SubmitJudge::judge_at_with_fences(&*predecessor, visibility, admitted, now, fingerprint, assign,",
+             "SubmitJudge::judge_at_with_fences(&*predecessor, visibility, admitted, now, fingerprint, |_| Ok(now),"),
             (answered,
              "Ok(Receipt { reservation_guard, ..receipt })",
              "return Err(invalid_record());"),
@@ -4545,6 +4547,11 @@ class TransactionShellTests(ShellCase):
         )
 
     def test_an_adapter_submission_commits_only_inside_its_window_on_its_assigned_time(self):
+        self.check_rejected_replacements(
+            "adapter-window", "a granted write supplies the grant's time to the same Submit judge",
+            "view, request.key.clone(), adapter, assigned, answer_replays, predecessor_through,",
+            ("view, request.key.clone(), adapter, Some(now), answer_replays, predecessor_through,",),
+        )
         judged = "a history window refuses an assigned time below not_before as Early and at or past before as Late"
         appended = "a submission's window is judged on its assigned time, and a time outside it is an appended refusal"
         recorded = "an appended submission is recorded at its judged time and a refusal writes only its ordered escrow maintenance"
