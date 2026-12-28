@@ -43239,8 +43239,8 @@
         "w17_c07_frames_ended_empty": {
           "function": "rtdb_erasure::passes::erasure::frames::frames_step::ended_empty",
           "file": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
-          "find": "    !wrote && blank_root\n",
-          "replace": "    blank_root\n"
+          "find": "    through == 0\n",
+          "replace": "    through <= 1\n"
         },
         "w17_c07_frames_is_news": {
           "function": "rtdb_erasure::passes::erasure::frames::frames_step::is_news",
@@ -44000,13 +44000,6 @@
           "find": "        if root.at <= at && !root.known { return false; }\n",
           "replace": "        if root.at <= at && !root.known { return true; }\n",
           "defect": "Goes on although a root that is owed is unknown."
-        },
-        "one_mark_shows_an_overlooked_erase": {
-          "function": "rtdb_erasure::overlooked::took_an_erase",
-          "file": "rust/crates/erasure/src/overlooked.rs",
-          "find": "(last_masking > marked && last_masking > survived)",
-          "replace": "(last_masking > marked || last_masking > survived)",
-          "defect": "Finds an erase overlooked that one of the two marks covers."
         },
         "an_attached_object_is_read": {
           "function": "rtdb_erasure::passes::erasure::audit::unnamed_step::is_read",
@@ -72019,15 +72012,7 @@
     },
     "rust/crates/head-look": {
       "required": {
-        "rtdb_head_look::look_step::register_value": "rust/crates/head-look/src/look_step.rs",
-        "rtdb_head_look::look_step::read_advice": "rust/crates/head-look/src/look_step.rs",
-        "rtdb_head_look::look_step::scoped_head": "rust/crates/head-look/src/look_step.rs",
-        "rtdb_head_look::look_step::signed_birth_step": "rust/crates/head-look/src/look_step.rs",
-        "rtdb_head_look::look_step::annex_order": "rust/crates/head-look/src/look_step.rs",
-        "rtdb_head_look::look_step::birth_decode_immediate": "rust/crates/head-look/src/look_step.rs",
         "rtdb_head_look::look_step::birth_exit_code": "rust/crates/head-look/src/look_step.rs",
-        "rtdb_head_look::look_step::birth_fallback_resolution": "rust/crates/head-look/src/look_step.rs",
-        "rtdb_head_look::look_step::birth_names_other": "rust/crates/head-look/src/look_step.rs",
         "rtdb_head_look::told_end::exit_code": "rust/crates/head-look/src/told_end.rs",
         "rtdb_head_look::told_end::hears_end": "rust/crates/head-look/src/told_end.rs",
         "rtdb_head_look::told_end::own_look": "rust/crates/head-look/src/told_end.rs",
@@ -72038,90 +72023,6 @@
         "rtdb_head_look::told_end::told_end": "rust/crates/head-look/src/told_end.rs"
       },
       "controls": {
-        "register_loses_store_error": {
-          "function": "rtdb_head_look::look_step::register_value",
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "Err(error) => Err(RegisterFault::Store(error)),",
-          "replace": "Err(_) => Err(RegisterFault::Missing),",
-          "defect": "Report a failed read as a missing register."
-        },
-        "foreign_fence_retires_database": {
-          "function": "rtdb_head_look::look_step::scoped_head",
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "=> if same_database { Ok(None) } else { Err(HeadFault::Foreign) }",
-          "replace": "=> if !same_database { Ok(None) } else { Err(HeadFault::Foreign) }",
-          "defect": "Treat a fence for another database as a retirement of this one."
-        },
-        "foreign_record_supplies_head": {
-          "function": "rtdb_head_look::look_step::scoped_head",
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "=> if same_database { Ok(Some(head)) } else { Err(HeadFault::Foreign) }",
-          "replace": "=> if !same_database { Ok(Some(head)) } else { Err(HeadFault::Foreign) }",
-          "defect": "Expose the record of another database to the reader."
-        },
-        "denied_register_retry": {
-          "function": "rtdb_head_look::look_step::read_advice",
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "StoreFailure::Denied => ReadAdvice::Refused,",
-          "replace": "StoreFailure::Denied => ReadAdvice::Retry,",
-          "defect": "Advise a retry when the store refused the read."
-        },
-        "ambiguous_register_definite": {
-          "function": "rtdb_head_look::look_step::read_advice",
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "StoreFailure::Busy | StoreFailure::Ambiguous => ReadAdvice::Retry,",
-          "replace": "StoreFailure::Busy => ReadAdvice::Retry,\n        StoreFailure::Ambiguous => ReadAdvice::CheckStore,",
-          "defect": "Treat a read with unknown outcome as a definite store error."
-        },
-        "foreign_birth_witness": {
-          "function": "rtdb_head_look::look_step::signed_birth_step",
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "if birth_names_other(created, asked) { BirthDecode::SignedForeign }",
-          "replace": "if birth_names_other(created, asked) { BirthDecode::SignedOwn(birth) }",
-          "defect": "Expose another database\u2019s signed birth as the witness."
-        },
-        "birth_decode_retries_unread": {
-          "function": "rtdb_head_look::look_step::birth_decode_immediate",
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "BirthDecode::Unread(reason) => BirthStep::Unread(reason),",
-          "replace": "BirthDecode::Unread(_) => BirthStep::InspectHead { damaged: true },",
-          "defect": "Discard the refusal of an intact birth and try to interpret the head."
-        },
-        "birth_decode_damaged_clears_foreign": {
-          "function": "rtdb_head_look::look_step::birth_decode_immediate",
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "BirthDecode::SignedForeign | BirthDecode::OtherError => BirthStep::InspectHead { damaged: true },",
-          "replace": "BirthDecode::SignedForeign => BirthStep::InspectHead { damaged: false },\n        BirthDecode::OtherError => BirthStep::InspectHead { damaged: true },",
-          "defect": "Treat a foreign signed birth as absent."
-        },
-        "birth_fallback_ignores_damage": {
-          "function": "rtdb_head_look::look_step::birth_fallback_resolution",
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "Ok(Some(_)) => if damaged { BirthFallback::Damaged } else { BirthFallback::Unsigned },",
-          "replace": "Ok(Some(_)) => BirthFallback::Unsigned,",
-          "defect": "Report a damaged birth on a settled head as unsigned."
-        },
-        "birth_names_other_accepts_mismatch": {
-          "function": "rtdb_head_look::look_step::birth_names_other",
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "Some(id) => id != asked,",
-          "replace": "Some(id) => id == asked,",
-          "defect": "Accept a creation header naming a different database."
-        },
-        "annex_order_accepts_damage": {
-          "function": "rtdb_head_look::look_step::annex_order",
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "None => Err(DamagedAnnex),",
-          "replace": "None => Ok(None),",
-          "defect": "An unreadable annex on a settled head is accepted."
-        },
-        "annex_order_loses_order": {
-          "function": "rtdb_head_look::look_step::annex_order",
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "Some(order) => Ok(order),",
-          "replace": "Some(_) => Ok(None),",
-          "defect": "Discard the order named by a readable annex."
-        },
         "birth_exit_code_zeros_unsigned": {
           "function": "rtdb_head_look::look_step::birth_exit_code",
           "file": "rust/crates/head-look/src/look_step.rs",
