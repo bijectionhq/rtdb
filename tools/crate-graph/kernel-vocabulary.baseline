@@ -6,13 +6,13 @@ rtdb-fold-persisted installation 2
 rtdb-history custody 42
 rtdb-history installation 2
 rtdb-index custody 1
-rtdb-log custody 12
-rtdb-log installation 74
+rtdb-log custody 11
+rtdb-log installation 11
 rtdb-tx custody 160
-rtdb-tx installation 17
+rtdb-tx installation 16
 rtdb-typed-engine custody 4
 rtdb-typed-engine installation 1
-rtdb-typed-memory custody 49
+rtdb-typed-memory custody 48
 rtdb-typed-memory installation 57
 rtdb-typed-model custody 40
 rtdb-typed-model installation 8

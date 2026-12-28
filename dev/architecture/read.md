@@ -1526,7 +1526,7 @@ A positioned row change uses the visibility declaration at its version, also for
 Rows written before the newest drop of the table are neither replaced images nor survivors of an erase.
 `feeds/definitions.rs` gives each hosted page the definition it reads rows under and ends the page before the next drop.
 It also adds one schema event per commit that changed what a reader of the table is shown, ahead of the commit's rows (`TableDef::shows_rows_as` draws the line).
-`rust/proto/data/changes.proto` states the rule for a kind that is added to the typed feed later.
+`rust/proto/v1/changes.proto` states the rule for a kind that is added to the typed feed later.
 An unknown arm of a oneof decodes as an absent one, so an older client fails on an unknown event but does not notice an unknown `left_out`.
 A new kind therefore has a feature, and a call that does not name it never receives the kind.
 No kind needs one today, so no code judges it yet: the first new arm brings the check with it.

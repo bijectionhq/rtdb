@@ -122,7 +122,7 @@ pub use state::{
 };
 pub mod system_tables;
 
-/// Custody of the authenticated address presented by an answer guard.
+/// The authenticated address retained by an answer guard.
 #[async_trait::async_trait]
 pub trait AnswerHolds: Send + Sync {
     async fn redeem(&self, handle: rtdb_index::read_token::AnswerHandle) -> Result<bytes::Bytes>;

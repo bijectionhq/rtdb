@@ -148,7 +148,7 @@ impl rtdb_pool_feed::CommitSource for NamedCommits {
     async fn observe(
         &self, db: Uuid, feed_key: Bytes, _claim: Option<(logkeeper_contract::SegmentId, logkeeper_contract::Lsn)>,
     ) -> Result<Option<rtdb_pool_feed::FeedChange>> {
-        rtdb_cell::head_access::read_feed_change(&self.pool().0.of(&Pool::new("pool")).await?.database(db), feed_key).await
+        rtdb_cell_registers::feed_standing::read_feed_change(&self.pool().0.of(&Pool::new("pool")).await?.database(db), feed_key).await
     }
 }
 

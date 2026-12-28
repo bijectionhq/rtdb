@@ -245,13 +245,13 @@ def survey_mutants(args, scratch, area, config, sources, shipped):
 
 
 def logkeeper_sources(config):
-    """Only direct modules from the pinned law and contract crates can be mounted."""
+    """Only direct modules from the pinned law, contract and proto crates can be mounted."""
     paths = config.get("logkeeper_sources")
     if (not isinstance(paths, list) or not paths
             or any(not isinstance(path, str) or not re.fullmatch(
-                r"(?:law|contract)/src/[a-z][a-z0-9_]*\.rs", path) for path in paths)
+                r"(?:law|contract|proto)/src/[a-z][a-z0-9_]*\.rs", path) for path in paths)
             or len({Path(path).name for path in paths}) != len(paths)):
-        raise ValueError("expected distinct Logkeeper module names under law/src or contract/src")
+        raise ValueError("expected distinct Logkeeper module names under law/src, contract/src or proto/src")
     return paths
 
 

@@ -308,7 +308,7 @@
   "rtdb.fold.TxBatch": {
    "crate": "rtdb-fold-persisted",
    "type": "TxBatch",
-   "schema_id": "proto:7ca10462a009214c66e7c9e0cb9d8b7b91325711486070df6bd02d32d3a4e511",
+   "schema_id": "proto:83d51a2977142ffed2c5e3e1b01380ba563a074167ccb083c92d0e922ca33a03",
    "proto_scope": "rtdb.fold.TxBatch"
   },
   "rtdb.format.DecisionBinding": {
@@ -5619,6 +5619,18 @@
    "rtdb.v1.tables.Guard.witnessed=3",
    "rtdb.v1.tables.HeadQuery.database_id=1",
    "rtdb.v1.tables.HeadQuery.incarnation_name=3",
+   "rtdb.v1.tables.HistoryPinOrder.Hold.after=1",
+   "rtdb.v1.tables.HistoryPinOrder.Hold.until_micros=2",
+   "rtdb.v1.tables.HistoryPinOrder.database=2",
+   "rtdb.v1.tables.HistoryPinOrder.database_id=1",
+   "rtdb.v1.tables.HistoryPinOrder.durable=5",
+   "rtdb.v1.tables.HistoryPinOrder.id=3",
+   "rtdb.v1.tables.HistoryPinOrder.read=4",
+   "rtdb.v1.tables.HistoryPinOrder.release=6",
+   "rtdb.v1.tables.HistoryPinReceipt.database_id=1",
+   "rtdb.v1.tables.HistoryPinReceipt.id=2",
+   "rtdb.v1.tables.HistoryPinReceipt.recorded=3",
+   "rtdb.v1.tables.HistoryPinReceipt.released=4",
    "rtdb.v1.tables.HistoryProof.bytes=2",
    "rtdb.v1.tables.HistoryProof.kind=1",
    "rtdb.v1.tables.HistoryWindow.before=5",
@@ -5725,9 +5737,15 @@
    "rtdb.v1.tables.Join.On.right=2",
    "rtdb.v1.tables.Join.Order.descending=2",
    "rtdb.v1.tables.Join.Order.output=1",
+   "rtdb.v1.tables.Join.Rank.per_partition_limit=1",
    "rtdb.v1.tables.Join.Step.mode=2",
    "rtdb.v1.tables.Join.Step.on=3",
    "rtdb.v1.tables.Join.Step.relation=1",
+   "rtdb.v1.tables.Join.Window.columns=1",
+   "rtdb.v1.tables.Join.Window.deduplicate=4",
+   "rtdb.v1.tables.Join.Window.order=3",
+   "rtdb.v1.tables.Join.Window.partition_by=2",
+   "rtdb.v1.tables.Join.Window.rank=5",
    "rtdb.v1.tables.Join.base=1",
    "rtdb.v1.tables.Join.groups=4",
    "rtdb.v1.tables.Join.limit=7",
@@ -5735,6 +5753,7 @@
    "rtdb.v1.tables.Join.rows=3",
    "rtdb.v1.tables.Join.skip=6",
    "rtdb.v1.tables.Join.steps=2",
+   "rtdb.v1.tables.Join.window=8",
    "rtdb.v1.tables.JoinRows.Row.values=1",
    "rtdb.v1.tables.JoinRows.more=2",
    "rtdb.v1.tables.JoinRows.rows=1",
@@ -7207,6 +7226,9 @@
    "rtdb.v1.tables.Group",
    "rtdb.v1.tables.Guard",
    "rtdb.v1.tables.HeadQuery",
+   "rtdb.v1.tables.HistoryPinOrder",
+   "rtdb.v1.tables.HistoryPinOrder.Hold",
+   "rtdb.v1.tables.HistoryPinReceipt",
    "rtdb.v1.tables.HistoryProof",
    "rtdb.v1.tables.HistoryWindow",
    "rtdb.v1.tables.HoldingPins",
@@ -7236,7 +7258,9 @@
    "rtdb.v1.tables.Join.Measure",
    "rtdb.v1.tables.Join.On",
    "rtdb.v1.tables.Join.Order",
+   "rtdb.v1.tables.Join.Rank",
    "rtdb.v1.tables.Join.Step",
+   "rtdb.v1.tables.Join.Window",
    "rtdb.v1.tables.JoinRows",
    "rtdb.v1.tables.JoinRows.Row",
    "rtdb.v1.tables.JoinWork",
@@ -7992,7 +8016,6 @@
    "Version=Pos"
   ],
   "serde.rename_all": [
-   "AccessClass=snake_case",
    "Admission=snake_case",
    "AdvertisedRole=snake_case",
    "AdvertisedStanding=snake_case",
@@ -8035,8 +8058,6 @@
    "ForbiddenKind=kebab-case",
    "FounderOutcome=snake_case",
    "FounderRequest=snake_case",
-   "GcsBucketMeta=camelCase",
-   "GcsBucketRetention=camelCase",
    "GeneratorRequest=snake_case",
    "GenesisCreator=snake_case",
    "GenesisDatabase=camelCase",
@@ -8153,10 +8174,6 @@
    "VerticalReference=kind"
   ],
   "serde.variant": [
-   "AccessClass::approximate",
-   "AccessClass::indexed",
-   "AccessClass::none",
-   "AccessClass::scan",
    "AccessMode::ReadOnly",
    "AccessMode::ReadWrite",
    "Admission::destination_admitted",
@@ -8722,10 +8739,10 @@
    "Filter::Contains",
    "Filter::In",
    "Filter::IsNull",
+   "Filter::KeyIn",
    "Filter::Keyset",
    "Filter::Not",
    "Filter::Or",
-   "Filter::KeyIn",
    "Filter::Prefix",
    "Filter::Spatial",
    "Fixed::Literal",
@@ -8897,6 +8914,9 @@
    "JournalRequest::Retire",
    "KeyCaller::account",
    "KeyCaller::member",
+   "KeySource::Indexed",
+   "KeySource::IndexedIntervals",
+   "KeySource::Literal",
    "KeysetSide::After",
    "KeysetSide::Through",
    "Kind::GeometryCollection",
@@ -9275,9 +9295,6 @@
    "Place::Home",
    "PlaceDemand::EveryPlace",
    "PlaceDemand::Home",
-   "KeySource::Literal",
-   "KeySource::Indexed",
-   "KeySource::IndexedIntervals",
    "PlacedRange::Cells",
    "PlacedRange::Home",
    "PlacedRange::Prefixes",
@@ -9545,7 +9562,6 @@
    "Right::read-footprint",
    "Right::read-protected",
    "Right::retire-pool",
-   "Right::span",
    "Right::write",
    "RootRef::operator",
    "RootRef::pool_signer",
@@ -23906,6 +23922,29 @@
     "proto.message rtdb.gateway.v1.RoutedClient"
    ],
    "reason": "The gateway resolves database identities and conveys the admitted origin only in private ingress transport metadata."
+  },
+  {
+   "names": [
+    "serde.rename_all GcsBucketMeta=camelCase",
+    "serde.rename_all GcsBucketRetention=camelCase"
+   ],
+   "reason": "Bucket retention probes no longer deserialize these GCS response wrappers."
+  },
+  {
+   "names": [
+    "serde.rename_all AccessClass=snake_case",
+    "serde.variant AccessClass::approximate",
+    "serde.variant AccessClass::indexed",
+    "serde.variant AccessClass::none",
+    "serde.variant AccessClass::scan"
+   ],
+   "reason": "The joined-window cutover retired the client operator access classification."
+  },
+  {
+   "names": [
+    "serde.variant Right::span"
+   ],
+   "reason": "The current caller rights no longer grant a separate span permission."
   }
  ]
 }

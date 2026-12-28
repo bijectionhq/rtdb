@@ -683,7 +683,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         self.publish_projected(decision, host, self.checkpoint_host_bytes, root)
     }
 
-    // Stage installation on a detached root, then expose the result only once the log took it.
+    // Stage the write on a detached root, then expose the result only once the log took it.
     // The identical decoder runs on reopen. A group holds the serialization lock until end_group.
     fn publish_projected(
         &mut self, decision: Decision<'_>, host: &[u8], checkpoint_host_bytes: usize, root: Root,
@@ -952,7 +952,7 @@ mod tests {
     }
 
     #[test]
-    fn register_metadata_and_sequence_are_authenticated_before_installation() -> io::Result<()> {
+    fn register_metadata_and_sequence_are_authenticated_before_replacing_the_root() -> io::Result<()> {
         let db = MemoryDatabase::create([1; 16], [9; 32]);
         let mut next = db.fork_snapshot();
         let basis = db.register_basis().map_err(io::Error::other)?;

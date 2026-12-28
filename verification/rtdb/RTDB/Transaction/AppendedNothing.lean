@@ -5,7 +5,7 @@ set_option autoImplicit false
 /-!
 # A refusal that says its exchange appended nothing
 
-`Refusal.appended_nothing` (rust/proto/data/refusal.proto) is set from the exchange's `AppendMark`
+`Refusal.appended_nothing` (rust/proto/v1/outcome.proto) is set from the exchange's `AppendMark`
 (rust/crates/tx/src/adapter.rs). An exchange is one send of a keyed write. The writer decides an append before it issues
 one, and it decides none for an exchange it has answered. A claim is an answer given while no append was decided.
 

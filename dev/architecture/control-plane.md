@@ -396,7 +396,7 @@ It orders route journal pages under a control-provided appender authority and pu
 `DueStore` shares register access with the directory and keeps the timer maps and notices local to the process.
 `rtdb-cell` supplies the timer executor and remote disposal transport, drives lifecycle acts, and supervises writer residency.
 `rtdb-pool-feed` owns the pool change feed over the commits that it pulls from single keepers, including its positions and continuity checks.
-`rtdb_cell::head_access::read_feed_change` reads what the feed tells of a database, with the projection from the annex's `Standing`, and a decode error fails the read.
+`rtdb_cell_registers::feed_standing::read_feed_change` reads what the feed tells of a database, with the projection from the annex's `Standing`, and a decode error fails the read.
 The host lists the keepers and shares equal reads among its subscribers (`cell-custody/src/logkeeper_logs/commit_reads.rs`).
 `decide` is the pure core of the lifecycle act, with no consumer outside the lifecycle.
 `Seat` supervises one placed writer for the cell's residency, its only consumer.
@@ -1100,7 +1100,7 @@ Inside the cell a stored suspension keeps both numbers (`SuspensionCut`), and `S
 
 This is a proposal for the owner. Nothing in it is built.
 
-The contract of `Suspend` in `rust/proto/cell/lifecycle.proto` says: "Reads, changes and holds that name no writer epoch are served: they commit nothing."
+The contract of `Suspend` in `rust/proto/admin/lifecycle.proto` says: "Reads, changes and holds that name no writer epoch are served: they commit nothing."
 So the reader of a pool replica (`checked_reader`), the analytical reader and the family reader are right to ask only for a quarantine.
 An operator who wants no caller to read one database has no command for it. A lost erase ledger is a case where that is needed ([erasure](erasure.md)).
 

@@ -1426,8 +1426,8 @@ No shared descriptor source changed in S3E.
 - `suspension` · the cold restore checks suspension against the head it will replace · `rust/crates/cell/src/lifecycle/acts/verbs.rs`
 - `terminal-successor` · Heads delivers the cut time from the same head observation · `rust/crates/cell/src/head_evidence.rs`
 - `terminal-successor` · pool adoption reads the logical birth version from the checked source fold · `rust/crates/cell/src/lifecycle/seats.rs`
-- `adapter-read-witness` · D5 oneof preserves scalar presence · `rust/proto/rtdb.data.v1.proto`
-- `typed-place-hint` · Home and cell zero are distinct in the Place response (R87 R91) · `rust/proto/rtdb.data.v1.proto`
+- `adapter-read-witness` · D5 oneof preserves scalar presence · `rust/proto/rtdb.v1.proto`
+- `typed-place-hint` · Home and cell zero are distinct in the Place response (R87 R91) · `rust/proto/rtdb.v1.proto`
 - `typed-place-hint` · the Place call checks the database binding before returning a hint (R87 R91) · `rust/crates/adapter-services/src/data/service.rs`
 - `typed-place-hint` · the place hint rechecks the caller around the catalog capture (R87 R91) · `rust/crates/adapter-services/src/data/adapter.rs`
 - `typed-place-hint` · the hint derives the base row cell from one catalog (R87 R91) · `rust/crates/tx/src/typed/placer.rs`
@@ -1489,7 +1489,7 @@ No shared descriptor source changed in S3E.
 - The placed fork image arm and collection wrapper are GONE-WITH-MECHANISM.
   Terminal fork bounds and reconciliation before loss release stay bound.
 - `erased-units` · opening the minting cell reads only the captured catalog · `rust/crates/adapter-services/src/data/adapter.rs`
-- `fork-filter-opening` · fork request reserves the retired filter fields and carries typed filter entries · `rust/proto/rtdb.cell.v1.proto`
+- `fork-filter-opening` · fork request reserves the retired filter fields and carries typed filter entries · `rust/proto/rtdb.admin.v1.proto`
 - `hold-fork-issuer-commits` · G2 a fork issues a hold as the founder does, at N = 1 (§2.10-H.19 G2) · `rust/crates/writer/src/pipeline/erasure/hold.rs`
 - `home-unit-prefix` · Place computes the advertised prefix before encoding the optional row cell (HP-4) · `rust/crates/adapter-services/src/data/service.rs`
 - `page-successors` · a failing pass retains previous unresolved erases and every unprocessed position · `rust/crates/erasure/src/passes/erasure.rs`

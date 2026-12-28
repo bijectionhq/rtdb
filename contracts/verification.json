@@ -112,6 +112,10 @@
       "status": "unproved"
     },
     {
+      "id": "lean/RTDB.Contract.Observations",
+      "status": "unproved"
+    },
+    {
       "id": "lean/RTDB.Core.AdmissionBits",
       "status": "unproved"
     },
@@ -621,6 +625,10 @@
     },
     {
       "id": "lean/RTDB.Log.MessagePosition",
+      "status": "unproved"
+    },
+    {
+      "id": "lean/RTDB.Log.NeutralAnnex",
       "status": "unproved"
     },
     {
@@ -1520,10 +1528,6 @@
       "status": "unproved"
     },
     {
-      "id": "lean/RTDB.Recovery.Derivation",
-      "status": "unproved"
-    },
-    {
       "id": "lean/RTDB.Recovery.EmbeddedWal",
       "status": "unproved"
     },
@@ -2069,10 +2073,6 @@
     },
     {
       "id": "lean/RTDB.System.Compose.ImageChain",
-      "status": "unproved"
-    },
-    {
-      "id": "lean/RTDB.System.Compose.Installation",
       "status": "unproved"
     },
     {
@@ -2925,6 +2925,10 @@
     },
     {
       "id": "lean/RTDB.System.NotTaken",
+      "status": "unproved"
+    },
+    {
+      "id": "lean/RTDB.System.ObservationProofs",
       "status": "unproved"
     },
     {
@@ -5352,6 +5356,10 @@
       "status": "unproved"
     },
     {
+      "id": "verus/conformance_checks",
+      "status": "unproved"
+    },
+    {
       "id": "verus/conformance_vectors",
       "status": "unproved"
     },
@@ -5989,6 +5997,10 @@
     },
     {
       "id": "verus/feed_page",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/feed_spans",
       "status": "unproved"
     },
     {
@@ -7944,6 +7956,10 @@
       "status": "unproved"
     },
     {
+      "id": "verus/revocation_fold",
+      "status": "unproved"
+    },
+    {
       "id": "verus/rewind_run",
       "status": "unproved"
     },
@@ -8729,6 +8745,10 @@
     },
     {
       "id": "verus/temporal",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/temporal_fields",
       "status": "unproved"
     },
     {
@@ -10973,6 +10993,122 @@
     },
     {
       "id": "verus/w48_a04_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w49_a01_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w49_a02_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w49_a03_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w49_a05_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w49_a07_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w49_a08_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w50_a01_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w50_a02_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w50_a03_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w50_a04_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w50_a05_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w50_a06_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w50_a07_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w50_a08_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w50_a09_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w50_a10_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w50_a11_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w50_a12_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w50_a13_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w50_a14_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w50_a15_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w50_a16_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w50_a17_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w50_a18_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w50_a19_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w50_a20_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w51_a02_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w51_a03_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w51_a04_steps",
       "status": "unproved"
     },
     {

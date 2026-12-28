@@ -21,8 +21,8 @@ with tempfile.TemporaryDirectory(prefix='stalerefs-fixture-') as d:
     area = Path('verification/rtdb/dependencies/sample')
     (root / area).mkdir(parents=True)
     (root / area / 'area.json').write_text(json.dumps({
-        'logkeeper_sources': ['law/src/decision.rs'],
-        'required_functions': {'decision': str(area / 'decision.rs')},
+        'logkeeper_sources': ['law/src/decision.rs', 'proto/src/append_packet.rs'],
+        'required_functions': {'decision': str(area / 'decision.rs'), 'packet': str(area / 'append_packet.rs')},
     }))
     (root / 'verification/b.md').write_text('rust/crates/alpha\n')
     (root / 'verification/rtdb/evidence').mkdir(parents=True)

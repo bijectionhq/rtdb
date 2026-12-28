@@ -12395,3 +12395,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - refactor(log): keep stream discovery at process roots (unverified)
   - [ ] Run `cargo check --locked -p rtdb-log -p rtdb-cell-custody` in isolation from the host, `cargo test --locked -p rtdb-cell-custody logkeeper_logs` and `cargo check --locked -p rtdb-host --features servers`.
+
+- fix(gates): align contracts and references with current sources (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-adapter-services`, `cargo test --locked -p rtdb-typed-memory register_metadata_and_sequence`, `python3 verification/rtdb/run_area.py packet_cover --full-controls` and `python3 verification/rtdb/shell_gate.py`.
+    Recheck the affected in-place families and the new proof inventory in final qualification.

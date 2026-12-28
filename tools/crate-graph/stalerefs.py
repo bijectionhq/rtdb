@@ -123,7 +123,7 @@ def mounted_sources(rel, text):
         return set()
     return {os.path.join(os.path.dirname(rel), os.path.basename(source))
             for source in sources if isinstance(source, str)
-            and re.fullmatch(r'(?:law|contract)/src/[a-z][a-z0-9_]*\.rs', source)}
+            and re.fullmatch(r'(?:law|contract|proto)/src/[a-z][a-z0-9_]*\.rs', source)}
 
 
 def lean_outputs(rel, text):
