@@ -305,3 +305,99 @@ fn direct_boundary_handles_points_lines_polygons_collections_and_refusals() -> R
     );
     Ok(())
 }
+
+#[test]
+fn geographic_edge_buffers_past_quarter_meridian_avoid_caustic_bow_ties() -> Result<(), GeometryRefusal> {
+    let radius_m = 6_371_000.0;
+    let sphere = GeometrySpace::wgs84_sphere(radius_m).expect("sphere space");
+    let line = Geometry::new(
+        Kind::LineString,
+        crate::Coords::Points(vec![[0.0, 0.0], [10.0, 0.0]]),
+        sphere.clone(),
+    );
+    // 12,000 km exceeds pi*R/2 (~10,007.5 km); on the sphere the exact buffer
+    // of a segment past the quarter meridian is the union of its two endpoint disks.
+    let metres = 12_000_000.0;
+    let budget = 50_000.0;
+    for side in [
+        crate::generator::generator_step::Side::Nearest,
+        crate::generator::generator_step::Side::Inner,
+        crate::generator::generator_step::Side::Outer,
+    ] {
+        let (buffered, deviation, _) = crate::offset::buffer(
+            &sphere,
+            &line,
+            metres,
+            budget,
+            side,
+            &mut GeometryWork::default(),
+        )?;
+        assert_eq!(buffered.kind, Kind::Polygon, "side={side:?}");
+        assert!(deviation <= budget, "side={side:?} deviation={deviation}");
+        for inside in [[0.0, 0.0], [5.0, 0.0], [10.0, 0.0], [5.0, 90.0], [5.0, -90.0]] {
+            let pt = Geometry::new(Kind::Point, crate::Coords::Point(inside), sphere.clone());
+            assert!(
+                crate::predicates::covered_by(&pt, &buffered, &mut GeometryWork::default())?,
+                "side={side:?} missing {inside:?}",
+            );
+        }
+        let far = Geometry::new(Kind::Point, crate::Coords::Point([-175.0, 0.0]), sphere.clone());
+        assert!(
+            !crate::predicates::covered_by(&far, &buffered, &mut GeometryWork::default())?,
+            "side={side:?} should exclude antipodal midpoint",
+        );
+        for ring in buffered.polygons().into_iter().flatten() {
+            for pair in ring.windows(2) {
+                let mid = crate::generator::along(&sphere, (pair[0], pair[1]), 0.5);
+                let d = crate::predicates::space_segment_distance(
+                    &sphere,
+                    (mid, mid),
+                    ([0.0, 0.0], [10.0, 0.0]),
+                    f64::INFINITY,
+                    &mut GeometryWork::default(),
+                )?;
+                match side {
+                    crate::generator::generator_step::Side::Inner => {
+                        assert!(d <= metres, "inner chord midpoint {d} exceeded {metres}");
+                    },
+                    crate::generator::generator_step::Side::Outer => {
+                        assert!(d >= metres, "outer chord midpoint {d} fell below {metres}");
+                    },
+                    crate::generator::generator_step::Side::Nearest => {
+                        assert!((d - metres).abs() <= budget, "nearest chord midpoint {d} vs {metres}");
+                    },
+                }
+            }
+        }
+    }
+
+    // A long sphere segment whose endpoint disks cover the whole globe refuses cleanly by name.
+    let long_line = Geometry::new(
+        Kind::LineString,
+        crate::Coords::Points(vec![[0.0, 0.0], [170.0, 0.0]]),
+        sphere.clone(),
+    );
+    let whole = buffer(&long_line, metres, budget, &mut GeometryWork::default())
+        .expect_err("segment whose endpoint disks cover the whole sphere must refuse");
+    assert_eq!(whole.code, GeometryRefusalCode::InvalidGeometry, "{whole:?}");
+    assert!(whole.message.contains("whole earth"), "{whole:?}");
+
+    // On ellipsoidal WGS84, an edge buffer past the quarter-meridian caustic refuses
+    // honestly instead of constructing a bow-tie or reporting sub-resolution collapse.
+    let wgs84 = GeometrySpace::wgs84_xy();
+    let wgs84_line = Geometry::new(
+        Kind::LineString,
+        crate::Coords::Points(vec![[0.0, 0.0], [10.0, 0.0]]),
+        wgs84.clone(),
+    );
+    let caustic = buffer(&wgs84_line, metres, budget, &mut GeometryWork::default())
+        .expect_err("wgs84 edge buffer past quarter-meridian caustic must refuse");
+    assert_eq!(caustic.code, GeometryRefusalCode::SpatialPrecisionLoss, "{caustic:?}");
+    assert!(caustic.message.contains("caustic"), "{caustic:?}");
+    assert!(!caustic.message.contains("coordinate resolution"), "{caustic:?}");
+
+    // Below the caustic, WGS84 edge buffers continue to succeed cleanly.
+    let sub_caustic = buffer(&wgs84_line, 1_000_000.0, 10_000.0, &mut GeometryWork::default())?;
+    assert_eq!(sub_caustic.kind, Kind::Polygon);
+    Ok(())
+}

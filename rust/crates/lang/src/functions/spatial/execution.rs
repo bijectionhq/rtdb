@@ -366,6 +366,7 @@ struct ExtentState {
     full_turn: bool,
     collect_samples: bool,
     samples_overflowed: bool,
+    samples_compact_at: usize,
     spans: Vec<(f64, f64)>,
     spans_bytes: usize,
     samples: Vec<f64>,
@@ -413,7 +414,8 @@ impl ExtentState {
     fn new(collect_samples: bool) -> Self {
         Self {
             south: 90., north: -90., pole_x: 0., seam: 180., full_turn: false, collect_samples,
-            samples_overflowed: false, spans: Vec::new(), spans_bytes: 0, samples: Vec::new(), samples_bytes: 0,
+            samples_overflowed: false, samples_compact_at: LARGE.coordinates + 1,
+            spans: Vec::new(), spans_bytes: 0, samples: Vec::new(), samples_bytes: 0,
         }
     }
 
@@ -469,7 +471,7 @@ impl ExtentState {
                 xs.dedup();
             })?;
             geometry.for_each(|&[x, _]| self.samples.push(x));
-            if self.samples.len() > LARGE.coordinates {
+            if self.samples.len() >= self.samples_compact_at {
                 work.charge(self.samples.len()).map_err(geometry_error)?;
                 self.samples.sort_unstable_by(f64::total_cmp);
                 self.samples.dedup();
@@ -477,6 +479,8 @@ impl ExtentState {
                     work.release(std::mem::take(&mut self.samples_bytes));
                     self.samples = Vec::new();
                     self.samples_overflowed = true;
+                } else {
+                    self.samples_compact_at = LARGE.coordinates.saturating_add(4096);
                 }
             }
         } else {
@@ -684,7 +688,7 @@ impl Reduction<ExtentState, Geometry> {
             }
             Self::Union(UnionState::Empty) => Ok(Geometry::new(Kind::GeometryCollection, Coords::Empty, space)),
             Self::Union(UnionState::Single(geometry))
-                if matches!(geometry.kind, Kind::GeometryCollection | Kind::MultiLineString | Kind::MultiPoint) =>
+                if !matches!(geometry.kind, Kind::Point | Kind::Polygon) =>
             {
                 let empty = Geometry::new(Kind::GeometryCollection, Coords::Empty, space);
                 work.scoped(|work| {

@@ -518,7 +518,7 @@ fn lasting(
                 cancelled[j] = true;
                 *deviation = deviation.max(piece.start_error_m + pieces[j].end_error_m)
                     .max(piece.end_error_m + pieces[j].start_error_m);
-            } else {
+            } else if rounded_pass {
                 pending.entry((a, b)).or_default().push(i);
             }
         }

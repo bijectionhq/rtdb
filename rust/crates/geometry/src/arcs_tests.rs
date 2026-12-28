@@ -579,3 +579,69 @@ fn a_box_is_tried_at_every_turn_that_can_meet_it() {
     assert!(meet([179.0, 0.0, 180.0, 1.0], [-180.0, 0.0, -179.0, 1.0]));
     assert!(!meet([179.0, 0.0, 181.0, 1.0], [-178.0, 0.0, -177.0, 1.0]));
 }
+
+#[test]
+fn geographic_bounds_exclude_poles_removed_by_interior_holes() -> anyhow::Result<()> {
+    // Band::Between(10, 20) uses a shell enclosing the North Pole and a hole removing it.
+    let north_band = crate::predicates::BoxRegion {
+        west: -180.0,
+        south: 10.0,
+        east: 180.0,
+        north: 20.0,
+    }
+    .geometry();
+    let north_bounds = geometries_bounds(&[north_band], &mut work())?.expect("north band bounds");
+    assert_eq!((north_bounds[0], north_bounds[2]), (-180.0, 180.0));
+    assert!(north_bounds[1] >= 9.9 && north_bounds[1] <= 10.0, "{north_bounds:?}");
+    assert!(north_bounds[3] >= 20.0 && north_bounds[3] < 21.0, "{north_bounds:?}");
+
+    // Southern-hemisphere Band::Between(-20, -10) does not expand to either pole.
+    let south_band = crate::predicates::BoxRegion {
+        west: -180.0,
+        south: -20.0,
+        east: 180.0,
+        north: -10.0,
+    }
+    .geometry();
+    let south_bounds = geometries_bounds(&[south_band], &mut work())?.expect("south band bounds");
+    assert_eq!((south_bounds[0], south_bounds[2]), (-180.0, 180.0));
+    assert!(south_bounds[1] > -21.0 && south_bounds[1] <= -20.0, "{south_bounds:?}");
+    assert!(south_bounds[3] >= -10.0 && south_bounds[3] <= -9.9, "{south_bounds:?}");
+
+    // True polar caps (no polar hole) still expand to ±90°.
+    let north_cap = crate::predicates::BoxRegion {
+        west: -180.0,
+        south: 80.0,
+        east: 180.0,
+        north: 90.0,
+    }
+    .geometry();
+    let north_cap_bounds = geometries_bounds(&[north_cap], &mut work())?.expect("north cap");
+    assert_eq!((north_cap_bounds[0], north_cap_bounds[2], north_cap_bounds[3]), (-180.0, 180.0, 90.0));
+
+    let south_cap = crate::predicates::BoxRegion {
+        west: -180.0,
+        south: -90.0,
+        east: 180.0,
+        north: -80.0,
+    }
+    .geometry();
+    let south_cap_bounds = geometries_bounds(&[south_cap], &mut work())?.expect("south cap");
+    assert_eq!((south_cap_bounds[0], south_cap_bounds[1], south_cap_bounds[2]), (-180.0, -90.0, 180.0));
+
+    // A polar cap with a small non-polar hole still contains the pole.
+    let holed_cap = crate::admit_geometry(
+        &crate::Gv::from(&serde_json::json!({
+            "type": "Polygon",
+            "coordinates": [
+                [[0.0, 80.0], [120.0, 80.0], [-120.0, 80.0], [0.0, 80.0]],
+                [[0.0, 82.0], [0.0, 84.0], [2.0, 84.0], [2.0, 82.0], [0.0, 82.0]]
+            ]
+        })),
+        &crate::GeometrySpace::wgs84_xy(),
+        &crate::STANDARD,
+    )?;
+    let holed_cap_bounds = geometries_bounds(&[holed_cap], &mut work())?.expect("holed cap");
+    assert_eq!((holed_cap_bounds[0], holed_cap_bounds[2], holed_cap_bounds[3]), (-180.0, 180.0, 90.0));
+    Ok(())
+}

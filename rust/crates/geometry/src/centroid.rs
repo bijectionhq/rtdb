@@ -109,6 +109,7 @@ fn direction(point: Pos, spherical: bool) -> [f64; 3] {
 fn boundary_mass(value: &Geometry, weighing: Weighing, work: &mut GeometryWork) -> Result<Mass, GeometryRefusal> {
     let origin = first_position(value);
     let mut mass = Mass::default();
+    let mut sectors = SectorMass::new(origin);
     let domain = if centroid_step::is_linear(weighing) {
         BoundaryDomain::Lines
     } else {
@@ -117,7 +118,7 @@ fn boundary_mass(value: &Geometry, weighing: Weighing, work: &mut GeometryWork) 
     visit_boundary(value, &[value], domain, work, &mut |piece, work| {
         match weighing {
             Weighing::Arc => mass.add_arc(piece.start, piece.end, work)?,
-            Weighing::Sector => mass.add_sector(piece.start, piece.end, side(piece.interior_left), work)?,
+            Weighing::Sector => sectors.add_edge(piece.start, piece.end, side(piece.interior_left), work)?,
             Weighing::Segment => mass.add_segment(origin, piece.start, piece.end),
             Weighing::Triangle => {
                 mass.add_triangle(from(origin, piece.start), from(origin, piece.end), side(piece.interior_left));
@@ -125,6 +126,9 @@ fn boundary_mass(value: &Geometry, weighing: Weighing, work: &mut GeometryWork) 
         }
         Ok(false)
     })?;
+    if matches!(weighing, Weighing::Sector) {
+        sectors.finish(&mut mass);
+    }
     if centroid_step::returns_to_origin(weighing, mass.total == 0.0) {
         mass.add([origin[0] * mass.total, origin[1] * mass.total, 0.0], 0.0);
     }
@@ -146,6 +150,180 @@ fn from(origin: Pos, point: Pos) -> Pos {
 /// The sign of what an edge adds to an area.
 fn side(interior_left: bool) -> f64 {
     if interior_left { 1.0 } else { -1.0 }
+}
+
+fn vec_add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+fn vec_sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn vec_scale(a: [f64; 3], s: f64) -> [f64; 3] {
+    [a[0] * s, a[1] * s, a[2] * s]
+}
+
+fn vec_norm(a: [f64; 3]) -> f64 {
+    libm::hypot(libm::hypot(a[0], a[1]), a[2])
+}
+
+/// `a - anchor` on the unit sphere without `cos(ε) - 1` radial cancellation
+/// when `a` lies in `anchor`'s open hemisphere.
+fn unit_delta(a: [f64; 3], anchor: [f64; 3]) -> [f64; 3] {
+    if crate::vector::dot(a, anchor) <= 0.0 {
+        return vec_sub(a, anchor);
+    }
+    let raw = vec_sub(a, anchor);
+    let proj = crate::vector::dot(raw, anchor);
+    let perp = vec_sub(raw, vec_scale(anchor, proj));
+    let perp_sq = crate::vector::dot(perp, perp);
+    let par = -perp_sq / (1.0 + libm::sqrt((1.0 - perp_sq).max(0.0)));
+    vec_add(perp, vec_scale(anchor, par))
+}
+
+/// One edge's exact contribution to the unit-sphere area moment anchored at
+/// `anchor`: over any closed loop, `∑ (a - anchor) × (b - anchor) == ∑ a × b`,
+/// so subtracting `anchor` eliminates O(ε) tangential cancellation while
+/// keeping `½ ∑ ω n = ½ ∑ [(a - anchor) × (b - anchor) + (ω / sin ω - 1)(a × b)]`
+/// exact at every scale.
+fn sector_term(
+    anchor: [f64; 3], a: [f64; 3], b: [f64; 3], side: f64,
+) -> Result<[f64; 3], GeometryRefusal> {
+    let ab = vec_sub(b, a);
+    let chord = vec_norm(ab);
+    if chord == 0.0 {
+        return Ok([0.0; 3]);
+    }
+    let du = unit_delta(a, anchor);
+    let dv = unit_delta(b, anchor);
+    let du_x_dv = crate::vector::cross(du, dv);
+    let a_x_b = vec_add(du_x_dv, crate::vector::cross(anchor, vec_sub(dv, du)));
+    if a_x_b == [0.0; 3] {
+        return Err(crate::invalid(
+            "An edge joins antipodal vertices, which fix no unique arc",
+        ));
+    }
+    let omega = 2.0 * libm::asin((chord / 2.0).min(1.0));
+    let curved = if omega < 1e-2 {
+        let w2 = omega * omega;
+        let g = w2 * (1.0 / 6.0 + w2 * (7.0 / 360.0 + w2 * (31.0 / 15120.0)));
+        vec_scale(a_x_b, g)
+    } else {
+        vec_scale(crate::arcs::unit(a_x_b), omega - libm::sin(omega))
+    };
+    Ok(vec_scale(vec_add(du_x_dv, curved), 0.5 * side))
+}
+
+struct SectorChain {
+    start_key: [u64; 3],
+    start_vec: [f64; 3],
+    end_key: [u64; 3],
+    end_vec: [f64; 3],
+    side: f64,
+    moment: [f64; 3],
+    total: f64,
+}
+
+/// Accumulates spherical area moments with a local anchor per closed boundary
+/// loop, falling back via an exact shift to the global anchor if exposed edges
+/// from overlapping polygons arrive out of loop order.
+struct SectorMass {
+    global_anchor: [f64; 3],
+    moment: [f64; 3],
+    total: f64,
+    chain: Option<SectorChain>,
+    fell_back: bool,
+}
+
+impl SectorMass {
+    fn new(origin: Pos) -> Self {
+        Self {
+            global_anchor: crate::arcs::unit(crate::arcs::direction(origin)),
+            moment: [0.0; 3],
+            total: 0.0,
+            chain: None,
+            fell_back: false,
+        }
+    }
+
+    fn flush_to_global(&mut self, chain: SectorChain) {
+        let shift = vec_scale(
+            crate::vector::cross(
+                vec_sub(chain.start_vec, self.global_anchor),
+                vec_sub(chain.end_vec, chain.start_vec),
+            ),
+            0.5 * chain.side,
+        );
+        let shifted = vec_add(chain.moment, shift);
+        self.moment = vec_add(self.moment, shifted);
+        self.total += chain.total.max(vec_norm(shifted));
+    }
+
+    fn add_edge(
+        &mut self, start: Pos, end: Pos, side: f64, work: &mut GeometryWork,
+    ) -> Result<(), GeometryRefusal> {
+        work.charge(1)?;
+        let start_dir = crate::arcs::direction(start);
+        let end_dir = crate::arcs::direction(end);
+        let start_key = crate::arcs::vertex_key(start_dir);
+        let end_key = crate::arcs::vertex_key(end_dir);
+        let a = crate::arcs::unit(start_dir);
+        let b = crate::arcs::unit(end_dir);
+        if self.fell_back {
+            let term = sector_term(self.global_anchor, a, b, side)?;
+            self.moment = vec_add(self.moment, term);
+            self.total += vec_norm(term);
+            return Ok(());
+        }
+        match self.chain.take() {
+            None => {
+                let term = sector_term(a, a, b, side)?;
+                if end_key == start_key {
+                    self.moment = vec_add(self.moment, term);
+                    self.total += vec_norm(term);
+                } else {
+                    self.chain = Some(SectorChain {
+                        start_key,
+                        start_vec: a,
+                        end_key,
+                        end_vec: b,
+                        side,
+                        moment: term,
+                        total: vec_norm(term),
+                    });
+                }
+            },
+            Some(mut chain) if start_key == chain.end_key && side == chain.side => {
+                let term = sector_term(chain.start_vec, a, b, side)?;
+                chain.moment = vec_add(chain.moment, term);
+                chain.total += vec_norm(term);
+                if end_key == chain.start_key {
+                    self.moment = vec_add(self.moment, chain.moment);
+                    self.total += chain.total;
+                } else {
+                    chain.end_key = end_key;
+                    chain.end_vec = b;
+                    self.chain = Some(chain);
+                }
+            },
+            Some(chain) => {
+                self.flush_to_global(chain);
+                self.fell_back = true;
+                let term = sector_term(self.global_anchor, a, b, side)?;
+                self.moment = vec_add(self.moment, term);
+                self.total += vec_norm(term);
+            },
+        }
+        Ok(())
+    }
+
+    fn finish(mut self, mass: &mut Mass) {
+        if let Some(chain) = self.chain.take() {
+            self.flush_to_global(chain);
+        }
+        mass.add(self.moment, self.total);
+    }
 }
 
 /// The mass of the pieces that were seen, and its moment.
@@ -173,14 +351,6 @@ impl Mass {
             [a[0] * sine + t[0] * rest, a[1] * sine + t[1] * rest, a[2] * sine + t[2] * rest],
             omega,
         );
-        Ok(())
-    }
-
-    /// The moment of an area is half the sum of its edges' ω times their unit normals.
-    fn add_sector(&mut self, start: Pos, end: Pos, side: f64, work: &mut GeometryWork) -> Result<(), GeometryRefusal> {
-        work.charge(1)?;
-        let (a, t, omega) = crate::measure::arc_frame(start, end)?;
-        self.add(crate::vector::cross(a, t).map(|normal| side * (omega * normal / 2.0)), omega / 2.0);
         Ok(())
     }
 
@@ -265,6 +435,90 @@ mod tests {
             );
             assert!(centroid(&collection, &mut GeometryWork::with_limits(0, 0)).is_err());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn spherical_area_centroid_stays_accurate_from_centimetre_to_global_scale() -> anyhow::Result<()>
+    {
+        let space = crate::GeometrySpace::wgs84_xy();
+        let admit = |raw| crate::admit_geometry(&crate::Gv::from(&raw), &space, &crate::STANDARD);
+        let point_of = |geometry: &Geometry| -> anyhow::Result<Pos> {
+            let result = centroid(geometry, &mut GeometryWork::default())?;
+            let Coords::Point(p) = result.coords else { anyhow::bail!("expected point") };
+            Ok(p)
+        };
+
+        // Centimetre-scale squares (1.1 cm, 2.2 cm, 11 cm) at equator and mid-latitude must
+        // neither refuse nor drift outside the square.
+        for (lon0, lat0) in [(0.0, 0.0), (45.0, 45.0), (-120.0, -70.0)] {
+            for size in [1e-7, 2e-7, 1e-6] {
+                let square = admit(json!({
+                    "type": "Polygon",
+                    "coordinates": [[[lon0, lat0], [lon0 + size, lat0], [lon0 + size, lat0 + size], [lon0, lat0 + size], [lon0, lat0]]]
+                }))?;
+                let c = point_of(&square)?;
+                assert!(
+                    c[0] > lon0 && c[0] < lon0 + size && c[1] > lat0 && c[1] < lat0 + size,
+                    "({lon0},{lat0}) size={size} centroid {c:?} fell outside square",
+                );
+                let tol = size * 1e-3;
+                assert!(
+                    (c[0] - (lon0 + size / 2.0)).abs() < tol
+                        && (c[1] - (lat0 + size / 2.0)).abs() < tol,
+                    "({lon0},{lat0}) size={size} centroid {c:?}",
+                );
+            }
+        }
+
+        // Large 10-degree square.
+        let ten = admit(json!({
+            "type": "Polygon",
+            "coordinates": [[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0], [0.0, 0.0]]]
+        }))?;
+        let c10 = point_of(&ten)?;
+        assert!((c10[0] - 5.0).abs() < 1e-6 && c10[1] > 4.9 && c10[1] < 5.1, "{c10:?}");
+
+        // Antimeridian-crossing squares (both centimetre-scale and 10-degree).
+        for half in [5e-8, 5.0] {
+            let seam = admit(json!({
+                "type": "Polygon",
+                "coordinates": [[[180.0 - half, 10.0], [-180.0 + half, 10.0], [-180.0 + half, 10.0 + 2.0 * half], [180.0 - half, 10.0 + 2.0 * half], [180.0 - half, 10.0]]]
+            }))?;
+            let cs = point_of(&seam)?;
+            assert!((cs[0].abs() - 180.0).abs() < 1e-6, "half={half} cs={cs:?}");
+            assert!((cs[1] - (10.0 + half)).abs() < half * 0.1 + 1e-9, "half={half} cs={cs:?}");
+        }
+
+        // Polar cap around North Pole.
+        let cap = admit(json!({
+            "type": "Polygon",
+            "coordinates": [[[0.0, 80.0], [120.0, 80.0], [-120.0, 80.0], [0.0, 80.0]]]
+        }))?;
+        let cp = point_of(&cap)?;
+        assert!((cp[1] - 90.0).abs() < 1e-9, "{cp:?}");
+
+        // Holed polygons (both sub-metre and 10-degree) retain exact centered centroid.
+        let small_holed = admit(json!({
+            "type": "Polygon",
+            "coordinates": [
+                [[10.0, 20.0], [10.0 + 1e-6, 20.0], [10.0 + 1e-6, 20.0 + 1e-6], [10.0, 20.0 + 1e-6], [10.0, 20.0]],
+                [[10.0 + 2.5e-7, 20.0 + 2.5e-7], [10.0 + 2.5e-7, 20.0 + 7.5e-7], [10.0 + 7.5e-7, 20.0 + 7.5e-7], [10.0 + 7.5e-7, 20.0 + 2.5e-7], [10.0 + 2.5e-7, 20.0 + 2.5e-7]]
+            ]
+        }))?;
+        let ch = point_of(&small_holed)?;
+        assert!((ch[0] - (10.0 + 5e-7)).abs() < 1e-9 && (ch[1] - (20.0 + 5e-7)).abs() < 1e-9, "{ch:?}");
+
+        // Symmetric equatorial band cancels cleanly on the sphere.
+        let band = admit(json!({
+            "type": "Polygon",
+            "coordinates": [
+                [[0.0, -10.0], [90.0, -10.0], [180.0, -10.0], [-90.0, -10.0], [0.0, -10.0]],
+                [[0.0, 10.0], [-90.0, 10.0], [180.0, 10.0], [90.0, 10.0], [0.0, 10.0]]
+            ]
+        }))?;
+        let err = centroid(&band, &mut GeometryWork::default()).expect_err("symmetric band cancels");
+        assert!(err.message.contains("cancels on the sphere"), "{err:?}");
         Ok(())
     }
 }

@@ -387,6 +387,25 @@ mod aggregate_tests {
         )
         .unwrap();
         assert_eq!(parallel, expected_area);
+
+        // Exactly LARGE.coordinates unique constant-latitude points followed by 5,000 duplicates
+        // amortizes sample compaction and completes well within WORK_STEPS = 10_000_000.
+        let unique = LARGE.coordinates;
+        let duplicates = 5_000usize;
+        let dup_east = west + ((unique - 1) as f64) * step;
+        let amortized_rows = (0..unique + duplicates).map(|i| {
+            let x = west + ((i % unique) as f64) * step;
+            super::GeometryInput::Point([x, 30.0])
+                .encode(&mut rtdb_geometry::GeometryWork::default())
+                .map(Value::Binary)
+        });
+        let amortized = Extent.reduce(amortized_rows, &MemoryBudget::new(32 << 20)).unwrap();
+        let expected_amortized = call(
+            "st_makeenvelope",
+            &[west, 30.0 - 1e-12, dup_east, 30.0 + 1e-12].map(Value::F64),
+        )
+        .unwrap();
+        assert_eq!(amortized, expected_amortized);
     }
 
     #[test]
@@ -415,7 +434,34 @@ mod aggregate_tests {
         let crossing = geometry("MULTILINESTRING((0 0,2 0),(1 -1,1 1))");
         let noded = reduce(Union, &[crossing]).unwrap();
         let scalar_lines = call("st_union", &[geometry("LINESTRING(0 0,2 0)"), geometry("LINESTRING(1 -1,1 1)")]).unwrap();
-        assert_eq!(call("st_equals", &[noded.clone(), scalar_lines]).unwrap(), Value::Bool(true));
-        assert_eq!(call("st_npoints", &[noded]).unwrap(), Value::I64(6));
+        assert_eq!(call("st_equals", &[noded.clone(), scalar_lines.clone()]).unwrap(), Value::Bool(true));
+        assert_eq!(noded, scalar_lines);
+
+        let overlapping_mls = geometry("MULTILINESTRING((0 0,2 0),(1 0,3 0))");
+        let merged_mls = reduce(Union, &[overlapping_mls.clone()]).unwrap();
+        let empty = geometry("GEOMETRYCOLLECTION EMPTY");
+        assert_eq!(merged_mls, call("st_union", &[overlapping_mls, empty.clone()]).unwrap());
+        assert_eq!(call("st_geometrytype", std::slice::from_ref(&merged_mls)).unwrap(), Value::Utf8("ST_LineString".into()));
+        assert_eq!(call("st_npoints", &[merged_mls]).unwrap(), Value::I64(3));
+
+        // Single-row ST_Union also normalizes fold-back/self-crossing LineStrings and 1-member MultiPolygons.
+        let fold_back = geometry("LINESTRING(0 0,2 0,1 0)");
+        let folded = reduce(Union, &[fold_back.clone()]).unwrap();
+        let expected_fold = call("st_union", &[fold_back, empty.clone()]).unwrap();
+        assert_eq!(folded, expected_fold);
+        assert_eq!(call("st_equals", &[folded.clone(), geometry("LINESTRING(0 0,2 0)")]).unwrap(), Value::Bool(true));
+        assert_eq!(call("st_npoints", &[folded]).unwrap(), Value::I64(2));
+
+        let self_crossing = geometry("LINESTRING(0 0,2 2,0 2,2 0)");
+        let noded_single = reduce(Union, &[self_crossing.clone()]).unwrap();
+        let expected_cross = call("st_union", &[self_crossing, empty.clone()]).unwrap();
+        assert_eq!(noded_single, expected_cross);
+        assert_eq!(call("st_equals", &[noded_single, expected_cross]).unwrap(), Value::Bool(true));
+
+        let single_mp = geometry("MULTIPOLYGON(((0 0,2 0,2 2,0 2,0 0)))");
+        let canonical_poly = reduce(Union, &[single_mp.clone()]).unwrap();
+        let expected_poly = call("st_union", &[single_mp, empty]).unwrap();
+        assert_eq!(canonical_poly, expected_poly);
+        assert_eq!(call("st_geometrytype", &[canonical_poly]).unwrap(), Value::Utf8("ST_Polygon".into()));
     }
 }

@@ -1593,14 +1593,27 @@ fn collect_ring_poles(
     work: &mut GeometryWork,
 ) -> Result<(), GeometryRefusal> {
     for polygon in geometry.polygons() {
-        let Some(shell) = polygon.first() else {
+        let Some((shell, holes)) = polygon.split_first() else {
             continue;
         };
-        let Some(ring) = work.scoped(|work| Ring::of_positions(true, shell, work))? else {
+        let Some(shell) = work.scoped(|work| Ring::of_positions(true, shell, work))? else {
             continue;
         };
+        // Every geographic ring puts polygon material on its left, so a pole
+        // lies in the polygon only when the shell and every hole keep it left.
+        let mut poles = [shell.left_contains(0), shell.left_contains(1)];
+        for hole in holes {
+            if !poles[0] && !poles[1] {
+                break;
+            }
+            let Some(ring) = work.scoped(|work| Ring::of_positions(true, hole, work))? else {
+                continue;
+            };
+            poles[0] &= ring.left_contains(0);
+            poles[1] &= ring.left_contains(1);
+        }
         for (k, pole) in [(0, 90.0), (1, -90.0)] {
-            if ring.left_contains(k) {
+            if poles[k] {
                 boxes.push([-180.0, pole, 180.0, pole]);
             }
         }

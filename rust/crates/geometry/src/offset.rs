@@ -266,6 +266,38 @@ fn pieces(geometry: &Geometry) -> Vec<(Pos, Pos)> {
     out
 }
 
+/// The pieces of a value a buffer offsets: its points, and the edges of its
+/// lines and rings. On a sphere at or past the quarter meridian (`πR / 2`),
+/// the complement of a segment's buffer is the intersection of strictly convex
+/// antipodal disks of radius `πR - r <= πR / 2`, so `{p : sep(p, AB) <= r}` is
+/// identically `disk(A, r) ∪ disk(B, r)` and every edge reduces to its two
+/// endpoint disks with no caustic bow-tie.
+fn buffer_pieces(
+    space: &GeometrySpace, of: &Geometry, metres: f64, work: &mut GeometryWork,
+) -> Result<Vec<(Pos, Pos)>, GeometryRefusal> {
+    let raw = pieces(of);
+    let decompose = matches!(
+        &space.frame,
+        CoordinateFrame::Wgs84Sphere { radius_m }
+            if metres >= core::f64::consts::FRAC_PI_2 * radius_m.get()
+    );
+    if !decompose {
+        return Ok(raw);
+    }
+    work.charge(raw.len().saturating_mul(2))?;
+    work.allocate(raw.len().saturating_mul(2 * std::mem::size_of::<([u64; 3], (Pos, Pos))>()))?;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut endpoints = Vec::new();
+    for (a, b) in raw {
+        for p in [a, b] {
+            if seen.insert(overlay::key(&space.frame, p)) {
+                endpoints.push((p, p));
+            }
+        }
+    }
+    Ok(endpoints)
+}
+
 /// `{p : sep(p, of) <= metres}` within `budget` metres on `side`: the
 /// admitted value, the Hausdorff bound it meets and what it created. The
 /// exact buffer and the realized one differ only near the stadia's chords
@@ -299,7 +331,7 @@ pub(crate) fn buffer(space: &GeometrySpace, of: &Geometry, metres: f64, budget: 
     let mut components = Vec::new();
     let mut deviation = 0.0_f64;
     let mut created = overlay::Created::default();
-    for piece in pieces(of) {
+    for piece in buffer_pieces(space, of, metres, work)? {
         let (ring, off) = sampling.settle(space, piece, work)?;
         deviation = deviation.max(off);
         work.allocate(ring.len().saturating_mul(std::mem::size_of::<(Pos, Pos)>()))?;
@@ -343,6 +375,7 @@ struct Sampling {
     budget: f64,
     turn: usize,
     limit: Option<f64>,
+    edge_caustic: Option<f64>,
 }
 
 impl Sampling {
@@ -358,11 +391,19 @@ impl Sampling {
             Side::Outer => metres / libm::cos(core::f64::consts::PI / turn as f64) + margin,
         };
         let earth = space.frame.sphere_radius_m().unwrap_or(crate::geodesy::SEMI_MAJOR_AXIS_METRES);
-        Ok(Self { earth, sag, base, margin, side, metres, budget, turn, limit })
+        // Perpendicular geodesics launched from a segment focus at the quarter-meridian
+        // caustic (at `π/2 * R` on a sphere, and no earlier than `π/2 * b` on WGS84).
+        let edge_caustic = match &space.frame {
+            CoordinateFrame::Wgs84 => Some(core::f64::consts::FRAC_PI_2 * crate::geodesy::SEMI_MINOR_AXIS_METRES),
+            CoordinateFrame::Wgs84Sphere { radius_m } => Some(core::f64::consts::FRAC_PI_2 * radius_m.get()),
+            CoordinateFrame::Cartesian { .. } => None,
+        };
+        Ok(Self { earth, sag, base, margin, side, metres, budget, turn, limit, edge_caustic })
     }
 
     fn settle(&self, space: &GeometrySpace, piece: (Pos, Pos), work: &mut GeometryWork) -> Result<(Vec<Pos>, f64), GeometryRefusal> {
-        let Self { earth, sag, base, metres, budget, turn, limit, .. } = *self;
+        let Self { earth, sag, base, metres, budget, turn, limit, edge_caustic, .. } = *self;
+        let is_edge = overlay::key(&space.frame, piece.0) != overlay::key(&space.frame, piece.1);
         let (length, ..) = towards(space, piece.0, piece.1);
         let reach = earth * libm::sqrt(8.0 * sag / base.max(sag));
         let mut stations = offset_step::station_count((length / reach).ceil() as usize);
@@ -370,6 +411,11 @@ impl Sampling {
         for _ in 0..8 {
             if !radius.is_finite() || limit.is_some_and(|max| radius >= max) {
                 break;
+            }
+            if is_edge && edge_caustic.is_some_and(|caustic| radius >= caustic) {
+                return Err(bound_refusal(format!(
+                    "a buffer of {metres} m reaches the geographic edge caustic"
+                )));
             }
             let ring = stadium(space, piece, radius, turn, stations, work)?;
             let (least, most) = measure(space, &ring, piece, work)?;
