@@ -394,7 +394,7 @@ fn guard_conflict<V: Predecessor>(
         }
         Guard::Global { record, generation } => global_guard(view, index, record, *generation),
         Guard::Witnessed { sealed } => view.view.witness_conflict(sealed, Timestamp(view.time)).map_err(unjudged(index)),
-        Guard::Answer { sealed, recipe } => view.view.answer_conflict(sealed, recipe, Timestamp(view.time)).map_err(unjudged(index)),
+        Guard::Query(rtdb_typed_model::read::QueryWitness { sealed, recipe }) => view.view.answer_conflict(sealed, recipe, Timestamp(view.time)).map_err(unjudged(index)),
     }
 }
 

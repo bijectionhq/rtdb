@@ -30,7 +30,15 @@ message Unchanged {
   uint64 since = 2;
 }
 
+// An authenticated query dependency and the replay input bound to it.
+// Always return the complete pair from one query or one fusion component.
+message QueryWitness {
+  bytes token = 1;
+  bytes recipe = 2;
+}
+
 message Guard {
+  reserved 4, 5;
   // An exact-destination KeyIn in a predicate guards its distinct named places.
   // A KeyIn with indexed sources resolves at the predecessor for Absent
   // and at Unchanged.since for Unchanged. A changed registry dependency can
@@ -42,11 +50,8 @@ message Guard {
     // The guard token returned by an index-served Read, passed back verbatim.
     // RTDB alone issues and opens one: a caller neither decodes nor builds it.
     bytes witnessed = 3;
-    // The guard token returned in Answer.recorded_answer, passed back verbatim.
-    bytes answer = 4;
+    QueryWitness query = 6;
   }
-  // Replay inputs paired with the recorded-answer handle.
-  bytes answer_recipe = 5;
 }
 
 // A commit term fills one column of a put at ordering: a declared column, or

@@ -2904,7 +2904,7 @@ fn held_answer_handles_stay_fixed_width_and_lapse_at_the_floor() {
     let live = db.open_recorded_answer(&broad.sealed, &broad.recipe, &BTreeSet::new()).unwrap();
     assert_eq!(live.into_live_witness(|_, _| Ok(())).unwrap().0.selection().partition_in.len(), 2048);
 
-    let submit = |db: &mut MemoryDatabase, retry, observation: AnswerObservation| {
+    let submit = |db: &mut MemoryDatabase, retry, observation: QueryWitness| {
         let request = Submit {
             blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
@@ -2919,7 +2919,7 @@ fn held_answer_handles_stay_fixed_width_and_lapse_at_the_floor() {
         ..text()
     };
     let unrelated = capture(&db, staged);
-    assert_eq!(submit(&mut db, 3, AnswerObservation {
+    assert_eq!(submit(&mut db, 3, QueryWitness {
         sealed: broad.sealed.clone(), recipe: unrelated.recipe,
     }), Err(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }));
 
@@ -3015,7 +3015,7 @@ fn empty_ordered_guards_retain_their_bounds_and_replay_short_projected_pages() {
         assert_eq!(ranges.len(), 1);
         (observation, held, ranges)
     };
-    let judge = |db: &mut MemoryDatabase, time, answer: &AnswerObservation, reader: &ScopeFilter, ops| {
+    let judge = |db: &mut MemoryDatabase, time, answer: &QueryWitness, reader: &ScopeFilter, ops| {
         db.submit(&Submit {
             blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: vec![answer.clone().guard()], ops, within: None,
@@ -3064,7 +3064,7 @@ fn answer_guard_compares_the_count_after_a_matching_write() {
     let query = Query { shape: Shape::Count, ..text() };
     let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
     let sealed = read.recorded_answers.into_iter().next().flatten().unwrap();
-    let check = |db: &mut MemoryDatabase, time, sealed: AnswerObservation| {
+    let check = |db: &mut MemoryDatabase, time, sealed: QueryWitness| {
         let request = Submit {
             blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
@@ -5176,7 +5176,7 @@ fn ordered_section_guards_track_each_page_at_its_captured_cursor() {
     let key = u32::try_from(stop).unwrap().to_be_bytes().to_vec();
     assert_eq!(rows[0].0.id, key);
     let second_seal = second.recorded_answers.into_iter().next().flatten().unwrap();
-    let judge = |db: &mut MemoryDatabase, time, sealed: AnswerObservation| {
+    let judge = |db: &mut MemoryDatabase, time, sealed: QueryWitness| {
         let request = Submit {
             blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
@@ -5385,7 +5385,7 @@ fn held_count_redemption_binds_scope_recipe_and_only_committed_occurrences() {
     assert!(observed.result.answers[0].count_contributors.is_none());
     let held = observed.recorded_answers.into_iter().next().flatten().unwrap();
     query.shape = Shape::CountContributors(Request {
-        handle: held.sealed, answer_recipe: held.recipe, columns: BTreeSet::from(["body".into()]), after: None,
+        witness: held, columns: BTreeSet::from(["body".into()]), after: None,
     });
     for (batch, cut) in [(vec![query.clone()], None), (vec![query.clone(), text()], Some(at))] {
         let Err(refusal) = complete(db.read(&batch, cut, &scope, 1 << 20, Timestamp(4), None)) else { panic!() };
@@ -5404,7 +5404,7 @@ fn held_count_redemption_binds_scope_recipe_and_only_committed_occurrences() {
     assert!(read(&db, query.clone(), at - 1, &scope).is_err());
     let mut tampered = query.clone();
     let Shape::CountContributors(request) = &mut tampered.shape else { unreachable!() };
-    *request.answer_recipe.last_mut().unwrap() ^= 1;
+    *request.witness.recipe.last_mut().unwrap() ^= 1;
     assert!(read(&db, tampered, at, &scope).is_err());
 
     let erase = |unit: &[u8]| Mutation::Erase(EraseScope { scope_keys: [unit.to_vec()].into() });
@@ -5446,15 +5446,15 @@ fn complete_count_combines_section_fragments_and_witnesses_the_last_contributor(
     });
     let scope = ScopeFilter::Unrestricted;
     let read = |db: &MemoryDatabase, query| complete(db.read(&[query], None, &scope, 1 << 26, Timestamp(90), None)).unwrap();
-    let redeem = |mut query: Query, held: &AnswerObservation, after: Option<Position>| {
+    let redeem = |mut query: Query, held: &QueryWitness, after: Option<Position>| {
         query.shape = Shape::CountContributors(rtdb_typed_model::count_contributors::Request {
-            handle: held.sealed.clone(), answer_recipe: held.recipe.clone(), columns: BTreeSet::from(["body".into()]), after,
+            witness: held.clone(), columns: BTreeSet::from(["body".into()]), after,
         });
         complete(db.read(&[query], Some(db.cut().basis.position()), &scope, 1 << 26, Timestamp(90), None))
             .map(|mut read| read.result.answers.remove(0).count_contributors.unwrap())
     };
-    let project = |query: Query, held: &AnswerObservation, after| redeem(query, held, after).unwrap();
-    let drain = |query: Query, held: &AnswerObservation| {
+    let project = |query: Query, held: &QueryWitness, after| redeem(query, held, after).unwrap();
+    let drain = |query: Query, held: &QueryWitness| {
         let mut drained = Vec::new();
         let mut after = None;
         loop {
@@ -5602,7 +5602,7 @@ fn aggregate_answer_guards_replay_signed_prefix_pages_and_their_continuations() 
     assert_eq!(groups[0].measures, [MeasureFragment::IntegerSum(stop as i128)]);
     let first = first.recorded_answers.into_iter().next().flatten().unwrap();
     let continued = continued.recorded_answers.into_iter().next().flatten().unwrap();
-    let judge = |db: &mut MemoryDatabase, time, observed: &AnswerObservation| {
+    let judge = |db: &mut MemoryDatabase, time, observed: &QueryWitness| {
         db.submit(&Submit {
             blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
@@ -5773,7 +5773,7 @@ fn answer_guard_replays_the_staged_overlay_and_its_expiry() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].0.columns["body"], Value::Utf8("draft".into()));
     let sealed = initial.recorded_answers.into_iter().next().flatten().unwrap();
-    let check = |db: &mut MemoryDatabase, time, sealed: AnswerObservation| {
+    let check = |db: &mut MemoryDatabase, time, sealed: QueryWitness| {
         let request = Submit {
             blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
@@ -8001,7 +8001,7 @@ fn answer_guard_compares_a_total_after_replacements_and_elapsed_expiry() {
         answer.recorded_answers.into_iter().next().flatten().unwrap()
     };
     let sealed = observe(&db);
-    let check = |db: &mut MemoryDatabase, time: u8, sealed: AnswerObservation| {
+    let check = |db: &mut MemoryDatabase, time: u8, sealed: QueryWitness| {
         let submit = Submit {
             blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time), ops: Vec::new(),
@@ -8103,7 +8103,7 @@ fn a_folding_total_reads_and_replays_alike_for_a_reader_of_labels() {
         assert_eq!(read.result.answers[0].answer, Answer::Total { count, sums: vec![] }, "at {now}");
         read.recorded_answers.into_iter().next().flatten().unwrap()
     };
-    let check = |db: &mut MemoryDatabase, time: u8, sealed: AnswerObservation| db.submit(&Submit {
+    let check = |db: &mut MemoryDatabase, time: u8, sealed: QueryWitness| db.submit(&Submit {
         blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time), ops: Vec::new(),
         guards: vec![sealed.guard()], within: None,
@@ -10297,7 +10297,7 @@ fn series_answer_guards(every_place: bool) {
     }
     let read = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None,
         &ScopeFilter::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
-    let check = |db: &mut MemoryDatabase, time, held: AnswerObservation| {
+    let check = |db: &mut MemoryDatabase, time, held: QueryWitness| {
         let request = Submit {
             blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: vec![held.guard()], ops: Vec::new(), within: None,
@@ -10368,7 +10368,7 @@ fn a_series_answer_for_a_later_instant_commits_on_a_quiet_database() {
         let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("series rows") };
         (rows.iter().map(|(row, _)| row.valid.from).collect::<Vec<_>>(), read.recorded_answers[0].clone().unwrap())
     };
-    let check = |db: &mut MemoryDatabase, time, held: &AnswerObservation| {
+    let check = |db: &mut MemoryDatabase, time, held: &QueryWitness| {
         let request = Submit {
             blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: vec![held.clone().guard()], ops: Vec::new(), within: None,

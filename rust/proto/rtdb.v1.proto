@@ -96,18 +96,14 @@ message QueryRequest {
   // this ceiling is refused LimitExceeded { kind: LIMIT_KIND_PAGE_BYTES, limit }.
   optional uint64 max_page_bytes = 18;
   reserved 19;
-  reserved "omit_recorded_answers";
-  // Set by a transactional read: one whose answers a later request presents (an OCC Guard::Answer) or that redeems one (CountContributors, refused InvalidRequest
-  // without it). Only then does the read record recorded_answer and answer_recipe and hold the
-  // answer as a read witness in ephemeral custody. Defaults to false: every other read records
-  // nothing and writes nothing. A query whose witness can only be its recorded answer is refused
-  // InvalidReadWitness without it, except in an unwitnessed read.
+  // Request replayable query witnesses for optimistic concurrency or contributor paging.
+  // A read without this option retains no query result.
   bool record_answers = 20;
   // Return ReadPage.signed_cut, the writer's signature over a committed prefix
   // that reaches the cut. Refused with the speculative selector.
   .rtdb.v1.tables.SignedCutRequest signed_cut = 21;
   // The caller presents no witness of this read, neither in a guard nor in a watch. The page then carries none: each
-  // footprint in it says `unwitnessed`, and recorded_answer and answer_recipe are empty. No query is refused because its
+  // footprint in it says `unwitnessed`, and the query witness is absent. No query is refused because its
   // witness cannot be made. The cut's frame and Exact seal prove the position and not the answers. An unwitnessed read
   // carries them only if require_cut_evidence is set, and is then refused SealUnavailable or CutUnsealable if the frame
   // cannot be opened. A read at a named position without this field carries them always, as before. Erasure, labels,

@@ -656,7 +656,6 @@ fn unchanged(place: &'static [u8], since: u64) -> proto::Guard {
             predicate: Some(items_predicate(&[place])),
             since,
         })),
-        answer_recipe: Bytes::new(),
     }
 }
 
@@ -1846,7 +1845,6 @@ fn append_envelope_bounds_wide_predicate_guards() {
             }).collect(),
             ..Default::default()
         })),
-        answer_recipe: Bytes::new(),
     };
     let wide = guard(2100);
     assert!(wide.encoded_len() > APPEND_ENVELOPE.max_bytes_per_operation as usize);
@@ -1873,8 +1871,7 @@ fn submit_answer_recipes_use_the_read_envelope_at_the_sealed_boundary() {
     let recipe = sealer.seal::<AnswerRecipeToken>(0, &key, &vec![0; AnswerRecipeToken::MAX_BYTES]).unwrap().into_bytes();
     assert_eq!(recipe.len(), READ_ENVELOPE_BYTES);
     let answer = |recipe: Bytes| proto::Guard {
-        guard: Some(proto::guard::Guard::Answer(Bytes::copy_from_slice(&sealed))),
-        answer_recipe: recipe,
+        guard: Some(proto::guard::Guard::Query(proto::QueryWitness { token: Bytes::copy_from_slice(&sealed), recipe })),
     };
     let mut request = submit(52);
     request.guards = vec![answer(Bytes::from(recipe))];

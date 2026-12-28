@@ -401,12 +401,3 @@ pub fn change_projection_kind(
         _ => ChangeProjectionKind::Invalid,
     }
 }
-
-/// Whether a guard's optional replay recipe is permitted (non-empty only on `Guard::Answer`).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (recipe_empty || is_answer_guard),
-))]
-pub fn guard_recipe_consistent(recipe_empty: bool, is_answer_guard: bool) -> bool {
-    recipe_empty || is_answer_guard
-}

@@ -147,9 +147,8 @@ pub enum Guard {
     /// An authenticated dependency of an earlier index-served read: an encoded
     /// [`GuardToken`](rtdb_index::guard_token::GuardToken), exactly as the read answered it.
     Witnessed { sealed: Vec<u8> },
-    /// An authenticated earlier answer, compared only when its dependency may have changed. `sealed` is an
-    /// encoded [`GuardToken`](rtdb_index::guard_token::GuardToken) too.
-    Answer { sealed: Vec<u8>, recipe: Vec<u8> },
+    /// Re-evaluate the query only when its authenticated dependency may have changed.
+    Query(crate::read::QueryWitness),
     Global { record: GlobalRef, generation: Version },
 }
 
@@ -194,7 +193,7 @@ impl Guard {
     pub fn predicate(&self) -> Option<&Predicate> {
         match self {
             Self::Unchanged { predicate, .. } | Self::Absent { predicate } => Some(predicate),
-            Self::Witnessed { .. } | Self::Answer { .. } | Self::Global { .. } => None,
+            Self::Witnessed { .. } | Self::Query(_) | Self::Global { .. } => None,
         }
     }
 
@@ -203,7 +202,7 @@ impl Guard {
             Self::Unchanged { predicate, .. } | Self::Absent { predicate } => {
                 if let Some(resolved) = predicate.literal_union() { *predicate = resolved; }
             }
-            Self::Witnessed { .. } | Self::Answer { .. } | Self::Global { .. } => {}
+            Self::Witnessed { .. } | Self::Query(_) | Self::Global { .. } => {}
         }
     }
 

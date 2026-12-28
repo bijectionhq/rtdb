@@ -62,7 +62,11 @@ pub(crate) fn carries_record(wire: &Answer) -> bool {
         _ => &[],
     };
     use rtdb_wire::admission_rule::has_record;
-    let answer = (wire.recorded_answer.len(), wire.answer_recipe.len(), wire.count_contributors.is_some());
-    let components = fused.iter().map(|component| (component.recorded_answer.len(), component.answer_recipe.len(), false));
+    let lengths = |witness: Option<&QueryWitness>, contributors| match witness {
+        Some(witness) => (witness.token.len(), witness.recipe.len(), contributors),
+        None => (0, 0, contributors),
+    };
+    let answer = lengths(wire.witness.as_ref(), wire.count_contributors.is_some());
+    let components = fused.iter().map(|component| lengths(component.witness.as_ref(), false));
     std::iter::once(answer).chain(components).any(|(bytes, recipe, contributors)| has_record(bytes, recipe, contributors))
 }

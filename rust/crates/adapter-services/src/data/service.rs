@@ -3289,7 +3289,7 @@ mod tests {
         let wire_query = rtdb_adapter_api::typed::query_to_wire(&point_query, None).unwrap();
         let held_prefix = HeldAnswers::prefix(db_uuid).unwrap().into_key();
 
-        // 1. A non-transactional read (the default) returns exact rows with empty recorded_answer/answer_recipe and holds no witness.
+        // 1. A non-transactional read (the default) returns exact rows and holds no witness.
         let omitted_reply = client.read(Request::new(v1::QueryRequest {
             database: "itemsdb".into(),
             identity: Some(v1::query_request::Identity::DatabaseId(to_wire(db_id))),
@@ -3300,8 +3300,7 @@ mod tests {
             panic!("expected ReadPage");
         };
         assert_eq!(omitted_page.answers.len(), 1);
-        assert!(omitted_page.answers[0].recorded_answer.is_empty());
-        assert!(omitted_page.answers[0].answer_recipe.is_empty());
+        assert!(omitted_page.answers[0].witness.is_none());
         let held_after_omitted = store.list(Some(&held_prefix)).await.unwrap();
         assert!(held_after_omitted.is_empty(), "a non-transactional read must hold no witness");
 
@@ -3318,8 +3317,7 @@ mod tests {
         };
         assert_eq!(default_page.answers.len(), 1);
         assert_eq!(omitted_page.answers[0].answer, default_page.answers[0].answer);
-        assert!(!default_page.answers[0].recorded_answer.is_empty());
-        assert!(!default_page.answers[0].answer_recipe.is_empty());
+        assert!(default_page.answers[0].witness.is_some());
         let held_after_default = store.list(Some(&held_prefix)).await.unwrap();
         assert_eq!(held_after_default.len(), 1);
 
@@ -3346,7 +3344,7 @@ mod tests {
             };
             assert_eq!(rows(&page), rows(&default_page));
             assert_eq!(page.evidence.is_some(), sealed);
-            assert!(page.answers[0].recorded_answer.is_empty());
+            assert!(page.answers[0].witness.is_none());
         }
         assert_eq!(store.list(Some(&held_prefix)).await.unwrap().len(), 1);
 
@@ -3362,7 +3360,7 @@ mod tests {
             panic!("expected ReadPage after flush");
         };
         assert_eq!(seed_page.answers[0].answer, default_page.answers[0].answer);
-        assert!(seed_page.answers[0].recorded_answer.is_empty());
+        assert!(seed_page.answers[0].witness.is_none());
 
         let misses_after_warm = pool.budget().misses();
         let decodes_after_warm = pool.budget().page_decodes();
@@ -3377,8 +3375,7 @@ mod tests {
                 panic!("expected warm ReadPage");
             };
             assert_eq!(page.answers[0].answer, default_page.answers[0].answer);
-            assert!(page.answers[0].recorded_answer.is_empty());
-            assert!(page.answers[0].answer_recipe.is_empty());
+            assert!(page.answers[0].witness.is_none());
         }
         assert_eq!(pool.budget().misses(), misses_after_warm, "warm post-flush reads must incur zero BufferPool misses");
         assert_eq!(pool.budget().page_decodes(), decodes_after_warm, "warm post-flush reads must incur zero page decodes");

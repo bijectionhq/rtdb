@@ -806,7 +806,7 @@ Such a read serves a caller that presents nothing of it, as an old cut is read: 
 It carries the frame and the Exact seal of its cut only if `require_cut_evidence` is set, because they prove the position and not the answers.
 Every check of erasure, labels, epochs and the history window is the same as in another read.
 A typed mutation submits the opaque bytes through `Guard.witnessed`.
-Those bytes, and those of `Answer.recorded_answer`, are an encoded `GuardToken` (`rtdb_index::guard_token`): a format version and a sealed premise.
+Those bytes, and those of `Answer.witness.token`, are an encoded `GuardToken` (`rtdb_index::guard_token`): a format version and a sealed premise.
 Every issuer seals one and every opener refuses another version, so a caller holds no index section, summary or place range that it could read.
 The writer opens the seal and checks its scope, restore incarnation and retained cut at the ordered predecessor.
 It seeks the changed keys at the selected places, reconstructs the signed commits from the retained versions with the apply deriver, and uses the shared matcher to decide the guard.
@@ -902,11 +902,11 @@ A range correction still needs both signs under the original scope because an ou
 A registry-only commit can wake a positioned interest without a matching row event.
 An expiry matches the same keys and statistics as a signed withdrawal.
 Scope unsupported by the single-owner judge uses the place-wide dependency, including staged pages, whole-table selections and text interval reads of valid-time tables.
-`Answer.recorded_answer` seals a fixed-width content address under the database's answer-handle purpose.
+`Answer.witness.token` seals a fixed-width content address under the database's answer-handle purpose.
 The held record carries the scope and cut, signed candidate ranges, clocks, admitted unit digests and opaque version identities, the answer digest and a digest of the recipe.
 The read captures those identities at its pinned cut from the selected data places and registry ranges under their own R18 and R52 visibility.
 Guards, failed-guard conflict sealing and Changes registration check the same dependency premise against the current mask.
-The client echoes `Answer.answer_recipe` in `Guard.answer_recipe` with the handle.
+The client echoes the complete query witness in `Guard.query`.
 The recipe carries the residual, shape, cursor and staged operands under its own token purpose.
 Place selectors and registry intervals are represented once in held evidence.
 Ordered redemption authenticates the handle and recipe and checks the held cut before accepting the guard.

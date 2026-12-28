@@ -1314,9 +1314,7 @@ impl Fixture {
             since: u64::MAX,
         });
         let mut invalid_witness = self.batch(11, vec![]);
-        invalid_witness.guards.push(Guard::Answer {
-            sealed: vec![0; 32], recipe: vec![0; 32],
-        });
+        invalid_witness.guards.push(Guard::Query(rtdb_client_api::QueryWitness { sealed: vec![0; 32], recipe: vec![0; 32] }));
         let mut late = self.batch(12, vec![put(def, row(HERE, 2, "late"))]);
         late.within = Some(HistoryWindow::Before(self.time(-60)));
 

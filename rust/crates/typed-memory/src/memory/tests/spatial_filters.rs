@@ -368,7 +368,7 @@ fn every_row_and_ranked_residual_reports_the_unreadable_stored_row() {
     let observed = complete(db.read(std::slice::from_ref(&count), Some(at), &ScopeFilter::Unrestricted, 1 << 24, Timestamp(20), None)).unwrap();
     let held = observed.recorded_answers.into_iter().next().flatten().unwrap();
     count.shape = Shape::CountContributors(rtdb_typed_model::count_contributors::Request {
-        handle: held.sealed, answer_recipe: held.recipe, columns: ["body".into()].into(), after: None,
+        witness: held, columns: ["body".into()].into(), after: None,
     });
     let unit = Filter::Contains { column: Column::Units, value: Value::Binary(b"unit/subject".to_vec()) };
     damage_location(&mut db, &row);

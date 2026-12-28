@@ -5,7 +5,7 @@ mod engine_equivalence;
 use engine_equivalence::{Followed, Page, Reference};
 use rtdb_typed_model::{
     changes::{ChangeCursor, ChangeLimits, Changes, Selected}, interest::Selection, query::Query,
-    recorded_answer::AnswerObservation, submit::{Evidence, Guard, Submit},
+    read::QueryWitness, submit::{Evidence, Guard, Submit},
 };
 use rtdb_typed_engine::read::AnswerWitness;
 use rtdb_embedded::reference::{Model, Watch, PinTrace};
@@ -45,7 +45,7 @@ impl Reference for Embedded {
         Ok(Page {
             cut: read.cut,
             answer: read.result.answers.pop().unwrap().answer,
-            recorded: read.recorded_answers.into_iter().map(|held| held.map(AnswerObservation::guard)).collect(),
+            recorded: read.recorded_answers.into_iter().map(|held| held.map(QueryWitness::guard)).collect(),
         })
     }
 
@@ -66,7 +66,7 @@ impl Reference for Embedded {
     }
 
     fn watch(&self, held: &Guard, scope: &ScopeFilter) -> Watch {
-        let Guard::Answer { sealed, recipe } = held else { panic!("a guard over an answer") };
+        let Guard::Query(rtdb_typed_model::read::QueryWitness { sealed, recipe }) = held else { panic!("a guard over an answer") };
         self.0.watch(sealed, recipe, scope).unwrap()
     }
 

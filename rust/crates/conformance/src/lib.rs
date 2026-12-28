@@ -210,7 +210,7 @@ pub struct Read {
     pub position: u64,
     pub answer: ReadAnswer,
     pub witness: Option<Vec<u8>>,
-    pub recorded_answer: Option<rtdb_client_api::AnswerObservation>,
+    pub query_witness: Option<rtdb_client_api::QueryWitness>,
     pub count_contributors: Option<ContributorPage>,
 }
 
@@ -299,7 +299,7 @@ pub struct Stage {
 /// Native probes for the memory and protocol tests, including operations outside Database.
 pub trait Runner {
     fn total_frame(live_at: Timestamp, moving_valid_time: bool) -> query::Shape;
-    fn contributor_request(held: rtdb_client_api::AnswerObservation, columns: BTreeSet<String>, after: Option<ContributorCursor>) -> query::Shape;
+    fn contributor_request(held: rtdb_client_api::QueryWitness, columns: BTreeSet<String>, after: Option<ContributorCursor>) -> query::Shape;
     fn submit(&mut self, batch: &Batch) -> impl Future<Output = Result<Decision>>;
     fn read(
         &mut self,
@@ -336,7 +336,7 @@ struct Observations {
     receipts: BTreeMap<Mark, Receipt>,
     stages: BTreeMap<Mark, ([u8; 32], (u64, u64, u32))>,
     witnesses: BTreeMap<Mark, Vec<u8>>,
-    answers: BTreeMap<Mark, rtdb_client_api::AnswerObservation>,
+    answers: BTreeMap<Mark, rtdb_client_api::QueryWitness>,
 }
 
 impl Observations {
@@ -502,7 +502,7 @@ impl Observations {
             Evidence::RecordedRead { query, save } => {
                 let read = runner.read(Database::Parent, None, query).await?;
                 self.answer(read.answer, expected);
-                let held = read.recorded_answer.expect("the complete read records its answer");
+                let held = read.query_witness.expect("the complete read records its answer");
                 assert!(self.answers.insert(*save, held).is_none());
             }
             Evidence::CountContributors { query, at, columns, after } => {
@@ -515,7 +515,7 @@ impl Observations {
     async fn answer_guard(&mut self, runner: &mut impl Runner, query: &Query,
         intervening: &Batch, check: &Batch, expected: &Expected) -> Result<()> {
         let read = runner.read(Database::Parent, None, query).await?;
-        let sealed = read.recorded_answer.expect("the complete read records its answer");
+        let sealed = read.query_witness.expect("the complete read records its answer");
         let written = runner.submit(intervening).await?;
         assert!(checks::applied_position(&written).is_some(), "{written:?}");
         let mut check = check.clone();
@@ -548,7 +548,7 @@ impl Observations {
         let original = runner.read(Database::Parent, Some(at), query).await?;
         assert!(checks::count_origin(&original.answer, *count, original.position, at,
             original.count_contributors.is_some()));
-        let held = original.recorded_answer.expect("the count has a recorded answer");
+        let held = original.query_witness.expect("the count has a recorded answer");
         let mut query = query.clone();
         query.shape = R::contributor_request(held, columns.clone(), after.clone());
         let read = runner.read(Database::Parent, Some(at), &query).await?;

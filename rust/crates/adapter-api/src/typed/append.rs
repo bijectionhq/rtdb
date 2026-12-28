@@ -117,7 +117,7 @@ fn guard(guard: &proto::Guard) -> Result<(), AppendEnvelopeError> {
     let predicate = match &guard.guard {
         Some(Guard::Unchanged(unchanged)) => unchanged.predicate.as_ref(),
         Some(Guard::Absent(predicate)) => Some(predicate),
-        Some(Guard::Answer(_)) => {
+        Some(Guard::Query(_)) => {
             return operation_bytes(
                 guard
                     .encoded_len()
@@ -193,10 +193,9 @@ fn arm_erases(request: &crate::v1::TransactRequest) -> impl Iterator<Item = &pro
 }
 
 fn answer_recipe_bytes(guard: &proto::Guard) -> usize {
-    if matches!(&guard.guard, Some(proto::guard::Guard::Answer(_))) {
-        guard.answer_recipe.len()
-    } else {
-        0
+    match &guard.guard {
+        Some(proto::guard::Guard::Query(witness)) => witness.recipe.len(),
+        _ => 0,
     }
 }
 
@@ -447,8 +446,9 @@ mod tests {
     fn a_submit_recipe_leaves_its_framing_on_the_larger_envelope() {
         let request = crate::v1::TransactRequest {
             guards: vec![proto::Guard {
-                guard: Some(proto::guard::Guard::Answer(Bytes::from_static(&[1]))),
-                answer_recipe: Bytes::from_static(&[2; 7]),
+                guard: Some(proto::guard::Guard::Query(proto::QueryWitness {
+                    token: Bytes::from_static(&[1]), recipe: Bytes::from_static(&[2; 7]),
+                })),
             }],
             ..Default::default()
         };

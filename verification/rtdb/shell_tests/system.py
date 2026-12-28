@@ -1349,7 +1349,7 @@ class SystemShellTests(ShellCase):
             (agreement, "Dependency::Derived(_) => FootprintEvidence::Derived", "Dependency::Derived(_) => FootprintEvidence::PartitionWide"),
             (agreement, "permits_footprint(unwitnessed, dependency)", "permits_footprint(unwitnessed, None)"),
             (records, "wire.count_contributors.is_some()", "false"),
-            (records, "component.answer_recipe.len()", "0"),
+            (records, "component.witness.as_ref()", "None"),
             (records, "std::iter::once(answer).chain(components)", "std::iter::once(answer)"),
         ):
             self.check_rejected_replacements("adapter-read-witness", law, original, (mutant,))

@@ -9,7 +9,7 @@ use {
 };
 use rtdb_index_witness::witness::WitnessEvidence;
 use rtdb_tx::transact::AnswerHolds as _;
-use rtdb_typed_model::{query::SectionCursor, recorded_answer::{AnswerErasure, AnswerObservation}};
+use rtdb_typed_model::{query::SectionCursor, recorded_answer::AnswerErasure, read::QueryWitness};
 use rtdb_typed_engine::recorded_answer::RecordedAnswer;
 use rtdb_token_issuer::{self as tokens, TokenIssuer};
 use rtdb_unit_store::ephemeral::EphemeralCustody;
@@ -109,9 +109,9 @@ impl ReadTokens {
     pub(crate) async fn open_count_answer(
         &self, request: &rtdb_typed_model::count_contributors::Request, budget: &mut impl rtdb_budget::admission::Admission,
     ) -> Result<RecordedAnswer> {
-        let address = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), GuardToken::open(&request.handle)?).await?;
+        let address = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), GuardToken::open(&request.witness.sealed)?).await?;
         let handle = AnswerHandle::from_bytes(&address)?;
-        let recipe = tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), &request.answer_recipe).await?;
+        let recipe = tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), &request.witness.recipe).await?;
         let retained = self.answers.redeem(handle).await?;
         budget.charge(retained.len().saturating_mul(4) as u64)?;
         RecordedAnswer::open_recorded(handle, &retained, &recipe)
@@ -133,7 +133,7 @@ impl ReadTokens {
 
     pub(crate) async fn seal_answer(
         &self, admission: &mut rtdb_reclaim_ledger::held_answers::WitnessBatch, evidence: &RecordedAnswer,
-    ) -> Result<AnswerObservation> {
+    ) -> Result<QueryWitness> {
         if !self.is_own(evidence.witness().cut().basis.database_id()) {
             return Err(AnswerReadToken::invalid());
         }
@@ -143,7 +143,7 @@ impl ReadTokens {
         self.answers.home.hold(admission, handle, body).await?;
         let sealed = GuardToken::sealed(issuer.seal_read_token::<AnswerReadToken>(&handle.to_bytes())?).encode();
         issuer.check_readable().await?;
-        Ok(AnswerObservation { sealed, recipe })
+        Ok(QueryWitness { sealed, recipe })
     }
 
     pub async fn seal_section_cursor(&self, cursor: &SectionCursor) -> Result<Vec<u8>> {

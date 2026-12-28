@@ -1133,7 +1133,13 @@ fn decode_strict_scan_shape(scan: &proto::query::StrictScan) -> Result<Shape, St
 fn decode_shape_meta_or_agg(wire: &proto::query::Shape) -> Result<Shape, Status> {
     use proto::query::Shape as Wire;
     Ok(match wire {
-        Wire::CountContributors(r) => Shape::CountContributors(rtdb_typed_model::count_contributors::Request { handle: r.handle.to_vec(), answer_recipe: r.answer_recipe.to_vec(), columns: r.columns.iter().cloned().collect(), after: r.after.as_ref().map(answer::contributor_position_from_wire).transpose()? }),
+        Wire::CountContributors(r) => {
+            let witness = r.witness.as_ref().ok_or_else(|| invalid("missing count witness"))?;
+            Shape::CountContributors(rtdb_typed_model::count_contributors::Request {
+                witness: rtdb_typed_model::read::QueryWitness { sealed: witness.token.to_vec(), recipe: witness.recipe.to_vec() }, columns: r.columns.iter().cloned().collect(),
+                after: r.after.as_ref().map(answer::contributor_position_from_wire).transpose()?,
+            })
+        }
         Wire::Aggregate(a) => Shape::Aggregate { group_by: a.group_by.clone(), measures: a.measures.iter().map(decode_aggregate_measure).collect::<Result<_, _>>()? },
         Wire::CompleteGroups(a) => Shape::CompleteGroups { group_by: a.group_by.clone(), measures: a.measures.iter().map(decode_aggregate_measure).collect::<Result<_, _>>()? },
         Wire::Total(total) => decode_total_shape(total)?,
@@ -1861,9 +1867,6 @@ pub fn submit_rows_columnar(
 
 pub fn guard(wire: &proto::Guard) -> Result<rtdb_typed_model::submit::Guard, Status> {
     use proto::guard::Guard;
-    if !step::guard_recipe_consistent(wire.answer_recipe.is_empty(), matches!(&wire.guard, Some(Guard::Answer(_)))) {
-        return Err(invalid("a replay recipe accompanies an answer guard"));
-    }
     match &wire.guard {
         Some(Guard::Unchanged(unchanged)) => Ok(rtdb_typed_model::submit::Guard::Unchanged {
             predicate: predicate(unchanged.predicate.as_ref())?,
@@ -1871,9 +1874,9 @@ pub fn guard(wire: &proto::Guard) -> Result<rtdb_typed_model::submit::Guard, Sta
         }),
         Some(Guard::Absent(selection)) => Ok(rtdb_typed_model::submit::Guard::Absent { predicate: predicate(Some(selection))? }),
         Some(Guard::Witnessed(sealed)) => Ok(rtdb_typed_model::submit::Guard::Witnessed { sealed: sealed.to_vec() }),
-        Some(Guard::Answer(sealed)) => Ok(rtdb_typed_model::submit::Guard::Answer {
-            sealed: sealed.to_vec(), recipe: wire.answer_recipe.to_vec(),
-        }),
+        Some(Guard::Query(witness)) => Ok(rtdb_typed_model::read::QueryWitness {
+            sealed: witness.token.to_vec(), recipe: witness.recipe.to_vec(),
+        }.guard()),
         None => Err(invalid("missing adapter guard")),
     }
 }

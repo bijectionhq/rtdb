@@ -234,21 +234,19 @@ pub fn selection_to_wire(selection: &Selection) -> proto::Selection {
 }
 
 pub fn guard_to_wire(guard: &Guard) -> Result<proto::Guard, rtdb_wire::status::Status> {
-    use encode_step::GuardFields;
     use proto::guard::Guard as Wire;
-    let fields = match guard {
-        Guard::Absent { predicate } => GuardFields::Predicate(Wire::Absent(predicate_to_wire(predicate))),
-        Guard::Unchanged { predicate, since } => GuardFields::Predicate(Wire::Unchanged(proto::Unchanged {
-            predicate: Some(predicate_to_wire(predicate)),
-            since: *since,
-        })),
-        Guard::Witnessed { sealed } => GuardFields::Witnessed(Wire::Witnessed(Bytes::copy_from_slice(sealed))),
-        Guard::Answer { sealed, recipe } => GuardFields::Answer(Wire::Answer(Bytes::copy_from_slice(sealed)), recipe),
-        Guard::Global { .. } => GuardFields::Global,
+    let guard = match guard {
+        Guard::Absent { predicate } => Wire::Absent(predicate_to_wire(predicate)),
+        Guard::Unchanged { predicate, since } => Wire::Unchanged(proto::Unchanged {
+            predicate: Some(predicate_to_wire(predicate)), since: *since,
+        }),
+        Guard::Witnessed { sealed } => Wire::Witnessed(Bytes::copy_from_slice(sealed)),
+        Guard::Query(rtdb_typed_model::read::QueryWitness { sealed, recipe }) => Wire::Query(proto::QueryWitness {
+            token: Bytes::copy_from_slice(sealed), recipe: Bytes::copy_from_slice(recipe),
+        }),
+        Guard::Global { .. } => return Err(invalid("a guard on a typed global is judged only by the embedded library")),
     };
-    let (guard, recipe) = encode_step::guard_fields(fields)
-        .ok_or_else(|| invalid("a guard on a typed global is judged only by the embedded library"))?;
-    Ok(proto::Guard { guard: Some(guard), answer_recipe: Bytes::copy_from_slice(recipe) })
+    Ok(proto::Guard { guard: Some(guard) })
 }
 
 fn projection_to_wire(project: &Projection) -> proto::Projection {
@@ -535,7 +533,9 @@ fn summary_shape(shape: &Shape) -> Option<proto::query::Shape> {
         Shape::Count => q::Shape::Count(proto::Empty {}),
         Shape::CompleteCount => q::Shape::CompleteCount(proto::Empty {}),
         Shape::CountContributors(request) => q::Shape::CountContributors(q::CountContributors {
-            handle: Bytes::copy_from_slice(&request.handle), answer_recipe: Bytes::copy_from_slice(&request.answer_recipe),
+            witness: Some(proto::QueryWitness {
+                token: Bytes::copy_from_slice(&request.witness.sealed), recipe: Bytes::copy_from_slice(&request.witness.recipe),
+            }),
             columns: request.columns.iter().cloned().collect(),
             after: request.after.as_ref().map(super::answer::contributor_position_to_wire),
         }),
@@ -657,12 +657,12 @@ mod tests {
         use rtdb_storage_encoding::coord::Version;
 
         let sealed = vec![1, 2];
-        let answer = guard_to_wire(&Guard::Answer { sealed: sealed.clone(), recipe: vec![3, 4] }).unwrap();
-        assert_eq!(answer.guard, Some(Wire::Answer(Bytes::from_static(&[1, 2]))));
-        assert_eq!(answer.answer_recipe.as_ref(), &[3, 4]);
+        let answer = guard_to_wire(&Guard::Query(rtdb_typed_model::read::QueryWitness { sealed: sealed.clone(), recipe: vec![3, 4] })).unwrap();
+        assert_eq!(answer.guard, Some(Wire::Query(proto::QueryWitness {
+            token: Bytes::from_static(&[1, 2]), recipe: Bytes::from_static(&[3, 4]),
+        })));
         let witnessed = guard_to_wire(&Guard::Witnessed { sealed }).unwrap();
         assert_eq!(witnessed.guard, Some(Wire::Witnessed(Bytes::from_static(&[1, 2]))));
-        assert!(witnessed.answer_recipe.is_empty());
         assert!(guard_to_wire(&Guard::Global { record: GlobalRef::Named(vec![5]), generation: Version(1) }).is_err());
     }
 

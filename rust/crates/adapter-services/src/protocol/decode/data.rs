@@ -1413,8 +1413,7 @@ mod tests {
                 ..Default::default()
             }),
             shape: Some(proto::query::Shape::CountContributors(proto::query::CountContributors {
-                handle: Bytes::from_static(b"witness"),
-                answer_recipe: Bytes::from_static(b"recipe"),
+                witness: Some(proto::QueryWitness { token: Bytes::from_static(b"witness"), recipe: Bytes::from_static(b"recipe") }),
                 columns: vec!["source".into()],
                 after: None,
             })),

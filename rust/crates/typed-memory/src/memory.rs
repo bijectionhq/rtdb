@@ -23,7 +23,7 @@ use rtdb_typed_model::{
     index_projection::{index_targets, maintained_keys, staged_projections, Image},
     interest::{IndexedSelection, Selection}, judge::{judge_step::{retry_route, RetryRoute}, BatchOutcome},
     model::{Defined, Row, TableName, ValidTime}, query::{Query, Shape},
-    read::AdapterOrigin, recorded_answer::{AnswerErasure, AnswerObservation}, reservation::{self, AfterConflict},
+    read::{AdapterOrigin, QueryWitness}, recorded_answer::AnswerErasure, reservation::{self, AfterConflict},
     submit::{ChangeError, Evidence, ExpiryEntry, Guard, Head, IndexedGuardBasis, IndexedGuardError, IndexedGuardSelection, Mutation, Recorded, Refusal, RetainedReceipt, SWEEP_PAGE_SIZE, Submit, TableChanges, UnitVersion, Write},
 };
 use rtdb_typed_engine::{
@@ -159,8 +159,8 @@ pub struct MemoryRead {
     pub cut: TimedCut,
     pub result: ReadResult,
     pub witnesses: Vec<Option<Vec<u8>>>,
-    pub recorded_answers: Vec<Option<AnswerObservation>>,
-    pub fuse_records: BTreeMap<usize, Vec<Option<AnswerObservation>>>,
+    pub recorded_answers: Vec<Option<QueryWitness>>,
+    pub fuse_records: BTreeMap<usize, Vec<Option<QueryWitness>>>,
     /// The read's cut evidence, which a client judges with the one verifier (`rtdb_frame_evidence::certificate::judge`, R79 §3.3):
     /// always [`CutEvidence::Embedded`]. Use [`MemoryDatabase::admit_read`] to check local issuance.
     pub evidence: CutEvidence,

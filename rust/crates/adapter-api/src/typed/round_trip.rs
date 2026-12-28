@@ -353,7 +353,7 @@ fn codec_round_trips_every_typed_query_shape() {
         Shape::CompleteCount,
         Shape::CompleteGroups { group_by: vec!["body".into()], measures: vec![Measure::Count] },
         Shape::CountContributors(rtdb_typed_model::count_contributors::Request {
-            handle: vec![1], answer_recipe: vec![2], columns: BTreeSet::from(["name".into()]),
+            witness: rtdb_typed_model::read::QueryWitness { sealed: vec![1], recipe: vec![2] }, columns: BTreeSet::from(["name".into()]),
             after: Some(rtdb_typed_model::count_contributors::Position {
                 key: rtdb_storage_encoding::row_key::row_key(b"place", b"row"), valid_from: -9, delivered: 128,
             }),
@@ -689,7 +689,7 @@ fn decimal_totals_round_trip_their_declaration_rows_and_wire_coefficients() {
     assert_eq!(rows::decode_untyped(&ipc).unwrap(), [row]);
 
     let reply = DecodedAnswer {
-        answer: Answer::Total { count: 2, sums: vec![i128::MIN] }, section_footprint: None, recorded_answer: None, answer_recipe: Bytes::new(), count_contributors: None, row_system_from: None, unwitnessed: false,
+        answer: Answer::Total { count: 2, sums: vec![i128::MIN] }, section_footprint: None, witness: None, count_contributors: None, row_system_from: None, unwitnessed: false,
     };
     let wire = protobuf(answer_to_wire(&def, &reply).unwrap());
     let Some(proto::answer::Answer::Total(total)) = &wire.answer else { panic!("expected a total") };
@@ -703,11 +703,11 @@ fn a_decoded_answer_preserves_its_seal_on_the_wire() {
     let sealed = bytes::Bytes::from_static(b"opaque recorded answer");
     let wire = proto::Answer {
         answer: Some(proto::answer::Answer::Count(7)),
-        recorded_answer: sealed.clone(), answer_recipe: Bytes::from_static(b"opaque replay input"), count_contributors: None,
+        witness: Some(proto::QueryWitness { token: sealed.clone(), recipe: Bytes::from_static(b"opaque replay input") }), count_contributors: None,
         summary_footprint: None,
     };
     let decoded = answer(&def, &protobuf(wire.clone())).unwrap();
-    assert_eq!(decoded.recorded_answer.as_ref(), Some(&sealed));
+    assert_eq!(decoded.witness.as_ref().map(|witness| &witness.token), Some(&sealed));
     assert_eq!(protobuf(answer_to_wire(&def, &decoded).unwrap()), wire);
 }
 
@@ -731,7 +731,7 @@ fn a_held_count_contributor_page_round_trips_its_projection_and_occurrence() {
         }),
     };
     let reply = DecodedAnswer {
-        answer: Answer::Count(2), section_footprint: None, recorded_answer: None, answer_recipe: Bytes::new(),
+        answer: Answer::Count(2), section_footprint: None, witness: None,
         count_contributors: Some(Page {
             contributors: vec![projected],
             next: Some(rtdb_typed_model::count_contributors::Position {
@@ -762,7 +762,7 @@ fn a_count_contributor_digest_round_trips_with_its_derived_witness() {
         count_contributor_digest: Some([9; 32]),
         aggregate_contributor_digest: None,
     };
-    let reply = DecodedAnswer { answer: Answer::Count(3), section_footprint: Some(footprint), recorded_answer: None, answer_recipe: Bytes::new(), count_contributors: None, row_system_from: None, unwitnessed: false };
+    let reply = DecodedAnswer { answer: Answer::Count(3), section_footprint: Some(footprint), witness: None, count_contributors: None, row_system_from: None, unwitnessed: false };
     let mut wire = protobuf(answer_to_wire(&def, &reply).unwrap());
     assert_eq!(answer(&def, &wire).unwrap(), reply);
     wire.summary_footprint.as_mut().unwrap().count_contributor_digest = Some(Bytes::from_static(b"short"));
@@ -781,14 +781,14 @@ fn an_unwitnessed_answer_says_so_and_presents_nothing() {
     };
     for value in [Answer::Count(3), Answer::Groups(Vec::new())] {
         let reply = DecodedAnswer {
-            answer: value, section_footprint: Some(footprint.clone()), recorded_answer: None, answer_recipe: Bytes::new(),
+            answer: value, section_footprint: Some(footprint.clone()), witness: None,
             count_contributors: None, row_system_from: None, unwitnessed: true,
         };
         let wire = protobuf(answer_to_wire(&def, &reply).unwrap());
         assert!(matches!(wire.summary_footprint.as_ref().unwrap().dependency, Some(Dependency::Unwitnessed(_))));
         assert_eq!(answer(&def, &wire).unwrap(), reply);
 
-        let recorded = proto::Answer { recorded_answer: Bytes::from_static(b"handle"), ..wire.clone() };
+        let recorded = proto::Answer { witness: Some(proto::QueryWitness { token: Bytes::from_static(b"handle"), ..Default::default() }), ..wire.clone() };
         assert!(answer(&def, &recorded).is_err());
         let mut digest = wire;
         digest.summary_footprint.as_mut().unwrap().count_contributor_digest = Some(Bytes::from_static(&[9; 32]));
@@ -806,8 +806,7 @@ fn aggregate_contributor_evidence_requires_a_complete_value_witness() {
             text_scores_may_be_sampled: false,
             count_contributor_digest: None, aggregate_contributor_digest: Some([9; 32]),
         };
-        let reply = DecodedAnswer { answer: value, section_footprint: Some(footprint), recorded_answer: None,
-            answer_recipe: Bytes::new(), count_contributors: None, row_system_from: None, unwitnessed: false };
+        let reply = DecodedAnswer { answer: value, section_footprint: Some(footprint), witness: None, count_contributors: None, row_system_from: None, unwitnessed: false };
         let mut wire = protobuf(answer_to_wire(&def, &reply).unwrap());
         assert_eq!(answer(&def, &wire).unwrap(), reply);
         wire.summary_footprint.as_mut().unwrap().aggregate_contributor_digest = Some(Bytes::from_static(b"short"));
@@ -924,7 +923,7 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
         let reply = DecodedAnswer {
             answer: body,
             section_footprint,
-            recorded_answer: None, answer_recipe: Bytes::new(), count_contributors: None, row_system_from: None, unwitnessed: false,
+            witness: None, count_contributors: None, row_system_from: None, unwitnessed: false,
         };
         assert_eq!(
             answer(&def, &protobuf(answer_to_wire(&def, &reply).unwrap())).unwrap(),
@@ -1103,8 +1102,7 @@ fn remaining_answer_payloads_stream_and_preserve_legacy_compat() {
     let groups_reply = DecodedAnswer {
         answer: Answer::Groups(groups_val.clone()),
         section_footprint: None,
-        recorded_answer: None,
-        answer_recipe: Bytes::new(),
+        witness: None,
         count_contributors: None,
         row_system_from: None, unwitnessed: false,
     };
@@ -1174,8 +1172,7 @@ fn remaining_answer_payloads_stream_and_preserve_legacy_compat() {
             footprints: vec![footprint_a, footprint_b],
         },
         section_footprint: None,
-        recorded_answer: None,
-        answer_recipe: Bytes::new(),
+        witness: None,
         count_contributors: None,
         row_system_from: None, unwitnessed: false,
     };
@@ -1242,8 +1239,7 @@ fn remaining_answer_payloads_stream_and_preserve_legacy_compat() {
     let empty_cc_reply = DecodedAnswer {
         answer: Answer::Count(0),
         section_footprint: None,
-        recorded_answer: None,
-        answer_recipe: Bytes::new(),
+        witness: None,
         count_contributors: Some(Page { contributors: Vec::new(), next: None, charge: 0 }),
         row_system_from: None, unwitnessed: false,
     };
@@ -1254,8 +1250,7 @@ fn remaining_answer_payloads_stream_and_preserve_legacy_compat() {
     let full_cc_reply = DecodedAnswer {
         answer: Answer::Count(2),
         section_footprint: None,
-        recorded_answer: None,
-        answer_recipe: Bytes::new(),
+        witness: None,
         row_system_from: None, unwitnessed: false,
         count_contributors: Some(Page {
             contributors: vec![

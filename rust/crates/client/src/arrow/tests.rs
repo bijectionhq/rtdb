@@ -368,7 +368,7 @@ fn unwitnessed_answers_cannot_hide_a_recipe_in_a_fusion_component() {
     assert!(answer.agrees_on_witness(true));
     answer.answer = Some(Answer::Fused(wire::answer::Fused {
         components: vec![wire::answer::fused::Component {
-            answer_recipe: Bytes::from_static(b"recipe"),
+            witness: Some(wire::QueryWitness { recipe: Bytes::from_static(b"recipe"), ..Default::default() }),
             ..Default::default()
         }],
         ..Default::default()

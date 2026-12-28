@@ -46,7 +46,7 @@ fn size(item: &impl serde::Serialize) -> usize { step::measured(bincode::seriali
 fn guard_charge(guard: &Guard) -> GuardCharge {
     let bytes = size(guard);
     match guard {
-        Guard::Answer { recipe, .. } => GuardCharge::Answer { bytes, recipe: recipe.len() },
+        Guard::Query(witness) => GuardCharge::Answer { bytes, recipe: witness.recipe.len() },
         Guard::Unchanged { .. } | Guard::Absent { .. } => GuardCharge::Predicate { bytes },
         Guard::Witnessed { .. } | Guard::Global { .. } => GuardCharge::Record { bytes },
     }
@@ -129,11 +129,11 @@ mod tests {
     #[test]
     fn answer_recipes_share_one_allowance_even_for_a_larger_batch() {
         let mut request = batch();
-        request.guards.push(Guard::Answer { sealed: vec![1], recipe: vec![0; TOTAL_BYTES - 1] });
-        request.guards.push(Guard::Answer { sealed: vec![2], recipe: vec![0] });
+        request.guards.push(Guard::Query(crate::read::QueryWitness { sealed: vec![1], recipe: vec![0; TOTAL_BYTES - 1] }));
+        request.guards.push(Guard::Query(crate::read::QueryWitness { sealed: vec![2], recipe: vec![0] }));
         assert_eq!(request.local_plan(false), SubmissionPlan::Inline);
         assert_eq!(request.local_plan(true), SubmissionPlan::Inline);
-        request.guards.push(Guard::Answer { sealed: vec![3], recipe: vec![0] });
+        request.guards.push(Guard::Query(crate::read::QueryWitness { sealed: vec![3], recipe: vec![0] }));
         assert_eq!(request.local_plan(false), SubmissionPlan::Exceeded);
     }
 

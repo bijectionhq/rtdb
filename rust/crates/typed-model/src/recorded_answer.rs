@@ -144,19 +144,6 @@ impl AnswerErasure {
     }
 }
 
-/// The handle and the caller's replay input. Only the handle is in the token envelope.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AnswerObservation {
-    pub sealed: Vec<u8>,
-    pub recipe: Vec<u8>,
-}
-
-impl AnswerObservation {
-    pub fn guard(self) -> crate::submit::Guard {
-        crate::submit::Guard::Answer { sealed: self.sealed, recipe: self.recipe }
-    }
-}
-
 pub const HELD_ENCODING: &[u8] = b"rtdb.held-answer\x04";
 pub const AGGREGATE_PAGE_ENCODING: &[u8] = b"rtdb.held-answer.aggregate\x04";
 pub const LIVE_AGGREGATE_ENCODING: &[u8] = b"rtdb.held-answer.live-aggregate\x01";

@@ -299,7 +299,6 @@ async fn submit_refusals_report_only_the_work_this_attempt_reached() {
     let bad_guard = |tag, report_work| rtdb_adapter_api::v1::TransactRequest {
         guards: vec![proto::Guard {
             guard: Some(proto::guard::Guard::Witnessed(Bytes::from_static(b"invalid"))),
-            answer_recipe: Bytes::new(),
         }],
         conditions: 1,
         report_work,

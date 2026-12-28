@@ -183,8 +183,8 @@ message Answer {
     message Component {
       ReadFootprint footprint = 1;
       VectorServed served = 2;
-      bytes recorded_answer = 3;
-      bytes answer_recipe = 4;
+      reserved 3, 4;
+      QueryWitness witness = 6;
       // The component ranked more hits than its 128, so a hit it would rank lower is absent from the fusion.
       optional bool truncated = 5;
     }
@@ -221,10 +221,9 @@ message Answer {
   }
   // Present for a section-served or witnessed count, group aggregate or total.
   ReadFootprint summary_footprint = 22;
-  // Authenticated logical answer of a supported complete read. Use it unchanged in Guard.answer.
-  bytes recorded_answer = 24;
-  // Replay input to echo with recorded_answer in Guard.answer_recipe.
-  bytes answer_recipe = 26;
+  reserved 24, 26;
+  // Echo the entire dependency in Guard.query or Query.CountContributors.
+  QueryWitness witness = 32;
   // Metadata for this Count or Count fragment on explicit held redemption.
   CountContributorPage count_contributors = 27;
 }

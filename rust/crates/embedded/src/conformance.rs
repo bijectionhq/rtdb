@@ -154,12 +154,12 @@ impl Runner for Memory {
     }
 
     fn contributor_request(
-        held: rtdb_client_api::AnswerObservation, columns: std::collections::BTreeSet<String>,
+        held: rtdb_client_api::QueryWitness, columns: std::collections::BTreeSet<String>,
         after: Option<rtdb_conformance::ContributorCursor>,
     ) -> rtdb_client_api::query::Shape {
         use rtdb_typed_model::count_contributors::{Position, Request};
         rtdb_client_api::query::Shape::CountContributors(Request {
-            handle: held.sealed, answer_recipe: held.recipe, columns,
+            witness: held, columns,
             after: after.map(|cursor| Position { key: cursor.key, valid_from: cursor.valid_from, delivered: cursor.delivered }),
         })
     }
@@ -222,7 +222,7 @@ impl Runner for Memory {
                     position: at.unwrap_or(head),
                     answer,
                     witness: None,
-                    recorded_answer: None,
+                    query_witness: None,
                     count_contributors: None,
                 });
             }
@@ -238,7 +238,7 @@ impl Runner for Memory {
             position: read.cut.basis.position(),
             answer,
             witness: read.witnesses.into_iter().next().flatten(),
-            recorded_answer: read.recorded_answers.into_iter().next().flatten(),
+            query_witness: read.recorded_answers.into_iter().next().flatten(),
             count_contributors,
         })
     }

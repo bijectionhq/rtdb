@@ -75,6 +75,19 @@ impl From<Read> for Query {
     }
 }
 
+/// A query dependency and its authenticated replay input, carried as a unit.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct QueryWitness {
+    pub sealed: Vec<u8>,
+    pub recipe: Vec<u8>,
+}
+
+impl QueryWitness {
+    pub fn guard(self) -> crate::submit::Guard {
+        crate::submit::Guard::Query(self)
+    }
+}
+
 /// One logical row key and the R57 cell the pool binds it to at the read cut.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RowCell {

@@ -545,7 +545,7 @@ impl HostedDatabase {
     }
 
     /// Columnar typed read honoring an optional caller `max_page_bytes` output ceiling, an expectation of versions
-    /// checked before the scan, and whether to record answers for `Guard::Answer` / `HeldAnswers`.
+    /// checked before the scan, and whether to record answers for `Guard::Query` / `HeldAnswers`.
     #[allow(clippy::too_many_arguments)]
     pub async fn adapter_read_columnar_bounded(
         &self, queries: impl Into<ReadBody>, at: Option<u64>, evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence,

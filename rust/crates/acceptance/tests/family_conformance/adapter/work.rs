@@ -111,7 +111,7 @@ impl Adapter {
             return Err("expected one read answer".into());
         };
         assert!(rules::unrecorded_count(answer.answer == expected.answer,
-            answer.recorded_answer.len(), answer.answer_recipe.len()));
+            answer.witness.as_ref().map_or(0, |w| w.token.len()), answer.witness.as_ref().map_or(0, |w| w.recipe.len())));
         assert!(answer.summary_footprint.iter().all(|footprint|
             matches!(footprint.dependency, Some(Dependency::Unwitnessed(_))) == unwitnessed));
         Ok(())
@@ -268,9 +268,9 @@ impl Adapter {
 
         let per_operation = SUBMIT_ENVELOPE.max_bytes_per_operation as usize;
         let guard = |recipe: usize| wire::Guard {
-            guard: Some(wire::guard::Guard::Answer(Bytes::from_static(&[1; 32]))),
-            answer_recipe: Bytes::from(vec![7; recipe]),
-            ..Default::default()
+            guard: Some(wire::guard::Guard::Query(wire::QueryWitness {
+                token: Bytes::from_static(&[1; 32]), recipe: Bytes::from(vec![7; recipe]),
+            })),
         };
         let (name, id, writer_epoch, scope) =
             (self.target.name.clone(), Bytes::copy_from_slice(&self.target.id), self.target.writer_epoch, self.scope);

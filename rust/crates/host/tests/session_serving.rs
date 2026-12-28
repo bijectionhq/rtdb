@@ -4708,7 +4708,7 @@ async fn a_batch_never_prunes_what_a_recorded_answer_depends_on() {
         epoch, [4; 32], request, None, DecisionScope::unrestricted(), &cancel,
     );
     let mut retry = 10;
-    let mut guarded = |answer: &rtdb_typed_model::recorded_answer::AnswerObservation| {
+    let mut guarded = |answer: &rtdb_typed_model::read::QueryWitness| {
         retry += 1;
         let mut request = typed_submit(driver.database_id(), retry, Vec::new());
         request.guards.push(answer.clone().guard());
@@ -6884,7 +6884,7 @@ async fn a_repeat_is_answered_from_its_receipt_after_the_answer_of_its_guard_end
 
     let send = |retry| {
         let mut submit = typed_submit(writer.database_id(), retry, vec![note_write(b"written once", Some("effect"))]);
-        submit.guards = vec![Guard::Answer { sealed: held.sealed.clone(), recipe: held.recipe.clone() }];
+        submit.guards = vec![held.clone().guard()];
         let writer = Arc::clone(&writer);
         async move { writer.adapter_submit(epoch, [4; 32], submit, None, DecisionScope::unrestricted()).await.unwrap().0 }
     };

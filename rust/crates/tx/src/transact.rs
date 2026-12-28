@@ -178,7 +178,7 @@ async fn open_adapter_guards(
                 charge_opening();
                 adapter.witnesses.insert(sealed.clone(), opened);
             }
-            Guard::Answer { sealed, recipe } => {
+            Guard::Query(rtdb_typed_model::read::QueryWitness { sealed, recipe }) => {
                 let key = (sealed.clone(), rtdb_typed_engine::recorded_answer::recipe_digest(recipe));
                 if let Entry::Vacant(slot) = adapter.answers.entry(key) {
                     let opened = open_guard_answer(database, keys, answers, sealed, recipe, is_writer_bound).await;

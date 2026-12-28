@@ -319,11 +319,11 @@ pub async fn data_read(
             rtdb_adapter_api::v1::query_frame::Outcome::Lookup(_) | rtdb_adapter_api::v1::query_frame::Outcome::ArrowIpc(_) | rtdb_adapter_api::v1::query_frame::Outcome::Trailer(_) => panic!("unexpected query frame"),
             rtdb_adapter_api::v1::query_frame::Outcome::Page(page) => {
                 for answer in &mut page.answers {
-                    if !answer.recorded_answer.is_empty() {
-                        answer.recorded_answer = GuardToken::open(&answer.recorded_answer).expect("a guard token").to_vec().into();
+                    if let Some(witness) = &mut answer.witness {
+                        witness.token = GuardToken::open(&witness.token).expect("a guard token").to_vec().into();
+                        observe_answer_token::<AnswerReadToken>(&tokens, &mut witness.token);
+                        observe_answer_token::<AnswerRecipeToken>(&tokens, &mut witness.recipe);
                     }
-                    observe_answer_token::<AnswerReadToken>(&tokens, &mut answer.recorded_answer);
-                    observe_answer_token::<AnswerRecipeToken>(&tokens, &mut answer.answer_recipe);
                 }
                 for work in &mut page.work {
                     work.serve_ns = 0;

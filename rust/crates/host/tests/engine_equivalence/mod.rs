@@ -302,7 +302,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
     /// The answer at the head that `scope` reads, watched from there on.
     async fn watched(&self, scope: &ScopeFilter, query: &Query) -> (Answer<AdapterRow>, Watched<R::Watch>) {
         let (answer, held) = self.held(scope, query).await;
-        let Guard::Answer { sealed, recipe } = &held.hosted else { panic!("a guard over an answer") };
+        let Guard::Query(rtdb_typed_model::read::QueryWitness { sealed, recipe }) = &held.hosted else { panic!("a guard over an answer") };
         let head = self.hosted.adapter_witness_head().await.unwrap();
         let mut charge = MemoryBudget::new(1 << 20).try_reserve(0).unwrap();
         let (hosted, _) = self.hosted.read_tokens().open_held_answer_witness(

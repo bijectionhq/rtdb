@@ -120,7 +120,7 @@ class ProtocolsShellTests(ShellCase):
         evidence = "Typed answers check their local evidence before interpreting a description, section or ranked page"
         times = "A typed row answer checks system time cardinality before pairing rows and keeps a present empty column"
         for law, original, mutant in (
-            (evidence, "step::local_evidence(summary.is_some(), !wire.recorded_answer.is_empty())",
+            (evidence, "step::local_evidence(summary.is_some(), wire.witness.is_some())",
              "step::local_evidence(summary.is_some(), false)"),
             (evidence, "step::local_evidence(summary.is_some(), rows.resume.is_some())",
              "step::local_evidence(false, rows.resume.is_some())"),

@@ -868,7 +868,7 @@ mod tests {
             ..Default::default()
         };
         let early = prost::Message::encoded_len(&page) as u64;
-        page.answers[1].answer_recipe = vec![1; 128].into();
+        page.answers[1].witness = Some(proto::QueryWitness { recipe: vec![1; 128].into(), ..Default::default() });
         let exact = prost::Message::encoded_len(&page) as u64;
         assert!(exact > early + 128);
         for cap in [early, exact - 1] {
@@ -890,7 +890,7 @@ mod tests {
             let mut charge = AnswerCharge::new(Some(cap));
             charge.materialized(&answer, None);
             assert!(charge.fits());
-            page.answers.push(proto::Answer { answer_recipe: vec![1; 128].into(), ..Default::default() });
+            page.answers.push(proto::Answer { witness: Some(proto::QueryWitness { recipe: vec![1; 128].into(), ..Default::default() }), ..Default::default() });
         }
         assert!(prost::Message::encoded_len(&page) as u64 > cap);
         assert!(bounded_read_page(page, MAX_GRPC_MESSAGE_BYTES as u64).is_ok());

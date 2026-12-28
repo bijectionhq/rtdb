@@ -84,9 +84,11 @@ fn count_requires_one_definition_matching_shape_cut_and_selection() {
 fn a_replayable_count_carries_both_handles_exactly_when_requested() {
     let (query, mut page) = count();
     assert!(admit(&query, &page, true, None).is_err());
-    page.answers[0].recorded_answer = Bytes::from_static(b"held");
+    page.answers[0].witness = Some(proto::QueryWitness::default());
+    assert!(admit(&query, &page, false, None).is_err());
+    page.answers[0].witness.as_mut().unwrap().token = Bytes::from_static(b"held");
     assert!(admit(&query, &page, true, None).is_err());
-    page.answers[0].answer_recipe = Bytes::from_static(b"operand");
+    page.answers[0].witness.as_mut().unwrap().recipe = Bytes::from_static(b"operand");
     admit(&query, &page, true, None).unwrap();
     assert!(admit(&query, &page, false, None).is_err());
     let header = Page::admit(DB, ReadAt::Head, [&query.predicate.table].into_iter(), false, true, &page).unwrap();
@@ -141,7 +143,7 @@ fn split_fusion_checks_spatial_reports_and_recording() {
         components: vec![
             proto::answer::fused::Component {
                 footprint: Some(footprint), truncated: Some(false),
-                recorded_answer: Bytes::from_static(b"held"), answer_recipe: Bytes::from_static(b"recipe"),
+                witness: Some(proto::QueryWitness { token: Bytes::from_static(b"held"), recipe: Bytes::from_static(b"recipe") }),
                 ..Default::default()
             },
             proto::answer::fused::Component { footprint: Some(archive), truncated: Some(false), ..Default::default() },
@@ -153,8 +155,9 @@ fn split_fusion_checks_spatial_reports_and_recording() {
     def.valid_mode = ValidMode::Period;
     page.definitions[0] = crate::typed::definition_to_wire(&def, None);
     assert!(admit(&query, &page, true, None).is_err());
-    fused.components[1].recorded_answer = Bytes::from_static(b"held");
-    fused.components[1].answer_recipe = Bytes::from_static(b"recipe");
+    fused.components[1].witness = Some(proto::QueryWitness {
+        token: Bytes::from_static(b"held"), recipe: Bytes::from_static(b"recipe"),
+    });
     page.answers[0].answer = Some(Wire::Fused(fused.clone()));
     admit(&query, &page, true, None).unwrap();
     fused.components[1].served = Some(Default::default());

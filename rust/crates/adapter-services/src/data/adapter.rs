@@ -843,8 +843,7 @@ impl ReadCall {
                 .map_err(|_| Reason::InvalidReadWitness(Default::default()))?;
             if let Some(record) = record {
                 let observation = read.hold_answer(tokens, record).await.map_err(|error| refusal_of(&error))?;
-                component.recorded_answer = observation.sealed.into();
-                component.answer_recipe = observation.recipe.into();
+                component.witness = Some(proto::QueryWitness { token: observation.sealed.into(), recipe: observation.recipe.into() });
             }
         }
         Ok(())
@@ -856,8 +855,7 @@ impl ReadCall {
         for (recorded, wire) in records.iter().zip(&mut page.answers) {
             if let Some(recorded) = recorded {
                 let observation = read.hold_answer(tokens, recorded).await.map_err(|error| refusal_of(&error))?;
-                wire.recorded_answer = observation.sealed.into();
-                wire.answer_recipe = observation.recipe.into();
+                wire.witness = Some(proto::QueryWitness { token: observation.sealed.into(), recipe: observation.recipe.into() });
             }
         }
         read.confirm_answers(tokens).await.map_err(|error| refusal_of(&error))?;
@@ -870,7 +868,7 @@ impl ReadCall {
         for ((answer, wire), witness) in read.answers.iter().zip(&page.answers).zip(witnesses) {
             let has_memberships = answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
                 .is_some_and(|footprint| footprint.memberships().next().is_some());
-            if adapter_step::post_confirm_witness_missing(redeems_count, witness.is_some(), wire.recorded_answer.is_empty(), has_memberships) {
+            if adapter_step::post_confirm_witness_missing(redeems_count, witness.is_some(), wire.witness.is_none(), has_memberships) {
                 return Err(Reason::InvalidReadWitness(Default::default()));
             }
         }
@@ -2041,20 +2039,21 @@ mod tests {
             let position = page.cut.as_ref().unwrap().position.unwrap();
             let shared = &page.answers[0];
             let independent = &page.answers[1];
-            assert!(independent.recorded_answer.is_empty());
+            assert!(independent.witness.is_none());
             let Some(proto::answer::Answer::Fused(separate)) = &independent.answer else { unreachable!() };
             assert_eq!(separate.components.len(), 2);
 
             let tokens = writer.read_tokens();
             let head = writer.adapter_witness_head().await.unwrap();
             let mut charge = cell.memory.try_reserve(0).unwrap();
-            for (sealed, recipe, table) in [
-                (&shared.recorded_answer, &shared.answer_recipe, "docs"),
-                (&separate.components[0].recorded_answer, &separate.components[0].answer_recipe, "docs"),
-                (&separate.components[1].recorded_answer, &separate.components[1].answer_recipe, "notes"),
+            for (dependency, table) in [
+                (&shared.witness, "docs"),
+                (&separate.components[0].witness, "docs"),
+                (&separate.components[1].witness, "notes"),
             ] {
+                let dependency = dependency.as_ref().unwrap();
                 let (witness, _) = tokens.open_held_answer_witness(
-                    sealed, Some(recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap(),
+                    &dependency.token, Some(&dependency.recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap(),
                 ).await.unwrap();
                 assert_eq!(witness.cut().basis.position(), position);
                 assert_eq!(witness.selection().table, TableName::new("app", table).unwrap());
@@ -2154,10 +2153,10 @@ mod tests {
             let mut replies = Arc::clone(&read).checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
             let page = replies.next().await.unwrap().unwrap();
             let shared = &page.answers[2];
-            assert!(!shared.recorded_answer.is_empty() && !shared.answer_recipe.is_empty());
+            assert!(shared.witness.as_ref().is_some_and(|w| !w.token.is_empty() && !w.recipe.is_empty()));
             let Some(proto::answer::Answer::Fused(inputs)) = &shared.answer else { unreachable!() };
             assert_eq!(inputs.components.len(), 2);
-            assert!(inputs.components.iter().all(|leg| leg.recorded_answer.is_empty() && leg.answer_recipe.is_empty()));
+            assert!(inputs.components.iter().all(|leg| leg.witness.is_none()));
             let without_handles = QueryRequest { record_answers: false, queries: vec![request.queries[2].clone()], ..request.clone() };
             assert!(matches!(Arc::clone(&read).checked_read(DecodedRead::try_from(&without_handles).unwrap()).await.err(),
                 Some(Reason::InvalidReadWitness(_))), "the fused window has no witness but its record");
@@ -2167,11 +2166,11 @@ mod tests {
             assert_eq!(bare.answers.len(), page.answers.len());
             assert_eq!(bare.answers[0].answer, page.answers[0].answer);
             for answer in &bare.answers {
-                assert!(answer.recorded_answer.is_empty() && answer.answer_recipe.is_empty());
+                assert!(answer.witness.is_none());
                 let footprints: Vec<_> = match &answer.answer {
                     Some(proto::answer::Answer::Rows(rows)) => rows.footprint.iter().collect(),
                     Some(proto::answer::Answer::Fused(fused)) => {
-                        assert!(fused.components.iter().all(|leg| leg.recorded_answer.is_empty() && leg.answer_recipe.is_empty()));
+                        assert!(fused.components.iter().all(|leg| leg.witness.is_none()));
                         fused.footprint.iter().chain(fused.components.iter().filter_map(|leg| leg.footprint.as_ref())).collect()
                     }
                     _ => answer.summary_footprint.iter().collect(),
@@ -2285,9 +2284,8 @@ mod tests {
             send(5, vec![put(3, b"outside")], Vec::new()).await.unwrap();
             let mut replies = read.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
             let current = replies.next().await.unwrap().unwrap();
-            let current_handle = &current.answers[1].recorded_answer;
-            let current_recipe = &current.answers[1].answer_recipe;
-            let guard = || typed::Guard::Answer { sealed: current_handle.to_vec(), recipe: current_recipe.to_vec() };
+            let dependency = current.answers[1].witness.as_ref().unwrap();
+            let guard = || typed::Guard::Query(rtdb_typed_model::read::QueryWitness { sealed: dependency.token.to_vec(), recipe: dependency.recipe.to_vec() });
             let erase = |unit| typed::Mutation::Erase(typed::EraseScope { scope_keys: [unit_id(unit)].into() });
             cell.pass_writes();
             let (outside, _) = send(6, vec![erase(3)], Vec::new()).await.unwrap();
@@ -2585,11 +2583,11 @@ mod tests {
             let initial = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&original).unwrap()).await.unwrap()
                 .chunks.next().await.unwrap().unwrap();
             let answer = &initial.answers[0];
-            assert!(!answer.recorded_answer.is_empty());
+            assert!(answer.witness.is_some());
             assert!(answer.count_contributors.is_none());
             let mut query = original.queries[0].clone();
             query.shape = Some(proto::query::Shape::CountContributors(proto::query::CountContributors {
-                handle: answer.recorded_answer.clone(), answer_recipe: answer.answer_recipe.clone(),
+                witness: answer.witness.clone(),
                 columns: Vec::new(), after: None,
             }));
             let request = QueryRequest {

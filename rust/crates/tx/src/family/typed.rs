@@ -562,7 +562,9 @@ pub(crate) fn guard(guard: &Guard) -> proto::TypedGuard {
             }),
             Guard::Absent { predicate: selected } => Kind::Absent(predicate(selected)),
             Guard::Witnessed { sealed } => Kind::Witnessed(sealed.clone()),
-            Guard::Answer { sealed, .. } => Kind::Answer(sealed.clone()),
+            Guard::Query(witness) => Kind::Query(proto::typed_guard::QueryWitness {
+                token: Some(witness.sealed.clone()), recipe: Some(witness.recipe.clone()),
+            }),
             Guard::Global { record, generation } => Kind::Global(proto::ExpectedGlobal {
                 record: Some(match record {
                     rtdb_typed_model::submit::GlobalRef::Definition(definition) =>
@@ -572,7 +574,6 @@ pub(crate) fn guard(guard: &Guard) -> proto::TypedGuard {
                 generation: Some(generation.0),
             }),
         }),
-        answer_recipe: match guard { Guard::Answer { recipe, .. } => Some(recipe.clone()), _ => None },
     }
 }
 
@@ -584,7 +585,9 @@ pub(crate) fn guard_of(guard: proto::TypedGuard) -> Result<Guard> {
         },
         Kind::Absent(absent) => Guard::Absent { predicate: predicate_of(Some(absent))? },
         Kind::Witnessed(sealed) => Guard::Witnessed { sealed },
-        Kind::Answer(sealed) => Guard::Answer { sealed, recipe: required(guard.answer_recipe, "an answer recipe")? },
+        Kind::Query(witness) => Guard::Query(rtdb_typed_model::read::QueryWitness {
+            sealed: required(witness.token, "a query token")?, recipe: required(witness.recipe, "a query recipe")?,
+        }),
         Kind::Global(wire) => Guard::Global {
             record: match required(wire.record, "a global reference")? {
                 proto::expected_global::Record::Definition(table) =>
@@ -1366,7 +1369,7 @@ mod tests {
             guards: vec![
                 Guard::Unchanged { predicate: predicate(), since: 4 },
                 Guard::Witnessed { sealed: vec![6; 24] },
-                Guard::Answer { sealed: vec![7; 24], recipe: vec![2; 48] },
+                Guard::Query(rtdb_typed_model::read::QueryWitness { sealed: vec![7; 24], recipe: vec![2; 48] }),
             ],
             ops: vec![
                 Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "_key_prefix".into() } },

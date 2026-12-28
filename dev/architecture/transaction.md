@@ -531,8 +531,8 @@ A cleared group's prefix crossing refuses the arm even when the final net debit 
 The judge orders a group's effects by their submitted ordinal and chooses the earliest crossing across groups, breaking ties in bound-key order.
 An identity-free capacity refusal omits both index lists, the fit bit, the crossing and the bound's identity.
 An exact denied Publish retry reads its receipt before the staging directory, and Abandon can still release the denied manifest's parts.
-The single-owner data API issues `Answer.recorded_answer` for a complete row, count or group answer whose bounded recipe can be sealed.
-`Guard.answer` redeems that seal under the same database, retained cut, restore incarnation and effective read scope.
+The single-owner data API issues `Answer.witness.token` for a complete row, count or group answer whose bounded recipe can be sealed.
+`Guard.query` redeems that seal under the same database, retained cut, restore incarnation and effective read scope.
 The writer checks the signed footprint first, then evaluates only observations the matcher marks as possibly changed at the ordered predecessor and assigned time.
 Totals can also issue a recorded answer for explicit places, ordinary families or an indexed KeyIn.
 Replay applies the same signed contribution over the selected valid window and uses the same overflow policy and admitted carries at the predecessor.

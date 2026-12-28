@@ -308,8 +308,8 @@ impl Adapter {
             position: cut.position,
             answer,
             witness: decoded.section_footprint.and_then(|footprint| footprint.derived).map(|seal| seal.to_vec()),
-            recorded_answer: decoded.recorded_answer.map(|seal| rtdb_client_api::AnswerObservation {
-                sealed: seal.to_vec(), recipe: decoded.answer_recipe.to_vec(),
+            query_witness: decoded.witness.map(|witness| rtdb_client_api::QueryWitness {
+                sealed: witness.token.to_vec(), recipe: witness.recipe.to_vec(),
             }),
             count_contributors: decoded.count_contributors.map(contributors),
         })
@@ -376,12 +376,12 @@ impl Runner for Adapter {
     }
 
     fn contributor_request(
-        held: rtdb_client_api::AnswerObservation, columns: std::collections::BTreeSet<String>,
+        held: rtdb_client_api::QueryWitness, columns: std::collections::BTreeSet<String>,
         after: Option<rtdb_conformance::ContributorCursor>,
     ) -> rtdb_client_api::query::Shape {
         use rtdb_typed_model::count_contributors::{Position, Request};
         rtdb_client_api::query::Shape::CountContributors(Request {
-            handle: held.sealed, answer_recipe: held.recipe, columns,
+            witness: held, columns,
             after: after.map(|cursor| Position { key: cursor.key, valid_from: cursor.valid_from, delivered: cursor.delivered }),
         })
     }
@@ -549,7 +549,7 @@ fn refused_read(reason: Reason, query: &Query, at: Option<u64>) -> Result<Read> 
         position,
         answer,
         witness: None,
-        recorded_answer: None,
+        query_witness: None,
         count_contributors: None,
     })
 }

@@ -81,7 +81,7 @@ impl TransactState {
                             guards.insert(u32::try_from(index).map_err(|_| invalid_record())?);
                         }
                     }
-                    adapter::Guard::Witnessed { .. } | adapter::Guard::Answer { .. } | adapter::Guard::Global { .. } => {}
+                    adapter::Guard::Witnessed { .. } | adapter::Guard::Query(_) | adapter::Guard::Global { .. } => {}
                 }
             }
             Ok(staged_prefix(view, through, guards, absent_guards))

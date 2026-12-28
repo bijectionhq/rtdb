@@ -408,8 +408,8 @@ message Query {
   // Redeem one held Count at its exact cut. Echo its predicate, staged
   // edits and input section cursor. The recipe selects Count or CompleteCount.
   message CountContributors {
-    bytes handle = 1;
-    bytes answer_recipe = 2;
+    reserved 1, 2;
+    QueryWitness witness = 6;
     // Explicit declared metadata fields, for example application release sources.
     repeated string columns = 3;
     reserved 4;

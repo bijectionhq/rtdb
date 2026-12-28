@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use rtdb_typed_model::{
     model::TableDef, query::{join_read::{JoinAnswer, JoinQuery}, Answer, Query}, read::AdapterRow,
-    recorded_answer::AnswerObservation,
+    read::QueryWitness,
 };
 use {rtdb_storage_encoding::coord::Version, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
 
@@ -75,7 +75,7 @@ pub struct Answered {
     /// Its footprints carry no witness. Guard a submission with `observation` instead.
     pub answer: Answer<AdapterRow, Continuation, ()>,
     /// Present for an answer of a read that records, where the shape of the query can be recorded.
-    pub observation: Option<AnswerObservation>,
+    pub observation: Option<QueryWitness>,
 }
 
 /// One join of several tables at one cut. The database runs it whole, so no caller pages through a table to join it.

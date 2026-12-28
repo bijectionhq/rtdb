@@ -153,13 +153,13 @@ impl MemoryDatabase {
 
     fn stage_read_answer(
         &self, answer: RecordedAnswer, pending: &mut Vec<(AnswerHandle, HeldAnswer)>,
-    ) -> Result<AnswerObservation> {
+    ) -> Result<QueryWitness> {
         let (handle, body, recipe) = answer.record_parts()?;
         let sealer = TokenSealer::new(self.id);
         let sealed = GuardToken::sealed(sealer.seal::<AnswerReadToken>(0, &self.key, &handle.to_bytes())?.into_bytes()).encode();
         let recipe = sealer.seal::<AnswerRecipeToken>(0, &self.key, &recipe)?.into_bytes();
         pending.push((handle, HeldAnswer { body, erasure: answer.erasure().clone() }));
-        Ok(AnswerObservation { sealed, recipe })
+        Ok(QueryWitness { sealed, recipe })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -300,7 +300,7 @@ impl MemoryDatabase {
         let erasures = erasure_fingerprint(&erased);
         let mut budget = source::Budget::new(budget);
         let mut redemption = held.map(|(query, request)| {
-            let observation = self.open_recorded_answer(&request.handle, &request.answer_recipe, &erased)?;
+            let observation = self.open_recorded_answer(&request.witness.sealed, &request.witness.recipe, &erased)?;
             Redemption::admit(observation, query, request, cut.basis, self.state.incarnation, scope)
         }).transpose()?;
         let batch = TypedBatch {

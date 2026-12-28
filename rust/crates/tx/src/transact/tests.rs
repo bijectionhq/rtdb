@@ -2157,7 +2157,7 @@ async fn an_answer_from_before_a_retired_erase_is_an_invalid_witness() -> Result
         let mut request = BoundedSeats::request(key, vec![BoundedSeats::put(key, None, 0)], DecisionScope::unrestricted());
         let adapter = request.adapter.as_mut().unwrap();
         adapter.answers.insert((sealed.clone(), recipe_digest(&recipe)), Ok(answer.clone()));
-        adapter.submit.guards = vec![Guard::Answer { sealed, recipe }];
+        adapter.submit.guards = vec![Guard::Query(rtdb_typed_model::read::QueryWitness { sealed, recipe })];
         request
     };
     let put = |key: u8| BoundedSeats::request(key, vec![BoundedSeats::put(key, None, 0)], DecisionScope::unrestricted());

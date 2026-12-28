@@ -105,7 +105,7 @@ pub struct IndexCoverageStats {
 /// What a typed read records, how it answers and how large a page may be.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TypedReadOptions {
-    /// Whether to record `Guard::Answer` observations.
+    /// Whether to record `Guard::Query` observations.
     pub record_answers: bool,
     /// Whether to populate zero-copy columnar Arrow batches.
     pub prefer_columnar: bool,
@@ -137,7 +137,7 @@ impl AdapterRows {
 
     pub async fn hold_answer(
         &mut self, tokens: &crate::read_tokens::ReadTokens, answer: &rtdb_typed_engine::recorded_answer::RecordedAnswer,
-    ) -> Result<rtdb_typed_model::recorded_answer::AnswerObservation> {
+    ) -> Result<rtdb_typed_model::read::QueryWitness> {
         use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
         let admission = self.custody.as_mut().ok_or_else(AnswerReadToken::invalid)?;
         tokens.seal_answer(admission, answer).await
@@ -929,7 +929,7 @@ impl DurableSections<'_> {
         let (columnar, erasure, examined) = eval_primary_columnar(self, &plan, visibility, access, can_record, budget).await?;
         let returned = columnar.num_rows() as u64;
         let work = started.map(|start| primary_work(read, visibility, access, examined, returned, now().saturating_duration_since(start)));
-        // Only decode the rows of the page when a `Guard::Answer` recording needs a digest of them.
+        // Only decode the rows of the page when a `Guard::Query` recording needs a digest of them.
         // The wire projection always streams the batch directly.
         let rows = if can_record { decode_wire_batch_to_rows(&defined.def, &columnar.batch)? } else { Vec::new() };
         let row_system_from = if read_policy::record_system_from(can_record, plan.include_system_from()) {
@@ -2656,7 +2656,7 @@ fn decode_wire_valid_time(
 }
 
 /// Decodes a final post-filter, post-limit wire-schema `RecordBatch` to `Vec<AdapterRow>` (used only when
-/// `Guard::Answer` recording needs a canonical answer digest).
+/// `Guard::Query` recording needs a canonical answer digest).
 pub fn decode_wire_batch_to_rows(
     def: &rtdb_typed_model::model::TableDef,
     batch: &arrow_array::RecordBatch,
@@ -4812,7 +4812,7 @@ mod covering_scan_tests {
                 general_rows,
                 "desc={descending} columnar mismatch"
             );
-            assert!(idx_only.recorded_answers[0].is_some(), "Guard::Answer recording preserved");
+            assert!(idx_only.recorded_answers[0].is_some(), "Guard::Query recording preserved");
             assert!(idx_only.answers[0].section_footprint.is_some(), "ReadFootprint preserved");
 
             let Answer::Rows { rows, resume } = &idx_only.answers[0].answer else { panic!("expected Rows") };

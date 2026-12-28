@@ -12358,3 +12358,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - [ ] refactor(api): use composite keys across staged rows and change events (unverified)
   - [ ] Regenerate v1 bindings and reconcile persisted names, then compile and lint model, wire, adapter and host consumers. Run targeted key, series, selection-binding, range erase, redaction and fragmented change tests. Recheck wire evidence, Verus and Lean links and proof controls for revised key shapes.
+
+- [ ] refactor(read): carry query witnesses as a unit through reads and guards (unverified)
+  - [ ] Regenerate v1 and transaction bindings and reconcile descriptor names. Compile and lint affected crates and run focused witnesses, fusion, replay, malformed components, append charging, contributor paging, transaction codec, host and embedded equivalence regressions.
+  - [ ] Revisit query witness and erasure proof obligations and run the corresponding Verus, Lean and verification shell checks. Retained query replay still underlies guards and count contributors.

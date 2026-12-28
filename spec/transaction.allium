@@ -2359,3 +2359,6 @@ invariant MeetingSubmissionsGoInTurn {
 
 -- A uniqueness condition names the partition key and ordered index tuple tested in the final overlay.
 -- Instant-series mutations carry the same composite key as their change events.
+-- A query guard carries a single query witness containing its token and replay recipe.
+-- Other guard kinds cannot carry a recipe.
+-- The writer checks both parts of the witness against the retained dependency at the original cut.

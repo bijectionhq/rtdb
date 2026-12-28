@@ -103,7 +103,7 @@ impl<'a> Page<'a> {
             return Err(invalid("contributor metadata must answer a contributor query"));
         }
         check_record(
-            self.is_recordable(query, answer, after.is_some()), may_stop(query, answer), &wire.recorded_answer, &wire.answer_recipe,
+            self.is_recordable(query, answer, after.is_some()), may_stop(query, answer), wire.witness.as_ref(),
         )?;
         scope(wire.summary_footprint.as_ref(), &query.predicate)?;
         self.match_shape(query, def, answer)?;
@@ -202,7 +202,7 @@ impl<'a> Page<'a> {
         if footprint.derived.is_some() || footprint.scope_agreement(&leg.predicate) != (true, true, true) {
             return Err(invalid("RTDB returned a fusion component outside its requested selection"));
         }
-        check_record(self.record && split && !leg.predicate.every_place(), false, &reply.recorded_answer, &reply.answer_recipe)?;
+        check_record(self.record && split && !leg.predicate.every_place(), false, reply.witness.as_ref())?;
         check_served(&leg.rank, reply.served.as_ref())
     }
 
@@ -294,9 +294,10 @@ fn check_served(rank: &FuseRank, served: Option<&proto::VectorServed>) -> Result
     }
 }
 
-fn check_record(eligible: bool, may_stop: bool, token: &[u8], recipe: &[u8]) -> Result<(), Status> {
-    if !step::record(eligible, may_stop, !token.is_empty(), !recipe.is_empty()) {
-        return Err(invalid("RTDB omitted a requested recorded answer"));
+fn check_record(eligible: bool, may_stop: bool, witness: Option<&proto::QueryWitness>) -> Result<(), Status> {
+    let complete = witness.is_some_and(|value| !value.token.is_empty() && !value.recipe.is_empty());
+    if !step::record(eligible, may_stop, witness.is_some(), complete) {
+        return Err(invalid("RTDB returned a missing, unexpected or incomplete query witness"));
     }
     Ok(())
 }

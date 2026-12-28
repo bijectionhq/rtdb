@@ -1077,6 +1077,11 @@ message SetGlobal {
 }
 
 message TypedGuard {
+  reserved 4, 5;
+  message QueryWitness {
+    optional bytes token = 1;
+    optional bytes recipe = 2;
+  }
   message Unchanged {
     optional Predicate predicate = 1;
     optional uint64 since = 2;
@@ -1085,10 +1090,9 @@ message TypedGuard {
     Unchanged unchanged = 1;
     Predicate absent = 2;
     bytes witnessed = 3;
-    bytes answer = 4;
+    QueryWitness query = 7;
     ExpectedGlobal global = 6;
   }
-  optional bytes answer_recipe = 5;
 }
 
 message Instant {

@@ -23,9 +23,8 @@ use answer_step as step;
 pub struct DecodedAnswer {
     pub answer: Answer<AdapterRow, SealedSectionCursor, Bytes>,
     pub section_footprint: Option<ReadFootprint<Bytes>>,
-    /// Opaque evidence for `Guard::Answer`, issued by the database that answered the read.
-    pub recorded_answer: Option<Bytes>,
-    pub answer_recipe: Bytes,
+    /// Opaque evidence for `Guard::Query`, issued by the database that answered the read.
+    pub witness: Option<proto::QueryWitness>,
     pub count_contributors: Option<Page>,
     /// Present when the answered Arrow stream carried `_system_from` (`PrimaryRows.include_system_from`).
     pub row_system_from: Option<Vec<Option<i64>>>,
@@ -44,8 +43,7 @@ pub fn answer_to_wire(def: &TableDef, answer: &DecodedAnswer) -> Result<proto::A
         &answer.answer,
         answer.row_system_from.as_deref(),
         answer.section_footprint.as_ref(),
-        answer.recorded_answer.clone().unwrap_or_default(),
-        answer.answer_recipe.clone(),
+        answer.witness.clone(),
         footprint,
         footprint,
         |cursor| Ok(cursor.to_wire()),
@@ -72,8 +70,7 @@ pub fn sealed_answer_to_wire(
         &answer.answer,
         answer.row_system_from.as_deref(),
         answer.section_footprint.as_ref(),
-        Bytes::new(),
-        Bytes::new(),
+        None,
         |footprint| typed_wire::footprint_to_wire(footprint, witness),
         |footprint| typed_wire::footprint_to_wire(footprint, witness.of_component()),
         |cursor| {
@@ -136,8 +133,7 @@ pub fn columnar_answer_to_wire(
     };
     Ok(proto::Answer {
         answer: Some(wire),
-        recorded_answer: Bytes::new(),
-        answer_recipe: Bytes::new(),
+        witness: None,
         count_contributors: None,
         summary_footprint: None,
     })
@@ -245,8 +241,7 @@ fn encode_answer<C, D>(
     answer: &Answer<AdapterRow, C, D>,
     row_system_from: Option<&[Option<i64>]>,
     section_footprint: Option<&ReadFootprint<D>>,
-    recorded_answer: Bytes,
-    answer_recipe: Bytes,
+    witness: Option<proto::QueryWitness>,
     footprint: impl Fn(&ReadFootprint<D>) -> proto::ReadFootprint,
     component_footprint: impl Fn(&ReadFootprint<D>) -> proto::ReadFootprint,
     section_cursor: impl Fn(&C) -> Result<proto::SectionCursor, Status>,
@@ -310,8 +305,7 @@ fn encode_answer<C, D>(
     });
     Ok(proto::Answer {
         answer: Some(wire),
-        recorded_answer,
-        answer_recipe,
+        witness,
         count_contributors: None,
         summary_footprint: match answer {
             Answer::Count(_)
@@ -353,7 +347,7 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
         Ranked(rows) => (decode_ranked(def, rows, summary)?),
     } else {
         Wire::Described(described) => {
-            if !step::local_evidence(summary.is_some(), !wire.recorded_answer.is_empty()) {
+            if !step::local_evidence(summary.is_some(), wire.witness.is_some()) {
                 return Err(invalid("Describe carries schema and coverage"));
             }
             Answer::Described(typed_wire::described(described)?)
@@ -381,8 +375,7 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
     Ok(DecodedAnswer {
         answer,
         section_footprint,
-        recorded_answer: (!wire.recorded_answer.is_empty()).then(|| wire.recorded_answer.clone()),
-        answer_recipe: wire.answer_recipe.clone(),
+        witness: wire.witness.clone(),
         count_contributors,
         row_system_from,
         unwitnessed,
@@ -1202,8 +1195,7 @@ mod tests {
                 meta: Some(text_meta.clone()),
             }),
             section_footprint: None,
-            recorded_answer: None,
-            answer_recipe: Bytes::new(),
+            witness: None,
             count_contributors: None,
             row_system_from: None, unwitnessed: false,
         };
@@ -1216,7 +1208,7 @@ mod tests {
         assert_eq!(answer(&def, &mixed).unwrap_err().message(), "a ranked answer carries only ranked read evidence");
         let described = proto::Answer {
             answer: Some(proto::answer::Answer::Described(Default::default())),
-            recorded_answer: Bytes::from_static(b"recorded"),
+            witness: Some(proto::QueryWitness { token: Bytes::from_static(b"recorded"), ..Default::default() }),
             ..Default::default()
         };
         assert_eq!(answer(&def, &described).unwrap_err().message(), "Describe carries schema and coverage");
@@ -1248,8 +1240,7 @@ mod tests {
                 },
             },
             section_footprint: None,
-            recorded_answer: None,
-            answer_recipe: Bytes::new(),
+            witness: None,
             count_contributors: None,
             row_system_from: None, unwitnessed: false,
         };

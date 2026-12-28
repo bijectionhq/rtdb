@@ -113,29 +113,6 @@ pub(super) fn change_fields<T>(fields: ChangeFields<T>) -> (bool, Option<T>) {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum GuardFields<'a, G> {
-    Predicate(G),
-    Witnessed(G),
-    Answer(G, &'a [u8]),
-    Global,
-}
-
-/// Only an answer carries a recipe alongside its seal. Global guards stay in the embedded library.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is None <==> fields is Global,
-    fields matches GuardFields::Answer(seal, recipe) ==> out == Some((seal, recipe)),
-    fields matches GuardFields::Predicate(guard) ==> (out matches Some((g, r)) && g == guard && r@.len() == 0),
-    fields matches GuardFields::Witnessed(seal) ==> (out matches Some((g, r)) && g == seal && r@.len() == 0),
-))]
-pub(super) fn guard_fields<G>(fields: GuardFields<'_, G>) -> Option<(G, &[u8])> {
-    match fields {
-        GuardFields::Predicate(guard) | GuardFields::Witnessed(guard) => Some((guard, &[])),
-        GuardFields::Answer(seal, recipe) => Some((seal, recipe)),
-        GuardFields::Global => None,
-    }
-}
-
 /// Fusion components own their predicates. Other data shapes use the request predicate.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if fused { None } else { Some(predicate) },

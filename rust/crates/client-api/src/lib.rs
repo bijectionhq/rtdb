@@ -29,8 +29,7 @@ mod view;
 use async_trait::async_trait;
 pub use rtdb_typed_model::{
     filter, instant, interest, model, submit,
-    read::{AdapterOrigin, AdapterRow, Described, ExactFallback},
-    recorded_answer::AnswerObservation,
+    read::{AdapterOrigin, AdapterRow, Described, ExactFallback, QueryWitness},
     view::{ViewContent, ViewDef, ViewKind},
 };
 

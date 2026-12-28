@@ -12,7 +12,7 @@ use rtdb_adapter_api::{
     typed::{self, SealedSectionCursor, table_versions},
 };
 use rtdb_client_api::{Answered, Applied, Ask, Continuation, Decision, JoinRequest, JoinedPage, ReadAt, ReadPage, ReadRequest, Rebuild, SubmitError};
-use rtdb_typed_model::{changes::LastRestore, recorded_answer::AnswerObservation, submit::{Evidence, Head, Refusal}};
+use rtdb_typed_model::{changes::LastRestore, read::QueryWitness, submit::{Evidence, Head, Refusal}};
 use {rtdb_storage_encoding::coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, rtdb_value::{error::{Anomaly, ConflictKind, FaultKind, IncorrectKind, Kind, OutcomeEffect, UnavailableKind}, timestamp::Timestamp}, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
 use tonic::Status;
 
@@ -197,8 +197,8 @@ pub(crate) fn page(
         let slot = admitted.answer(&ask.query, after.as_ref(), wire).map_err(unreadable)?;
         let def = slot.definition();
         let decoded = slot.decode().map_err(unreadable)?;
-        let observation = step::observed(asked.record, decoded.recorded_answer).map(|sealed| AnswerObservation {
-            sealed: sealed.to_vec(), recipe: decoded.answer_recipe.to_vec(),
+        let observation = step::observed(asked.record, decoded.witness).map(|witness| QueryWitness {
+            sealed: witness.token.to_vec(), recipe: witness.recipe.to_vec(),
         });
         let carried = |cursor: SealedSectionCursor| Ok::<_, Anomaly>(Continuation::from_bytes(cursor.to_wire().encode_to_vec()));
         Ok(Answered { def: def.clone(), answer: decoded.answer.carry(carried, |_| ())?, observation })

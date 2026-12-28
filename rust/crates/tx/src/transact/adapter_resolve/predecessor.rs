@@ -95,7 +95,7 @@ impl<'a> GuardRows<'a> {
             adapter::Guard::Absent { .. } => request.staged_absent.get(predicate),
             adapter::Guard::Unchanged { .. } if predicate.valid.is_present() => None,
             adapter::Guard::Unchanged { .. } | adapter::Guard::Witnessed { .. }
-            | adapter::Guard::Answer { .. } | adapter::Guard::Global { .. } => return Self::None,
+            | adapter::Guard::Query(_) | adapter::Guard::Global { .. } => return Self::None,
         };
         predicate.pinned_keys().map_or(Self::Seek(prefix), Self::Pinned)
     }
@@ -463,7 +463,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     ) -> Result<()> {
         for guard in guards {
             match guard {
-                adapter::Guard::Answer { sealed, recipe } => {
+                adapter::Guard::Query(rtdb_typed_model::read::QueryWitness { sealed, recipe }) => {
                     self.read_answer_guard(request, sealed, recipe, assigned, answer_replays)?;
                 }
                 adapter::Guard::Witnessed { sealed } => {
