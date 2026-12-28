@@ -35,7 +35,9 @@
     "proof::policy::installs_issuer": "rust/crates/trust/src/policy/decision.rs",
     "proof::policy::join_versions": "rust/crates/trust/src/policy/decision.rs",
     "proof::policy::stream_valid": "rust/crates/trust/src/policy/decision.rs",
-    "proof::policy::agreement": "rust/crates/trust/src/policy/decision.rs"
+    "proof::policy::agreement": "rust/crates/trust/src/policy/decision.rs",
+    "proof::production::same_use": "rust/crates/trust/src/authorization/decision.rs",
+    "proof::production::exact_birth": "rust/crates/trust/src/authorization/decision.rs"
   },
   "controls": {
     "directory_accepts_unnamed_route": {
@@ -476,6 +478,40 @@
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
           "function": "export_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_production_same_use": {
+      "defect": "Allows a permit to move between leases.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    cell && pool && id && key && source && token\n",
+          "replace": "    cell && pool && id && key && token\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "same_use",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_production_exact_birth": {
+      "defect": "Accepts an empty birth key.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    key_len != 0 && is_nonzero(id)\n",
+          "replace": "    is_nonzero(id)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "exact_birth",
           "category": "postcondition not satisfied"
         }
       ]

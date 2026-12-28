@@ -1,7 +1,7 @@
 //! The access bits of an assigned role, and which rights they leave of a role.
 //!
 //! An access gives no right. It keeps a right of the role only where the matching bit is signed too. A right that waits for a
-//! birth applies only where the birth names it. The Verus area `role_rights` proves both, right by right.
+//! birth applies only where the birth names it. The Verus area `leaf_rights` proves both, right by right.
 
 #![allow(unexpected_cfgs)]
 
@@ -164,6 +164,18 @@ pub(crate) enum Asked {
     Other,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Asked {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Beyond <==> !covered,
+        out is Feed <==> covered && feed,
+        out is Other <==> covered && !feed,
+    ))]
+    pub(crate) fn for_target(covered: bool, feed: bool) -> Self {
+        if !covered { Self::Beyond } else if feed { Self::Feed } else { Self::Other }
+    }
+}
+
 /// What a verified role holds: the rights that were signed, its access, and which of the rights wait for a birth.
 #[derive(Clone, Copy)]
 pub(crate) struct RoleRights {
@@ -174,6 +186,16 @@ pub(crate) struct RoleRights {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RoleRights {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.signed == signed,
+        out.access == access,
+        forall|right: Right| #[trigger] out.gated.holds(right) <==> right == Right::Erase || right == Right::Export,
+    ))]
+    pub(crate) fn assigned(signed: RightSet, access: Option<Access>) -> Self {
+        let gated = RightSet::only(Right::Erase).with(Right::Export);
+        Self { signed, access, gated }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures forall|right: Right| #[trigger] out.holds(right) <==> rights.holds(right) && kept(self.access, right),
     ))]

@@ -45,12 +45,9 @@ pub struct RoleObservation<'a> {
 
 impl RoleObservation<'_> {
     pub(crate) fn rights_on(&self, target: AccessTarget<'_>) -> RightSet {
-        // A birth-gated right applies only at an exact birth's authorization, never to a target named here.
-        self.session.role_rights().on(match target {
-            _ if !self.session.coverage().admits(target) => Asked::Beyond,
-            AccessTarget::Feed(_) | AccessTarget::FeedOf { .. } => Asked::Feed,
-            AccessTarget::Pool | AccessTarget::Cell | AccessTarget::Database { .. } => Asked::Other,
-        })
+        let covered = self.session.coverage().admits(target);
+        let feed = matches!(target, AccessTarget::Feed(_) | AccessTarget::FeedOf { .. });
+        self.session.role_rights().on(Asked::for_target(covered, feed))
     }
 
     pub fn role_session(&self) -> &DatabaseSession { self.session }
@@ -102,7 +99,7 @@ impl DatabaseSession {
     }
 
     fn role_rights(&self) -> RoleRights {
-        self.role.held(RightSet::only(Right::Erase).with(Right::Export))
+        RoleRights::assigned(self.role.rights, self.role.access)
     }
 
     /// The role's rights at a database birth with explicit `ceilings`, narrowed by its access: a birth-gated right
@@ -139,7 +136,6 @@ impl DatabaseSession {
     /// unrestricted row authority. The ordinary writer binding still authenticates
     /// its pool, audience and exact birth key against the serving attachment.
     pub fn admits_floor_request(&self, database: [u8; 16], now: WallTime) -> Result<bool> {
-        use crate::rights::Right;
         let rights = self.rights();
         Ok(floor::raises_floor(
             self.admits_lifecycle(AccessVerb::RaiseFloor, now)?,
@@ -227,8 +223,6 @@ impl DatabaseSession {
         &self, pool: &str, id: [u8; 16], birth_key: &[u8], ceilings: &rtdb_domain::tenant::KeyGrants,
         actor: rtdb_domain::tenant::PrincipalIdentity, now: WallTime,
     ) -> Result<Authorized<authorization::CopyExportTarget>> {
-        use crate::{rights::Right};
-
         let current = self.observation(now)?;
         if !self.access().is_some_and(Access::admits_copy_export) {
             return Err(invalid_grant());

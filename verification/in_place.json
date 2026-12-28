@@ -109737,7 +109737,11 @@
         "rtdb_trust::acl::coverage::Coverage::admits": "rust/crates/trust/src/acl/coverage.rs",
         "rtdb_trust::acl::coverage::Coverage::may_cover_database": "rust/crates/trust/src/acl/coverage.rs",
         "rtdb_trust::acl::coverage::pool_set_valid": "rust/crates/trust/src/acl/coverage.rs",
-        "rtdb_trust::acl::coverage::pool_allowed": "rust/crates/trust/src/acl/coverage.rs"
+        "rtdb_trust::acl::coverage::pool_allowed": "rust/crates/trust/src/acl/coverage.rs",
+        "rtdb_trust::access::bits::Asked::for_target": "rust/crates/trust/src/access/bits.rs",
+        "rtdb_trust::access::bits::RoleRights::assigned": "rust/crates/trust/src/access/bits.rs",
+        "rtdb_trust::authorization::decision::same_use": "rust/crates/trust/src/authorization/decision.rs",
+        "rtdb_trust::authorization::decision::exact_birth": "rust/crates/trust/src/authorization/decision.rs"
       },
       "controls": {
         "access_bits_unknown_bit_accepted": {
@@ -109987,6 +109991,34 @@
           "find": "        Some(member) => member,",
           "replace": "        Some(_) => true,",
           "defect": "Allows a pool outside a signed list."
+        },
+        "trust_bits_for_target": {
+          "function": "rtdb_trust::access::bits::Asked::for_target",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "if !covered { Self::Beyond }",
+          "replace": "if !covered { Self::Other }",
+          "defect": "Treats an uncovered target as a covered database."
+        },
+        "trust_bits_assigned": {
+          "function": "rtdb_trust::access::bits::RoleRights::assigned",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "let gated = RightSet::only(Right::Erase).with(Right::Export);",
+          "replace": "let gated = RightSet::only(Right::Erase);",
+          "defect": "Allows Export without a birth extension."
+        },
+        "trust_production_same_use": {
+          "function": "rtdb_trust::authorization::decision::same_use",
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    cell && pool && id && key && source && token\n",
+          "replace": "    cell && pool && id && key && token\n",
+          "defect": "Allows a permit to move between leases."
+        },
+        "trust_production_exact_birth": {
+          "function": "rtdb_trust::authorization::decision::exact_birth",
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    key_len != 0 && is_nonzero(id)\n",
+          "replace": "    is_nonzero(id)\n",
+          "defect": "Accepts an empty birth key."
         }
       },
       "areas_only": [

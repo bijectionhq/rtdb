@@ -40,6 +40,21 @@ pub(crate) fn advance(same_use: bool, accepted: (u64, u64), observed: (u64, u64)
     same_use && observed.0 >= accepted.0 && observed.1 >= accepted.1
 }
 
+/// Every coordinate of a use survives an advance, including the lease and signed token.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> cell && pool && id && key && source && token,
+))]
+pub(crate) fn same_use(cell: bool, pool: bool, id: bool, key: bool, source: bool, token: bool) -> bool {
+    cell && pool && id && key && source && token
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> nonzero(id@) && key_len > 0,
+))]
+pub(crate) fn exact_birth(id: &[u8; 16], key_len: usize) -> bool {
+    key_len != 0 && is_nonzero(id)
+}
+
 /// Whether `bytes` contains at least one nonzero byte.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == nonzero(bytes@)))]
 pub(crate) fn is_nonzero(bytes: &[u8]) -> bool {
@@ -112,6 +127,16 @@ pub(crate) fn directory_admitted(same_cell: bool, facts: DirectoryFacts) -> bool
 #[cfg(test)]
 mod tests {
     use super::{DirectoryFacts, directory_admitted};
+
+    #[test]
+    fn a_new_observation_cannot_substitute_a_lease_or_token() {
+        assert!(super::same_use(true, true, true, true, true, true));
+        assert!(!super::same_use(true, true, true, true, false, true));
+        assert!(!super::same_use(true, true, true, true, true, false));
+        assert!(!super::exact_birth(&[0; 16], 1));
+        assert!(!super::exact_birth(&[1; 16], 0));
+        assert!(super::exact_birth(&[1; 16], 1));
+    }
 
     #[test]
     fn directory_pages_require_their_own_scope_in_the_same_cell() {

@@ -5,7 +5,7 @@
         "rust/crates/trust/src/rights/set.rs"
       ],
       "require": {
-        "Export is explicit and aggregate rights exclude it": "(?s)Export = 10,.*?pub const ALL: Self = Self\\(0x5f\\);.*?const KNOWN_BITS: u16 = 0x65f;"
+        "Export is explicit and aggregate rights exclude it": "(?s)Export = 10,.*?pub const ALL: Self = Self\\(0x4f\\);.*?const KNOWN_BITS: u16 = 0x64f;"
       }
     },
     {
@@ -18,11 +18,11 @@
     },
     {
       "paths": [
-        "rust/crates/trust/src/trust_roots.rs"
+        "rust/crates/trust/src/session.rs"
       ],
       "require": {
-        "Export requires unrestricted raw scope and signed access": "(?s)fn authorize_copy_export\\(.*?let current = self.observed_roots\\(now\\)\\?;\\s*if !self.access\\(\\).is_some_and\\(Access::admits_copy_export\\) \\|\\| self.label_coverage\\(\\) != &LabelCoverage::All \\{\\s*return Err\\(invalid_grant\\(\\)\\);",
-        "Export uses exact birth admission and both full-read rights": "(?s)fn authorize_copy_export\\(.*?let needed = RightSet::only\\(Right::Read\\).with\\(Right::ReadProtected\\).with\\(Right::Export\\);\\s*authorization::authorize\\(current, pool, id, birth_key, ceilings, needed\\)"
+        "Export requires current role observation and signed access": "(?s)fn authorize_copy_export\\(.*?let current = self\\.observation\\(now\\)\\?;\\s*if !self\\.access\\(\\)\\.is_some_and\\(Access::admits_copy_export\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);",
+        "Export binds the actor to an exact birth with Read and Export": "(?s)fn authorize_copy_export\\(.*?let needed = RightSet::only\\(Right::Read\\)\\.with\\(Right::Export\\);\\s*authorization::authorize\\(current, pool, id, birth_key, ceilings, needed\\)\\?\\s*\\.bind_copy_actor\\(actor, self\\.subject_key\\(\\)\\)"
       }
     }
   ]

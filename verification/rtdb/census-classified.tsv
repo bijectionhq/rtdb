@@ -33056,7 +33056,6 @@ rust/crates/trust/src/access.rs	registration	shell	builds RootTransition::Regist
 rust/crates/trust/src/access.rs	try_from	shell	base64-decodes SPKI bytes and delegates to PublicKey::from_spki
 rust/crates/trust/src/acl.rs	admits	shell	Projects explicit pool membership or an unrestricted ceiling for pool_allowed.
 rust/crates/trust/src/acl.rs	decision_visibility	shell	Projects the read scope and RightSet::contains(Write) into DecisionScope.
-rust/crates/trust/src/acl.rs	held	shell	Pairs signed rights and access with the caller's birth gates for RoleRights.
 rust/crates/trust/src/acl.rs	only	shell	Constructs the singleton pool ceiling.
 rust/crates/trust/src/acl.rs	reach	shell	Projects the coverage variant to its lifecycle reach.
 rust/crates/trust/src/acl.rs	reader_scope	shell	Maps RightSet::contains(Read) to the database or denied scope.
@@ -33075,18 +33074,17 @@ rust/crates/trust/src/admin.rs	record_policy	shell	publishes RootSet::record_pol
 rust/crates/trust/src/admin.rs	record_revocations	shell	loops conditional RootSet::record_revocations over winning snapshots until carried
 rust/crates/trust/src/admin.rs	rotate	shell	publishes RootSet::rotate and settles replay after concurrent publication
 rust/crates/trust/src/admin.rs	successor	shell	wraps a transitioned Result value with the held register tag
-rust/crates/trust/src/authorization.rs	advance	shell	re-reads observed roots and delegates advancement to verified decision::advance
-rust/crates/trust/src/authorization.rs	authorize	shell	delegates export and database admission to verified decision::export_admitted and decision::authorize
+rust/crates/trust/src/authorization.rs	advance	shell	Projects target, lease and token equality for same_use, checks both positions with advance and reauthorizes the stored demand.
+rust/crates/trust/src/authorization.rs	authorize	shell	Passes pool, birth, coverage and rights to export_admitted, exact_birth and authorize before wrapping the permit.
 rust/crates/trust/src/authorization.rs	authorize_directory_page	shell	passes the cell and page facts to decision::directory_admitted and wraps the observation and expiry
-rust/crates/trust/src/authorization.rs	authorize_footprint	shell	requires whole-label coverage and delegates ReadFootprint to authorize
+rust/crates/trust/src/authorization.rs	authorize_footprint	shell	Delegates ReadFootprint to authorize and carries the resulting deadline and role expiry.
 rust/crates/trust/src/authorization.rs	authorize_member_page	shell	delegates member id and expiry check to verified decision::member_page_admitted
 rust/crates/trust/src/authorization.rs	bind_copy_actor	shell	checks actor realm membership and delegates to verified decision::copy_actor_bound
 rust/crates/trust/src/authorization.rs	check_freshness	shell	Projects the monotonic deadline and wall times for authorization_w46_step::page_fresh and maps refusal to invalid_grant.
-rust/crates/trust/src/authorization.rs	check_page	shell	Consumes one page permit, checks database read binding through authorization_w46_step::read_bound and delegates both deadlines to check_freshness.
+rust/crates/trust/src/authorization.rs	check_page	shell	Checks the database token and Read bit with read_bound where applicable and delegates page deadlines to check_freshness.
 rust/crates/trust/src/authorization.rs	facts	shell	Projects feed, route or journal rights and coverage for decision::directory_admitted.
-rust/crates/trust/src/authorization.rs	into_write_admission	shell	projects actor membership and delegates to verified decision::write_admission
-rust/crates/trust/src/authorization.rs	record_copy_export	shell	verifies recorded stream version matches cell position and builds PermitProvenance
-rust/crates/trust/src/authorization.rs	window	shell	computes ThroughSuspend ReleaseWindow from HeldSince monotonic sample
+rust/crates/trust/src/authorization.rs	fresh_until	shell	Projects the deadline of the authorized target.
+rust/crates/trust/src/authorization.rs	into_reader_scope	shell	Clones the scope from the authorized target's visibility.
 rust/crates/trust/src/capability.rs	admits	shell	delegates admission to verified narrowing::covers and chain_step helpers
 rust/crates/trust/src/capability.rs	admits_pool_retirement	shell	delegates pool retirement check to verified LeafRights::retires_pool
 rust/crates/trust/src/capability.rs	after	shell	delegates signer activation ordering to verified root_change::may_sign_next
@@ -33284,6 +33282,32 @@ rust/crates/trust/src/rights.rs	deserialize	shell	deserializes Vec<Right> and de
 rust/crates/trust/src/rights.rs	from_iter	shell	folds iterator of Right using verified RightSet::with
 rust/crates/trust/src/rights.rs	iter	shell	iterates Right::ALL filtered by verified RightSet::contains
 rust/crates/trust/src/rights.rs	serialize	shell	collects RightSet::iter into Vec<Right> for serde
+rust/crates/trust/src/session.rs	admits_floor_request	shell	Supplies lifecycle, coverage, scope and rights facts to raises_floor.
+rust/crates/trust/src/session.rs	admits_lifecycle	shell	Checks the current lease before calling orders_lifecycle.
+rust/crates/trust/src/session.rs	authenticated	shell	Hashes the supplied signed token and stores the authenticated role and lease deadlines.
+rust/crates/trust/src/session.rs	authorize_copy_export	shell	Checks assigned copy access, requests Read and Export through authorize and binds the authenticated actor.
+rust/crates/trust/src/session.rs	authorize_database	shell	Supplies one lease observation and the requested birth, ceilings and rights to authorize.
+rust/crates/trust/src/session.rs	authorize_directory_page	shell	Forwards the lease observation and page coordinates to authorize_directory_page.
+rust/crates/trust/src/session.rs	authorize_footprint	shell	Forwards the lease observation and exact birth to authorize_footprint.
+rust/crates/trust/src/session.rs	authorize_member_page	shell	Forwards the lease observation, member id and time to authorize_member_page.
+rust/crates/trust/src/session.rs	binds_name	shell	Formats the id prefix for is_name_under and submits the result and cell coverage to binds.
+rust/crates/trust/src/session.rs	check	shell	Requires a successful observation and discards its value.
+rust/crates/trust/src/session.rs	covers_database	shell	Projects the exact database birth for Coverage::admits.
+rust/crates/trust/src/session.rs	expires_at	shell	Converts the signed expiry to wall time.
+rust/crates/trust/src/session.rs	fmt	shell	Renders the session deadlines for debugging.
+rust/crates/trust/src/session.rs	held_rights	shell	Projects all potential rights with RoleRights::at_some_birth.
+rust/crates/trust/src/session.rs	holds_lifecycle	shell	Queries the assigned access for the signed rights and verb.
+rust/crates/trust/src/session.rs	invalid_grant	shell	Constructs the typed workload grant refusal.
+rust/crates/trust/src/session.rs	may_cover_database	shell	Delegates the id-only disposal check to Coverage::may_cover_database.
+rust/crates/trust/src/session.rs	observation	shell	Passes wall time, expiry and proof deadline to RoleLease::observe and wraps the returned positions and deadline.
+rust/crates/trust/src/session.rs	orders_lifecycle	shell	Forwards coverage reach, signed rights and verb to the assigned access's admits_lifecycle.
+rust/crates/trust/src/session.rs	pool_signer	shell	Requests the signer from the role lease.
+rust/crates/trust/src/session.rs	reader_scope	shell	Converts the session's rights to a reader scope.
+rust/crates/trust/src/session.rs	rights	shell	Evaluates rights_at_birth without any explicit extensions.
+rust/crates/trust/src/session.rs	rights_at_birth	shell	Looks up the subject's extensions and delegates both to RoleRights::at_birth.
+rust/crates/trust/src/session.rs	rights_on	shell	Projects coverage and feed kind for Asked::for_target and RoleRights::on under the lease observation.
+rust/crates/trust/src/session.rs	role_rights	shell	Supplies signed rights and access to RoleRights::assigned.
+rust/crates/trust/src/session.rs	stating_signer	shell	Delegates installed and opened signer state to stating and maps absence of the required signer to unavailable.
 rust/crates/trust/src/trust_roots.rs	admit	shell	verifies chain under proof_sample, computes birth_gated and verified root_watch::left proof window
 rust/crates/trust/src/trust_roots.rs	admits_floor_request	shell	reads the act, the coverage, the reader scope and the rights of the capability; raises_floor decides
 rust/crates/trust/src/trust_roots.rs	admits_lifecycle	shell	checks observation freshness and delegates to verified Access::admits_lifecycle

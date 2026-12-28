@@ -8,8 +8,8 @@
       ],
       "require": {
         "assigned database erasure needs both explicit right and access": "if self\\.0 & access_step::ERASE != 0 \\{\\s*kept = kept\\.with\\(Right::Erase\\);\\s*\\}\\s*if self\\.0 & access_step::EXPORT != 0 \\{\\s*kept = kept\\.with\\(Right::Export\\);\\s*\\}[\\s\\S]*?rights\\.intersection\\(kept\\)",
-        "erasure occupies ordinal nine outside the aggregate rights": "(?s)Erase = 9,.*?pub const ALL: Self = Self\\(0x5f\\);.*?const KNOWN_BITS: u16 = 0x65f;",
-        "erasure uses its own assignment bit outside the default ceiling": "pub fn ceiling\\(\\) -> RootCeiling \\{\\s*let rights = RightSet::only\\(Right::Read\\)\\.with\\(Right::Write\\)\\.with\\(Right::HandoffWriter\\)\\s*\\.with\\(Right::ReadFootprint\\)\\.with\\(Right::ReadProtected\\)\\.with\\(Right::RetirePool\\);"
+        "erasure occupies ordinal nine outside the aggregate rights": "(?s)Erase = 9,.*?pub const ALL: Self = Self\\(0x4f\\);.*?const KNOWN_BITS: u16 = 0x64f;",
+        "assigned roles gate Erase and Export on the exact birth": "let gated = RightSet::only\\(Right::Erase\\)\\.with\\(Right::Export\\);\\s*Self \\{ signed, access, gated \\}"
       }
     },
     {
@@ -17,7 +17,7 @@
         "rust/crates/trust/src/principal/mod.rs"
       ],
       "require": {
-        "erasure requires a proved actor and whole-target label coverage": "pub fn require_erasure\\([\\s\\S]+?let all_labels = self\\.labels_on\\(database\\) == \\&LabelCoverage::All;\\s*if principal_step::over_whole_database\\(self\\.tenant_member\\(\\)\\.is_some\\(\\), rights\\.contains\\(Right::Erase\\), all_labels\\) \\{\\s*return Ok\\(\\(\\)\\);"
+        "erasure requires a tenant identity and an explicit Erase right": "pub fn require_erasure\\([\\s\\S]+?if principal_step::over_whole_database\\(self\\.tenant_member\\(\\)\\.is_some\\(\\), rights\\.contains\\(Right::Erase\\)\\) \\{\\s*return Ok\\(\\(\\)\\);"
       }
     },
     {
@@ -82,11 +82,11 @@
     },
     {
       "paths": [
-        "rust/crates/trust/src/trust_roots.rs"
+        "rust/crates/trust/src/session.rs"
       ],
       "require": {
-        "a birth-gated right applies only where the exact birth names the chain's stable key": "(?s)pub fn rights_at_birth\\(.*?ceilings\\.rights_of\\(self\\.cell\\(\\), key\\)\\);\\s*self\\.leaf_rights\\(\\)\\.at_birth\\(extended\\.erase, extended\\.export\\)",
-        "rights named without a birth never include a birth-gated right": "pub fn rights\\(&self\\) -> RightSet \\{\\s*self\\.rights_at_birth\\(&rtdb_domain::tenant::ExplicitCeilings::NONE\\)"
+        "a birth-gated right applies only where the birth names the role's subject key": "(?s)pub fn rights_at_birth\\(.*?let extended = ceilings\\.rights_of\\(self\\.cell\\(\\), self\\.subject_key\\(\\)\\);\\s*self\\.role_rights\\(\\)\\.at_birth\\(extended\\.erase, extended\\.export\\)",
+        "rights named without a birth never include a birth-gated right": "pub fn rights\\(&self\\) -> RightSet \\{\\s*self\\.rights_at_birth\\(&rtdb_domain::tenant::KeyGrants::NONE\\)"
       }
     },
     {
@@ -94,7 +94,7 @@
         "rust/crates/trust/src/authorization.rs"
       ],
       "require": {
-        "database authorization takes the exact birth's explicit ceilings": "let rights = capability\\.rights_at_birth\\(ceilings\\);"
+        "database authorization takes the exact birth's explicit ceilings": "let rights = role\\.rights_at_birth\\(ceilings\\);"
       }
     },
     {

@@ -119,11 +119,13 @@ impl Authorized<DatabaseTarget> {
         &self, role: &DatabaseSession, pool: &str, id: [u8; 16], birth_key: &[u8], now: WallTime,
     ) -> Result<Self> {
         let current = role.observation(now)?;
-        let same_target = self.target.cell == *role.cell() && self.target.pool.as_str() == pool
-            && self.target.id == id && self.target.birth_key.as_slice() == birth_key;
-        let same_source = Arc::ptr_eq(&self.target.roots, role.source());
+        let same_use = decision::same_use(
+            self.target.cell == *role.cell(), self.target.pool.as_str() == pool,
+            self.target.id == id, self.target.birth_key.as_slice() == birth_key,
+            Arc::ptr_eq(&self.target.roots, role.source()), self.target.token_digest == role.token_digest(),
+        );
         if !decision::advance(
-            same_target && same_source && self.target.token_digest == role.token_digest(),
+            same_use,
             (self.target.positions.cell, self.target.positions.signer),
             (current.versions().cell, current.versions().signer),
         ) {
@@ -247,7 +249,7 @@ pub(crate) fn authorize(
     }
     if !decision::authorize(
         role.pool().as_str() == pool, role.pool_ceiling().admits(role.pool()),
-        id != [0; 16] && !birth_key.is_empty(),
+        decision::exact_birth(&id, birth_key.len()),
         role.coverage().admits(target), rights.bits(), needed.bits(),
     ) {
         return Err(invalid_grant());

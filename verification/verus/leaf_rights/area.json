@@ -33,7 +33,9 @@
     "proof::laws::a_birth_that_extends_nothing_is_no_birth": "verification/verus/leaf_rights/laws.rs",
     "proof::laws::the_extension_of_one_right_leaves_the_other": "verification/verus/leaf_rights/laws.rs",
     "proof::laws::who_orders_acts_alone_reads_and_writes_nothing": "verification/verus/leaf_rights/laws.rs",
-    "proof::set::RightSet::from_distinct": "rust/crates/trust/src/rights/set.rs"
+    "proof::set::RightSet::from_distinct": "rust/crates/trust/src/rights/set.rs",
+    "proof::bits::Asked::for_target": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::RoleRights::assigned": "rust/crates/trust/src/access/bits.rs"
   },
   "controls": {
     "an_unknown_access_bit_is_read": {
@@ -407,6 +409,40 @@
           "file": "rust/crates/trust/src/rights/set.rs",
           "function": "from_distinct",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "trust_bits_for_target": {
+      "defect": "Treats an uncovered target as a covered database.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "if !covered { Self::Beyond }",
+          "replace": "if !covered { Self::Other }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "for_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_bits_assigned": {
+      "defect": "Allows Export without a birth extension.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "let gated = RightSet::only(Right::Erase).with(Right::Export);",
+          "replace": "let gated = RightSet::only(Right::Erase);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "assigned",
+          "category": "postcondition not satisfied"
         }
       ]
     }

@@ -3,7 +3,7 @@ use rtdb_domain::{names::{CellName, PoolName}, scope::{DecisionScope, ScopeFilte
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_crypto::KeyDigest;
 use serde::{Deserialize, Serialize};
-use crate::{access::{Access, RoleRights}, rights::{Right, RightSet}};
+use crate::{access::Access, rights::{Right, RightSet}};
 
 pub const MAX_TOKEN_BYTES: usize = 2048;
 
@@ -88,15 +88,6 @@ pub struct DatabaseRole {
     pub expires_at: Timestamp,
     /// Optional lifecycle permissions issued by the cell.
     pub access: Option<Access>,
-}
-
-impl DatabaseRole {
-
-    /// The database rights subject to the database birth policy
-    /// when evaluating a database role.
-    pub(crate) fn held(&self, gated: RightSet) -> RoleRights {
-        RoleRights { signed: self.rights, access: self.access, gated }
-    }
 }
 
 #[cfg(test)]
