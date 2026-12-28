@@ -72,6 +72,14 @@ pub(crate) fn box_shape(flat: bool, narrow: bool) -> BoxShape {
     }
 }
 
+/// The longitude that a box without width or height is written with. Every longitude names a pole, which is written at 0.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if polar { 0.0f64 } else { west },
+))]
+pub(crate) fn point_longitude(polar: bool, west: f64) -> f64 {
+    if polar { 0.0 } else { west }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Between <==> (southern_side && northern_side),

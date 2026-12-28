@@ -48,6 +48,7 @@
     "proof::predicates_step::one_meridian": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::predicates_step::goes_round": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::predicates_step::box_shape": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "proof::predicates_step::point_longitude": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::predicates_step::band": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::predicates_step::unbounded": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::predicates_step::same_place": "rust/crates/geometry/src/predicates/predicates_step.rs",
@@ -688,6 +689,23 @@
         {
           "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
           "function": "box_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_predicates_point_longitude": {
+      "defect": "Writes a pole with the longitude of the box's west side.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "    if polar { 0.0 } else { west }",
+          "replace": "    west"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "function": "point_longitude",
           "category": "postcondition not satisfied"
         }
       ]

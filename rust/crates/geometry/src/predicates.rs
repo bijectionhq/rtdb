@@ -144,7 +144,7 @@ impl BoxRegion {
 
     /// The one position of a box without width or height; a pole is written at longitude 0.
     fn place(self) -> Pos {
-        [if self.is_pole() { 0.0 } else { self.west }, self.south]
+        [predicates_step::point_longitude(self.is_pole(), self.west), self.south]
     }
 
     fn is_pole(self) -> bool {

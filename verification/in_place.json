@@ -65208,6 +65208,7 @@
         "rtdb_geometry::predicates::predicates_step::goes_round": "rust/crates/geometry/src/predicates/predicates_step.rs",
         "rtdb_geometry::predicates::predicates_step::may_be_cut": "rust/crates/geometry/src/predicates/predicates_step.rs",
         "rtdb_geometry::predicates::predicates_step::one_meridian": "rust/crates/geometry/src/predicates/predicates_step.rs",
+        "rtdb_geometry::predicates::predicates_step::point_longitude": "rust/crates/geometry/src/predicates/predicates_step.rs",
         "rtdb_geometry::predicates::predicates_step::same_place": "rust/crates/geometry/src/predicates/predicates_step.rs",
         "rtdb_geometry::predicates::predicates_step::tier_holds": "rust/crates/geometry/src/predicates/predicates_step.rs",
         "rtdb_geometry::predicates::predicates_step::unbounded": "rust/crates/geometry/src/predicates/predicates_step.rs",
@@ -66625,6 +66626,13 @@
           "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
           "find": "pub(crate) fn one_meridian(equal: bool, from_east_end: bool, to_west_end: bool) -> bool {\n    equal || (from_east_end && to_west_end)",
           "replace": "pub(crate) fn one_meridian(equal: bool, from_east_end: bool, to_west_end: bool) -> bool {\n    equal"
+        },
+        "w14_c04_predicates_point_longitude": {
+          "function": "rtdb_geometry::predicates::predicates_step::point_longitude",
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "    if polar { 0.0 } else { west }",
+          "replace": "    west",
+          "defect": "Writes a pole with the longitude of the box's west side."
         },
         "w14_c04_predicates_same_place": {
           "function": "rtdb_geometry::predicates::predicates_step::same_place",

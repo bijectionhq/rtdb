@@ -13456,3 +13456,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Nothing was compiled, tested or proved. That a count fits a word is what both steps require, and no proof shows it of their callers.
   - [ ] Run the Verus area `w40_c02_steps` with its controls, and `rust/crates/series` in place with the control `w40-c02-series-query-rows-bytes`.
   - [ ] Run `cargo test --locked -p rtdb-series --features execution`, and `cargo check --locked -p rtdb-series` without features.
+- refactor(geometry): which longitude a pole is written with is decided under contract (2026-12-28, by reading). `predicates_step::point_longitude` takes the decision out of `BoxRegion::place`, with one planted error. The answer is meant to stay the same. The review of `place` was keyed `BoxRegion::place`, a name that the census never looks up, so the function counted as open. Nothing was compiled, tested or proved.
+  The recorded in-place run of `rtdb-geometry` was already older than the source. Each function with a contract is also required by a Verus area.
+  - [ ] Run the Verus area `w14_c04_steps` with its controls, the areas `spatial_candidates`, `w22_c05_steps`, `w23_c05_steps`, `w26_c13_steps` and `w29_c16_steps` that mount the same file, and the in-place build of `rtdb-geometry`.
+  - [ ] Run `cargo test --locked -p rtdb-geometry a_box_without_height_at_a_pole_is_the_pole`, and `python3 verification/rtdb/census.py`.

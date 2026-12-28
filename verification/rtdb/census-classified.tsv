@@ -19124,7 +19124,6 @@ rust/crates/geometry/src/planar.rs	union_related_rings	shell	Planar GeoJSON impo
 rust/crates/geometry/src/planar.rs	unwrap_near	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step
 rust/crates/geometry/src/planar.rs	unwrapped	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step
 rust/crates/geometry/src/planar.rs	validate_tolerance	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step
-rust/crates/geometry/src/predicates.rs	BoxRegion::place	shell	writes the one position of a box without width or height
 rust/crates/geometry/src/predicates.rs	append	shell	collects the pieces of each kind of coordinates
 rust/crates/geometry/src/predicates.rs	bad_accuracy	shell	validates and passes the pair to the metric of its frame
 rust/crates/geometry/src/predicates.rs	band	shell	writes the box that predicates_step chose
@@ -19153,6 +19152,7 @@ rust/crates/geometry/src/predicates.rs	parallel	shell	writes the box that predic
 rust/crates/geometry/src/predicates.rs	parallel_distance	shell	asks the proved rules of answers and places, and measures the sides they name
 rust/crates/geometry/src/predicates.rs	parallels_distance	shell	asks the proved rules of answers and places, and measures the sides they name
 rust/crates/geometry/src/predicates.rs	paths	shell	collects the pieces of each kind of coordinates
+rust/crates/geometry/src/predicates.rs	place	shell	writes a box without width or height as one position; predicates_step::point_longitude decides the longitude of a pole
 rust/crates/geometry/src/predicates.rs	point_arc_distance_bounds	shell	validates and passes the pair to the metric of its frame
 rust/crates/geometry/src/predicates.rs	point_distance	shell	validates and passes the pair to the metric of its frame
 rust/crates/geometry/src/predicates.rs	point_relation	shell	passes the call to the exact topology
