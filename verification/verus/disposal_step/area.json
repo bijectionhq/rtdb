@@ -404,6 +404,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "closed_birth_stays_held": {
+      "defect": "A successfully closed birth root is excluded from retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "if closed { return LateRoot::Retire; }",
+          "replace": "if closed && !is_birth { return LateRoot::Retire; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "late_root_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

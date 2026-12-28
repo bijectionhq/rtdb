@@ -8314,6 +8314,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "lost_reply_charges_replacements": {
+      "defect": "The create budget counts only pending replacements with a predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/readback.rs",
+          "find": "matches!(pending, Some(None))",
+          "replace": "matches!(pending, Some(Some(_)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/readback.rs",
+          "function": "unanswered_create_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   },
   "caller_sources": [
