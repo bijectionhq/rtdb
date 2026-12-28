@@ -2918,6 +2918,54 @@ fn log_and_transaction_series_folds_share_times_and_radix_root() -> Result<()> {
 }
 
 #[tokio::test]
+async fn cold_series_open_keeps_one_catalog_charge_across_inline_and_overflow_records() -> Result<()> {
+    use crate::history::{InstantSeriesDelta, InstantSeriesManifest};
+    use rtdb_typed_model::{instant::{Edit, Op}, model::TableName};
+    use rtdb_value::coord::{Cut, TimedCut};
+
+    let store = rtdb_unit_store::memory::writer();
+    let inventory = crate::catalog::roots::base_inventory();
+    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(0)));
+    let genesis = DbHead::genesis([1; 16]);
+    let admission = genesis.admitted_schemas().lazy_admissions_for(&inventory, |name| {
+        name == InstantSeriesDelta::NAME || name == InstantSeriesManifest::NAME
+    })?.unwrap();
+    let head = genesis.admit_schemas(admission, &inventory)?
+        .advance(TimedCut { basis: Cut::new([1; 16], 1), system_time: Timestamp(1) })?
+        .apply_instant_series_delta(&InstantSeriesDelta {
+            version: Version(1), registrations: vec![table()],
+            edits: (0..12).map(|i| Edit {
+                table: TableName::new("public", "docs").unwrap(), place: vec![1], series_id: vec![2],
+                key_payload: vec![3; if i % 2 == 0 { 128 << 10 } else { 600 << 10 }],
+                label: vec![4], op: Op::Point(i),
+            }).collect(),
+        })?;
+    let image = empty.step(Version(1), &CatalogEvent::Advance).unwrap()
+        .with_head_image_with(&head, &crate::BaseHead, &inventory)?;
+    written(&image, &empty, &store).await;
+    let price = head.instant_series().catalog_bytes();
+    let base = 8192;
+    let node = MemoryBudget::new(base + price + (2 << 20));
+    let charged = empty.charged_to(HeadMemory::new(uuid::Uuid::from_u128(2), node.clone()));
+    let (catalog, values) = series_catalog::SeriesCatalog::read(&charged.store, image.root.series_catalog.root(), base).await?;
+    assert_eq!(catalog.held_bytes(), price);
+    assert_eq!(node.used_bytes(), base + price);
+    assert!(node.peak_bytes() < base + 2 * price);
+
+    let local = MemoryBudget::new(2 * price);
+    let mut target = RootImage::empty(SpaceId([7; 32]));
+    let copy = catalog.localized(&mut target, &values, &local)?;
+    assert_eq!(local.peak_bytes(), 2 * price);
+    assert!(local.used_bytes() > 0 && local.used_bytes() < 2 * price);
+    drop(copy);
+    assert_eq!(local.used_bytes(), 0);
+    drop(charged);
+    assert_eq!(node.used_bytes(), 0);
+    Ok(())
+}
+
+#[tokio::test]
 async fn cold_open_enforces_head_memory_before_decompressing_series_blocks() -> Result<()> {
     use crate::history::{InstantSeriesDelta, InstantSeriesManifest};
     use rtdb_typed_model::{instant::{Edit, Op, Sample}, model::TableName};

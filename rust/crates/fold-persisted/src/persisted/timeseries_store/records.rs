@@ -142,6 +142,89 @@ pub(crate) struct SeriesRecords {
     times: Vec<manifest_wire::EditTime>,
 }
 
+/// Visit length-delimited fields without constructing a message or copying
+/// its bytes. Prost still checks types and the canonical encoding below.
+fn fields(mut raw: &[u8], mut visit: impl FnMut(u32, &[u8]) -> Result<()>) -> Result<()> {
+    use prost::encoding::{WireType, decode_key, skip_field};
+    while !raw.is_empty() {
+        let (tag, wire) = decode_key(&mut raw).map_err(malformed)?;
+        if wire == WireType::LengthDelimited {
+            let len = prost::decode_length_delimiter(&mut raw).map_err(malformed)?;
+            let (field, rest) = raw.split_at_checked(len).ok_or_else(|| invalid("Short series record field"))?;
+            visit(tag, field)?;
+            raw = rest;
+        } else {
+            skip_field(wire, tag, &mut raw, Default::default()).map_err(malformed)?;
+        }
+    }
+    Ok(())
+}
+
+/// Prost pushes one element at a time. Include the spare slots of the
+/// growing vector, including its initial allocation for short lists.
+pub(super) fn repeated_bytes<T>(count: usize) -> usize {
+    if count == 0 { return 0; }
+    count.max(4).checked_next_power_of_two().unwrap_or(usize::MAX).saturating_mul(size_of::<T>())
+}
+
+/// Follow a schema path, counting across every occurrence of an enclosing
+/// message because prost can merge several occurrences into the same field.
+fn repeated<T>(raw: &[u8], path: &[u32], count: &mut usize, budget: &mut DecodeBudget<'_>) -> Result<()> {
+    let Some((&wanted, rest)) = path.split_first() else {
+        let before = repeated_bytes::<T>(*count);
+        *count += 1;
+        let after = repeated_bytes::<T>(*count);
+        if after > before { budget.charge(after - before, 0)?; }
+        return Ok(());
+    };
+    fields(raw, |tag, bytes| {
+        if tag == wanted { repeated::<T>(bytes, rest, count, budget)?; }
+        Ok(())
+    })
+}
+
+/// An address carries at most one top-level entry and one block. Bound
+/// those before prost runs and admit every growing list inside the entry.
+fn admit_record(records: &SeriesRecords, raw: &[u8], budget: &mut DecodeBudget<'_>) -> Result<()> {
+    fn growth<T>(entries: &[T]) -> usize {
+        repeated_bytes::<T>(entries.len() + 1) - repeated_bytes::<T>(entries.len())
+    }
+    let mut entry = None;
+    fields(raw, |tag, bytes| {
+        let sizes = match tag {
+            1 => (growth(&records.tables), size_of::<manifest_wire::TableName>()),
+            2 => {
+                let mut block = false;
+                fields(bytes, |tag, _| {
+                    if tag == 5 && std::mem::replace(&mut block, true) {
+                        return Err(invalid("Expected one series block per catalog record"));
+                    }
+                    Ok(())
+                })?;
+                let width = size_of::<manifest_wire::SeriesEntry>() + size_of::<manifest_wire::BlockEntry>();
+                (2 * width, width)
+            }
+            9 => {
+                // FeedEdit.edit -> InstantSeriesEdit.put -> Sample.units.
+                repeated::<Vec<u8>>(bytes, &[3, 4, 4], &mut 0, budget)?;
+                (growth(&records.events), size_of::<manifest_wire::FeedEdit>())
+            }
+            11 => {
+                repeated::<manifest_wire::EraseSpan>(bytes, &[4], &mut 0, budget)?;
+                (growth(&records.marks), size_of::<manifest_wire::ErasedTable>())
+            }
+            12 => (growth(&records.times), size_of::<manifest_wire::EditTime>()),
+            _ => return Ok(()),
+        };
+        if entry.replace(sizes).is_some() { return Err(invalid("Multiple series catalog entries")); }
+        Ok(())
+    })?;
+    // Payload fields move into the index. The single-entry protobuf vectors
+    // and canonical encoding only coexist with the current input record.
+    let (growth, width) = entry.unwrap_or_default();
+    budget.charge(raw.len().saturating_add(growth), raw.len().saturating_add(4 * width))
+}
+
 fn decode_record(raw: &[u8]) -> Result<proto::InstantSeriesManifest> {
     let record = proto::InstantSeriesManifest::decode(raw).map_err(malformed)?;
     let shape = Shape {
@@ -161,8 +244,15 @@ fn decode_record(raw: &[u8]) -> Result<proto::InstantSeriesManifest> {
 }
 
 impl SeriesRecords {
-    pub(crate) fn take(&mut self, raw: &[u8]) -> Result<Digest> {
-        let mut record = decode_record(raw)?;
+    pub(crate) fn take(&mut self, raw: &[u8], budget: &mut DecodeBudget<'_>) -> Result<Digest> {
+        admit_record(self, raw, budget)?;
+        let record = decode_record(raw)?;
+        let id = self.insert(record)?;
+        budget.charge(0, 0)?;
+        Ok(id)
+    }
+
+    fn insert(&mut self, mut record: proto::InstantSeriesManifest) -> Result<Digest> {
         if let Some(table) = record.registered_tables.pop() {
             let id = table_id(1, &TableRef::new(&table.schema, &table.table));
             self.tables.push(table);
@@ -194,11 +284,11 @@ impl SeriesRecords {
         if series.blocks.len() != 1 { return Err(invalid("Expected one series block per catalog record")); }
         let block = series.blocks.pop().ok_or_else(|| invalid("Missing series block"))?;
         let id = block_id(&key, SNAPSHOT.required(block.created_at, "the creation of a series block")?);
-        self.blocks.entry(key).or_default().push(block);
+        self.blocks.entry(key).or_insert_with(|| Vec::with_capacity(1)).push(block);
         Ok(id)
     }
 
-    pub(crate) fn finish(mut self, charge: &mut dyn FnMut(usize, usize) -> Result<()>) -> Result<InstantSeriesManifest> {
+    pub(crate) fn finish(mut self, budget: &mut DecodeBudget<'_>) -> Result<InstantSeriesManifest> {
         let mut image = self.header.ok_or_else(|| invalid("Missing series catalog header"))?;
         image.registered_tables = self.tables;
         image.erased = self.marks;
@@ -211,7 +301,7 @@ impl SeriesRecords {
         image.events = self.events;
         self.times.sort_unstable_by_key(|time| time.version);
         image.edit_times = self.times;
-        let manifest = decode_manifest_within(image, &mut DecodeBudget::Opening(charge))?;
+        let manifest = decode_manifest_within(image, budget)?;
         if manifest.is_empty() { return Err(invalid("Empty series subtree")); }
         Ok(manifest)
     }
@@ -221,5 +311,55 @@ pub(super) fn encode_marks(table: &TableRef, marks: &EraseMarks) -> manifest_wir
     manifest_wire::ErasedTable {
         schema: table.schema.clone(), table: table.table.clone(),
         spans: marks.spans().iter().map(|span| manifest_wire::EraseSpan { first: Some(span.first), last: Some(span.last) }).collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_budget::{errors::MEMORY_BUDGET_EXCEEDED, memory::MemoryBudget};
+
+    fn refused_before_decode(message: proto::InstantSeriesManifest) {
+        let mut raw = message.encode_to_vec();
+        let node = MemoryBudget::new(4 * raw.len());
+        let require = |held: usize, scratch| node.reserve(held.saturating_add(scratch)).map(drop);
+        // A trailing invalid key would win if the decoder reached the end.
+        raw.push(0);
+        let mut budget = DecodeBudget::Opening { held: 0, require: &require };
+        let error = SeriesRecords::default().take(&raw, &mut budget).unwrap_err();
+        assert_eq!(error.code, MEMORY_BUDGET_EXCEEDED);
+        assert!(node.peak_bytes() > raw.len());
+    }
+
+    #[test]
+    fn repeated_feed_units_are_admitted_before_prost_expands_the_put() {
+        use rtdb_tx_contract::fold::{InstantSeriesEdit, instant_series_edit};
+        let put = instant_series_edit::Sample { units: vec![vec![]; 4096], ..Default::default() };
+        let edit = InstantSeriesEdit { op: Some(instant_series_edit::Op::Put(put)), ..Default::default() };
+        refused_before_decode(proto::InstantSeriesManifest {
+            events: vec![manifest_wire::FeedEdit { version: Some(1), ordinal: Some(0), edit: Some(edit) }],
+            ..Default::default()
+        });
+    }
+
+    #[test]
+    fn repeated_empty_spans_are_admitted_before_prost_expands_the_table() {
+        let mark = manifest_wire::ErasedTable {
+            schema: "app".into(), table: "samples".into(), spans: vec![Default::default(); 4096],
+        };
+        refused_before_decode(proto::InstantSeriesManifest { erased: vec![mark], ..Default::default() });
+    }
+
+    #[test]
+    fn converting_erase_spans_needs_room_beside_the_wire_vector() {
+        let mark = manifest_wire::ErasedTable {
+            schema: "app".into(), table: "samples".into(), spans: vec![Default::default(); 64],
+        };
+        let wire = repeated_bytes::<manifest_wire::EraseSpan>(mark.spans.len());
+        let node = MemoryBudget::new(wire + 64 * size_of::<EraseSpan>() - 1);
+        let require = |held: usize, scratch| node.reserve(held.saturating_add(scratch)).map(drop);
+        let mut budget = DecodeBudget::Opening { held: wire, require: &require };
+        let error = decode_manifest_erased(&mut InstantSeriesManifest::new(), Some(1), vec![mark], &mut budget).unwrap_err();
+        assert_eq!(error.code, MEMORY_BUDGET_EXCEEDED);
     }
 }

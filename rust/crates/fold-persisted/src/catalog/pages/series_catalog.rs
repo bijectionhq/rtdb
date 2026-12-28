@@ -4,10 +4,10 @@
 //! pages therefore need neither a resident body nor an I/O on the write path.
 use super::{BTreeMap, BTreeSet, Bytes, Digest, ObjectName, PageRef, PageStore, Result, RootImage,
     SeriesPages, corrupt, decode, encode, sha256};
-use crate::{history::InstantSeriesManifest, persisted::timeseries_store::SeriesRecords};
+use crate::{history::InstantSeriesManifest, persisted::timeseries_store::{DecodeBudget, SeriesRecords}};
 use imbl::OrdMap;
 use super::series::Buffered;
-use rtdb_budget::memory::MemoryBudget;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
@@ -274,10 +274,12 @@ impl SeriesCatalog {
     pub(super) fn localized(&self, root: &mut RootImage, values: &SeriesPages, budget: &Arc<MemoryBudget>) -> Result<Self> {
         // Rebuilding the radix keeps both the record patch and encoded pages
         // alive. Once built, each output page owns just its stored length.
-        let _patch = budget.reserve(step::patch_charge(self.held_bytes()))?;
+        let mut grant = reserve(budget, step::patch_charge(self.held_bytes()))?;
         let mut next = Self::default().revised(root, self.index.clone(), values, values.ids().copied().collect())?;
+        let total = next.pending.values().map(Bytes::len).fold(0, usize::saturating_add);
+        grant.settle_to(total)?;
         for (page, raw) in next.pending.clone().iter() {
-            next.pending.insert(*page, Buffered::hold(raw.clone(), budget.reserve(raw.len())?));
+            next.pending.insert(*page, Buffered::hold(raw.clone(), grant.split_off(raw.len())?));
         }
         Ok(next)
     }
@@ -285,11 +287,19 @@ impl SeriesCatalog {
     pub(super) async fn read(store: &PageStore, root: Option<PageRef>, held: usize) -> Result<(Self, SeriesPages)> {
         let mut catalog = Self::default();
         let mut values = SeriesPages::default();
-        let Some(root) = root else { return Ok((catalog, values)) };
-        let mut reader = Reader { store, held, seen: BTreeSet::new(), records: SeriesRecords::default() };
+        let require = |index, scratch| {
+            let (_, peak) = step::read_charge(held, index, scratch);
+            store.memory.as_ref().map_or(Ok(()), |memory| memory.require(peak, None))
+        };
+        let Some(root) = root else {
+            require(0, 0)?;
+            return Ok((catalog, values));
+        };
+        let budget = DecodeBudget::Opening { held: 0, require: &require };
+        let mut reader = Reader { store, budget, seen: BTreeSet::new(), records: SeriesRecords::default() };
         let mut stack = vec![(root, Path { key: [0; 32], depth: 0 })];
         while let Some((page, expected)) = stack.pop() {
-            let node = reader.open(page, expected.depth).await?;
+            let (node, _buffer) = reader.open(page, expected.depth).await?;
             let path = match node {
                 Node::Branch(path, [left, right]) => {
                     stack.push((right, path.child(true)));
@@ -302,15 +312,17 @@ impl SeriesCatalog {
             if !expected.covers(path) { return Err(corrupt("Misplaced series radix page")); }
             catalog.remember(path, page)?;
         }
-        let records = std::mem::take(&mut reader.records);
-        catalog.index = records.finish(&mut |resident, scratch| reader.admit(resident, scratch))?;
-        reader.admit(0, catalog.index.catalog_bytes())?;
+        drop(reader.seen);
+        catalog.index = reader.records.finish(&mut reader.budget)?;
+        // The catalog price includes the radix, value directory and decoded
+        // index. Replace the construction estimate instead of adding it again.
+        require(catalog.held_bytes(), 0)?;
         catalog.index.check_directory(&values)?;
         Ok((catalog, values))
     }
 
     async fn install_parts(&mut self, reader: &mut Reader<'_>, values: &mut SeriesPages, parts: Vec<PageRef>) -> Result<Path> {
-        let leaf = reader.join(&parts).await?;
+        let (leaf, _buffer) = reader.join(&parts).await?;
         let key = reader.install(leaf, values)?;
         for (i, part) in parts.into_iter().enumerate() {
             self.remember(Path { key, depth: BITS + 1 + i as u16 }, part)?;
@@ -398,8 +410,14 @@ impl SeriesCatalog {
     }
 }
 
-async fn fetch(store: &PageStore, page: PageRef) -> Result<(Option<rtdb_catalog::Admission>, Bytes)> {
-    let scratch = store.memory.as_ref().map(|memory| memory.series_scratch(3 * WIDTH)).transpose()?;
+fn reserve(budget: &Arc<MemoryBudget>, bytes: usize) -> Result<MemoryReservation> {
+    Arc::try_unwrap(budget.reserve(bytes)?).map_err(|_| {
+        rtdb_value::error::Anomaly::from_code(rtdb_catalog::errors::ADMISSION, "A fresh series reservation is shared")
+    })
+}
+
+async fn fetch(store: &PageStore, page: PageRef) -> Result<(Option<MemoryReservation>, Bytes)> {
+    let scratch = store.memory.as_ref().map(|memory| reserve(memory.series_budget(), 3 * WIDTH)).transpose()?;
     let raw = store.fetch(page).await?;
     if step::exceeds_width(raw.len(), WIDTH) { return Err(corrupt("Oversized series metadata page")); }
     Ok((scratch, raw))
@@ -407,40 +425,36 @@ async fn fetch(store: &PageStore, page: PageRef) -> Result<(Option<rtdb_catalog:
 
 struct Reader<'a> {
     store: &'a PageStore,
-    held: usize,
+    budget: DecodeBudget<'a>,
     seen: BTreeSet<ObjectName>,
     records: SeriesRecords,
 }
 
 impl Reader<'_> {
-    // Only the current block needs its decode scratch. The index and wire
-    // records accumulated so far must still fit when the next block opens.
-    fn admit(&mut self, resident: usize, scratch: usize) -> Result<()> {
-        let (held, peak) = step::read_charge(self.held, resident, scratch);
-        self.held = held;
-        if let Some(memory) = &self.store.memory { memory.require(peak, None)?; }
-        Ok(())
-    }
-
-    async fn open(&mut self, page: PageRef, depth: u16) -> Result<Node> {
+    async fn open(&mut self, page: PageRef, depth: u16) -> Result<(Node, Option<MemoryReservation>)> {
+        self.budget.charge(6 * size_of::<Link>(), 0)?;
         if !step::may_open(self.seen.insert(page.name), depth as usize, BITS as usize + 1) {
             return Err(corrupt("Repeated or overdeep series page"));
         }
-        let (_scratch, raw) = fetch(self.store, page).await?;
-        self.admit(raw.len() + 6 * std::mem::size_of::<Link>(), 0)?;
-        Node::open(page, &raw)
+        let (mut scratch, raw) = fetch(self.store, page).await?;
+        let node = Node::open(page, &raw)?;
+        drop(raw);
+        if let Some(buffer) = &mut scratch {
+            let bytes = match &node {
+                Node::Record(bytes) => bytes.capacity(),
+                Node::Value(.., pages) | Node::Parts(pages) => pages.capacity() * size_of::<PageRef>(),
+                Node::Branch(..) => 0,
+            };
+            buffer.settle_to(bytes)?;
+        }
+        Ok((node, scratch))
     }
 
     fn install(&mut self, node: Node, values: &mut SeriesPages) -> Result<Digest> {
         match node {
-            Node::Record(bytes) => {
-                // One resident record, its owned protobuf fields and the
-                // canonical encoding compared against the input.
-                self.admit(2048usize.saturating_add(bytes.len()), bytes.len())?;
-                self.records.take(&bytes)
-            }
+            Node::Record(bytes) => self.records.take(&bytes, &mut self.budget),
             Node::Value(id, length, count, pages) => {
-                self.admit(2048usize.saturating_add(pages.len().saturating_mul(5 * std::mem::size_of::<PageRef>())), 0)?;
+                self.budget.charge(2048usize.saturating_add(pages.len().saturating_mul(5 * size_of::<PageRef>())), 0)?;
                 if pages.iter().any(|page| !self.seen.insert(page.name)) { return Err(corrupt("Repeated series extent")); }
                 values.install(id, length, count, pages)?;
                 Ok(value_key(id))
@@ -449,33 +463,36 @@ impl Reader<'_> {
         }
     }
 
-    async fn join(&mut self, parts: &[PageRef]) -> Result<Node> {
+    async fn join(&mut self, parts: &[PageRef]) -> Result<(Node, Option<MemoryReservation>)> {
         let (&first, rest) = parts.split_first().ok_or_else(|| corrupt("Empty series overflow"))?;
-        let mut node = self.open(first, BITS + 1).await?;
+        let (mut node, mut buffer) = self.open(first, BITS + 1).await?;
         // The last part determines the exact length. Reserve the assembled
         // buffer before reading the interior, including for value directories.
         let (&last, middle) = rest.split_last().ok_or_else(|| corrupt("Short series overflow"))?;
-        let tail = self.open(last, BITS + 1).await?;
+        let (tail, _tail_buffer) = self.open(last, BITS + 1).await?;
         match (&mut node, &tail) {
             (Node::Record(bytes), Node::Record(end)) if bytes.len() == CHUNK => {
                 let more = step::overflow_room(middle.len(), CHUNK, end.len());
-                self.admit(more, 0)?;
+                if let Some(grant) = &mut buffer { grant.cover(bytes.len().saturating_add(more))?; }
                 bytes.reserve_exact(more);
             }
             (Node::Value(id, length, count, pages), Node::Value(other, size, refs, end))
                 if radix::starts_directory_step(*id == *other, (*length, *count), (*size, *refs), pages.len(), FANOUT) =>
             {
                 let more = step::overflow_room(middle.len(), FANOUT, end.len());
-                self.admit(more.saturating_mul(std::mem::size_of::<PageRef>()), 0)?;
+                if let Some(grant) = &mut buffer {
+                    grant.cover(pages.len().saturating_add(more).saturating_mul(size_of::<PageRef>()))?;
+                }
                 pages.reserve_exact(more);
             }
             _ => return Err(corrupt("Inconsistent series overflow pages")),
         }
         for &page in middle {
-            Self::append_part(&mut node, self.open(page, BITS + 1).await?, false)?;
+            let (part, _part_buffer) = self.open(page, BITS + 1).await?;
+            Self::append_part(&mut node, part, false)?;
         }
         Self::append_part(&mut node, tail, true)?;
-        Ok(node)
+        Ok((node, buffer))
     }
 
     fn append_part(node: &mut Node, part: Node, last: bool) -> Result<()> {

@@ -115,7 +115,7 @@ impl RootImage {
     }
 
     /// The bytes that a head opened from this image keeps in memory: its registers, its schema page and its statistics page.
-    fn held_bytes(&self) -> usize {
+    pub(super) fn held_bytes(&self) -> usize {
         root_step::held_root_bytes(self.head.bytes.len(), self.schema_page.bytes.len(), self.stats_page.bytes.len())
             .saturating_add(self.series_catalog.held_bytes())
     }
@@ -345,8 +345,6 @@ impl PageStore {
             IndexHead::checkpoint_admissions(sections, &self.codec.inventory()?)?;
             if top.series.is_some() { IndexHead::check_series_history(sections, series_catalog.index())?; }
         }
-        // Release decode and validation scratch only after history checking.
-        self.require_memory(held.saturating_add(series_bytes), None)?;
         finish_checked_top(top, page, schema_page, head, sections, weight, series_catalog, series)
     }
 

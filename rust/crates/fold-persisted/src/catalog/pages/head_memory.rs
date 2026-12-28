@@ -25,12 +25,6 @@ impl HeadMemory {
 
     pub(super) fn series_budget(&self) -> &Arc<MemoryBudget> { &self.node }
 
-    pub(super) fn series_scratch(&self, bytes: usize) -> Result<rtdb_catalog::Admission> {
-        let mut read = rtdb_catalog::Admission::read(&self.node)?;
-        read.charge(bytes as u64)?;
-        Ok(read)
-    }
-
     /// Makes the charge `bytes`. Where the node has no room for them it stays as it was, and the answer is false.
     pub(super) fn hold(&self, bytes: usize) -> bool {
         let mut held = self.held.lock();

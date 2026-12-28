@@ -8,6 +8,8 @@
 -- A page miss requires fresh preparation before ordering.
 -- A fork records the predecessor catalog space, the version it inherits, and the root evidence.
 -- One optional series root commits to the register chunks and the ordered value directory, independently of schema pages.
+-- A series page releases its decode buffers as soon as the reader consumes them, including each part appended to an overflow record.
+-- Localizing the series root transfers the reservation for the rebuilt pages to their byte owners, each retaining its stored length.
 -- Series metadata pages hold at most 256 KiB, with up to 1024 children per branch.
 -- Rebasing or copying children updates every enclosing commitment and reachability includes the metadata and every value page.
 -- Catalog pages and roots are named in the database's catalog space.

@@ -274,24 +274,44 @@ fn held_by_the_head(_bytes: usize) -> Result<()> { Ok(()) }
 
 /// Cold open reserves the growing index and the current block's working
 /// space together. Rewrites of already admitted decisions stay deterministic.
-enum DecodeBudget<'a> {
+pub(crate) enum DecodeBudget<'a> {
     Resident,
-    Opening(&'a mut dyn FnMut(usize, usize) -> Result<()>),
+    Opening {
+        held: usize,
+        require: &'a (dyn Fn(usize, usize) -> Result<()> + Sync),
+    },
 }
 
 impl DecodeBudget<'_> {
-    fn block(&mut self, rows: usize, decoded: usize) -> Result<()> {
-        if let Self::Opening(charge) = self {
-            // The slot chains, inline images and evidence nodes coexist with
-            // labels, owned samples, canonical columns and the decode buffers.
-            let (index, scratch) = store_step::block_charge(rows, decoded);
-            charge(index, scratch)?;
+    /// Replace the previous working space while carrying the growing index and
+    /// the fields still owned by the record accumulator forward.
+    pub(crate) fn charge(&mut self, more: usize, scratch: usize) -> Result<()> {
+        if let Self::Opening { held, require } = self {
+            let next = held.saturating_add(more);
+            require(next, scratch)?;
+            *held = next;
         }
         Ok(())
     }
 
+    fn release(&mut self, bytes: usize) -> Result<()> {
+        if bytes == 0 { return Ok(()); }
+        if let Self::Opening { held, require } = self {
+            *held = held.checked_sub(bytes).ok_or_else(|| invalid("Inconsistent series decode charge"))?;
+            require(*held, 0)?;
+        }
+        Ok(())
+    }
+
+    fn block(&mut self, rows: usize, decoded: usize) -> Result<()> {
+        // The slot chains, inline images and evidence nodes coexist with
+        // labels, owned samples, canonical columns and the decode buffers.
+        let (index, scratch) = store_step::block_charge(rows, decoded);
+        self.charge(index, scratch)
+    }
+
     fn units(&mut self, block: &TimeSeriesBlock, decoded: usize) -> Result<()> {
-        let Self::Opening(charge) = self else { return Ok(()) };
+        let Self::Opening { .. } = self else { return Ok(()) };
         // Count fields without allocating. Even an invalid repeated unit
         // list must fit before prost and the ordered set expand it.
         let mut units = 0usize;
@@ -306,7 +326,7 @@ impl DecodeBudget<'_> {
             }
         }
         let (resident, scratch) = store_step::unit_charge(units, decoded);
-        charge(resident, scratch)
+        self.charge(resident, scratch)
     }
 }
 
@@ -1209,8 +1229,11 @@ fn decode_manifest_series(
         let registered_at = registered_tables.get(&key.table)
             .ok_or_else(|| invalid("Unregistered series in checkpoint"))?;
         for entry in entry.blocks {
+            // Converting the inline Vec to an Arc briefly needs both buffers.
+            budget.charge(0, entry.inline.as_ref().map_or(0, Vec::len))?;
             let block = decode_block_entry(entry)?;
             store.append_within(block, *registered_at, BlockCut { floor: retained_floor, through: value_through }, budget)?;
+            budget.charge(0, 0)?;
         }
         if series.insert(key, store) {
             return Err(invalid("InstantSeriesManifest repeats a series key"));
@@ -1223,16 +1246,24 @@ fn decode_manifest_erased(
     manifest: &mut InstantSeriesManifest,
     erased_count: Option<u64>,
     erased: Vec<manifest_wire::ErasedTable>,
+    budget: &mut DecodeBudget<'_>,
 ) -> Result<()> {
     // A reader of the feed learns from these marks that samples went. One that got lost would leave it with the old ones.
     let marks = rtdb_value::needed::whole("erased", erased_count, erased)
         .map_err(|refused| invalid(format!("InstantSeriesManifest's {refused}")))?;
     for mark in marks {
+        let count = mark.spans.len();
+        let bytes = size_of::<(TableRef, EraseMarks)>().saturating_add(count.saturating_mul(size_of::<EraseSpan>()));
+        budget.charge(bytes, 0)?;
         let table = decode_table_ref(mark.schema, mark.table)?;
-        let spans = mark.spans.iter().map(|span| Ok(EraseSpan {
-            first: SNAPSHOT.required(span.first, "the first erase of a series mark")?,
-            last: SNAPSHOT.required(span.last, "the last erase of a series mark")?,
-        })).collect::<Result<Vec<_>>>()?;
+        let mut spans = Vec::with_capacity(count);
+        for span in mark.spans {
+            spans.push(EraseSpan {
+                first: SNAPSHOT.required(span.first, "the first erase of a series mark")?,
+                last: SNAPSHOT.required(span.last, "the last erase of a series mark")?,
+            });
+        }
+        budget.release(records::repeated_bytes::<manifest_wire::EraseSpan>(count))?;
         let oldest = spans.first().map_or(0, |span| span.first);
         let Some(marks) = EraseMarks::read(spans) else { return Err(invalid("Invalid instant series erase marks")) };
         let reg = manifest.registered_tables.get(&table).map(|v| v.0);
@@ -1253,14 +1284,14 @@ fn decode_manifest_events(
     let mut previous: Option<(u64, u64)> = None;
     for event in events {
         let wire = event.edit.ok_or_else(|| invalid("Missing instant series feed edit"))?;
-        if let DecodeBudget::Opening(charge) = budget {
-            let units = match &wire.op {
-                Some(rtdb_tx_contract::fold::instant_series_edit::Op::Put(row)) => row.units.len(),
-                _ => 0,
-            };
-            charge(wire.encoded_len().saturating_add(units.saturating_mul(128)), 0)?;
-        }
+        // read_edit moves the owned fields into a new edit and ordered set.
+        let units = match &wire.op {
+            Some(rtdb_tx_contract::fold::instant_series_edit::Op::Put(row)) => row.units.len(),
+            _ => 0,
+        };
+        budget.charge(size_of::<Edit>().saturating_add(store_step::unit_charge(units, 0).0), 0)?;
         let edit = read_edit(wire)?;
+        budget.release(records::repeated_bytes::<Vec<u8>>(units))?;
         let sound = store_step::settled_edit_is_sound(
             edit.names_no_series(),
             edit == Edit::erased(edit.table.clone()),
@@ -1308,8 +1339,12 @@ fn decode_manifest_within(msg: proto::InstantSeriesManifest, budget: &mut Decode
         value_through, pages: Default::default(), retained_floor, registered_tables, series, events: Revisions::default(), erased: ErasedTables::default(),
         edit_times: OrdMap::new(), feed_bytes: 0, catalog_bytes: 0,
     };
-    decode_manifest_erased(&mut manifest, msg.erased_count, msg.erased)?;
+    let marks = records::repeated_bytes::<manifest_wire::ErasedTable>(msg.erased.len());
+    decode_manifest_erased(&mut manifest, msg.erased_count, msg.erased, budget)?;
+    budget.release(marks)?;
+    let edits = records::repeated_bytes::<manifest_wire::FeedEdit>(msg.events.len());
     decode_manifest_events(&mut manifest, msg.events, budget)?;
+    budget.release(edits)?;
     manifest.recount_feed();
     decode_manifest_edit_times(&mut manifest, msg.edit_times)?;
     manifest.recount_catalog();
