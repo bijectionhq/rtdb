@@ -435,7 +435,7 @@ def CanPrune (bypass complete : Bool) : Prop :=
 theorem unpruned_candidates {P : Type} (eligible selected : List P) (bypass complete : Bool)
     (keep : bypass = true ∨ complete = false) [Decidable (CanPrune bypass complete)] :
     (if CanPrune bypass complete then selected else eligible) = eligible := by
-  apply if_neg
+  apply ite_eq_right
   rintro ⟨enabled, bounded⟩
   rcases keep with h | h <;> simp_all
 
