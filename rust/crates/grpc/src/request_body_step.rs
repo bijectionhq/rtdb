@@ -183,6 +183,7 @@ pub(super) open spec fn filled(prefix: Seq<u8>, partial: int, data: Seq<u8>, at:
 
 /// Consume up to the next prefix or payload boundary.
 /// Crossing a message boundary is remembered even if a later message is incomplete.
+#[verifier::opaque]
 pub(super) open spec fn scan(
     data: Seq<u8>, at: int, prefix: Seq<u8>, partial: int, remaining: int, completed: bool,
 ) -> (Seq<u8>, int, int, bool)
@@ -250,6 +251,8 @@ impl Framing {
         requires (old(self).partial < PREFIX <==> old(self).remaining == 0),
         ensures
             (final(self).partial < PREFIX <==> final(self).remaining == 0),
+            out ==> final(self).partial < data@.len(),
+            !out ==> final(self).partial == charged(old(self).partial, data@.len() as usize),
             (final(self).prefix@, final(self).partial as int, final(self).remaining as int, out)
                 == scan(data@, 0, old(self).prefix@, old(self).partial as int, old(self).remaining as int, false),
     ))]
@@ -260,11 +263,15 @@ impl Framing {
             invariant
                 at <= data@.len(),
                 (self.partial < PREFIX <==> self.remaining == 0),
+                completed ==> self.partial < at,
+                !completed ==> self.partial == charged(old(self).partial, at),
                 scan(data@, at as int, self.prefix@, self.partial as int, self.remaining as int, completed)
                     == scan(data@, 0, old(self).prefix@, old(self).partial as int, old(self).remaining as int, false),
             decreases data@.len() - at,
         ))]
         while at < data.len() {
+            #[cfg(verus_keep_ghost)]
+            proof! { reveal_with_fuel(scan, 1); }
             let (count, part) = fragment(self.partial, PREFIX, self.remaining, data.len() - at);
             match part {
                 Fragment::Prefix { ready } => {
@@ -280,6 +287,8 @@ impl Framing {
             completed = finished;
             at += count;
         }
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal_with_fuel(scan, 1); }
         completed
     }
 }

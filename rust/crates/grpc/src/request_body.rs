@@ -264,10 +264,18 @@ mod tests {
     #[test]
     fn framing_follows_messages_split_and_joined_anywhere() {
         let stream = [message(3, 3), message(0, 0), message(10, 10)].concat();
+        let ends = [PREFIX + 3, 2 * PREFIX + 3, stream.len()];
         for width in 1..=stream.len() {
             let mut framing = Framing::empty();
-            let completing = stream.chunks(width).filter(|chunk| framing.advance(chunk)).count();
-            assert!((1..=3).contains(&completing), "{width}");
+            let mut seen = 0;
+            let mut last_end = 0;
+            for chunk in stream.chunks(width) {
+                seen += chunk.len();
+                let previous = last_end;
+                last_end = ends.into_iter().rev().find(|&end| end <= seen).unwrap_or(0);
+                assert_eq!(framing.advance(chunk), last_end > previous, "{width} at {seen}");
+                assert_eq!(framing.partial, seen - last_end, "{width} at {seen}");
+            }
             assert_eq!((framing.partial, framing.remaining), (0, 0), "{width}");
         }
         let mut framing = Framing::empty();
