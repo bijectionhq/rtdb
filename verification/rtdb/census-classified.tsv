@@ -11912,6 +11912,7 @@ rust/crates/erasure/src/passes/collection.rs	current_roots	shell	thin async I/O 
 rust/crates/erasure/src/passes/collection.rs	current_roots_unbounded	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	current_roots_with_limit	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	damage_told	shell	thin collection shell; disposal_plan::judge_damage_incident decides
+rust/crates/erasure/src/passes/collection.rs	db_root	shell	Pairs the database with the catalog root_ref built from that same database, the supplied position wrapped in Lsn and the unchanged digest.
 rust/crates/erasure/src/passes/collection.rs	decide	shell	thin collection shell; rtdb_reclaim::decide_object_removal decides
 rust/crates/erasure/src/passes/collection.rs	decide_probe	shell	apply claim and reach decisions to probed objects before reservation
 rust/crates/erasure/src/passes/collection.rs	decide_probes	shell	apply claim and reach decisions to probed objects before reservation
