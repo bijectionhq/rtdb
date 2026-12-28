@@ -38,6 +38,7 @@
     "proof::numeric_w40_step::numbers_charge": "rust/crates/typed-model/src/series_query/numeric/numeric_w40_step.rs",
     "proof::numeric_w40_step::field_charge": "rust/crates/typed-model/src/series_query/numeric/numeric_w40_step.rs",
     "proof::numeric_w40_step::column_charge": "rust/crates/typed-model/src/series_query/numeric/numeric_w40_step.rs",
+    "proof::failover_w40_step::unique_version": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs",
     "proof::failover_w40_step::is_named": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs",
     "proof::journal_w40_step::record_tag": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
     "proof::journal_w40_step::tagged_record": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
@@ -75,6 +76,23 @@
     "proof::laws::likeness_goes_both_ways": "verification/verus/w40_c06_steps/laws.rs"
   },
   "controls": {
+    "adapter_unique_version": {
+      "defect": "Accepts the first of multiple source entries in the certified cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs",
+          "find": "if another { None } else { first }",
+          "replace": "first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs",
+          "function": "unique_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "client_bundle_cell": {
       "defect": "Accept a bundle without a cell name.",
       "mutate": [

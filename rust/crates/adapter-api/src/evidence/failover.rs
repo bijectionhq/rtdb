@@ -49,8 +49,8 @@ pub fn verify_cut(
         Ok((database, entry.covered_version))
     }).collect::<Result<Vec<([u8; 16], u64)>>>()?;
     let mut matching = points.iter().filter(|(id, _)| id == source);
-    let version = matching.next().ok_or_else(malformed)?.1;
-    if matching.next().is_some() { return Err(malformed()); }
+    let first = matching.next().map(|point| point.1);
+    let version = failover_w40_step::unique_version(first, matching.next().is_some()).ok_or_else(malformed)?;
     rtdb_recovery_proof::failover::CutObservation::new(&cut.lost_cell, replacement, challenge, &manifest, points.into_iter())
         .verify(&cut.attestation, key)?;
     Ok((manifest, version))
@@ -162,6 +162,14 @@ mod tests {
     use rtdb_crypto::evidence::PoolSigner;
 
     use super::*;
+
+    #[test]
+    fn only_a_single_source_entry_selects_a_version() {
+        use failover_w40_step::unique_version;
+        assert_eq!(unique_version(None, false), None);
+        assert_eq!(unique_version(Some(0), false), Some(0));
+        assert_eq!(unique_version(Some(11), true), None);
+    }
 
     #[test]
     fn a_certified_cut_tells_what_an_import_accepts_and_names_every_other_database() {

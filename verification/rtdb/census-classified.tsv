@@ -151,6 +151,7 @@ rust/crates/adapter-api/src/evidence/failover.rs	encode_failover	shell	copies th
 rust/crates/adapter-api/src/evidence/failover.rs	generation	shell	refuses zero
 rust/crates/adapter-api/src/evidence/failover.rs	id	shell	failover_w40_step::is_named decides; reads sixteen bytes
 rust/crates/adapter-api/src/evidence/failover.rs	malformed	shell	words one refusal
+rust/crates/adapter-api/src/evidence/failover.rs	verify_cut	shell	Decodes the manifest and database points, passes the first source match and presence of another to unique_version, and verifies the attestation over every point.
 rust/crates/adapter-api/src/evidence/failover.rs	verify_failover_certificate	shell	reads the certificate and has the key checked
 rust/crates/adapter-api/src/evidence/floors.rs	admit_clamp	shell	maps the wire holder and passes only the pin details admitted by clamp_pins to HoldingPins
 rust/crates/adapter-api/src/evidence/floors.rs	admit_inventory	shell	reads the bounded inventory in order, threads step_back over signed retirement fields and passes each full target ID to foreign_target
@@ -292,8 +293,8 @@ rust/crates/adapter-api/src/evidence/routes.rs	replacement	shell	takes a page th
 rust/crates/adapter-api/src/evidence/routes.rs	route_event	shell	forwards each assigned move to movement with its journal side and event constructor
 rust/crates/adapter-api/src/evidence/routes.rs	unassigned_event	shell	decodes pool changes and preserves the refusal for each change without a route generation
 rust/crates/adapter-api/src/founder.rs	decode	shell	Checks the Control reply identity and delegates the returned level and revision to answers_raise.
-rust/crates/adapter-api/src/founder.rs	encode	shell	Encodes the original founder operation after valid_key checks the entire stamped nonce.
 rust/crates/adapter-api/src/founder.rs	founder	shell	Reads the requested founder in either operation.
+rust/crates/adapter-api/src/founder.rs	validate	shell	Projects the founder identity and valid_key result for a raise and renders the fault selected by order_fault.
 rust/crates/adapter-api/src/lib.rs	counted	shell	states what `entries` answers
 rust/crates/adapter-api/src/lib.rs	entries	shell	folds the length of each list by `with_list`
 rust/crates/adapter-api/src/lib.rs	from	shell	one variant for each variant of its argument, by its own name

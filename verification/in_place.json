@@ -76,6 +76,7 @@
         "rtdb_adapter_api::evidence::database_end_step::shared_cut_items": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
         "rtdb_adapter_api::evidence::database_end_step::statement_items": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
         "rtdb_adapter_api::evidence::database_end_step::write_shared": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+        "rtdb_adapter_api::evidence::failover::failover_w40_step::unique_version": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs",
         "rtdb_adapter_api::evidence::failover::failover_w40_step::is_named": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs",
         "rtdb_adapter_api::evidence::floors::admission_step::clamp_pins": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
         "rtdb_adapter_api::evidence::floors::admission_step::collected_below": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
@@ -186,6 +187,7 @@
         "rtdb_adapter_api::evidence::seal_step::finish_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
         "rtdb_adapter_api::evidence::seal_step::is_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
         "rtdb_adapter_api::evidence::seal_step::seal_items": "rust/crates/adapter-api/src/evidence/seal_step.rs",
+        "rtdb_adapter_api::founder::step::order_fault": "rust/crates/adapter-api/src/founder/step.rs",
         "rtdb_adapter_api::founder::step::answers_raise": "rust/crates/adapter-api/src/founder/step.rs",
         "rtdb_adapter_api::founder::step::valid_key": "rust/crates/adapter-api/src/founder/step.rs",
         "rtdb_adapter_api::message_step::query_program": "rust/crates/adapter-api/src/message_step.rs",
@@ -463,6 +465,20 @@
         "rtdb_adapter_api::v1::tables::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs"
       },
       "controls": {
+        "adapter_unique_version": {
+          "function": "rtdb_adapter_api::evidence::failover::failover_w40_step::unique_version",
+          "file": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs",
+          "find": "if another { None } else { first }",
+          "replace": "first",
+          "defect": "Accepts the first of multiple source entries in the certified cut."
+        },
+        "adapter_order_fault": {
+          "function": "rtdb_adapter_api::founder::step::order_fault",
+          "file": "rust/crates/adapter-api/src/founder/step.rs",
+          "find": "(true, Some(false)) => Some(OrderFault::InvalidKey),",
+          "replace": "(true, Some(false)) => None,",
+          "defect": "Lets a named founder raise a bound with an invalid retry key."
+        },
         "adapter_query_program": {
           "function": "rtdb_adapter_api::message_step::query_program",
           "file": "rust/crates/adapter-api/src/message_step.rs",

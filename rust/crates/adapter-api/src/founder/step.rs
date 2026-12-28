@@ -34,3 +34,23 @@ pub(super) fn answers_raise(expected: u64, requested: u64, revision: u64, bound:
     let Some(value) = bound else { return false };
     value == requested && (revision == expected || (expected < u64::MAX && revision == expected + 1))
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum OrderFault {
+    MissingFounder,
+    InvalidKey,
+}
+
+/// Only a raise carries a retry key. The founder must be named on either order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(OrderFault::MissingFounder) <==> !named,
+    out == Some(OrderFault::InvalidKey) <==> (named && raise_key == Some(false)),
+    out is None <==> (named && raise_key != Some(false)),
+))]
+pub(super) fn order_fault(named: bool, raise_key: Option<bool>) -> Option<OrderFault> {
+    match (named, raise_key) {
+        (false, _) => Some(OrderFault::MissingFounder),
+        (true, Some(false)) => Some(OrderFault::InvalidKey),
+        (true, None | Some(true)) => None,
+    }
+}

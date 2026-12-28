@@ -19,6 +19,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::founder_step::order_fault": "rust/crates/adapter-api/src/founder/step.rs",
     "proof::founder_step::valid_key": "rust/crates/adapter-api/src/founder/step.rs",
     "proof::founder_step::answers_raise": "rust/crates/adapter-api/src/founder/step.rs",
     "proof::verdict_step::judged": "rust/crates/adapter-api/src/status/verdict/step.rs",
@@ -113,6 +114,23 @@
     "proof::status_admission::unread_detail": "rust/crates/adapter-api/src/status/admission/step.rs"
   },
   "controls": {
+    "adapter_order_fault": {
+      "defect": "Lets a named founder raise a bound with an invalid retry key.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/founder/step.rs",
+          "find": "(true, Some(false)) => Some(OrderFault::InvalidKey),",
+          "replace": "(true, Some(false)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/founder/step.rs",
+          "function": "order_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w19_c05_anomaly_suspension_cut": {
       "defect": "Drops the time of a decided suspension fence.",
       "mutate": [

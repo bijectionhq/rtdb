@@ -38,15 +38,15 @@ impl FounderRequest {
     }
 
     pub fn validate(&self) -> Result<(), Status> {
-        if self.founder().is_nil() {
-            return Err(invalid_request_status("Missing founder identity"));
+        let raise_key = match self {
+            Self::ReadStaleWorkBound { .. } => None,
+            Self::RaiseStaleWorkBound { retry_key, .. } => Some(step::valid_key(retry_key)),
+        };
+        match step::order_fault(!self.founder().is_nil(), raise_key) {
+            Some(step::OrderFault::MissingFounder) => Err(invalid_request_status("Missing founder identity")),
+            Some(step::OrderFault::InvalidKey) => Err(invalid_request_status("Invalid founder retry key")),
+            None => Ok(()),
         }
-        if let Self::RaiseStaleWorkBound { retry_key, .. } = self {
-            if !step::valid_key(retry_key) {
-                return Err(invalid_request_status("Invalid founder retry key"));
-            }
-        }
-        Ok(())
     }
 
     pub fn decode(&self, reply: StaleWorkBound) -> Result<FounderBound, Status> {
@@ -74,6 +74,8 @@ mod tests {
     #[test]
     fn only_a_nonce_after_the_stamp_counts_and_the_revision_cannot_wrap() {
         let founder = Uuid::from_u128(42);
+        assert!(FounderRequest::ReadStaleWorkBound { founder: Uuid::nil() }.validate().is_err());
+        assert!(FounderRequest::ReadStaleWorkBound { founder }.validate().is_ok());
         let order = |retry_key| FounderRequest::RaiseStaleWorkBound {
             founder, expected_revision: NonZeroU64::MAX, bound_micros: NonZeroU64::MIN, retry_key,
         };

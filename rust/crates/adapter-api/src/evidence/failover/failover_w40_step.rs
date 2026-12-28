@@ -13,3 +13,12 @@ use vstd::prelude::*;
 pub(super) fn is_named(id: u128) -> bool {
     id != 0
 }
+
+/// A second entry for the requested database invalidates even an identical version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (first is Some && !another),
+    out is Some ==> out == first,
+))]
+pub(super) fn unique_version(first: Option<u64>, another: bool) -> Option<u64> {
+    if another { None } else { first }
+}
