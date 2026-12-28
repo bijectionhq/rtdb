@@ -765,6 +765,20 @@
           "find": "if change.is_empty()",
           "replace": "if !change.is_empty()"
         },
+        "epoch_accepts_empty_observations": {
+          "function": "rtdb_adapter_api::typed::table_versions::frame_step::same_count",
+          "file": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
+          "find": "    observed == expected\n",
+          "replace": "    observed == 0 || observed == expected\n",
+          "defect": "Accepts an empty observation list when the request names tables."
+        },
+        "epoch_discards_commit_time": {
+          "function": "rtdb_adapter_api::typed::table_versions::frame_step::cut_time",
+          "file": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
+          "find": "(_, Some(value)) => Ok(value),",
+          "replace": "(_, Some(_)) => Ok(0),",
+          "defect": "Decodes every dated commit at time zero."
+        },
         "epoch_discards_excess": {
           "function": "rtdb_adapter_api::typed::table_versions::frame_step::exact_frame",
           "file": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
@@ -1200,6 +1214,62 @@
           "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
           "find": "if windows.len() == 1",
           "replace": "if windows.len() >= 1"
+        },
+        "selection_truncated_database": {
+          "function": "rtdb_adapter_api::evidence::pool_step::selection_cut",
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "width == 16 && Some(version) == position",
+          "replace": "width <= 16 && Some(version) == position",
+          "defect": "Accepts a short database identifier at the named version."
+        },
+        "selection_seals_empty": {
+          "function": "rtdb_adapter_api::evidence::pool_step::can_seal",
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "bindings != 0 && !already_bound",
+          "replace": "!already_bound",
+          "defect": "Seals a selection with no bindings."
+        },
+        "selection_extra_bindings": {
+          "function": "rtdb_adapter_api::evidence::pool_step::bound_queries",
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "queries != 0 && queries == bindings",
+          "replace": "queries != 0 && queries <= bindings",
+          "defect": "Ignores signed bindings past the last query."
+        },
+        "selection_unordered_windows": {
+          "function": "rtdb_adapter_api::evidence::pool_step::ordered_windows",
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "ordered && end <= start as u128",
+          "replace": "end <= start as u128",
+          "defect": "Accepts a successor without the ordering witness."
+        },
+        "pool_delegates_to_nonmember": {
+          "function": "rtdb_adapter_api::evidence::pool_step::delegated",
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "    signed_digest && member && request\n",
+          "replace": "    signed_digest && request\n",
+          "defect": "Trusts a delegated reply from a signer outside the pool."
+        },
+        "pool_expiry_ignores_skew": {
+          "function": "rtdb_adapter_api::evidence::pool_step::live",
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "let end = not_after as i128 + skew as i128;",
+          "replace": "let end = not_after as i128;",
+          "defect": "Tests expiry without the clock skew allowance."
+        },
+        "pool_clock_loses_time": {
+          "function": "rtdb_adapter_api::evidence::pool_step::write_clock",
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "(position, time, behind, ahead, rate)",
+          "replace": "(position, None, behind, ahead, rate)",
+          "defect": "Omits a signed timestamp even when the cut states it."
+        },
+        "pool_clock_ignores_rate": {
+          "function": "rtdb_adapter_api::evidence::pool_step::binds_clock",
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "signed.3 == bounds.1 && signed.4 == bounds.2",
+          "replace": "signed.3 == bounds.1",
+          "defect": "Accepts a different clock rate at an otherwise identical cut."
         },
         "selection_mixed_scan": {
           "function": "rtdb_adapter_api::evidence::pool_step::scan_window",
