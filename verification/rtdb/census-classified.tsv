@@ -20839,7 +20839,7 @@ rust/crates/index-witness/src/witness.rs	keys	shell	thin witness wrapper delegat
 rust/crates/index-witness/src/witness.rs	keys_at	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	live_at	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	matcher	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
-rust/crates/index-witness/src/witness.rs	member	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
+rust/crates/index-witness/src/witness.rs	member	shell	Checks the literal interval with in_member_range before decoding the configured member column.
 rust/crates/index-witness/src/witness.rs	members_at	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	membership	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	membership_destinations	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
@@ -20847,8 +20847,8 @@ rust/crates/index-witness/src/witness.rs	memberships	shell	thin witness wrapper 
 rust/crates/index-witness/src/witness.rs	merge_neighbours	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	new	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	next	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
-rust/crates/index-witness/src/witness.rs	ordered_member	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
-rust/crates/index-witness/src/witness.rs	ordered_member_value	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
+rust/crates/index-witness/src/witness.rs	ordered_member	shell	Passes the decoded value to prefixed_member for binary prefix selection.
+rust/crates/index-witness/src/witness.rs	ordered_member_value	shell	Decodes the indicated binary or ID column and applies ordered_member_len_valid to its length.
 rust/crates/index-witness/src/witness.rs	parts_at	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	ranges	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	read_places	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step

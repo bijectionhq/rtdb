@@ -119,6 +119,14 @@ proof fn ahead_of_all(left: (Vec<u8>, Vec<u8>), middle: (Vec<u8>, Vec<u8>), righ
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lex::before(left@, right@)))]
 fn below(left: &[u8], right: &[u8]) -> bool { matches!(lex_native::compare(left, right), Ordering::Less) }
 
+/// A registry interval has two literal bounds, including when its upper key is empty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!lex::before(key@, range.0@) && lex::before(key@, range.1@)),
+))]
+pub(crate) fn in_member_range(range: &Range, key: &[u8]) -> bool {
+    !below(key, range.0.as_slice()) && below(key, range.1.as_slice())
+}
+
 /// The least list that holds the keys of `ranges`, which stands in descending order of its starts.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

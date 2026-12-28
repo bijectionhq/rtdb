@@ -115,7 +115,8 @@
     "proof::laws::control_retire_key_and_reclaim_bound_sound": "verification/verus/w9_cilq_steps/laws.rs",
     "proof::laws::names_generation_and_forget_sound": "verification/verus/w9_cilq_steps/laws.rs",
     "proof::laws::parameters_bounds_and_split_sound": "verification/verus/w9_cilq_steps/laws.rs",
-    "proof::executor_step::restore_collection": "rust/crates/cell/src/maintenance/executor/executor_step.rs"
+    "proof::executor_step::restore_collection": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+    "proof::witness_step::prefixed_member": "rust/crates/index-witness/src/witness/witness_step.rs"
   },
   "controls": {
     "w9_control_rotation_ask": {
@@ -1712,6 +1713,23 @@
         {
           "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "function": "restore_collection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "member_requires_exact_prefix": {
+      "defect": "A member extending the requested prefix is discarded.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/witness_step.rs",
+          "find": "if found { Some(member) } else { None }",
+          "replace": "if found && member.len() == prefix.len() { Some(member) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/witness_step.rs",
+          "function": "prefixed_member",
           "category": "postcondition not satisfied"
         }
       ]

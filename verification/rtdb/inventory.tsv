@@ -5282,6 +5282,7 @@ rust/crates/index-witness/src/spans.rs	w26_c16_steps	verus	keep	r-w1-core	W26-C1
 rust/crates/index-witness/src/spans_step.rs	w26_c16_steps	verus	keep	r-w1-core	W26-C16: Control leases, retained file stamps, certificate routing, span windows, receipt projection and Stage rights. (w26_c16_steps)	design	active
 rust/crates/index-witness/src/touch.rs	footprint_touch	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	design	active
 rust/crates/index-witness/src/witness.rs	answer_footprint	verus	keep	r-w1-core	A held answer keeps the ranges and the instant of its read, and its matcher goes back on them alone (answer_footprint)	design	active
+rust/crates/index-witness/src/witness.rs	footprint_cover	verus	keep	r-w1-core	The key ranges of a footprint, their union and each step to fewer of them	inferred	active
 rust/crates/index-witness/src/witness.rs	footprint_touch	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	inferred	active
 rust/crates/index-witness/src/witness.rs	key_span	verus	keep	r-w1-core	the keys that a half-open range holds (RTDB.Query.Relational bytesBefore, through lex.rs)	inferred	active
 rust/crates/index-witness/src/witness.rs	summary_stay	verus	keep	r-w1-core	A row counts in a live total from the clock that admits it until its earlier end (summary_stay)	design	active

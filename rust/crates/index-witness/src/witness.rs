@@ -213,7 +213,7 @@ impl MembershipRange {
     }
 
     pub fn member(&self, key: &[u8]) -> Option<Vec<u8>> {
-        if key < self.range.0.as_slice() || key >= self.range.1.as_slice() { return None; }
+        if !crate::cover::in_member_range(&self.range, key) { return None; }
         ordered_member(key, self.member_column, &self.family)
     }
 
@@ -242,7 +242,7 @@ pub fn ordered_member_value(key: &[u8], column: usize) -> Option<Vec<u8>> {
 
 pub fn ordered_member(key: &[u8], column: usize, prefix: &[u8]) -> Option<Vec<u8>> {
     let member = ordered_member_value(key, column)?;
-    member.starts_with(prefix).then_some(member)
+    witness_step::prefixed_member(member, prefix)
 }
 
 /// The answer semantics a consumer supplies for a signed summary.
@@ -968,6 +968,19 @@ mod tests {
             assert_eq!(super::ordered_member(&key, 0, prefix), Some(value.to_vec()));
         }
         assert_eq!(super::ordered_member(&key, 0, b"abc\0e"), None);
+        assert_eq!(super::ordered_member(&key, 0, b"abc\0d\xff\0"), None);
+    }
+
+    #[test]
+    fn registry_bounds_include_only_the_lower_endpoint() {
+        use crate::cover::in_member_range;
+
+        let range = (vec![0, 255], vec![1]);
+        assert!(!in_member_range(&range, &[0]));
+        assert!(in_member_range(&range, &[0, 255]));
+        assert!(in_member_range(&range, &[0, 255, 0]));
+        assert!(!in_member_range(&range, &[1]));
+        assert!(!in_member_range(&(vec![], vec![]), &[1]));
     }
 
     #[test]

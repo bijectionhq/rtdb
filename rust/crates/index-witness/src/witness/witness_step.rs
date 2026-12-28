@@ -101,6 +101,23 @@ pub fn ordered_member_len_valid(len: usize) -> bool {
     len >= 1 && len <= 65535
 }
 
+/// Return the full decoded member exactly when its leading bytes match the requested prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if prefix@.len() <= member@.len() && member@.take(prefix@.len() as int) == prefix@ {
+        Some(member)
+    } else {
+        None
+    },
+))]
+pub fn prefixed_member(member: Vec<u8>, prefix: &[u8]) -> Option<Vec<u8>> {
+    let found = member.as_slice().starts_with(prefix);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if found { assert(member@.take(prefix@.len() as int) =~= prefix@); }
+    }
+    if found { Some(member) } else { None }
+}
+
 /// Whether a ranged watch place's upper bound stays within the place's ordered prefix range.
 #[cfg_attr(verus_keep_ghost, verus_spec(bounded =>
     ensures
