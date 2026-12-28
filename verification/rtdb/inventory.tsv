@@ -8410,8 +8410,16 @@ rust/crates/sql/src/syntax_walk_step.rs	w19_c13_steps	verus	keep	r-w1-core	W19-C
 rust/crates/sql/src/types.rs	protocol_parser_steps	verus	keep	r-w1-core	Declarations resolve text aliases, UTC timestamps, temporal units and decimal error priority. Temporal casts select local, session or explicit zones. Interval casts retain SECOND precision and default to six fractional digits. Numeric literals and decimal casts use their SQL admission rules (protocol_parser_steps).	inferred	active
 rust/crates/sql/src/window.rs	protocol_parser_steps	verus	keep	r-w1-core	Window calls retain direction, value, offset and diagnostic priority. Window sort keys reject ordinals and subqueries and honor explicit null placement. Written offsets satisfy RTDB.Query.Aggregates.offsetFits (link window_target).	inferred	active
 rust/crates/storage-encoding/src/algebra/join.rs	transaction_basis	verus	keep	r-w4-query	RTDB.Algebra (raises_cover, raises_are_least, order_is_irrelevant): a value raised many times covers its start and every raise, is no higher than it must be, and does not depend on their order [spec/rtdb.allium]	design	active
+rust/crates/storage-encoding/src/coord/cut.rs	fresh_cut	verus	keep	r-w4-query	Shared input of fresh_cut: the cut of one database and the order of cuts on its line	inferred	active
+rust/crates/storage-encoding/src/coord/cut.rs	head_choice	verus	keep	r-w1-core	Shared input of head_choice: cuts, versions and the assignment of system times [rtdb-database]	design	active
+rust/crates/storage-encoding/src/coord/cut.rs	read_selection	verus	keep	r-w1-core	Shared input of read_selection: the cut of one database and the order of cuts on its line	inferred	active
+rust/crates/storage-encoding/src/coord/cut.rs	serving_cut	verus	keep	r-w1-core	Shared input of serving_cut: cuts and versions [rtdb-database]	design	active
 rust/crates/storage-encoding/src/coord/cut.rs	session_values	verus	keep	r-w1-core	Shared input of session_values: the cut of one database and the order of cuts on its line	inferred	active
 rust/crates/storage-encoding/src/coord/cut.rs	w26_c07_steps	verus	keep	r-w1-core	The snapshot comparison uses the production Cut and Version for the admitted read. (w26_c07_steps)	inferred	active
+rust/crates/storage-encoding/src/coord/line.rs	fresh_cut	verus	keep	r-w4-query	Shared input of fresh_cut: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
+rust/crates/storage-encoding/src/coord/line.rs	head_choice	verus	keep	r-w1-core	Shared input of head_choice: cuts, versions and the assignment of system times [rtdb-database]	design	active
+rust/crates/storage-encoding/src/coord/line.rs	read_selection	verus	keep	r-w1-core	Shared input of read_selection: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
+rust/crates/storage-encoding/src/coord/line.rs	serving_cut	verus	keep	r-w1-core	Shared input of serving_cut: cuts and versions [rtdb-database]	design	active
 rust/crates/storage-encoding/src/coord/line.rs	session_values	verus	keep	r-w1-core	Shared input of session_values: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/storage-encoding/src/coord/line.rs	w26_c07_steps	verus	keep	r-w1-core	The snapshot comparison uses the production Cut and Version for the admitted read. (w26_c07_steps)	inferred	active
 rust/crates/storage-encoding/src/format_tag.rs	pool_envelope	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
@@ -10965,8 +10973,6 @@ rust/crates/value/src/coord/cut.rs	family_end	verus	keep	r-w1-core	The lineage k
 rust/crates/value/src/coord/cut.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
 rust/crates/value/src/coord/cut.rs	fold	verus	keep	r-w2-fold	The database a fresh head answers for (DatabaseId::same, FreshEnd::database)	design	active
 rust/crates/value/src/coord/cut.rs	fork_genesis	verus	keep	r-w1-core	A child starts on what its parent signed: the time and the filter of the cut (fork_genesis)	design	active
-rust/crates/value/src/coord/cut.rs	fresh_cut	verus	keep	r-w4-query	Shared input of fresh_cut: the cut of one database and the order of cuts on its line	inferred	active
-rust/crates/value/src/coord/cut.rs	head_choice	verus	keep	r-w1-core	Shared input of head_choice: cuts, versions and the assignment of system times [rtdb-database]	design	active
 rust/crates/value/src/coord/cut.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
 rust/crates/value/src/coord/cut.rs	key_needs	verus	retire	r-w1-core	Retired with the key_needs area	design	retired
 rust/crates/value/src/coord/cut.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
@@ -10978,7 +10984,6 @@ rust/crates/value/src/coord/cut.rs	missed_erases	verus	keep	r-w2-fold	Work under
 rust/crates/value/src/coord/cut.rs	named_cut	verus	keep	r-w2-fold	Shared input of named_cut: the cut of one database and the order of cuts on its line	inferred	active
 rust/crates/value/src/coord/cut.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
 rust/crates/value/src/coord/cut.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
-rust/crates/value/src/coord/cut.rs	read_selection	verus	keep	r-w1-core	Shared input of read_selection: the cut of one database and the order of cuts on its line	inferred	active
 rust/crates/value/src/coord/cut.rs	receipt_evidence	verus	keep	r-w10-system	The token of a serving writer, which names its database, as one ground of a stored receipt	design	active
 rust/crates/value/src/coord/cut.rs	reclaim_kernel_step	verus	keep	r-w3-reclaim	The evidence of a deletion names its database, its object and the earliest place of its readings (Unneeded::decide, earliest, names, follows)	design	active
 rust/crates/value/src/coord/cut.rs	restore_pages	verus	keep	r-w1-log-link	A paged restore walk has the verdict of the same entries in one page, bound to its database and every unresolved newer cap [N-T, A9]	design	active
@@ -10991,7 +10996,6 @@ rust/crates/value/src/coord/cut.rs	section_fields	verus	keep	r-w2-fold	SECTION-F
 rust/crates/value/src/coord/cut.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
 rust/crates/value/src/coord/cut.rs	segment_boundary	verus	keep	r-w2-fold	The database a fresh head answers for (DatabaseId::same, FreshEnd::database)	design	active
 rust/crates/value/src/coord/cut.rs	segment_collection	verus	keep	r-w3-reclaim	The database a finished replay names (DatabaseId::same, Replayed::database)	design	active
-rust/crates/value/src/coord/cut.rs	serving_cut	verus	keep	r-w1-core	Shared input of serving_cut: cuts and versions [rtdb-database]	design	active
 rust/crates/value/src/coord/cut.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
 rust/crates/value/src/coord/cut.rs	system_time	verus	keep	r-w6-tenure	Production database, logical cut and decision time for replay and rebind (new, database_id, version, position, is_at, frontier, predecessor_time)	design	active
 rust/crates/value/src/coord/cut.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
@@ -11023,8 +11027,6 @@ rust/crates/value/src/coord/line.rs	feed_delivery	verus	keep	r-w11-adapter	Times
 rust/crates/value/src/coord/line.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
 rust/crates/value/src/coord/line.rs	fold	verus	keep	r-w2-fold	The writer epoch a fresh head was answered at	design	active
 rust/crates/value/src/coord/line.rs	fork_genesis	verus	keep	r-w1-core	A child starts on what its parent signed: the time and the filter of the cut (fork_genesis)	design	active
-rust/crates/value/src/coord/line.rs	fresh_cut	verus	keep	r-w4-query	Shared input of fresh_cut: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
-rust/crates/value/src/coord/line.rs	head_choice	verus	keep	r-w1-core	Shared input of head_choice: cuts, versions and the assignment of system times [rtdb-database]	design	active
 rust/crates/value/src/coord/line.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
 rust/crates/value/src/coord/line.rs	key_needs	verus	retire	r-w1-core	Retired with the key_needs area	design	retired
 rust/crates/value/src/coord/line.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
@@ -11046,7 +11048,6 @@ rust/crates/value/src/coord/line.rs	pin_opens	verus	keep	r-w1-core	A version tha
 rust/crates/value/src/coord/line.rs	publication_rule	verus	keep	r-w5-compaction	RTDB.Repr.Catalog (publication_rule)	design	active
 rust/crates/value/src/coord/line.rs	read_caps	verus	keep	r-w2-fold	Shared input of read_caps: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/value/src/coord/line.rs	read_pieces	verus	keep	r-w1-core	A piece that was not read is never answered as one that is not there (read_pieces)	design	active
-rust/crates/value/src/coord/line.rs	read_selection	verus	keep	r-w1-core	Shared input of read_selection: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/value/src/coord/line.rs	receipt_evidence	verus	keep	r-w10-system	The token of a serving writer, which names its database, as one ground of a stored receipt	design	active
 rust/crates/value/src/coord/line.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/value/src/coord/line.rs	reclaim_kernel_step	verus	keep	r-w3-reclaim	The evidence of a deletion names its database, its object and the earliest place of its readings (Unneeded::decide, earliest, names, follows)	design	active
@@ -11067,7 +11068,6 @@ rust/crates/value/src/coord/line.rs	section_fields	verus	keep	r-w2-fold	SECTION-
 rust/crates/value/src/coord/line.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
 rust/crates/value/src/coord/line.rs	segment_boundary	verus	keep	r-w2-fold	Distinct logical version and physical end of the recorded boundary	design	active
 rust/crates/value/src/coord/line.rs	segment_collection	verus	keep	r-w3-reclaim	The database a finished replay names (DatabaseId::same, Replayed::database)	design	active
-rust/crates/value/src/coord/line.rs	serving_cut	verus	keep	r-w1-core	Shared input of serving_cut: cuts and versions [rtdb-database]	design	active
 rust/crates/value/src/coord/line.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
 rust/crates/value/src/coord/line.rs	slot_end	verus	keep	r-w2-fold	Shared input of slot_end: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/value/src/coord/line.rs	stepped_line	verus	keep	r-w2-fold	Shared input of stepped_line: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active

@@ -2,7 +2,7 @@
 
 use vstd::prelude::*;
 
-use rtdb_value::coord::Cut as Basis;
+use rtdb_storage_encoding::coord::Cut as Basis;
 
 use crate::read_bound::ReplicaRead;
 use crate::cut_step::{TypedCut, can_be_recorded, page_end_at_birth, tip_answers};
