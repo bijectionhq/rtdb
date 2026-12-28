@@ -11,23 +11,27 @@ publish.workspace = true
 verify = true
 
 [features]
-storage = [
+# The port over the record of the cell, without the storage that its readers need.
+standing = [
     "dep:async-trait",
+    "dep:rtdb-domain",
+    "dep:rtdb-log",
+    "dep:rtdb-storage-encoding",
+    "dep:uuid",
+]
+storage = [
+    "standing",
     "dep:bijection-effects",
     "dep:rtdb-blob",
     "dep:rtdb-budget",
     "dep:rtdb-catalog",
-    "dep:rtdb-domain",
     "dep:rtdb-erase-ledger",
     "dep:rtdb-fold-persisted",
     "dep:rtdb-frame-evidence",
     "dep:rtdb-keys",
-    "dep:rtdb-log",
     "dep:rtdb-observe",
     "dep:rtdb-reclaim",
     "dep:rtdb-unit-store",
-    "dep:rtdb-storage-encoding",
-    "dep:uuid",
 ]
 verus = [
     "bijection-effects?/verus",
