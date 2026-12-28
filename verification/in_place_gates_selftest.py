@@ -60,6 +60,19 @@ class Gates(unittest.TestCase):
     def test_a_complete_file_lacks_nothing(self):
         self.assertEqual(self.gaps(), [])
 
+    def test_path_on_mod_rs_names_its_descendants(self):
+        self.write(LIB, f'#[path = "physical/mod.rs"]\n{gates.MODULE}\npub mod logical;\n')
+        self.write(f"{CRATE}/src/physical/mod.rs", "mod nested;\n")
+        self.write(f"{CRATE}/src/physical/nested.rs", "mod step;\n")
+        step = f"{CRATE}/src/physical/nested/step.rs"
+        self.write(step, WHOLE.replace("Room", "Seat"))
+        self.write(RULE, "")
+        self.entry["required"] = {}
+        (gap,) = self.gaps()
+        self.assertEqual(gap.name, "small::logical::nested::step::Seat::small")
+        self.assertEqual(self.completed(), [])
+        self.assertEqual(self.entry["required"], {gap.name: step})
+
     def test_each_missing_line_is_named_and_written(self):
         self.write(LIB, "pub mod rule;\n")
         self.write(RULE, WHOLE.replace(f"{TYPE}\n", "").replace(gates.OPEN, "not(verus_keep_ghost)"))

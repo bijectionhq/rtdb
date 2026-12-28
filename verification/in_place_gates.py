@@ -105,6 +105,14 @@ class Crate:
             above, own = self.homes[file]
             return "::".join(filter(None, (self.module(above), own)))
         name = file.removeprefix(self.source).removesuffix(".rs").removesuffix("/mod")
+        # A #[path] on a directory's mod.rs also names the prefix of its descendants.
+        parent = posixpath.dirname(name)
+        while parent:
+            mounted = f"{self.source}{parent}/mod.rs"
+            if mounted in self.homes:
+                tail = name.removeprefix(parent + "/").replace("/", "::")
+                return f"{self.module(mounted)}::{tail}"
+            parent = posixpath.dirname(parent)
         return "" if name in ("lib", "main") else name.replace("/", "::")
 
     def opted_in(self, module: str) -> bool:
