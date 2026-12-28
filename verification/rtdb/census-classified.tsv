@@ -24326,7 +24326,7 @@ rust/crates/native-api/src/grpc/query.rs	catalog_trailer	shell	Encodes the claim
 rust/crates/native-api/src/grpc/query.rs	check_erased_since	shell	asks the database or the exact replica whether an erase met the held rows
 rust/crates/native-api/src/grpc/query.rs	check_issuer	shell	Forwards the readability check to the token issuer when present.
 rust/crates/native-api/src/grpc/query.rs	check_query_delivery	shell	Obtains the current read admission and maps its check_page refusal to gRPC.
-rust/crates/native-api/src/grpc/query.rs	check_target_attachment	shell	refuses a target whose attachment changed
+rust/crates/native-api/src/grpc/query.rs	check_target_attachment	shell	Reopens the target and passes target equality and read handle identity to same_enrollment before readmission.
 rust/crates/native-api/src/grpc/query.rs	check_target_delivery	shell	Checks erasure clearance, renews the caller and obtains the target-specific release.
 rust/crates/native-api/src/grpc/query.rs	continuation	shell	Seals the next offset and digest after page_cut reports a full page with a following row.
 rust/crates/native-api/src/grpc/query.rs	continued_erasure	shell	refuses a page whose erasure state is not that of its first page
@@ -24349,7 +24349,7 @@ rust/crates/native-api/src/grpc/query.rs	page_order_changed	shell	names one refu
 rust/crates/native-api/src/grpc/query.rs	page_token_expiry	shell	token_lapse decides; reads the clock of the node
 rust/crates/native-api/src/grpc/query.rs	page_window	shell	page_rows decides; names the refusal of a limit
 rust/crates/native-api/src/grpc/query.rs	renew_caller	shell	refuses a caller whose account was withdrawn
-rust/crates/native-api/src/grpc/query.rs	replica_selection	shell	reads what a request selects; asks_rank_proof and serves_exact_read decide
+rust/crates/native-api/src/grpc/query.rs	replica_selection	shell	Reports restricted visibility before parsing the selector and passes the admitted scope and request flags to serves_exact_read.
 rust/crates/native-api/src/grpc/query.rs	require_rank_proof	shell	names the refused capability of each RankRefusal
 rust/crates/native-api/src/grpc/query.rs	resources	shell	Borrows the catalog witness and selects the memory owner of the opened target.
 rust/crates/native-api/src/grpc/query.rs	start	shell	Initializes the response encoder and the digest for a paged answer.
@@ -24363,7 +24363,7 @@ rust/crates/native-api/src/grpc/query/sent_rows.rs	pass	shell	Visits the paired 
 rust/crates/native-api/src/grpc/replica.rs	admit	shell	passes the call to the admission of the query, which decides
 rust/crates/native-api/src/grpc/replica.rs	clear_erased_since	shell	passes the call to the placed read, which decides
 rust/crates/native-api/src/grpc/session_service.rs	admit_attached	shell	passes the caller and the right to admit_database, which decides
-rust/crates/native-api/src/grpc/session_service.rs	admit_exact_replica	shell	Checks the requested name, obtains session admission and compares the enrolled ID, birth and pool before excluding a local writer.
+rust/crates/native-api/src/grpc/session_service.rs	admit_exact_replica	shell	Checks the requested name, obtains session admission and applies replica_identity and replica_scope before checking the local writer catalog.
 rust/crates/native-api/src/grpc/session_service.rs	advertise	shell	Forwards the mutable capabilities response to advertise_streams for the service features and limits.
 rust/crates/native-api/src/grpc/session_service.rs	asked_right	shell	session_service_step::right_asked decides
 rust/crates/native-api/src/grpc/session_service.rs	call	shell	Reads request admission and the traffic lane before constructing the native call.

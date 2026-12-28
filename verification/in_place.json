@@ -75456,6 +75456,7 @@
         "rtdb_native_api::grpc::query::query_step::query_progress": "rust/crates/native-api/src/grpc/query/query_step.rs",
         "rtdb_native_api::grpc::query::query_step::reads_at_cut": "rust/crates/native-api/src/grpc/query/query_step.rs",
         "rtdb_native_api::grpc::query::query_step::resumes": "rust/crates/native-api/src/grpc/query/query_step.rs",
+        "rtdb_native_api::grpc::query::query_step::same_enrollment": "rust/crates/native-api/src/grpc/query/query_step.rs",
         "rtdb_native_api::grpc::query::query_step::serves_exact_read": "rust/crates/native-api/src/grpc/query/query_step.rs",
         "rtdb_native_api::grpc::query::query_step::statement_clock": "rust/crates/native-api/src/grpc/query/query_step.rs",
         "rtdb_native_api::grpc::query::query_step::token_lapse": "rust/crates/native-api/src/grpc/query/query_step.rs",
@@ -75473,6 +75474,8 @@
         "rtdb_native_api::grpc::session_service::session_service_step::is_query": "rust/crates/native-api/src/grpc/session_service_step.rs",
         "rtdb_native_api::grpc::session_service::session_service_step::plan_answers": "rust/crates/native-api/src/grpc/session_service_step.rs",
         "rtdb_native_api::grpc::session_service::session_service_step::plans_full": "rust/crates/native-api/src/grpc/session_service_step.rs",
+        "rtdb_native_api::grpc::session_service::session_service_step::replica_identity": "rust/crates/native-api/src/grpc/session_service_step.rs",
+        "rtdb_native_api::grpc::session_service::session_service_step::replica_scope": "rust/crates/native-api/src/grpc/session_service_step.rs",
         "rtdb_native_api::grpc::session_service::session_service_step::request_charge": "rust/crates/native-api/src/grpc/session_service_step.rs",
         "rtdb_native_api::grpc::session_service::session_service_step::right_asked": "rust/crates/native-api/src/grpc/session_service_step.rs",
         "rtdb_native_api::transact::transact_step::interval_step": "rust/crates/native-api/src/transact_step.rs",
@@ -75587,6 +75590,20 @@
           "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
           "find": "    !writes && !selects_settings\n",
           "replace": "    let _ = writes;\n    !selects_settings\n"
+        },
+        "native_replica_identity": {
+          "function": "rtdb_native_api::grpc::session_service::session_service_step::replica_identity",
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "find": "same && birth_bytes != 0",
+          "replace": "same && birth_bytes == 0",
+          "defect": "Accepts a matching replica ID only when the birth key is empty."
+        },
+        "native_replica_scope": {
+          "function": "rtdb_native_api::grpc::session_service::session_service_step::replica_scope",
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "find": "pool == enrolled_pool && birth == enrolled_birth",
+          "replace": "pool == enrolled_pool || birth == enrolled_birth",
+          "defect": "Accepts a different database birth in the same pool."
         },
         "w16_c04_native_plan_answers": {
           "function": "rtdb_native_api::grpc::session_service::session_service_step::plan_answers",
@@ -75762,6 +75779,13 @@
           "find": "token > 0",
           "replace": "token > 1",
           "defect": "Takes a token of one byte for none."
+        },
+        "native_same_enrollment": {
+          "function": "rtdb_native_api::grpc::query::query_step::same_enrollment",
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "same_target && same_read",
+          "replace": "same_target || same_read",
+          "defect": "Releases a page after replacement of the read handle under an unchanged target."
         },
         "w19_c04_query_replica_scope": {
           "function": "rtdb_native_api::grpc::query::query_step::serves_exact_read",

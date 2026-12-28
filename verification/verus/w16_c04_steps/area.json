@@ -52,6 +52,8 @@
     "proof::timing_step::cutoff": "rust/crates/cell-registers/src/timing_step.rs",
     "proof::session_service_step::request_charge": "rust/crates/native-api/src/grpc/session_service_step.rs",
     "proof::session_service_step::right_asked": "rust/crates/native-api/src/grpc/session_service_step.rs",
+    "proof::session_service_step::replica_identity": "rust/crates/native-api/src/grpc/session_service_step.rs",
+    "proof::session_service_step::replica_scope": "rust/crates/native-api/src/grpc/session_service_step.rs",
     "proof::session_service_step::plan_answers": "rust/crates/native-api/src/grpc/session_service_step.rs",
     "proof::session_service_step::plans_full": "rust/crates/native-api/src/grpc/session_service_step.rs",
     "proof::session_service_step::is_query": "rust/crates/native-api/src/grpc/session_service_step.rs",
@@ -675,6 +677,40 @@
         {
           "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
           "function": "right_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "native_replica_identity": {
+      "defect": "Accepts a matching replica ID only when the birth key is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "find": "same && birth_bytes != 0",
+          "replace": "same && birth_bytes == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "function": "replica_identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "native_replica_scope": {
+      "defect": "Accepts a different database birth in the same pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "find": "pool == enrolled_pool && birth == enrolled_birth",
+          "replace": "pool == enrolled_pool || birth == enrolled_birth"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "function": "replica_scope",
           "category": "postcondition not satisfied"
         }
       ]

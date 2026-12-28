@@ -320,8 +320,8 @@ impl NativeService {
         }
         let scope = self.admission.admit_exact_replica(&call.caller.principal, target, &call.cancellation)
             .map_err(rtdb_wire::grpc::anomaly)?;
-        if target.id != replica.read.database_id() || target.birth_key.is_empty()
-            || replica.read.capability_scope() != Some((target.pool.as_str(), target.birth_key.as_slice()))
+        if !session_service_step::replica_identity(target.id, replica.read.database_id(), target.birth_key.len())
+            || !session_service_step::replica_scope(target.pool.as_str(), target.birth_key.as_slice(), replica.read.capability_scope())
             || self.node().catalog().database(&call.database).is_ok()
         {
             return Err(status::map_status(placement_changed()));
@@ -432,6 +432,21 @@ fn unasked_status(refused: Status) -> WriteEnd { status::refused_write(refused, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replica_must_serve_the_enrolled_database_pool_and_birth() {
+        use session_service_step::{replica_identity, replica_scope};
+
+        let id = [1; 16];
+        assert!(replica_identity(id, id, 2));
+        assert!(!replica_identity(id, [2; 16], 2));
+        assert!(!replica_identity(id, id, 0));
+        assert!(replica_scope("east", b"ab", Some(("east", b"ab"))));
+        assert!(!replica_scope("east", b"ab", None));
+        assert!(!replica_scope("east", b"ab", Some(("west", b"ab"))));
+        assert!(!replica_scope("east", b"ab", Some(("east", b"ac"))));
+        assert!(!replica_scope("east", b"ab", Some(("east", b"a"))));
+    }
 
     #[test]
     fn capabilities_advertise_the_limits_the_service_enforces() {

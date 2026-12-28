@@ -1,4 +1,4 @@
-//! What a call of `rtdb.v1` is charged, which right it asks for, and which plan may answer it.
+//! Request charges, transaction rights, replica identity and plan reuse for `rtdb.v1`.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -45,6 +45,31 @@ pub(super) fn right_asked(empty: bool, any_erases: bool, every_erases: bool) -> 
         Asked::Read
     } else {
         Asked::Write
+    }
+}
+
+/// A replica must name the enrolled database and the enrollment must identify a birth.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (enrolled == served && birth_bytes > 0),
+))]
+pub(super) fn replica_identity(enrolled: [u8; 16], served: [u8; 16], birth_bytes: usize) -> bool {
+    let same = enrolled == served;
+    #[cfg(verus_keep_ghost)]
+    proof! { if same { assert(enrolled =~= served); } }
+    same && birth_bytes != 0
+}
+
+/// A missing scope never witnesses the pool and birth of the admitted target.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match served {
+        Some((pool, birth)) => pool@ == enrolled_pool@ && birth@ == enrolled_birth@,
+        None => false,
+    },
+))]
+pub(super) fn replica_scope(enrolled_pool: &str, enrolled_birth: &[u8], served: Option<(&str, &[u8])>) -> bool {
+    match served {
+        Some((pool, birth)) => pool == enrolled_pool && birth == enrolled_birth,
+        None => false,
     }
 }
 

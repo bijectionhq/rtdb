@@ -595,11 +595,17 @@ class TransactionShellTests(ShellCase):
              "target.pool.as_str(), target.id, &target.birth_key, target.access.explicit_ceilings(), RightSet::only(Right::Read),",
              "capability.pool().as_str(), target.id, &target.birth_key, target.access.explicit_ceilings(), RightSet::only(Right::Read),"),
             ("native compares the replica to the exact target before opening it",
-             "|| replica.read.capability_scope() != Some((target.pool.as_str(), target.birth_key.as_slice()))",
+             "session_service_step::replica_identity(target.id, replica.read.database_id(), target.birth_key.len())",
+             "session_service_step::replica_identity(target.id, target.id, target.birth_key.len())"),
+            ("native compares the replica to the exact target before opening it",
+             "|| !session_service_step::replica_scope(target.pool.as_str(), target.birth_key.as_slice(), replica.read.capability_scope())",
              ""),
             ("native reopens the same replica target and read port before release",
-             "if current.target != replica.target || !Arc::ptr_eq(&current.read, &replica.read) {",
-             "if !Arc::ptr_eq(&current.read, &replica.read) {"),
+             "query_step::same_enrollment(current.target == replica.target, Arc::ptr_eq(&current.read, &replica.read))",
+             "query_step::same_enrollment(true, Arc::ptr_eq(&current.read, &replica.read))"),
+            ("native reopens the same replica target and read port before release",
+             "query_step::same_enrollment(current.target == replica.target, Arc::ptr_eq(&current.read, &replica.read))",
+             "query_step::same_enrollment(current.target == replica.target, true)"),
         ):
             self.check_rejected_replacements("exact-replica-admission", law, original, (mutant,))
 

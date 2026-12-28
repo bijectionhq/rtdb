@@ -332,7 +332,7 @@ impl NativeService {
             QueryTarget::Catalog(database) => self.check_attachment(call, database),
             QueryTarget::ExactReplica(replica) => {
                 let current = self.exact_replica(call).ok_or_else(|| status::map_status(placement_changed()))?;
-                if current.target != replica.target || !Arc::ptr_eq(&current.read, &replica.read) {
+                if !query_step::same_enrollment(current.target == replica.target, Arc::ptr_eq(&current.read, &replica.read)) {
                     return Err(status::map_status(placement_changed()));
                 }
                 self.admit_exact_replica(call, &current).map(drop)
@@ -778,6 +778,14 @@ mod tests {
                 assert_eq!(stated_selection(&request).is_ok(), positioned && bytes == 16);
             }
         }
+    }
+
+    #[test]
+    fn a_replica_page_cannot_move_to_a_replacement_target_or_read_handle() {
+        assert!(query_step::same_enrollment(true, true));
+        assert!(!query_step::same_enrollment(true, false));
+        assert!(!query_step::same_enrollment(false, true));
+        assert!(!query_step::same_enrollment(false, false));
     }
 
     #[test]

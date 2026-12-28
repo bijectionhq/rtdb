@@ -10,13 +10,13 @@
     {
       "paths": ["rust/crates/native-api/src/grpc/session_service.rs"],
       "require": {
-        "native compares the replica to the exact target before opening it": "self\\.admission\\.admit_exact_replica\\([\\s\\S]+?target\\.id != replica\\.read\\.database_id\\(\\)[\\s\\S]+?\\|\\| replica\\.read\\.capability_scope\\(\\) != Some\\(\\(target\\.pool\\.as_str\\(\\), target\\.birth_key\\.as_slice\\(\\)\\)\\)[\\s\\S]+?Ok\\(scope\\)"
+        "native compares the replica to the exact target before opening it": "self\\.admission\\.admit_exact_replica\\([\\s\\S]+?if !session_service_step::replica_identity\\(target\\.id, replica\\.read\\.database_id\\(\\), target\\.birth_key\\.len\\(\\)\\)\\s*\\|\\| !session_service_step::replica_scope\\(target\\.pool\\.as_str\\(\\), target\\.birth_key\\.as_slice\\(\\), replica\\.read\\.capability_scope\\(\\)\\)\\s*\\|\\| self\\.node\\(\\)\\.catalog\\(\\)\\.database\\(&call\\.database\\)\\.is_ok\\(\\)\\s*\\{\\s*return Err\\(status::map_status\\(placement_changed\\(\\)\\)\\);\\s*\\}\\s*Ok\\(scope\\)"
       }
     },
     {
       "paths": ["rust/crates/native-api/src/grpc/query.rs"],
       "require": {
-        "native reopens the same replica target and read port before release": "if current\\.target != replica\\.target \\|\\| !Arc::ptr_eq\\(&current\\.read, &replica\\.read\\) \\{[\\s\\S]+?self\\.admit_exact_replica\\(call, &current\\)"
+        "native reopens the same replica target and read port before release": "if !query_step::same_enrollment\\(current\\.target == replica\\.target, Arc::ptr_eq\\(&current\\.read, &replica\\.read\\)\\) \\{\\s*return Err\\(status::map_status\\(placement_changed\\(\\)\\)\\);\\s*\\}\\s*self\\.admit_exact_replica\\(call, &current\\)"
       }
     }
   ]

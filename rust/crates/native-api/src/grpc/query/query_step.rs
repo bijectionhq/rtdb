@@ -80,6 +80,14 @@ pub(super) fn is_single_row(rows: usize) -> bool {
     rows == 1
 }
 
+/// Even an unchanged target can have a replacement read handle.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> (!same_target || !same_read),
+))]
+pub(super) fn same_enrollment(same_target: bool, same_read: bool) -> bool {
+    same_target && same_read
+}
+
 /// Only an unrestricted reader may ask a replica for a fixed read without tracking, holds, progress or rank proofs.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (unrestricted && fixed && !tracks && !holds && !observes && !ranked),
