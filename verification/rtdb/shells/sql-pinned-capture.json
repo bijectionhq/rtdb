@@ -129,7 +129,7 @@
         "rust/crates/plan/src/index_read.rs"
       ],
       "require": {
-        "the index expiry clock uses the captured time or the scan's own lower bound": "pub fn index_clock\\(&self\\) -> i64 \\{\\s*self\\.partition\\.recorded_time\\(\\)\\.unwrap_or\\(self\\.bounds\\.system_time\\.lower\\(\\)\\)\\.0\\s*\\}"
+        "the index expiry clock uses the captured time or the scan's own lower bound": "pub fn index_clock\\(&self\\) -> i64 \\{\\s*side_index_step::expiration_clock\\(\\s*self\\.partition\\.recorded_time\\(\\)\\.map\\(\\|time\\| time\\.0\\),\\s*self\\.bounds\\.system_time\\.lower\\(\\)\\.0,\\s*\\)\\s*\\}"
       }
     },
     {

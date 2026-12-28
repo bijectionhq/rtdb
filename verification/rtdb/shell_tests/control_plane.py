@@ -4744,6 +4744,10 @@ class ControlPlaneShellTests(ShellCase):
              'self.partition.cut().recorded_time', ('self.partition.read().cut().recorded_time',)),
             ("a search read judges expiry at the pinned cut's time (SHARD-v2 ix-cut)",
              'let now = partition.index_clock();', ('let now = partition.bounds.system_time.lower().0;',)),
+            ("the index expiry clock uses the captured time or the scan's own lower bound",
+             'self.partition.recorded_time().map(|time| time.0)', ('None',)),
+            ("the index expiry clock uses the captured time or the scan's own lower bound",
+             'self.bounds.system_time.lower().0', ('0',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
