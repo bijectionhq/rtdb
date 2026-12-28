@@ -70,7 +70,9 @@
     "proof::laws::a_longer_window_ends_no_earlier": "verification/verus/w20_c04_steps/laws.rs",
     "proof::laws::a_batch_lies_after_the_position_before_it": "verification/verus/w20_c04_steps/laws.rs",
     "proof::laws::a_larger_document_is_charged_no_less": "verification/verus/w20_c04_steps/laws.rs",
-    "proof::expression_step::column_step": "rust/crates/sql/src/expression/expression_step.rs"
+    "proof::expression_step::column_step": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::case_guard_step": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::case_else_step": "rust/crates/sql/src/expression/expression_step.rs"
   },
   "controls": {
     "sql_scalar_modifier_masks_aggregate": {
@@ -805,6 +807,40 @@
         {
           "file": "rust/crates/sql/src/expression/expression_step.rs",
           "function": "column_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "simple_case_skips_comparison": {
+      "defect": "A simple CASE uses the candidate directly without comparing it to the operand.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if simple { comparison(candidate) } else { truth(candidate) }",
+          "replace": "if simple { candidate } else { truth(candidate) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "case_guard_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "case_else_swallows_refusal": {
+      "defect": "A binding failure in a written ELSE silently supplies the implicit NULL.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "Some(value) => bind(value, demand),",
+          "replace": "Some(value) => match bind(value, demand) { Ok(bound) => Ok(bound), Err(_) => Ok(null) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "case_else_step",
           "category": "postcondition not satisfied"
         }
       ]

@@ -44,7 +44,8 @@
     "proof::reply_step::after_key": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "proof::reply_step::cursor_shape": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "proof::laws::resume_preserves_shape": "verification/verus/analytical_admission/laws.rs",
-    "proof::refusal_step::gone": "rust/crates/client/src/arrow/refusal/refusal_step.rs"
+    "proof::refusal_step::gone": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+    "proof::refusal_step::status_detail_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs"
   },
   "controls": {
     "primary_rows_erasure_as_pressure": {
@@ -927,6 +928,23 @@
         {
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "function": "gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "malformed_detail_blames_selection": {
+      "defect": "A decoder failure is reported as an unavailable selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Ok(Err(_)) => Err(ReadError::Protocol(\"invalid RTDB error detail\")),",
+          "replace": "Ok(Err(_)) => Err(ReadError::SelectionUnavailable),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "function": "status_detail_step",
           "category": "postcondition not satisfied"
         }
       ]

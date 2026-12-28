@@ -96,7 +96,9 @@
     "proof::word::unopened": "rust/crates/log/src/refusal/word.rs",
     "proof::refusal_step::retired_before_birth": "rust/crates/log/src/refusal/refusal_step.rs",
     "proof::refusal_step::quarantine": "rust/crates/log/src/refusal/refusal_step.rs",
-    "proof::refusal_step::denied_object": "rust/crates/log/src/refusal/refusal_step.rs"
+    "proof::refusal_step::denied_object": "rust/crates/log/src/refusal/refusal_step.rs",
+    "proof::refusal_step::FailedWrite::definite": "rust/crates/log/src/refusal/refusal_step.rs",
+    "proof::refusal_step::FailedWrite::is_unknown": "rust/crates/log/src/refusal/refusal_step.rs"
   },
   "controls": {
     "w16_c07_refusal_same_name": {
@@ -1302,6 +1304,40 @@
         {
           "file": "rust/crates/log/src/refusal/refusal_step.rs",
           "function": "denied_object",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "definite_refusal_discarded": {
+      "defect": "A definite failure loses its refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "find": "Self::Definite(refusal) => Some(refusal),",
+          "replace": "Self::Definite(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "function": "definite",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_write_reported_definite": {
+      "defect": "A write with an unknown outcome is reported as definite.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "find": "self.definite().is_none()",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "function": "is_unknown",
           "category": "postcondition not satisfied"
         }
       ]

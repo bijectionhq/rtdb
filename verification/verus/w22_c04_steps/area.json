@@ -691,6 +691,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "missing_block_defaults_to_first_page": {
+      "defect": "An offset absent from the page table silently selects the first page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "find": "page += 1;\n    }\n    None",
+          "replace": "page += 1;\n    }\n    Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "function": "prepared_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
