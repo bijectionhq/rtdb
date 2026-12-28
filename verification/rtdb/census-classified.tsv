@@ -4428,11 +4428,10 @@ rust/crates/cell-registers/src/passes/driver.rs	posture	shell	translates Resting
 rust/crates/cell-registers/src/pool_class.rs	parse	shell	passes the owned class name to TryFrom
 rust/crates/cell-registers/src/pool_class.rs	try_from	shell	the store checks the component and bounds_step::pool_class_fits checks its byte length
 rust/crates/cell-registers/src/pool_name.rs	data_pool	shell	compares the identity constants and maps bounds_step::data_pool_allowed to a pool or the reserved-pool refusal
-rust/crates/cell-registers/src/pool_name.rs	holder	shell	Projects the owner pool name decoded by log_address::pool_id into a register pool.
-rust/crates/cell-registers/src/probe.rs	ask	shell	Serializes probe requests, follows pace::reply and records start and confirmation through probe_step.
+rust/crates/cell-registers/src/probe.rs	ask	shell	Serializes probes, follows pace::reply, passes the three readiness results to first_missing and records start and confirmation through probe_step.
 rust/crates/cell-registers/src/probe.rs	new	shell	Stores the probe log, revocations and clock with an empty result and an unlocked turn.
 rust/crates/cell-registers/src/probe.rs	no_word	shell	Wraps the supplied probe failure in LOG_UNAVAILABLE.
-rust/crates/cell-registers/src/probe.rs	unready	shell	Maps the first_missing verdict to the diagnostic for the failed part of the probe.
+rust/crates/cell-registers/src/probe.rs	reason	shell	Renders the Missing variant selected by first_missing as the keeper, head store or key home diagnostic.
 rust/crates/cell-registers/src/records.rs	advance_restore_time_fence	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	advance_receipt_watermark	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	append_membership_delta	shell	one create of the delta; open callees: create (cell-registers/src/fences.rs)
