@@ -10,15 +10,9 @@ rust/crates/effects/src/actor/contract.rs	every_run_keeps_the_invariant	unshippe
 rust/crates/effects/src/actor/exclusive.rs	every_turn_keeps_the_invariant	unshipped	3b09c1e0d5ed	A proof driver: it runs the shipped step for any schedule and is never called.
 rust/crates/format/src/trie/leaf_sort_step.rs	read_keyed_run	differs	47e4943d85c6	Reads and drops a length, which gives Verus the exact size of the iterator.
 rust/crates/format/src/trie/partition_step.rs	group_base4_rows	differs	677d55c566c5	Reads and drops a length, which gives Verus the exact size of the iterator.
-rust/crates/served/src/served/journal/laws.rs	journal_bijection	unshipped	6f07b22c5acc	This uncalled proof driver returns both round trips through the shipped served-journal encoder and decoder.
-rust/crates/served/src/served/journal/laws.rs	replay_bytes	unshipped	f139c3b65975	This uncalled proof driver composes the shipped journal replay over encoded bytes and unfolds the ledger by one record per accepted row.
-rust/crates/served/src/served/journal/laws.rs	replay_observations	unshipped	dda3cd66b1f2	This uncalled proof driver returns the shipped replay ledger, loss refusal and claim for an arbitrary database and segment.
-rust/crates/log/src/writer_seal/codec.rs	round_trip	unshipped	0ac34711d1ba	A proof driver: it composes the shipped encoder and decoder and is never called.
 rust/crates/maintenance/src/compact/decision_step.rs	advance	unshipped	6eb3cf5c68a2	A reference decision of the `compaction_step` laws and of the differential tests of the merge, which does not call it. It never ships.
 rust/crates/maintenance/src/compact/decision_step.rs	erase_masks	unshipped	66f9b284579b	A reference decision of the `compaction_step` laws and of the differential tests of the merge, which does not call it. It never ships.
 rust/crates/maintenance/src/compact/decision_step.rs	retains_cell	unshipped	c7a0e56aeef4	A reference decision of the `compaction_step` laws and of the differential tests of the merge, which does not call it. It never ships.
 rust/crates/reclaim-ledger/src/collection/codec.rs	word	import	b49008583b28	Both paths name one source file, `big_endian.rs`: the unit has it under another module path.
 rust/crates/reclaim-ledger/src/collection/validation.rs	word	import	b49008583b28	Both paths name one source file, `big_endian.rs`: the unit has it under another module path.
-rust/crates/value/src/budget.rs	count_admits	unshipped	025b5d876340	The standalone unit restates the Logkeeper rule. Every Cargo build, that of Cargo Verus too, calls the pinned one, which Logkeeper proves.
-rust/crates/value/src/budget.rs	count_admits_one	unshipped	ffae4a3004f0	The standalone unit restates the Logkeeper rule. Every Cargo build, that of Cargo Verus too, calls the pinned one, which Logkeeper proves.
 rust/crates/storage-encoding/src/zone/yearly.rs	is_calm	unshipped	a350199e74fb	A reference decision: the test over every zone that ships runs this text, and its contract says that the premise of the zone laws holds then. No answer uses it.

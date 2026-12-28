@@ -13173,3 +13173,5 @@ Verify directory create and restart, independent wall and monotonic clock overri
   `cell-custody/src/pools/settle_node.rs` replaced a contracted plan (area `ended_node`) and has no contract.
   The areas under `verification/rtdb/dependencies/` and the Link areas still name deleted log sources, so `check_inventory.py` stops at the first of them.
   Static checks passed: `check_verus_bindings.py`, `dev/lint-verification-contract.py`. `preflight.py --changed` did not finish: its inventory check stops at the same dependency areas. No Verus, Lean, Cargo or TLC command ran (implementation-only policy).
+- **fix(verification): six reviews of `ghost_cfg.tsv` that matched nothing are gone (2026-12-28, by reading).** `served/journal/laws.rs` and `writer_seal/codec.rs` left with `3a5df80c88`. `value/src/budget.rs` became `storage-encoding/src/budget.rs` in `27746d940a`, and its `count_admits` and `count_admits_one` have one body for both builds in `budget/limits.rs`, so they need no review there.
+  Owes `python3 -B verification/ghost_cfg.py`, which was not run. The 17 rows that stay keep their digests.
