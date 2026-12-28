@@ -23,7 +23,7 @@ pub async fn channel(endpoint: Endpoint, stream: NetStream) -> Result<Channel, E
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_wire_sim::{SeededWire, SharedFaults, SimWireFaults, WireStall, sim_wire_pair};
+    use rtdb_net::sim_wire::{SimWire, WireFaults, WireOp, WireStep};
     use rtdb_crypto::ConnectionProof;
     use rtdb_net::NetAddress;
     use tokio_util::sync::CancellationToken;
@@ -37,12 +37,14 @@ mod tests {
     /// single byte through a 64-byte connection: HTTP/2 framing, the router and the status trailer cross intact.
     #[tokio::test]
     async fn a_grpc_call_crosses_a_one_byte_wire() {
-        let faults = SimWireFaults::one_byte();
-        let source: SharedFaults = SeededWire::new(0x17, faults, |_| -> WireStall {
-            unreachable!("a fragmenting wire never stalls")
-        })
-        .shared();
-        let (client_end, server_end) = sim_wire_pair(faults.duplex_buf_bytes, source);
+        struct OneByte;
+        impl WireFaults for OneByte {
+            fn step(&mut self, _: WireOp, _: usize) -> WireStep {
+                WireStep::Fragment(std::num::NonZeroUsize::MIN)
+            }
+        }
+        let (client, server) = tokio::io::duplex(64);
+        let (client_end, server_end) = (SimWire::new(client, OneByte), SimWire::new(server, OneByte));
         let monotonic = rtdb_effects::system::monotonic();
         let (handle, driver) = ServerDriver::new(CancellationToken::new());
         let serving = tokio::spawn(driver.run(GrpcPathRouter::new(monotonic.clone())));

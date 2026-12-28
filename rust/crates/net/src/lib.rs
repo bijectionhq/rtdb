@@ -4,7 +4,7 @@
 //!
 //! A [`NetStream`] is the byte-stream seam every RTDB protocol codec and
 //! session takes: pgwire, gRPC and Flight SQL, cell ingress, health. Sockets are the leaves of
-//! [`TcpNetwork`]; [`faulty::Faulty`] drops the one deterministic pipe (`logkeeper_wire_sim::SimWire`) under
+//! [`TcpNetwork`]; [`faulty::Faulty`] drops the one deterministic pipe (`crate::sim_wire::SimWire`) under
 //! every stream it accepts or dials.
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
@@ -17,6 +17,8 @@ pub mod errors;
 mod contract;
 #[cfg(any(test, feature = "test-support"))]
 pub mod faulty;
+#[cfg(any(test, feature = "test-support"))]
+pub mod sim_wire;
 #[cfg(feature = "tls")]
 pub mod listen;
 pub mod memory;

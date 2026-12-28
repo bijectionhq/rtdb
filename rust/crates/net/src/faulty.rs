@@ -1,12 +1,11 @@
 //! Passive stream fault decorator over any [`Network`], constructible only from
 //! [`Consultation`] (Pass O §3.2, N10(b)). Its streams run over the one deterministic pipe
-//! (`logkeeper_wire_sim::SimWire`) with the consultation as the pipe's fault source.
+//! (`crate::sim_wire::SimWire`) with the consultation as the pipe's fault source.
 
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use logkeeper_wire_sim::{SharedFaults, SimWire, WireFaults, WireOp, WireStep};
-use parking_lot::Mutex;
+use crate::sim_wire::{SimWire, WireFaults, WireOp, WireStep};
 use rtdb_effects::deterministic::{Consultation, ProcessIdentity, StreamDecision, StreamSite};
 use bijection_effects::Monotonic;
 use rtdb_value::error::{Anomaly, Result};
@@ -110,14 +109,14 @@ impl<N: Network> Faulty<N> {
 
 /// Drops the one deterministic pipe under `stream`, its reads and writes decided by `consultation`.
 fn wrap_stream(mut stream: NetStream, consultation: Consultation, process: ProcessIdentity) -> NetStream {
-    let consulted: SharedFaults = Arc::new(Mutex::new(Consulted {
+    let consulted = Consulted {
         peer_label: stream.peer.to_string(),
         clock: stream.monotonic.clone(),
         consultation,
         process,
         read_stalled: false,
         write_stalled: false,
-    }));
+    };
     stream.inner = Box::new(SimWire::new(stream.inner, consulted));
     stream
 }

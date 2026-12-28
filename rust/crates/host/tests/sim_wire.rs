@@ -7,7 +7,7 @@
 //!   `rtdb-flight-sql::ServerDriver` behind `rtdb-grpc::AdmissionLayer` + `GrpcPathRouter` over Hyper)
 //!
 //! Runs 100% single-threaded on `DeterministicEffects` (`start_paused(true)`) over in-memory
-//! `tokio::io::duplex` pairs wrapped in the one deterministic pipe (`logkeeper_wire_sim::SimWire`), each end's
+//! `tokio::io::duplex` pairs wrapped in the one deterministic pipe (`rtdb_net::sim_wire::SimWire`), each end's
 //! profile its fault source — zero real OS TCP sockets, zero wall-clock sleeps, bit-for-bit reproducible
 //! on failure.
 //!
@@ -40,7 +40,7 @@ use std::{
     time::Duration,
 };
 
-use logkeeper_wire_sim::{SharedFaults, SimWire, WireFaults, WireOp, WireStep, WireTransfer};
+use rtdb_net::sim_wire::{SimWire, WireFaults, WireOp, WireStep};
 
 use rtdb_auth::{AuthConfig, Authenticator};
 use rtdb_budget::memory::MemoryBudget;
@@ -227,7 +227,7 @@ impl AsyncWrite for RecordedEnd {
     }
 }
 
-/// The profile as a fault source of the one deterministic pipe (`logkeeper_wire_sim::SimWire`), for one end:
+/// The profile as a fault source of the one deterministic pipe (`rtdb_net::sim_wire::SimWire`), for one end:
 /// a chunk drawn per operation, a cooperative yield, and a mid-frame reset at an exact byte offset.
 struct ProfiledWire {
     rng: WireRng,
@@ -245,7 +245,7 @@ impl ProfiledWire {
             streams.len() - 1
         };
         let end = RecordedEnd { pipe: inner, stats: Arc::clone(&stats), direction };
-        let source: SharedFaults = Arc::new(parking_lot::Mutex::new(Self { rng, profile, stats, bytes_read: 0, bytes_written: 0 }));
+        let source = Self { rng, profile, stats, bytes_read: 0, bytes_written: 0 };
         SimWire::new(end, source)
     }
 }
@@ -274,7 +274,7 @@ impl WireFaults for ProfiledWire {
         }
     }
 
-    fn moved(&mut self, WireTransfer { op, bytes, .. }: WireTransfer) {
+    fn moved(&mut self, op: WireOp, bytes: usize) {
         let (crossed, chunks, one_byte) = match op {
             WireOp::Read => (&mut self.bytes_read, &self.stats.read_chunks, &self.stats.one_byte_reads),
             WireOp::Write => (&mut self.bytes_written, &self.stats.write_chunks, &self.stats.one_byte_writes),
@@ -1311,7 +1311,7 @@ fn wire_framing_and_backpressure_seeded_dst_sweep() {
 
 // =================================================================================================
 // Production gRPC/HTTP2 wire DST: `rtdb-adapter-server` (`RtdbService`) + `rtdb-flight-sql`
-// over `rtdb-grpc::{AdmissionLayer, GrpcPathRouter}` and `logkeeper_wire_sim::SimWire`.
+// over `rtdb-grpc::{AdmissionLayer, GrpcPathRouter}` and `rtdb_net::sim_wire::SimWire`.
 // =================================================================================================
 
 struct SimGrpcServer {

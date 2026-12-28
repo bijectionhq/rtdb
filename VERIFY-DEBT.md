@@ -12597,6 +12597,12 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Build and typecheck rtdb-served and its rtdb-log consumer with locked dependencies, then run the targeted served journal tests, including replay across page boundaries, gaps and expiry.
   - [ ] Run the crate graph, lint and code generation checks, refresh the census, and recheck Verus replay, equality and incident laws, their mutation controls and the related Lean, TLA+ and shell checks.
 
+- [ ] refactor(net): own the deterministic stream fault port (Wave 37 Lane 5, unverified)
+  - [ ] Reconcile the lockfiles and run targeted builds, type checks, tests and lints for net, grpc and host with test support.
+    Exercise fragment limits across pending reads and writes, stalls, resets, byte accounting, gRPC framing and host simulation.
+    Recheck code generation, shell checks and applicable Lean, Verus and TLA+ obligations.
+    The pinned f1d2d1eca6bf tree still names the simulation package logkeeper-wire-sim.
+
 - [ ] dev(crate-graph): enforce the Band 2 Logkeeper boundary (Wave 37 Lane 5, unverified)
   - [ ] Run the crate-graph unit suite, both metadata and manifest checks, and the static gates after the adapter and consumer cutovers.
     Check normal, dev, renamed, optional and build dependencies, including the shared libraries from the same Git repository.
