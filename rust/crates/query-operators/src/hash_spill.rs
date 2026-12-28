@@ -42,7 +42,7 @@ pub(crate) struct HashLayout {
 
 impl HashLayout {
     pub(crate) fn set(schema: Arc<Schema>, shape: BatchShape) -> Self {
-        Self { schema, positions: None, shape, row_cost: 192 }
+        Self { schema, positions: None, shape, row_cost: step::group_cost(0) }
     }
 
     pub(crate) fn groups(schema: Arc<Schema>, positions: Arc<[usize]>, shape: BatchShape, aggregates: usize) -> Self {
@@ -408,7 +408,9 @@ mod tests {
             data_type: LogicalType::Scalar(ScalarType::I64),
         }]).unwrap());
         let spill = work.spill_access();
-        let mut writer = HashWriter::new(HashLayout::set(schema, BatchShape::Native), &spill, work.memory()).await.unwrap();
+        let layout = HashLayout::set(schema, BatchShape::Native);
+        assert_eq!(layout.row_cost, 192);
+        let mut writer = HashWriter::new(layout, &spill, work.memory()).await.unwrap();
         for part in &writer.manifest.partitions {
             assert!(part.offsets.is_empty());
             assert_eq!(part.estimate, 0);
