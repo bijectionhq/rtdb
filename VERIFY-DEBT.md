@@ -13370,3 +13370,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run the Verus areas `fold`, `segment_boundary`, `receipt_evidence`, `restore_spans`, `seat_serving` and `system_time`, the Link area `fold`, and `python3 -B verification/preflight.py --all`.
     `own_cut` still mounts the deleted `scoped_head/cut.rs`, and `segment_collection` that file and ten more of `rust/crates/log/src/`, so both areas stay broken.
     The Link area `fold` still states theorems over page decisions that no code defines.
+
+- [ ] fix(storage-encoding): say what the exact rescale of a decimal sum promises (unverified)
+  `signed_size`, `DecimalSum::at_scale` and `DecimalSum::fits_scale` promised `true`. They promise the sign and the size, the exact quotient, and that a scale fits only where no digit is lost.
+  - [ ] Run `python3 verification/in_place.py rust/crates/scalar --verify`, whose `tens_add` moved from `wide.rs` to `tens.rs`.
+  - [ ] Run `python3 verification/in_place.py rust/crates/storage-encoding --verify`, and with `--controls` the new `a_negative_total_shows_its_raw_limbs`, `a_lowered_total_loses_its_sign` and `a_sum_fits_where_a_digit_is_lost`.
+  - [ ] Run the Verus areas `decimal_row`, `decimal_sum`, `decimal_total`, `maintained_total` and `whole_part`.
+  - [ ] Run `python3 -B verification/vacuity_audit.py --check`.

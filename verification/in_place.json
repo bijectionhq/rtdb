@@ -121246,6 +121246,27 @@
           "replace": "        out *= 10;\n        i += 1;\n    }\n    out / 10\n",
           "defect": "Scales by one decimal place too few."
         },
+        "a_negative_total_shows_its_raw_limbs": {
+          "function": "rtdb_storage_encoding::exact_sum::signed_size",
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "if negative { negated(limbs) } else { limbs }",
+          "replace": "limbs",
+          "defect": "Takes the two's complement of a negative total for its size."
+        },
+        "a_lowered_total_loses_its_sign": {
+          "function": "rtdb_storage_encoding::exact_sum::DecimalSum::at_scale",
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "if negative { negated(quotient) } else { quotient }",
+          "replace": "{ let _ = negative; quotient }",
+          "defect": "Shows a negative sum as a positive one at a lower scale."
+        },
+        "a_sum_fits_where_a_digit_is_lost": {
+          "function": "rtdb_storage_encoding::exact_sum::DecimalSum::fits_scale",
+          "file": "rust/crates/storage-encoding/src/exact_sum.rs",
+          "find": "self.at_scale(scale).is_some()",
+          "replace": "self.at_scale(scale).is_none()",
+          "defect": "Accepts the scales that lose a digit and refuses the exact ones."
+        },
         "a_precision_of_zero_is_not_carried": {
           "function": "rtdb_storage_encoding::decimal_storage::decimal_storage_precision",
           "file": "rust/crates/storage-encoding/src/decimal_storage.rs",

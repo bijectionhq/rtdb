@@ -316,6 +316,96 @@ proof fn exact_sum_when_fits(a: Seq<u64>, b: Seq<u64>, c: Seq<u64>)
     state::same_through(cv, rtdb_scalar::limbs::low(a, 6) + rtdb_scalar::limbs::low(b, 6), av + bv, p);
     state::same_is_equal(cv, av + bv, p);
 }
+
+/// Only limbs that are all zero write zero.
+proof fn only_zeros_write_zero(limbs: Seq<u64>, n: nat)
+    requires n <= limbs.len(), rtdb_scalar::limbs::low(limbs, n) == 0,
+    ensures forall|i: int| 0 <= i < n ==> #[trigger] limbs[i] == 0,
+    decreases n,
+{
+    if n > 0 {
+        let before = (n - 1) as nat;
+        let (rest, limb, unit) = (rtdb_scalar::limbs::low(limbs, before), limbs[n - 1] as int, rtdb_scalar::limbs::place(before));
+        rtdb_scalar::limbs::low_is_below_its_place(limbs, before);
+        assert(rest + limb * unit == 0);
+        assert(limb * unit >= 0) by (nonlinear_arith) requires limb >= 0, unit > 0;
+        assert(limb == 0) by (nonlinear_arith) requires limb * unit == 0, unit > 0;
+        only_zeros_write_zero(limbs, before);
+    }
+}
+
+/// The size of a multiple of `10^(first + last)`, as a multiple of both powers.
+proof fn size_of_a_multiple(number: int, size: int, first: nat, last: nat) -> (times: int)
+    requires
+        size == if number < 0 { -number } else { number },
+        number % rtdb_scalar::tens::tens(first + last) == 0,
+    ensures size == (times * rtdb_scalar::tens::tens(last)) * rtdb_scalar::tens::tens(first),
+{
+    let (a, b, both) = (rtdb_scalar::tens::tens(first), rtdb_scalar::tens::tens(last), rtdb_scalar::tens::tens(first + last));
+    rtdb_scalar::tens::tens_add(first, last);
+    rtdb_scalar::tens::tens_rise(first + last, first + last);
+    vstd::arithmetic::div_mod::lemma_fundamental_div_mod(number, both);
+    let turns = number / both;
+    assert(number == both * turns);
+    if number < 0 {
+        assert(size == ((-turns) * b) * a) by (nonlinear_arith) requires size == -number, number == both * turns, both == a * b;
+        -turns
+    } else {
+        assert(size == (turns * b) * a) by (nonlinear_arith) requires size == number, number == both * turns, both == a * b;
+        turns
+    }
+}
+
+/// Where a number is a multiple of `10^(first + last)`, the first division of its size leaves no rest.
+proof fn first_places_go(number: int, size: int, first: nat, last: nat)
+    requires
+        size == if number < 0 { -number } else { number },
+        number % rtdb_scalar::tens::tens(first + last) == 0,
+    ensures size % rtdb_scalar::tens::tens(first) == 0,
+{
+    let times = size_of_a_multiple(number, size, first, last);
+    rtdb_scalar::tens::tens_rise(first, first);
+    vstd::arithmetic::div_mod::lemma_fundamental_div_mod_converse(
+        size, rtdb_scalar::tens::tens(first), times * rtdb_scalar::tens::tens(last), 0);
+}
+
+/// And the second division leaves none either.
+proof fn last_places_go(number: int, size: int, once: int, first: nat, last: nat)
+    requires
+        size == if number < 0 { -number } else { number },
+        number % rtdb_scalar::tens::tens(first + last) == 0,
+        size == once * rtdb_scalar::tens::tens(first),
+    ensures once % rtdb_scalar::tens::tens(last) == 0,
+{
+    let times = size_of_a_multiple(number, size, first, last);
+    let (a, b) = (rtdb_scalar::tens::tens(first), rtdb_scalar::tens::tens(last));
+    let quotient = times * b;
+    rtdb_scalar::tens::tens_rise(first, first);
+    rtdb_scalar::tens::tens_rise(last, last);
+    assert((once - quotient) * a == 0) by (nonlinear_arith) requires once * a == quotient * a;
+    assert(once == quotient) by (nonlinear_arith) requires (once - quotient) * a == 0, a >= 1;
+    vstd::arithmetic::div_mod::lemma_fundamental_div_mod_converse(once, b, times, 0);
+}
+
+/// Two divisions without a rest are one by `10^(first + last)`, and the quotient is no larger than the size.
+proof fn both_places_went(number: int, size: int, once: int, twice: int, first: nat, last: nat)
+    requires
+        size == if number < 0 { -number } else { number }, number != 0, twice >= 0,
+        size == once * rtdb_scalar::tens::tens(first), once == twice * rtdb_scalar::tens::tens(last),
+    ensures
+        number % rtdb_scalar::tens::tens(first + last) == 0,
+        number == (if number < 0 { -twice } else { twice }) * rtdb_scalar::tens::tens(first + last),
+        0 < twice <= size,
+{
+    let (a, b, both) = (rtdb_scalar::tens::tens(first), rtdb_scalar::tens::tens(last), rtdb_scalar::tens::tens(first + last));
+    rtdb_scalar::tens::tens_add(first, last);
+    rtdb_scalar::tens::tens_rise(first + last, first + last);
+    assert(size == twice * both) by (nonlinear_arith) requires size == once * a, once == twice * b, both == a * b;
+    assert(0 < twice <= size) by (nonlinear_arith) requires size == twice * both, size > 0, twice >= 0, both >= 1;
+    let signed = if number < 0 { -twice } else { twice };
+    assert((-twice) * both == -(twice * both)) by (nonlinear_arith);
+    vstd::arithmetic::div_mod::lemma_fundamental_div_mod_converse(number, both, signed, 0);
+}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -486,16 +576,64 @@ impl DecimalSum {
     }
 
     /// Lower the fixed-scale coefficient exactly, before narrowing to any output width.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures true))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Some <==> scale <= 38 && self.number() % rtdb_scalar::tens::tens((38 - scale) as nat) == 0,
+            out matches Some(lowered) ==>
+                self.number() == coefficients::written(lowered.limbs@, 6) * rtdb_scalar::tens::tens((38 - scale) as nat),
+    ))]
     fn at_scale(&self, scale: u8) -> Option<CoefficientSum> {
         let (first, last) = decimal_words::scale_parts(scale)?;
-        let Some((negative, size)) = signed_size(self.total.limbs) else { return Some(CoefficientSum::zero()); };
-        let size = decimal_words::remove_places(size, first)?;
-        let size = decimal_words::remove_places(size, last)?;
-        Some(CoefficientSum { limbs: if negative { negated(size) } else { size } })
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost number = self.number();
+            let ghost places = (38 - scale) as nat;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(first as nat + last as nat == places);
+            rtdb_scalar::tens::tens_rise(places, places);
+        }
+        let Some((negative, size)) = signed_size(self.total.limbs) else {
+            let zero = CoefficientSum::zero();
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                coefficients::signed_value_is_written(zero);
+                assert(0 * rtdb_scalar::tens::tens(places) == 0);
+                vstd::arithmetic::div_mod::lemma_fundamental_div_mod_converse(0, rtdb_scalar::tens::tens(places), 0, 0);
+            }
+            return Some(zero);
+        };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if number % rtdb_scalar::tens::tens(places) == 0 {
+                first_places_go(number, decimal_words::whole(size@), first as nat, last as nat);
+            }
+        }
+        let once = decimal_words::remove_places(size, first)?;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if number % rtdb_scalar::tens::tens(places) == 0 {
+                last_places_go(number, decimal_words::whole(size@), decimal_words::whole(once@), first as nat, last as nat);
+            }
+        }
+        let quotient = decimal_words::remove_places(once, last)?;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            rtdb_scalar::limbs::low_is_below_its_place(self.total.limbs@, 6);
+            rtdb_scalar::limbs::low_is_below_its_place(quotient@, 6);
+            both_places_went(
+                number, decimal_words::whole(size@), decimal_words::whole(once@), decimal_words::whole(quotient@),
+                first as nat, last as nat,
+            );
+        }
+        Some(CoefficientSum { limbs: if negative { negated(quotient) } else { quotient } })
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures true))]
+    /// Whether the sum has no digit below `scale`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (scale <= 38 && self.number() % rtdb_scalar::tens::tens((38 - scale) as nat) == 0),
+    ))]
     pub fn fits_scale(&self, scale: u8) -> bool { self.at_scale(scale).is_some() }
 }
 
@@ -580,10 +718,28 @@ impl DecimalSum {
 }
 
 /// Whether a total of two's complement is below zero, and its size. None where it is zero.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures true))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> coefficients::written(limbs@, 6) == 0,
+        out matches Some(signed) ==> {
+            &&& signed.0 == (coefficients::written(limbs@, 6) < 0)
+            &&& decimal_words::whole(signed.1@) == if signed.0 {
+                -coefficients::written(limbs@, 6)
+            } else {
+                coefficients::written(limbs@, 6)
+            }
+        },
+))]
 fn signed_size(limbs: [u64; DEC_LIMBS]) -> Option<(bool, [u64; DEC_LIMBS])> {
     let negative = sum_step::is_negative(limbs[DEC_LIMBS - 1]);
     let size = if negative { negated(limbs) } else { limbs };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        top_bit_is_sign(limbs@);
+        rtdb_scalar::limbs::low_is_below_its_place(limbs@, 6);
+        if sum_step::all_zero(size@) { state::empty_limbs(size@, 0, 6); }
+        if decimal_words::whole(size@) == 0 { only_zeros_write_zero(size@, 6); }
+    }
     digit_step::signed_or_zero(negative, sum_step::is_zero(&size), size)
 }
 
