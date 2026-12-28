@@ -2920,61 +2920,61 @@ rust/crates/adapter-services/src/verbs/submitted.rs	answer	shell	Projects each w
 rust/crates/adapter-services/src/verbs/submitted.rs	refusal_outcome	shell	Checks the recorded cut against the database or passes the unrecorded exchange effect and append flag through to the refusal.
 rust/crates/adapter-services/src/verbs/submitted.rs	submit_reply	shell	Dispatches the told verdict to the corresponding evidence check and serializes the cut or exchange and details chosen by refusal_parts.
 rust/crates/auth/src/bearer.rs	admit	shell	Forwards the token, policy lookup and wall time to Authenticator::admit_bearer.
-rust/crates/auth/src/lib.rs	address_of	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	address_of	shell	Uses the standard IP parser and represents absent or unparsable addresses as unknown.
 rust/crates/auth/src/lib.rs	admit_bearer	shell	Decodes the token, looks up the cell policy, requests admission from PolicyCache and builds a keyed principal.
 rust/crates/auth/src/lib.rs	admit_certificate	shell	Looks up the local account incarnation by certificate key and hands the proved account to configured_proved.
-rust/crates/auth/src/lib.rs	admit_configured	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	admit_configured	shell	Routes proved and named logins through the corresponding entry checks and maps NoRule to authentication_required.
 rust/crates/auth/src/lib.rs	admit_test_token	shell	Passes the decoded token and connection key to PolicyCache::admit and delegates principal construction by TokenSubject.
-rust/crates/auth/src/lib.rs	admits_from	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	auth_mode_kind	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	admits_from	shell	Replays lets_in for a principal with a login entry and user at the new remote address.
+rust/crates/auth/src/lib.rs	auth_mode_kind	shell	Projects the live authentication variant to AuthModeKind without the provider or secrets.
 rust/crates/auth/src/lib.rs	authenticate_default_trust	shell	Builds a configured embedded owner only when embedded_owner accepts the mode.
-rust/crates/auth/src/lib.rs	chosen	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	chosen	shell	Returns the method at the index selected by login_step::deciding_rule.
 rust/crates/auth/src/lib.rs	client_credentials	shell	Checks the listener transport and delegates the credentials to resolve_client_credentials.
-rust/crates/auth/src/lib.rs	client_failed	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	collect_oidc_policy_ids	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	collect_user_list_policy_ids	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	configured	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	configured_named	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	configured_proved	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	configured_trusted	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	configured_user_names	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	configured_with_proof	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	contains	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	client_failed	shell	Builds the typed FAILED refusal with the client identifier.
+rust/crates/auth/src/lib.rs	collect_oidc_policy_ids	shell	Pairs each subject with the configured issuer and appends the grant IDs supplied by AccessPolicy.
+rust/crates/auth/src/lib.rs	collect_user_list_policy_ids	shell	Looks up each grantee in the account map, appends the grant IDs and records each listed account incarnation.
+rust/crates/auth/src/lib.rs	configured	shell	Passes an already proved test account to configured_proved.
+rust/crates/auth/src/lib.rs	configured_named	shell	Passes a named test account to configured_trusted with no login entry.
+rust/crates/auth/src/lib.rs	configured_proved	shell	Carries the proved identity, refresh handle and entry into configured_with_proof.
+rust/crates/auth/src/lib.rs	configured_trusted	shell	Looks up the local incarnation and passes the named proof class without refresh credentials.
+rust/crates/auth/src/lib.rs	configured_user_names	shell	Enumerates configured local names or the fixed root for the local root modes.
+rust/crates/auth/src/lib.rs	configured_with_proof	shell	Looks up a local or provider policy, then hands the account, policy, proof, refresh handle and entry to Principal::configured.
+rust/crates/auth/src/lib.rs	contains	shell	Canonicalizes the peer and passes matching address families to login_step::in_block at their native width.
 rust/crates/auth/src/lib.rs	from_tls	shell	Maps the transport reported by the accept loop to the listener enum.
 rust/crates/auth/src/lib.rs	has_one_account	shell	Projects the account source, user count and presence of Trust rules for one_password_account.
-rust/crates/auth/src/lib.rs	hash_policy_ids	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	hash_policy_ids	shell	Feeds the configured policy domain, count and ordered grant IDs into SHA-256.
 rust/crates/auth/src/lib.rs	invalid_bearer	shell	Constructs the typed CAPABILITY refusal for an inadmissible database bearer.
-rust/crates/auth/src/lib.rs	is_superuser	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	known_users	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	let_account_in	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	let_in	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	is_superuser	shell	Passes the root mode and the supplied and configured names to policy_step::is_root.
+rust/crates/auth/src/lib.rs	known_users	shell	Collects owned copies of configured_user_names for test callers.
+rust/crates/auth/src/lib.rs	let_account_in	shell	Takes the entry returned by let_in for the proved subject and records it on the account.
+rust/crates/auth/src/lib.rs	let_in	shell	Delegates admission to lets_in, logs proved refusals and chooses the method-specific typed error.
 rust/crates/auth/src/lib.rs	lets_in	shell	Projects the method matches and uses rule_name and login_step::lets_in to check the login.
-rust/crates/auth/src/lib.rs	local_incarnation	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	local_incarnation_id	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	login_rules	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	method_for	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	mode_kind	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	local_incarnation	shell	Reads the listed incarnation or the fixed root incarnation for a root name in a local root mode.
+rust/crates/auth/src/lib.rs	local_incarnation_id	shell	Hashes the local account domain, length-prefixed realm and user, and the incarnation bytes.
+rust/crates/auth/src/lib.rs	login_rules	shell	Projects the configured rules in order, deriving the development root rule from the canonical loopback address.
+rust/crates/auth/src/lib.rs	method_for	shell	Builds the address-specific rule list and passes it and the typed name to chosen.
+rust/crates/auth/src/lib.rs	mode_kind	shell	Projects the configuration variant to AuthModeKind for policy_digest_route.
 rust/crates/auth/src/lib.rs	name_trusted	shell	Validates the name chosen by trusted_name and wraps it as a named Trust login.
-rust/crates/auth/src/lib.rs	new	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	new	shell	Wraps secret text in Zeroizing or assembles a local account or login from the supplied fields.
 rust/crates/auth/src/lib.rs	open	shell	Supplies system entropy and no cell policy to open_with for test callers.
-rust/crates/auth/src/lib.rs	open_in_cell	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	open_with	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	parse	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	password_failed	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	password_login	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	policy_digest	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	prove_password	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	prove_user_list_password	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	open_in_cell	shell	Computes the configured policy digest and supplies open_with a cell policy callback bound to that realm and digest.
+rust/crates/auth/src/lib.rs	open_with	shell	Constructs the configured authentication variant and opens its password admission or OIDC provider as needed.
+rust/crates/auth/src/lib.rs	parse	shell	Splits and canonicalizes the IP literal and passes its family and optional suffix to resolve_prefix_length.
+rust/crates/auth/src/lib.rs	password_failed	shell	Builds the typed FAILED refusal with the requested username.
+rust/crates/auth/src/lib.rs	password_login	shell	Wraps the account returned by prove_password with its login method, typed name and peer.
+rust/crates/auth/src/lib.rs	policy_digest	shell	Collects IDs through policy_digest_route and hashes the sorted IDs.
+rust/crates/auth/src/lib.rs	prove_password	shell	Dispatches via password_auth_route and uses single_root_password_admits, the user list verifier or the OIDC provider.
+rust/crates/auth/src/lib.rs	prove_user_list_password	shell	Runs a password check for an unlisted name when an account exists and applies user_list_password_admits before binding the incarnation.
 rust/crates/auth/src/lib.rs	require_secret_transport	shell	Translates the listener transport into success for TLS or the typed PLAIN_LISTENER_SECRET refusal.
-rust/crates/auth/src/lib.rs	resolve_client_credentials	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	resolve_password	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	seen_from	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	resolve_client_credentials	shell	Passes the client credentials to the configured provider and wraps the resulting login, or reports unsupported authentication.
+rust/crates/auth/src/lib.rs	resolve_password	shell	Dispatches the method selected by method_for to name_trusted or password_login and reports missing or unsupported rules.
+rust/crates/auth/src/lib.rs	seen_from	shell	Pairs methods with address-specific login rules using remote_place_kind to classify each peer.
 rust/crates/auth/src/lib.rs	select	shell	Looks up the first matching method and enforces the listener transport when needs_secret_transport requires it.
-rust/crates/auth/src/lib.rs	start_device_auth	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	trust_outcome	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	try_from	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	verify_client_credentials	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	verify_password	shell	prove_password decides; the account is then configured; open callees: prove_password (this file)
+rust/crates/auth/src/lib.rs	start_device_auth	shell	Forwards the user and peer to the OIDC device endpoint or reports unsupported authentication.
+rust/crates/auth/src/lib.rs	trust_outcome	shell	Uses method_for to distinguish a Trust login, a missing rule and a different method.
+rust/crates/auth/src/lib.rs	try_from	shell	Delegates string conversion to AddressBlock::parse.
+rust/crates/auth/src/lib.rs	verify_client_credentials	shell	Asks the provider to prove the client account and passes it to configured_proved for test callers.
+rust/crates/auth/src/lib.rs	verify_password	shell	Passes the account returned by prove_password to configured_proved for test callers.
 rust/crates/auth/src/oidc.rs	admit	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
 rust/crates/auth/src/oidc.rs	audience_matches	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
 rust/crates/auth/src/oidc.rs	authenticate_client_credentials	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
@@ -3067,7 +3067,6 @@ rust/crates/auth/src/policy_cache.rs	snapshot	shell	Borrows the observed policy 
 rust/crates/auth/src/policy_cache.rs	versions	shell	Reads the observed policy versions through the watch borrow, using the initial versions before any read.
 rust/crates/auth/src/policy_cache.rs	wait_for_version	shell	Waits on the watch until a fresh set passes PolicyVersions::reach and HeldSince::until.
 rust/crates/auth/src/policy_cache.rs	with_proof_clock	shell	Creates an unobserved watch channel and refresh notifier using the supplied clock.
-rust/crates/auth/src/policy_cache.rs	witnessed	shell	Stores the monotonic source and witness with an empty wall sample.
 rust/crates/auth/src/policy_cache/signer_watch.rs	new	shell	Builds a credential clock and delegates to with_proof_clock.
 rust/crates/auth/src/policy_cache/signer_watch.rs	open_signer	shell	Skips custody when a signer is already available or no slot exists, otherwise opens that slot and delegates installation to the cache.
 rust/crates/auth/src/policy_cache/signer_watch.rs	with_proof_clock	shell	Connects the policy cache, register reader and custody port.
