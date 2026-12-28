@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::keyed::first_in_bounds": "rust/crates/value/src/keyed.rs",
     "proof::keyed::first_passing": "rust/crates/value/src/keyed.rs",
     "proof::laws::ordered_search": "verification/verus/one_table/laws.rs",
     "proof::keyed::alter": "rust/crates/value/src/keyed.rs",
@@ -23,6 +24,23 @@
     "proof::laws::a_change_leaves_every_other_table": "verification/verus/one_table/laws.rs"
   },
   "controls": {
+    "keyed_range_discards_first_match": {
+      "defect": "A valid interval is scanned but the first accepted entry is discarded.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "find": "    found\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "function": "first_in_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "keyed_scan_drops_first_hit": {
       "defect": "The first passing entry ends the scan without returning the matching pair.",
       "mutate": [

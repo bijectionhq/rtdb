@@ -41378,7 +41378,7 @@ rust/crates/value/src/key_id.rs	require_application_column	shell	one comparison 
 rust/crates/value/src/key_id.rs	untyped_row_keeps_units	shell	one fixed refusal
 rust/crates/value/src/key_range.rs	try_from	shell	key-range requires decoded fields to pass through the checked constructor
 rust/crates/value/src/keyed.rs	enter	shell	keyed-adapters checks the wiring only, the adapter forwards the stored item to set_enter or decodes the displaced persistent item with is_new
-rust/crates/value/src/keyed.rs	first_where	shell	keyed-adapters checks the wiring only, the adapter bounds checks both cuts and first_passing selects the first match from the library range
+rust/crates/value/src/keyed.rs	first_where	shell	Passes both cuts to bounds and lends the map range to first_in_bounds, which handles rejection and scans for the first match.
 rust/crates/value/src/keyed.rs	get	shell	keyed-adapters checks the wiring only, the adapter passes the requested key to map_probe or lends its stored form to OrdMap::get
 rust/crates/value/src/keyed.rs	holds	shell	keyed-adapters checks the wiring only, the adapter lends the stored item to set_probe or the persistent membership query
 rust/crates/value/src/keyed.rs	is_none	shell	keyed-adapters checks the wiring only, the adapter forwards persistent group emptiness to OrdSet::is_empty

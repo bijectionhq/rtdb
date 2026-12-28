@@ -386,6 +386,38 @@ pub(crate) fn first_passing<'a, K: 'a, V: 'a, I: Iterator<Item = (&'a K, &'a V)>
     }
 }
 
+/// A rejected interval has no result. Otherwise the scan uses the iterator supplied for exactly these cuts.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        cuts matches Some(range) ==> call_requires(open_range, (range,)),
+        forall|range: C, entries: I| cuts == Some(range) && #[trigger] call_ensures(open_range, (range,), entries)
+            ==> entries.obeys_prophetic_iter_laws() && entries.decrease() is Some,
+        forall|key: &K, value: &V| #[trigger] call_requires(test, (key, value)),
+    ensures match cuts {
+        None => out is None,
+        Some(range) => exists|entries: I| #[trigger] call_ensures(open_range, (range,), entries)
+            && picked(test, entries.remaining(), out),
+    },
+))]
+pub(crate) fn first_in_bounds<'a, K: 'a, V: 'a, C, I, R, T>(
+    cuts: Option<C>, open_range: R, test: T,
+) -> Option<(&'a K, &'a V)>
+where
+    I: Iterator<Item = (&'a K, &'a V)>,
+    R: FnOnce(C) -> I,
+    T: Fn(&K, &V) -> bool,
+{
+    let Some(range) = cuts else { return None };
+    let entries = open_range(range);
+    let found = first_passing(entries, test);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(call_ensures(open_range, (range,), entries));
+        assert(picked(test, entries.remaining(), found));
+    }
+    found
+}
+
 /// How a lookup or membership key maps to a stored key in a map or set of [`believed`].
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
@@ -450,7 +482,7 @@ mod believed {
 
     impl<K: Ord + Ordered, V> Ascending<K, V> for BTreeMap<K, V> {
         fn first_where<'a, T: Fn(&K, &V) -> bool>(&'a self, after: Option<&K>, through: Option<&K>, test: T) -> Option<(&'a K, &'a V)> {
-            super::first_passing(self.range::<K, _>(bounds(after, through)?), test)
+            super::first_in_bounds(bounds(after, through), |range| self.range::<K, _>(range), test)
         }
     }
 
@@ -570,6 +602,28 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn rejected_cuts_never_open_the_range_and_a_hit_stops_the_scan() {
+        let map = BTreeMap::from([(1, 10), (2, 20), (3, 30), (4, 40)]);
+        let mut opened = 0;
+        for (lo, hi, expected) in [(3, 2, None), (2, 2, None), (1, 4, Some((&3, &30)))] {
+            let got = first_in_bounds(
+                bounds(Some(&lo), Some(&hi)),
+                |range| { opened += 1; map.range::<i32, _>(range) },
+                |_, value| *value >= 30,
+            );
+            assert_eq!(got, expected);
+        }
+        assert_eq!(opened, 1);
+        let visits = std::cell::RefCell::new(Vec::new());
+        let hit = map.first_where(Some(&1), Some(&4), |key, value| {
+            visits.borrow_mut().push(*key);
+            *value >= 30
+        });
+        assert_eq!(hit, Some((&3, &30)));
+        assert_eq!(visits.into_inner(), [2, 3]);
     }
 
     #[test]

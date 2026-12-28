@@ -113842,6 +113842,7 @@
         "rtdb_value::keyed::keyed_step::search_edges": "rust/crates/value/src/keyed_step.rs",
         "rtdb_value::keyed::keyed_step::upper_edge": "rust/crates/value/src/keyed_step.rs",
         "rtdb_value::keyed::keyed_step::was_present": "rust/crates/value/src/keyed_step.rs",
+        "rtdb_value::keyed::first_in_bounds": "rust/crates/value/src/keyed.rs",
         "rtdb_value::keyed::first_passing": "rust/crates/value/src/keyed.rs",
         "rtdb_value::keyed::map_probe": "rust/crates/value/src/keyed.rs",
         "rtdb_value::keyed::map_replace": "rust/crates/value/src/keyed.rs",
@@ -115690,6 +115691,13 @@
           "file": "rust/crates/value/src/keyed.rs",
           "find": "{ T::clone(key) }",
           "replace": "{ T::clone(&T::clone(key)) }"
+        },
+        "keyed_range_discards_first_match": {
+          "function": "rtdb_value::keyed::first_in_bounds",
+          "file": "rust/crates/value/src/keyed.rs",
+          "find": "    found\n",
+          "replace": "    None\n",
+          "defect": "A valid interval is scanned but the first accepted entry is discarded."
         },
         "keyed_scan_drops_first_hit": {
           "function": "rtdb_value::keyed::first_passing",
