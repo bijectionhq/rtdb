@@ -42324,7 +42324,7 @@ rust/crates/writer/src/pipeline/expiry/owner.rs	sweep_deadlines	shell	maps each 
 rust/crates/writer/src/pipeline/expiry/owner.rs	sweep_row_expiry_page	shell	has_come, starts_over and waits_for_keepers decide; reads the page and the next expiry
 rust/crates/writer/src/pipeline/floor_raise.rs	finish_ordered_raise	shell	Retries after roll_for_raise and uses the observed effective floor to end passed answers and arm collection.
 rust/crates/writer/src/pipeline/floor_raise.rs	floor_clamp	shell	supplies the current pinned read time to floor_clamp_with_pin
-rust/crates/writer/src/pipeline/floor_raise.rs	floor_clamp_with_pin	shell	folds each hold, read and registered fork frontier through clamps_further and propagates missing registration or read errors
+rust/crates/writer/src/pipeline/floor_raise.rs	floor_clamp_with_pin	shell	Passes live pins, the scoped hold floor, the pinned read cut and linked child birth cuts from lineage::birth_cuts through clamps_further.
 rust/crates/writer/src/pipeline/floor_raise.rs	floor_raise_pending	shell	reads the projected version, annex and optional newest root for unfinished and propagates history errors
 rust/crates/writer/src/pipeline/floor_raise.rs	held_at	shell	reads the pin cursor directly or resolves its time through retention_version_at under the floor-raise law
 rust/crates/writer/src/pipeline/floor_raise.rs	history_lane	shell	forwards the window to the retention snapshot and propagates its read
@@ -42871,7 +42871,7 @@ rust/crates/writer/src/pipeline/seat.rs	opened_checkpoint	shell	thin seat-lifecy
 rust/crates/writer/src/pipeline/seat.rs	owe_erases_over_replayed_files	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	parked_image	shell	Asks the parent root store for an image only for a sealed head.
 rust/crates/writer/src/pipeline/seat.rs	preload_ledgers	shell	Applies preload_own_ledgers_eligible, reads loss links and refreshes the leased ledgers, deferring a missing mark to replay recovery.
-rust/crates/writer/src/pipeline/seat.rs	prepare_birth_append	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
+rust/crates/writer/src/pipeline/seat.rs	prepare_birth_append	shell	Maps an unwritten cold root to its birth record, requiring and installing the pending fork origin before returning Forked.
 rust/crates/writer/src/pipeline/seat.rs	prepare_empty_loss_birth	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	prepare_imported_birth	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	prewarmed_through	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
@@ -42968,7 +42968,7 @@ rust/crates/writer/src/pipeline/writer.rs	append_authority	shell	thin shell; del
 rust/crates/writer/src/pipeline/writer.rs	append_control	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	append_entries	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	append_files	shell	constructs typed refusal anomaly
-rust/crates/writer/src/pipeline/writer.rs	append_genesis	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	append_genesis	shell	Includes inherited admission only for a fork, carries any persisted birth census on the genesis beacon and claims it after commit_one succeeds.
 rust/crates/writer/src/pipeline/writer.rs	append_group	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	append_idle_beacon	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	append_lineage_mask	shell	appends one beacon with the mask given; open callees: plain (writer/src/pipeline/writer/record_sections.rs), reserve_control (this file), commit_one (writer/src/pipeline/writer/append.rs)
