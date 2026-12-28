@@ -316,7 +316,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`read-consistency`](shells/read-consistency.json) | 48 | 0 | - | `adapter-api`, `adapter-server`, `adapter-services`, `cell`, `database`, `history`, `index`, `tx`, `typed-engine`, `typed-model`, `writer` |
 | [`read-reply-edep`](shells/read-reply-edep.json) | 13 | 0 | - | `adapter-feeds`, `adapter-services`, `database`, `rust/proto`, `typed-memory` |
 | [`reader-refuses-below-cutover-floor`](shells/reader-refuses-below-cutover-floor.json) | 1 | 0 | - | `cell` |
-| [`receipt-extension`](shells/receipt-extension.json) | 16 | 1 | - | `tx-contract`, `tx` |
+| [`receipt-extension`](shells/receipt-extension.json) | 13 | 1 | - | `tx-contract`, `tx` |
 | [`receipt-handoff`](shells/receipt-handoff.json) | 8 | 1 | - | `tx-contract`, `tx`, `typed-memory` |
 | [`receipt-namespace-encoding`](shells/receipt-namespace-encoding.json) | 3 | 0 | - | `adapter-api`, `trust`, `typed-engine`, `typed-model` |
 | [`recent-counts`](shells/recent-counts.json) | 5 | 0 | - | `effects` |
