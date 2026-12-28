@@ -66,7 +66,7 @@ pub enum ScalarId {
     StCentroid, StEnvelope, StGeomFromWkb, StAsWkb, StDisjoint, StPerimeter,
     StGeomFromGeoJson, StAsGeoJson, StMakePoint, StMakeEnvelope, StX, StY, StIsEmpty, StGeometryType,
     StXMin, StYMin, StXMax, StYMax, StNumGeometries, StGeometryN, StNPoints,
-    StBuffer, StIntersection, StUnion, StDifference, StSymDifference,
+    StBuffer, StBoundary, StIntersection, StUnion, StDifference, StSymDifference,
     // Volatile & effects
     Random, GenRandomUuid,
     Sleep,

@@ -601,6 +601,16 @@ async fn sql_spatial_aggregates_distinguish_missing_groups_empty_support_and_sea
         Value::Null, Value::Null, Value::Null, Value::Null,
         Value::I64(0), Value::I64(0), Value::Null,
     ]]);
+    assert_eq!(rows(&mut session, "SELECT
+        ST_GeometryType(ST_Boundary(ST_GeomFromText('POLYGON((0 0,2 0,2 2,0 2,0 0))'))),
+        ST_Equals(ST_Boundary(ST_GeomFromText('LINESTRING(0 0,1 0,1 1)')), ST_GeomFromText('MULTIPOINT((0 0),(1 1))')),
+        ST_IsEmpty(ST_Boundary(ST_MakePoint(1, 2))),
+        ST_Boundary(NULL)").await, [vec![
+        Value::Utf8("ST_LineString".into()),
+        Value::Bool(true),
+        Value::Bool(true),
+        Value::Null,
+    ]]);
     drop(session);
     placed.stop().await;
 }

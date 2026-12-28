@@ -25,10 +25,11 @@
 -- ST_Length measures linear support in metres, ST_Perimeter measures polygonal boundary in metres and ST_Area measures polygonal support in square metres.
 -- These measurements return null for absent or empty geometry and zero for nonempty support of insufficient dimension.
 -- ST_Disjoint is the complement of ST_Intersects for present geometries, including empties, and propagates null.
--- ST_Buffer, ST_Intersection, ST_Union, ST_Difference and ST_SymDifference return canonical tagged WGS84 XY geometry without position metadata.
+-- ST_Buffer, ST_Boundary, ST_Intersection, ST_Union, ST_Difference and ST_SymDifference return canonical tagged WGS84 XY geometry without position metadata.
 -- Any null operand gives null before geometry or distance validation.
 -- ST_Buffer accepts finite nonnegative metres and preserves the geometry for zero distance or empty support.
 -- A positive buffer uses the nearest realization with maximum deviation the greater of one millimetre and one thousandth of the distance.
+-- ST_Boundary returns the topological boundary of a pure-dimension geometry under the same rounding budget, empty for points or closed lines, and refuses mixed-dimension collections.
 -- ST_Intersection and ST_Difference use the great elliptic overlay with a one millimetre rounding budget.
 -- ST_Union dissolves shared interior boundaries under the same rounding budget and returns a single polygon for two overlapping squares.
 -- ST_SymDifference takes the union of both directed differences under the same rounding budget.

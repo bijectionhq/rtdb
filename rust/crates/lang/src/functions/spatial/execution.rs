@@ -185,6 +185,13 @@ pub(super) fn eval_st_buffer(args: &[Value], ctx: &EvalContext<'_>) -> Result<Va
     })
 }
 
+pub(super) fn eval_st_boundary(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    eval_st_unary(args, ctx, |geometry, work| {
+        let result = rtdb_geometry::operations::boundary(geometry, work).map_err(geometry_error)?;
+        tagged_result(result, work)
+    })
+}
+
 pub(super) fn eval_st_overlay(args: &[Value], ctx: &EvalContext<'_>, operation: Overlay) -> Result<Value> {
     let [a, b] = args else { return Err(invalid("Spatial overlay expects two geometries")); };
     if spatial_step::pair_null(is_null(a), is_null(b)) { return Ok(Value::Null); }

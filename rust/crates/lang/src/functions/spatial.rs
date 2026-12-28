@@ -17,7 +17,7 @@ use execution::{
     eval_spatial_match, eval_spatial_distance, eval_st_topology, eval_st_contains, eval_st_intersects,
     eval_st_within, eval_st_distance, eval_st_dwithin, tagged, envelope, eval_st_unary, eval_st_measure,
     eval_st_geomfromwkb, eval_constructor, eval_ordinate, eval_bound, eval_num_geometries,
-    eval_geometry_n, eval_npoints, eval_st_buffer, eval_st_overlay,
+    eval_geometry_n, eval_npoints, eval_st_buffer, eval_st_boundary, eval_st_overlay,
 };
 #[cfg(feature = "eval")]
 use rtdb_geometry::{centroid, measure::Measurement, operations::Overlay, predicates::TopologyPredicate, spatial_read::geometry_error, wkt};
@@ -80,6 +80,7 @@ pub fn defs() -> Vec<FunctionDef> {
             callback!(|a, c| eval_st_unary(a, c, |g, w| tagged(&envelope(g, w)?)))),
         definition(ScalarId::StBuffer, "st_buffer", Params::fixed([TypePattern::Binary, TypePattern::Numeric]),
             ScalarType::Binary, callback!(eval_st_buffer)),
+        definition(ScalarId::StBoundary, "st_boundary", unary(), ScalarType::Binary, callback!(eval_st_boundary)),
         overlay(ScalarId::StIntersection, callback!(|a, c| eval_st_overlay(a, c, Overlay::Intersection))),
         overlay(ScalarId::StUnion, callback!(|a, c| eval_st_overlay(a, c, Overlay::Union))),
         overlay(ScalarId::StDifference, callback!(|a, c| eval_st_overlay(a, c, Overlay::Difference))),
@@ -264,6 +265,29 @@ mod construction_tests {
         for name in ["st_xmin", "st_ymin", "st_xmax", "st_ymax", "st_numgeometries", "st_npoints"] {
             assert_eq!(call(name, &[Value::Null]).unwrap(), Value::Null, "{name}");
         }
+    }
+
+    #[test]
+    fn boundary_extracts_topological_boundaries_and_propagates_null() {
+        assert_eq!(call("st_boundary", &[Value::Null]).unwrap(), Value::Null);
+        assert!(call("st_boundary", &[Value::Binary(vec![0])]).is_err());
+
+        let poly = wkt("POLYGON((0 0,2 0,2 2,0 2,0 0))");
+        let poly_boundary = call("st_boundary", std::slice::from_ref(&poly)).unwrap();
+        assert_eq!(call("st_geometrytype", std::slice::from_ref(&poly_boundary)).unwrap(), Value::Utf8("ST_LineString".into()));
+        let Value::F64(perim) = call("st_perimeter", &[poly]).unwrap() else { panic!() };
+        let Value::F64(len) = call("st_length", &[poly_boundary]).unwrap() else { panic!() };
+        assert!((perim - len).abs() < 1e-6);
+
+        let open_line = wkt("LINESTRING(0 0,1 0,1 1)");
+        let line_boundary = call("st_boundary", &[open_line]).unwrap();
+        assert_eq!(call("st_equals", &[line_boundary, wkt("MULTIPOINT((0 0),(1 1))")]).unwrap(), Value::Bool(true));
+
+        for closed_or_point in ["LINESTRING(0 0,1 0,1 1,0 0)", "POINT(1 2)", "POLYGON EMPTY"] {
+            let b = call("st_boundary", &[wkt(closed_or_point)]).unwrap();
+            assert_eq!(call("st_isempty", &[b]).unwrap(), Value::Bool(true), "{closed_or_point}");
+        }
+        assert!(call("st_boundary", &[wkt("GEOMETRYCOLLECTION(POINT(0 0),LINESTRING(0 0,1 0))")]).is_err());
     }
 }
 

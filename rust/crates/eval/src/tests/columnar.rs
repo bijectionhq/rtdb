@@ -1406,4 +1406,15 @@ fn geometry_bounds_and_part_accessors_agree_in_arrow_and_rows() {
     ] {
         assert_arrow_row_parity(&expr, &schema, &batch, &ctx);
     }
+    let boundary_rows = [
+        Value::Utf8("POLYGON((0 0,2 0,2 2,0 2,0 0))".into()),
+        Value::Utf8("LINESTRING(0 0,1 0,1 1)".into()),
+        Value::Utf8("POINT(1 2)".into()),
+        Value::Utf8("POLYGON EMPTY".into()),
+        Value::Null,
+    ];
+    let boundary_ty = LogicalType::Scalar(ScalarType::Utf8).maybe();
+    let boundary_batch = typed_batch(&[(&boundary_ty, &boundary_rows)], &budget);
+    let bg = builtin_call(S::StGeomFromText, vec![Expr::column(ColumnId(0), boundary_ty)]);
+    assert_arrow_row_parity(&builtin_call(S::StBoundary, vec![bg]), &schema, &boundary_batch, &ctx);
 }

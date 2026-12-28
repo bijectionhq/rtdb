@@ -9733,6 +9733,7 @@
    "ScalarId::StAsGeoJson",
    "ScalarId::StAsText",
    "ScalarId::StAsWkb",
+   "ScalarId::StBoundary",
    "ScalarId::StBuffer",
    "ScalarId::StCentroid",
    "ScalarId::StContains",
