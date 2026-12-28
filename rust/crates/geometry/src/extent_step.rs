@@ -80,3 +80,32 @@ pub(crate) fn names_pole(pole: bool, told: bool) -> bool { pole && !told }
 /// Whether an area holds a pole: its shell has it on the left, and so has every hole.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> held && left))]
 pub(crate) fn still_holds(held: bool, left: bool) -> bool { held && left }
+
+/// Which band around every longitude the rings of one polygon may draw.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum DrawnBand {
+    /// They draw no band.
+    None,
+    /// One parallel and all that lies north of it.
+    ToTheNorthPole,
+    /// One parallel and all that lies south of it.
+    ToTheSouthPole,
+    /// A southern shell less a northern hole.
+    Between,
+}
+
+/// `west` and `east` tell whether the first ring starts at -180 or at 180, `hole_east` whether the last one starts at 180,
+/// and `rises` whether the last one lies north of the first.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is ToTheNorthPole <==> rings == 1 && west,
+    out is ToTheSouthPole <==> rings == 1 && !west && east,
+    out is Between <==> rings == 2 && west && hole_east && rises,
+))]
+pub(crate) fn drawn_band(rings: usize, west: bool, east: bool, hole_east: bool, rises: bool) -> DrawnBand {
+    match rings {
+        1 if west => DrawnBand::ToTheNorthPole,
+        1 if east => DrawnBand::ToTheSouthPole,
+        2 if west && hole_east && rises => DrawnBand::Between,
+        _ => DrawnBand::None,
+    }
+}

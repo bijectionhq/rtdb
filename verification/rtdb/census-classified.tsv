@@ -18522,7 +18522,8 @@ rust/crates/geometry/src/exact.rs	bytes	shell	geometry-spatial checks that both 
 rust/crates/geometry/src/extent.rs	add	shell	validates the geometry space and extends Cartesian or geographic extent state
 rust/crates/geometry/src/extent.rs	add_cartesian	shell	updates Cartesian min/max bounds over all positions of a geometry
 rust/crates/geometry/src/extent.rs	add_geographic	shell	holds a sole drawn band as a fixed point and extends the state by the arcs of any other member
-rust/crates/geometry/src/extent.rs	band_candidate	shell	reads the latitudes of a possible drawn band from the first position of its one or two rings
+rust/crates/geometry/src/extent.rs	band_candidate	shell	reads the latitudes of a possible drawn band from the shape of a geometry
+rust/crates/geometry/src/extent.rs	band_of_rings	shell	reads where the first and the last ring start and asks drawn_band which band they draw
 rust/crates/geometry/src/extent.rs	bounds	shell	reads the bounds that the longitudes rule names
 rust/crates/geometry/src/extent.rs	cartesian_box_geometry	shell	constructs an admissible Point, LineString, or Polygon from Cartesian bounds
 rust/crates/geometry/src/extent.rs	compact_spans	shell	sorts and merges overlapping normalized longitude intervals in place
@@ -18978,6 +18979,7 @@ rust/crates/geometry/src/planar.rs	union_related_rings	shell	Planar GeoJSON impo
 rust/crates/geometry/src/planar.rs	unwrap_near	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step
 rust/crates/geometry/src/planar.rs	unwrapped	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step
 rust/crates/geometry/src/planar.rs	validate_tolerance	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step
+rust/crates/geometry/src/predicates.rs	BoxRegion::place	shell	writes the one position of a box without width or height
 rust/crates/geometry/src/predicates.rs	append	shell	collects the pieces of each kind of coordinates
 rust/crates/geometry/src/predicates.rs	bad_accuracy	shell	validates and passes the pair to the metric of its frame
 rust/crates/geometry/src/predicates.rs	band	shell	writes the box that predicates_step chose

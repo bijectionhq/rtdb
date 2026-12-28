@@ -477,14 +477,14 @@ impl SegmentMass {
             .iter()
             .map(|&(s, e)| libm::hypot(e[0] - s[0], e[1] - s[1]))
             .fold(0.0_f64, f64::max);
-        if max_weight == 0.0 || !max_weight.is_finite() {
+        if centroid_step::cancels(max_weight.is_finite(), max_weight == 0.0) {
             return None;
         }
         let mut total_w = 0.0;
         for &(s, e) in &self.segments {
             total_w += libm::hypot(e[0] - s[0], e[1] - s[1]) / max_weight;
         }
-        if total_w == 0.0 || !total_w.is_finite() {
+        if centroid_step::cancels(total_w.is_finite(), total_w == 0.0) {
             return None;
         }
         let mut offset = [0.0, 0.0];

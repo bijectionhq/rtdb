@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::extent_step::drawn_band": "rust/crates/geometry/src/extent_step.rs",
     "proof::extent_step::longitudes": "rust/crates/geometry/src/extent_step.rs",
     "proof::extent_step::merge": "rust/crates/geometry/src/extent_step.rs",
     "proof::extent_step::names_pole": "rust/crates/geometry/src/extent_step.rs",
@@ -119,6 +120,23 @@
         {
           "file": "rust/crates/geometry/src/extent_step.rs",
           "function": "longitudes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shell_without_its_hole_is_a_band": {
+      "defect": "A polygon whose second ring does not start at 180 is a drawn band.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "2 if west && hole_east && rises",
+          "replace": "2 if west && rises"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "function": "drawn_band",
           "category": "postcondition not satisfied"
         }
       ]

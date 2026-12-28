@@ -6,7 +6,7 @@
 //! while it is the only member, so an extent of an extent does not grow.
 use crate::{
     arcs,
-    extent_step::{self, Longitudes, Merge},
+    extent_step::{self, DrawnBand, Longitudes, Merge},
     predicates::BoxRegion,
     Coords,
     Geometry,
@@ -460,22 +460,27 @@ fn drawn_band(geometry: &Geometry, work: &mut GeometryWork) -> Result<Option<(f6
 fn band_candidate(geometry: &Geometry) -> Option<(f64, f64)> {
     match &geometry.coords {
         Coords::Collection(members) => (members.len() == 2).then_some((-90.0, 90.0)),
-        Coords::Polygons(polygons) => {
-            let [rings] = polygons.as_slice() else { return None };
-            match rings.as_slice() {
-                [ring] => match ring.first()? {
-                    [-180.0, south] => Some((*south, 90.0)),
-                    [180.0, north] => Some((-90.0, *north)),
-                    _ => None,
-                },
-                [shell, hole] => match (shell.first()?, hole.first()?) {
-                    ([-180.0, south], [180.0, north]) if south < north => Some((*south, *north)),
-                    _ => None,
-                },
-                _ => None,
-            }
-        },
+        Coords::Polygons(polygons) if polygons.len() == 1 => band_of_rings(&polygons[0]),
         _ => None,
+    }
+}
+
+/// The latitudes of a drawn band whose polygon has these rings. The southern
+/// parallel is drawn from -180 and the northern one from 180.
+fn band_of_rings(rings: &[Vec<Pos>]) -> Option<(f64, f64)> {
+    let &[longitude, latitude] = rings.first()?.first()?;
+    let &[hole_longitude, hole_latitude] = rings.last()?.first()?;
+    match extent_step::drawn_band(
+        rings.len(),
+        longitude == -180.0,
+        longitude == 180.0,
+        hole_longitude == 180.0,
+        latitude < hole_latitude,
+    ) {
+        DrawnBand::None => None,
+        DrawnBand::ToTheNorthPole => Some((latitude, 90.0)),
+        DrawnBand::ToTheSouthPole => Some((-90.0, latitude)),
+        DrawnBand::Between => Some((latitude, hole_latitude)),
     }
 }
 
