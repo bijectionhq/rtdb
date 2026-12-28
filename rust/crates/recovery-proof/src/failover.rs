@@ -20,9 +20,10 @@ pub struct CutObservation([u8; 32]);
 impl CutObservation {
     pub fn latest(coverage: &crate::verified::VerifiedCoverage<'_>, replacement: &str, challenge: &[u8; 16]) -> Self {
         let cut = coverage.cut();
-        Self::new(&cut.manifest().cell, replacement, challenge, &cut.digest(),
-            cut.living().filter(|(entry, _)| entry.open_erase.is_none())
-                .map(|(entry, _)| (*entry.bucket.database.as_bytes(), entry.covered_version)))
+        let points = cut.living().filter_map(|(entry, _)| {
+            failover_w40_step::observed_point(*entry.bucket.database.as_bytes(), entry.covered_version, entry.open_erase)
+        });
+        Self::new(&cut.manifest().cell, replacement, challenge, &cut.digest(), points)
     }
 
     pub fn new(
@@ -31,7 +32,7 @@ impl CutObservation {
     ) -> Self {
         use sha2::{Digest, Sha256};
         let mut header = Writer::new();
-        header.array(4).str(source).str(replacement).bytes(challenge).bytes(manifest);
+        header.array(fields(Layout::ObservationHeader)).str(source).str(replacement).bytes(challenge).bytes(manifest);
         let mut hash = Sha256::new_with_prefix(header.finish());
         for (database, version) in points {
             hash.update(database);

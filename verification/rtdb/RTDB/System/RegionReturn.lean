@@ -80,6 +80,18 @@ theorem settled_cuts_never_come_from_the_future {covered bucket now : Int}
     (settled : settledAt covered bucket now) : covered ≤ now :=
   Int.le_trans settled.1 settled.2
 
+/-- The point Control signs for one live image in manifest order. -/
+def observedPoint {D : Type} (database : D) (version : Nat) (openErase : Option Nat) : Option (D × Nat) :=
+  if openErase.isSome then none else some (database, version)
+
+theorem an_observation_names_exactly_the_restorable_point {D : Type} (database : D) (version : Nat)
+    (openErase : Option Nat) (point : D × Nat) :
+    observedPoint database version openErase = some point ↔
+      openErase = none ∧ (database, version) = point := by
+  cases openErase <;> simp [observedPoint]
+
+#print axioms an_observation_names_exactly_the_restorable_point
+
 /-- The segment named by authenticated keeper evidence, with both endpoints included. -/
 structure KeeperTenure where
   database : Nat

@@ -48,6 +48,7 @@
     "proof::journal_w40_step::is_bounded": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
     "proof::takeover_w40_step::fields": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
     "proof::takeover_w40_step::end_read": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
+    "proof::takeover_w40_step::observed_point": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
     "proof::stats_w40_step::start": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
     "proof::stats_w40_step::start_tag": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
     "proof::stats_w40_step::tagged_start": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
@@ -580,6 +581,40 @@
         {
           "file": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
           "function": "end_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c06_takeover_observation_header": {
+      "defect": "Declares only three fields for the four signed observation header values.",
+      "mutate": [
+        {
+          "file": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
+          "find": "        Layout::ObservationHeader => 4,",
+          "replace": "        Layout::ObservationHeader => 3,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
+          "function": "fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c06_takeover_observed_point": {
+      "defect": "Signs only images with an open erase and drops the restorable ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
+          "find": "if open_erase.is_none() { Some((database, version)) }",
+          "replace": "if open_erase.is_some() { Some((database, version)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
+          "function": "observed_point",
           "category": "postcondition not satisfied"
         }
       ]

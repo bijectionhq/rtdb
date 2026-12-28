@@ -1,4 +1,4 @@
-//! How many fields each part of a failover certificate has, and which end a database in it came to.
+//! Which live cuts Control signs, the field counts of its evidence and the outcome of each failover.
 //!
 //! `verification/verus/w40_c06_steps` mounts this file and `rust/crates/recovery-proof` verifies it in place.
 
@@ -8,8 +8,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The lists of a certificate that have a fixed number of fields.
+/// The lists of an observation or certificate that have a fixed number of fields.
 pub(super) enum Layout {
+    ObservationHeader,
     Certificate,
     Database,
     TakenOver,
@@ -25,7 +26,15 @@ pub(super) enum End {
 verus! {
 
 pub(super) open spec fn width(layout: Layout) -> u64 {
-    match layout { Layout::Certificate => 9, Layout::Database => 3, Layout::TakenOver => 5 }
+    match layout { Layout::ObservationHeader => 4, Layout::Certificate => 9, Layout::Database => 3, Layout::TakenOver => 5 }
+}
+
+// lean-link: certified_cut = RTDB.System.RegionReturn.observedPoint
+pub(super) open spec fn observed_point_spec<T>(database: T, version: u64, open_erase: Option<u64>) -> Option<(T, u64)> {
+    match open_erase {
+        Some(_erase) => None,
+        None => Some((database, version)),
+    }
 }
 
 }
@@ -33,10 +42,17 @@ pub(super) open spec fn width(layout: Layout) -> u64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == width(layout)))]
 pub(super) fn fields(layout: Layout) -> u64 {
     match layout {
+        Layout::ObservationHeader => 4,
         Layout::Certificate => 9,
         Layout::Database => 3,
         Layout::TakenOver => 5,
     }
+}
+
+/// Control signs a live image’s database and covered version only when no erase was open.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == observed_point_spec(database, version, open_erase)))]
+pub(super) fn observed_point<T>(database: T, version: u64, open_erase: Option<u64>) -> Option<(T, u64)> {
+    if open_erase.is_none() { Some((database, version)) } else { None }
 }
 
 /// `absent` says that a null stands where the birth of the replacement would, and `found` how many fields a list there has. A list
@@ -56,4 +72,14 @@ pub(super) fn end_read(absent: bool, found: Option<u64>) -> Option<End> {
         Some(count) => if count == 5 { Some(End::Serves) } else { None },
         None => None,
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn an_observation_keeps_the_exact_point_only_without_an_open_erase() {
+    let database = [7u8; 16];
+    assert_eq!(fields(Layout::ObservationHeader), 4);
+    assert_eq!(observed_point(database, 42, None), Some((database, 42)));
+    assert_eq!(observed_point(database, 42, Some(41)), None);
+    assert_eq!(observed_point(database, 42, Some(42)), None);
 }

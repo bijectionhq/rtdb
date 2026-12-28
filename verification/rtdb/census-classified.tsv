@@ -29471,6 +29471,8 @@ rust/crates/recovery-proof/src/failover.rs	decode_database	shell	reads the two i
 rust/crates/recovery-proof/src/failover.rs	decode_end	shell	failover_w40_step::end_read decides; reads the fields of a birth
 rust/crates/recovery-proof/src/failover.rs	encode_cbor	shell	failover_w40_step::fields gives each width; writes the fields in order
 rust/crates/recovery-proof/src/failover.rs	encode_cbor	shell	writes each field in its order
+rust/crates/recovery-proof/src/failover.rs	latest	shell	Passes each live manifest entry to observed_point and streams the retained database and version pairs to new in manifest order.
+rust/crates/recovery-proof/src/failover.rs	new	shell	Encodes the header with the width from fields and hashes it followed by each database ID and big-endian version in iterator order.
 rust/crates/recovery-proof/src/failover.rs	sign	shell	signs the certificate and keeps the signature apart
 rust/crates/recovery-proof/src/failover.rs	sign	shell	signs the certificate and names the signer
 rust/crates/recovery-proof/src/failover.rs	verify	shell	attaches the signature and words the refusal

@@ -89734,6 +89734,7 @@
         "rtdb_recovery_proof::cose::cose_step::rows_word": "rust/crates/recovery-proof/src/cose/cose_step.rs",
         "rtdb_recovery_proof::failover::failover_w40_step::end_read": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
         "rtdb_recovery_proof::failover::failover_w40_step::fields": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
+        "rtdb_recovery_proof::failover::failover_w40_step::observed_point": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
         "rtdb_recovery_proof::fence_step::closure_follows": "rust/crates/recovery-proof/src/fence_step.rs",
         "rtdb_recovery_proof::fence_step::fence_step": "rust/crates/recovery-proof/src/fence_step.rs",
         "rtdb_recovery_proof::recovery_step::after_create": "rust/crates/recovery-proof/src/recovery_step.rs",
@@ -90296,6 +90297,20 @@
           "find": "        Layout::TakenOver => 5,\n",
           "replace": "        Layout::TakenOver => 3,\n",
           "defect": "Begins the birth of a replacement with too few fields."
+        },
+        "w40-c06-takeover-observation-header": {
+          "function": "rtdb_recovery_proof::failover::failover_w40_step::fields",
+          "file": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
+          "find": "        Layout::ObservationHeader => 4,",
+          "replace": "        Layout::ObservationHeader => 3,",
+          "defect": "Declares only three fields for the four signed observation header values."
+        },
+        "w40-c06-takeover-observed-point": {
+          "function": "rtdb_recovery_proof::failover::failover_w40_step::observed_point",
+          "file": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
+          "find": "if open_erase.is_none() { Some((database, version)) }",
+          "replace": "if open_erase.is_some() { Some((database, version)) }",
+          "defect": "Signs only images with an open erase and drops the restorable ones."
         },
         "w43-a08-cell-is-within": {
           "function": "rtdb_recovery_proof::cell::cell_w43_step::is_within",

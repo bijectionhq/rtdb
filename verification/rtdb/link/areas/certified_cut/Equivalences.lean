@@ -36,4 +36,10 @@ theorem link_settled_time (covered bucket now : Int) :
 #print axioms link_one_opening
 #print axioms link_settled_time
 
+theorem link_observed_point_spec {D : Type} [Nonempty D] (database : D) (version : Nat) (openErase : Option Nat) :
+    observed_point_spec database version openErase = observedPoint database version openErase := by
+  cases openErase <;> simp [observed_point_spec, observedPoint]
+
+#print axioms link_observed_point_spec
+
 end RTDB.Link.certified_cut

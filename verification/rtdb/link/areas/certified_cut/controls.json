@@ -21,6 +21,13 @@
     "theorem": "link_settled_time"
   },
   {
+    "name": "a_live_image_with_an_open_erase_is_signed",
+    "file": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
+    "find": "Some(_erase) => None,",
+    "replace": "Some(_erase) => Some((database, version)),",
+    "theorem": "link_observed_point_spec"
+  },
+  {
     "name": "insertion_point_opens_the_next_database",
     "file": "rust/crates/recovery-proof/src/verified_step.rs",
     "find": "Err(_insertion) => None",
