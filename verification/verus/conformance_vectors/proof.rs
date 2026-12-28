@@ -1,8 +1,7 @@
 #![feature(proc_macro_hygiene)]
 #![allow(dead_code, unused_imports)]
 
-extern crate self as rtdb_index;
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_client_api;
 extern crate self as rtdb_value;
 
 use std::collections::{BTreeMap, BTreeSet};

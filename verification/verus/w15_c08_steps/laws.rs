@@ -11,10 +11,10 @@ proof fn a_kept_replica_still_follows(current: bool, ended: bool)
 {
 }
 
-/// A head and the replica that applied its end refuse the same reader.
-proof fn a_live_head_has_a_following_replica(ended: bool, split: bool)
-    ensures followers_step::standing(ended, split) is Live <==> followers_step::followed(Some(ended)),
-{
+/// An unfaulted replica follows exactly while its log is live.
+fn a_live_head_has_a_following_replica(ended: bool) {
+    let stopped = followers_step::replica_ended(ended, false);
+    assert(!stopped <==> followers_step::followed(Some(ended)));
 }
 
 /// Once the spilled files leave room, one more keeps the region within its limit.

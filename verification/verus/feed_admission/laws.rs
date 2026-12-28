@@ -17,7 +17,7 @@ pub(crate) fn database_cursor_fits_exactly(
 
 /// What a feed of one owner accepts is rows and nothing that a held state judges.
 pub(crate) fn a_limited_feed_takes_rows_alone(form: FeedForm, kind: InterestKind, live: bool)
-    requires form.of_owner, kind is KeyedRows || kind is Answer || kind is Unnamed,
+    requires form.of_owner, kind is KeyedRows || kind is Witness || kind is Unnamed,
 {
     let out = registers(form, kind, live);
     assert(!out);

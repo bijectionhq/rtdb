@@ -120,12 +120,12 @@
       ]
     },
     "vector_predicate": {
-      "defect": "Discards the place restriction.",
+      "defect": "Drops the requested partition from the predicate.",
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "        places,",
-          "replace": "        places: BTreeSet::new(),"
+          "find": "        partition_in: places,",
+          "replace": "        partition_in: BTreeSet::new(),"
         }
       ],
       "expect": [
@@ -188,12 +188,12 @@
       ]
     },
     "vector_total": {
-      "defect": "Discards the total frame.",
+      "defect": "Routes a total query to the text index.",
       "mutate": [
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
-          "find": "            frame,",
-          "replace": "            frame: None,"
+          "find": "            index: \"total\".to_owned(),",
+          "replace": "            index: \"text\".to_owned(),"
         }
       ],
       "expect": [

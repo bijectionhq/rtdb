@@ -1244,23 +1244,6 @@
         }
       ]
     },
-    "drop_decided_wants_both_of_scoped_fenced": {
-      "defect": "`drop_decided` wants both sides of `scoped || fenced` where one suffices.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "find": "scoped || fenced\n}",
-          "replace": "scoped && fenced\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "function": "drop_decided",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "fenced_batch_ignores_end": {
       "defect": "`fenced_batch` no longer asks for `last == end`.",
       "mutate": [

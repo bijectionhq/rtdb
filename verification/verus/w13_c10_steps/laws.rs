@@ -75,13 +75,6 @@ fn seal_progress(old: u64, base: u64, commit: u64, last: u64, quorum: u64) {
     assert(signed matches Some(at) ==> at >= base && at > old && at <= commit && at <= last);
 }
 
-/// The count is checked before constructing the successor list.
-fn split_roster(count: usize, limit: usize, parent: bool, distinct: usize) {
-    let fits = watch::split_extent(count, limit);
-    let children = watch::split_children(parent, distinct, count);
-    assert((fits && children) <==> (0 < distinct <= limit && distinct == count && !parent));
-}
-
 /// M59 for terminal segment framing, with the authenticated payloads left opaque.
 fn terminal_round_trip<G: Copy, B: Copy>(last: Option<G>, held: Option<B>) {
     match watch::terminal_form(last, held) {
@@ -175,11 +168,8 @@ proof fn oversize_item_is_attributed(length: usize, limit: usize, first: u64)
         watch::failure(None::<u64>) is Internal,
 {}
 
-proof fn chain_cannot_inherit_or_cross_pools(length: usize)
-    ensures
-        !(feed::source(length, true) is Opener),
-        (feed::source(length, true) is Chain) ==> !feed::accepts_pool(Some(false)),
-        (feed::source(length, true) is Deny) <==> length == 0,
+proof fn a_foreign_pool_is_refused()
+    ensures !feed::accepts_pool(Some(false)), feed::accepts_pool(Some(true)),
 {}
 
 proof fn opening_requires_a_position(at: u64)

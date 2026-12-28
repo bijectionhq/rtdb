@@ -1,7 +1,8 @@
 #![feature(proc_macro_hygiene)]
 #![allow(dead_code)]
 
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_client_api;
+extern crate self as rtdb_conformance;
 extern crate self as rtdb_adapter_api;
 
 pub mod v1 {
@@ -17,13 +18,6 @@ pub mod v1 {
 }
 
 // Only the variant is observed. Uninspected payloads and unrecognised shapes are opaque.
-pub mod fence {
-    pub enum FenceRefusal {
-        Fenced { payload: u64 },
-        FencesUnconfirmed { payload: u64 },
-        FencesUnenrolled { payload: u64 },
-    }
-}
 pub mod model {
     pub struct F64(pub u64);
     pub struct TableDef(pub u64);
@@ -67,13 +61,11 @@ pub mod submit {
         InvalidReadWitness { payload: u64 },
         ErasedAggregateField,
         InvalidPredicate { payload: u64 },
-        Fence(super::fence::FenceRefusal),
         GlobalChanged,
         GlobalChangedAt { payload: u64 },
         IncarnationChanged,
     }
     pub enum Mutation {
-        Fence(u64),
         Define(TableDef),
         DefineGoverned { def: TableDef, visibility: u64 },
         DefineWithCoverage { def: TableDef, visibility: u64, uncovered_fields: u64 },

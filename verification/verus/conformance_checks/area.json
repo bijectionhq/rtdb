@@ -14,7 +14,6 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::checks::writes_fence": "rust/crates/conformance/src/checks.rs",
     "proof::checks::failed_guard": "rust/crates/conformance/src/checks.rs",
     "proof::checks::building": "rust/crates/conformance/src/checks.rs",
     "proof::checks::future_basis": "rust/crates/conformance/src/checks.rs",
@@ -31,7 +30,6 @@
     "proof::rules::range_progress": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
     "proof::rules::reached": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
     "proof::rules::in_window": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
-    "proof::rules::commissioned": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
     "proof::rules::single_page": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
     "proof::rules::same_table": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
     "proof::rules::coverage": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
@@ -43,7 +41,6 @@
     "proof::rules::sealed": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
     "proof::rules::join_order": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
     "proof::rules::byte_refusal": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
-    "proof::checks::has_fence": "rust/crates/conformance/src/checks.rs",
     "proof::checks::named_digest": "rust/crates/conformance/src/checks.rs",
     "proof::checks::moved_generation": "rust/crates/conformance/src/checks.rs",
     "proof::checks::at_cut": "rust/crates/conformance/src/checks.rs",
@@ -83,23 +80,6 @@
     "proof::rules::complete_rows": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs"
   },
   "controls": {
-    "conformance_checks_writes_fence": {
-      "defect": "Names the lineage on non-fence operations.",
-      "mutate": [
-        {
-          "file": "rust/crates/conformance/src/checks.rs",
-          "find": "matches!(op, Mutation::Fence(_))",
-          "replace": "!matches!(op, Mutation::Fence(_))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/conformance/src/checks.rs",
-          "function": "writes_fence",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "conformance_checks_failed_guard": {
       "defect": "Accepts a different competing version.",
       "mutate": [
@@ -372,23 +352,6 @@
         }
       ]
     },
-    "conformance_checks_commissioned": {
-      "defect": "Accepts a foreign serving reference.",
-      "mutate": [
-        {
-          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
-          "find": "reply && reference && pool.unwrap_or(true)",
-          "replace": "reply && pool.unwrap_or(true)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
-          "function": "commissioned",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "conformance_checks_single_page": {
       "defect": "Allows a second answer page.",
       "mutate": [
@@ -572,23 +535,6 @@
         {
           "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "byte_refusal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "conformance_checks_has_fence": {
-      "defect": "Omits the lineage when a fence occurs in a batch.",
-      "mutate": [
-        {
-          "file": "rust/crates/conformance/src/checks.rs",
-          "find": "if writes_fence(&ops[at]) { return true; }",
-          "replace": "if writes_fence(&ops[at]) { return false; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/conformance/src/checks.rs",
-          "function": "has_fence",
           "category": "postcondition not satisfied"
         }
       ]

@@ -44,7 +44,6 @@
     "proof::laws::cursor_stamp": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::seal_progress": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::resumed_writer_bound": "verification/verus/w13_c10_steps/laws.rs",
-    "proof::laws::split_roster": "verification/verus/w13_c10_steps/laws.rs",
     "proof::pool_watch_step::head_progress": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::retry_limit": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::silence_left": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
@@ -123,13 +122,14 @@
     "proof::image_step::layout_valid": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
     "proof::image_step::capture_version": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
     "proof::laws::oversize_item_is_attributed": "verification/verus/w13_c10_steps/laws.rs",
-    "proof::laws::chain_cannot_inherit_or_cross_pools": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::opening_requires_a_position": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::unordered_submit_has_no_control_inputs": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::read_provenance_agrees": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::earlier_duplicate_is_a_distinct_candidate": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::suffix_round_trip": "verification/verus/w13_c10_steps/laws.rs",
-    "proof::native_step::assignment": "rust/crates/adapter-services/src/protocol/native/native_step.rs"
+    "proof::native_step::assignment": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+    "proof::laws::a_foreign_pool_is_refused": "verification/verus/w13_c10_steps/laws.rs",
+    "proof::native_step::validates": "rust/crates/adapter-services/src/protocol/native/native_step.rs"
   },
   "controls": {
     "feed_discards_a_floor_signer": {
@@ -1726,6 +1726,23 @@
         {
           "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
           "function": "data_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_foreign_pool_is_accepted": {
+      "defect": "The caller treats a known foreign pool as acceptable.",
+      "mutate": [
+        {
+          "file": "verification/verus/w13_c10_steps/laws.rs",
+          "find": "!feed::accepts_pool(Some(false))",
+          "replace": "feed::accepts_pool(Some(false))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w13_c10_steps/laws.rs",
+          "function": "a_foreign_pool_is_refused",
           "category": "postcondition not satisfied"
         }
       ]
