@@ -2828,7 +2828,7 @@ class TransactionShellTests(ShellCase):
             ("an admission reads the request's key by its field number alone",
              "message RequestKey {\n  optional bytes key = 1;", "message RequestKey {\n  optional bytes key = 2;"),
             ("an admitted record's receipt key is its canonical request's key",
-             "if *key != self.receipt.key || !time_matches {", "if !time_matches {"),
+             "request_binding(*key == self.receipt.key,", "request_binding(true,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

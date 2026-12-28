@@ -25,6 +25,27 @@ Bytes, receipt keys and iids are opaque; `receipt_id` and the table's iid deriva
 
 namespace RTDB.Writer.AnchoredReceipts
 
+def requestBinding (sameKey : Bool) (admitted committed : Int) (frame : Option (Int × Int)) : Prop :=
+  sameKey = true ∧ match frame with
+    | none => admitted ≤ committed
+    | some (observed, assigned) => admitted = observed ∧ committed = assigned
+
+theorem a_record_binds_its_key_and_clocks {sameKey : Bool} {admitted committed : Int}
+    {frame : Option (Int × Int)} (bound : requestBinding sameKey admitted committed frame) :
+    sameKey = true ∧ (frame = none → admitted ≤ committed) ∧
+      (frame ≠ none → frame = some (admitted, committed)) := by
+  refine ⟨bound.1, ?_, ?_⟩
+  · intro absent
+    subst frame
+    exact bound.2
+  · intro present
+    cases frame with
+    | none => exact (present rfl).elim
+    | some pair =>
+      obtain ⟨observed, assigned⟩ := pair
+      have clocks : admitted = observed ∧ committed = assigned := bound.2
+      rw [clocks.1, clocks.2]
+
 def backsPayload (supplied admitted : Bool) : Prop :=
   supplied = true → admitted = true
 

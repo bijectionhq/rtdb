@@ -34770,7 +34770,7 @@ rust/crates/tx/src/transact/outcome.rs	bound_effect_of	shell	decodes the binding
 rust/crates/tx/src/transact/outcome.rs	bound_kind	shell	encodes the binding, fold and census effects and names each effect that another encoder writes
 rust/crates/tx/src/transact/outcome.rs	census_index_of	shell	decodes one message and refuses it by a typed anomaly
 rust/crates/tx/src/transact/outcome.rs	check_adapter_receipt	shell	Pairs durable evidence with the native outcome and checks the applied head or consistent_refusal before accepting the receipt.
-rust/crates/tx/src/transact/outcome.rs	check_carried	shell	compares a value with its own round trip through the codec
+rust/crates/tx/src/transact/outcome.rs	check_carried	shell	Checks carried effects within the nesting limit and round-trips any refusal through the receipt codec.
 rust/crates/tx/src/transact/outcome.rs	count_group_message	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	count_group_of	shell	decodes one message and refuses it by a typed anomaly
 rust/crates/tx/src/transact/outcome.rs	decision	shell	encodes one message of the record family
@@ -34786,12 +34786,12 @@ rust/crates/tx/src/transact/outcome.rs	erase_effect_of	shell	decodes the erase e
 rust/crates/tx/src/transact/outcome.rs	erase_kind	shell	encodes the erase effects and hands any other to bound_kind
 rust/crates/tx/src/transact/outcome.rs	erase_versions_of	shell	decodes one message and refuses it by a typed anomaly
 rust/crates/tx/src/transact/outcome.rs	evidence_of	shell	decodes one message and refuses it by a typed anomaly
-rust/crates/tx/src/transact/outcome.rs	is_router_retirement	shell	compares a value with its own round trip through the codec
+rust/crates/tx/src/transact/outcome.rs	is_router_retirement	shell	Supplies router_retirement with the namespace, lazy admission check and decoded state of a single generation put.
 rust/crates/tx/src/transact/outcome.rs	kept_count_message	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	kept_count_of	shell	decodes one message and refuses it by a typed anomaly
 rust/crates/tx/src/transact/outcome.rs	kept_event	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	kept_event_of	shell	decodes one message and refuses it by a typed anomaly
-rust/crates/tx/src/transact/outcome.rs	opens_again	shell	compares a value with its own round trip through the codec
+rust/crates/tx/src/transact/outcome.rs	opens_again	shell	Checks put values against the nesting limit and round-trips grouped counts, erased versions and expiry folds.
 rust/crates/tx/src/transact/outcome.rs	outcome_of	shell	decodes one message and refuses it by a typed anomaly
 rust/crates/tx/src/transact/outcome.rs	receipt_of	shell	Splits the recorded origin and answer, reconstructs the cut and evidence, and calls check_adapter_receipt before returning the original receipt.
 rust/crates/tx/src/transact/outcome.rs	receipt_units_of	shell	decodes one message and refuses it by a typed anomaly
@@ -34803,8 +34803,8 @@ rust/crates/tx/src/transact/outcome.rs	refusal_code	shell	Passes the payload and
 rust/crates/tx/src/transact/outcome.rs	refuse_extensions	shell	wire fields refused as outcome_step says
 rust/crates/tx/src/transact/outcome.rs	trust_message	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	trust_of	shell	decodes one message and refuses it by a typed anomaly
-rust/crates/tx/src/transact/outcome.rs	validate_admission	shell	wire fields refused as outcome_step says
-rust/crates/tx/src/transact/outcome.rs	validate_request	shell	decodes one message and refuses it by a typed anomaly
+rust/crates/tx/src/transact/outcome.rs	validate_admission	shell	Dispatches each receipt namespace to the validator or refusal selected by admission_route.
+rust/crates/tx/src/transact/outcome.rs	validate_request	shell	Decodes the request and optional frame and passes key equality and both clock pairs to request_binding.
 rust/crates/tx/src/transact/peer.rs	decode	shell	Opens the admission and checks its recorded and canonical commitments against the supplied payload
 rust/crates/tx/src/transact/peer.rs	encode	shell	Writes the digest frame, optional tag and evidence before the canonical request
 rust/crates/tx/src/transact/peer.rs	invalid	shell	Constructs the typed refusal for malformed peer encodings

@@ -51,9 +51,9 @@ proof fn published_versions_follow_their_seals(earlier: u64, later: u64)
 }
 
 /// A retired receipt is refused by the decoder and by admission, unless a live namespace claims it first.
-proof fn a_retired_receipt_is_never_ordinary(resolution: bool, held_copies: bool, router: bool)
+proof fn a_retired_receipt_is_never_ordinary(resolution: bool, router: bool)
     ensures
-        outcome_step::routed(resolution, held_copies, router, true) != 4,
+        outcome_step::routed(resolution, router, true) != 4,
         outcome_step::extended(false, false, true, false),
 {
 }

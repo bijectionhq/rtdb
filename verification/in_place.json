@@ -110218,7 +110218,8 @@
         "rtdb_tx::transact::outcome::outcome_step::extends_record": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
         "rtdb_tx::transact::outcome::outcome_step::fallback_code": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
         "rtdb_tx::transact::outcome::outcome_step::label_length": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
-        "rtdb_tx::transact::outcome::outcome_step::lineage_mark_ok": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+        "rtdb_tx::transact::outcome::outcome_step::request_binding": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+        "rtdb_tx::transact::outcome::outcome_step::router_retirement": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
         "rtdb_tx::transact::peer::part::put": "rust/crates/tx/src/transact/peer/part.rs",
         "rtdb_tx::transact::peer::part::take": "rust/crates/tx/src/transact/peer/part.rs",
         "rtdb_tx::transact::peer::peer_step::digest_frame": "rust/crates/tx/src/transact/peer_step.rs",
@@ -112103,14 +112104,20 @@
         "w14_c08_outcome_label_length": {
           "function": "rtdb_tx::transact::outcome::outcome_step::label_length",
           "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
-          "find": "    len == 0 || len == 32\n}\n\n/// A ledger has one partition",
-          "replace": "    len <= 32\n}\n\n/// A ledger has one partition"
+          "find": "    len == 0 || len == 32\n}\n\n/// A Submit records both clocks",
+          "replace": "    len <= 32\n}\n\n/// A Submit records both clocks"
         },
-        "w14_c08_outcome_lineage_mark_ok": {
-          "function": "rtdb_tx::transact::outcome::outcome_step::lineage_mark_ok",
+        "w14_c08_outcome_request_binding": {
+          "function": "rtdb_tx::transact::outcome::outcome_step::request_binding",
           "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
-          "find": "        Some(number) => number == 0 && !repeated,",
-          "replace": "        Some(number) => number == 0,"
+          "find": "observed == admitted && assigned == committed,",
+          "replace": "observed == admitted,"
+        },
+        "w14_c08_outcome_router_retirement": {
+          "function": "rtdb_tx::transact::outcome::outcome_step::router_retirement",
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "find": "if !admit() { return false; }",
+          "replace": "if !admit() { return true; }"
         },
         "w14_c09_family_step_bounds": {
           "function": "rtdb_tx::family::family_step::bounds",

@@ -111,6 +111,18 @@ theorem link_taken_receipt_spec {R V : Type} [Nonempty R] [Nonempty V] (slot : L
 #print axioms AnchoredReceipts.a_retained_denial_is_occupied
 #print axioms AnchoredReceipts.only_a_vacancy_has_no_receipt
 
+theorem link_request_binding_spec (sameKey : Bool) (admitted committed : Int) (frame : Option (Int × Int)) :
+    request_binding_spec sameKey admitted committed frame ↔
+      AnchoredReceipts.requestBinding sameKey admitted committed frame := by
+  cases frame with
+  | none => cases sameKey <;> simp [request_binding_spec, AnchoredReceipts.requestBinding]
+  | some pair =>
+    obtain ⟨observed, assigned⟩ := pair
+    cases sameKey <;> simp [request_binding_spec, AnchoredReceipts.requestBinding, and_assoc]
+
+#print axioms link_request_binding_spec
+#print axioms AnchoredReceipts.a_record_binds_its_key_and_clocks
+
 theorem link_can_spend (anchor identity : Bool) :
     can_spend anchor identity ↔ AnchoredReceipts.spendable anchor identity := by
   cases anchor <;> cases identity <;> simp [can_spend, AnchoredReceipts.spendable]

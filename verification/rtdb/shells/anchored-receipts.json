@@ -50,7 +50,7 @@
         "rust/crates/tx/src/transact/outcome.rs"
       ],
       "require": {
-        "an admitted record's receipt key is its canonical request's key": "let\\s+key\\s+=\\s+&self\\.decoded_request\\(\\)\\.map_err\\(\\|_\\|\\s+invalid_record\\(\\)\\)\\?\\.key;[\\s\\S]*?if\\s+\\*key\\s+!=\\s+self\\.receipt\\.key\\s+\\|\\|\\s+!time_matches\\s+\\{\\s+return\\s+Err\\(invalid_record\\(\\)\\);"
+        "an admitted record's receipt key is its canonical request's key": "let\\s+key\\s+=\\s+\\&self\\.decoded_request\\(\\)\\.map_err\\(\\|_\\|\\s+invalid_record\\(\\)\\)\\?\\.key;\\s+let\\s+frame\\s+=\\s+self\\.submit_frame\\(\\)\\?\\.map\\(\\|frame\\|\\s+\\(frame\\.observed\\(\\)\\.0,\\s+frame\\.time\\(\\)\\.0\\)\\);\\s+if\\s+!outcome_step::request_binding\\(\\*key\\s+==\\s+self\\.receipt\\.key,\\s+self\\.admitted_at\\.0,\\s+self\\.receipt\\.system_time\\.0,\\s+frame\\)\\s+\\{\\s+return\\s+Err\\(invalid_record\\(\\)\\);"
       }
     },
     {

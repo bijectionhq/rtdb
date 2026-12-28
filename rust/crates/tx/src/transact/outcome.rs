@@ -138,10 +138,13 @@ impl ResolvedTransact {
         use rtdb_index::generation::router_generations_table;
         use rtdb_index::generation::RouterGenerationState;
 
-        self.receipt_namespace == Some(router_namespace()) && self.validate_admission().is_ok()
-            && matches!(self.effects.as_slice(), [Effect::Put { table, cells, .. }]
+        outcome_step::router_retirement(
+            self.receipt_namespace == Some(router_namespace()),
+            || self.validate_admission().is_ok(),
+            || matches!(self.effects.as_slice(), [Effect::Put { table, cells, .. }]
                 if *table == router_generations_table() && decode_generation(cells).is_ok_and(|generation|
-                    matches!(generation.state(), RouterGenerationState::Retired { .. })))
+                    matches!(generation.state(), RouterGenerationState::Retired { .. }))),
+        )
     }
 
     pub(super) fn validate_admission(&self) -> Result<()> {
@@ -162,13 +165,8 @@ impl ResolvedTransact {
         if self.request.is_some() {
             // The whole of it, so a record that carries more than its answer keeps is refused here.
             let key = &self.decoded_request().map_err(|_| invalid_record())?.key;
-            let time_matches = match self.submit_frame()? {
-                Some(frame) => {
-                    frame.observed() == self.admitted_at && frame.head().time == Some(self.receipt.system_time)
-                }
-                None => self.admitted_at <= self.receipt.system_time,
-            };
-            if *key != self.receipt.key || !time_matches {
+            let frame = self.submit_frame()?.map(|frame| (frame.observed().0, frame.time().0));
+            if !outcome_step::request_binding(*key == self.receipt.key, self.admitted_at.0, self.receipt.system_time.0, frame) {
                 return Err(invalid_record());
             }
         }

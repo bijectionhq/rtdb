@@ -53,7 +53,8 @@
     "proof::outcome_step::admission_route": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
     "proof::outcome_step::extends_record": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
     "proof::outcome_step::label_length": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
-    "proof::outcome_step::lineage_mark_ok": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+    "proof::outcome_step::request_binding": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+    "proof::outcome_step::router_retirement": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
     "proof::outcome_step::declared_count": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
     "proof::layout_step::owner": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
     "proof::layout_step::tree_route": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
@@ -940,8 +941,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
-          "find": "    len == 0 || len == 32\n}\n\n/// A ledger has one partition",
-          "replace": "    len <= 32\n}\n\n/// A ledger has one partition"
+          "find": "    len == 0 || len == 32\n}\n\n/// A Submit records both clocks",
+          "replace": "    len <= 32\n}\n\n/// A Submit records both clocks"
         }
       ],
       "expect": [
@@ -952,19 +953,36 @@
         }
       ]
     },
-    "w14_c08_outcome_lineage_mark_ok": {
-      "defect": "Lets an attachment mark a ledger twice.",
+    "w14_c08_outcome_request_binding": {
+      "defect": "Bind the observed clock but accept a different system time.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
-          "find": "        Some(number) => number == 0 && !repeated,",
-          "replace": "        Some(number) => number == 0,"
+          "find": "observed == admitted && assigned == committed,",
+          "replace": "observed == admitted,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
-          "function": "lineage_mark_ok",
+          "function": "request_binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c08_outcome_router_retirement": {
+      "defect": "Allow a failed router admission to count as a retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "find": "if !admit() { return false; }",
+          "replace": "if !admit() { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "function": "router_retirement",
           "category": "postcondition not satisfied"
         }
       ]

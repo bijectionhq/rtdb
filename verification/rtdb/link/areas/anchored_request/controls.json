@@ -1,5 +1,12 @@
 [
   {
+    "name": "ignore_the_recorded_key_with_a_frame",
+    "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+    "find": "same_key && admitted == observed && committed == assigned",
+    "replace": "admitted == observed && committed == assigned",
+    "theorem": "link_request_binding_spec"
+  },
+  {
     "name": "spend_a_vacancy_at_another_anchor",
     "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
     "find": "out == (same_anchor && same_identity)",
