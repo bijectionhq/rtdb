@@ -1,5 +1,5 @@
 {
-  "summary": "What a seat may have in flight. A claim takes one slot and its bytes, and gives back exactly these when it ends, in any order. The budget stays between its floor and its ceiling, a failed round shrinks it once, and a reply to a claim of older limits moves none. The rate that is shown counts the samples of the last minute alone.",
+  "summary": "What a seat may have in flight. The logical writer checks the dispatch budget. A sample counts a physical group and releases exactly its charge when it ends, in any order. The budget stays between its floor and its ceiling, a failed round shrinks it once, and a reply to a claim of older limits moves none. The rate that is shown counts the samples of the last minute alone.",
   "caller_sources": [
     "rust/crates/log/src/append_capacity.rs"
   ],
@@ -18,7 +18,7 @@
     "proof::pacing::quarter_more": "rust/crates/log/src/append_capacity/pacing.rs",
     "proof::pacing::peak_after": "rust/crates/log/src/append_capacity/pacing.rs",
     "proof::pacing::Claim::elapsed": "rust/crates/log/src/append_capacity/pacing.rs",
-    "proof::pacing::Occupied::claim": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::Occupied::sample": "rust/crates/log/src/append_capacity/pacing.rs",
     "proof::pacing::Occupied::release": "rust/crates/log/src/append_capacity/pacing.rs",
     "proof::pacing::Pace::new": "rust/crates/log/src/append_capacity/pacing.rs",
     "proof::pacing::Pace::admits": "rust/crates/log/src/append_capacity/pacing.rs",
@@ -39,6 +39,7 @@
     "proof::samples::Window::record": "rust/crates/log/src/append_capacity/samples.rs",
     "proof::samples::Window::sum": "rust/crates/log/src/append_capacity/samples.rs",
     "proof::samples::Window::estimate": "rust/crates/log/src/append_capacity/samples.rs",
+    "proof::laws::a_dispatch_is_counted_once": "verification/verus/append_pacing/laws.rs",
     "proof::laws::a_slot_is_handed_out_once": "verification/verus/append_pacing/laws.rs",
     "proof::laws::an_ended_claim_gives_back_what_it_took": "verification/verus/append_pacing/laws.rs",
     "proof::laws::one_failed_round_shrinks_once": "verification/verus/append_pacing/laws.rs",
@@ -130,7 +131,7 @@
       "expect": [
         {
           "file": "rust/crates/log/src/append_capacity/pacing.rs",
-          "function": "claim",
+          "function": "sample",
           "category": "postcondition not satisfied"
         }
       ]
@@ -225,7 +226,7 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/append_capacity/pacing.rs",
-          "find": "        self.peak = Some(peak);\n        if claim.generation != self.generation { return; }\n",
+          "find": "        self.peak = Some(peak);\n        if claim.generation != self.generation || (self.probing && claim.overlapping) { return; }\n",
           "replace": "        self.peak = Some(peak);\n"
         }
       ],
@@ -599,8 +600,8 @@
       "mutate": [
         {
           "file": "verification/verus/append_pacing/laws.rs",
-          "find": "let out = held.claim(pace, bytes, now);",
-          "replace": "let out: Option<Claim> = None;"
+          "find": "Some(a_dispatch_is_counted_once(held, pace, bytes, now, Ghost(charges)))",
+          "replace": "None"
         }
       ],
       "expect": [

@@ -1,8 +1,9 @@
 //! What a seat has in flight, and how the replies to its groups move the bytes that it may have there.
 //!
-//! A slot and its bytes are taken by a claim and come back whole when the claim ends. The byte budget paces the seat: it
-//! never falls below its floor nor passes the ceiling, and one failed round shrinks it once. Every time is in nanoseconds of
-//! the node's monotonic clock. `verification/verus/append_pacing` mounts this file.
+//! A sample counts a group until its round ends.
+//! The logical writer consults the budget before dispatch. Logkeeper grants every physical slot.
+//! Times are nanoseconds of the node's monotonic clock.
+//! `verification/verus/append_pacing` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -35,7 +36,7 @@ pub(super) struct Claim {
     pub(super) charge: u64,
     pub(super) bytes: u64,
     pub(super) sent: u64,
-    /// The generation of the limits that admitted it.
+    /// The pacing generation at dispatch.
     pub(super) generation: u64,
     /// The bytes acknowledged before it was sent.
     pub(super) delivered: u64,
@@ -210,27 +211,22 @@ impl Claim {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Occupied {
-    /// Takes a slot for `bytes`, or changes nothing. An empty seat always takes one, whatever its size.
+    /// Sample a dispatch without deciding whether the physical writer may take it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Some <==> pace.admits_beside(*old(self)),
-        out is None ==> *final(self) == *old(self),
-        out matches Some(claim) ==> {
-            &&& final(self).groups == old(self).groups + 1
-            &&& final(self).bytes == old(self).bytes + claim.charge
-            &&& final(self).bytes == more(old(self).bytes, bytes)
-            &&& claim.bytes == bytes && claim.sent == now
-            &&& claim.generation == pace.generation && claim.delivered == pace.delivered
-            &&& claim.overlapping <==> old(self).groups > 0
-            &&& claim.saturated <==> final(self).bytes >= pace.budget
-        },
+        final(self).groups == if old(self).groups == usize::MAX { usize::MAX as int } else { old(self).groups + 1 },
+        final(self).bytes == old(self).bytes + out.charge,
+        final(self).bytes == more(old(self).bytes, bytes),
+        out.bytes == bytes && out.sent == now,
+        out.generation == pace.generation && out.delivered == pace.delivered,
+        out.overlapping <==> old(self).groups > 0,
+        out.saturated <==> final(self).bytes >= pace.budget,
     ))]
-    pub(super) fn claim(&mut self, pace: &Pace, bytes: u64, now: u64) -> Option<Claim> {
-        if !pace.admits(self.groups, self.bytes) { return None; }
+    pub(super) fn sample(&mut self, pace: &Pace, bytes: u64, now: u64) -> Claim {
         let held = self.bytes;
         let overlapping = self.groups > 0;
-        self.groups += 1;
+        self.groups = self.groups.saturating_add(1);
         self.bytes = held.saturating_add(bytes);
-        Some(Claim {
+        Claim {
             charge: self.bytes - held,
             bytes,
             sent: now,
@@ -238,10 +234,10 @@ impl Occupied {
             delivered: pace.delivered,
             saturated: self.bytes >= pace.budget,
             overlapping,
-        })
+        }
     }
 
-    /// Gives back the slot and the bytes of an ended claim.
+    /// Stop counting this round in later overlap samples.
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
         final(self).groups == less(old(self).groups as int, 1),
         final(self).bytes == less(old(self).bytes as int, claim.charge as int),
@@ -366,10 +362,10 @@ impl Pace {
         final(self).cap == old(self).cap, final(self).ceiling == old(self).ceiling,
         final(self).delivered == more(old(self).delivered, claim.bytes),
         old(self).renewed(*final(self)),
-        elapsed == 0 || claim.generation != old(self).generation ==>
+        elapsed == 0 || claim.generation != old(self).generation || (old(self).probing && claim.overlapping) ==>
             old(self).same_limits(*final(self)) && final(self).base == old(self).base,
         final(self).generation == old(self).generation <==> old(self).same_limits(*final(self)),
-        elapsed > 0 && claim.generation == old(self).generation && old(self).probing ==>
+        elapsed > 0 && claim.generation == old(self).generation && old(self).probing && !claim.overlapping ==>
             !final(self).probing && final(self).base == Some(Baseline { rtt: elapsed, at: now }),
         final(self).probing && !old(self).probing ==>
             old(self).cap != 1 && old(self).base is Some && elapsed > old(self).base->0.rtt
@@ -385,7 +381,7 @@ impl Pace {
         let carried = larger(self.delivered.saturating_sub(claim.delivered), claim.bytes);
         let peak = peak_after(self.peak, rate(carried, elapsed), now);
         self.peak = Some(peak);
-        if claim.generation != self.generation { return; }
+        if claim.generation != self.generation || (self.probing && claim.overlapping) { return; }
         let base = match self.base {
             Some(base) => base,
             None => { self.adopt(elapsed, now, peak.rate); return; }

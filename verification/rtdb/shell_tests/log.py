@@ -1728,8 +1728,8 @@ class LogShellTests(ShellCase):
         whole = "who asks for the whole capability says so each time that it has to wait"
         for law, original, mutant in (
             (wait, "() = asked => false,\n            };\n            if room {", "() = asked => true,\n            };\n            if room {"),
-            (wait, "() = self.wait_for_pipeline_room(writer.as_ref()) => true,\n                () = asked => false,",
-             "() = self.wait_for_pipeline_room(writer.as_ref()) => true,"),
+            (wait, "() = writer.ready() => true,\n                () = asked => false,",
+             "() = writer.ready() => true,"),
             (wait, "asked.as_mut().enable();\n            let held = Arc::clone(&self.held).read_owned().await;",
              "let held = Arc::clone(&self.held).read_owned().await;\n            asked.as_mut().enable();"),
             (whole, "self.asked.notify_waiters();", ""),

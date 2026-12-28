@@ -883,11 +883,11 @@ rule SeatWriterAppendsFrame {
 }
 
 rule AdaptiveAppendByteBudget {
-    -- A pool node starts with a 256 KiB per-seat in-flight byte budget and enforces configured pipeline_depth strictly as a hard protocol slot ceiling.
-    -- An empty seat always admits one group regardless of byte size so large groups never starve.
-    -- An overlapping send is admitted only when the seat is not probing unloaded round time, its claimed groups stay below pipeline_depth, and its claimed encoded bytes stay below the current byte budget.
-    -- A send that would exceed either bound waits for previously claimed rounds to return, including during ProbeRTT or after the byte budget falls.
-    -- A writer can sample the byte budget and dispatch gate to size and coalesce groups, but only a successful claim occupies a slot and its bytes.
+    -- The logical writer starts with a 256 KiB in-flight byte budget for grouping submissions.
+    -- It can dispatch one group on an empty pipeline even when that group exceeds the budget.
+    -- Logkeeper alone grants physical slots and signals readiness, including for packets split from one logical group.
+    -- An outstanding sample measures overlap and byte saturation without reserving a slot or refusing a send.
+    -- An overlapping sample cannot establish an unloaded probe time.
     -- The controller tracks the minimum observed positive round time as its unloaded baseline and refreshes it after ten seconds without a new minimum by draining once to a single unloaded probe group.
     -- It tracks the peak delivered byte rate over the same ten-second window and computes the bandwidth-delay product against that baseline, bounded between 256 KiB and pipeline_depth times the 4 MiB append limit.
     -- A successful positive-time round that filled the byte budget expands the budget to the greater of five quarters of the measured BDP and five quarters of the current budget, up to that ceiling, while its round time stays at most three halves of the baseline.

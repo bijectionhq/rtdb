@@ -40,7 +40,20 @@ proof fn none_is_negative(charges: Seq<u64>)
     if charges.len() > 0 { none_is_negative(charges.drop_last()); }
 }
 
-/// A claim takes one slot of the `cap`, and no slot is in two claims.
+/// Sampling counts every dispatched packet, even when a logical batch spans several physical packets.
+fn a_dispatch_is_counted_once(held: &mut Occupied, pace: &Pace, bytes: u64, now: u64, Ghost(charges): Ghost<Seq<u64>>) -> (out: Claim)
+    requires
+        holds(*old(held), charges),
+        charges.len() < usize::MAX,
+    ensures
+        holds(*final(held), charges.push(out.charge)),
+{
+    let out = held.sample(pace, bytes, now);
+    assert(charges.push(out.charge).drop_last() =~= charges);
+    out
+}
+
+/// The writer's dispatch check keeps the number of logical groups within its configured cap.
 fn a_slot_is_handed_out_once(held: &mut Occupied, pace: &Pace, bytes: u64, now: u64, Ghost(charges): Ghost<Seq<u64>>) -> (out: Option<Claim>)
     requires
         holds(*old(held), charges),
@@ -52,13 +65,8 @@ fn a_slot_is_handed_out_once(held: &mut Occupied, pace: &Pace, bytes: u64, now: 
             None => holds(*final(held), charges) && charges.len() > 0,
         },
 {
-    let out = held.claim(pace, bytes, now);
-    proof {
-        if let Some(claim) = out {
-            assert(charges.push(claim.charge).drop_last() =~= charges);
-        }
-    }
-    out
+    if !pace.admits(held.groups, held.bytes) { return None; }
+    Some(a_dispatch_is_counted_once(held, pace, bytes, now, Ghost(charges)))
 }
 
 /// The end of any open claim gives back its slot and its bytes, and touches no other claim.

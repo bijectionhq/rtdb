@@ -67308,7 +67308,7 @@
       ],
       "required": {
         "rtdb_log::append_capacity::pacing::Claim::elapsed": "rust/crates/log/src/append_capacity/pacing.rs",
-        "rtdb_log::append_capacity::pacing::Occupied::claim": "rust/crates/log/src/append_capacity/pacing.rs",
+        "rtdb_log::append_capacity::pacing::Occupied::sample": "rust/crates/log/src/append_capacity/pacing.rs",
         "rtdb_log::append_capacity::pacing::Occupied::release": "rust/crates/log/src/append_capacity/pacing.rs",
         "rtdb_log::append_capacity::pacing::Pace::acknowledge": "rust/crates/log/src/append_capacity/pacing.rs",
         "rtdb_log::append_capacity::pacing::Pace::admits": "rust/crates/log/src/append_capacity/pacing.rs",

@@ -24,7 +24,7 @@ use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_value::error::Anomaly;
 use tokio::{sync::{Notify, OwnedRwLockReadGuard, RwLock, RwLockWriteGuard}, time::Instant};
 
-use crate::{DatabaseLog, RootBasis, RootedCheckpoint, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ended::{HeadEnd, head_end}, ends::SettledEnd, held_votes::KeptVotes, log_address, lost_end::link::{Birth, Cut, Declared, Linked, Named, continues, cut_told, link}, roll_lead, segment_log::{Asked, Claimed, SealedFor, SealedGroup, Unfenced, holds_head, resends, unfenced}};
+use crate::{DatabaseLog, RootBasis, RootedCheckpoint, append_capacity::{AppendCapacity, AppendKind, InFlight}, ended::{HeadEnd, head_end}, ends::SettledEnd, held_votes::KeptVotes, log_address, lost_end::link::{Birth, Cut, Declared, Linked, Named, continues, cut_told, link}, roll_lead, segment_log::{Asked, Claimed, SealedFor, SealedGroup, Unfenced, holds_head, resends, unfenced}};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -138,7 +138,7 @@ pub struct Seat {
     /// of a placed database appends to a physical database of its own, whose appends are demand on the logical one
     /// (SHARD-v2 R46).
     attributed_to: Option<uuid::Uuid>,
-    pipeline_occupancy: Arc<PipelineOccupancy>,
+    samples: Arc<InFlight>,
     runtime_now: Box<dyn Fn() -> std::time::Instant + Send + Sync>,
     /// The clock the head lease is measured on, which keeps counting while the host is suspended
     /// ([`bijection_effects::Monotonic::through_suspend`]). `runtime_now` stops during a suspend, so it never ends the lease;
@@ -618,7 +618,7 @@ impl Seat {
             archive_limit: None,
             append_capacity: None,
             attributed_to: None,
-            pipeline_occupancy: Arc::default(),
+            samples: Arc::default(),
             runtime_now: Box::new(runtime_now),
             lease_clock: None,
             registration: None,
@@ -914,7 +914,7 @@ impl Seat {
             let Some(writer) = held.as_ref() else { return held };
             let room = tokio::select! {
                 biased;
-                () = self.wait_for_pipeline_room(writer.as_ref()) => true,
+                () = writer.ready() => true,
                 () = asked => false,
             };
             if room {
@@ -937,23 +937,12 @@ impl Seat {
         }).await
     }
 
-    async fn wait_for_pipeline_room(&self, writer: &dyn Writer) {
-        if let Some(capacity) = &self.append_capacity {
-            capacity.ready(&self.pipeline_occupancy).await;
-        }
-        writer.ready().await;
-    }
-
-    /// Waits for Logkeeper's room without waiting for the capability or RTDB's adaptive limit.
-    /// When RTDB's slots are full the caller must first observe the outcomes it is already holding. So it must when a
-    /// roll or a withdrawal asks for the capability during the wait.
+    /// Wait for Logkeeper to signal room. If a roll or withdrawal needs the whole capability,
+    /// the caller must observe outstanding outcomes before waiting again.
     pub async fn room(&self) -> bool {
         let mut asked = std::pin::pin!(self.asked.notified());
         asked.as_mut().enable();
         let Ok(held) = Arc::clone(&self.held).try_read_owned() else { return false };
-        if self.append_capacity.as_ref().is_some_and(|capacity| !capacity.has_room(&self.pipeline_occupancy)) {
-            return false;
-        }
         let Some(writer) = held.as_ref() else { return true };
         tokio::select! {
             biased;
@@ -1042,7 +1031,7 @@ impl Seat {
         let writer = held.as_ref().ok_or(WriteFailure::Definite(Cause::Fenced))?;
         let (sent_segment, records, caller_expected) = self.checked_records(writer.as_ref(), at, records)?;
         let (stand, authority) = self.sending_stand(&sent_segment).await?;
-        let (submits, round) = self.claim_round(kind, &records)?;
+        let (submits, round) = self.sample_round(kind, &records);
         let database = self.demand_database(&stand);
         let mut sending = Sending::begin(&self.owed);
         let start = self.lease_clock.as_ref().map_or_else(LeaseStart::none, |judge| LeaseStart::of(&judge.clock));
@@ -1139,16 +1128,14 @@ impl Seat {
         Ok((stand, authority))
     }
 
-    fn claim_round(&self, kind: AppendKind, records: &[Record]) -> WriteResult<(Option<usize>, Option<CapacityRound>)> {
+    fn sample_round(&self, kind: AppendKind, records: &[Record]) -> (Option<usize>, Option<CapacityRound>) {
         let submits = seat_w32_step::counted_submits(matches!(kind, AppendKind::Submits), records.len());
         let bytes = seat_w32_step::claimed_bytes(
             records.iter().map(|record| record.bytes.len() as u64).fold(0u64, u64::saturating_add));
         let round = self.append_capacity.as_ref().map(|capacity| {
-            capacity.claim(&self.pipeline_occupancy, bytes)
-                .map(|round| (Arc::clone(capacity), round))
-                .ok_or(WriteFailure::Definite(Cause::Busy))
-        }).transpose()?;
-        Ok((submits, round))
+            (Arc::clone(capacity), capacity.sample(&self.samples, bytes))
+        });
+        (submits, round)
     }
 
     fn refused_send(stand: &Stand, expected: AppendExpectation, round: Option<&CapacityRound>, error: &WriteFailure) {
@@ -2614,34 +2601,43 @@ mod tests {
         assert_eq!(seat.send(Lsn(at.0 + 1), record(), AppendKind::Other, verifier).await.err(), Some(Cause::Fenced.into()));
     }
 
-    struct DelayedAck(Box<dyn Writer>, Arc<dyn bijection_effects::Monotonic>, fn(u64) -> Duration);
+    struct DelayedAck {
+        writer: Box<dyn Writer>,
+        clock: Arc<dyn bijection_effects::Monotonic>,
+        delay: fn(u64) -> Duration,
+        busy_once: Mutex<Option<u64>>,
+    }
 
     impl Writer for DelayedAck {
-        fn segment(&self) -> &SegmentRef { self.0.segment() }
-        fn installed_head(&self) -> &Versioned<Head> { self.0.installed_head() }
-        fn stamps(&self) -> logkeeper_proto::BoxFuture<'_, ReadResult<logkeeper_proto::Stamps>> { self.0.stamps() }
-        fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> { self.0.settle_live() }
+        fn segment(&self) -> &SegmentRef { self.writer.segment() }
+        fn installed_head(&self) -> &Versioned<Head> { self.writer.installed_head() }
+        fn stamps(&self) -> logkeeper_proto::BoxFuture<'_, ReadResult<logkeeper_proto::Stamps>> { self.writer.stamps() }
+        fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> { self.writer.settle_live() }
         fn append(&self, at: Lsn, records: Vec<Record>, start: LeaseStart) -> WriteResult<Pending> {
-            let pending = self.0.append(at, records, start)?;
-            let monotonic = Arc::clone(&self.1);
-            let delay = (self.2)(pending.at().0 - self.segment().genesis.base.0);
+            let offset = at.0.checked_sub(self.segment().genesis.base.0);
+            if lock(&self.busy_once).take_if(|first| Some(*first) == offset).is_some() {
+                return Err(Cause::Busy.into());
+            }
+            let pending = self.writer.append(at, records, start)?;
+            let monotonic = Arc::clone(&self.clock);
+            let delay = (self.delay)(pending.at().0 - self.segment().genesis.base.0);
             Ok(pending.map_outcome(|outcome| Box::pin(async move {
                 let result = outcome.await;
                 monotonic.sleep(delay).await;
                 result
             })))
         }
-        fn ready(&self) -> BoxFuture<'_, ()> { self.0.ready() }
-        fn drained(&self) -> BoxFuture<'_, ()> { self.0.drained() }
+        fn ready(&self) -> BoxFuture<'_, ()> { self.writer.ready() }
+        fn drained(&self) -> BoxFuture<'_, ()> { self.writer.drained() }
         fn checkpoint(&self, through: Lsn, root: Digest32) -> ReadResult<Checkpoint> {
-            self.0.checkpoint(through, root)
+            self.writer.checkpoint(through, root)
         }
-        fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.0.committed_seal(through) }
-        fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.0.committed_seal_holding(at) }
-        fn crowded(&self) -> bool { self.0.crowded() }
-        fn needs_reseal(&self) -> bool { self.0.needs_reseal() }
+        fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.writer.committed_seal(through) }
+        fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.writer.committed_seal_holding(at) }
+        fn crowded(&self) -> bool { self.writer.crowded() }
+        fn needs_reseal(&self) -> bool { self.writer.needs_reseal() }
         fn reseal(self: Box<Self>, checkpoint: Option<Checkpoint>) -> BoxFuture<'static, Result<Box<dyn Writer>, ResealFailed>> {
-            self.0.reseal(checkpoint)
+            self.writer.reseal(checkpoint)
         }
     }
 
@@ -2660,8 +2656,10 @@ mod tests {
                 let monotonic = Arc::clone(&monotonic);
                 move || monotonic.now().into_std()
             };
-            let writer = Seat::new(Box::new(DelayedAck(capability, monotonic, |_| Duration::from_millis(100))), Vec::new(), now)
-                .with_append_capacity(Some(Arc::clone(&capacity)));
+            let delayed = DelayedAck {
+                writer: capability, clock: monotonic, delay: |_| Duration::from_millis(100), busy_once: Mutex::default(),
+            };
+            let writer = Seat::new(Box::new(delayed), Vec::new(), now).with_append_capacity(Some(Arc::clone(&capacity)));
             let at = writer.segment().genesis.base;
             assert!(writer.send(Lsn(at.0 + 1), record(), AppendKind::Submits, Arc::clone(&verifier)).await.unwrap().await.is_err());
             assert_eq!(
@@ -2673,8 +2671,8 @@ mod tests {
             let first = writer.send(at, [record(), record()].concat(), AppendKind::Submits, Arc::clone(&verifier)).await.unwrap();
             assert_eq!(capacity.estimate(), None);
             let second = writer.send(Lsn(at.0 + 2), record(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
-            assert!(matches!(writer.send(Lsn(at.0 + 3), record(), AppendKind::Other, Arc::clone(&verifier)).await, Err(WriteFailure::Definite(Cause::Busy))));
-            assert!(!writer.room().await);
+            assert!(!capacity.can_dispatch(2, 0));
+            assert!(writer.room().await);
             first.await.unwrap();
             let estimate = capacity.estimate().unwrap();
             assert_eq!(capacity.try_totals().unwrap().groups, 1);
@@ -2687,17 +2685,19 @@ mod tests {
                 [9; 32],
             )];
             let full = writer.send(Lsn(at.0 + 3), large, AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
-            assert!(matches!(writer.send(Lsn(at.0 + 4), record(), AppendKind::Other, verifier).await, Err(WriteFailure::Definite(Cause::Busy))));
-            assert!(!writer.room().await);
+            assert!(!capacity.can_dispatch(1, crate::append_capacity::MIN_INFLIGHT_BYTES));
+            assert!(writer.room().await);
+            let behind = writer.send(Lsn(at.0 + 4), record(), AppendKind::Other, verifier).await.unwrap();
             full.await.unwrap();
+            behind.await.unwrap();
             assert_eq!(capacity.try_totals(), Some(crate::append_capacity::AppendTotals {
-                groups: 3, overlapping_groups: 1, submit_groups: 1, submits: 2, elapsed: Duration::from_millis(400),
+                groups: 4, overlapping_groups: 2, submit_groups: 1, submits: 2, elapsed: Duration::from_millis(600),
             }));
         });
     }
 
     #[test]
-    fn claimed_batches_release_seat_slots_before_ordered_observation() {
+    fn a_physical_busy_reply_leaves_claimed_batches_available_for_ordered_observation() {
         use crate::segment_log::{Claim, SealedRows, SeatedLog, SegmentLog};
         use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
@@ -2714,9 +2714,10 @@ mod tests {
                     .database(database)
             };
             let capacity = Arc::new(AppendCapacity::new(NonZeroUsize::new(2).unwrap(), Arc::clone(&clock)));
-            let delayed = DelayedAck(capability, Arc::clone(&clock), |offset| {
-                Duration::from_millis(if offset == 1 { 100 } else { 10 })
-            });
+            let delayed = DelayedAck {
+                writer: capability, clock: Arc::clone(&clock), busy_once: Mutex::new(Some(3)),
+                delay: |offset| Duration::from_millis(if offset == 1 { 100 } else { 10 }),
+            };
             let now = Arc::clone(&clock);
             let writer = Seat::new(Box::new(delayed), Vec::new(), move || now.now().into_std())
                 .with_append_capacity(Some(Arc::clone(&capacity)));
@@ -2745,7 +2746,7 @@ mod tests {
     }
 
     #[test]
-    fn split_append_refills_a_two_slot_seat_before_draining_the_prefix() {
+    fn split_append_retries_a_physical_busy_reply_before_draining_the_prefix() {
         use crate::segment_log::{Claim, SealedRows, SeatedLog, SegmentLog, commitment::StoredFrame};
         use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening};
 
@@ -2765,9 +2766,11 @@ mod tests {
                     .database(database)
             };
             let capacity = Arc::new(AppendCapacity::new(NonZeroUsize::new(2).unwrap(), Arc::clone(&clock)));
-            let delayed = DelayedAck(capability, Arc::clone(&clock), |offset| {
-                Duration::from_millis(if offset == 1 + logkeeper_contract::MAX_APPEND_RECORDS as u64 { 150 } else { 100 })
-            });
+            let delayed = DelayedAck {
+                writer: capability, clock: Arc::clone(&clock),
+                busy_once: Mutex::new(Some(1 + 2 * logkeeper_contract::MAX_APPEND_RECORDS as u64)),
+                delay: |offset| Duration::from_millis(if offset == 1 + logkeeper_contract::MAX_APPEND_RECORDS as u64 { 150 } else { 100 }),
+            };
             let writer = Seat::new(Box::new(delayed), Vec::new(), std::time::Instant::now)
                 .with_append_capacity(Some(Arc::clone(&capacity)));
             let header = FrameHeader::Continuing(ContinuingHeader {
@@ -2843,7 +2846,7 @@ mod tests {
                 move || monotonic.now().into_std()
             };
             let lease = Arc::clone(&monotonic);
-            let writer = Seat::new(Box::new(DelayedAck(capability, monotonic, |_| Duration::from_millis(100))), Vec::new(), now)
+            let writer = Seat::new(Box::new(DelayedAck { writer: capability, clock: monotonic, delay: |_| Duration::from_millis(100), busy_once: Mutex::default() }), Vec::new(), now)
                 .with_lease_clock(lease, Q, || RATE);
             writer.append(writer.segment().genesis.base, record(), AppendKind::Other, verifier).await.unwrap();
             assert!(!writer.has_head_lease());

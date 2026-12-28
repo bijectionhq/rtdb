@@ -897,6 +897,12 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] refactor(log): leave physical pipeline backpressure to Logkeeper (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-log append_capacity`, `cargo test --locked -p rtdb-log physical_busy`, `cargo test --locked -p rtdb-log seat` and `cargo test --locked -p rtdb-writer submission`.
+    Check split batches, probe overlap, cancellation, delayed acknowledgements, budget equality and room waits during withdrawal.
+  - [ ] Complete deferred builds, type and feature checks, lint, code generation, inventory, Verus append_pacing, Lean, TLA+, link, mutation and seat-roll shell checks.
+    Reconcile shell anchors with direct Writer::ready waits and the separation between dispatch and sampling.
+
 - [ ] refactor(writer): keep conflicting seals and recovery refusals behind the log boundary (unverified)
   - [ ] Run `cargo test --locked -p rtdb-log refusal`, `cargo test --locked -p rtdb-log seat`, `cargo test --locked -p rtdb-writer equivocation` and `cargo test --locked -p rtdb-writer recovery`.
     Check definite and unknown conflicts, byte identity, the acknowledged bound, settlement custody and incident ordering.

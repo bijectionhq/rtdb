@@ -1,7 +1,7 @@
 //! A node's in-memory estimate of the append capacity of one writer in its pool.
 //!
-//! [`pacing`] decides what a seat may have in flight, and [`samples`] what the acknowledged groups show. This file holds
-//! the locks, the clock and the wakeups.
+//! The logical writer uses [`pacing`] to coalesce submissions before dispatch.
+//! [`samples`] measures acknowledged groups. Only Logkeeper grants physical pipeline space.
 
 use std::{
     num::NonZeroUsize,
@@ -12,7 +12,6 @@ use std::{
 use parking_lot::Mutex;
 use bijection_effects::{Monotonic, Tick};
 use rtdb_effects::recent_counts::{ObservedCounts, RecentCounts};
-use tokio::sync::Notify;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pacing;
@@ -78,22 +77,18 @@ struct CapacityState {
     demand: RecentCounts<u128>,
 }
 
-/// A seat's occupancy. The permit held by each pending send releases its slot and bytes on completion or drop.
+/// Counts outstanding samples for overlap and saturation measurements only.
 #[derive(Default)]
-pub(crate) struct PipelineOccupancy {
-    counts: Mutex<Occupied>,
-    released: Notify,
-}
+pub(crate) struct InFlight(Mutex<Occupied>);
 
 pub(crate) struct Round {
-    occupancy: Arc<PipelineOccupancy>,
+    occupancy: Arc<InFlight>,
     claim: Claim,
 }
 
 impl Drop for Round {
     fn drop(&mut self) {
-        self.occupancy.counts.lock().release(&self.claim);
-        self.occupancy.released.notify_waiters();
+        self.occupancy.0.lock().release(&self.claim);
     }
 }
 
@@ -164,28 +159,10 @@ impl AppendCapacity {
         self.state.lock().pace.admits(in_flight_groups, in_flight_bytes)
     }
 
-    pub(crate) fn has_room(&self, occupancy: &PipelineOccupancy) -> bool {
+    pub(crate) fn sample(&self, occupancy: &Arc<InFlight>, bytes: u64) -> Round {
         let state = self.state.lock();
-        let counts = occupancy.counts.lock();
-        state.pace.admits(counts.groups, counts.bytes)
-    }
-
-    pub(crate) async fn ready(&self, occupancy: &PipelineOccupancy) {
-        loop {
-            let released = occupancy.released.notified();
-            tokio::pin!(released);
-            released.as_mut().enable();
-            if self.has_room(occupancy) {
-                return;
-            }
-            released.await;
-        }
-    }
-
-    pub(crate) fn claim(&self, occupancy: &Arc<PipelineOccupancy>, bytes: u64) -> Option<Round> {
-        let state = self.state.lock();
-        let claim = occupancy.counts.lock().claim(&state.pace, bytes, self.now())?;
-        Some(Round { occupancy: Arc::clone(occupancy), claim })
+        let claim = occupancy.0.lock().sample(&state.pace, bytes, self.now());
+        Round { occupancy: Arc::clone(occupancy), claim }
     }
 
     pub(crate) fn unknown(&self, round: &Round) { self.state.lock().pace.unknown(&round.claim); }
@@ -225,7 +202,7 @@ mod tests {
         pace.generation = u64::MAX;
         pace.budget = 5 * MIN_INFLIGHT_BYTES + 1;
         let mut occupied = Occupied::default();
-        let claim = occupied.claim(&pace, 32, 1).unwrap();
+        let claim = occupied.sample(&pace, 32, 1);
         pace.unknown(&claim);
         assert_eq!((pace.generation, pace.budget), (0, 5 * MIN_INFLIGHT_BYTES / 2));
         pace.unknown(&claim);
@@ -250,20 +227,19 @@ mod tests {
         let clock = effects.effects().monotonic().clone();
         effects.block_on(async move {
             let capacity = AppendCapacity::new(NonZeroUsize::new(8).unwrap(), clock);
-            let seat = Arc::new(PipelineOccupancy::default());
+            let seat = Arc::new(InFlight::default());
             assert_eq!(capacity.in_flight_byte_budget(), MIN_INFLIGHT_BYTES);
 
             // Cold start immediately pipelines small batches up to pipeline_depth without +1/RTT ramp-up.
             let mut rounds = Vec::new();
             for i in 0..8 {
                 assert!(capacity.can_dispatch(i, i as u64 * 1024));
-                let round = capacity.claim(&seat, 1024).expect("within byte budget and hard cap");
+                let round = capacity.sample(&seat, 1024);
                 assert_eq!(round.claim.overlapping, i > 0);
                 rounds.push(round);
             }
             // Hard pipeline_depth cap bounds simultaneous groups even for tiny 1-byte groups.
             assert!(!capacity.can_dispatch(8, 8));
-            assert!(capacity.claim(&seat, 1).is_none());
 
             tokio::time::advance(Duration::from_millis(10)).await;
             for round in &rounds {
@@ -282,29 +258,26 @@ mod tests {
         let clock = effects.effects().monotonic().clone();
         effects.block_on(async move {
             let capacity = AppendCapacity::new(NonZeroUsize::new(8).unwrap(), clock);
-            let seat = Arc::new(PipelineOccupancy::default());
+            let seat = Arc::new(InFlight::default());
             assert_eq!(capacity.in_flight_byte_budget(), MIN_INFLIGHT_BYTES);
 
             // Exact byte limit stops overlap.
-            let at_limit = capacity.claim(&seat, MIN_INFLIGHT_BYTES).unwrap();
+            let at_limit = capacity.sample(&seat, MIN_INFLIGHT_BYTES);
             assert!(!capacity.can_dispatch(1, MIN_INFLIGHT_BYTES));
-            assert!(capacity.claim(&seat, 1).is_none());
             drop(at_limit);
 
             // Single oversized group (> byte_budget) dispatches immediately on empty seat.
             assert!(capacity.can_dispatch(0, 0));
-            let oversized = capacity.claim(&seat, 512 << 10).expect("empty seat never starves");
+            let oversized = capacity.sample(&seat, 512 << 10);
             assert!(!capacity.can_dispatch(1, 512 << 10));
-            assert!(capacity.claim(&seat, 1).is_none());
             drop(oversized);
 
             // Below byte budget admits an overlapping group, then stops once occupied bytes reach the budget.
-            let first = capacity.claim(&seat, MIN_INFLIGHT_BYTES - 1).unwrap();
+            let first = capacity.sample(&seat, MIN_INFLIGHT_BYTES - 1);
             assert!(capacity.can_dispatch(1, MIN_INFLIGHT_BYTES - 1));
-            let second = capacity.claim(&seat, 1024).unwrap();
+            let second = capacity.sample(&seat, 1024);
             assert!(second.claim.overlapping);
             assert!(!capacity.can_dispatch(2, MIN_INFLIGHT_BYTES - 1 + 1024));
-            assert!(capacity.claim(&seat, 1).is_none());
             drop((first, second));
         });
     }
@@ -313,12 +286,12 @@ mod tests {
     fn append_capacity_smooths_round_times_and_expires_samples_by_completion_second() {
         let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
         let clock = effects.effects().monotonic().clone();
-        let occupancy = Arc::new(PipelineOccupancy::default());
+        let occupancy = Arc::new(InFlight::default());
         effects.block_on(async move {
             let capacity = AppendCapacity::new(NonZeroUsize::MIN, clock);
-            capacity.acknowledge(&capacity.claim(&occupancy, 1024).unwrap(), 1, Some(9));
+            capacity.acknowledge(&capacity.sample(&occupancy, 1024), 1, Some(9));
             assert_eq!(capacity.estimate(), None);
-            let round = capacity.claim(&occupancy, 1024).unwrap();
+            let round = capacity.sample(&occupancy, 1024);
             tokio::time::advance(Duration::from_millis(100)).await;
             capacity.acknowledge(&round, 1, Some(2));
             drop(round);
@@ -329,7 +302,7 @@ mod tests {
             });
 
             tokio::time::advance(Duration::from_millis(900)).await;
-            let round = capacity.claim(&occupancy, 1024).unwrap();
+            let round = capacity.sample(&occupancy, 1024);
             tokio::time::advance(Duration::from_millis(300)).await;
             capacity.acknowledge(&round, 2, Some(5));
             drop(round);
@@ -344,7 +317,7 @@ mod tests {
                 valid_for: Duration::from_secs(1),
                 grouping: Some(Grouping { submits_per_batch_milli: 5_000, valid_for: Duration::from_secs(1) }),
             }));
-            let round = capacity.claim(&occupancy, 1024).unwrap();
+            let round = capacity.sample(&occupancy, 1024);
             tokio::time::advance(Duration::from_secs(1)).await;
             capacity.acknowledge(&round, 2, None);
             assert_eq!(capacity.estimate(), Some(Estimate {
@@ -361,51 +334,30 @@ mod tests {
         });
     }
 
-    #[tokio::test]
-    async fn ready_registers_waiter_before_checking_occupancy_so_drop_wakeup_is_never_lost() {
-        use std::future::Future;
-        use std::task::Poll;
-
-        let clock = rtdb_effects::system::monotonic();
-        let capacity = Arc::new(AppendCapacity::new(NonZeroUsize::MIN, clock));
-        let occupancy = Arc::new(PipelineOccupancy::default());
-
-        let round = capacity.claim(&occupancy, 1024).expect("depth 1 slot");
-        assert!(!capacity.has_room(&occupancy));
-
-        let ready = capacity.ready(&occupancy);
-        tokio::pin!(ready);
-        let waker = futures::task::noop_waker();
-        let mut cx = std::task::Context::from_waker(&waker);
-        assert!(matches!(ready.as_mut().poll(&mut cx), Poll::Pending));
-
-        drop(round);
-        assert!(matches!(ready.as_mut().poll(&mut cx), Poll::Ready(())));
-
-        // Stress concurrent claim/drop vs ready() across multi-task interleavings.
-        for _ in 0..64 {
-            let round = capacity.claim(&occupancy, 1024).expect("slot free");
-            let cap = Arc::clone(&capacity);
-            let occ = Arc::clone(&occupancy);
-            let waiter = tokio::spawn(async move { cap.ready(&occ).await });
-            tokio::task::yield_now().await;
-            drop(round);
-            tokio::time::timeout(Duration::from_secs(2), waiter).await
-                .expect("ready() must not lose Round::drop wakeup")
-                .unwrap();
-        }
+    #[test]
+    fn sampling_never_reserves_a_slot_or_delays_the_next_send() {
+        let capacity = AppendCapacity::new(NonZeroUsize::MIN, rtdb_effects::system::monotonic());
+        let occupancy = Arc::new(InFlight::default());
+        let first = capacity.sample(&occupancy, MIN_INFLIGHT_BYTES);
+        assert!(!capacity.can_dispatch(1, MIN_INFLIGHT_BYTES));
+        let second = capacity.sample(&occupancy, 1);
+        assert!(second.claim.overlapping && second.claim.saturated);
+        drop(first);
+        drop(second);
+        let next = capacity.sample(&occupancy, 1);
+        assert!(!next.claim.overlapping && !next.claim.saturated);
     }
 
     #[test]
     fn byte_budget_grows_to_bdp_halves_once_per_generation_on_congestion_or_unknown_and_respects_floor() {
         let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
         let clock = effects.effects().monotonic().clone();
-        let seat = Arc::new(PipelineOccupancy::default());
+        let seat = Arc::new(InFlight::default());
         effects.block_on(async move {
             // Built inside: outside of the runtime the clock reads the host's time, not the paused one.
             let capacity = AppendCapacity::new(NonZeroUsize::new(8).unwrap(), clock.clone());
             // 512 KiB in 10ms => ~51.2 MiB/s => BDP = 512 KiB => budget = 640 KiB.
-            let large = capacity.claim(&seat, 512 << 10).expect("empty seat admits oversized group");
+            let large = capacity.sample(&seat, 512 << 10);
             assert!(!capacity.can_dispatch(1, 512 << 10));
             clock.sleep(Duration::from_millis(10)).await;
             capacity.acknowledge(&large, 1, Some(32));
@@ -416,11 +368,10 @@ mod tests {
             assert_eq!(capacity.estimate().unwrap().appends_per_second, 200);
 
             // Two 512 KiB groups now overlap cleanly; third blocks at 1024 KiB >= 640 KiB.
-            let a = capacity.claim(&seat, 512 << 10).unwrap();
+            let a = capacity.sample(&seat, 512 << 10);
             assert!(capacity.can_dispatch(1, 512 << 10));
-            let b = capacity.claim(&seat, 512 << 10).unwrap();
+            let b = capacity.sample(&seat, 512 << 10);
             assert!(!capacity.can_dispatch(2, 1024 << 10));
-            assert!(capacity.claim(&seat, 4 << 10).is_none());
 
             // Both complete in 10ms => 1024 KiB delivered in 10ms => 102.4 MiB/s => BDP = 1024 KiB => budget = 1280 KiB.
             clock.sleep(Duration::from_millis(10)).await;
@@ -430,8 +381,8 @@ mod tests {
             assert_eq!(capacity.in_flight_byte_budget(), 1280 << 10);
 
             // Congestion (>= 2 * base_rtt = 20ms) halves budget ONCE across the whole congested generation.
-            let c1 = capacity.claim(&seat, 512 << 10).unwrap();
-            let c2 = capacity.claim(&seat, 512 << 10).unwrap();
+            let c1 = capacity.sample(&seat, 512 << 10);
+            let c2 = capacity.sample(&seat, 512 << 10);
             clock.sleep(Duration::from_millis(25)).await;
             capacity.acknowledge(&c1, 1, Some(32));
             assert_eq!(capacity.in_flight_byte_budget(), 640 << 10);
@@ -441,15 +392,15 @@ mod tests {
             drop((c1, c2));
 
             // Unknown on a fresh generation halves once, floored at MIN_INFLIGHT_BYTES.
-            let u1 = capacity.claim(&seat, 512 << 10).unwrap();
-            let u2 = capacity.claim(&seat, 512 << 10).unwrap();
+            let u1 = capacity.sample(&seat, 512 << 10);
+            let u2 = capacity.sample(&seat, 512 << 10);
             capacity.unknown(&u1);
             assert_eq!(capacity.in_flight_byte_budget(), 320 << 10);
             capacity.unknown(&u2);
             assert_eq!(capacity.in_flight_byte_budget(), 320 << 10);
             drop((u1, u2));
 
-            let u3 = capacity.claim(&seat, 512 << 10).unwrap();
+            let u3 = capacity.sample(&seat, 512 << 10);
             capacity.unknown(&u3);
             assert_eq!(capacity.in_flight_byte_budget(), MIN_INFLIGHT_BYTES);
             drop(u3);
@@ -460,7 +411,7 @@ mod tests {
     fn finite_bdp_knee_holds_steady_in_deadband_and_probe_rtt_refreshes_baseline() {
         let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
         let clock = effects.effects().monotonic().clone();
-        let seat = Arc::new(PipelineOccupancy::default());
+        let seat = Arc::new(InFlight::default());
         effects.block_on(async move {
             let capacity = AppendCapacity::new(NonZeroUsize::new(16).unwrap(), clock.clone());
             // Bandwidth ceiling = 100 MiB/s, unloaded RTT = 10ms => real BDP = 1 MiB.
@@ -469,8 +420,8 @@ mod tests {
             let mut steady_budget = 0;
             for _ in 0..16 {
                 let mut rounds = Vec::new();
-                while let Some(round) = capacity.claim(&seat, group_bytes) {
-                    rounds.push(round);
+                while capacity.can_dispatch(rounds.len(), rounds.len() as u64 * group_bytes) {
+                    rounds.push(capacity.sample(&seat, group_bytes));
                 }
                 let in_flight = rounds.len() as u64 * group_bytes;
                 let service_us = (in_flight * 1_000_000) / (100 << 20);
@@ -489,8 +440,8 @@ mod tests {
             // After ten seconds without a new minimum, ProbeRTT drains to 1 group, measures fresh RTT, and restores BDP.
             clock.sleep(Duration::from_secs(10)).await;
             let mut stale = Vec::new();
-            while let Some(round) = capacity.claim(&seat, group_bytes) {
-                stale.push(round);
+            while capacity.can_dispatch(stale.len(), stale.len() as u64 * group_bytes) {
+                stale.push(capacity.sample(&seat, group_bytes));
             }
             assert!(stale.len() >= 2);
             let stale_in_flight = stale.len() as u64 * group_bytes;
@@ -507,10 +458,14 @@ mod tests {
             drop(stale);
 
             // Single unloaded probe group at new permanent 20ms RTT updates base_rtt and recomputes BDP budget.
-            let probe = capacity.claim(&seat, 4 << 10).unwrap();
+            let probe = capacity.sample(&seat, 4 << 10);
             assert!(!capacity.can_dispatch(1, 4 << 10));
-            assert!(capacity.claim(&seat, 4 << 10).is_none());
-            clock.sleep(Duration::from_millis(20)).await;
+            let overlapping = capacity.sample(&seat, 4 << 10);
+            clock.sleep(Duration::from_millis(1)).await;
+            capacity.acknowledge(&overlapping, 1, Some(1));
+            drop(overlapping);
+            assert!(capacity.state.lock().pace.probing);
+            clock.sleep(Duration::from_millis(19)).await;
             capacity.acknowledge(&probe, 1, Some(1));
             drop(probe);
             assert!(!capacity.state.lock().pace.probing, "ProbeRTT must exit after unloaded sample");
@@ -521,13 +476,13 @@ mod tests {
 
             // Unknown during ProbeRTT exits probing cleanly and halves byte_budget.
             clock.sleep(Duration::from_secs(10)).await;
-            let trigger = capacity.claim(&seat, group_bytes).unwrap();
+            let trigger = capacity.sample(&seat, group_bytes);
             clock.sleep(Duration::from_millis(25)).await;
             capacity.acknowledge(&trigger, 1, Some(8));
             drop(trigger);
             assert!(capacity.state.lock().pace.probing);
             let before_unknown = capacity.in_flight_byte_budget();
-            let failed_probe = capacity.claim(&seat, 4 << 10).unwrap();
+            let failed_probe = capacity.sample(&seat, 4 << 10);
             capacity.unknown(&failed_probe);
             drop(failed_probe);
             assert!(!capacity.state.lock().pace.probing);
