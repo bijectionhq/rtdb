@@ -1058,6 +1058,27 @@
           "find": "Access::Total => matches!(choice, Choice::Grouped),",
           "replace": "Access::Total => matches!(choice, Choice::Grouped | Choice::Seek),"
         },
+        "query_work_missing_path": {
+          "function": "rtdb_adapter_api::typed::work::work_step::plan_matches",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "let Some(access) = path else { return false };",
+          "replace": "let Some(access) = path else { return true };",
+          "defect": "Admit a plan with an unrecognized access class."
+        },
+        "query_work_missing_strategy": {
+          "function": "rtdb_adapter_api::typed::work::work_step::plan_matches",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "let Some(choice) = strategy else { return false };",
+          "replace": "let Some(choice) = strategy else { return true };",
+          "defect": "Admit a plan with an unrecognized strategy."
+        },
+        "query_work_invented_executor": {
+          "function": "rtdb_adapter_api::typed::work::work_step::plan_matches",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "None => Requirement::Any,",
+          "replace": "None => Requirement::Scan,",
+          "defect": "Force a strict scan when the report omitted the executor."
+        },
         "query_work_unjoined_plan": {
           "function": "rtdb_adapter_api::typed::work::work_step::plan_matches",
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",

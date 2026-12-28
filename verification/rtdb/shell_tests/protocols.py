@@ -261,7 +261,7 @@ class ProtocolsShellTests(ShellCase):
             (strategy, "RankSpatialRegion => RankSpatialRegion = 27,", "RankSpatialRegion => RankSpatialDistance = 28,"),
             (strategy, "WindowMaterializedSort => WindowMaterializedSort = 33,", "WindowMaterializedSort => GroupIndexOnly = 20,"),
             (strategy, "plan.is_well_formed(), path, choice,", "true, path, choice,"),
-            (strategy, "executor.map_or(Requirement::Any, requirement)", "Requirement::Any"),
+            (strategy, "choice, executor.map(requirement),", "choice, None,"),
             (strategy, "exact, exact_fallback.is_some(), has_join,", "exact, false, true,"),
             (requirement, "Executor::IndexOnlyCount => Requirement::IndexCount", "Executor::IndexOnlyCount => Requirement::IndexRows"),
             (requirement, "Executor::StrictScan => Requirement::Scan", "Executor::StrictScan => Requirement::Any"),

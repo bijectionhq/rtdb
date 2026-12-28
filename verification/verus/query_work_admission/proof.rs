@@ -11,7 +11,7 @@ fn spatial_vector_evidence(
     formed: bool, choice: work_step::Choice, exact: bool, fallback: bool, joined: bool,
 ) {
     let ok = work_step::plan_matches(
-        formed, work_step::Access::Spatial, choice, work_step::Requirement::Any, exact, fallback, joined,
+        formed, Some(work_step::Access::Spatial), Some(choice), Some(work_step::Requirement::Any), exact, fallback, joined,
     );
     assert(ok ==> formed && (choice is Distance || choice is Region));
     assert(ok && (!exact || fallback) ==> joined && choice is Distance);
@@ -21,13 +21,13 @@ fn spatial_vector_evidence(
 /// A group strategy can answer a total or an ordered count, never an ordered row executor.
 fn grouped_read_has_no_row_plan(choice: work_step::Choice) {
     let total = work_step::plan_matches(
-        true, work_step::Access::Total, choice, work_step::Requirement::Any, true, false, false,
+        true, Some(work_step::Access::Total), Some(choice), Some(work_step::Requirement::Any), true, false, false,
     );
     let count = work_step::plan_matches(
-        true, work_step::Access::Ordered, choice, work_step::Requirement::IndexCount, true, false, false,
+        true, Some(work_step::Access::Ordered), Some(choice), Some(work_step::Requirement::IndexCount), true, false, false,
     );
     let rows = work_step::plan_matches(
-        true, work_step::Access::Ordered, choice, work_step::Requirement::IndexRows, true, false, false,
+        true, Some(work_step::Access::Ordered), Some(choice), Some(work_step::Requirement::IndexRows), true, false, false,
     );
     assert(total == count && (total <==> choice is Grouped));
     assert(rows <==> choice is Seek);

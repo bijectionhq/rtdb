@@ -352,21 +352,34 @@ pub(super) fn supports_access(access: Access, choice: Choice) -> bool {
     }
 }
 
-/// The access, executor and precision checks must all hold of the same chosen strategy.
+/// A missing class rejects the plan. Only the executor can be absent, leaving the strategy unconstrained by it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (
-        formed && supports(access, choice)
-        && (rule is Any || (rule is IndexCount && choice is Grouped)
-            || (rule is IndexRows && choice is Seek)
-            || (rule is Primary && (choice is Key || choice is Columnar))
-            || (rule is Scan && choice is Scan))
-        && (exact || choice is ApproximateVector || choice is Fusion || (join && choice is Distance))
-        && (!fallback || (exact && (choice is ExactVector || choice is Fusion || (join && choice is Distance))))
-    ),
+    ensures out <==> (formed && match (path, strategy) {
+        (Some(access), Some(choice)) => {
+            &&& supports(access, choice)
+            &&& match executor {
+                None | Some(Requirement::Any) => true,
+                Some(Requirement::IndexCount) => choice is Grouped,
+                Some(Requirement::IndexRows) => choice is Seek,
+                Some(Requirement::Primary) => choice is Key || choice is Columnar,
+                Some(Requirement::Scan) => choice is Scan,
+            }
+            &&& (exact || choice is ApproximateVector || choice is Fusion || (join && choice is Distance))
+            &&& (!fallback || (exact && (choice is ExactVector || choice is Fusion || (join && choice is Distance))))
+        },
+        _ => false,
+    }),
 ))]
 pub(super) fn plan_matches(
-    formed: bool, access: Access, choice: Choice, rule: Requirement, exact: bool, fallback: bool, join: bool,
+    formed: bool, path: Option<Access>, strategy: Option<Choice>, executor: Option<Requirement>,
+    exact: bool, fallback: bool, join: bool,
 ) -> bool {
+    let Some(access) = path else { return false };
+    let Some(choice) = strategy else { return false };
+    let rule = match executor {
+        Some(rule) => rule,
+        None => Requirement::Any,
+    };
     formed && supports_access(access, choice)
         && permits_strategy(
             rule, matches!(choice, Choice::Grouped), matches!(choice, Choice::Seek),

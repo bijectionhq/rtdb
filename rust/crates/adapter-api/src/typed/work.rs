@@ -79,12 +79,10 @@ pub fn validate_plan_for_query_work(
     exact_fallback: Option<ExactFallback>,
     has_join: bool,
 ) -> bool {
-    use work_step::Requirement;
-
-    let Some(path) = work_step::access_class(access_to_wire(access) as i32) else { return false };
-    let Some(choice) = work_step::strategy_class(physical_strategy_to_wire(plan.chosen) as i32) else { return false };
+    let path = work_step::access_class(access_to_wire(access) as i32);
+    let choice = work_step::strategy_class(physical_strategy_to_wire(plan.chosen) as i32);
     work_step::plan_matches(
-        plan.is_well_formed(), path, choice, executor.map_or(Requirement::Any, requirement),
+        plan.is_well_formed(), path, choice, executor.map(requirement),
         exact, exact_fallback.is_some(), has_join,
     )
 }
@@ -383,6 +381,20 @@ mod tests {
             assert_eq!(work_step::access_class(tag).is_some(), access_path_from_wire(tag).is_ok());
             assert_eq!(work_step::strategy_class(tag).is_some(), physical_strategy_from_wire(tag).is_ok());
         }
+    }
+
+    #[test]
+    fn only_the_executor_can_be_omitted_from_a_plan_match() {
+        use work_step::{Access, Choice, Requirement, plan_matches};
+
+        let ordered = Some(Access::Ordered);
+        let seek = Some(Choice::Seek);
+        assert!(plan_matches(true, ordered, seek, None, true, false, false));
+        assert!(plan_matches(true, ordered, seek, Some(Requirement::IndexRows), true, false, false));
+        assert!(!plan_matches(true, ordered, seek, Some(Requirement::IndexCount), true, false, false));
+        assert!(!plan_matches(true, None, seek, None, true, false, false));
+        assert!(!plan_matches(true, ordered, None, None, true, false, false));
+        assert!(!plan_matches(true, None, None, None, true, false, false));
     }
 
     #[test]
