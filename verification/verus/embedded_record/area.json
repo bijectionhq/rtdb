@@ -1,0 +1,79 @@
+{
+  "summary": "Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it.",
+  "caller_sources": [
+    "rust/crates/embedded/src/record.rs"
+  ],
+  "macros": [
+    "codec-derive"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "record_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::record_step::tag": "rust/crates/embedded/src/record/record_step.rs",
+    "proof::record_step::entry": "rust/crates/embedded/src/record/record_step.rs",
+    "proof::laws::a_byte_names_one_kind": "verification/verus/embedded_record/laws.rs",
+    "proof::laws::a_written_kind_reads_back": "verification/verus/embedded_record/laws.rs"
+  },
+  "controls": {
+    "embedded_record_tag_shares_a_byte": {
+      "defect": "A witness is written as a collection.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/record/record_step.rs",
+          "find": "        Some(DecisionKind::Witness) => 6,\n        Some(DecisionKind::Publication) => 7,\n    }\n}\n\n/// The kind",
+          "replace": "        Some(DecisionKind::Witness) => 5,\n        Some(DecisionKind::Publication) => 7,\n    }\n}\n\n/// The kind"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/record/record_step.rs",
+          "function": "tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_record_entry_takes_a_moved_marker": {
+      "defect": "A marker that moves the tip is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/record/record_step.rs",
+          "find": "if stands && empty { Some(None) }",
+          "replace": "if empty { Some(None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/record/record_step.rs",
+          "function": "entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_record_entry_swaps_kinds": {
+      "defect": "An answer is read as a register.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/record/record_step.rs",
+          "find": "3 => Some(Some(DecisionKind::Answers))",
+          "replace": "3 => Some(Some(DecisionKind::Register))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/record/record_step.rs",
+          "function": "entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

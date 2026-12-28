@@ -1,0 +1,165 @@
+{
+  "summary": "What a simulated machine has published, who may create or open it, and which of its calls fail.",
+  "caller_sources": [
+    "rust/crates/embedded/src/simulation.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::simulation_step::holder": "rust/crates/embedded/src/simulation/simulation_step.rs",
+    "proof::simulation_step::is_present": "rust/crates/embedded/src/simulation/simulation_step.rs",
+    "proof::simulation_step::creation": "rust/crates/embedded/src/simulation/simulation_step.rs",
+    "proof::simulation_step::opening": "rust/crates/embedded/src/simulation/simulation_step.rs",
+    "proof::simulation_step::crashed": "rust/crates/embedded/src/simulation/simulation_step.rs",
+    "proof::simulation_step::concluded": "rust/crates/embedded/src/simulation/simulation_step.rs",
+    "proof::simulation_step::strikes": "rust/crates/embedded/src/simulation/simulation_step.rs",
+    "proof::laws::a_crash_keeps_the_owner": "verification/verus/embedded_simulation/laws.rs",
+    "proof::laws::a_second_crash_changes_nothing": "verification/verus/embedded_simulation/laws.rs",
+    "proof::laws::only_a_held_barrier_survives_a_crash": "verification/verus/embedded_simulation/laws.rs",
+    "proof::laws::a_site_is_created_or_opened": "verification/verus/embedded_simulation/laws.rs",
+    "proof::laws::the_ends_of_a_rate": "verification/verus/embedded_simulation/laws.rs"
+  },
+  "controls": {
+    "embedded_simulation_holder_hides_an_unfinished_owner": {
+      "defect": "An interrupted creation has no owner, so any kind can take it.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "find": "        Publication::Empty => None,\n        Publication::Creating(kind) => Some(kind),\n        Publication::Uncertain(kind) => Some(kind),\n        Publication::Ready(kind) => Some(kind),\n    }\n}\n\n/// Whether a caller",
+          "replace": "        Publication::Empty => None,\n        Publication::Creating(_) => None,\n        Publication::Uncertain(kind) => Some(kind),\n        Publication::Ready(kind) => Some(kind),\n    }\n}\n\n/// Whether a caller"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "function": "holder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_simulation_is_present_hides_uncertainty": {
+      "defect": "A site whose barrier failed looks absent, so a host creates it again.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "find": "        Publication::Ready(_) | Publication::Uncertain(_) => true,\n        Publication::Empty | Publication::Creating(_) => false,",
+          "replace": "        Publication::Ready(_) => true,\n        Publication::Empty | Publication::Creating(_) | Publication::Uncertain(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "function": "is_present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_simulation_creation_over_images": {
+      "defect": "A creation takes a disk that has images of nobody.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "find": "if vacant { Creation::Fresh } else { Creation::Occupied }",
+          "replace": "Creation::Fresh"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "function": "creation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_simulation_creation_clears_another_kind": {
+      "defect": "A creation clears what another storage kind began.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "find": "if own { Creation::Restarts } else { Creation::Occupied }",
+          "replace": "Creation::Restarts"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "function": "creation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_simulation_opening_trusts_an_uncertain_marker": {
+      "defect": "An opening serves a marker that a crash can still take back.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "find": "Publication::Uncertain(_) => Opening::Settles",
+          "replace": "Publication::Uncertain(_) => Opening::Serves"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_simulation_crash_publishes": {
+      "defect": "A crash makes an uncertain publication durable.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "find": "        Publication::Uncertain(kind) => Publication::Creating(kind),\n        Publication::Empty => Publication::Empty,",
+          "replace": "        Publication::Uncertain(kind) => Publication::Ready(kind),\n        Publication::Empty => Publication::Empty,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "function": "crashed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_simulation_failed_barrier_publishes": {
+      "defect": "A publication whose barrier failed counts as durable.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "find": "        None => Publication::Ready(kind),\n        Some(true) => Publication::Uncertain(kind),\n        Some(false) => Publication::Creating(kind),\n    }\n}\n\n/// Whether a draw",
+          "replace": "        None => Publication::Ready(kind),\n        Some(true) => Publication::Ready(kind),\n        Some(false) => Publication::Creating(kind),\n    }\n}\n\n/// Whether a draw"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "function": "concluded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_simulation_rate_strikes_once_too_often": {
+      "defect": "A rate of zero still fails one call in a thousand.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "find": "    draw % 1_000 < rate\n",
+          "replace": "    draw % 1_000 <= rate\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "function": "strikes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

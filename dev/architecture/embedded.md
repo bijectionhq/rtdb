@@ -1,7 +1,7 @@
 # Embedded typed storage
 
 [RTDB embedded](../../rust/crates/embedded/src/lib.rs) binds databases to Logkeeper's local client, keeper and register, in one of two ways.
-A standalone database keeps its decisions in log segments with signed frames, through the [decision log](../../rust/crates/frame-evidence/src/decision_log.rs).
+A standalone database keeps its decisions in log segments with signed frames, through the [decision log](../../rust/crates/embedded/src/decision_log.rs).
 A registered installation or a family keeps opaque images behind the [journal port](../../rust/crates/journal/src/lib.rs), which the [storage chapter](storage.md) describes.
 The [journal](../../rust/crates/embedded/src/journal.rs) behind that port is the same decision log with opaque decisions.
 The sections below hold for the standalone database unless they name an installation.
@@ -27,7 +27,7 @@ The writer wakes followers after local maintenance and recovery as well as after
 An owner can request early maintenance with `drive`.
 The C API uses `lookup` to inspect a retry identity without closing a fresh key.
 
-[`Simulation::stepped`](../../rust/crates/local-log/src/simulation.rs) runs the log on one thread and on the host's clock, so that `rtdb-sim` repeats a run from its seed.
+[`Simulation::stepped`](../../rust/crates/embedded/src/simulation.rs) runs the log on one thread and on the host's clock, so that `rtdb-sim` repeats a run from its seed.
 
 ## The decision log
 
@@ -48,7 +48,7 @@ Every barrier has one of four outcomes.
 | Unknown | The writer stops, and the claim names what a later opening has to settle |
 | DeclaredLoss | The database ended by declared loss. The certificate identifies a durable point. Coverage says whether it reaches the claimed positions. Neither value establishes whether this packet landed. |
 
-RTDB constructs a [claim](../../rust/crates/frame-evidence/src/decision_log.rs) from the batch before sending it.
+RTDB constructs a [claim](../../rust/crates/embedded/src/decision_log.rs) from the batch before sending it.
 The last record's commitment binds the decision header, including the version and stationary ordinal.
 The proposed tip counts the decisions since the prior tip.
 After a new opening seals the originating segment, Logkeeper settles the physical append.
@@ -102,7 +102,7 @@ An existing directory without its log or its images never opens as an empty data
 An opening needs Logkeeper's default free space for a new segment, 64 MiB beside the keeper's own reserve of 16 MiB or more.
 With less it fails as `StorageFull` and changes nothing, so the host frees space and opens again.
 Only the creator calls `LocalLog::create`. Reopen requires the recorded keeper incarnation and a Hot head.
-The [image codec](../../rust/crates/local-log/src/images.rs) authenticates the database, that incarnation and the birth or checkpoint purpose in both the root and image.
+The [image codec](../../rust/crates/embedded/src/images.rs) authenticates the database, that incarnation and the birth or checkpoint purpose in both the root and image.
 The birth puts the digest of the first root in the empty predecessor of the first segment.
 An opening before the first checkpoint compares `birth.root` with that digest.
 A checkpointed log compares its root with the digest that the checkpoint signs.

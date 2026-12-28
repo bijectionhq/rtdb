@@ -1221,7 +1221,7 @@ image cannot supply it. `LocalFamily::observe_source`
 holds a shared guard over the admitted member until publication returns.
 
 The [opaque journal](../../rust/crates/embedded/src/journal.rs) runs over the segment log of a standalone database.
-The same journal runs on a [simulated disk](../../rust/crates/local-log/src/simulation.rs) shared by the log and its images.
+The same journal runs on a [simulated disk](../../rust/crates/embedded/src/simulation.rs) shared by the log and its images.
 That disk owns power loss, torn and reordered writes, and failed syncs.
 
 ## Opaque committed images

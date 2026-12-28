@@ -20,10 +20,16 @@ use crate::{
     record,
     site::{Session, Site},
 };
+use self::log_step::{Admission, Ahead, Interrupted, Refused};
+
+mod log_step;
 
 const MAX_BYTES: usize = 16 << 20;
 const MAX_RECORDS: usize = 4096;
 const OVERHEAD: usize = rtdb_log::FRAME_HEADER_BYTES + 13;
+/// What may follow a root before the next one is due.
+const COMPACTION_BYTES: u64 = 64 << 20;
+const COMPACTION_DECISIONS: u64 = 1 << 14;
 
 fn invalid() -> io::Error { io::ErrorKind::InvalidData.into() }
 fn stopped() -> io::Error { io::ErrorKind::NotConnected.into() }
@@ -74,6 +80,14 @@ struct Waiting {
     body: Zeroizing<Vec<u8>>,
 }
 
+/// One append, with the places that its frames take.
+struct Packet {
+    at: Lsn,
+    through: Lsn,
+    frames: Vec<Frame>,
+    batch: AppendBatch,
+}
+
 enum Authority {
     Active(Arc<Writer>),
     Unsettled(Box<Claim>),
@@ -122,7 +136,7 @@ fn durable(client: &Client, database: DatabaseId) -> io::Result<DurableRoot> {
 impl Prepared {
     fn load(site: Site, client: Client, database: DatabaseId, images: Images) -> io::Result<Self> {
         let basis = durable(&client, database)?;
-        let selected = if basis.cursor().through() == Lsn(0) {
+        let selected = if log_step::is_birth(basis.cursor().through().0) {
             Basis::Birth(basis.digest())
         } else {
             Basis::Checkpoint(basis.digest())
@@ -139,21 +153,22 @@ impl Projection {
         let database = self.database;
         let mut tip = self.root_tip;
         let mut seen = self.basis.cursor().through();
-        if through < seen { return Err(invalid()); }
-        if seen == through { return Ok(tip); }
-        let first = seen.next().ok_or_else(invalid)?;
+        let first = match log_step::ahead(seen.0, through.0) {
+            Ahead::Lost => return Err(invalid()),
+            Ahead::Nothing => return Ok(tip),
+            Ahead::From(first) => Lsn(first),
+        };
         let mut records = self.client.execute(move |log| async move { log.read(database, first, through) })?.map_err(storage)?;
-        while seen < through {
-            let at = seen.next().ok_or_else(invalid)?;
+        while let Ahead::From(at) = log_step::ahead(seen.0, through.0) {
             let (remaining, item) = self.client.execute(move |_| async move {
                 let item = records.try_next().await;
                 (records, item)
             })?;
             records = remaining;
             let (position, frame) = item.map_err(storage)?.ok_or_else(invalid)?;
-            if position != at { return Err(invalid()); }
+            if position != Lsn(at) { return Err(invalid()); }
             tip = record::deliver(frame, tip, apply)?;
-            seen = at;
+            seen = position;
         }
         Ok(tip)
     }
@@ -197,7 +212,7 @@ impl Replayed {
         let writer = Arc::new(writer);
         let latest = marker(&projection, writer.clone(), through, tip)?;
         let retirement = projection.images.retirement(&projection.root, &site.image_turn)?;
-        if projection.basis.cursor().through() != Lsn(0) && retirement.pending() {
+        if log_step::trims_again(projection.basis.cursor().through().0, retirement.pending()) {
             let basis = projection.basis.clone();
             projection.client.execute(move |log| async move {
                 log.admin().trim(basis.cursor(), basis.digest()).await
@@ -286,6 +301,60 @@ fn fingerprint(frames: &[Frame]) -> [u8; 32] {
 }
 
 impl EmbeddedLog {
+    /// Sends everything that waits as one append.
+    fn send(&mut self, writer: Arc<Writer>) -> Settled {
+        let Some(tip) = self.waiting.last().map(|last| last.tip) else { return Settled::Held(self.tip) };
+        let bytes = std::mem::take(&mut self.waiting_bytes);
+        let generation = writer.generation();
+        let Some(Packet { at, through, frames, batch }) = self.packet(generation) else { return Settled::Refused(Refusal::NotSent) };
+        match self.projection.client.execute(move |_| async move { writer.append_payloads(batch).await }) {
+            Ok(outcome) => self.answered(outcome, tip, bytes),
+            Err(_) => self.suspend(Pending::Interrupted { at, through, generation, digest: fingerprint(&frames) }, tip),
+        }
+    }
+
+    /// Takes the waiting decisions. None where the log has no place for them.
+    fn packet(&mut self, generation: rtdb_log::Generation) -> Option<Packet> {
+        let database = self.projection.database;
+        let frames: Vec<_> = self.waiting.drain(..).map(|decision| {
+            record::frame(database, generation.epoch(), decision.tip, Some(decision.kind), &decision.body)
+        }).collect();
+        let at = self.latest.cursor().next()?;
+        let through = Lsn(log_step::last_position(at.0, frames.len() as u64)?);
+        let batch = AppendBatch::new(at, &frames).ok()?;
+        Some(Packet { at, through, frames, batch })
+    }
+
+    fn answered(&mut self, outcome: AppendOutcome, tip: Tip, bytes: usize) -> Settled {
+        match outcome {
+            AppendOutcome::Committed(verified) => self.held(verified, tip, bytes),
+            AppendOutcome::Unknown(claim) => self.suspend(Pending::Submitted(claim), tip),
+            AppendOutcome::Refused(why) => self.refused(why),
+            AppendOutcome::NeedsRoll(_) => Settled::Refused(Refusal::NotSent),
+        }
+    }
+
+    fn held(&mut self, verified: VerifiedAppend, tip: Tip, bytes: usize) -> Settled {
+        if self.tip.version != tip.version { self.shown = (tip, verified.clone()); }
+        self.latest = verified;
+        self.tip = tip;
+        self.appended = self.appended.saturating_add(bytes as u64);
+        Settled::Held(tip)
+    }
+
+    fn refused(&mut self, why: StorageRefusal) -> Settled {
+        let fenced = matches!(why, StorageRefusal::Fenced | StorageRefusal::Changed);
+        let max = if let StorageRefusal::TooLarge { max } = why { Some(max) } else { None };
+        Settled::Refused(match log_step::refused(fenced, max, OVERHEAD) {
+            Refused::Superseded => {
+                self.authority = Authority::Stopped;
+                Refusal::Superseded
+            }
+            Refused::TooLarge { limit } => Refusal::TooLarge { limit },
+            Refused::NotSent => Refusal::NotSent,
+        })
+    }
+
     fn suspend(&mut self, packet: Pending, tip: Tip) -> Settled {
         let claim = Box::new(Claim { incarnation: self.incarnation(), packet, tip });
         self.authority = Authority::Unsettled(claim.clone());
@@ -294,18 +363,20 @@ impl EmbeddedLog {
 
     fn interrupted(&self, at: Lsn, through: Lsn, generation: rtdb_log::Generation, digest: [u8; 32]) -> io::Result<Settlement> {
         let writer = self.require_current()?;
-        if writer.generation() == generation || self.projection.basis.cursor().through() >= at {
-            return Ok(Settlement::Undecided);
+        let (covered, latest) = (self.projection.basis.cursor().through(), self.latest.cursor().through());
+        match log_step::interrupted(writer.generation() == generation, covered.0, at.0, latest.0, through.0) {
+            Interrupted::Undecided => return Ok(Settlement::Undecided),
+            Interrupted::Excluded => return Ok(Settlement::Excluded),
+            Interrupted::Compared => {}
         }
-        if self.latest.cursor().through() < through { return Ok(Settlement::Excluded); }
         let database = self.projection.database;
         let frames = self.projection.client.execute(move |log| async move {
             log.read(database, at, through)?.try_collect::<Vec<_>>().await
         })?.map_err(storage)?;
-        if frames.len() as u64 != through.0 - at.0 + 1 { return Err(invalid()); }
+        if !log_step::is_whole(frames.len() as u64, at.0, through.0) { return Err(invalid()); }
         let mut packet = Vec::with_capacity(frames.len());
         for (index, (position, frame)) in frames.into_iter().enumerate() {
-            if position.0 != at.0 + index as u64 { return Err(invalid()); }
+            if !log_step::is_at(position.0, at.0, index as u64) { return Err(invalid()); }
             packet.push(frame);
         }
         Ok(if fingerprint(&packet) == digest { Settlement::Admitted } else { Settlement::Excluded })
@@ -326,14 +397,16 @@ impl DecisionLog for EmbeddedLog {
     fn append_limit(&self) -> usize { MAX_BYTES - OVERHEAD }
 
     fn append(&mut self, decision: Decision<'_>) -> Result<(), Refusal> {
-        if !matches!(self.authority, Authority::Active(_)) { return Err(Refusal::NotSent); }
-        if decision.prior() != self.waiting.last().map_or(self.tip, |last| last.tip) {
-            return Err(Refusal::OutOfOrder);
-        }
-        let bytes = self.waiting_bytes.saturating_add(OVERHEAD).saturating_add(decision.body().len());
-        if self.waiting.len() >= MAX_RECORDS || bytes > MAX_BYTES {
-            return Err(Refusal::TooLarge { limit: self.append_limit() });
-        }
+        let last = self.waiting.last().map_or(self.tip, |last| last.tip);
+        let bytes = match log_step::admission(
+            matches!(self.authority, Authority::Active(_)), decision.prior() == last, self.waiting.len(), self.waiting_bytes,
+            decision.body().len(), OVERHEAD, MAX_RECORDS, MAX_BYTES,
+        ) {
+            Admission::Waits(bytes) => bytes,
+            Admission::NotSent => return Err(Refusal::NotSent),
+            Admission::OutOfOrder => return Err(Refusal::OutOfOrder),
+            Admission::TooLarge => return Err(Refusal::TooLarge { limit: self.append_limit() }),
+        };
         self.waiting.push(Waiting {
             kind: decision.kind(), tip: decision.next(), body: Zeroizing::new(decision.body().to_vec()),
         });
@@ -347,36 +420,7 @@ impl DecisionLog for EmbeddedLog {
             Authority::Unsettled(claim) => return Settled::Unknown(claim.clone()),
             Authority::Stopped => return Settled::Refused(Refusal::NotSent),
         };
-        let Some(tip) = self.waiting.last().map(|last| last.tip) else { return Settled::Held(self.tip) };
-        let bytes = std::mem::take(&mut self.waiting_bytes);
-        let generation = writer.generation();
-        let database = self.projection.database;
-        let frames: Vec<_> = self.waiting.drain(..).map(|decision| {
-            record::frame(database, generation.epoch(), decision.tip, Some(decision.kind), &decision.body)
-        }).collect();
-        let Some(at) = self.latest.cursor().next() else { return Settled::Refused(Refusal::NotSent) };
-        let Ok(batch) = AppendBatch::new(at, &frames) else { return Settled::Refused(Refusal::NotSent) };
-        match self.projection.client.execute(move |_| async move { writer.append_payloads(batch).await }) {
-            Ok(AppendOutcome::Committed(verified)) => {
-                if self.tip.version != tip.version { self.shown = (tip, verified.clone()); }
-                self.latest = verified;
-                self.tip = tip;
-                self.appended = self.appended.saturating_add(bytes as u64);
-                Settled::Held(tip)
-            }
-            Ok(AppendOutcome::Unknown(claim)) => self.suspend(Pending::Submitted(claim), tip),
-            Err(_) => self.suspend(Pending::Interrupted {
-                at, through: Lsn(at.0 + (frames.len() as u64 - 1)), generation, digest: fingerprint(&frames),
-            }, tip),
-            Ok(AppendOutcome::Refused(StorageRefusal::Fenced | StorageRefusal::Changed)) => {
-                self.authority = Authority::Stopped;
-                Settled::Refused(Refusal::Superseded)
-            }
-            Ok(AppendOutcome::Refused(StorageRefusal::TooLarge { max })) => {
-                Settled::Refused(Refusal::TooLarge { limit: max.saturating_sub(OVERHEAD) })
-            }
-            Ok(AppendOutcome::Refused(_) | AppendOutcome::NeedsRoll(_)) => Settled::Refused(Refusal::NotSent),
-        }
+        self.send(writer)
     }
 
     fn unsettled(&self) -> Option<&Claim> {
@@ -420,7 +464,8 @@ impl DecisionLog for EmbeddedLog {
     }
 
     fn compaction_due(&self) -> bool {
-        self.appended >= 64 << 20 || self.tip.sequence.saturating_sub(self.projection.root_tip.sequence) >= 1 << 14
+        let root = self.projection.root_tip.sequence;
+        log_step::compacts(self.appended, COMPACTION_BYTES, self.tip.sequence, root, COMPACTION_DECISIONS)
     }
 }
 

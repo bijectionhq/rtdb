@@ -6,19 +6,14 @@ use rtdb_local_log::{DiskFaults, LogDisk, Idle};
 use parking_lot::Mutex;
 
 use crate::site::{Files, ImageTurns, Profile, Session, Shelf, Site};
+use self::simulation_step::{Creation, Opening, Publication};
 
-
-enum Publication {
-    Empty,
-    Creating(Profile),
-    Uncertain(Profile),
-    Ready(Profile),
-}
+mod simulation_step;
 
 struct Media {
     log: Arc<LogDisk>,
     images: Arc<Shelf>,
-    publication: Publication,
+    publication: Publication<Profile>,
     initialized: bool,
     faults: DiskFaults,
     capacity: Option<u64>,
@@ -34,7 +29,7 @@ impl Media {
 
     fn fails(&self, rate: u32) -> io::Result<bool> {
         if rate == 0 { return Ok(false); }
-        Ok(self.log.draw()? % 1_000 < rate)
+        Ok(simulation_step::strikes(self.log.draw()?, rate))
     }
 
     fn read(&self) -> io::Result<()> {
@@ -95,9 +90,7 @@ impl FaultDisk {
         let mut media = self.media.lock();
         media.log.crash();
         media.off = false;
-        if let Publication::Uncertain(profile) = media.publication {
-            media.publication = Publication::Creating(profile);
-        }
+        media.publication = simulation_step::crashed(media.publication);
     }
 }
 
@@ -120,7 +113,7 @@ impl Simulation {
     pub fn present(&self) -> io::Result<bool> {
         let media = self.disk.media.lock();
         media.read()?;
-        Ok(matches!(media.publication, Publication::Ready(_) | Publication::Uncertain(_)))
+        Ok(simulation_step::is_present(&media.publication))
     }
 
     pub(crate) fn initialized(&self) { self.disk.media.lock().initialized = true; }
@@ -129,12 +122,10 @@ impl Simulation {
         let mut media = self.disk.media.lock();
         let Publication::Creating(profile) = media.publication else { return Err(io::ErrorKind::AlreadyExists.into()) };
         if !media.initialized { return Err(io::ErrorKind::PermissionDenied.into()); }
-        if let Err(error) = media.publish() {
-            if error.kind() == io::ErrorKind::Interrupted { media.publication = Publication::Uncertain(profile); }
-            return Err(error);
-        }
-        media.publication = Publication::Ready(profile);
-        Ok(())
+        let done = media.publish();
+        let uncertain = done.as_ref().err().map(|error| error.kind() == io::ErrorKind::Interrupted);
+        media.publication = simulation_step::concluded(profile, uncertain);
+        done
     }
 
     pub fn create(&self) -> io::Result<Site> { self.create_as(Profile::Standalone) }
@@ -147,15 +138,16 @@ impl Simulation {
         let session = self.disk.sessions.lock()?;
         let mut media = self.disk.media.lock();
         media.read()?;
-        match media.publication {
-            Publication::Empty if media.images.names()?.is_empty() => {}
-            Publication::Creating(old) if old == profile => {
+        let own = simulation_step::holder(media.publication) == Some(profile);
+        match simulation_step::creation(&media.publication, own, media.images.names()?.is_empty()) {
+            Creation::Fresh => {}
+            Creation::Restarts => {
                 media.seed = media.seed.wrapping_add(1);
                 media.log = Arc::new(LogDisk::new(media.seed, media.faults));
                 media.log.set_capacity(media.capacity);
                 media.images = Arc::default();
             }
-            _ => return Err(io::ErrorKind::AlreadyExists.into()),
+            Creation::Occupied => return Err(io::ErrorKind::AlreadyExists.into()),
         }
         media.publication = Publication::Creating(profile);
         media.initialized = false;
@@ -166,13 +158,14 @@ impl Simulation {
         let session = self.disk.sessions.lock()?;
         let mut media = self.disk.media.lock();
         media.read()?;
-        match media.publication {
-            Publication::Ready(old) if old == profile => {}
-            Publication::Uncertain(old) if old == profile => {
+        let own = simulation_step::holder(media.publication) == Some(profile);
+        match simulation_step::opening(&media.publication, own) {
+            Opening::Serves => {}
+            Opening::Settles => {
                 media.publish()?;
                 media.publication = Publication::Ready(profile);
             }
-            _ => return Err(io::ErrorKind::NotFound.into()),
+            Opening::Absent => return Err(io::ErrorKind::NotFound.into()),
         }
         self.site(session, &media)
     }

@@ -1,0 +1,269 @@
+{
+  "summary": "What the log of an embedded database takes, replays, compacts and settles.",
+  "caller_sources": [
+    "rust/crates/embedded/src/log.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::log_step::admission": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::ahead": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::is_birth": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::trims_again": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::last_position": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::refused": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::interrupted": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::is_whole": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::is_at": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::compacts": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::laws::an_admitted_batch_fits_one_append": "verification/verus/embedded_log/laws.rs",
+    "proof::laws::an_append_ends_at_one_place": "verification/verus/embedded_log/laws.rs",
+    "proof::laws::only_a_successor_excludes_an_append": "verification/verus/embedded_log/laws.rs",
+    "proof::laws::a_comparison_reads_held_frames": "verification/verus/embedded_log/laws.rs"
+  },
+  "controls": {
+    "embedded_log_admission_forgets_overhead": {
+      "defect": "A batch counts no overhead, so it can pass the limit of one append.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "find": "Admission::Waits(waiting + overhead + body)",
+          "replace": "Admission::Waits(waiting + body)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "function": "admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_log_admission_one_record_too_many": {
+      "defect": "A batch takes one decision more than one append may hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "find": "records >= max_records || overhead > max_bytes",
+          "replace": "records > max_records || overhead > max_bytes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "function": "admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_log_admission_out_of_order": {
+      "defect": "A decision that does not follow the last one is called too large.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "find": "if !follows { return Admission::OutOfOrder; }",
+          "replace": "if !follows { return Admission::TooLarge; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "function": "admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_log_ahead_skips_a_frame": {
+      "defect": "A replay skips the first frame behind the root.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "find": "Ahead::From(seen + 1)",
+          "replace": "Ahead::From(through)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "function": "ahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_log_ahead_hides_a_short_log": {
+      "defect": "A log that ends before its root counts as read.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "find": "    if through < seen {\n        Ahead::Lost",
+          "replace": "    if through < seen {\n        Ahead::Nothing"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "function": "ahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_log_is_birth_takes_a_checkpoint": {
+      "defect": "A root behind the birth is read under the name of the birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "find": "    covered == 0\n",
+          "replace": "    covered <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "function": "is_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_log_trims_a_birth": {
+      "defect": "An opening trims a log that has no checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "find": "!is_birth(covered) && left",
+          "replace": "left"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "function": "trims_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_log_last_position_of_the_first_frame": {
+      "defect": "A claim covers only the first frame of its append.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "find": "Some(at + (count - 1))",
+          "replace": "Some(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "function": "last_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_log_refused_fence_goes_on": {
+      "defect": "A log that another opening took over goes on after the refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "find": "if fenced { return Refused::Superseded; }",
+          "replace": "if fenced { return Refused::NotSent; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "function": "refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_log_refused_limit_with_overhead": {
+      "defect": "The limit that a caller hears of counts the overhead of a frame as room.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "find": "limit: if max > overhead { max - overhead } else { 0 }",
+          "replace": "limit: max"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "function": "refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_log_interrupted_excludes_its_own": {
+      "defect": "An append of this generation is excluded, although it can still arrive.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "find": "    if own || covered >= at {\n        Interrupted::Undecided\n    } else if latest < through {\n        Interrupted::Excluded\n    } else {\n        Interrupted::Compared\n    }\n}\n\n/// Whether `count`",
+          "replace": "    if covered >= at {\n        Interrupted::Undecided\n    } else if latest < through {\n        Interrupted::Excluded\n    } else {\n        Interrupted::Compared\n    }\n}\n\n/// Whether `count`"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "function": "interrupted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_log_is_whole_takes_a_short_read": {
+      "defect": "A read that lacks its last frame is compared as whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "find": "through - at == count - 1",
+          "replace": "through - at >= count - 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "function": "is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_log_is_at_takes_any_place": {
+      "defect": "A frame counts wherever it lies behind the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "find": "position - at == index",
+          "replace": "position - at >= index"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "function": "is_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_log_compacts_never_by_count": {
+      "defect": "Only the bytes since the root make the next one due.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "find": "    appended >= max_bytes || (sequence >= root && sequence - root >= max_decisions)\n}",
+          "replace": "    appended >= max_bytes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/log/log_step.rs",
+          "function": "compacts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

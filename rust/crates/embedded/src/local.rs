@@ -417,7 +417,7 @@ impl Local {
     ) -> Result<Option<Option<Head>>, SweepStop> {
         loop {
             if let Some(cut) = self.submit_sweep(deadlines, key, now)? { return Ok(Some(cut)); }
-            let Some(kept) = fewer_sweep_rows(deadlines.len()) else { return Ok(None) };
+            let Some(kept) = fold_step::fewer_rows(deadlines.len()) else { return Ok(None) };
             deadlines.truncate(kept);
         }
     }
@@ -494,18 +494,12 @@ fn nominated_entries(deadlines: &[ExpiryDeadline]) -> Result<Vec<ExpiryEntry>, A
 }
 
 fn sweep_batch_oversized(error: &SubmitError) -> bool {
-    match error {
-        SubmitError::TooLarge => true,
-        SubmitError::Rejected(anomaly) => {
-            anomaly.code == rtdb_budget::errors::READ_OVER_MEMORY
-                || anomaly.code == rtdb_log::errors::RECORD_TOO_LARGE
-        }
-        _ => false,
-    }
-}
-
-fn fewer_sweep_rows(rows: usize) -> Option<usize> {
-    (rows > 1).then_some(rows / 2)
+    let code = if let SubmitError::Rejected(anomaly) = error { Some(&anomaly.code) } else { None };
+    fold_step::sweeps_fewer(
+        matches!(error, SubmitError::TooLarge),
+        code == Some(&rtdb_budget::errors::READ_OVER_MEMORY),
+        code == Some(&rtdb_log::errors::RECORD_TOO_LARGE),
+    )
 }
 
 impl Engine {
@@ -641,14 +635,14 @@ mod tests {
 
     #[test]
     fn sweep_batch_halving_and_oversized_classification() {
-        use super::{fewer_sweep_rows, sweep_batch_oversized};
+        use super::sweep_batch_oversized;
         use crate::SubmitError;
         use rtdb_value::error::Anomaly;
 
-        assert_eq!(fewer_sweep_rows(0), None);
-        assert_eq!(fewer_sweep_rows(1), None);
-        assert_eq!(fewer_sweep_rows(2), Some(1));
-        assert_eq!(fewer_sweep_rows(64), Some(32));
+        assert_eq!(fewer_rows(0), None);
+        assert_eq!(fewer_rows(1), None);
+        assert_eq!(fewer_rows(2), Some(1));
+        assert_eq!(fewer_rows(64), Some(32));
         assert!(sweep_batch_oversized(&SubmitError::TooLarge));
         assert!(sweep_batch_oversized(&SubmitError::Rejected(Anomaly::from_code(
             rtdb_budget::errors::READ_OVER_MEMORY, "over memory"

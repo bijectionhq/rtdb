@@ -25,7 +25,9 @@
     "proof::replay_w32_step::fold_explained": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
     "proof::replay_w32_step::discloses": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
     "proof::laws::a_lost_log_is_named_first": "verification/verus/w32_c04_steps/laws.rs",
-    "proof::laws::a_page_asks_past_its_limit": "verification/verus/w32_c04_steps/laws.rs"
+    "proof::laws::a_page_asks_past_its_limit": "verification/verus/w32_c04_steps/laws.rs",
+    "proof::site_step::may_take": "rust/crates/embedded/src/site/site_step.rs",
+    "proof::site_step::may_share": "rust/crates/embedded/src/site/site_step.rs"
   },
   "controls": {
     "w32_c04_site_may_hold": {
@@ -194,6 +196,40 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
           "function": "discloses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_site_may_take_over_replies": {
+      "defect": "A writer takes the images while replies still read them.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/site/site_step.rs",
+          "find": "exclusive == 0 && shared == 0\n}",
+          "replace": "exclusive == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/site/site_step.rs",
+          "function": "may_take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_site_may_share_with_a_writer": {
+      "defect": "A reply shares the images with a writer that replaces them.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/site/site_step.rs",
+          "find": "{\n    exclusive == 0\n}",
+          "replace": "{\n    exclusive <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/site/site_step.rs",
+          "function": "may_share",
           "category": "postcondition not satisfied"
         }
       ]

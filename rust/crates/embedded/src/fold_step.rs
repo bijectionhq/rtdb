@@ -322,3 +322,18 @@ pub(crate) fn check_member_floor(head: Option<u64>, target: u64) -> FloorCheck {
         Some(_) => FloorCheck::Valid,
     }
 }
+
+/// Whether a sweep tries again with fewer rows: its request, the memory that it reads or its record was too large.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (request || memory || record)))]
+pub(crate) fn sweeps_fewer(request: bool, memory: bool, record: bool) -> bool {
+    request || memory || record
+}
+
+/// How many rows the next try of a sweep has. A single row is not divided, so the tries end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> rows <= 1,
+    out matches Some(fewer) ==> 0 < fewer < rows && rows - 1 <= 2 * fewer <= rows,
+))]
+pub(crate) fn fewer_rows(rows: usize) -> Option<usize> {
+    if rows > 1 { Some(rows / 2) } else { None }
+}

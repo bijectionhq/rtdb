@@ -10823,6 +10823,13 @@ rust/crates/embedded/src/database.rs	submit	shell	Passes the caller's rows throu
 rust/crates/embedded/src/database.rs	sweep	shell	compacts, draws a nonce and sweeps one page through at_end_of_life
 rust/crates/embedded/src/database.rs	with_budget	shell	Stores the image limit selected by database_w47_step::image_limit for the host and engine budgets.
 rust/crates/embedded/src/database.rs	write_withheld	shell	words a withheld reply by the decision that it holds
+rust/crates/embedded/src/decision_log.rs	after	shell	builds the tip from counters_after where the kind of the decision stands at its ordinal
+rust/crates/embedded/src/decision_log.rs	fmt	shell	words each refusal of the log, and what a declared loss covers
+rust/crates/embedded/src/decision_log.rs	new	shell	builds a decision between its prior tip and the one that after gives
+rust/crates/embedded/src/directory.rs	create	shell	creates the site, then the log over it, and boxes the log
+rust/crates/embedded/src/directory.rs	new	shell	holds the path and the effects
+rust/crates/embedded/src/directory.rs	open	shell	opens the site, then the log over it
+rust/crates/embedded/src/directory.rs	present	shell	asks the site at the path
 rust/crates/embedded/src/engine.rs	buffers	shell	Borrows the shared buffer pool.
 rust/crates/embedded/src/engine.rs	capture	shell	Captures the admitted head at the supplied row-fold cut.
 rust/crates/embedded/src/engine.rs	check_readable	shell	Maps a missing generation from get to the token refusal.
@@ -10867,6 +10874,29 @@ rust/crates/embedded/src/feeds.rs	last_restore	shell	Copies the last known resto
 rust/crates/embedded/src/feeds.rs	project	shell	Follows project_touch and named_touch, builds the admitted images and delegates selection to select_valid.
 rust/crates/embedded/src/feeds.rs	push	shell	Uses group_boundary for both the reservation and the stop cursor, then attaches evidence allowed by transition_allowed.
 rust/crates/embedded/src/feeds.rs	stop_before	shell	Applies GroupBoundary by reporting an oversized delivery, emitting the complete cut or clearing partial transitions and copying the last receipt cursor.
+rust/crates/embedded/src/images.rs	digest	shell	gives the digest that a basis states of its root
+rust/crates/embedded/src/images.rs	drop_keys	shell	has the log retain only the payload keys of the kept root
+rust/crates/embedded/src/images.rs	filed	shell	splits a file name and leaves its kind to images_step::filed and its shape to names_checkpoint
+rust/crates/embedded/src/images.rs	finish	shell	removes the captured names in their order
+rust/crates/embedded/src/images.rs	guard	shell	passes the call on to the files
+rust/crates/embedded/src/images.rs	invalid	shell	names invalid data with the given text
+rust/crates/embedded/src/images.rs	lock	shell	passes the call on to the files
+rust/crates/embedded/src/images.rs	name	shell	names the root that a checkpoint signs, or the birth
+rust/crates/embedded/src/images.rs	named	shell	writes the digest of a root in hexadecimal
+rust/crates/embedded/src/images.rs	new	shell	holds the client of the log and the ports
+rust/crates/embedded/src/images.rs	open_image	shell	opens the image whose digest was checked
+rust/crates/embedded/src/images.rs	open_root	shell	compares the digest of a root with the one that the log vouches for before it opens the root
+rust/crates/embedded/src/images.rs	payload_id	shell	reads the id of a sealed payload and refuses bytes without one
+rust/crates/embedded/src/images.rs	payload_name	shell	names a payload by its part, its role and the database
+rust/crates/embedded/src/images.rs	read	shell	opens the root of a basis and the image that it names; images_step::manifest_fields splits the plain text of a root
+rust/crates/embedded/src/images.rs	read_back	shell	compares the tip of a root with the given one and checks the digest of its image
+rust/crates/embedded/src/images.rs	retirement	shell	lists the files under the turn; images_step::is_left, filed and roots_first decide what goes, its kind and the order
+rust/crates/embedded/src/images.rs	seal	shell	has the directory of the log seal one payload under its name
+rust/crates/embedded/src/images.rs	sealed_image	shell	compares the digest of an image with the one that its root names
+rust/crates/embedded/src/images.rs	unseal	shell	has the directory of the log open one payload under its name
+rust/crates/embedded/src/images.rs	write	shell	writes the next image under the incarnation of its predecessor
+rust/crates/embedded/src/images.rs	write_as	shell	seals the image, then the root that images_step::manifest_bytes lays out over its digest, and puts the image before the root
+rust/crates/embedded/src/images.rs	write_birth	shell	draws an incarnation, which images_step::names_log refuses where it is empty, and writes the birth
 rust/crates/embedded/src/inline.rs	fmt	shell	Writes the fixed diagnostic for an exhausted cooperative yield budget.
 rust/crates/embedded/src/inline.rs	run_inline	shell	Polls the unconstrained local operation up to 4096 times with a no-op waker and returns Suspended on exhaustion.
 rust/crates/embedded/src/journal.rs	answer_guard	shell	Wraps the local log guard for the journal caller.
@@ -10887,6 +10917,7 @@ rust/crates/embedded/src/journal.rs	incarnation	shell	Forwards the incarnation o
 rust/crates/embedded/src/journal.rs	installation	shell	Projects each site kind to the matching registration and hashes its domain byte and identity.
 rust/crates/embedded/src/journal.rs	object_limit	shell	names the object limit of the local log
 rust/crates/embedded/src/journal.rs	open	shell	Opens the registered site and rebuilds the digest list from carried decisions and assembled records.
+rust/crates/embedded/src/journal.rs	refused	shell	words a refusal of the journal with its kind
 rust/crates/embedded/src/journal.rs	rekey	shell	Passes the new key to the log and translates each failure into the corresponding journal error.
 rust/crates/embedded/src/journal.rs	replay	shell	Delivers carried and assembled decisions at successor ordinals and checks replays_whole.
 rust/crates/embedded/src/journal.rs	root	shell	Returns the installed position and the image prefix of the current root.
@@ -10896,6 +10927,7 @@ rust/crates/embedded/src/journal/object.rs	carried	shell	Reads each length and d
 rust/crates/embedded/src/journal/object.rs	carry	shell	appends a length-prefixed decision to the root buffer
 rust/crates/embedded/src/journal/object.rs	finish	shell	appends the covered position and image length to the root buffer
 rust/crates/embedded/src/journal/object.rs	image	shell	borrows the recorded image prefix or an empty slice when it is unavailable
+rust/crates/embedded/src/journal/object.rs	invalid	shell	names invalid data with the given text
 rust/crates/embedded/src/journal/object.rs	new	shell	copies the root image and retains its length and covered position
 rust/crates/embedded/src/journal/object.rs	read	shell	Projects the root from the checked split.
 rust/crates/embedded/src/journal/object.rs	records	shell	Copies chunks into tagged records using chunk_room, record_count and record_tag.
@@ -10916,7 +10948,7 @@ rust/crates/embedded/src/local.rs	due_first	shell	cuts a page of entries where f
 rust/crates/embedded/src/local.rs	encode	shell	Serializes through bincode with the process image ceiling.
 rust/crates/embedded/src/local.rs	erase_target	shell	Finds the latest erase and delegates progress to advances before and after the floor plan.
 rust/crates/embedded/src/local.rs	expiries	shell	Pages through resident expiry indexes and joins their live keys to shown row ends for collect_expiries.
-rust/crates/embedded/src/local.rs	fit_sweep	shell	submits a batch and halves it while it is too large
+rust/crates/embedded/src/local.rs	fit_sweep	shell	submits a batch until it fits; fold_step::fewer_rows says how much of it the next try has
 rust/crates/embedded/src/local.rs	from	shell	names an anomaly as a failure of the database
 rust/crates/embedded/src/local.rs	from_log	shell	Installs the root, checks replay_follows, applies each record and compares the resulting log tips.
 rust/crates/embedded/src/local.rs	guard	shell	Obtains a log guard and retains the local answer reference on a running writer.
@@ -10925,6 +10957,7 @@ rust/crates/embedded/src/local.rs	install_after_barrier	shell	Applies publicatio
 rust/crates/embedded/src/local.rs	kind	shell	Projects the entry tag into the corresponding journal kind.
 rust/crates/embedded/src/local.rs	new	shell	Assembles the engine, exclusive log and answer reference.
 rust/crates/embedded/src/local.rs	next_expiry	shell	reads the first entry behind the passed one
+rust/crates/embedded/src/local.rs	nominated_entries	shell	builds one sweep entry from each deadline and refuses a table name that the schema does not admit
 rust/crates/embedded/src/local.rs	pin_feed	shell	Routes history pin rejections and planned sections to the journal and reads the guarded pin stamp.
 rust/crates/embedded/src/local.rs	plan_floor	shell	Projects live pins and fork birth into floor_clamp, then stamps the version chosen by floor_target.
 rust/crates/embedded/src/local.rs	plan_pin	shell	Obtains the existing pin, checks ownership and renewal with history_pin and assembles the register section.
@@ -10942,13 +10975,54 @@ rust/crates/embedded/src/local.rs	submit	shell	Projects mutation kinds into remo
 rust/crates/embedded/src/local.rs	submit_sweep	shell	submits one batch and maps its evidence to a cut, a refusal or no answer
 rust/crates/embedded/src/local.rs	submit_witnessed	shell	Witnesses the clock before submitting the request.
 rust/crates/embedded/src/local.rs	sweep	shell	submits the due entries, passes one that fits no record, and reads the next expiry again unless the page told it
+rust/crates/embedded/src/local.rs	sweep_batch_oversized	shell	projects the error onto fold_step::sweeps_fewer
 rust/crates/embedded/src/local.rs	sweep_expired	shell	witnesses the time and unwraps the answer of sweep
 rust/crates/embedded/src/local.rs	witness_time	shell	Publishes the witness selected by clock_move through the journal control path.
+rust/crates/embedded/src/log.rs	activate	shell	finishes the replay and boxes the log
+rust/crates/embedded/src/log.rs	active	shell	gives the writer, or refuses where the log is unsettled or stopped
+rust/crates/embedded/src/log.rs	answer_guard	shell	takes the guard of the images before it reads the state of the log
+rust/crates/embedded/src/log.rs	answered	shell	maps each outcome of the append to held, suspend, refused or not sent
+rust/crates/embedded/src/log.rs	append	shell	log_step::admission decides; words its refusals and lets the decision wait
+rust/crates/embedded/src/log.rs	append_limit	shell	takes the overhead of a frame from the limit of an append
+rust/crates/embedded/src/log.rs	barrier	shell	sends for an active log, gives an unsettled claim back and refuses for a stopped one
+rust/crates/embedded/src/log.rs	checkpoint	shell	forwards the image to replace_root
+rust/crates/embedded/src/log.rs	client	shell	gives the client of the projection
+rust/crates/embedded/src/log.rs	compaction_due	shell	gives the counts since the root to log_step::compacts
+rust/crates/embedded/src/log.rs	create	shell	writes the birth image, bears the log over the digest of its root, compares the root that the opening reads with what it wrote, and publishes the site last
+rust/crates/embedded/src/log.rs	drop	shell	stops the authority before it closes the client
+rust/crates/embedded/src/log.rs	durable	shell	reads the durable root of the log and refuses a log without one
+rust/crates/embedded/src/log.rs	fingerprint	shell	hashes the database, the version, the epoch, the length and the body of each frame
+rust/crates/embedded/src/log.rs	finish	shell	appends a marker, trims again where log_step::trims_again says so, then drops the keys and the files of the retirement in that order
+rust/crates/embedded/src/log.rs	from	shell	takes the I/O error out of either outcome of an unfinished replacement
+rust/crates/embedded/src/log.rs	held	shell	moves the tip and the counts to the verified append, and shows it where the version moved
+rust/crates/embedded/src/log.rs	incarnation	shell	gives the incarnation of the root
+rust/crates/embedded/src/log.rs	interrupted	shell	log_step::interrupted decides; for a comparison it reads the range, which is_whole and is_at check, and compares the digests
+rust/crates/embedded/src/log.rs	invalid	shell	names invalid data
+rust/crates/embedded/src/log.rs	load	shell	reads the image of the durable root; log_step::is_birth tells whether that is the birth
+rust/crates/embedded/src/log.rs	marker	shell	appends a frame without a decision behind the log and words each other outcome
+rust/crates/embedded/src/log.rs	open	shell	connects the client of the log and loads the root that the log vouches for
+rust/crates/embedded/src/log.rs	packet	shell	frames the waiting decisions at the next position; log_step::last_position gives the end, and a log without room gives none
+rust/crates/embedded/src/log.rs	refused	shell	projects the refusal onto log_step::refused and stops the authority where that finds another writer
+rust/crates/embedded/src/log.rs	rekey	shell	checks the writer under the image lock and leaves the log stopped where the change of the key is uncertain
+rust/crates/embedded/src/log.rs	replace_root	shell	under the image lock, reads a new root back before it stops the authority, appends the marker, trims, and retires the old files; every failure behind the stop is unknown
+rust/crates/embedded/src/log.rs	replay	shell	reads the frames that log_step::ahead still finds, hands each to record::deliver at its own position, and compares the basis or the final tip with the held one
+rust/crates/embedded/src/log.rs	require_current	shell	compares the state of the log with the generation of the writer
+rust/crates/embedded/src/log.rs	root	shell	gives the tip and the image of the root
+rust/crates/embedded/src/log.rs	send	shell	takes the packet of the waiting decisions and appends it; an ended dispatch leaves an interrupted claim with its range and digest
+rust/crates/embedded/src/log.rs	settle	shell	compares the incarnation, asks the log about a submitted claim or interrupted about another, and maps the settlement by name
+rust/crates/embedded/src/log.rs	stopped	shell	names a log that is not connected
+rust/crates/embedded/src/log.rs	storage	shell	words an error of the log
+rust/crates/embedded/src/log.rs	suspend	shell	keeps the claim as the authority, so that nothing is sent before it settles
+rust/crates/embedded/src/log.rs	tip	shell	gives the tip of the log
+rust/crates/embedded/src/log.rs	unsettled	shell	gives the claim of an unsettled log
+rust/crates/embedded/src/log.rs	witness	shell	checks the writer and gives the shown append
 rust/crates/embedded/src/maintenance.rs	default	shell	gives the first pause to a new worker
 rust/crates/embedded/src/maintenance.rs	due_at	shell	asks again after a collection where nothing was due
 rust/crates/embedded/src/maintenance.rs	into_parts	shell	names whether each failure is a full image
 rust/crates/embedded/src/maintenance.rs	rotate	shell	maintenance_step::is_unchanged and blocked_after decide the wait; calls the ports in order
 rust/crates/embedded/src/maintenance.rs	turn	shell	maintenance_step::next_pause decides the next pause; rotate does the work
+rust/crates/embedded/src/record.rs	deliver	shell	reads the prefix; record_step::entry tells a marker from a decision, Decision::new judges the step, and the tip that it gives is compared with the read one
+rust/crates/embedded/src/record.rs	frame	shell	writes the byte of record_step::tag, the counters and the body in order
 rust/crates/embedded/src/reference.rs	ancestry	shell	Uses is_genesis for the empty digest and otherwise reads the committed digest at the requested position.
 rust/crates/embedded/src/reference.rs	answered	shell	Moves the cut, result and query dependencies from the memory read into a reference page.
 rust/crates/embedded/src/reference.rs	changes	shell	forwards the cursor, limits, selection and scope to the memory database
@@ -10972,6 +11046,7 @@ rust/crates/embedded/src/reference.rs	remember	shell	Saves the current immutable
 rust/crates/embedded/src/reference.rs	replay	shell	Drops the trace writer and reopens its directory with the original identity and key.
 rust/crates/embedded/src/reference.rs	replay_control	shell	Advances the reference metadata and installs it at the supplied cut.
 rust/crates/embedded/src/reference.rs	restore	shell	Reinstalls the saved head with current lineage erasures and the restore marker at successor, unless already at the cap.
+rust/crates/embedded/src/reference.rs	rows	shell	reads one page of a population at the stamped cut and refuses an answer from another cut
 rust/crates/embedded/src/reference.rs	stamp	shell	Maps an unavailable engine stamp to OutsideArchive.
 rust/crates/embedded/src/reference.rs	submit	shell	Asks the engine to decide, saves the head and returns unrecorded refusals as errors.
 rust/crates/embedded/src/reference.rs	verdict	shell	maps the memory database witness verdict to the invalidation version or the next recheck time
@@ -10980,6 +11055,7 @@ rust/crates/embedded/src/reference.rs	witness_time	shell	forwards the witnessed 
 rust/crates/embedded/src/registered.rs	check_floors	shell	Looks up member heads and translates check_member_floor verdicts to journal I/O errors.
 rust/crates/embedded/src/registered.rs	compact	shell	Checkpoints the encoded roster and marks the writer for reopen on journal error.
 rust/crates/embedded/src/registered.rs	create	shell	Encodes the founding roster, creates the family journal and recovers the member engines.
+rust/crates/embedded/src/registered.rs	encode_secret	shell	encodes a value into memory that is wiped
 rust/crates/embedded/src/registered.rs	engine	shell	Opens the host engine using the installation identity and token key.
 rust/crates/embedded/src/registered.rs	is_erase_pending	shell	Reads the engine erase status under the journal answer guard.
 rust/crates/embedded/src/registered.rs	live	shell	Lends a live writer through resume, reopening the installation or family journal as needed.
@@ -10987,11 +11063,15 @@ rust/crates/embedded/src/registered.rs	maintain	shell	Hands the checked sample c
 rust/crates/embedded/src/registered.rs	observe	shell	Reads the installed projection or member evidence while holding the journal answer guard.
 rust/crates/embedded/src/registered.rs	open	shell	Opens the selected journal, settles any pending expectation and recovers the installed image or roster.
 rust/crates/embedded/src/registered.rs	publish	shell	Validates family floors, applies evidence edits to a roster clone and installs it after guarded append.
+rust/crates/embedded/src/registered.rs	read_key	shell	reads a key into memory that is wiped
+rust/crates/embedded/src/registered.rs	read_roots	shell	reads each root key into memory that is wiped
 rust/crates/embedded/src/registered.rs	recover	shell	Decodes a journal root and replays witness groups through replay_advances or checks roster root identity before rebuilding members.
 rust/crates/embedded/src/registered.rs	resume	shell	Recovers a writer awaiting reopen and lends the live instance.
 rust/crates/embedded/src/registered.rs	rotate	shell	Applies fits to host metadata and journal image sizes, then checkpoints the encoded projection.
 rust/crates/embedded/src/registered.rs	uncertain	shell	Extracts the expectation carried by a journal commit error of unknown outcome.
 rust/crates/embedded/src/registered.rs	witness	shell	Folds newer samples, advances their sequence through clock_work, appends the batch and obtains the answer guard.
+rust/crates/embedded/src/registered.rs	write_key	shell	serializes the bytes of a key
+rust/crates/embedded/src/registered.rs	write_roots	shell	serializes each root key under its id
 rust/crates/embedded/src/replica.rs	admit_rows	shell	Looks up the position table among the requested tables and maps replica_step::admission to the submission result.
 rust/crates/embedded/src/replica.rs	bytes	shell	one arm for a binary value
 rust/crates/embedded/src/replica.rs	definition	shell	states the two columns of the position table
@@ -11072,6 +11152,7 @@ rust/crates/embedded/src/session.rs	rebuild	shell	takes the version that every e
 rust/crates/embedded/src/session.rs	release	shell	Forwards the pin ID to release_pin and returns its result.
 rust/crates/embedded/src/session.rs	release_on_drop	shell	Requests release through release_pin without a result channel. Witnessed expiry still bounds the hold if release fails.
 rust/crates/embedded/src/session.rs	release_pin	shell	Runs release_feed_pin under the session principal in one turn and maps storage failures to unsettled.
+rust/crates/embedded/src/session.rs	require_database_scope	shell	refuses a caller whose scope is not the whole database
 rust/crates/embedded/src/session.rs	require_reached	shell	reads the head only where a read needs a version; is_behind decides
 rust/crates/embedded/src/session.rs	retained_floor	shell	reads the floor under the lock
 rust/crates/embedded/src/session.rs	scan_page	shell	reads one page and packs it as an Arrow batch
@@ -11099,9 +11180,71 @@ rust/crates/embedded/src/session/interests.rs	open	shell	Subscribes to the datab
 rust/crates/embedded/src/session/interests.rs	page	shell	Reads each selection on one snapshot, applies interest_step::contribution and publishes the shared cursor only after every page merges.
 rust/crates/embedded/src/session/interests.rs	register	shell	Stores the selection under its ID and queues Registered at the current cursor. next_notice serves queued replies before reading a page.
 rust/crates/embedded/src/session/interests.rs	unregister	shell	Removes the supplied ID and queues its unregistration acknowledgement.
+rust/crates/embedded/src/simulation.rs	crash	shell	turns the machine on again; simulation_step::crashed tells what the crash leaves of the publication
+rust/crates/embedded/src/simulation.rs	create	shell	creates under the standalone profile
+rust/crates/embedded/src/simulation.rs	create_as	shell	takes the session; simulation_step::creation decides, and a restarted creation gets a new disk
+rust/crates/embedded/src/simulation.rs	create_registered	shell	creates under the profile of the kind
+rust/crates/embedded/src/simulation.rs	created	shell	refuses a creation without a log; simulation_step::concluded tells what the barrier leaves of the publication
+rust/crates/embedded/src/simulation.rs	fails	shell	draws for a rate above zero; simulation_step::strikes decides
+rust/crates/embedded/src/simulation.rs	get	shell	reads one file behind the faults of a read
+rust/crates/embedded/src/simulation.rs	guard_images	shell	passes the call on to the shelf
+rust/crates/embedded/src/simulation.rs	holds	shell	searches the images and the log for some bytes
+rust/crates/embedded/src/simulation.rs	initialized	shell	marks that the log of a creation exists
+rust/crates/embedded/src/simulation.rs	lock_images	shell	passes the call on to the shelf
+rust/crates/embedded/src/simulation.rs	lost_power	shell	reads both marks of a cut
+rust/crates/embedded/src/simulation.rs	names	shell	lists the files behind the faults of a read
+rust/crates/embedded/src/simulation.rs	new	shell	makes a machine with an empty disk
+rust/crates/embedded/src/simulation.rs	open	shell	opens under the standalone profile
+rust/crates/embedded/src/simulation.rs	open_as	shell	takes the session; simulation_step::opening decides, and an uncertain marker is published first
+rust/crates/embedded/src/simulation.rs	open_registered	shell	opens under the profile of the kind
+rust/crates/embedded/src/simulation.rs	over	shell	joins the machine without an idle hook
+rust/crates/embedded/src/simulation.rs	powered	shell	refuses a machine that is off or whose log lost its power
+rust/crates/embedded/src/simulation.rs	present	shell	reads the machine; simulation_step::is_present decides
+rust/crates/embedded/src/simulation.rs	publish	shell	checks the power, then draws for a failed write, a cut and a failed barrier in that order
+rust/crates/embedded/src/simulation.rs	put	shell	stores one file behind the faults of a write
+rust/crates/embedded/src/simulation.rs	read	shell	checks the power, then draws for a failed read
+rust/crates/embedded/src/simulation.rs	remove	shell	removes one file behind the faults of a write
+rust/crates/embedded/src/simulation.rs	set_capacity	shell	gives the capacity to the log and the machine
+rust/crates/embedded/src/simulation.rs	set_faults	shell	gives the rates to the log and the machine
+rust/crates/embedded/src/simulation.rs	site	shell	takes the images for the opening and joins its parts
+rust/crates/embedded/src/site.rs	acquire	shell	takes the creation lock and lets site_w40_step::claiming judge the layout that it reads under the lock
+rust/crates/embedded/src/site.rs	begin	shell	takes the image lock, clears the claimed site, and makes and syncs its image directory
+rust/crates/embedded/src/site.rs	clear	shell	removes the parts of an unfinished creation
+rust/crates/embedded/src/site.rs	connect	shell	opens the client over the medium of the site, and tells a simulated creation that its log exists
+rust/crates/embedded/src/site.rs	create	shell	acquires the standalone claim and the session lock, then begins the creation
+rust/crates/embedded/src/site.rs	create_registered	shell	acquires the claim of registered_profile and keeps its cache lock for the session where site_w40_step::exclusive says so
+rust/crates/embedded/src/site.rs	created	shell	finishes a directory or simulated creation and reports AlreadyExists for an existing site
+rust/crates/embedded/src/site.rs	directory	shell	names the paths of a site
+rust/crates/embedded/src/site.rs	finish	shell	publishes a creation by a rename where site_w40_step::claiming still finds it its own
+rust/crates/embedded/src/site.rs	fmt	shell	writes the one text of the error
+rust/crates/embedded/src/site.rs	from	shell	names the error as a busy resource
+rust/crates/embedded/src/site.rs	get	shell	reads one named file
+rust/crates/embedded/src/site.rs	guard	shell	shares the mark of the live replies where site_step::may_share allows it
+rust/crates/embedded/src/site.rs	guard_images	shell	takes the shared lock of the images
+rust/crates/embedded/src/site.rs	holds	shell	searches the files in memory for some bytes
+rust/crates/embedded/src/site.rs	layout	shell	lists a directory; site_w40_step::observe and layout_of decide what it is
+rust/crates/embedded/src/site.rs	lock	shell	takes the lock of a file, or of the images in memory where site_step::may_take allows it
+rust/crates/embedded/src/site.rs	lock_images	shell	takes the exclusive lock of the images
+rust/crates/embedded/src/site.rs	locked	shell	passes on what became of a lock
+rust/crates/embedded/src/site.rs	names	shell	lists the names of the files
+rust/crates/embedded/src/site.rs	open	shell	takes the session lock of a published standalone site
+rust/crates/embedded/src/site.rs	open_registered	shell	takes the cache lock exclusively or shared as site_w40_step::exclusive says, and keeps it for the session in the first case
+rust/crates/embedded/src/site.rs	present	shell	reads the layout of a path; site_step::may_hold decides of its creation
+rust/crates/embedded/src/site.rs	private_dir	shell	makes one directory with owner-only access
+rust/crates/embedded/src/site.rs	private_file	shell	names the options of a file with owner-only access
+rust/crates/embedded/src/site.rs	publication_name	shell	gives the name as it is, or without the suffix of a staged file
+rust/crates/embedded/src/site.rs	published	shell	checks readiness and names the directory that site_step::missing_part finds missing
+rust/crates/embedded/src/site.rs	put	shell	discards an interrupted write, then stages, publishes and settles one file, or stores it in memory
+rust/crates/embedded/src/site.rs	remove	shell	removes one file, and syncs its directory where there is one
+rust/crates/embedded/src/site.rs	require_ready	shell	words the answer of site_w40_step::opening
+rust/crates/embedded/src/site.rs	sighted	shell	reads the type, the name and the size of an entry and gives the name of a directory to directory_named and that of an empty file to file_named
+rust/crates/embedded/src/site.rs	simulated	shell	joins the parts of a simulated site
+rust/crates/embedded/src/site.rs	take	shell	checks readiness again under the image lock and syncs the site and its images
+rust/crates/embedded/src/site.rs	unless	shell	reads the kind of a failure; site_step::must_stop decides
 rust/crates/embedded/src/upkeep.rs	drop	shell	ends the wakes and joins the worker
 rust/crates/embedded/src/upkeep.rs	is_over	shell	waits for a wake or for the pause to pass
 rust/crates/embedded/src/upkeep.rs	run	shell	next_pause decides the pause; works until nobody can wake the worker
+rust/crates/embedded/src/upkeep.rs	start	shell	starts the thread that runs the work, with one place for a wake
 rust/crates/embedded/src/upkeep.rs	wake	shell	leaves a notice unless one is unread
 rust/crates/engine/src/node_assembly.rs	default_derived_kinds	shell	adds the typed projections to the default kinds
 rust/crates/engine/src/node_assembly.rs	default_function_catalog	shell	registers the functions of each kind that node_assembly_step::scalars_at names, in its order
@@ -22359,83 +22502,8 @@ rust/crates/local-log/src/disk.rs	lost_power	shell	passes the call on to the fau
 rust/crates/local-log/src/disk.rs	new	shell	makes the fault disk of Logkeeper from the seed and the settings
 rust/crates/local-log/src/disk.rs	set_capacity	shell	passes the call on to the fault disk of Logkeeper
 rust/crates/local-log/src/disk.rs	set_faults	shell	passes the settings on to the fault disk of Logkeeper
-rust/crates/local-log/src/images.rs	checkpoint	shell	gives the checkpoint of a basis, if it has one
-rust/crates/local-log/src/images.rs	custody	shell	words a failure of the payload custody
-rust/crates/local-log/src/images.rs	digest	shell	gives the digest that a basis states of its root
-rust/crates/local-log/src/images.rs	drop_keys	shell	has the log retain only the payload keys of the kept root
-rust/crates/local-log/src/images.rs	filed	shell	splits a file name and leaves its kind and its shape to proved rules
-rust/crates/local-log/src/images.rs	finish	shell	removes the names in their order
-rust/crates/local-log/src/images.rs	guard	shell	passes the call on to the files
-rust/crates/local-log/src/images.rs	lock	shell	passes the call on to the files
-rust/crates/local-log/src/images.rs	name	shell	names the root that a checkpoint signs, or the birth
-rust/crates/local-log/src/images.rs	named	shell	writes the digest of a root in hexadecimal
-rust/crates/local-log/src/images.rs	new	shell	holds the client of the log and the ports
-rust/crates/local-log/src/images.rs	open_image	shell	reads an image, compares its digest with the one its root names, and opens it
-rust/crates/local-log/src/images.rs	open_root	shell	reads a root and compares its digest with the one that the log vouches for before it opens it
-rust/crates/local-log/src/images.rs	payload_id	shell	reads the id of a sealed payload
-rust/crates/local-log/src/images.rs	payload_name	shell	names a payload by its part, its role and the database
-rust/crates/local-log/src/images.rs	prove	shell	reads a root back before it vouches for its checkpoint
-rust/crates/local-log/src/images.rs	read	shell	joins the reads of a root and its image, and the parts of a root that a proved rule splits
-rust/crates/local-log/src/images.rs	read_back	shell	compares the tip of a root and the digest of its image
-rust/crates/local-log/src/images.rs	retirement	shell	lists the files and leaves what goes, its kind and the order to proved rules
-rust/crates/local-log/src/images.rs	seal	shell	has the directory of the log seal one payload
-rust/crates/local-log/src/images.rs	sealed_image	shell	compares the digest of an image with the one that its root names
-rust/crates/local-log/src/images.rs	unseal	shell	has the directory of the log open one payload
-rust/crates/local-log/src/images.rs	write	shell	writes the next image under the incarnation of its predecessor
-rust/crates/local-log/src/images.rs	write_as	shell	seals an image and the root whose bytes a proved rule lays out, and puts the image first
-rust/crates/local-log/src/images.rs	write_birth	shell	draws an incarnation and refuses one that a proved rule says is empty
 rust/crates/local-log/src/lib.rs	new	shell	hands the name to Logkeeper's ScopeId, which refuses one that it cannot hold
 rust/crates/local-log/src/lib.rs	own_installation	shell	writes the id of a database as the name of its installation
-rust/crates/local-log/src/log.rs	activate	shell	finishes the replay and boxes the log
-rust/crates/local-log/src/log.rs	after	shell	words the refusal of log_w33_step::position_after
-rust/crates/local-log/src/log.rs	answer_guard	shell	takes the guard of the images before it reads the head
-rust/crates/local-log/src/log.rs	append	shell	log_w33_step::admission decides, over the sum of buffered
-rust/crates/local-log/src/log.rs	append_limit	shell	takes the overhead of a record from the limit of an append
-rust/crates/local-log/src/log.rs	barrier	shell	gives an unsettled claim back; log_w33_step::barrier decides for every other one
-rust/crates/local-log/src/log.rs	before	shell	words the refusal of log_w33_step::position_before
-rust/crates/local-log/src/log.rs	before_segment	shell	projects the predecessor id only from a segment link
-rust/crates/local-log/src/log.rs	begin	shell	compares the first position of a new segment and sends its opening
-rust/crates/local-log/src/log.rs	checkpoint	shell	orders the writes of a checkpoint under the lock of the images
-rust/crates/local-log/src/log.rs	compaction_due	shell	gives the counts since the root to log_w33_step::compacts
-rust/crates/local-log/src/log.rs	compose_all	shell	composes each waiting decision at its place and keeps the opening of the last submit
-rust/crates/local-log/src/log.rs	connect	shell	opens the client of the log under the key of the host
-rust/crates/local-log/src/log.rs	create	shell	writes the first image, bears the log with the digest of its root in the annex, and compares the tip that the opening finds
-rust/crates/local-log/src/log.rs	deliver	shell	reads the pages of a segment; log_w33_step::delivery decides for each record, and log_w41_step::has_moved and is_whole for the page and the end
-rust/crates/local-log/src/log.rs	drop	shell	lets the writer go before it closes the client
-rust/crates/local-log/src/log.rs	failed	shell	maps log_w33_step::failure to the outcome of an append
-rust/crates/local-log/src/log.rs	finish	shell	activates a replayed log and resumes pending retirement under its guard
-rust/crates/local-log/src/log.rs	from	shell	extracts the underlying I/O error from either outcome of an unfinished replacement
-rust/crates/local-log/src/log.rs	gap	shell	words the refusal of a log with a hole
-rust/crates/local-log/src/log.rs	goes_on	shell	compares the tip that an opening names with the one of the replay
-rust/crates/local-log/src/log.rs	hand_on	shell	Frame::follows judges the decision; this hands it on
-rust/crates/local-log/src/log.rs	install_root	shell	rolls to the proved root before retiring the covered segments and restoring the tenure
-rust/crates/local-log/src/log.rs	local_port	shell	Checks the writer belongs to the local log and supplies the frame opening decoder to WriterPort::local.
-rust/crates/local-log/src/log.rs	log_ref	shell	names the log by the id of its database
-rust/crates/local-log/src/log.rs	new	shell	authenticates the image and retains its lock and sampled head
-rust/crates/local-log/src/log.rs	offer	shell	Offers the same checked batch while log_w33_step::unsent permits another wait.
-rust/crates/local-log/src/log.rs	open	shell	connects the client and prepares the exclusive image view
-rust/crates/local-log/src/log.rs	read_one	shell	reads one record and compares its position
-rust/crates/local-log/src/log.rs	rekey	shell	checks the writer under the image lock and drops the tenure when the key replacement is uncertain
-rust/crates/local-log/src/log.rs	replace_root	shell	stages the image before taking the tenure and distinguishes refusal from an unknown installation
-rust/crates/local-log/src/log.rs	replay	shell	fences the previous writer and streams the fixed suffix under its exclusive guard
-rust/crates/local-log/src/log.rs	replay_spans	shell	passes each contiguous segment to deliver and carries the checked decision tip
-rust/crates/local-log/src/log.rs	require_current	shell	compares the segment of the head with the one of the writer
-rust/crates/local-log/src/log.rs	require_whole	shell	words the refusal of log_w41_step::is_whole
-rust/crates/local-log/src/log.rs	resume_retirement	shell	drops the keys of every other image and finishes a retirement that has files left
-rust/crates/local-log/src/log.rs	retire	shell	has the keeper confirm a checkpoint and erase what it covers
-rust/crates/local-log/src/log.rs	roll	shell	reseals the segment and begins the next one
-rust/crates/local-log/src/log.rs	root_below	shell	maps the signed predecessor to a root after log_w33_step::covers_end checks its coverage
-rust/crates/local-log/src/log.rs	said	shell	Projects a refused submission or required roll into the input of log_w33_step::unsent.
-rust/crates/local-log/src/log.rs	send	shell	Builds the local batch, waits once for an offered commit and passes unacknowledged outcomes to failed.
-rust/crates/local-log/src/log.rs	settle	shell	maps the settlement of the log; Claim::admitted_tip judges the batch
-rust/crates/local-log/src/log.rs	settle_append	shell	maps the outcome of one send; log_w33_step::grown counts the bytes
-rust/crates/local-log/src/log.rs	spans_below	shell	log_w33_step::reach decides for each segment, and first_uncovered where the oldest one begins
-rust/crates/local-log/src/log.rs	stage_root	shell	checks the writer under the image lock before writing the root and obtaining its checkpoint proof
-rust/crates/local-log/src/log.rs	stopped	shell	words the refusal of a log that stopped
-rust/crates/local-log/src/log.rs	survey	shell	reads the digest of the birth root from the annex and walks from the head to the segment that rests on a root
-rust/crates/local-log/src/log.rs	take_over	shell	Logkeeper supplies the fence delay and log_w33_step::another_seal bounds the retries
-rust/crates/local-log/src/log.rs	witness	shell	reads the batch of the shown frame and joins its parts
-rust/crates/local-log/src/log.rs	write	shell	rolls a segment that the log asks to end, and binds the waiting decisions to one claim
 rust/crates/local-log/src/payload.rs	custody	shell	payload_step::is_lasting decides the kind; keeps the refusal as the cause
 rust/crates/local-log/src/payload.rs	holds_key	shell	opens the payload under a name that no payload has; payload_step::key_held judges the outcome
 rust/crates/local-log/src/payload.rs	of	shell	wraps the id that Logkeeper reads from the sealed bytes
@@ -22444,61 +22512,6 @@ rust/crates/local-log/src/payload.rs	rekey	shell	hands the key to the log and dr
 rust/crates/local-log/src/payload.rs	retain	shell	hands the kept ids to the log; custody words a refusal
 rust/crates/local-log/src/payload.rs	seal	shell	has the log seal one payload and wraps its id; custody words a refusal
 rust/crates/local-log/src/payload.rs	unseal	shell	has the log open one payload; custody words a refusal
-rust/crates/local-log/src/record.rs	compose	shell	Draws a salt and encodes the header; record_step::record_bytes lays the record out and frame_fits judges its length.
-rust/crates/local-log/src/record.rs	follows	shell	Decision::new judges the step from the prior tip; this compares the ordinal that it gives with the signed one.
-rust/crates/local-log/src/record.rs	opening_body	shell	Joins the opening domain with the sequence of the tip.
-rust/crates/local-log/src/record.rs	opens	shell	Decodes the opening body; record_step::opening_sequence judges the place.
-rust/crates/local-log/src/record.rs	read	shell	Decodes the header that record_step::record_parts gives; frame_stands and the signed commitment judge the record.
-rust/crates/local-log/src/simulation.rs	create	shell	Requests creation under the standalone profile.
-rust/crates/local-log/src/simulation.rs	create_as	shell	Locks the namespace and checks names with is_foreign before clearing images and writing the ready marker.
-rust/crates/local-log/src/simulation.rs	create_registered	shell	Passes the profile selected by registered_profile to create_as on the simulated disk.
-rust/crates/local-log/src/simulation.rs	created	shell	Finishes publication through the local memory port.
-rust/crates/local-log/src/simulation.rs	disk	shell	borrows the simulated disk from local memory
-rust/crates/local-log/src/simulation.rs	get	shell	reads one named host file
-rust/crates/local-log/src/simulation.rs	guard_images	shell	passes the call on to the turns of this opening
-rust/crates/local-log/src/simulation.rs	holds	shell	searches the simulated disk for some bytes
-rust/crates/local-log/src/simulation.rs	listed	shell	lists the full application namespace on the simulated disk
-rust/crates/local-log/src/simulation.rs	lock_images	shell	passes the call on to the turns of this opening
-rust/crates/local-log/src/simulation.rs	names	shell	lists the host files with the prefix of images
-rust/crates/local-log/src/simulation.rs	open	shell	Requests opening under the standalone profile.
-rust/crates/local-log/src/simulation.rs	open_as	shell	Recovers publication under the disk lock and reads the requested ready marker before opening.
-rust/crates/local-log/src/simulation.rs	open_registered	shell	Passes the profile selected by registered_profile to open_as on the simulated disk.
-rust/crates/local-log/src/simulation.rs	opened	shell	gives the opening its own image turns and keeps the idle hook
-rust/crates/local-log/src/simulation.rs	over	shell	joins the memory with new image turns
-rust/crates/local-log/src/simulation.rs	present	shell	lists the files of the disk; simulation_step::is_published decides
-rust/crates/local-log/src/simulation.rs	put	shell	writes one named host file
-rust/crates/local-log/src/simulation.rs	remove	shell	removes one named host file
-rust/crates/local-log/src/simulation.rs	site	shell	takes the images for the opening and joins its parts
-rust/crates/local-log/src/simulation.rs	stepped	shell	joins the memory with new image turns and the idle hook
-rust/crates/local-log/src/site.rs	acquire	shell	takes the creation lock and marks a new creation where site_w40_step::claiming finds the path free
-rust/crates/local-log/src/site.rs	begin	shell	Locks images, clears the claimed site, creates its image directory and syncs the parent.
-rust/crates/local-log/src/site.rs	clear	shell	removes the parts of an unfinished creation
-rust/crates/local-log/src/site.rs	create	shell	Acquires the standalone claim and session lock before beginning creation.
-rust/crates/local-log/src/site.rs	create_registered	shell	Acquires the claim for registered_profile and clones its cache lock into the session when site_w40_step::exclusive requires it.
-rust/crates/local-log/src/site.rs	created	shell	Finishes a directory or simulated creation and reports AlreadyExists for an existing site.
-rust/crates/local-log/src/site.rs	directory	shell	names the paths of a site
-rust/crates/local-log/src/site.rs	finish	shell	publishes a creation by a rename, if site_w40_step::claiming finds it still its own
-rust/crates/local-log/src/site.rs	get	shell	reads one named file
-rust/crates/local-log/src/site.rs	guard	shell	shares the mark of the live replies unless a writer holds the images
-rust/crates/local-log/src/site.rs	guard_images	shell	takes the shared lock of the images
-rust/crates/local-log/src/site.rs	layout	shell	lists a directory; site_w40_step::observe and layout_of decide what it is
-rust/crates/local-log/src/site.rs	lock	shell	gives the images to one holder while no mark of another one lives
-rust/crates/local-log/src/site.rs	lock_images	shell	takes the exclusive lock of the images
-rust/crates/local-log/src/site.rs	locked	shell	passes on what became of a lock
-rust/crates/local-log/src/site.rs	names	shell	lists the files of a site
-rust/crates/local-log/src/site.rs	open	shell	looks for both directories and takes the lock; site_step::missing_part decides
-rust/crates/local-log/src/site.rs	open_registered	shell	Opens the published profile and takes a shared or session-long exclusive cache lock as directed by site_w40_step::exclusive before calling take.
-rust/crates/local-log/src/site.rs	present	shell	reads which entries a path has; site_step::may_hold decides of its creation
-rust/crates/local-log/src/site.rs	private_dir	shell	makes one directory with fixed owner-only access
-rust/crates/local-log/src/site.rs	private_file	shell	opens with fixed owner-only access
-rust/crates/local-log/src/site.rs	publication_name	shell	strips the suffix of a staged file
-rust/crates/local-log/src/site.rs	published	shell	checks readiness and names the directory selected by site_step::missing_part
-rust/crates/local-log/src/site.rs	put	shell	writes one file whole and passes on each failure
-rust/crates/local-log/src/site.rs	remove	shell	removes one file and syncs its directory
-rust/crates/local-log/src/site.rs	require_ready	shell	reads the layout and words the answer of site_w40_step::opening
-rust/crates/local-log/src/site.rs	sighted	shell	Reads each entry’s type, name and file size and delegates directory and empty file names to directory_named and file_named.
-rust/crates/local-log/src/site.rs	take	shell	Rechecks readiness under the image lock and syncs the site and image directories.
-rust/crates/local-log/src/site.rs	unless	shell	reads the kind of a failure; site_step::must_stop decides
 rust/crates/log/src/append_capacity.rs	acknowledge	shell	records demand and passes one timestamp and the same claim to the totals, window and pacing steps under the state lock
 rust/crates/log/src/append_capacity.rs	can_dispatch	shell	Passes the caller’s in-flight group and byte counts to Pace::admits under the capacity lock.
 rust/crates/log/src/append_capacity.rs	claim	shell	takes both locks and wraps an admitted Occupied claim in the permit that owns it

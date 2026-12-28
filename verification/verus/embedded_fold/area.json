@@ -46,7 +46,9 @@
     "proof::fold_step::due": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::check_member_floor": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::clock_move": "rust/crates/embedded/src/fold_step.rs",
-    "proof::fold_step::write_times": "rust/crates/embedded/src/fold_step.rs"
+    "proof::fold_step::write_times": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::sweeps_fewer": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::fewer_rows": "rust/crates/embedded/src/fold_step.rs"
   },
   "controls": {
     "embedded_retained": {
@@ -589,6 +591,40 @@
         {
           "file": "rust/crates/embedded/src/fold_step.rs",
           "function": "write_times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_sweeps_fewer_forgets_the_record": {
+      "defect": "A sweep whose record is too large fails for good.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "request || memory || record\n}",
+          "replace": "request || memory\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "sweeps_fewer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_fewer_rows_divides_one": {
+      "defect": "A sweep of one row goes on with none.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "if rows > 1 { Some(rows / 2) }",
+          "replace": "if rows > 0 { Some(rows / 2) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "fewer_rows",
           "category": "postcondition not satisfied"
         }
       ]

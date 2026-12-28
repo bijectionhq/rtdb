@@ -1834,6 +1834,7 @@ rust/crates/client/src/window.rs	w39_c08_steps	verus	keep	r-w1-core	W39-C08: Pur
 rust/crates/client/src/window/window_w39_step.rs	w39_c08_steps	verus	keep	r-w1-core	W39-C08: Pure decisions for the logins and order keys of an account, the window and the outages of a feed, the pages of an archive sweep, the objects beside a head and the stored values of a series. (w39_c08_steps)	design	active
 rust/crates/client/src/window_step.rs	w39_c08_steps	verus	keep	r-w1-core	W39-C08: Pure decisions for the logins and order keys of an account, the window and the outages of a feed, the pages of an archive sweep, the objects beside a head and the stored values of a series. (w39_c08_steps)	design	active
 rust/crates/codec-derive/Cargo.toml	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
+rust/crates/codec-derive/Cargo.toml	embedded_record	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active
 rust/crates/codec-derive/Cargo.toml	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
 rust/crates/codec-derive/Cargo.toml	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
 rust/crates/codec-derive/Cargo.toml	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
@@ -1844,6 +1845,7 @@ rust/crates/codec-derive/src/codec_step.rs	w18_c10_steps	verus	keep	r-w1-core	W1
 rust/crates/codec-derive/src/codec_step.rs	w24_c10_steps	verus	keep	r-w1-core	W24-C10: Pure steps for gossip answers, publication contributions, derived tags, definition histories and family reads. (w24_c10_steps)	design	active
 rust/crates/codec-derive/src/derive_step.rs	w24_c10_steps	verus	keep	r-w1-core	W24-C10: Pure steps for gossip answers, publication contributions, derived tags, definition histories and family reads. (w24_c10_steps)	design	active
 rust/crates/codec-derive/src/lib.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
+rust/crates/codec-derive/src/lib.rs	embedded_record	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active
 rust/crates/codec-derive/src/lib.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
 rust/crates/codec-derive/src/lib.rs	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
 rust/crates/codec-derive/src/lib.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
@@ -2620,8 +2622,12 @@ rust/crates/embedded/src/journal/object.rs	w32_c05_steps	verus	keep	r-w1-core	W3
 rust/crates/embedded/src/limits_step.rs	w32_c01_steps	verus	keep	r-w1-core	W32-C01: Embedded capabilities and admission under the append and checkpoint image limits. (w32_c01_steps)	design	active
 rust/crates/embedded/src/local.rs	embedded_fold	verus	keep	r-w1-core	Admission, replay and retention decisions of the embedded transaction fold.	inferred	active
 rust/crates/embedded/src/local.rs	w32_c01_steps	verus	keep	r-w1-core	W32-C01: Embedded capabilities and admission under the append and checkpoint image limits. (w32_c01_steps)	inferred	active
+rust/crates/embedded/src/log.rs	embedded_log	verus	keep	r-w1-core	What the log of an embedded database takes, replays, compacts and settles (embedded_log)	inferred	active
+rust/crates/embedded/src/log/log_step.rs	embedded_log	verus	keep	r-w1-core	What the log of an embedded database takes, replays, compacts and settles (embedded_log)	design	active
 rust/crates/embedded/src/maintenance.rs	w39_c10_steps	verus	keep	r-w1-core	W39-C10: Pure decisions for shared change streams, wakes, placements, the maintenance of embedded images, decoded rows and the slices of a schema image. (w39_c10_steps)	inferred	active
 rust/crates/embedded/src/maintenance/maintenance_step.rs	w39_c10_steps	verus	keep	r-w1-core	W39-C10: Pure decisions for shared change streams, wakes, placements, the maintenance of embedded images, decoded rows and the slices of a schema image. (w39_c10_steps)	design	active
+rust/crates/embedded/src/record.rs	embedded_record	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	inferred	active
+rust/crates/embedded/src/record/record_step.rs	embedded_record	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active
 rust/crates/embedded/src/reference.rs	embedded_fold	verus	keep	r-w1-core	Admission, replay and retention decisions of the embedded transaction fold.	inferred	active
 rust/crates/embedded/src/registered.rs	embedded_fold	verus	keep	r-w1-core	Admission, replay and retention decisions of the embedded transaction fold.	inferred	active
 rust/crates/embedded/src/registered.rs	w32_c01_steps	verus	keep	r-w1-core	W32-C01: Embedded capabilities and admission under the append and checkpoint image limits. (w32_c01_steps)	inferred	active
@@ -2646,6 +2652,8 @@ rust/crates/embedded/src/session/session_step.rs	w37_c04_steps	verus	keep	r-w1-c
 rust/crates/embedded/src/session/session_w40_step.rs	w40_c04_steps	verus	keep	r-w1-core	W40-C04: Pure decisions for registries of derivations, embedded submissions and pages, births, late erases, replayed spatial pages, owner pages of the feed and ended heads. (w40_c04_steps)	design	active
 rust/crates/embedded/src/sim_fs.rs	w37_c02_steps	verus	retire	r-w1-core	source deleted, area w37_c02_steps keeps its other files: the embedded log no longer brings its own simulated file system	inferred	retired
 rust/crates/embedded/src/sim_fs/sim_fs_step.rs	w37_c02_steps	verus	retire	r-w1-core	source deleted, area w37_c02_steps keeps its other files: the embedded log no longer brings its own simulated file system	design	retired
+rust/crates/embedded/src/simulation.rs	embedded_simulation	verus	keep	r-w1-core	What a simulated machine has published, who may create or open it, and which of its calls fail (embedded_simulation)	inferred	active
+rust/crates/embedded/src/simulation/simulation_step.rs	embedded_simulation	verus	keep	r-w1-core	What a simulated machine has published, who may create or open it, and which of its calls fail (embedded_simulation)	design	active
 rust/crates/embedded/src/submission.rs	w37_c04_steps	verus	keep	r-w1-core	The session reports uncertainty unless the submission failure rules out a decision.	design	active
 rust/crates/embedded/src/submission.rs	w40_c04_steps	verus	keep	r-w1-core	Retry classification uses the same submission failure and undecided cases as the session.	design	active
 rust/crates/embedded/src/upkeep.rs	w39_c02_steps	verus	keep	r-w1-core	W39-C02: Pure decisions for interest hubs, shared feeds, table views, failover orders, upkeep pauses and head annexes. (w39_c02_steps)	inferred	active
@@ -4511,6 +4519,7 @@ rust/crates/frame-evidence/src/frame_header/coordinates.rs	birth_image	verus	ret
 rust/crates/frame-evidence/src/frame_header/coordinates.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
 rust/crates/frame-evidence/src/frame_header/coordinates.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
 rust/crates/frame-evidence/src/frame_header/decision_kind.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
+rust/crates/frame-evidence/src/frame_header/decision_kind.rs	embedded_record	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active
 rust/crates/frame-evidence/src/frame_header/decision_kind.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header [rtdb-history]	inferred	active
 rust/crates/frame-evidence/src/frame_header/decision_kind.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history [rtdb-history]	inferred	active
 rust/crates/frame-evidence/src/frame_header/header.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
@@ -7065,12 +7074,17 @@ rust/crates/scalar/src/big_endian.rs	cut_line	verus	keep	r-w1-core	the order of 
 rust/crates/tx-contract/src/writer_admission.rs	scope_verdict	verus	keep	r-w1-core	A closing standing preserves the writer scope, suspension fence and retirement frontier. (scope_verdict)	inferred	active
 rust/crates/tx-contract/src/writer_admission/scope_step.rs	scope_verdict	verus	keep	r-w1-core	A closing standing preserves the writer scope, suspension fence and retirement frontier. (scope_verdict)	inferred	active
 rust/crates/tx-contract/src/writer_admission/seat_grant.rs	scope_verdict	verus	keep	r-w1-core	A closing standing preserves the writer scope, suspension fence and retirement frontier. (scope_verdict)	inferred	active
+rust/crates/value/src/codec.rs	embedded_record	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active
+rust/crates/value/src/codec/codec_step.rs	embedded_record	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active
+rust/crates/value/src/framing.rs	embedded_record	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active
+rust/crates/value/src/record_field.rs	embedded_record	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active
 rust/crates/value/src/timestamp.rs	cut_line	verus	keep	r-w1-core	Timestamp of the production timed cut.	design	active
 rust/crates/storage-encoding/src/coord/cut.rs	cut_line	verus	keep	r-w1-core	Production database identity and cut carrying the version.	design	active
 rust/crates/storage-encoding/src/coord/basis.rs	cut_line	verus	keep	r-w1-core	Typed log identities, database basis bytes and order within one log.	design	active
 rust/crates/scalar/src/big_endian.rs	decided_once	verus	keep	r-w1-core	Shared input of decided_once: big-endian words of fixed width	inferred	active
 rust/crates/scalar/src/big_endian.rs	decision_encoding	verus	keep	r-w10-system	Shared input of decision_encoding: big-endian words of fixed width	inferred	active
 rust/crates/scalar/src/big_endian.rs	der_form	verus	keep	r-w10-system	what is decided of a key, a certificate and a signature is told by their one DER form [crypto]	design	active
+rust/crates/scalar/src/big_endian.rs	embedded_record	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active
 rust/crates/scalar/src/big_endian.rs	entity_handle	verus	keep	r-w1-core	Shared input of entity_handle: big-endian words of fixed width	inferred	active
 rust/crates/scalar/src/big_endian.rs	event_page	verus	keep	r-w4-query	RTDB.Read.PageBytes EVENT-PAGE-1..3: the columns of a page name each row's operation, its own document and its position as they were written	design	active
 rust/crates/scalar/src/big_endian.rs	event_time	verus	keep	r-w1-core	RTDB.Core.Span inter and RTDB.Core.Temporal project: the interval, the event position, the origin bytes, the log cutoff and the timestamp step that ship (event_time)	design	active
@@ -23033,3 +23047,21 @@ verification/verus/zone_way_out/laws.rs	-	verus	keep	r-w4-query	ZONE-WAY-OUT	des
 verification/verus/zone_way_out/laws.rs	zone_way_out	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active
 verification/verus/zone_way_out/proof.rs	-	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active
 verification/verus/zone_way_out/proof.rs	zone_way_out	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active
+verification/verus/embedded_log/area.json	-	verus	keep	r-w1-core	What the log of an embedded database takes, replays, compacts and settles (embedded_log)	design	active
+verification/verus/embedded_log/area.json	embedded_log	verus	keep	r-w1-core	What the log of an embedded database takes, replays, compacts and settles (embedded_log)	design	active
+verification/verus/embedded_log/laws.rs	-	verus	keep	r-w1-core	What the log of an embedded database takes, replays, compacts and settles (embedded_log)	design	active
+verification/verus/embedded_log/laws.rs	embedded_log	verus	keep	r-w1-core	What the log of an embedded database takes, replays, compacts and settles (embedded_log)	design	active
+verification/verus/embedded_log/proof.rs	-	verus	keep	r-w1-core	What the log of an embedded database takes, replays, compacts and settles (embedded_log)	design	active
+verification/verus/embedded_log/proof.rs	embedded_log	verus	keep	r-w1-core	What the log of an embedded database takes, replays, compacts and settles (embedded_log)	design	active
+verification/verus/embedded_record/area.json	-	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active
+verification/verus/embedded_record/area.json	embedded_record	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active
+verification/verus/embedded_record/laws.rs	-	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active
+verification/verus/embedded_record/laws.rs	embedded_record	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active
+verification/verus/embedded_record/proof.rs	-	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active
+verification/verus/embedded_record/proof.rs	embedded_record	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active
+verification/verus/embedded_simulation/area.json	-	verus	keep	r-w1-core	What a simulated machine has published, who may create or open it, and which of its calls fail (embedded_simulation)	design	active
+verification/verus/embedded_simulation/area.json	embedded_simulation	verus	keep	r-w1-core	What a simulated machine has published, who may create or open it, and which of its calls fail (embedded_simulation)	design	active
+verification/verus/embedded_simulation/laws.rs	-	verus	keep	r-w1-core	What a simulated machine has published, who may create or open it, and which of its calls fail (embedded_simulation)	design	active
+verification/verus/embedded_simulation/laws.rs	embedded_simulation	verus	keep	r-w1-core	What a simulated machine has published, who may create or open it, and which of its calls fail (embedded_simulation)	design	active
+verification/verus/embedded_simulation/proof.rs	-	verus	keep	r-w1-core	What a simulated machine has published, who may create or open it, and which of its calls fail (embedded_simulation)	design	active
+verification/verus/embedded_simulation/proof.rs	embedded_simulation	verus	keep	r-w1-core	What a simulated machine has published, who may create or open it, and which of its calls fail (embedded_simulation)	design	active

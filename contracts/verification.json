@@ -5632,6 +5632,18 @@
       "status": "unproved"
     },
     {
+      "id": "verus/embedded_log",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/embedded_record",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/embedded_simulation",
+      "status": "unproved"
+    },
+    {
       "id": "verus/end_run",
       "status": "unproved"
     },

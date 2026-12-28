@@ -351,7 +351,7 @@ struct Holders {
 impl ImageTurns {
     pub(crate) fn lock(&self) -> io::Result<Session> {
         let mut held = self.0.lock();
-        if held.exclusive.strong_count() + held.shared.strong_count() > 0 { return Err(AlreadyOpen.into()); }
+        if !site_step::may_take(held.exclusive.strong_count(), held.shared.strong_count()) { return Err(AlreadyOpen.into()); }
         let turn = Arc::new(());
         held.exclusive = Arc::downgrade(&turn);
         Ok(turn)
@@ -359,7 +359,7 @@ impl ImageTurns {
 
     pub(crate) fn guard(&self) -> io::Result<Session> {
         let mut held = self.0.lock();
-        if held.exclusive.strong_count() > 0 { return Err(AlreadyOpen.into()); }
+        if !site_step::may_share(held.exclusive.strong_count()) { return Err(AlreadyOpen.into()); }
         if let Some(turn) = held.shared.upgrade() { return Ok(turn); }
         let turn = Arc::new(());
         held.shared = Arc::downgrade(&turn);
