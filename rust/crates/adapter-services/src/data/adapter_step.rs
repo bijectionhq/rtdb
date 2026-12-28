@@ -248,3 +248,22 @@ fn a_history_hold_requires_both_bounds_and_keeps_its_class() {
     assert_eq!(pin_hold(Some(0), None, "durable"), None);
     assert_eq!(pin_hold(None, None, "read"), None);
 }
+
+/// Only evidence for the requested commit can be signed, and destruction needs attestation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> requested != recorded,
+    requested == recorded && attested ==> out == Some(destroyed),
+    requested == recorded && !attested ==> out == Some(pending),
+))]
+pub(crate) fn erasure_status<T>(requested: u64, recorded: u64, attested: bool, destroyed: T, pending: T) -> Option<T> {
+    if requested != recorded { return None; }
+    if attested { Some(destroyed) } else { Some(pending) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn destruction_evidence_is_bound_to_the_requested_commit() {
+    assert_eq!(erasure_status(4, 5, true, "destroyed", "pending"), None);
+    assert_eq!(erasure_status(4, 4, false, "destroyed", "pending"), Some("pending"));
+    assert_eq!(erasure_status(4, 4, true, "destroyed", "pending"), Some("destroyed"));
+}

@@ -2167,7 +2167,7 @@ rust/crates/adapter-services/src/data/adapter.rs	database_id	shell	gives back wh
 rust/crates/adapter-services/src/data/adapter.rs	database_name	shell	gives back what it holds
 rust/crates/adapter-services/src/data/adapter.rs	deliver_read	shell	Checks the delivery grant before reporting failed work and hands the view to the reply stream.
 rust/crates/adapter-services/src/data/adapter.rs	erase_status	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	erase_status_bound	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
+rust/crates/adapter-services/src/data/adapter.rs	erase_status_bound	shell	Reads the requested operation, forwards ancestor evidence and signs the status admitted by erasure_status for the same position.
 rust/crates/adapter-services/src/data/adapter.rs	erased_evidence	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	erased_frame_time	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	erased_late	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step

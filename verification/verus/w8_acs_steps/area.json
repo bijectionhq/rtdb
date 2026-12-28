@@ -15,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::adapter_step::erasure_status": "rust/crates/adapter-services/src/data/adapter_step.rs",
     "proof::adapter_step::pin_hold": "rust/crates/adapter-services/src/data/adapter_step.rs",
     "proof::adapter_step::all_place_series_admitted": "rust/crates/adapter-services/src/data/adapter_step.rs",
     "proof::adapter_step::count_redemption_invalid_witness": "rust/crates/adapter-services/src/data/adapter_step.rs",
@@ -89,6 +90,11 @@
     "proof::pool_heads_step::fenced_batch": "rust/crates/cell/src/lifecycle/pool_heads_step.rs"
   },
   "controls": {
+    "adapter_erasure_status_defect": {
+      "defect": "A destruction attestation is signed for an earlier erasure.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/data/adapter_step.rs", "find": "if requested != recorded { return None; }", "replace": "if requested > recorded { return None; }"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/data/adapter_step.rs", "function": "erasure_status", "category": "postcondition not satisfied"}]
+    },
     "adapter_pin_hold_defect": {
       "defect": "A history hold silently resets its requested cut to zero.",
       "mutate": [{"file": "rust/crates/adapter-services/src/data/adapter_step.rs", "find": "Some((cut, expiry, class)),", "replace": "Some((0, expiry, class)),"}],
