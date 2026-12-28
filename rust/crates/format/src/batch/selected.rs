@@ -774,9 +774,8 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
         }
         DataType::Union(legs, UnionMode::Dense) => gather_union(legs, cells),
         DataType::Struct(fields) => gather_struct(fields, cells),
-        DataType::FixedSizeList(item, 2) if is_range(target) => gather_ranges(target, item, cells),
         DataType::List(item) | DataType::Map(item, _) => gather_list(target, item, cells, None),
-        DataType::FixedSizeList(item, width) => gather_list(target, item, cells, Some(*width as usize)),
+        DataType::FixedSizeList(item, width) => gather_fixed(target, item, *width, cells),
         DataType::Null => Ok(Some(Arc::new(NullArray::new(cells.len())))),
         _ => gather_scalar(target, cells),
     }
@@ -841,6 +840,14 @@ fn gather_struct(fields: &Fields, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>
         arrays.push(array);
     }
     rtdb_columnar::build_struct_array(fields.clone(), &arrays, cells.len(), valid.finish()).map(Some)
+}
+
+fn gather_fixed(target: &Field, item: &Field, width: i32, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
+    if has_width(2, width) && is_range(target) {
+        gather_ranges(target, item, cells)
+    } else {
+        gather_list(target, item, cells, Some(width as usize))
+    }
 }
 
 fn gather_ranges(target: &Field, item: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {

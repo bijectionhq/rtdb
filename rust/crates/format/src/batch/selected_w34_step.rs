@@ -47,7 +47,7 @@ pub(super) fn null_cell<T>(nullable: bool) -> Option<Option<T>> {
     if nullable { Some(None) } else { None }
 }
 
-/// Whether a value has exactly the bytes of a fixed width.
+/// Whether a byte count or a list's element count matches its declared fixed width.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> length as int == width as int))]
 pub(super) fn has_width(length: usize, width: i32) -> bool {
     width >= 0 && length == width as usize

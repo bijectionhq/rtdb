@@ -17423,6 +17423,7 @@ rust/crates/format/src/batch/selected.rs	flag_column	shell	copies each flag in i
 rust/crates/format/src/batch/selected.rs	funded	shell	a refusal of memory gives no column
 rust/crates/format/src/batch/selected.rs	gather	shell	Dispatches each Arrow storage type to its array builder.
 rust/crates/format/src/batch/selected.rs	gather_events	shell	Reserves plan_bytes, collects event columns in order, applies aliases and hands accepted cells to build_selected.
+rust/crates/format/src/batch/selected.rs	gather_fixed	shell	Uses has_width and the Arrow extension to dispatch endpoint pairs to gather_ranges and other fixed lists to gather_list.
 rust/crates/format/src/batch/selected.rs	gather_list	shell	Collects validity and child selections with padding_count and next_offset and dispatches to list_child.
 rust/crates/format/src/batch/selected.rs	gather_ranges	shell	Checks ranges_fit and copies endpoint pairs into the UTC layout with placeholders below masked ranges.
 rust/crates/format/src/batch/selected.rs	gather_runs	shell	pack_runs packs; the shell maps the width of the ends
