@@ -11030,6 +11030,7 @@ rust/crates/embedded/src/reference.rs	submit	shell	Asks the engine to decide, sa
 rust/crates/embedded/src/reference.rs	verdict	shell	maps the memory database witness verdict to the invalidation version or the next recheck time
 rust/crates/embedded/src/reference.rs	watch	shell	Registers the query dependency with the supplied scope as an unpositioned witness and wraps the result.
 rust/crates/embedded/src/reference.rs	witness_time	shell	forwards the witnessed time to the local writer
+rust/crates/embedded/src/registered.rs	check_floors	shell	Looks up member heads and translates check_member_floor verdicts to journal I/O errors.
 rust/crates/embedded/src/registered.rs	compact	shell	Checkpoints the encoded roster and marks the writer for reopen on journal error.
 rust/crates/embedded/src/registered.rs	create	shell	Encodes the founding roster, creates the family journal and recovers the member engines.
 rust/crates/embedded/src/registered.rs	engine	shell	Opens the host engine using the installation identity and token key.
@@ -11038,7 +11039,7 @@ rust/crates/embedded/src/registered.rs	live	shell	Lends a live writer through re
 rust/crates/embedded/src/registered.rs	maintain	shell	Hands the checked sample count to needs_maintenance and runs the scheduled rotation through the maintenance driver.
 rust/crates/embedded/src/registered.rs	observe	shell	Reads the installed projection or member evidence while holding the journal answer guard.
 rust/crates/embedded/src/registered.rs	open	shell	Opens the selected journal, settles any pending expectation and recovers the installed image or roster.
-rust/crates/embedded/src/registered.rs	publish	shell	Checks member floors with advances and applies evidence edits to a roster clone before append and guarded installation.
+rust/crates/embedded/src/registered.rs	publish	shell	Validates family floors, applies evidence edits to a roster clone and installs it after guarded append.
 rust/crates/embedded/src/registered.rs	recover	shell	Decodes a journal root and replays witness groups through replay_advances or checks roster root identity before rebuilding members.
 rust/crates/embedded/src/registered.rs	resume	shell	Recovers a writer awaiting reopen and lends the live instance.
 rust/crates/embedded/src/registered.rs	rotate	shell	Applies fits to host metadata and journal image sizes, then checkpoints the encoded projection.

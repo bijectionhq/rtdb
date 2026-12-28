@@ -248,3 +248,18 @@ pub(crate) fn expiry_candidate(unread: bool, exact: bool, all_ended: bool) -> bo
 pub(crate) fn due(expires: i64, now: i64) -> bool {
     expires <= now
 }
+
+pub(crate) enum FloorCheck { Missing, Ahead, Valid }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Missing) <==> (head is None),
+    (out is Ahead) <==> (head matches Some(at) && target > at),
+    (out is Valid) <==> (head matches Some(at) && target <= at),
+))]
+pub(crate) fn check_member_floor(head: Option<u64>, target: u64) -> FloorCheck {
+    match head {
+        None => FloorCheck::Missing,
+        Some(at) if advances(target, at) => FloorCheck::Ahead,
+        Some(_) => FloorCheck::Valid,
+    }
+}

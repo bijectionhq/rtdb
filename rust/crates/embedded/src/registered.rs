@@ -226,6 +226,19 @@ struct Family {
 }
 
 impl Family {
+    fn check_floors(&self, floors: BTreeMap<Id, Version>) -> io::Result<()> {
+        use fold_step::FloorCheck;
+        for (id, target) in floors {
+            let head = self.members.get(&id).map(|member| member.cut().basis.position());
+            match fold_step::check_member_floor(head, target.0) {
+                FloorCheck::Missing => return Err(io::ErrorKind::NotFound.into()),
+                FloorCheck::Ahead => return Err(io::ErrorKind::InvalidInput.into()),
+                FloorCheck::Valid => {}
+            }
+        }
+        Ok(())
+    }
+
     fn recover(journal: Box<dyn Journal>) -> io::Result<Self> {
         let mut roster: Roster = decode(journal.root().1)?;
         journal.replay(&mut |_, bytes| {
@@ -287,10 +300,7 @@ impl Linked {
         &mut self, metadata: Vec<u8>, edits: BTreeMap<(Id, u64), Option<Arc<[u8]>>>, floors: BTreeMap<Id, Version>,
     ) -> io::Result<()> {
         let live = self.live()?;
-        for (id, target) in floors {
-            let member = live.members.get(&id).ok_or(io::ErrorKind::NotFound)?;
-            if fold_step::advances(target.0, member.cut().basis.position()) { return Err(io::ErrorKind::InvalidInput.into()); }
-        }
+        live.check_floors(floors)?;
         let mut next = live.roster.clone();
         next.metadata = metadata;
         for (key, edit) in edits {
@@ -320,6 +330,16 @@ impl Linked {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn member_floor_requires_an_existing_member_and_a_reached_cut() {
+        use fold_step::{FloorCheck, check_member_floor};
+
+        assert!(matches!(check_member_floor(None, 0), FloorCheck::Missing));
+        assert!(matches!(check_member_floor(Some(5), 6), FloorCheck::Ahead));
+        assert!(matches!(check_member_floor(Some(5), 5), FloorCheck::Valid));
+        assert!(matches!(check_member_floor(Some(5), 4), FloorCheck::Valid));
+    }
 
     #[test]
     fn grouped_witnesses_count_only_advances_toward_rotation() {

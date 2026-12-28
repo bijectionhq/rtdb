@@ -45,7 +45,8 @@
     "proof::fold_step::floor_clamp": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::floor_target": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::expiry_candidate": "rust/crates/embedded/src/fold_step.rs",
-    "proof::fold_step::due": "rust/crates/embedded/src/fold_step.rs"
+    "proof::fold_step::due": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::check_member_floor": "rust/crates/embedded/src/fold_step.rs"
   },
   "controls": {
     "embedded_retained": {
@@ -537,6 +538,23 @@
         {
           "file": "rust/crates/embedded/src/fold_step.rs",
           "function": "due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_check_member_floor": {
+      "defect": "An absent family member admits a floor publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "None => FloorCheck::Missing",
+          "replace": "None => FloorCheck::Valid"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "check_member_floor",
           "category": "postcondition not satisfied"
         }
       ]
