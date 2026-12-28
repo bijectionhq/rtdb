@@ -75,7 +75,6 @@
       ],
       "require": {
         "omitted login rules match no user-list or OIDC account": "AuthConfig::UserList\\s+\\{\\s+users,\\s+rules:\\s+rules\\(fields\\.sequence\\(\"rules\"\\)\\?\\)\\?,\\s+grants\\s+\\}[\\s\\S]*?rules:\\s+rules\\(fields\\.sequence\\(\"rules\"\\)\\?\\)\\?,[\\s\\S]*?fn\\s+rules\\(values:\\s+Option<Vec<Yaml>>\\)\\s+\\->\\s+Result<Vec<MethodRule>>\\s+\\{\\s+values\\.unwrap_or_default\\(\\)\\.into_iter\\(\\)",
-        "an absent or empty root password disables authentication": "match\\s+environment\\(\"RTDB_PASSWORD\"\\)\\.filter\\(\\|password\\|\\s+!password\\.is_empty\\(\\)\\)\\s+\\{\\s+Some\\(password\\)\\s+=>\\s+AuthConfig::SingleRootUser\\s+\\{\\s+password:\\s+Secret::new\\(password\\)\\s+\\},\\s+None\\s+=>\\s+AuthConfig::Disabled,\\s+\\}",
         "passwordless root requires explicit opt-in and excludes a password": "let\\s+insecure_local\\s+=\\s+fields\\.boolean\\(\"insecureLocal\"\\)\\?\\.unwrap_or\\(false\\);[\\s\\S]*?match\\s+\\(insecure_local,\\s+password\\)\\s+\\{\\s+\\(true,\\s+None\\)\\s+=>\\s+AuthConfig::InsecureLocalRoot,[\\s\\S]*?\\(true,\\s+Some\\(_\\)\\)\\s+=>\\s+return\\s+Err\\(invalid\\(\"SingleRootUser\\s+insecureLocal\\s+and\\s+password\\s+are\\s+mutually\\s+exclusive\"\\)\\),"
       }
     },
@@ -111,7 +110,7 @@
         "rust/crates/host/src/config/node.rs"
       ],
       "require": {
-        "disabled authentication refuses startup with any client service": "if\\s+matches!\\(self\\.auth,\\s+AuthConfig::Disabled\\)\\s+\\&\\&\\s+\\(pgwire\\.is_some\\(\\)\\s+\\|\\|\\s+grpc\\.is_some\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\"Client\\s+services\\s+require\\s+RTDB_PASSWORD\\s+or\\s+explicit\\s+authn\\s+configuration\"\\)\\);\\s+\\}",
+        "disabled authentication refuses startup with any client service": "if\\s+matches!\\(self\\.auth,\\s+AuthConfig::Disabled\\)\\s+\\&\\&\\s+\\(pgwire\\.is_some\\(\\)\\s+\\|\\|\\s+grpc\\.is_some\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\"Client\\s+services\\s+require\\s+explicit\\s+authn\\s+configuration\"\\)\\);\\s+\\}",
         "a passwordless listener requires a literal loopback address": "if\\s+matches!\\(self\\.auth,\\s+AuthConfig::InsecureLocalRoot\\)\\s+\\&\\&\\s+!address\\.is_some_and\\(\\|address\\|\\s+address\\.to_canonical\\(\\)\\.is_loopback\\(\\)\\)\\s+\\{"
       }
     },
@@ -137,6 +136,14 @@
       ],
       "require": {
         "node and follower relays validate client authentication and loopback addresses": "Role::Node\\(sections\\)\\s+=>\\s+\\{\\s+sections\\.configuration\\.validate_client_auth\\(\\)\\?;\\s+sections\\.configuration\\.require_bound_local_root_loopback\\(Some\\(sections\\.client\\)\\)\\?;\\s+sections\\.configuration\\.require_bound_local_root_loopback\\(Some\\(sections\\.peer\\)\\)\\?;\\s+\\}\\s+Role::Follower\\(sections\\)\\s+=>\\s+\\{\\s+sections\\.configuration\\.validate_client_auth\\(\\)\\?;\\s+sections\\.configuration\\.require_bound_local_root_loopback\\(Some\\(sections\\.peer\\)\\)\\?;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/config/mod.rs"
+      ],
+      "require": {
+        "omitting authn leaves client authentication disabled": "let auth = setting_step::authentication_step\\(fields\\.take\\(\"authn\"\\)\\.map\\(authentication::decode\\)\\.transpose\\(\\)\\?, AuthConfig::Disabled\\);"
       }
     },
     {
@@ -295,7 +302,7 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
-        "the node cell heads receive the cell registers without a node fallback": "let\\s+registers\\s+=\\s+DueStore::on\\(\\s*rtdb_cell_registers::registers::Registers::new\\(store\\.clone\\(\\)\\), effects\\.entropy\\(\\)\\.clone\\(\\), Some\\(domain\\.storage\\.database_secrets\\(&effects\\)\\),\\s*\\);[\\s\\S]*?HeadAccess::new\\(\\s+registers\\.clone\\(\\),"
+        "the node cell heads receive the cell registers without a node fallback": "let\\s+registers\\s+=\\s+DueStore::on\\(\\s*rtdb_cell_registers::registers::Registers::new\\(store\\.clone\\(\\)\\), effects\\.entropy\\(\\)\\.clone\\(\\),\\s*\\);[\\s\\S]*?HeadAccess::new\\(\\s+registers\\.clone\\(\\),"
       }
     },
     {
@@ -303,7 +310,7 @@
         "rust/crates/host/src/follower.rs"
       ],
       "require": {
-        "the follower cell heads receive the cell registers without a node fallback": "let\\s+registers\\s+=\\s+DueStore::on\\(\\s*rtdb_cell_registers::registers::Registers::new\\(store\\.clone\\(\\)\\), effects\\.entropy\\(\\)\\.clone\\(\\), Some\\(storage\\.database_secrets\\(&effects\\)\\),\\s*\\);[\\s\\S]*?HeadAccess::new\\(\\s+registers\\.clone\\(\\),"
+        "the follower cell heads receive the cell registers without a node fallback": "let\\s+registers\\s+=\\s+DueStore::on\\(\\s*rtdb_cell_registers::registers::Registers::new\\(store\\.clone\\(\\)\\), effects\\.entropy\\(\\)\\.clone\\(\\),\\s*\\);[\\s\\S]*?HeadAccess::new\\(\\s+registers\\.clone\\(\\),"
       }
     },
     {
