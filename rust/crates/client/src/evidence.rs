@@ -22,7 +22,7 @@ use rtdb_adapter_api::{
 use rtdb_client_api::{CommitReceipt, VerifiedCut};
 use rtdb_crypto::{PublicKey, cbor::{Reader, Writer}};
 use rtdb_domain::names::{CellName, PoolName};
-use rtdb_identity::cell_authority::CellAuthority;
+use rtdb_identity::cell_authority::{CellAuthority, EvidenceVerifier as WriterVerifier};
 use rtdb_outbound::{ClientIdentity, TransportSecurity, TrustAnchors};
 use rtdb_trust::{capability::PoolSignerSlot, receipt_namespace::OwnerId};
 use rtdb_value::{
@@ -41,7 +41,7 @@ pub use verifier::EvidenceVerifier;
 #[derive(Clone)]
 pub struct CellTrustAnchors {
     cell: CellName,
-    writers: Arc<CellAuthority>,
+    writers: Arc<dyn WriterVerifier>,
     connection_cas: TrustAnchors,
     pool_keys: Vec<PoolKey>,
     control_keys: Vec<PublicKey>,
@@ -51,8 +51,14 @@ impl CellTrustAnchors {
     /// `connection_ca_pem` holds the CAs of the cell today. `evidence_cas_pem` holds every CA that certified evidence which the
     /// cell or the caller still keeps, those of today included.
     pub fn from_pem(cell: CellName, connection_ca_pem: &[u8], evidence_cas_pem: &[u8]) -> Result<Self, Anomaly> {
-        let writers = Arc::new(CellAuthority::from_pem(connection_ca_pem, evidence_cas_pem)?);
+        let writers: Arc<dyn WriterVerifier> = Arc::new(CellAuthority::from_pem(connection_ca_pem, evidence_cas_pem)?);
         Ok(Self { cell, writers, connection_cas: TrustAnchors::from_pem(connection_ca_pem)?, pool_keys: Vec::new(), control_keys: Vec::new() })
+    }
+
+    /// Replace the writer evidence verifier, for simulated cells whose in-process keepers use an in-memory authority.
+    pub fn with_writers(mut self, writers: Arc<dyn WriterVerifier>) -> Self {
+        self.writers = writers;
+        self
     }
 
     /// Also believes this key about its pool. Add each key under which evidence was kept: a pool changes its key, and the cell

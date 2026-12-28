@@ -17,7 +17,7 @@ use rtdb_client::{
 use rtdb_effects::deterministic::{Consultation, DeterministicEffects, FaultPlan, ProcessIdentity, Seed, SiteFilter, StreamFault};
 use rtdb_host::{
     assemble::assemble, errors::{INVALID_NODE_CONFIG, NOT_SERVED}, handle::HostHandle,
-    memory::{MEMORY_CELL, MemoryMedia}, spec::{LocalListener, Role},
+    memory::{MEMORY_CELL, MemoryMedia}, spec::Role,
 };
 use rtdb_log::memory::{KeeperMedia, SimDiskFaults};
 use rtdb_net::faulty::Faulty;
@@ -116,10 +116,9 @@ struct Process {
 }
 
 impl Process {
-    async fn serving(&self) -> Result<()> {
+    async fn serving(&self) -> Result<rtdb_host::driver::Addresses> {
         tokio::time::timeout(WITHIN, self.host.lifecycle().serving()).await
-            .map_err(|_| unavailable("Host startup timed out"))??;
-        Ok(())
+            .map_err(|_| unavailable("Host startup timed out"))?
     }
 
     async fn drain(&mut self) -> Result<()> {
@@ -147,7 +146,8 @@ fn anchors(media: &MemoryMedia) -> Result<CellTrustAnchors> {
         pem.push(b'\n');
     }
     pem.extend_from_slice(b"-----END CERTIFICATE-----\n");
-    CellTrustAnchors::from_pem(CellName::try_from(MEMORY_CELL.to_owned())?, &pem, &pem)
+    Ok(CellTrustAnchors::from_pem(CellName::try_from(MEMORY_CELL.to_owned())?, &pem, &pem)?
+        .with_writers(media.evidence_verifier()))
 }
 
 async fn start_control(media: &MemoryMedia, auth: &AuthConfig) -> Result<Process> {
@@ -158,12 +158,20 @@ async fn start_control(media: &MemoryMedia, auth: &AuthConfig) -> Result<Process
     Ok(Process { host, driver: tokio::spawn(driver.run()), _cache: None })
 }
 
-/// Starts the serving node whose local listener is `address`.
+/// Starts the serving node whose TLS client listener is `address`.
 async fn start_node(media: &MemoryMedia, auth: &AuthConfig, address: SocketAddr) -> Result<Process> {
     let cache = tempfile::tempdir().map_err(|e| unavailable(&e.to_string()))?;
     let mut spec = media.embedded_node_spec(cache.path(), 512 << 20, std::time::UNIX_EPOCH)?;
     let Role::Node(node) = &mut spec.role else { return Err(invalid("Expected serving node")) };
-    node.local = Some(LocalListener::new(None, Some(address))?);
+    node.client = address;
+    node.local = None;
+    node.configuration = rtdb_host::config::NodeConfiguration::from_engine(
+        rtdb_host::config::yaml::parse_yaml(&format!(
+            "compactor: {{threads: 0}}\ndatabaseAdminPrincipals: [{{kind: local, realm: {MEMORY_CELL}, subject: {ROOT_USERNAME}, incarnation: 00000000-0000-0000-0000-000000000000}}]"
+        ))?,
+        std::time::UNIX_EPOCH,
+    )?;
+    node.configuration.pgwire = None;
     node.configuration.grpc = Some(rtdb_host::config::GrpcSettings { flight_sql: None, ..Default::default() });
     node.configuration.auth = auth.clone();
     node.pool_class = Some(rtdb_cell_registers::pool_class::PoolClass::parse("data")?);
@@ -172,20 +180,25 @@ async fn start_node(media: &MemoryMedia, auth: &AuthConfig, address: SocketAddr)
 }
 
 /// Waits until `process` serves and `control` can place a database in its pool.
-async fn placeable(control: &Process, process: &Process, effects: &rtdb_effects::Effects) -> Result<()> {
-    process.serving().await?;
+async fn placeable(control: &Process, process: &Process, effects: &rtdb_effects::Effects) -> Result<rtdb_net::NetAddress> {
+    let addresses = process.serving().await?;
+    let client = addresses.client.ok_or_else(|| unavailable("Node has no client listener"))?;
     let pool = process.host.pool().ok_or_else(|| unavailable("Node has no pool"))?;
     tokio::time::timeout(WITHIN, control.host.wait_for_pool_capacity(pool, &**effects.wall())).await
-        .map_err(|_| unavailable("No placement capacity"))
+        .map_err(|_| unavailable("No placement capacity"))?;
+    Ok(client)
 }
 
 fn endpoint(
-    media: &MemoryMedia, anchors: &CellTrustAnchors, effects: &rtdb_effects::Effects, consultation: &Consultation, address: SocketAddr,
+    media: &MemoryMedia, anchors: &CellTrustAnchors, effects: &rtdb_effects::Effects, consultation: &Consultation,
+    address: rtdb_net::NetAddress,
 ) -> Result<Endpoint> {
     let evidence = HandleEvidence::account(anchors.clone(), ROOT_USERNAME, rtdb_auth::AccountIncarnation::ROOT.as_bytes());
     let client = ProcessIdentity::new(format!("client-{address}"));
     let network = Arc::new(Faulty::new(media.network(), consultation.clone(), client.clone()));
-    let origin = Origin::loopback(network, address)?;
+    let origin = Origin::tls_at(
+        network, address, &format!("{POOL}.memory.localhost"), anchors.tls(None), effects.wall().clone(),
+    )?;
     let connections = Arc::new(Connections::new(&origin, Effects {
         clock: effects.monotonic().clone(), entropy: effects.entropy().clone(),
     })?);
@@ -220,9 +233,9 @@ pub fn run<T>(
         }
         control.serving().await?;
         let mut endpoints = Vec::new();
-        for (address, process) in &processes {
-            placeable(&control, process, &effects).await?;
-            endpoints.push(endpoint(&media, &anchors, &effects, &consultation, *address)?);
+        for (_, process) in &processes {
+            let client_addr = placeable(&control, process, &effects).await?;
+            endpoints.push(endpoint(&media, &anchors, &effects, &consultation, client_addr)?);
         }
         let mut cluster = Cluster { media, endpoints };
         let result = scenario(&cluster).await;

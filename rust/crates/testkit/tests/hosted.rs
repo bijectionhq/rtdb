@@ -1,7 +1,11 @@
 use std::num::NonZeroU16;
 use rtdb_client::{
     admin::CreateDatabase,
-    api::{CommitProver, Database, DatabaseId, ReadRequest, Verify},
+    api::{
+        CommitProver, Database, DatabaseId, Decision, LogId, Mutation, ReadRequest, RetryIdentity, Submit, Verify,
+        model::{ColumnDef, ColumnType, TableDef, TableName, Value},
+        submit::{PutRow, Term},
+    },
 };
 
 #[test]
@@ -10,6 +14,29 @@ fn hosted_cut_survives_a_keeper_restart_and_a_client_partition() {
         let [first, second] = cell.endpoints() else { panic!("expected two endpoints") };
         let order = CreateDatabase { database: DatabaseId([7; 16]), name: "ledger".into(), statement: [9; 32] };
         let database = first.create(&order).await?;
+        let table = TableName::new("app", "ledger").expect("table name");
+        let write = Submit {
+            database_id: LogId::of(order.database).bytes(),
+            retry_key: RetryIdentity::perpetual_digest([3; 32])?,
+            guards: vec![], within: None, fence_lineage: None, blinding: None,
+            ops: vec![
+                Mutation::Define(TableDef {
+                    table: table.clone(),
+                    columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+                    indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+                }),
+                Mutation::Put {
+                    table,
+                    row: PutRow {
+                        id: vec![1], place: b"one".to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+                        columns: [("text".into(), Term::Value(Value::Utf8("entry".into())))].into(),
+                    },
+                },
+            ],
+        };
+        let Decision::Applied(_) = database.submit(&write).await.expect("initial write") else {
+            panic!("initial write was not applied")
+        };
         let read = ReadRequest { verify: Verify::Certified, ..Default::default() };
         let at = database.read(&read).await?.cut;
         let version = at.basis.version();

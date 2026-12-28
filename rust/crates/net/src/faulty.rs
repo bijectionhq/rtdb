@@ -115,6 +115,8 @@ fn wrap_stream(mut stream: NetStream, consultation: Consultation, process: Proce
         clock: stream.monotonic.clone(),
         consultation,
         process,
+        read_stalled: false,
+        write_stalled: false,
     }));
     stream.inner = Box::new(SimWire::new(stream.inner, consulted));
     stream
@@ -127,23 +129,39 @@ struct Consulted {
     clock: Arc<dyn Monotonic>,
     consultation: Consultation,
     process: ProcessIdentity,
+    read_stalled: bool,
+    write_stalled: bool,
 }
 
 impl WireFaults for Consulted {
     fn step(&mut self, op: WireOp, _offered: usize) -> WireStep {
-        let name = match op {
-            WireOp::Read => "read",
-            WireOp::Write => "write",
+        let (name, stalled) = match op {
+            WireOp::Read => ("read", &mut self.read_stalled),
+            WireOp::Write => ("write", &mut self.write_stalled),
         };
         let site = StreamSite::new("network", name, self.peer_label.clone());
         match self.consultation.consult_stream(&self.process, &site) {
-            StreamDecision::Proceed => WireStep::Whole,
-            StreamDecision::Fragment(max_bytes) => WireStep::Fragment(NonZeroUsize::new(max_bytes).unwrap_or(NonZeroUsize::MIN)),
-            StreamDecision::Delay(within) => {
-                let clock = self.clock.clone();
-                WireStep::Stall(Box::pin(async move { clock.sleep(within).await }))
+            StreamDecision::Proceed => {
+                *stalled = false;
+                WireStep::Whole
             }
-            StreamDecision::Sever => WireStep::Reset,
+            StreamDecision::Fragment(max_bytes) => {
+                *stalled = false;
+                WireStep::Fragment(NonZeroUsize::new(max_bytes).unwrap_or(NonZeroUsize::MIN))
+            }
+            StreamDecision::Delay(within) => {
+                if std::mem::replace(stalled, true) {
+                    *stalled = false;
+                    WireStep::Whole
+                } else {
+                    let clock = self.clock.clone();
+                    WireStep::Stall(Box::pin(async move { clock.sleep(within).await }))
+                }
+            }
+            StreamDecision::Sever => {
+                *stalled = false;
+                WireStep::Reset
+            }
         }
     }
 }

@@ -1,9 +1,11 @@
 //! Lazy gRPC channels share the admitted origin, injected network and TLS identity.
 
-use std::{fmt, net::SocketAddr, sync::Arc, time::Duration};
+use std::{fmt, io, net::SocketAddr, sync::Arc, time::Duration};
 
-use rtdb_net::Network;
+use bijection_effects::WallClock;
+use rtdb_net::{NetAddress, Network};
 use rtdb_value::error::Result;
+use rustls::pki_types::UnixTime;
 use tonic::transport::{Channel, Uri};
 
 use crate::{
@@ -12,6 +14,21 @@ use crate::{
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+struct WallTimeProvider(Arc<dyn WallClock>);
+
+impl fmt::Debug for WallTimeProvider {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("WallTimeProvider")
+    }
+}
+
+impl rustls::time_provider::TimeProvider for WallTimeProvider {
+    fn current_time(&self) -> Option<UnixTime> {
+        let micros = u64::try_from(self.0.now().as_micros()).ok()?;
+        Some(UnixTime::since_unix_epoch(Duration::from_micros(micros)))
+    }
+}
 
 #[derive(Clone)]
 pub struct GrpcOrigin {
@@ -33,6 +50,46 @@ impl GrpcOrigin {
             return Err(egress_denied("A secure gRPC origin requires HTTPS and verified TLS"));
         }
         Self::of(network, destination, security)
+    }
+
+    /// TLS origin over `network` dialing `address` and validating certificates against `wall` and `server_name`.
+    pub fn tls_at(
+        network: Arc<dyn Network>,
+        address: NetAddress,
+        server_name: &str,
+        security: TransportSecurity,
+        wall: Arc<dyn WallClock>,
+    ) -> Result<Self> {
+        if let Some(socket) = address.as_tcp()
+            && !plaintext_connection_admitted(true, socket.ip().is_loopback())
+        {
+            return Err(egress_denied("Only a loopback or memory address is reached by network address"));
+        }
+        let (base_config, name) = security.build_rustls_config(server_name)?;
+        let mut tls_config = (*base_config).clone();
+        tls_config.alpn_protocols = vec![b"h2".to_vec()];
+        tls_config.time_provider = Arc::new(WallTimeProvider(wall));
+        let tls_config = Arc::new(tls_config);
+        let destination = Destination::parse_http("http://127.0.0.1:1")?;
+        let origin = destination.uri()?;
+        let policy = bijection_outbound::EgressPolicy {
+            hosts: vec![crate::HostRule::Exact(destination.host().into())],
+            ports: vec![destination.port()],
+            allow_private: true,
+            allow_loopback: true,
+            allow_http: true,
+        };
+        let clock = network.monotonic().clone();
+        let client = bijection_outbound::HttpClient::with_dialer(policy, None, clock, move |within: Duration| {
+            let (network, address, tls_config, name) = (
+                Arc::clone(&network), address.clone(), Arc::clone(&tls_config), name.clone(),
+            );
+            async move {
+                let stream = network.dial(&address, within).await.map_err(io::Error::other)?;
+                stream.secure_client(name, tls_config, within).await.map_err(io::Error::other)
+            }
+        }).map_err(crate::errors::outbound)?;
+        Ok(Self { client, origin })
     }
 
     pub fn loopback(network: Arc<dyn Network>, address: SocketAddr) -> Result<Self> {

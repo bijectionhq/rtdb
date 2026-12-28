@@ -20,8 +20,8 @@
   }},
   "censusClientRoots": [true],
   "compactor": {"threads": true},
-  "databaseAdminPrincipals": [true],
-  "databaseCreatePrincipals": [true],
+  "databaseAdminPrincipals": [{"kind": true, "realm": true, "issuer": true, "subject": true, "incarnation": true}],
+  "databaseCreatePrincipals": [{"kind": true, "realm": true, "issuer": true, "subject": true, "incarnation": true}],
   "defaultTz": true,
   "diskCache": {"path": true, "maxSizeBytes": true, "maxSizeRatio": true},
   "domainStorage": {

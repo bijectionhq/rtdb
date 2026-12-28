@@ -70,6 +70,14 @@ impl Origin {
     pub fn loopback(network: Arc<dyn Network>, address: SocketAddr) -> Result<Self, Anomaly> {
         GrpcOrigin::loopback(network, address).map(Self)
     }
+
+    /// A TLS endpoint validated on `wall` under `server_name`, for simulated cells.
+    pub fn tls_at(
+        network: Arc<dyn Network>, address: rtdb_net::NetAddress, server_name: &str, tls: TransportSecurity,
+        wall: Arc<dyn bijection_effects::WallClock>,
+    ) -> Result<Self, Anomaly> {
+        GrpcOrigin::tls_at(network, address, server_name, tls, wall).map(Self)
+    }
 }
 
 fn refused(message: &str) -> Anomaly { Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message) }

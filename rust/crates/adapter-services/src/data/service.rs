@@ -986,9 +986,9 @@ impl RtdbService {
                     let follower = routing.certified_follower(DatabaseId(index.basis.database_id()), fanout, admitted.origin()).await.map_err(pre)?;
                     return Ok(ReadPlaced::Peer(follower, Some(index)));
                 }
-                None => self.reader(admitted, name, writer_epoch, at).await?,
+                None => self.reader(admitted, name, writer_epoch, at, want_signed_cut).await?,
             },
-            ReadPath::Open => self.reader(admitted, name, writer_epoch, at).await?,
+            ReadPath::Open => self.reader(admitted, name, writer_epoch, at, want_signed_cut).await?,
         };
         Ok(placed_to_read_placed(placed))
     }
@@ -1109,8 +1109,11 @@ impl RtdbService {
     /// Routes a caller-bounded read or a read using the writer's catalog path.
     /// Through pool ingress, a caller-bounded read may use a followed handle here or be relayed to a follower.
     async fn reader(
-        &self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>, at: ReadCut,
+        &self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>, at: ReadCut, want_signed_cut: bool,
     ) -> Result<Placed<ReadCall>, Status> {
+        if want_signed_cut {
+            return self.at_writer(admitted, name, writer_epoch).await;
+        }
         let (exact, at_least) = reader_bounds(at);
         let ReadConsistency::Bounded(read) = ReadConsistency::of(writer_epoch, exact, at_least) else {
             return self.at_writer(admitted, name, writer_epoch).await;
@@ -1533,9 +1536,9 @@ impl RtdbService {
                 let request = Request::from_parts(metadata, extensions, scan);
                 let mut answer = self.statements()?.changes(request).await?;
                 let witness = if peer {
-                    let witness = relay_witness(answer.metadata())?;
+                    let witness = relay_witness(answer.metadata());
                     answer.metadata_mut().remove(DELEGATION_HEADER);
-                    Some(witness)
+                    witness
                 } else { None };
                 return Ok(answer.map(|frames| frames.map_ok(move |arrow| Delivery {
                     reply: v1::ChangesFrame { frame: Some(v1::changes_frame::Frame::Arrow(arrow)) },

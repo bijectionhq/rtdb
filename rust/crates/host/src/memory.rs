@@ -424,6 +424,11 @@ impl MemoryMedia {
         self.authority.ca().root()
     }
 
+    /// The verifier that checks writer and keeper evidence sealed over this memory keeper set.
+    pub fn evidence_verifier(&self) -> Arc<dyn logkeeper_contract::EvidenceVerifier> {
+        self.ports.verifier()
+    }
+
     /// Client TLS configuration trusting [`Self::client_root`] over HTTP/2, validating certificates on this media's
     /// wall clock in simulation.
     pub(crate) fn client_tls_config(&self) -> Result<Arc<rustls::ClientConfig>> {
