@@ -14,7 +14,7 @@ use rtdb_ipc::{
     admission_step::{checked_allocation_add, checked_allocation_mul},
     buffer_layout::LayoutFault,
     funded::sole_grant,
-    read::{normalize_message_null_counts, stream_batch_header, validate_decimal_metadata},
+    read::{normalize_message_null_counts, read_schema_header, stream_batch_header, validate_decimal_metadata},
     read_step::{flat_field_matches, flat_nulls_match, flat_shape_matches, flat_validity_fits},
 };
 
@@ -53,7 +53,7 @@ struct UploadSchema {
 
 impl UploadSchema {
     fn decode(header: &[u8], grant: &mut MemoryReservation) -> Result<Self, FlightDecodeError> {
-        let schema = super::read_schema_header(header).map_err(FlightDecodeError::Admission)?;
+        let schema = read_schema_header(header).map_err(FlightDecodeError::Admission)?;
         let bytes = retained_stream_schema_bound(&schema).map_err(FlightDecodeError::Admission)?;
         let reservation = grant.split_off(bytes).map_err(FlightDecodeError::Admission)?;
         Ok(Self { schema: Arc::new(schema), reservation })

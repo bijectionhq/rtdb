@@ -5177,6 +5177,39 @@
         }
       }
     },
+    "rust/crates/grpc-flight": {
+      "source": "563c8136302a71fe8ee0334dc7069d105a4c7e7c9e7a5d20e464000843a62200",
+      "functions": {
+        "rust/crates/grpc-flight/src/arrow_step.rs": {
+          "23": "rtdb_grpc_flight::arrow::arrow_step::sum",
+          "30": "rtdb_grpc_flight::arrow::arrow_step::product",
+          "37": "rtdb_grpc_flight::arrow::arrow_step::field_size",
+          "44": "rtdb_grpc_flight::arrow::arrow_step::field_space",
+          "54": "rtdb_grpc_flight::arrow::arrow_step::schema_with_field",
+          "64": "rtdb_grpc_flight::arrow::arrow_step::schema_base",
+          "71": "rtdb_grpc_flight::arrow::arrow_step::array_space",
+          "78": "rtdb_grpc_flight::arrow::arrow_step::stream_space",
+          "85": "rtdb_grpc_flight::arrow::arrow_step::writes_parameters",
+          "92": "rtdb_grpc_flight::arrow::arrow_step::needs_schema_owner"
+        },
+        "rust/crates/grpc-flight/src/flight_step.rs": {
+          "35": "rtdb_grpc_flight::flight::flight_step::header_charge",
+          "47": "rtdb_grpc_flight::flight::flight_step::body_charge",
+          "55": "rtdb_grpc_flight::flight::flight_step::buffer_charge",
+          "67": "rtdb_grpc_flight::flight::flight_step::column_charge",
+          "79": "rtdb_grpc_flight::flight::flight_step::node_charge",
+          "91": "rtdb_grpc_flight::flight::flight_step::whole_dictionary",
+          "99": "rtdb_grpc_flight::flight::flight_step::names_dictionary",
+          "110": "rtdb_grpc_flight::flight::flight_step::flat_columns",
+          "121": "rtdb_grpc_flight::flight::flight_step::bitmap_bytes",
+          "130": "rtdb_grpc_flight::flight::flight_step::has_validity",
+          "143": "rtdb_grpc_flight::flight::flight_step::least_offsets",
+          "160": "rtdb_grpc_flight::flight::flight_step::whole_offsets",
+          "168": "rtdb_grpc_flight::flight::flight_step::holds_layout",
+          "176": "rtdb_grpc_flight::flight::flight_step::is_uncounted"
+        }
+      }
+    },
     "rust/crates/guidance": {
       "source": "74e28a21467d43bd5dbe4f1cb9a580fdeffeccc427be431e431b048a6ad9a9b8",
       "functions": {
