@@ -1,7 +1,7 @@
 // What a reader of another table concludes from a definition.
 
 use crate::keyed::{
-    Ordered, Rows, Shown, Tables, alter, between, change_one, defined_entry, map_probe, map_replace, only, owned, picked, rejected,
+    Ordered, Rows, Shown, Stored, Tables, alter, between, change_one, defined_entry, map_probe, map_replace, only, owned, picked, rejected,
 };
 use std::collections::BTreeMap;
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
@@ -52,6 +52,58 @@ pub proof fn ordered_search<K: Ordered, V, M: Shown<K, V>, T: Fn(&K, &V) -> bool
         assert(j < stop);
         assert(map.held(k) == Some(*entries[j].1));
         assert(call_ensures(test, entries[j], false));
+    }
+}
+
+/// A stored-key view reads entries through the caller's owned, borrowed or paired names.
+spec fn reads_as<S, K: Stored<S>, V, M: Shown<K, V>>(map: M, entries: Map<S, V>) -> bool {
+    forall|key: K| #[trigger] map.held(key) == {
+        let name = <K as Stored<S>>::stored(key);
+        if entries.contains_key(name) { Some(entries[name]) } else { None }
+    }
+}
+
+/// A borrowed probe at the converted key yields the caller's entry, including absence.
+proof fn persistent_get<S, K: Stored<S>, V, M: Shown<K, V>>(
+    map: M, entries: Map<S, V>, key: K, name: S, found: Option<&V>,
+)
+    requires
+        reads_as::<S, K, V, M>(map, entries),
+        name == <K as Stored<S>>::stored(key),
+        match found {
+            Some(value) => entries.contains_key(name) && entries[name] == *value,
+            None => !entries.contains_key(name),
+        },
+    ensures map.held(key) == owned(found),
+{
+}
+
+/// Both insert and remove displace the old value and change only this name.
+/// The persistent collection supplies the effect in stored keys, including the returned value.
+proof fn persistent_edit<S, K: Stored<S>, V, M: Shown<K, V>>(
+    before: M, after: M, entries: Map<S, V>, key: K, name: S, made: Option<V>, displaced: Option<V>,
+)
+    requires
+        reads_as::<S, K, V, M>(before, entries),
+        name == <K as Stored<S>>::stored(key),
+        displaced == if entries.contains_key(name) { Some(entries[name]) } else { None },
+        reads_as::<S, K, V, M>(after, match made {
+            Some(value) => entries.insert(name, value),
+            None => entries.remove(name),
+        }),
+    ensures
+        displaced == before.held(key),
+        only(before, after, key, made),
+{
+    assert forall|other: K| #[trigger] after.held(other)
+        == defined_entry(key, other, before.held(other), made) by {
+        <K as Stored<S>>::same_name(key, other);
+        let probe = <K as Stored<S>>::stored(other);
+        assert(before.held(other) == if entries.contains_key(probe) { Some(entries[probe]) } else { None });
+        match made {
+            Some(value) => { assert(entries.insert(name, value)[name] == value); },
+            None => { assert(!entries.remove(name).contains_key(name)); },
+        }
     }
 }
 
