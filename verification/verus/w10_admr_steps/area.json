@@ -55,7 +55,8 @@
     "proof::domain_step::pick_cold_offload_stop": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
     "proof::domain_step::cold_offload_oldest_admitted": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
     "proof::domain_step::section_failure_already_recorded": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
-    "proof::domain_step::captured_take_outcome": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
+    "proof::domain_step::capture_first": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
+    "proof::domain_step::captured_result": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
     "proof::domain_step::root_is_registered": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
     "proof::domain_step::root_missing_is_collected": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
     "proof::domain_step::cold_offload_gate": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
@@ -751,19 +752,53 @@
         }
       ]
     },
-    "w10_domain_captured_take_drops_record_on_err": {
-      "defect": "captured_take_outcome returns EmptyErr instead of EmptyOk.",
+    "w10_domain_capture_overwrites_first": {
+      "defect": "A second offer replaces the first publication even though the builder was stopped.",
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
-          "find": "    } else if built_ok {\n        CapturedOutcome::EmptyOk",
-          "replace": "    } else if built_ok {\n        CapturedOutcome::EmptyErr"
+          "find": "if slot.is_some() { return false; }",
+          "replace": "if slot.is_some() { *slot = Some(record); return false; }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
-          "function": "captured_take_outcome",
+          "function": "capture_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_domain_captured_take_drops_record_on_err": {
+      "defect": "The interruption of the builder discards its captured publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
+          "find": "Some(publication) => Ok(Some(publication)),",
+          "replace": "Some(publication) => match built { Ok(()) => Ok(Some(publication)), Err(error) => Err(error) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
+          "function": "captured_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_domain_empty_build_swallows_failure": {
+      "defect": "A failed build with no publication is reported as an empty success.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
+          "find": "            Err(error) => Err(error),",
+          "replace": "            Err(_) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
+          "function": "captured_result",
           "category": "postcondition not satisfied"
         }
       ]

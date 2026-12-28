@@ -70691,7 +70691,8 @@
         "rtdb_maintenance::jobs::domain::cold_erasure::cold_erasure_step::staged": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
         "rtdb_maintenance::jobs::domain::cold_erasure::cold_erasure_step::successor": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
         "rtdb_maintenance::jobs::domain::cold_erasure::cold_erasure_step::target": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
-        "rtdb_maintenance::jobs::domain::domain_step::captured_take_outcome": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
+        "rtdb_maintenance::jobs::domain::domain_step::capture_first": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
+        "rtdb_maintenance::jobs::domain::domain_step::captured_result": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
         "rtdb_maintenance::jobs::domain::domain_step::classify_job_refusal": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
         "rtdb_maintenance::jobs::domain::domain_step::classify_removal_report": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
         "rtdb_maintenance::jobs::domain::domain_step::cold_offload_gate": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
@@ -71406,11 +71407,23 @@
           "find": "admitted >= last || (after <= admitted && last <= through)",
           "replace": "admitted >= last || last <= through"
         },
-        "w10_domain_captured_take_drops_record_on_err": {
-          "function": "rtdb_maintenance::jobs::domain::domain_step::captured_take_outcome",
+        "w10_domain_capture_overwrites_first": {
+          "function": "rtdb_maintenance::jobs::domain::domain_step::capture_first",
           "file": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
-          "find": "    } else if built_ok {\n        CapturedOutcome::EmptyOk",
-          "replace": "    } else if built_ok {\n        CapturedOutcome::EmptyErr"
+          "find": "if slot.is_some() { return false; }",
+          "replace": "if slot.is_some() { *slot = Some(record); return false; }"
+        },
+        "w10_domain_captured_take_drops_record_on_err": {
+          "function": "rtdb_maintenance::jobs::domain::domain_step::captured_result",
+          "file": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
+          "find": "Some(publication) => Ok(Some(publication)),",
+          "replace": "Some(publication) => match built { Ok(()) => Ok(Some(publication)), Err(error) => Err(error) },"
+        },
+        "w10_domain_empty_build_swallows_failure": {
+          "function": "rtdb_maintenance::jobs::domain::domain_step::captured_result",
+          "file": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
+          "find": "            Err(error) => Err(error),",
+          "replace": "            Err(_) => Ok(None),"
         },
         "w10_domain_cold_offload_gate_ignores_cancel": {
           "function": "rtdb_maintenance::jobs::domain::domain_step::cold_offload_gate",

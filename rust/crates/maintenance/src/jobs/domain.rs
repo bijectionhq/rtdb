@@ -52,8 +52,8 @@ mod domain_step;
 mod domain_w29_step;
 mod index_planning;
 use domain_step::{
-    CapturedOutcome, ColdOffloadGate, ExecuteFinalize, RefusalAction, RemovalReportKind,
-    RemovalStageKind, captured_take_outcome, classify_job_refusal, classify_removal_report,
+    ColdOffloadGate, ExecuteFinalize, RefusalAction, RemovalReportKind,
+    RemovalStageKind, capture_first, captured_result, classify_job_refusal, classify_removal_report,
     cold_offload_gate, cold_offload_oldest_admitted, cold_offload_table_within_limit,
     finalize_job_execution, measured_rate_is_slow, offload_run_masked, owed_read_within_budget,
     pick_cold_offload_stop, root_is_registered, root_missing_is_collected,
@@ -324,10 +324,9 @@ struct Captured { record: Mutex<Option<PublishRecord>>, stop: CancellationToken 
 impl DerivedPublisher for Captured {
     async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {
         let mut captured = self.record.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if captured.is_some() {
+        if !capture_first(&mut captured, record) {
             return Err(Anomaly::from_code(crate::errors::CAPTURED, "The job has its publication"));
         }
-        *captured = Some(record);
         self.stop.cancel();
         Ok(Decision::Applied)
     }
@@ -339,12 +338,7 @@ impl Captured {
     /// The captured publication, whatever the builder made of its interruption after it.
     fn take(self, built: Result<()>) -> Result<Option<PublishRecord>> {
         let record = self.record.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
-        match (captured_take_outcome(record.is_some(), built.is_ok()), record, built) {
-            (CapturedOutcome::Recorded, Some(record), _) => Ok(Some(record)),
-            (CapturedOutcome::EmptyOk, _, _) => Ok(None),
-            (CapturedOutcome::EmptyErr, _, Err(error)) => Err(error),
-            (_, record, _) => Ok(record),
-        }
+        captured_result(record, built)
     }
 }
 

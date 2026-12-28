@@ -23893,7 +23893,7 @@ rust/crates/maintenance/src/jobs/domain.rs	plan_compactions	shell	thin domain-jo
 rust/crates/maintenance/src/jobs/domain.rs	planned_mark	shell	copies the ledger mark into its wire form
 rust/crates/maintenance/src/jobs/domain.rs	pruning_plan	shell	thin domain-jobs wrapper delegating pure refusal, removal-standing, cold-offload, and execution decisions to domain_step/section_step/offload_step
 rust/crates/maintenance/src/jobs/domain.rs	publication	shell	thin domain-jobs wrapper delegating pure refusal, removal-standing, cold-offload, and execution decisions to domain_step/section_step/offload_step
-rust/crates/maintenance/src/jobs/domain.rs	publish_derived	shell	thin domain-jobs wrapper delegating pure refusal, removal-standing, cold-offload, and execution decisions to domain_step/section_step/offload_step
+rust/crates/maintenance/src/jobs/domain.rs	publish_derived	shell	Captured locks the slot, reports a rejected capture_first and cancels the builder on acceptance. Planned forwards the record with its root and ledger mark.
 rust/crates/maintenance/src/jobs/domain.rs	read_owed	shell	loads the tables of the files that were not read and passes each to read_owed_table
 rust/crates/maintenance/src/jobs/domain.rs	read_owed_table	shell	reads the owed files of one table; first_refused_row decides which are refused
 rust/crates/maintenance/src/jobs/domain.rs	receipt_work	shell	thin domain-jobs wrapper delegating pure refusal, removal-standing, cold-offload, and execution decisions to domain_step/section_step/offload_step
@@ -23919,7 +23919,7 @@ rust/crates/maintenance/src/jobs/domain.rs	section_storage	shell	thin domain-job
 rust/crates/maintenance/src/jobs/domain.rs	select_table_cold_offload	shell	thin domain-jobs wrapper delegating pure refusal, removal-standing, cold-offload, and execution decisions to domain_step/section_step/offload_step
 rust/crates/maintenance/src/jobs/domain.rs	slow_rate	shell	domain_w29_step::judges_rate and domain_step::measured_rate_is_slow decide
 rust/crates/maintenance/src/jobs/domain.rs	stage_cold_successor	shell	thin domain-jobs wrapper delegating pure refusal, removal-standing, cold-offload, and execution decisions to domain_step/section_step/offload_step
-rust/crates/maintenance/src/jobs/domain.rs	take	shell	thin domain-jobs wrapper delegating pure refusal, removal-standing, cold-offload, and execution decisions to domain_step/section_step/offload_step
+rust/crates/maintenance/src/jobs/domain.rs	take	shell	Captured passes the unlocked record and build result to captured_result. Picked tracks cold_offload_oldest_admitted and appends the input and run together.
 rust/crates/maintenance/src/jobs/domain.rs	witnessed_lo	shell	takes the lower time of the head of the root, if there is one; open callees: root_catalog (this file)
 rust/crates/maintenance/src/jobs/domain/cold_erasure.rs	build_cold_erasure	shell	finds the owed manifest and reads its lines; ColdEraseSettlement::settle decides whether every line is proved
 rust/crates/maintenance/src/jobs/domain/cold_erasure.rs	cold_erasure_requests	shell	builds one request for each manifest that is owed

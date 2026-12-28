@@ -45,16 +45,6 @@ pub enum RemovalReportKind {
     None,
 }
 
-/// Outcome of `Captured::take`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum CapturedOutcome {
-    Recorded,
-    EmptyOk,
-    EmptyErr,
-}
-
 /// Precondition gate for `DomainJobs::build_cold_offload`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -258,20 +248,30 @@ pub fn section_failure_already_recorded(
     has_held && (held_has_row || !new_has_row)
 }
 
-/// Decides `Captured::take` from whether a publication was captured and whether the builder succeeded.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Recorded <==> has_record,
-        out is EmptyOk <==> (!has_record && built_ok),
-        out is EmptyErr <==> (!has_record && !built_ok),
+/// Only the first publication stops the builder. A later one leaves the first intact.
+#[cfg_attr(verus_keep_ghost, verus_spec(accepted => ensures
+    accepted <==> (*old(slot) is None),
+    *final(slot) == if *old(slot) is None { Some(record) } else { *old(slot) },
 ))]
-pub fn captured_take_outcome(has_record: bool, built_ok: bool) -> CapturedOutcome {
-    if has_record {
-        CapturedOutcome::Recorded
-    } else if built_ok {
-        CapturedOutcome::EmptyOk
-    } else {
-        CapturedOutcome::EmptyErr
+pub(super) fn capture_first<T>(slot: &mut Option<T>, record: T) -> bool {
+    if slot.is_some() { return false; }
+    *slot = Some(record);
+    true
+}
+
+/// A captured publication survives the interruption it requested.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    record is Some ==> out == Ok(record),
+    record is None && built is Ok ==> out == Ok(None),
+    record is None ==> (built matches Err(error) ==> out == Err(error)),
+))]
+pub(super) fn captured_result<T, E>(record: Option<T>, built: Result<(), E>) -> Result<Option<T>, E> {
+    match record {
+        Some(publication) => Ok(Some(publication)),
+        None => match built {
+            Ok(()) => Ok(None),
+            Err(error) => Err(error),
+        },
     }
 }
 
@@ -338,4 +338,24 @@ pub fn offload_run_masked(
     admitted_version: u64,
 ) -> bool {
     has_inherited_cap || (has_fork_edge && admitted_version == 0)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::{capture_first, captured_result};
+
+    #[test]
+    fn only_the_first_publication_survives_builder_interruption() {
+        let mut slot = None;
+        assert!(capture_first(&mut slot, 7));
+        assert!(!capture_first(&mut slot, 8));
+        assert_eq!(captured_result(slot, Err(42)), Ok(Some(7)));
+        assert_eq!(captured_result(slot, Ok::<(), i32>(())), Ok(Some(7)));
+    }
+
+    #[test]
+    fn without_a_publication_the_builder_result_is_preserved() {
+        assert_eq!(captured_result::<u8, _>(None, Err(42)), Err(42));
+        assert_eq!(captured_result::<u8, i32>(None, Ok(())), Ok(None));
+    }
 }
