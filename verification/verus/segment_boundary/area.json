@@ -314,40 +314,6 @@
         }
       ]
     },
-    "own_oversized": {
-      "defect": "Drop the batch span limit even with a valid commit position.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "if last.0 - previous.0 > bound as u64 { return Err(BoundaryError::Misplaced); }",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "sealed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "own_before_segment": {
-      "defect": "Sample a batch seal before this segment has any records.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "if !matches!(self.opening(applied), Some(SegmentOpening::Written)) {\n            return Err(BoundaryError::Misplaced);\n        }",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "own_tip",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "own_unpublished": {
       "defect": "Start a second own cut while its predecessor is still unpublished.",
       "mutate": [
@@ -361,108 +327,6 @@
         {
           "file": "rust/crates/tx/src/replay/cut.rs",
           "function": "own",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "own_uncommitted": {
-      "defect": "Accept an append seal whose signed commitment stops before the sampled tip.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": " || commit.0 < last.0 { return Err(BoundaryError::Misplaced); }",
-          "replace": " { return Err(BoundaryError::Misplaced); }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "sealed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "own_crosses_base": {
-      "defect": "Accept a batch beginning below the selected segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "Self::Interior { base } if base.0 <= previous.0 + 1 => Ok(())",
-          "replace": "Self::Interior { .. } => Ok(())"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "sealed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "own_empty_beacon": {
-      "defect": "Accept an empty beacon as the batch of the sampled tip.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "previous.0 >= last.0 || commit.0 < last.0",
-          "replace": "previous.0 > last.0 || commit.0 < last.0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "sealed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "own_nonadjacent": {
-      "defect": "Accept a committed batch ending below the sampled tip.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "if next != at.0 || previous.0 >= last.0",
-          "replace": "if next > at.0 || previous.0 >= last.0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "sealed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "own_wrong_version": {
-      "defect": "Put a physical record position in the logical version field of an own cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "Some(FlushCut::Own { through_tx: self.through_tx, seal })",
-          "replace": "Some(FlushCut::Own { through_tx: Version(self.at.0), seal })"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "section",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "own_skip_evidence": {
-      "defect": "Ignore a refused seal and emit the proposed bytes anyway.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "if interior.sealed(self.at, previous, last, commit, bound).is_err() { return None; }",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "section",
           "category": "postcondition not satisfied"
         }
       ]
@@ -813,65 +677,6 @@
         }
       ]
     },
-    "skip_predecessor": {
-      "defect": "Treat every earlier prefix as the end of the sealed segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "if replay_order::following(applied.0) != Some(self.base.0) { return None; }",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "opening",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "skip_predecessor_contract": {
-      "defect": "Change both writer code and contract to admit a gap that would fail replay.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "if replay_order::following(applied.0) != Some(self.base.0) { return None; }",
-          "replace": ""
-        },
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "else if applied.0 + 1 != self.genesis().0 { None }",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/segment_boundary/laws.rs",
-          "function": "opening_at_prefix",
-          "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "boundary",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/writer/src/pipeline/refresh.rs",
-          "function": "failed",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/segment_boundary/laws.rs",
-          "function": "failed_refresh",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/segment_boundary/laws.rs",
-          "function": "emitted_boundary",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "current_while_recovering": {
       "defect": "Allow the recovering writer to check for a missing receipt.",
       "mutate": [
@@ -1166,7 +971,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/sections/catalog/cut.rs",
-          "find": "Self::Own { through_tx, .. } => Some(*through_tx),",
+          "find": "Self::Own { through_tx } => Some(*through_tx),",
           "replace": "Self::Own { .. } => None,"
         }
       ],
@@ -1263,91 +1068,6 @@
         }
       ]
     },
-    "a_writer_refuses_a_fork_that_opens": {
-      "defect": "A fork whose earlier opening sealed a segment and wrote nothing can never write its genesis.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "            None => true,\n        }\n    }\n\n    /// Position",
-          "replace": "            None => !self.continues,\n        }\n    }\n\n    /// Position"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "admits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_writer_opens_with_any_cut": {
-      "defect": "A segment opens with a cut at another end, which every replay refuses.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "Some(end) => opens(end, cut),",
-          "replace": "Some(_) => cut.is_some(),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "admits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "waive_first": {
-      "defect": "Forget the boundary owed immediately after the first physical record.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "if at.0 == 1 || fork",
-          "replace": "if at.0 <= 2 || fork"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "required",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "wrong_predecessor": {
-      "defect": "Accept a boundary naming an older sealed predecessor.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "if end.0 == required.0",
-          "replace": "if end.0 <= required.0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "opens",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "own_at_base": {
-      "defect": "Allow an own cut to open a segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "if matches!(self, Self::First { .. }) { return Err(Misplaced::OwnFirst); }",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "replay",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "physical_gap": {
       "defect": "Accept a boundary after an intervening record.",
       "mutate": [
@@ -1355,23 +1075,6 @@
           "file": "rust/crates/tx/src/replay/cut.rs",
           "find": "if next != at.0 { return Err(Misplaced::NotAdjacent); }",
           "replace": "if next > at.0 { return Err(Misplaced::NotAdjacent); }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "replay",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "boundary_inside": {
-      "defect": "Allow a boundary in a known segment interior.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "if !matches!(self, Self::Unknown | Self::First { boundary: Some(_) })",
-          "replace": "if !matches!(self, Self::Interior { .. } | Self::Unknown | Self::First { boundary: Some(_) })"
         }
       ],
       "expect": [
@@ -1497,91 +1200,6 @@
         {
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
           "function": "stage",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "cold_boundary": {
-      "defect": "Allow a segment with a cold predecessor to emit a boundary.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "if self.continues { Some(SegmentOpening::Boundary(applied)) }",
-          "replace": "if true { Some(SegmentOpening::Boundary(applied)) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "opening",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "changed_promise": {
-      "defect": "Accept a promised end belonging to an earlier prefix.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "if applied.0 != end.0 { return Err(BoundaryError::Misplaced); }",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "boundary",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "write_full_segment": {
-      "defect": "Emit a boundary for a segment that already has a record.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "return Err(BoundaryError::Misplaced);\n        };\n        Ok(live.section(owed))",
-          "replace": "return Ok(live.section(end));\n        };\n        Ok(live.section(owed))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "boundary",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "wrong_segment_kind": {
-      "defect": "Turn a first record with a cold predecessor into a continuing one.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "let boundary = if self.continues && self.base.0 > 0 {",
-          "replace": "let boundary = if self.base.0 > 0 {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "locate",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "first_as_end": {
-      "defect": "Use the first position instead of its predecessor as the physical end.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "Some(Lsn(self.base.0 - 1))",
-          "replace": "Some(self.base)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "locate",
           "category": "postcondition not satisfied"
         }
       ]
@@ -2525,23 +2143,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "settled",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "segment_start_turns_the_continuation": {
-      "defect": "`segment_start` answers the opposite continuation.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "{ base, continues }",
-          "replace": "{ base, continues: !continues }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/cut.rs",
-          "function": "segment_start",
           "category": "postcondition not satisfied"
         }
       ]

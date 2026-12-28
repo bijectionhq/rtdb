@@ -28385,6 +28385,13 @@
           "replace": "(Some(a), Some(b)) => if b > a { Some(b) } else { Some(a) },",
           "defect": "Names the later of two commits as the first that is no erase."
         },
+        "a_replaced_writer_has_the_seat": {
+          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::has_seat",
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "Some(seated) => seated == epoch,",
+          "replace": "Some(seated) => seated >= epoch,",
+          "defect": "Says that a writer still has the seat after a later one took it."
+        },
         "a_park_beyond_the_cut_is_at_it": {
           "function": "rtdb_cell_registers::records::database_standing::database_standing_step::is_parked_at",
           "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
