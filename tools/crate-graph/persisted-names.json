@@ -857,7 +857,6 @@
    "rtdb.identity/invalid-certificate",
    "rtdb.identity/issuance",
    "rtdb.identity/issuance-refused",
-   "rtdb.identity/keeper-placement",
    "rtdb.identity/key",
    "rtdb.identity/key-algorithm",
    "rtdb.identity/local-ca",
@@ -2237,7 +2236,6 @@
    "retired/",
    "roots/",
    "rtdb-adapter/",
-   "rtdb-ec2-keeper/",
    "rtdb-idle-owner/",
    "rtdb-maintenance/",
    "rtdb-pool-http2/",
@@ -7990,7 +7988,6 @@
    "Cut.database_id",
    "Cut.position",
    "Evidence.Named",
-   "Items.item",
    "MoveFence.carried_standing",
    "MoveFence.predecessor"
   ],
@@ -8028,7 +8025,6 @@
    "DatabaseEnd=snake_case",
    "DatabaseOrdering=snake_case",
    "Deployment=camelCase",
-   "DescribeInstances=camelCase",
    "Dimensions=snake_case",
    "Direction=snake_case",
    "DisposalEnd=snake_case",
@@ -8053,7 +8049,6 @@
    "IdentitySource=camelCase",
    "IncorrectKind=kebab-case",
    "IngressProcess=camelCase",
-   "Instance=camelCase",
    "Interpolation=snake_case",
    "InterruptedKind=kebab-case",
    "Keepers=camelCase",
@@ -8080,7 +8075,6 @@
    "Overload=kebab-case",
    "Pgwire=camelCase",
    "PhysicalObjectPublication=snake_case",
-   "Placement=camelCase",
    "PoolBacklogPhase=snake_case",
    "PoolCeiling=snake_case",
    "PoolSigners=camelCase",
@@ -8095,7 +8089,6 @@
    "Reply=snake_case",
    "ReportedKind=snake_case",
    "Request=snake_case",
-   "Reservation=camelCase",
    "RestoreBasis=snake_case",
    "RetiredCa=camelCase",
    "RetiredObject=snake_case",
@@ -9096,7 +9089,6 @@
    "NodePool::Control",
    "NodePool::Data",
    "NodePool::Ingress",
-   "NodePool::Keeper",
    "NotFoundKind::database",
    "NotFoundKind::key-expired",
    "NotFoundKind::not-found",
@@ -9278,7 +9270,6 @@
    "PoolRole::Control",
    "PoolRole::Follower",
    "PoolRole::Ingress",
-   "PoolRole::Keeper",
    "PoolRole::Member",
    "PoolWork::Attach",
    "PoolWork::Route",
@@ -24467,6 +24458,20 @@
     "serde.variant WriterMode::Standalone"
    ],
    "reason": "The embedded journal now records shared transaction-fold Entry decisions. The retired typed-memory replication Loss and typed-engine suspension State, WriterImage and WriterMode were private to the removed engines. Local stores reset at this cutover."
+  },
+  {
+   "names": [
+    "error.code rtdb.identity/keeper-placement",
+    "key.prefix rtdb-ec2-keeper/",
+    "serde.field Items.item",
+    "serde.rename_all DescribeInstances=camelCase",
+    "serde.rename_all Instance=camelCase",
+    "serde.rename_all Placement=camelCase",
+    "serde.rename_all Reservation=camelCase",
+    "serde.variant NodePool::Keeper",
+    "serde.variant PoolRole::Keeper"
+   ],
+   "reason": "Retiring keeper enrollment from the RTDB cell CA removed the keeper roles, EC2 placement lookup and its error and key prefix. The active Logkeeper WAL pin retains LOG_FORMAT 37."
   }
  ]
 }

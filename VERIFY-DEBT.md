@@ -12891,3 +12891,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Run `python3 -B -m unittest discover -s rust/release` and `python3 dev/test_check_static.py`, then exercise tagged assembly, digest verification and rejection of missing or mismatched public contracts.
   Check the Rust callers of generic time and rate arithmetic against Layer 0 and verify the actual LogBackend integration.
   Recheck the selected public IDs and their semantics, RTDB's budget_level and traffic_lanes proofs and the affected receipt_lifetime and segment_collection evidence.
+
+- fix(storage): reconcile keeper enrollment names and the linked WAL pin (unverified)
+  The manifest-only persisted check covers 9,798 names and 56 schema families after nine identity retirements.
+  No protobuf field retired.
+  The pinned Logkeeper source at `1e02ba4444fdb8ab8c6f71ca7d86179deb7518f5` declares format 37 and the linked statement now matches it.
+  Verify the linked format through the deploy contract test and replay the identity and persisted-name mutation tests.
+  The separate release export, benchmark lock and proof pin checks above remain open.
