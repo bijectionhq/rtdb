@@ -64,6 +64,23 @@
     "proof::laws::a_late_pass_is_followed": "verification/verus/w22_c07_steps/laws.rs"
   },
   "controls": {
+    "grpc_a_prefix_is_no_larger": {
+      "defect": "Requires a decimal prefix to be strictly smaller even when it contains every digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "find": "ensures 0 <= decimal(digits.take(count)) <= decimal(digits),",
+          "replace": "ensures 0 <= decimal(digits.take(count)) < decimal(digits),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "function": "a_prefix_is_no_larger",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "grpc_missing_ingress": {
       "defect": "Admits directory requests on a direct connection.",
       "mutate": [

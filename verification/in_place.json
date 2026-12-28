@@ -55083,6 +55083,12 @@
           "find": "Some(parsed) => parsed,",
           "replace": "Some(None) => Some(interactive), Some(parsed) => parsed,"
         },
+        "grpc_a_prefix_is_no_larger": {
+          "function": "rtdb_grpc::deadline::deadline_step::a_prefix_is_no_larger",
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "find": "ensures 0 <= decimal(digits.take(count)) <= decimal(digits),",
+          "replace": "ensures 0 <= decimal(digits.take(count)) < decimal(digits),"
+        },
         "grpc_after_fragment": {
           "function": "rtdb_grpc::request_body::request_body_step::after_fragment",
           "file": "rust/crates/grpc/src/request_body_step.rs",
