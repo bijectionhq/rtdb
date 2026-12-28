@@ -42,13 +42,6 @@
     "theorem": "link_sought_publication_spec"
   },
   {
-    "name": "a_scoped_reader_sees_an_image_without_membership_evidence",
-    "file": "rust/crates/fold-persisted/src/persisted/read_demand/image.rs",
-    "find": "out == (membership == Some(true))",
-    "replace": "out == (membership != Some(false))",
-    "theorem": "link_permits_image"
-  },
-  {
     "name": "a_put_needs_no_declaration",
     "file": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
     "find": "    declared && put",

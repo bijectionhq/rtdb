@@ -428,15 +428,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_demand.rs"
-      ],
-      "require": {
-        "each scoped probe uses its own retained clock and projection": "async fn scoped_probe\\(\\s*head: \\&HeadState, storage: \\&Arc<BufferPool>, memory: \\&Arc<MemoryBudget>, scope: \\&ScopeGrant, current: Cut, position: u64,\\s*\\) \\-> Result<\\(Cut, u64\\)> \\{\\s*let basis = Basis::new\\(current\\.basis\\.database_id\\(\\), position\\);\\s*let retained = surviving_data_time\\(head, storage, basis\\.version\\(\\)\\)\\.await\\?;\\s*let system_time = search::clock\\(position, current\\.basis\\.position\\(\\), retained, rtdb_value::timestamp::Timestamp::MIN\\)\\s*\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::BASIS_UNRETAINED, \"The requested cut is no longer retained\"\\)\\)\\?;\\s*let cut = Cut \\{ basis, system_time \\};\\s*Ok\\(\\(cut, projected_basis\\(head, storage, memory, cut, scope\\)\\.await\\?\\)\\)\\s*\\}[\\s\\S]*?let current = head\\.cut\\(\\);\\s*if !search::same_scope\\(u128::from_be_bytes\\(projected\\.database_id\\(\\)\\), u128::from_be_bytes\\(current\\.basis\\.database_id\\(\\)\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FOREIGN_BASIS, \"The basis belongs to another read scope\"\\)\\);\\s*\\}\\s*let at = \\|position\\| scoped_probe\\(head, storage, memory, scope, current, position\\);",
-        "the last projected position resolves its own restore cap and never fills a gap": "let target = projected\\.position\\(\\);\\s*let last = current\\.basis\\.position\\(\\);\\s*if search::ahead\\(target, at\\(last\\)\\.await\\?\\.1\\) \\{ return Err\\(basis_ahead\\(\\)\\); \\}\\s*let \\(mut low, mut high\\) = \\(0, last\\);\\s*while let Some\\(middle\\) = search::probe\\(low, high\\) \\{\\s*\\(low, high\\) = search::narrow\\(low, high, middle, at\\(middle\\)\\.await\\?\\.1, target\\);\\s*\\}\\s*let \\(cut, number\\) = at\\(low\\)\\.await\\?;\\s*match search::resolve\\(number, target, head\\.undone_cap\\(low\\)\\) \\{\\s*search::Resolution::Gap => Ok\\(ScopedCut::Undone\\(cut\\)\\),\\s*search::Resolution::Cap\\(cap\\) => Ok\\(ScopedCut::At\\(at\\(cap\\)\\.await\\?\\.0\\)\\),\\s*search::Resolution::Here => Ok\\(ScopedCut::At\\(cut\\)\\),\\s*\\}\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/persisted/batch_times.rs"
       ],
       "require": {

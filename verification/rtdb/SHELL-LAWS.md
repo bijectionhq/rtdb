@@ -348,7 +348,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`scan-page-window-proof`](shells/scan-page-window-proof.json) | 1 | 0 | - | `frame-evidence` |
 | [`scan`](shells/scan.json) | 21 | 5 | - | `fold-core`, `fold-persisted`, `query-scan` |
 | [`scope-mail-deleted`](shells/scope-mail-deleted.json) | 1 | 1 | - | `cell`, `rust/**` |
-| [`scoped-delivery`](shells/scoped-delivery.json) | 40 | 1 | - | `adapter-feeds`, `adapter-services`, `cell`, `effects`, `fold-persisted`, `head-look`, `log`, `session`, `trust`, `writer` |
+| [`scoped-delivery`](shells/scoped-delivery.json) | 39 | 1 | - | `adapter-feeds`, `adapter-services`, `cell`, `effects`, `head-look`, `log`, `session`, `trust`, `writer` |
 | [`scoped-erase-publication`](shells/scoped-erase-publication.json) | 1 | 0 | - | `erasure` |
 | [`scoped-erase`](shells/scoped-erase.json) | 5 | 0 | - | `erasure`, `tx`, `writer` |
 | [`scoped-feed-frontier`](shells/scoped-feed-frontier.json) | 7 | 0 | - | `adapter-services`, `host`, `native-api` |
@@ -437,7 +437,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`value-wide`](shells/value-wide.json) | 7 | 0 | - | `storage-encoding` |
 | [`version-ceiling`](shells/version-ceiling.json) | 9 | 0 | - | `log` |
 | [`version-ordinal-index`](shells/version-ordinal-index.json) | 2 | 0 | - | `typed-memory`, `typed-model` |
-| [`version-time`](shells/version-time.json) | 86 | 4 | - | `**`, `adapter-feeds`, `catalog`, `fold-core`, `fold-persisted`, `format`, `history`, `maintenance`, `query-scan`, `storage-encoding`, `tx-contract`, `tx`, `writer` |
+| [`version-time`](shells/version-time.json) | 84 | 4 | - | `**`, `adapter-feeds`, `catalog`, `fold-core`, `fold-persisted`, `format`, `history`, `maintenance`, `query-scan`, `storage-encoding`, `tx-contract`, `tx`, `writer` |
 | [`view-cache`](shells/view-cache.json) | 101 | 3 | - | `adapter-feeds`, `adapter-services`, `database`, `erase-ledger`, `fold-persisted`, `host`, `log`, `native-api`, `query`, `resolve`, `session`, `writer` |
 | [`whole-stream`](shells/whole-stream.json) | 6 | 2 | - | `adapter-api`, `adapter-services`, `grpc`, `wire`, every crate |
 | [`window-pending`](shells/window-pending.json) | 51 | 0 | - | `domain`, `log`, `native-api`, `session`, `tx`, `writer` |

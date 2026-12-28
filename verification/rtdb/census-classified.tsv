@@ -14713,7 +14713,6 @@ rust/crates/fold-persisted/src/history/scoped_hold.rs	live_scoped_hold_floor	she
 rust/crates/fold-persisted/src/history/scoped_hold.rs	oldest_scoped_hold_basis	shell	folds retained positions through the minimum step
 rust/crates/fold-persisted/src/history/scoped_hold.rs	oldest_scoped_hold_floor	shell	folds all retained history floors through the minimum step
 rust/crates/fold-persisted/src/history/scoped_hold.rs	scoped_hold	shell	gives back what `get` answers for its own arguments and fields
-rust/crates/fold-persisted/src/history/scoped_hold.rs	scoped_publication_version	shell	reads a selected put and returns it only for a readable label
 rust/crates/fold-persisted/src/history/scoped_hold.rs	unavailable	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/history/settlement.rs	birth	shell	gives back what `fork_edge` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/settlement.rs	held	shell	loads each table's files and appends Held::file projections to the archived manifests
@@ -15710,15 +15709,9 @@ rust/crates/fold-persisted/src/persisted/point_routes.rs	observe	shell	adds the 
 rust/crates/fold-persisted/src/persisted/point_routes.rs	observe_block	shell	forwards every block fingerprint to Gathered::add
 rust/crates/fold-persisted/src/persisted/point_routes.rs	publish	shell	under the cache lock applies publication to complete evidence, releases the oldest charge on eviction and records the admitted total under reservation-order
 rust/crates/fold-persisted/src/persisted/read_demand.rs	basis_ahead	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/fold-persisted/src/persisted/read_demand.rs	projected	shell	gives back what `new`, `database_id`, `projected_basis` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/read_demand.rs	read_admission	shell	constructs a separate budget with the supplied byte limit and admits an empty read charge
 rust/crates/fold-persisted/src/persisted/read_demand.rs	read_with_limit	shell	gives back what `prefetch`, `read_admission` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/read_demand.rs	replay_admission	shell	passes the addressable limit to read_admission under the index-prefetch shell law
-rust/crates/fold-persisted/src/persisted/read_demand.rs	scoped_cut	shell	Applies same_scope, ahead, probe, narrow and resolve to the projection returned by each scoped_probe.
-rust/crates/fold-persisted/src/persisted/read_demand.rs	scoped_probe	shell	Reads the retained clock through search::clock and projects that exact timed cut.
-rust/crates/fold-persisted/src/persisted/read_demand.rs	source_cut	shell	unwraps the retained scoped_cut result or maps the undone position to its history refusal
-rust/crates/fold-persisted/src/persisted/read_demand.rs	unknown_number	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/fold-persisted/src/persisted/read_demand.rs	visible_to_labels	shell	selects the put document and declared column, then passes optional read-set membership to permits_image under scoped-delivery
 rust/crates/fold-persisted/src/persisted/read_set.rs	aside_of	shell	passes the call on with its own arguments
 rust/crates/fold-persisted/src/persisted/read_set.rs	batch_time	shell	one lookup, or a miss
 rust/crates/fold-persisted/src/persisted/read_set.rs	believed	shell	passes the standing versions to the check of their cells
@@ -16113,26 +16106,18 @@ rust/crates/fold-persisted/src/persisted/read_set/scan.rs	whole_rows_at_cut	shel
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	admit_iid_window	shell	past_cell_rows decides over the width; refuses an undone cut and a table that is not resident
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	batch_label	shell	hides each label but the unknown one behind the digest of the lineage
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	batch_labels	shell	reads the labels of a cell; anything that is no list of labels is the unknown label
-rust/crates/fold-persisted/src/persisted/read_set/seek.rs	batch_names	shell	any_named decides over the counts
-rust/crates/fold-persisted/src/persisted/read_set/seek.rs	batch_row_names	shell	asks meets_any for the labels of a put
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	copy_charged	shell	charges each row before it copies the list
-rust/crates/fold-persisted/src/persisted/read_set/seek.rs	counted_batches	shell	stands_by and admits_index_version choose the live batches, CountedBatches::add counts
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	exact_binary_point	shell	key_bound::is_point decides over the payload bounds
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	examine_history_header	shell	charges one row; Budget::spend decides whether it fits
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	files_at	shell	current_may_need and kept decide
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	gave	shell	notes that a key was given out
-rust/crates/fold-persisted/src/persisted/read_set/seek.rs	live_batch_names	shell	asks meets for each label of the batch
-rust/crates/fold-persisted/src/persisted/read_set/seek.rs	meets	shell	concerns decides
-rust/crates/fold-persisted/src/persisted/read_set/seek.rs	meets_any	shell	asks meets for each label of the cell
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	missing_history	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	new	shell	gives each budget the rows or the persisted blocks of its window; Budget::new states each
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	nomination_id	shell	hands on the id and names its absence
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	nominee	shell	asked decides; hands on the key bytes of the id
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	payload	shell	key_bound::payload decides over the ends of the range and the tags of the two byte types
-rust/crates/fold-persisted/src/persisted/read_set/seek.rs	projected_basis	shell	first_counted decides the range, and scoped_number the number
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	read	shell	gives back what `charge` answers for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	read_persisted	shell	gives back what `charge` answers for its own arguments and fields
-rust/crates/fold-persisted/src/persisted/read_set/seek.rs	reading	shell	gives back what `batch_label` answers for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	restore_order	shell	puts each history that `restored` gives at its place
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	retain	shell	charges one row; Budget::spend decides whether it fits
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	row_window_exhausted	shell	puts one fixed error code and its text together; its caller has already refused

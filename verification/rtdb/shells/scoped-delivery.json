@@ -11,14 +11,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_demand.rs"
-      ],
-      "require": {
-        "a projected image uses its put, declared column and read set": "pub fn visible_to_labels\\(visibility: Option<&ScopeTagColumn>, event: &StoredEvent, labels: &ScopeGrant\\) -> bool \\{\\s*let membership = event\\.operation\\.document\\(\\)\\.zip\\(visibility\\)\\s*\\.and_then\\(\\|\\(cells, column\\)\\| column\\.label\\(cells\\)\\)\\s*\\.map\\(\\|label\\| labels\\.read\\.contains\\(label\\)\\);\\s*image::permits_image\\(membership\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-feeds/src/scope_filter.rs"
       ],
       "require": {
