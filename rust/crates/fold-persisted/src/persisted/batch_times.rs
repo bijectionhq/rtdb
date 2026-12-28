@@ -138,6 +138,19 @@ pub async fn records_transaction(
     Ok(asked::after_files(asked::Evidence::Missing, requested))
 }
 
+impl Snapshot {
+    /// Whether `basis` names an applied transaction (committed or aborted) recorded in this snapshot at or below its cut.
+    pub async fn records_transaction(
+        &self,
+        storage: &Arc<BufferPool>,
+        memory: &Arc<MemoryBudget>,
+        cancellation: &CancellationToken,
+        basis: TransactionKey,
+    ) -> Result<bool> {
+        records_transaction(self, storage, memory, cancellation, basis).await
+    }
+}
+
 fn event_batch_time(operation: &StoredOperation) -> Option<i64> {
     let StoredOperation::Put(cells) = operation else { return None; };
     match cells.get(BATCH_T)? {

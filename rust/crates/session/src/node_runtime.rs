@@ -16,7 +16,7 @@ use rtdb_history::attachment::read_selector::ReadSelector;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 use tokio_util::sync::CancellationToken;
 
-use crate::{ReadCpuAllowance, StatementAdmission, connection::SessionPlacement, session::Session};
+use crate::{ReadCpuAllowance, StatementAdmission};
 
 mod config;
 mod database;
@@ -251,10 +251,6 @@ impl Node {
     /// Where this node draws identifiers and secrets from.
     pub fn entropy(&self) -> &Arc<dyn bijection_effects::Entropy> { &self.factory.entropy }
 
-    /// Opens a session on `database` for `principal`, served by this node's placement of it.
-    pub fn session(&self, database: impl Into<String>, principal: Arc<Principal>) -> Result<Session> {
-        SessionPlacement::open(self.clone(), database.into(), principal)
-    }
     /// Re-admits a retained statement's read for `principal`, into the release of one page of its answer.
     pub async fn admit_retained_statement(
         &self, read: &crate::StatementRead, principal: &Principal, cancellation: &CancellationToken,

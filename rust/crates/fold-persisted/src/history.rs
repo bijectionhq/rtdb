@@ -162,7 +162,7 @@ pub struct IndexHead {
     pub(crate) catalog: CatalogHead,
     /// The purge frontier of each closed unit this owner logged a K11 completion of (R60 RE5(a)); empty at N = 1.
     pub(crate) global_generations: GlobalGenerations,
-    owner_counters: OwnerCounterSnapshot,
+    pub(crate) owner_counters: OwnerCounterSnapshot,
     pub(crate) revocations: PrincipalRevocationCheckpoint,
     /// The versioning of this owner's kept-count carries (SHARD-v2 R60 P1 K2); empty at N = 1.
     pub(crate) live: LiveRows,

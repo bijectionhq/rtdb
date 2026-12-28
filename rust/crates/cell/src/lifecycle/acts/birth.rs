@@ -16,7 +16,6 @@ use rtdb_fold_persisted::obligations::{Disposition, EndDisposition};
 use crate::lifecycle::desk::{GenesisDatabase, IdClaim};
 use rtdb_cell_registers::ended_name::{BoundHead, NameNext, name_next};
 use rtdb_cell_registers::name::DatabaseName;
-use rtdb_history::lineage::BirthStatement;
 use rtdb_cell_registers::records::{ForkSource, LifecycleOutcome, NamedRecord, Rebuildable, RouteClaim};
 use crate::lifecycle::pool_heads::RetireOutcome;
 use crate::seat::SeatKind;
@@ -111,16 +110,6 @@ fn unborn(db: Db, unborn: Unborn<Anomaly>) -> Anomaly {
             rtdb_cell_registers::errors::ACT_OUTCOME, format!("{db}: whether the birth was published is unknown; retry"),
         ),
     }
-}
-
-/// What a create births: its history window and birth statement.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Created {
-    pub window: Duration,
-    pub access: TenantAccess,
-    /// Signed in the birth and kept for the database's life.
-    pub statement: BirthStatement,
-    pub claim: IdClaim,
 }
 
 impl LifecycleActs {
@@ -281,7 +270,7 @@ impl LifecycleActs {
         match self.publish_birth(db, Publication::Standing(name)).await {
             Ok(()) | Err(Unborn::Over) => Ok(()),
             Err(Unborn::Failed(error))
-                if birth_step::standing_publish_ignores_error(error.is_gone(), super::terminal::left_this_pool(&error)) =>
+                if birth_step::standing_publish_ignores_error(error.is_gone(), super::left_this_pool(&error)) =>
             {
                 Ok(())
             }

@@ -90,7 +90,8 @@ pub use client_input::validate_client_columns;
 pub use conform::{DeclaredBatch, DeclaredSchema, arrow_relayout_bound, conform_batch, event_relayout_bound, relayout_arrow_column, relayout_event_column};
 pub use decimal::{map_schema_fields, validate_projected_decimals};
 pub use entity_id::{EntityIdRef, read_entity_id, read_owned_entity_id};
-pub use execution::{admit_execution_value, execution_field_type, execution_type, read_execution_value, read_execution_value_as};
+pub use execution::{admit_execution_value, execution_type};
+pub use values::{execution_field_type, read_execution_value, read_execution_value_as};
 pub use read_allocation::{estimate_copy_cell_bytes, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, estimate_null_copy_cell_bytes,
     estimate_read_cell_bytes, estimate_read_schema_bytes, estimate_read_value_bytes};
 pub use read_check::{CellReadCheck, ColumnPresence, StoredCell, validate_readable_cell, validate_readable_column};

@@ -588,6 +588,45 @@ pub fn interleave_batches(
     })
 }
 
+impl FundedBatch {
+    /// Copies distinct `(batch_index, row_index)` positions from batches with identical schemas.
+    pub fn interleave_distinct_rows(
+        sources: &[&Self],
+        rows: &[(usize, usize)],
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        let first = sources.first().ok_or_else(|| {
+            Anomaly::from_code(crate::errors::INTERLEAVE, "Row selection has no input batch")
+        })?;
+        let schema = first.schema();
+        for source in sources.iter().skip(1) {
+            if source.schema() != schema {
+                return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Input batch schemas differ"));
+            }
+        }
+        let held = crate::picks::all_held(rows, sources.len(), |batch| sources.get(batch).map_or(0, |source| source.num_rows()));
+        let mut seen = std::collections::BTreeSet::new();
+        if !held || !rows.iter().all(|row| seen.insert(row)) {
+            return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Row selection contains an invalid or repeated position"));
+        }
+        drop(seen);
+        if schema.fields().is_empty() {
+            return Self::zero_columns(Arc::clone(schema), rows.len());
+        }
+        // Arrow copies a slot as it lies, also where a null hides a value.
+        crate::kernel::interleave_batches(sources, rows, memory)?.rows_only(memory)
+    }
+
+    /// Selects rows through the bounded kernel boundary (`Selection::All` and `Selection::Range` stay zero-copy).
+    pub fn select(&self, selection: &Selection, budget: &Arc<MemoryBudget>) -> Result<Self> {
+        let batch = select_batch(self, selection, budget)?;
+        Ok(match self.schema_reservation().cloned() {
+            Some(reservation) => batch.with_schema_reservation(reservation),
+            None => batch,
+        })
+    }
+}
+
 /// Computes a pre-call allocation bound for `arrow_select::filter::prep_null_mask_filter`.
 /// Allocates at most one boolean bitmap covering `mask.len()` bits plus 64-byte Arrow alignment.
 pub fn prep_null_mask_filter_bound(mask: &BooleanArray) -> Result<usize> {

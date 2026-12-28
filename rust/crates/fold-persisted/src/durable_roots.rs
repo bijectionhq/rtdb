@@ -342,7 +342,7 @@ impl ImportedRoot {
 
     /// The top page of the imported catalog, named for its owner at position zero.
     pub fn catalog_root(&self) -> rtdb_storage_encoding::object::ObjectRef {
-        crate::catalog::roots::root(self.owner, &self.root_publish)
+        crate::catalog::root_ref::root(self.owner, &self.root_publish)
     }
 
     /// The version the database's history begins at: the certified cut's, in the source's version space.

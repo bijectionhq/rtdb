@@ -74,7 +74,7 @@ impl GlobalGenerations {
     /// A key that `version` already set stays as it is, and a key set above `version` refuses the record. No admitted head
     /// reaches the refusal: `version` is the cut of the head, a checkpoint is admitted only with every generation at or
     /// below its cut ([`Self::require_through`]), the cut never falls, and a restore or a fork only drops generations.
-    pub(super) fn fold(&mut self, record: &SetGlobals, version: Version) -> Result<()> {
+    pub(crate) fn fold(&mut self, record: &SetGlobals, version: Version) -> Result<()> {
         for key in record.0.keys() {
             self.0.entry(key.clone()).or_default().enter_or_keep(version, ()).map_err(out_of_order)?;
         }
@@ -147,15 +147,6 @@ impl super::DbHead {
             .find(|defined| step::definition_reached(defined.basis.position(), through.0))
             .filter(|defined| step::live_definition(defined.definition.dropped))
             .map(|defined| defined.basis.version())
-    }
-
-    pub fn with_set_globals(&self, record: &SetGlobals) -> Result<Self> {
-        let mut next = self.clone();
-        let version = next.head().basis.version();
-        let index = next.index_mut();
-        index.admitted = record.admit(&index.admitted, &crate::catalog::roots::base_inventory())?;
-        index.global_generations.fold(record, version)?;
-        Ok(next)
     }
 }
 

@@ -19,7 +19,7 @@ use rtdb_columnar::{
 use rtdb_domain::claim::footprint::ClaimFootprint;
 pub use rtdb_plan::Schema;
 use rtdb_plan::{QualifiedTable, TableBinding};
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, DeliveryGuard, Observation, QueryAdmission, QueryBinding, QueryContext, QueryCpu, QueryCursor, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, open_source};
+use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, DeliveryGuard, Observation, QueryAdmission, QueryBinding, QueryContext, QueryCursor, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, open_source};
 use rtdb_sql::DeferredStatementSyntax;
 use rtdb_storage_encoding::coord::Cut;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::{logical::LogicalType, id::TableRef, value::Value}};
@@ -34,18 +34,9 @@ mod arrow_step;
 pub(crate) mod statement_read_step;
 
 pub use crate::delivery::{MaterializedDelivery, StatementRead};
-
-/// One admitted protocol execution, retaining the catalog pins and transaction claim collector through binding.
-pub struct StatementAdmission {
-    read: QueryAdmission,
-    claims: Option<Arc<rtdb_domain::claim::reads::ClaimReads>>,
-}
+use crate::statement_admission::StatementAdmission;
 
 impl StatementAdmission {
-    pub(crate) fn over(read: QueryAdmission) -> Self {
-        Self { read, claims: None }
-    }
-
     pub fn binding(&self) -> StatementBinding<'_> {
         StatementBinding(self.read.binding())
     }
@@ -190,17 +181,11 @@ impl<'a> StatementBinding<'a> {
 
 }
 
-/// The CPU allowance shared by statements on an enrolled read replica.
-#[derive(Clone)]
-pub struct ReadCpuAllowance(pub(crate) Arc<QueryCpu>);
-
-impl ReadCpuAllowance {
-    pub fn limited(
-        millis_per_second: u64,
-        cpu: Arc<dyn rtdb_effects::CpuMeter>,
-        monotonic: Arc<dyn bijection_effects::Monotonic>,
-    ) -> Result<Self> {
-        QueryCpu::limited(millis_per_second, cpu, monotonic).map(Self)
+impl crate::statement_batch::StatementSyntax<'_> {
+    pub fn prepare(
+        self, binding: StatementBinding<'_>, options: StatementOptions, plans: Option<&Arc<SharedPlans>>,
+    ) -> Result<PreparedSql> {
+        binding.prepare_statement(self.0, options.into_search_path(), plans)
     }
 }
 

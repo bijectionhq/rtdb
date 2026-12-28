@@ -61,6 +61,19 @@ impl ImportedRoots {
     pub fn new(cell: Cell, databases: Arc<dyn WriterDatabases>, log: ScopedLog, registers: DueStore, node: String) -> Self {
         Self { cell, databases, log, registers, node }
     }
+}
+
+impl crate::lifecycle::seats::Seats {
+    /// The replacement storage plane over this pool's storage domain and log, which a host wires as
+    /// [`crate::lifecycle::region_recovery::history::ImportedHistory`]'s root (RG-833).
+    pub fn replacement_root(&self) -> Arc<dyn ReplacementRoot> {
+        Arc::new(ImportedRoots::new(
+            self.cell().clone(), Arc::clone(self.databases()), self.pool_log().clone(), self.registers().clone(), self.node().to_owned(),
+        ))
+    }
+}
+
+impl ImportedRoots {
 
     fn realm(&self) -> Result<CellName> {
         CellName::try_from(self.cell.as_str().to_owned())

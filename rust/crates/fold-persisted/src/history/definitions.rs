@@ -25,7 +25,7 @@ pub(crate) struct Definitions {
     /// Set by a definition or a restore; a fork child starts without one.
     pub(crate) changed: Option<Basis>,
     /// What a read decoded of the typed definitions on these lines. A changed line starts an empty one.
-    pub(crate) typed: crate::typed_columns::DefinitionMemo,
+    pub(crate) typed: crate::definition_memo::DefinitionMemo,
 }
 
 impl Definitions {

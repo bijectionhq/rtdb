@@ -335,7 +335,7 @@ impl HeadState {
     /// The head of a published image: the catalog installed from `root`, the head its register snapshots record, and `live`.
     pub async fn install(root: ObjectRef, store: &Arc<UnitStore>, cache: Arc<PageCache>, live: LiveIndex, lineage_keys: LineageKeys) -> Result<Self> {
         Self::install_with(root, store, cache, live, lineage_keys, &crate::BaseHead, None, |catalog| {
-            catalog.head_image_with(&crate::BaseHead, &crate::catalog::roots::base_inventory())
+            catalog.head_image_with(&crate::BaseHead, &crate::catalog::inventory::base_inventory())
         }).await?.with_limits(HeadLimits::default())
     }
 

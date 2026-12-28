@@ -236,7 +236,7 @@ impl OwnerCounterSnapshot {
         CounterPage { counters, next, next_due_micros }
     }
 
-    pub(super) fn fold(
+    pub(crate) fn fold(
         &mut self,
         edit: &OwnerCounterEdit,
         at: Timestamp,
@@ -360,17 +360,6 @@ impl DbHead {
             )),
             CounterDecision::Settle { .. } | CounterDecision::Add { .. } => Ok(()),
         }
-    }
-
-    pub fn with_owner_counter_edit(&self, edit: &OwnerCounterEdit) -> Result<Self> {
-        let mut next = self.clone();
-        let cut = next.head();
-        let index = next.index_mut();
-        index.admitted = edit.admit(&index.admitted, &crate::catalog::roots::base_inventory())?;
-        index
-            .owner_counters
-            .fold(edit, cut.system_time, cut.basis.version())?;
-        Ok(next)
     }
 
     /// How many counters are owed to their receivers: no settlement retired or parked them.

@@ -1,8 +1,10 @@
 mod decision;
+pub(crate) mod inventory;
 mod pages;
 pub(crate) use pages::SeriesPages;
 mod placed;
 pub mod retirement;
+pub(crate) mod root_ref;
 pub mod roots;
 pub use decision::{BoundedCatalogDecision, CatalogRefusal};
 pub use placed::{placed, selects_placed};

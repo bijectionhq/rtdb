@@ -17,15 +17,13 @@ use rtdb_tx::transact::GuardedWrite;
 use rtdb_submit::submit::AdapterHandoff;
 use rtdb_submit::submit::{self as adapter, AdapterWriter};
 use rtdb_value::{
-    error::{ADAPTER_FENCED, Anomaly, Kind, Result, RouteRefusal},
+    error::{ADAPTER_FENCED, Anomaly, Result},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod submit_step;
 
-pub fn not_seat() -> Anomaly {
-    Anomaly::from_code(Kind::Route(RouteRefusal::NotSeat).code(), "The seat publishes no speculative head")
-}
+pub use super::errors::not_seat;
 
 impl super::WriterCore {
     /// Requires the fresh premises before deciding fresh work, after settling the authenticated key: a live basis

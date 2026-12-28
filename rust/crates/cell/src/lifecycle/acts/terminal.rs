@@ -27,7 +27,7 @@ use super::{drop_run, loss_run};
 use super::verbs::{over, quarantined_during};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod terminal_step;
+pub(super) mod terminal_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod terminal_w50_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -211,17 +211,6 @@ fn succession_records(name: &DatabaseName, db: Db, successor: Db, born: &super::
 
 fn loss_seal_pending(db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::LOG_BUSY, format!("The loss that {db} was born to succeed can still be sealed; retry unbound cleanup"))
-}
-
-/// Whether a read of a prepared fork's head says that the fork is on its way to its pool, there already, or ended there.
-/// A fork leaves by its attach, which publishes no move, so the pool that it left answers not-held once its route stands.
-pub(super) fn left_this_pool(error: &Anomaly) -> bool {
-    terminal_step::left_this_pool_error(
-        error.is_gone(),
-        error.is_not_here(),
-        error.moved_to().is_some(),
-        [rtdb_log::errors::MOVING, rtdb_cell_registers::errors::MOVE_IN_FLIGHT].contains(&error.code),
-    )
 }
 
 impl LifecycleActs {

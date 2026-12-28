@@ -9,7 +9,7 @@ use rtdb_plan::ControlStatement;
 use rtdb_sql::{self as sql, ExecutableSyntax};
 use rtdb_value::error::Result;
 
-use crate::{PreparedSql, connection::SessionControl, SharedPlans, StatementBinding, StatementOptions};
+use crate::{connection::SessionControl, StatementOptions};
 
 /// A grammar-checked batch whose individual statements bind when reached.
 pub struct StatementBatch<'sql>(sql::StatementBatch<'sql>);
@@ -103,15 +103,7 @@ impl BatchControl {
     }
 }
 
-pub struct StatementSyntax<'sql>(sql::DeferredStatementSyntax<'sql>);
-
-impl StatementSyntax<'_> {
-    pub fn prepare(
-        self, binding: StatementBinding<'_>, options: StatementOptions, plans: Option<&Arc<SharedPlans>>,
-    ) -> Result<PreparedSql> {
-        binding.prepare_statement(self.0, options.into_search_path(), plans)
-    }
-}
+pub struct StatementSyntax<'sql>(pub(crate) sql::DeferredStatementSyntax<'sql>);
 
 pub struct ExtendedParse<'sql>(sql::ExtendedParse<'sql>);
 

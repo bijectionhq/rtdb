@@ -3,10 +3,11 @@
 use std::collections::BTreeMap;
 
 use rtdb_history::Section;
-use rtdb_storage_encoding::schema::Schema;
 
-use crate::history::{
-    Definitions, Erasure, GlobalGenerations, IndexHead, InstantSeriesManifest, OwnerCounterSnapshot, RowAddressHistory, TextEpochs,
+use crate::schemas::{
+    COLD_ARCHIVE_INDEX_NAME, DEFINITIONS_SNAPSHOT_NAME, ERASURE_SNAPSHOT_NAME, GLOBAL_GENERATIONS_NAME,
+    GROUPED_EXPIRY_CARRIES_NAME, INSTANT_SERIES_MANIFEST_NAME, LINEAGE_SNAPSHOT_NAME, OWNER_COUNTER_SNAPSHOT_NAME,
+    RETENTION_SNAPSHOT_NAME, ROW_ADDRESS_HISTORY_NAME, TEXT_EPOCHS_SNAPSHOT_NAME,
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -30,19 +31,28 @@ impl RootSection {
 
     /// The registers with a section of their own.
     const REGISTERS: [(&'static str, Self); 7] = [
-        (RowAddressHistory::NAME, Self::RowAddresses),
-        (TextEpochs::NAME, Self::TextCounts),
-        (InstantSeriesManifest::NAME, Self::InstantSeries),
-        (GlobalGenerations::NAME, Self::Globals),
-        (OwnerCounterSnapshot::NAME, Self::OwnerCounters),
-        (Erasure::NAME, Self::Erases),
-        (Definitions::NAME, Self::Definitions),
+        (ROW_ADDRESS_HISTORY_NAME, Self::RowAddresses),
+        (TEXT_EPOCHS_SNAPSHOT_NAME, Self::TextCounts),
+        (INSTANT_SERIES_MANIFEST_NAME, Self::InstantSeries),
+        (GLOBAL_GENERATIONS_NAME, Self::Globals),
+        (OWNER_COUNTER_SNAPSHOT_NAME, Self::OwnerCounters),
+        (ERASURE_SNAPSHOT_NAME, Self::Erases),
+        (DEFINITIONS_SNAPSHOT_NAME, Self::Definitions),
+    ];
+
+    const NAMED_SNAPSHOTS: &'static [&'static str] = &[
+        LINEAGE_SNAPSHOT_NAME,
+        DEFINITIONS_SNAPSHOT_NAME,
+        RETENTION_SNAPSHOT_NAME,
+        ROW_ADDRESS_HISTORY_NAME,
+        GROUPED_EXPIRY_CARRIES_NAME,
+        COLD_ARCHIVE_INDEX_NAME,
     ];
 
     /// The section that counts the register snapshot `family`.
     fn of(family: &str) -> Self {
         let own = Self::REGISTERS.into_iter().find(|(name, _)| *name == family).map(|(_, section)| section);
-        section_step::register_section(own, IndexHead::NAMED_SNAPSHOTS.contains(&family))
+        section_step::register_section(own, Self::NAMED_SNAPSHOTS.contains(&family))
     }
 
     pub fn name(self) -> &'static str { section_step::section_name(self) }
@@ -106,6 +116,7 @@ impl SectionSizes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::history::IndexHead;
 
     #[test]
     fn each_register_is_counted_on_the_page_that_holds_it() {

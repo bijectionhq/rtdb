@@ -220,6 +220,26 @@ pub fn read_execution_owned_entity_id<'a>(field: &Field, array: &'a dyn Array, r
 /// `read_value` for a caller that has derived `logical` from `field` once, for many cells of the column.
 pub fn read_value_as(logical: &LogicalType, field: &Field, array: &dyn Array, row: usize) -> Result<Value> { read_typed(logical, field, array, row) }
 
+/// Reads an execution type from a validated native Arrow field without changing its physical metadata.
+pub fn execution_field_type(field: &Field) -> Result<LogicalType> {
+    Ok(crate::execution::execution_type(&from_field(field)?))
+}
+
+/// Decodes one domain cell with opened-vector semantics; raw `read_value` remains lossless.
+/// The caller reserves the same decoding bound required by `read_value` before calling.
+/// `read_execution_value` for a caller that has derived `logical` from `field` once, for many cells of the column.
+pub fn read_execution_value_as(logical: &LogicalType, field: &Field, array: &dyn Array, index: usize) -> Result<Value> {
+    let mut value = read_value_as(logical, field, array, index)?;
+    crate::execution::admit_execution_value(&mut value)?;
+    Ok(value)
+}
+
+pub fn read_execution_value(field: &Field, array: &dyn Array, index: usize) -> Result<Value> {
+    let mut value = read_value(field, array, index)?;
+    crate::execution::admit_execution_value(&mut value)?;
+    Ok(value)
+}
+
 /// `read_value` with the field's logical type already derived, so nested cells reuse their parent's types.
 fn read_typed(logical: &LogicalType, field: &Field, array: &dyn Array, row: usize) -> Result<Value> {
     read_selected(logical, field, array, row, read)

@@ -11,6 +11,7 @@ mod event_input_tests;
 #[cfg(feature = "parquet")]
 pub mod row_groups;
 pub mod derived_kinds;
+mod definition_memo;
 pub mod catalog;
 pub mod census;
 pub mod domain_reclaim;

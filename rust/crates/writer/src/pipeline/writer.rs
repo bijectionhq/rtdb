@@ -138,7 +138,7 @@ use rtdb_index::generation::{router_generations_table, router_models_table};
 use crate::speculation::{DecisionSnapshot, PreResolved, SnapshotMark, SpeculationDecision, SpeculativeHead, UnpublishedDecision, unread_status};
 use rtdb_writer_index::publication::PublicationAdmission;
 use rtdb_submit::submit::Decided;
-use super::adapter_submit::not_seat;
+use super::errors::{not_seat, order_error};
 use super::grant::scope_step;
 use super::receipt_evidence::{ReceiptsNow, Recorded};
 use rtdb_tx_contract::adapter::{AdapterSubmitOptions, SubmitScope};
@@ -4211,10 +4211,6 @@ fn reload_writer_fold(sections: &rtdb_history::Entry) -> bool {
 fn interrupted(error: Anomaly) -> Anomaly {
     Anomaly::from_code(crate::errors::WRITE_OUTCOME_UNKNOWN, "The write outcome is unknown. Recover it with TxStatus")
         .with_context("cause", error.code.name.into())
-}
-
-pub(super) fn order_error(message: &str) -> Anomaly {
-    Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, message)
 }
 
 /// The refusal of a write that the writer took and never answered.

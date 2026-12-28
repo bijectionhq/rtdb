@@ -1,7 +1,6 @@
-use std::{collections::BTreeMap, future::Future, sync::{Arc, Weak}, time::Duration};
+use std::{collections::BTreeMap, future::Future, sync::{Arc, Weak}};
 
 use base64::Engine as _;
-use rtdb_history::attachment::placement::AttachmentGeneration;
 use rtdb_wire::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_storage_encoding::coord::{Cut as Basis, DatabaseId};
 use crate::txn::unasked_step::unasked;
@@ -32,13 +31,7 @@ mod attached_connection_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placement_step;
 
-/// What a commit submits under: its transaction's client key, if it declared one, and the statement timeout bounding
-/// its resubmissions.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct CommitKey {
-    pub(crate) key: Option<ClientKey>,
-    pub(crate) statement_timeout: Option<Duration>,
-}
+use super::placement::{CommitKey, SessionPlacement};
 use crate::node_runtime::{Database, Node};
 
 enum QueryCaller<'a> {
@@ -48,6 +41,11 @@ enum QueryCaller<'a> {
 
 /// The node's placement, clocks, and query and transaction ports used by a placed session.
 impl Node {
+    /// Opens a session on `database` for `principal`, served by this node's placement of it.
+    pub fn session(&self, database: impl Into<String>, principal: Arc<Principal>) -> Result<Session> {
+        SessionPlacement::open(self.clone(), database.into(), principal)
+    }
+
     /// Admits every right in `needed` on a named attachment, as one Permit.
     /// Only a session already bound to the target can follow its reopen.
     async fn admit_attached(&self, database: &str, needed: impl Into<RightSet>, principal: &Principal, expected: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<(Arc<Database>, DatabaseAdmission)> {
@@ -457,16 +455,6 @@ impl Node {
         database.require_writable()?;
         Ok(database)
     }
-}
-
-/// A session's placed database on its node: the principal it admits, the placement its reopens continue, and the reads,
-/// writes and clocks its statements take.
-pub struct SessionPlacement {
-    node: Node,
-    identity: Arc<Principal>,
-    database: String,
-    placement: AttachedSession<Database, AttachmentGeneration>,
-    memory: Arc<MemoryBudget>,
 }
 
 impl SessionPlacement {

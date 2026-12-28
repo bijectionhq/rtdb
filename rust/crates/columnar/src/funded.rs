@@ -764,50 +764,6 @@ impl FundedBatch {
         self.schema_reservation.is_some()
     }
 
-    /// Copies distinct `(batch_index, row_index)` positions from batches with identical schemas.
-    pub fn interleave_distinct_rows(
-        sources: &[&Self],
-        rows: &[(usize, usize)],
-        memory: &Arc<MemoryBudget>,
-    ) -> Result<Self> {
-        let first = sources.first().ok_or_else(|| {
-            Anomaly::from_code(crate::errors::INTERLEAVE, "Row selection has no input batch")
-        })?;
-        let schema = first.schema();
-        for source in sources.iter().skip(1) {
-            if source.schema() != schema {
-                return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Input batch schemas differ"));
-            }
-        }
-        let held = crate::picks::all_held(rows, sources.len(), |batch| sources.get(batch).map_or(0, |source| source.num_rows()));
-        let mut seen = std::collections::BTreeSet::new();
-        if !held || !rows.iter().all(|row| seen.insert(row)) {
-            return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Row selection contains an invalid or repeated position"));
-        }
-        drop(seen);
-        if schema.fields().is_empty() {
-            return Self::zero_columns(Arc::clone(schema), rows.len());
-        }
-        // Arrow copies a slot as it lies, also where a null hides a value.
-        crate::kernel::interleave_batches(sources, rows, memory)?.rows_only(memory)
-    }
-
-    /// This batch with nothing in its buffers but its rows. Columns that are clear already keep their owners.
-    pub fn rows_only(self, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let mut columns = Vec::with_capacity(self.columns.len());
-        let mut copied = false;
-        for (field, column) in self.schema.fields().iter().zip(&self.columns) {
-            columns.push(match crate::rows_only::column_rows_only_within(field, column.array(), memory)? {
-                Some((copy, charge)) => { copied = true; FundedColumn::admit_transport(copy, charge, None)? }
-                None => column.clone(),
-            });
-        }
-        if !copied { return Ok(self); }
-        let mut batch = Self::from_columns(Arc::clone(&self.schema), columns, self.record_batch.num_rows())?;
-        batch.schema_reservation = self.schema_reservation;
-        Ok(batch)
-    }
-
     fn collect_transport_buffers(batch: &RecordBatch) -> (Vec<Buffer>, Vec<(ArrayData, bool)>) {
         let mut retained = Vec::new();
         let mut column_datas = Vec::with_capacity(batch.num_columns());
@@ -974,13 +930,6 @@ impl FundedBatch {
         view_buffers_covered(&array.to_data(), |buffer| {
             self.columns.iter().any(|column| covers_buffer(&column.array().to_data(), buffer))
         }).then(|| FundedColumn::from_parts(array, self.columns.iter().flat_map(|column| column.owners().iter().cloned())))
-    }
-
-    /// Selects rows through the bounded kernel boundary (`Selection::All` and `Selection::Range` stay zero-copy).
-    pub fn select(&self, selection: &crate::Selection, budget: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<Self> {
-        let mut batch = crate::kernel::select_batch(self, selection, budget)?;
-        batch.schema_reservation = self.schema_reservation.clone();
-        Ok(batch)
     }
 }
 

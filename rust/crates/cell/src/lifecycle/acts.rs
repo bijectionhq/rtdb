@@ -20,7 +20,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_registers::standing::errors::STANDING_STATE;
-use rtdb_history::{lineage::{BirthTerms}, succession::Succession};
+use rtdb_history::{attachment::tenant_access::TenantAccess, lineage::{BirthStatement, BirthTerms}, succession::Succession};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{AfterApply, Anomaly, AnomalyCategory, Result};
 use rtdb_writer::EquivocationReport;
@@ -35,7 +35,7 @@ use rtdb_cell_registers::records::{
 };
 use rtdb_log::EvidenceDigest;
 use crate::decide::{LossEvidence, Place};
-use crate::lifecycle::desk::{HeadView, LostErases};
+use crate::lifecycle::desk::{HeadView, IdClaim, LostErases};
 use crate::lifecycle::pool_heads::RetireOutcome;
 use crate::lifecycle::ports::HostLifecycleRead;
 use rtdb_storage_encoding::coord::{Lsn, TerminalCut, Version, WriterEpoch};
@@ -596,7 +596,27 @@ mod verbs;
 mod wake;
 mod wake_run;
 
-pub use birth::Created;
+/// What a create births: its history window and birth statement.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Created {
+    pub window: Duration,
+    pub access: TenantAccess,
+    /// Signed in the birth and kept for the database's life.
+    pub statement: BirthStatement,
+    pub claim: IdClaim,
+}
+
+/// Whether a read of a prepared fork's head says that the fork is on its way to its pool, there already, or ended there.
+/// A fork leaves by its attach, which publishes no move, so the pool that it left answers not-held once its route stands.
+pub(super) fn left_this_pool(error: &Anomaly) -> bool {
+    terminal::terminal_step::left_this_pool_error(
+        error.is_gone(),
+        error.is_not_here(),
+        error.moved_to().is_some(),
+        [rtdb_log::errors::MOVING, rtdb_cell_registers::errors::MOVE_IN_FLIGHT].contains(&error.code),
+    )
+}
+
 pub use terminal::{ImportEnd, UnboundEnd};
 pub use wake::{Handed, WakeBasis};
 

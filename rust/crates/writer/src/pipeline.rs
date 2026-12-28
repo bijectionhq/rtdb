@@ -54,6 +54,7 @@ pub use adapter_submit::EraseSite;
 pub(crate) mod fork;
 pub mod adapter_submit;
 pub mod cut_evidence;
+mod errors;
 mod kept_evidence;
 mod recent_frames;
 mod outgrown_text;

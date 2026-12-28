@@ -1,0 +1,110 @@
+use rtdb_plan::{Binder, ControlStatement, Schema};
+use rtdb_schema_vocab::control_modes::DiscardTarget;
+use rtdb_storage_encoding::logical::{LogicalType, ScalarType, TimeUnit};
+use rtdb_value::error::Result;
+
+/// A control's connection effects and wire-visible result, without its expressions.
+#[derive(Clone, Copy)]
+pub struct SessionControl<'a>(pub(crate) &'a ControlStatement);
+
+#[derive(Clone, Copy)]
+pub enum ControlKind<'a> {
+    Begin,
+    SetTransaction,
+    SetSessionCharacteristics,
+    Commit,
+    Rollback,
+    CloseAll,
+    SetTimeZone,
+    SetClockTime,
+    SetAwaitToken,
+    SetParameter,
+    Reset,
+    DiscardAll,
+    Show(&'a str),
+    ShowTransactionIsolationLevel,
+    ShowSessionParameter,
+    Execute(&'a str),
+    CopyIn,
+    CopyOut { query: &'a str },
+    Other,
+}
+
+impl<'a> SessionControl<'a> {
+    pub fn kind(self) -> ControlKind<'a> {
+        match self.0 {
+            ControlStatement::Begin(_) => ControlKind::Begin,
+            ControlStatement::SetTransaction(_) => ControlKind::SetTransaction,
+            ControlStatement::SetSessionCharacteristics(_) => ControlKind::SetSessionCharacteristics,
+            ControlStatement::Commit(_) => ControlKind::Commit,
+            ControlStatement::Rollback => ControlKind::Rollback,
+            ControlStatement::CloseAll => ControlKind::CloseAll,
+            other => control_kind_session_or_query(other),
+        }
+    }
+
+    pub fn is_show(self) -> bool {
+        self.0.is_show()
+    }
+
+    pub fn requires_read_transaction(self) -> bool {
+        self.0.requires_read_transaction()
+    }
+
+    pub fn parameter_count(self) -> usize {
+        self.0.parameter_count()
+    }
+
+    pub fn schema(self) -> Result<Option<Schema>> {
+        control_schema(self.0)
+    }
+}
+
+fn control_kind_session_or_query(statement: &ControlStatement) -> ControlKind<'_> {
+    match statement {
+        ControlStatement::SetTimeZone(_) => ControlKind::SetTimeZone,
+        ControlStatement::SetClockTime(_) => ControlKind::SetClockTime,
+        ControlStatement::SetAwaitToken(_) => ControlKind::SetAwaitToken,
+        ControlStatement::SetParameter { .. } => ControlKind::SetParameter,
+        ControlStatement::Reset(_) => ControlKind::Reset,
+        ControlStatement::Discard(DiscardTarget::All) => ControlKind::DiscardAll,
+        other => control_kind_show_or_protocol(other),
+    }
+}
+
+fn control_kind_show_or_protocol(statement: &ControlStatement) -> ControlKind<'_> {
+    match statement {
+        ControlStatement::Show { name } => ControlKind::Show(name),
+        ControlStatement::ShowTransactionIsolationLevel => ControlKind::ShowTransactionIsolationLevel,
+        ControlStatement::ShowSessionParameter { .. } => ControlKind::ShowSessionParameter,
+        ControlStatement::Execute { name, .. } => ControlKind::Execute(name),
+        ControlStatement::CopyIn { .. } => ControlKind::CopyIn,
+        ControlStatement::CopyOut { query } => ControlKind::CopyOut { query },
+        _ => ControlKind::Other,
+    }
+}
+
+pub fn control_schema(statement: &ControlStatement) -> Result<Option<Schema>> {
+    let text = LogicalType::Scalar(ScalarType::Utf8);
+    let fields = match statement {
+        ControlStatement::ShowTransactionIsolationLevel => vec![("transaction_isolation", text)],
+        ControlStatement::ShowSessionParameter { name } => vec![(name.as_str(), text.maybe())],
+        ControlStatement::Show { name } => show_control_schema_fields(name.as_str(), text),
+        _ => return Ok(None),
+    };
+    let mut binder = Binder::default();
+    Schema::new(fields.into_iter().map(|(name, ty)| binder.field(name, None, ty)).collect::<Result<Vec<_>>>()?).map(Some)
+}
+
+fn show_control_schema_fields(name: &str, text: LogicalType) -> Vec<(&str, LogicalType)> {
+    let integer = LogicalType::Scalar(ScalarType::I64).maybe();
+    let instant = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+    match name {
+        "clock_time" => vec![(name, instant)],
+        "snapshot_token" | "timezone" | "rtdb_bounded_retry" => vec![(name, text)],
+        "standard_conforming_strings" => vec![(name, LogicalType::Scalar(ScalarType::Bool).maybe())],
+        "latest_submitted_tx" => vec![("tx_id", integer), ("system_time", instant.maybe()), ("committed", LogicalType::Scalar(ScalarType::Bool).maybe()), ("error", text.clone().maybe()), ("await_token", text.maybe())],
+        "latest_completed_txs" => vec![("db_name", text), ("part", LogicalType::Scalar(ScalarType::I32)), ("tx_id", integer), ("system_time", instant.maybe())],
+        _ => vec![(name, text.maybe())],
+    }
+}

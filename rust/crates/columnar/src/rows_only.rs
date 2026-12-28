@@ -13,6 +13,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Result;
 
 use crate::{
+    funded::{FundedBatch, FundedColumn},
     interleave::copy_rows,
     memory::sole_charge,
     size_error,
@@ -49,6 +50,26 @@ pub fn rows_only_within(page: &RecordBatch, memory: &Arc<MemoryBudget>) -> Resul
         charges.push(charge);
     }
     if columns.is_empty() { Ok(None) } else { Ok(Some((with_columns(page, columns)?, charges))) }
+}
+
+impl FundedBatch {
+    /// This batch with nothing in its buffers but its rows. Columns that are clear already keep their owners.
+    pub fn rows_only(self, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let mut columns = Vec::with_capacity(self.columns().len());
+        let mut copied = false;
+        for (field, column) in self.schema().fields().iter().zip(self.columns()) {
+            columns.push(match column_rows_only_within(field, column.array(), memory)? {
+                Some((copy, charge)) => { copied = true; FundedColumn::admit_transport(copy, charge, None)? }
+                None => column.clone(),
+            });
+        }
+        if !copied { return Ok(self); }
+        let batch = Self::from_columns(Arc::clone(self.schema()), columns, self.num_rows())?;
+        Ok(match self.schema_reservation().cloned() {
+            Some(reservation) => batch.with_schema_reservation(reservation),
+            None => batch,
+        })
+    }
 }
 
 /// The copy of one column that holds nothing but its rows. `None` where the column is clear already.

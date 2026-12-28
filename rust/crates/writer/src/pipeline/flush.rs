@@ -1926,7 +1926,7 @@ impl FlushWriter<'_> {
         writer.pipeline.rebase_acknowledged(previous)?;
         match ordered? {
             crate::speculation::SpeculationDecision::Publication(decision) => Ok(decision),
-            _ => Err(super::writer::order_error("Publication dispatch produced a non-publication decision")),
+            _ => Err(super::errors::order_error("Publication dispatch produced a non-publication decision")),
         }
     }
 
@@ -2193,11 +2193,11 @@ impl FlushWriter<'_> {
         let row = records.log_retirement(options.database).await?;
         if !row.is_owed() && row.through() >= through { return Ok(()); }
         let evidence = match carried {
-            Some(published) => published.trim_evidence(root).ok_or_else(|| super::cut_evidence::records_kept(TrimRefusal::Unnamed))?,
+            Some(published) => published.trim_evidence(root).ok_or_else(|| super::errors::records_kept(TrimRefusal::Unnamed))?,
             None => TrimEvidence::Parked(root),
         };
         let basis = records.trim_basis(log.as_ref(), evidence, options.parent_roots.as_ref()).await?
-            .map_err(super::cut_evidence::records_kept)?;
+            .map_err(super::errors::records_kept)?;
         self.database.write_view().trim_history(log.as_ref(), &basis).await?;
         Ok(())
     }

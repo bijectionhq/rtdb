@@ -18,14 +18,27 @@ use logkeeper_proto::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_database::{DatabaseHandle, ScopeFilter as ViewScope, read_progress::InflightBasis, serving::HostedDatabase};
 use rtdb_adapter_feeds::{read::ReadAdmission, read_capture::StatelessAnalyticalReader};
-use rtdb_log::PoolLog;
+use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
 use rtdb_store::register::Pool;
 use {rtdb_storage_encoding::coord::{DatabaseId, TimedCut}, rtdb_value::error::{Anomaly, Result}, rtdb_domain::scope::ScopeFilter};
 use rtdb_writer::{DatabaseOpener, WriterHandle};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::followers::{CheckedReader, checked_reader};
-use crate::head_access::SealedHold;
+
+pub struct SealedHold {
+    head: Versioned<Head>,
+    pub pinned_floor: RestorableFloor,
+}
+
+impl SealedHold {
+    pub(crate) fn new(head: Versioned<Head>, pinned_floor: RestorableFloor) -> Self {
+        Self { head, pinned_floor }
+    }
+
+    /// The terminal head-register version the hold was confirmed at, which a cut view opens (`HeadSelector::Sealed`).
+    pub(crate) fn into_head(self) -> Versioned<Head> { self.head }
+}
 
 /// Which head-register version, and which prefix of its log, a cut view opens at. Every selector is admitted the same
 /// way and counts against the same bound: the selector only chooses the register version `h` and the seat's replay.

@@ -1,13 +1,8 @@
 use rtdb_storage_encoding::calendar_value::CalendarValue;
-use arrow_array::Array;
-use arrow_schema::Field;
-use {rtdb_storage_encoding::{logical::LogicalType, value::Value}, rtdb_value::error::Result};
+use {rtdb_storage_encoding::value::Value, rtdb_value::error::Result};
 use crate::raw_cell::raw_cell_step;
 
 pub use rtdb_storage_encoding::logical::execution_type;
-
-/// Reads an execution type from a validated native Arrow field without changing its physical metadata.
-pub fn execution_field_type(field: &Field) -> Result<LogicalType> { Ok(execution_type(&crate::from_field(field)?)) }
 
 /// Admits a domain value to execution in place, preserving allocations and integer bits.
 /// Apply at external-vector or parameter boundaries; execution-owned unsigned identities are not domain values.
@@ -39,21 +34,6 @@ fn admit_execution_scalar(value: &mut Value) -> Result<()> {
         _ => (),
     }
     Ok(())
-}
-
-/// Decodes one domain cell with opened-vector semantics; raw `read_value` remains lossless.
-/// The caller reserves the same decoding bound required by `read_value` before calling.
-/// `read_execution_value` for a caller that has derived `logical` from `field` once, for many cells of the column.
-pub fn read_execution_value_as(logical: &LogicalType, field: &Field, array: &dyn Array, index: usize) -> Result<Value> {
-    let mut value = crate::read_value_as(logical, field, array, index)?;
-    admit_execution_value(&mut value)?;
-    Ok(value)
-}
-
-pub fn read_execution_value(field: &Field, array: &dyn Array, index: usize) -> Result<Value> {
-    let mut value = crate::read_value(field, array, index)?;
-    admit_execution_value(&mut value)?;
-    Ok(value)
 }
 
 #[cfg(test)]

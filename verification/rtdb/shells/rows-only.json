@@ -72,7 +72,7 @@
     },
     {
       "paths": [
-        "rust/crates/columnar/src/funded.rs"
+        "rust/crates/columnar/src/kernel.rs"
       ],
       "require": {
         "rows that are gathered for a flush bring nothing else along": "crate::kernel::interleave_batches\\(sources,\\s+rows,\\s+memory\\)\\?\\.rows_only\\(memory\\)"

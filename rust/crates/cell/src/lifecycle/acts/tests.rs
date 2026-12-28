@@ -2727,7 +2727,7 @@ async fn the_tick_parks_no_writer_between_its_seat_and_its_serving_region() {
 #[test]
 fn a_fork_that_left_its_reservation_pool_settles_its_expiry_there() {
     use rtdb_cell_registers::records::Departure;
-    use super::terminal::left_this_pool;
+    use super::left_this_pool;
 
     let coded = |code| Anomaly::from_code(code, "refused");
     assert!(left_this_pool(&coded(rtdb_log::errors::MOVING)));

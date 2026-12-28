@@ -28,51 +28,25 @@ use {rtdb_value::{
 }};
 
 use crate::{
-    HeadState, erasure::masked_stored_event, meta::{Defined as AppliedDefinition, Map}, persisted::{ReadKey, read_with_limit}, read::{AdmittedCut, Read},
-    snapshot::Snapshot, typed_cell::{stored, stored_type}, typed_definition::{decode_definition, definitions},
+    HeadState,
+    definition_memo::{DefinedVersion, DefinitionHistory, DefinitionMemo},
+    erasure::masked_stored_event,
+    meta::{Defined as AppliedDefinition, Map},
+    persisted::{ReadKey, read_with_limit},
+    read::{AdmittedCut, Read},
+    snapshot::Snapshot,
+    typed_cell::{stored, stored_type},
+    typed_definition::{decode_definition, definitions},
 };
+pub use crate::definition_memo::DefinedColumns;
 
 /// The memory that one read of the definitions may hold.
 const DEFINITION_BYTES: u64 = 64 << 20;
-
-/// What one definition says of its table's stored columns. A table without a definition has none.
-#[derive(Debug, Default)]
-pub struct DefinedColumns {
-    /// The type of the stored cells of each column, nullable where a version may hold none.
-    pub types: StructFields<LogicalType>,
-    /// The version of the newest drop of a table of this name before the definition, zero without one. A row written below
-    /// it is of an earlier table.
-    pub generation: u64,
-    /// By the generation of each earlier table of the name, its columns that this definition gives another type.
-    pub retyped: BTreeMap<u64, BTreeSet<String>>,
-    pub backfills: BTreeMap<String, Backfill>,
-}
 
 /// Whether a definition of `table` may be stored in `snapshot`.
 pub fn may_define(snapshot: &Snapshot, table: &TableRef) -> bool {
     visibility::can_define(TableName::new(&table.schema, &table.table).is_some(), snapshot.contains_table(&definitions()))
 }
-
-#[derive(Debug)]
-struct DefinedVersion {
-    version: Version,
-    system_from: Timestamp,
-    /// Absent where this version ends the definition.
-    definition: Option<StructFields<Value>>,
-    generation: u64,
-    columns: OnceLock<Arc<DefinedColumns>>,
-}
-
-/// Each typed table's definitions through one version, newest first.
-#[derive(Debug)]
-struct DefinitionHistory {
-    through: Version,
-    tables: BTreeMap<TableRef, Vec<DefinedVersion>>,
-}
-
-/// The definition history read last under one line of definitions.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct DefinitionMemo(Arc<parking_lot::Mutex<Option<Arc<DefinitionHistory>>>>);
 
 impl DefinitionMemo {
     fn reaching(&self, version: Version) -> Option<Arc<DefinitionHistory>> {

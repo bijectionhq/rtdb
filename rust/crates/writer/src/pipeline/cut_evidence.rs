@@ -17,6 +17,7 @@ use rtdb_effects::plan::{drive, lent};
 use std::convert::Infallible;
 use uuid::Uuid;
 
+use super::errors::records_kept;
 use super::writer::WriteView;
 use rtdb_unit_store::{publication::UploadTag, unit_store::LineageStore};
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, Version, WriterEpoch};
@@ -882,13 +883,6 @@ async fn kept_birth(
     }
     let archive = Archive::new(store, domain, log.database, log.replication());
     archived_birth(&archive, |_| true).await
-}
-
-pub(super) fn records_kept(refusal: TrimRefusal) -> Anomaly {
-    Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED, match refusal {
-        TrimRefusal::Unregistered => "The root register does not select the checkpoint that replaces these records",
-        TrimRefusal::Unnamed => "The head no longer names the checkpoint that replaces these records",
-    })
 }
 
 /// The store, domain, and lineage keys for the Home log's original seals.

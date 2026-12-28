@@ -1578,7 +1578,7 @@ async fn give_up_parked(
 
     let records = CollectionRecords::new(cell.store.as_ref());
     let basis = records.trim_basis(log, TrimEvidence::Parked(seal.clone()), cell.storage.parent_roots().as_ref()).await?
-        .map_err(crate::pipeline::cut_evidence::records_kept)?;
+        .map_err(crate::pipeline::errors::records_kept)?;
     let units = cell.units();
     let accounted = Archive::new(units.as_ref(), "test", log.database(), log.verifier.now().replication())
         .accounted_below(seal.through).await?

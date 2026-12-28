@@ -120,15 +120,7 @@ impl From<Anomaly> for SealedChangesError {
     fn from(error: Anomaly) -> Self { Self::Read(error) }
 }
 
-pub struct SealedHold {
-    head: Versioned<Head>,
-    pub pinned_floor: RestorableFloor,
-}
-
-impl SealedHold {
-    /// The terminal head-register version the hold was confirmed at, which a cut view opens (`HeadSelector::Sealed`).
-    pub(crate) fn into_head(self) -> Versioned<Head> { self.head }
-}
+pub use crate::cut_views::SealedHold;
 
 pub struct SealedDatabase {
     head: CapturedHead,
@@ -604,7 +596,7 @@ impl HeadAccess {
             return Err(SealedChangesError::Disposed);
         }
         let pinned_floor = RestorableFloor::from_head(&head).map_err(keeper_refusal)?;
-        Ok(SealedHold { head, pinned_floor })
+        Ok(SealedHold::new(head, pinned_floor))
     }
 
     /// Opens a terminally sealed database within its retention hold, read-only, for changes inspection and typed

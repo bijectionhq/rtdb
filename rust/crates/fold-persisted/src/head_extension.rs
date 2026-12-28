@@ -4,7 +4,7 @@ use rtdb_history::{Entry, admission::SchemaInventory};
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::Result;
 
-use crate::{catalog::{placed, roots::base_inventory}, history::DbHead};
+use crate::{catalog::{inventory::base_inventory, placed}, history::DbHead};
 
 /// Opens and checkpoints a Home head under its schema inventory.
 pub trait HeadExtension: std::any::Any + Send + Sync {
