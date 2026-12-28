@@ -42543,14 +42543,14 @@ rust/crates/writer/src/pipeline/erasure.rs	arm_erasure	shell	thin writer erasure
 rust/crates/writer/src/pipeline/erasure.rs	arm_owed	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	arm_unfinished_erase	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	authority_epoch	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
-rust/crates/writer/src/pipeline/erasure.rs	born_at	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	born_at	shell	Reads the birth image only when ledger_birth_step cannot establish the ledger boundary from the fold.
 rust/crates/writer/src/pipeline/erasure.rs	cover	shell	erasure_step::is_settled, erasure_step::job_of, erasure_step::needs_a_person decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	cover_unrooted	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	cover_while_nobody_waits	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	done	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	due	shell	erasure_step::PauseSelect, erasure_step::finish_pause_select decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	due_report	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
-rust/crates/writer/src/pipeline/erasure.rs	earliest_overdue	shell	erasure_step::overdue_unsettled_action decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	earliest_overdue	shell	Reads birth only for an unrecorded erase and passes the ledger result to overdue_step.
 rust/crates/writer/src/pipeline/erasure.rs	earliest_owed_deadline	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	ensure_owed_ledger_entry	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	entered_after	shell	the verified entered_after decides

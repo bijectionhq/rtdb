@@ -82,12 +82,13 @@
     "proof::erasure_step::ancestry_probe_needed": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
     "proof::erasure_step::followed_pipeline_valid": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
     "proof::erasure_step::lost_mark_is_silent": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
-    "proof::erasure_step::overdue_unsettled_action": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::overdue_step": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
     "proof::erasure_step::floor_collection_pending": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
     "proof::erasure_step::unmarked_already_covered": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
     "proof::erasure_step::report_authority_valid": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
     "proof::erasure_step::report_still_valid": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
     "proof::erasure_step::ledger_growth_incident": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::ledger_birth_step": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
     "proof::laws::backfill_yields_is_strict_order": "verification/verus/coord_engine_steps/laws.rs",
     "proof::laws::cold_modes_partition": "verification/verus/coord_engine_steps/laws.rs",
     "proof::laws::sketch_clear_dominates_prior_changes": "verification/verus/coord_engine_steps/laws.rs",
@@ -97,6 +98,23 @@
     "proof::laws::floor_collection_fails_closed": "verification/verus/coord_engine_steps/laws.rs"
   },
   "controls": {
+    "erase_birth_forgets_root": {
+      "defect": "Uses the inherited version when the birth root starts the ledger later.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "Some(if parent > frontier { parent } else { frontier })",
+          "replace": "Some(parent)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "ledger_birth_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "later_position": {
       "defect": "An erase newer than the recorded position is silently accepted.",
       "mutate": [
@@ -1275,14 +1293,14 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
-          "find": "            if born_below_closed {\n                OverdueAction::MissingLedgerEntry",
-          "replace": "            if born_below_closed {\n                OverdueAction::None"
+          "find": "if at < closed => Err(MissingLedgerEntry),",
+          "replace": "if at < closed => Ok(None),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
-          "function": "overdue_unsettled_action",
+          "function": "overdue_step",
           "category": "postcondition not satisfied"
         }
       ]

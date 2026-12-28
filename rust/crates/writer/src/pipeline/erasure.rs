@@ -810,8 +810,11 @@ impl ErasureView<'_> {
         use rtdb_fold_persisted::durable_roots::{ColdRoot, open_birth};
 
         let meta = &self.database.require_prefix()?.transactions.head().meta;
-        if meta.succeeds_loss().is_none() || !meta.ancestors().is_empty() {
-            return Ok(Some(meta.inherited_birth_version().max(meta.birth_root_version()).unwrap_or(Version(0))));
+        if let Some(at) = erasure_step::ledger_birth_step(
+            meta.succeeds_loss().is_some(), !meta.ancestors().is_empty(),
+            meta.inherited_birth_version().map(|at| at.0), meta.birth_root_version().map(|at| at.0),
+        ) {
+            return Ok(Some(Version(at)));
         }
         let birth = open_birth(self.database.store.as_ref(), self.database.options.database).await?;
         let Some(Ok(birth)) = birth.map(|image| image.and_then(|image| image.opened())) else { return Ok(None) };
@@ -1293,26 +1296,18 @@ impl ErasureView<'_> {
     /// The earliest legal deadline of the own erases through the closed one at `closed` that did not settle. Refuses where the
     /// ledger does not account for that one, because its entry was lost or is not published yet.
     async fn earliest_overdue(&self, marks: &rtdb_erase_ledger::erase_ledger::MaskingMarks, closed: Version) -> Result<Option<Timestamp>> {
-        use erasure_step::{OverdueAction, UnsettledTag};
+        use erasure_step::{EraseReading, MissingLedgerEntry};
         use rtdb_erase_ledger::erase_ledger::Unsettled;
 
-        let unsettled = marks.earliest_unsettled(self.database.store.as_ref(), self.database.options.database, closed).await?;
-        let (tag, due) = match unsettled {
-            Unsettled::Nothing => (UnsettledTag::Nothing, None),
-            Unsettled::Due(due) => (UnsettledTag::Due, Some(due)),
-            Unsettled::NotEntered => (UnsettledTag::NotEntered, None),
+        let reading = match marks.earliest_unsettled(self.database.store.as_ref(), self.database.options.database, closed).await? {
+            Unsettled::Nothing => EraseReading::Settled,
+            Unsettled::Due(due) => EraseReading::Due(due),
+            Unsettled::NotEntered => EraseReading::NotEntered { birth: self.born_at().await?.map(|at| at.0) },
         };
-        let born_below = if matches!(tag, UnsettledTag::NotEntered) {
-            self.born_at().await?.is_some_and(|born| born < closed)
-        } else { false };
-        match erasure_step::overdue_unsettled_action(tag, born_below) {
-            OverdueAction::None => Ok(None),
-            OverdueAction::ReturnDue => Ok(due),
-            OverdueAction::MissingLedgerEntry => Err(Anomaly::from_code(
-                rtdb_erase_ledger::errors::ERASE_LEDGER,
-                format!("The erase ledger does not account for the closed erase at {}", closed.0),
-            )),
-        }
+        erasure_step::overdue_step(reading, closed.0).map_err(|MissingLedgerEntry| Anomaly::from_code(
+            rtdb_erase_ledger::errors::ERASE_LEDGER,
+            format!("The erase ledger does not account for the closed erase at {}", closed.0),
+        ))
     }
 
     async fn is_collection_pending(

@@ -166,44 +166,49 @@ pub fn lost_mark_is_silent(has_proved: bool, reads_as_never_erased: bool) -> boo
     !has_proved && reads_as_never_erased
 }
 
-/// Tag mirroring `rtdb_erase_ledger::erase_ledger::Unsettled`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum UnsettledTag {
-    Nothing,
-    Due,
-    NotEntered,
-}
-
-/// Action after consulting `MaskingMarks::earliest_unsettled` for a closed erase.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum OverdueAction {
-    None,
-    ReturnDue,
-    MissingLedgerEntry,
-}
-
-/// Resolves an `Unsettled` ledger lookup against whether the database was born before the closed erase.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is ReturnDue <==> tag is Due,
-        out is MissingLedgerEntry <==> tag is NotEntered && born_below_closed,
-        out is None <==> (tag is Nothing || (tag is NotEntered && !born_below_closed)),
+/// A replacement after loss without an ancestor must read its birth image.
+/// Otherwise this ledger starts after both the inherited version and the birth root.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (after_loss && !has_ancestor),
+    out matches Some(at) ==> {
+        &&& (inherited matches Some(parent) ==> parent <= at)
+        &&& (root matches Some(frontier) ==> frontier <= at)
+        &&& (at == 0 || inherited == Some(at) || root == Some(at))
+    },
 ))]
-pub fn overdue_unsettled_action(tag: UnsettledTag, born_below_closed: bool) -> OverdueAction {
-    match tag {
-        UnsettledTag::Nothing => OverdueAction::None,
-        UnsettledTag::Due => OverdueAction::ReturnDue,
-        UnsettledTag::NotEntered => {
-            if born_below_closed {
-                OverdueAction::MissingLedgerEntry
-            } else {
-                OverdueAction::None
-            }
-        }
+pub(super) fn ledger_birth_step(
+    after_loss: bool, has_ancestor: bool, inherited: Option<u64>, root: Option<u64>,
+) -> Option<u64> {
+    if after_loss && !has_ancestor { return None; }
+    let parent = match inherited { Some(at) => at, None => 0 };
+    let frontier = match root { Some(at) => at, None => 0 };
+    Some(if parent > frontier { parent } else { frontier })
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum EraseReading<T> {
+    Settled,
+    Due(T),
+    NotEntered { birth: Option<u64> },
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct MissingLedgerEntry;
+
+/// Only an erase strictly after a known birth must be accounted for by this ledger.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match reading {
+    EraseReading::Settled => out == Ok(None),
+    EraseReading::Due(deadline) => out == Ok(Some(deadline)),
+    EraseReading::NotEntered { birth } => out == if (birth matches Some(at) && at < closed) {
+        Err(MissingLedgerEntry)
+    } else { Ok(None) },
+}))]
+pub(super) fn overdue_step<T>(reading: EraseReading<T>, closed: u64) -> Result<Option<T>, MissingLedgerEntry> {
+    match reading {
+        EraseReading::Settled => Ok(None),
+        EraseReading::Due(deadline) => Ok(Some(deadline)),
+        EraseReading::NotEntered { birth: Some(at) } if at < closed => Err(MissingLedgerEntry),
+        EraseReading::NotEntered { .. } => Ok(None),
     }
 }
 

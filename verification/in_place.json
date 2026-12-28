@@ -119514,9 +119514,10 @@
         "rtdb_writer::pipeline::erasure::erasure_step::floor_collection_pending": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::followed_pipeline_valid": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::inherited_erase_ready": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+        "rtdb_writer::pipeline::erasure::erasure_step::ledger_birth_step": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::ledger_growth_incident": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::lost_mark_is_silent": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
-        "rtdb_writer::pipeline::erasure::erasure_step::overdue_unsettled_action": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+        "rtdb_writer::pipeline::erasure::erasure_step::overdue_step": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::publish_unmasked_due": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::report_authority_valid": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::report_still_valid": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
@@ -120462,6 +120463,41 @@
         "rtdb_writer::recovery::recovery_step::is_kept": "rust/crates/writer/src/recovery/recovery_step.rs"
       },
       "controls": {
+        "erase_birth_skips_image": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::ledger_birth_step",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "if after_loss && !has_ancestor { return None; }",
+          "replace": "if after_loss && has_ancestor { return None; }",
+          "defect": "Trusts fold coordinates for a replacement with no ancestor."
+        },
+        "erase_birth_uses_earlier_version": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::ledger_birth_step",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "Some(if parent > frontier { parent } else { frontier })",
+          "replace": "Some(if parent < frontier { parent } else { frontier })",
+          "defect": "Starts this ledger before the later of the two inherited bounds."
+        },
+        "erase_due_drops_deadline": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::overdue_step",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "EraseReading::Due(deadline) => Ok(Some(deadline)),",
+          "replace": "EraseReading::Due(_) => Ok(None),",
+          "defect": "Drops the earliest unsettled deadline."
+        },
+        "erase_due_includes_birth": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::overdue_step",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "if at < closed => Err(MissingLedgerEntry),",
+          "replace": "if at <= closed => Err(MissingLedgerEntry),",
+          "defect": "Charges an erase exactly at the inherited birth to this ledger."
+        },
+        "erase_due_requires_known_birth": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::overdue_step",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "EraseReading::NotEntered { .. } => Ok(None),",
+          "replace": "EraseReading::NotEntered { .. } => Err(MissingLedgerEntry),",
+          "defect": "Treats missing birth evidence as proof of a missing local erase."
+        },
         "retirement_forgets_owed": {
           "function": "rtdb_writer::pipeline::flush::drop_scope::retirement_step",
           "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
