@@ -3,9 +3,6 @@
 #[path = "../../../rust/crates/typed-model/src/changes/delivery.rs"]
 mod delivery;
 
-#[path = "../../../rust/crates/embedded/src/session/interests/interest_step.rs"]
-mod interest_step;
-
 #[path = "../../../rust/crates/typed-memory/src/memory/feeds/feed_step.rs"]
 mod feed_step;
 

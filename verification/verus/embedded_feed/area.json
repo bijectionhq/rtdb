@@ -1,0 +1,104 @@
+{
+  "summary": "Embedded feed replies precede page reads. Selection failures retain their ID and the common inclusive cut bounds all buffered commits.",
+  "caller_sources": [
+    "rust/crates/embedded/src/session/interests.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::interest_step::next_notice": "rust/crates/embedded/src/session/interests/interest_step.rs",
+    "proof::interest_step::contribution": "rust/crates/embedded/src/session/interests/interest_step.rs",
+    "proof::interest_step::includes": "rust/crates/embedded/src/session/interests/interest_step.rs",
+    "proof::laws::shared_page_intersection": "verification/verus/embedded_feed/laws.rs"
+  },
+  "controls": {
+    "embedded_next_notice": {
+      "defect": "Reads a page before returning a queued registration acknowledgement.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/interests/interest_step.rs",
+          "find": "Some(reply) => Next::Reply(reply),",
+          "replace": "Some(_) => Next::Read,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/interests/interest_step.rs",
+          "function": "next_notice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_single_selection": {
+      "defect": "Makes the only registered selection wait even after the last reply has been served.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/interests/interest_step.rs",
+          "find": "None if count == 0 => Next::Wait,",
+          "replace": "None if count <= 1 => Next::Wait,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/interests/interest_step.rs",
+          "function": "next_notice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_contribution": {
+      "defect": "Drops a different interest when a selection fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/interests/interest_step.rs",
+          "find": "Err(anomaly) => Contribution::Drop { id, anomaly },",
+          "replace": "Err(anomaly) => Contribution::Drop { id: 0, anomaly },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/interests/interest_step.rs",
+          "function": "contribution",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_includes": {
+      "defect": "Omits the last complete commit at the common cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/interests/interest_step.rs",
+          "find": "    version <= through",
+          "replace": "    version < through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/interests/interest_step.rs",
+          "function": "includes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_shared_page_intersection": {
+      "defect": "Advances the shared cut to the longer of two selections.",
+      "mutate": [
+        {
+          "file": "verification/verus/embedded_feed/laws.rs",
+          "find": "{ offered } else { current };",
+          "replace": "{ current } else { offered };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/embedded_feed/laws.rs",
+          "function": "shared_page_intersection",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
