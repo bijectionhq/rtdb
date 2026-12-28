@@ -59,7 +59,15 @@
       ],
       "require": {
         "the register store deletes only by a key that its family declared removable": "pub async fn delete\\(&self, key: &RemovableKey\\) -> Result<\\(\\)> \\{ self\\.remove\\(&key\\.0\\)\\.await \\}[\\s\\S]*?pub async fn delete_tagged\\(&self, tag: &RemovableTag\\) -> Result<DeleteOutcome> \\{ self\\.remove_tagged\\(&tag\\.0\\)\\.await \\}[\\s\\S]*?\\n    async fn remove\\(&self, key: &str\\)[\\s\\S]*?\\n    async fn remove_tagged\\(&self, tag: &Tag\\)",
-        "a removable key lies in the family that it was made for": "key_step::scope_end\\(key\\.as_bytes\\(\\), before_scope\\.as_bytes\\(\\), after_scope\\.as_bytes\\(\\)\\)\\s*\\.and_then\\(\\|end\\| key\\.get\\(before_scope\\.len\\(\\)\\.\\.end\\)\\)\\.is_some_and\\(valid_component\\)[\\s\\S]*?pub fn removable_key\\(self, key: &str\\) -> Result<RemovableKey> \\{\\s*if self\\.0\\.names\\(key\\) \\{ Ok\\(RemovableKey\\(key\\.to_owned\\(\\)\\)\\) \\} else"
+        "a removable key lies in the family that it was made for": "pub fn removable_key\\(self, key: &str\\) -> Result<RemovableKey> \\{\\s*if self\\.0\\.names\\(key\\) \\{ Ok\\(RemovableKey\\(key\\.to_owned\\(\\)\\)\\) \\} else \\{ Err\\(invalid_key\\(key\\)\\) \\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/register-schema/src/register.rs"
+      ],
+      "require": {
+        "the family of a removable key validates the scope between its own path parts": "pub fn names\\(self, key: &str\\) -> bool \\{\\s*let \\(before_scope, after_scope\\) = RegisterNamespace::Family\\(self\\)\\.path_parts\\(\\);\\s*key_step::scope_end\\(key\\.as_bytes\\(\\), before_scope\\.as_bytes\\(\\), after_scope\\.as_bytes\\(\\)\\)\\s*\\.and_then\\(\\|end\\| key\\.get\\(before_scope\\.len\\(\\)\\.\\.end\\)\\)\\.is_some_and\\(valid_component\\)\\s*\\}"
       }
     },
     {

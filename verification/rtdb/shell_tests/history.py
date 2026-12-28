@@ -205,6 +205,8 @@ class HistoryShellTests(ShellCase):
              "pub async fn delete(&self, key: &str) -> Result<()> { self.remove(key).await }"),
             ("a removable key lies in the family that it was made for",
              "if self.0.names(key) { Ok(RemovableKey(key.to_owned())) }", "if key.starts_with(\"rtdb/\") { Ok(RemovableKey(key.to_owned())) }"),
+            ("the family of a removable key validates the scope between its own path parts",
+             "key.get(before_scope.len()..end)).is_some_and(valid_component)", "key.get(before_scope.len()..end)).is_some()"),
             ("the unit store asks the declaration of a record at both register deletions",
              "        crate::collection_kind::require_removable(family, key)?;\n        self.inner", "        self.inner"),
             ("the unit store asks the declaration of a record at both register deletions",
