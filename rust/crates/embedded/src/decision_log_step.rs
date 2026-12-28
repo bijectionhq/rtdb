@@ -1,6 +1,6 @@
 //! Where the tip of a decision log stands behind one more decision.
 //!
-//! `verification/verus/w32_c03_steps` mounts this file and `rust/crates/frame-evidence` verifies it in place.
+//! `verification/verus/w32_c03_steps` mounts this file.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
