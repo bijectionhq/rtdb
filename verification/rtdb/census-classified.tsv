@@ -31878,7 +31878,7 @@ rust/crates/sql/src/expression.rs	bind_subquery	shell	thin SQL planner/AST shell
 rust/crates/sql/src/expression.rs	builtin	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	builtin_value	shell	Dispatches builtin_form to plan constructors and validated calls. Maps SQL string coercion over CONCAT parts, passes MOD operands through arithmetic_operands and supplies the period accessors to range_arguments before the optional origin.
 rust/crates/sql/src/expression.rs	call	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
-rust/crates/sql/src/expression.rs	case_value	shell	Binds each guard before its value and threads case_arm reachability to result_demand for ELSE. Maps a simple operand to comparison casts and a searched guard to IS TRUE under scalar-trace.
+rust/crates/sql/src/expression.rs	case_value	shell	Binds each guard through case_guard_step and threads case_arm reachability to result_demand and case_else_step under scalar-trace.
 rust/crates/sql/src/expression.rs	cast_comparison_literal	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	cast_target	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	catalog_arguments	shell	Projects wildcard and single column syntax for constant_written

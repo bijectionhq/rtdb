@@ -247,6 +247,56 @@ pub(super) fn case_arm(reachable: bool, simple: bool, literal: Option<bool>) -> 
     (result_demand(reachable, guard), still_reaches(reachable, matches!(guard, Some(true))))
 }
 
+/// A simple CASE compares against the operand, while a searched CASE requires a true guard.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        simple ==> call_requires(comparison, (candidate,)),
+        !simple ==> call_requires(truth, (candidate,)),
+    ensures
+        simple ==> call_ensures(comparison, (candidate,), out),
+        !simple ==> call_ensures(truth, (candidate,), out),
+))]
+pub(super) fn case_guard_step<T, C: FnOnce(T) -> T, F: FnOnce(T) -> T>(
+    simple: bool, candidate: T, comparison: C, truth: F,
+) -> T {
+    if simple { comparison(candidate) } else { truth(candidate) }
+}
+
+/// Only an omitted ELSE contributes an implicit NULL.
+/// A written ELSE retains the demand left by the preceding arms and any binding refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires otherwise matches Some(value) ==> call_requires(bind, (value, demand)),
+    ensures
+        otherwise is None ==> out == Ok::<T, E>(null),
+        otherwise matches Some(value) ==> call_ensures(bind, (value, demand), out),
+))]
+pub(super) fn case_else_step<S, T, E, F: FnOnce(S, EffectDemand) -> Result<T, E>>(
+    otherwise: Option<S>, demand: EffectDemand, null: T, bind: F,
+) -> Result<T, E> {
+    match otherwise {
+        Some(value) => bind(value, demand),
+        None => Ok(null),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn case_guards_apply_only_the_selected_conversion() {
+    assert_eq!(case_guard_step(true, 3, |n| n + 1, |_| panic!()), 4);
+    assert_eq!(case_guard_step(false, 3, |_| panic!(), |n| n + 2), 5);
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn case_else_preserves_demand_and_refusals_and_defaults_only_absence() {
+    use EffectDemand::{NullOnly, Scalar};
+    assert_eq!(case_else_step(None::<u8>, Scalar, 0, |_, _| panic!()), Ok::<_, u8>(0));
+    let bind = |n, demand| Ok::<_, u8>((n, demand));
+    assert_eq!(case_else_step(Some(3), NullOnly, (0, Scalar), bind), Ok((3, NullOnly)));
+    assert_eq!(case_else_step(Some(5), Scalar, (0, NullOnly), bind), Ok((5, Scalar)));
+    assert_eq!(case_else_step(Some(7), NullOnly, 0, |n, _| Err(n)), Err(7));
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (reachable && (!(usage is Coalesce) || !known_value)),
 ))]

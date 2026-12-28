@@ -852,23 +852,18 @@ impl ExpressionBinder<'_, '_> {
                 let candidate = self.expr_bound(cond, input, replacements)?;
                 let (demand, remaining) = step::case_arm(can_reach, operand.is_some(), literal_guard(&candidate));
                 can_reach = remaining;
-                Ok((
-                    if operand.is_some() {
-                        cast_comparison_literal(candidate, target.as_ref())
-                    } else {
-                        Expr::unary(UnaryOp::IsTrue, candidate)
-                    },
-                    self.expr_with_demand(result, input, replacements, demand)?,
-                ))
+                let guard = step::case_guard_step(
+                    operand.is_some(), candidate,
+                    |value| cast_comparison_literal(value, target.as_ref()),
+                    |value| Expr::unary(UnaryOp::IsTrue, value),
+                );
+                Ok((guard, self.expr_with_demand(result, input, replacements, demand)?))
             })
             .collect::<Result<_>>()?;
         let demand = step::result_demand(can_reach, None);
-        let otherwise = Box::new(
-            otherwise
-                .map(|value| self.expr_with_demand(value, input, replacements, demand))
-                .transpose()?
-                .unwrap_or(Expr::Literal(Value::Null)),
-        );
+        let otherwise = Box::new(step::case_else_step(otherwise, demand, Expr::Literal(Value::Null), |value, demand| {
+            self.expr_with_demand(value, input, replacements, demand)
+        })?);
         Ok(match operand {
             Some(operand) => Expr::SimpleCase { operand: Box::new(operand), branches, otherwise },
             None => Expr::Case { branches, otherwise },

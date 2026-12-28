@@ -93948,6 +93948,8 @@
         "rtdb_sql::expression::expression_step::argument_suffix": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::arity_ok": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::bare_name_ok": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::case_guard_step": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::case_else_step": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::case_arm": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::catalog_step": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::column_step": "rust/crates/sql/src/expression/expression_step.rs",
@@ -94851,6 +94853,18 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "value > -(i64::MIN as i128)",
           "replace": "value >= -(i64::MIN as i128)"
+        },
+        "sql_case_skips_searched_truth_test": {
+          "function": "rtdb_sql::expression::expression_step::case_guard_step",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "else { truth(candidate) }",
+          "replace": "else { candidate }"
+        },
+        "sql_case_drops_written_else": {
+          "function": "rtdb_sql::expression::expression_step::case_else_step",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "Some(value) => bind(value, demand),",
+          "replace": "Some(value) => { bind(value, demand)?; Ok(null) },"
         },
         "sql_simple_case_uses_truth": {
           "function": "rtdb_sql::expression::expression_step::case_arm",
