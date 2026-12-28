@@ -111367,6 +111367,7 @@
         "rust/crates/value/src/exact_sum/ratio.rs"
       ],
       "in_part": [
+        "rust/crates/value/src/compat/type_edn.rs",
         "rust/crates/value/src/error.rs",
         "rust/crates/value/src/error/after_apply.rs",
         "rust/crates/value/src/error/public.rs",
@@ -111576,6 +111577,8 @@
         "rtdb_value::column_type::column_type_w41_step::zone_or": "rust/crates/value/src/column_type/column_type_w41_step.rs",
         "rtdb_value::column_type::column_type_w43_step::dictionary": "rust/crates/value/src/column_type/column_type_w43_step.rs",
         "rtdb_value::column_type::column_type_w43_step::runs": "rust/crates/value/src/column_type/column_type_w43_step.rs",
+        "rtdb_value::compat::type_edn::interval_keyword": "rust/crates/value/src/compat/type_edn.rs",
+        "rtdb_value::compat::type_edn::run_keyword": "rust/crates/value/src/compat/type_edn.rs",
         "rtdb_value::compat::type_edn::type_edn_step::after_escape": "rust/crates/value/src/compat/type_edn_step.rs",
         "rtdb_value::compat::type_edn::type_edn_step::decimal_fields": "rust/crates/value/src/compat/type_edn_step.rs",
         "rtdb_value::compat::type_edn::type_edn_step::delimiters": "rust/crates/value/src/compat/type_edn_step.rs",
@@ -111584,6 +111587,7 @@
         "rtdb_value::compat::type_edn::type_edn_step::needs_conjunction": "rust/crates/value/src/compat/type_edn_step.rs",
         "rtdb_value::compat::type_edn::type_edn_step::separator": "rust/crates/value/src/compat/type_edn_step.rs",
         "rtdb_value::compat::type_edn::type_edn_step::short_escape": "rust/crates/value/src/compat/type_edn_step.rs",
+        "rtdb_value::compat::type_edn::unit_keyword": "rust/crates/value/src/compat/type_edn.rs",
         "rtdb_value::container_bytes::a_table_pays_for_fewer_entries": "rust/crates/value/src/container_bytes.rs",
         "rtdb_value::container_bytes::a_tree_pays_for_fewer_entries": "rust/crates/value/src/container_bytes.rs",
         "rtdb_value::container_bytes::fewer_entries_need_no_more_slots": "rust/crates/value/src/container_bytes.rs",
@@ -118475,6 +118479,27 @@
           "find": "self.kind.told_name(self.received_code(), self.code.name, otherwise)",
           "replace": "self.kind.told_name(self.received_code(), self.code.name, self.code.name)",
           "defect": "Uses a local producer code where the wire caller supplied a public fallback."
+        },
+        "edn_run_keyword": {
+          "function": "rtdb_value::compat::type_edn::run_keyword",
+          "file": "rust/crates/value/src/compat/type_edn.rs",
+          "find": "RunEndWidth::I16 => \"ree-i16\"",
+          "replace": "RunEndWidth::I16 => \"ree\"",
+          "defect": "Render the 16-bit run end as the default 32-bit width."
+        },
+        "edn_interval_keyword": {
+          "function": "rtdb_value::compat::type_edn::interval_keyword",
+          "file": "rust/crates/value/src/compat/type_edn.rs",
+          "find": "IntervalUnit::YearMonth => \"year-month\"",
+          "replace": "IntervalUnit::YearMonth => \"day-time\"",
+          "defect": "Label a year-month interval as a day-time interval."
+        },
+        "edn_unit_keyword": {
+          "function": "rtdb_value::compat::type_edn::unit_keyword",
+          "file": "rust/crates/value/src/compat/type_edn.rs",
+          "find": "TimeUnit::Second => \"second\"",
+          "replace": "TimeUnit::Second => \"milli\"",
+          "defect": "Render seconds as milliseconds."
         }
       }
     },

@@ -4,6 +4,8 @@ mod type_edn_step;
 use type_edn_step as step;
 
 use std::fmt;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 use serde_json::Value;
 
@@ -117,6 +119,11 @@ fn nullable_form(base: TypeForm<'_>) -> TypeForm<'_> {
     TypeForm::Vector(elements)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    width is I16 ==> out@ == "ree-i16"@,
+    width is I32 ==> out@ == "ree"@,
+    width is I64 ==> out@ == "ree-i64"@,
+))]
 fn run_keyword(width: RunEndWidth) -> &'static str {
     match width {
         RunEndWidth::I16 => "ree-i16", RunEndWidth::I32 => "ree", RunEndWidth::I64 => "ree-i64",
@@ -211,6 +218,11 @@ fn timestamp_form(unit: TimeUnit, zone: Option<&str>) -> TypeForm<'_> {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    unit is YearMonth ==> out@ == "year-month"@,
+    unit is DayTime ==> out@ == "day-time"@,
+    unit is MonthDayNano ==> out@ == "month-day-nano"@,
+))]
 fn interval_keyword(unit: IntervalUnit) -> &'static str {
     match unit {
         IntervalUnit::YearMonth => "year-month", IntervalUnit::DayTime => "day-time", IntervalUnit::MonthDayNano => "month-day-nano",
@@ -227,6 +239,12 @@ fn identifier_form(scalar: &ScalarType) -> Result<TypeForm<'_>> {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    unit is Second ==> out@ == "second"@,
+    unit is Millisecond ==> out@ == "milli"@,
+    unit is Microsecond ==> out@ == "micro"@,
+    unit is Nanosecond ==> out@ == "nano"@,
+))]
 fn unit_keyword(unit: TimeUnit) -> &'static str {
     match unit {
         TimeUnit::Second => "second", TimeUnit::Millisecond => "milli", TimeUnit::Microsecond => "micro", TimeUnit::Nanosecond => "nano",
