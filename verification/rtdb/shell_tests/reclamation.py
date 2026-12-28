@@ -1700,7 +1700,7 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "collector",
             "collection key decode refuses keys of another database",
-            'if parsed.database() != expected_database {\n            return Err(bad_key(key, "collection key belongs to another database"));\n        }',
+            'if !key_step::belongs_to_database(parsed.database().as_u128(), expected_database.as_u128()) {\n            return Err(bad_key(key, "collection key belongs to another database"));\n        }',
             (
                 'if false {\n            return Err(bad_key(key, "collection key belongs to another database"));\n        }',
                 "",

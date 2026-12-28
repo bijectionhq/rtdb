@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::key_step::belongs_to_database": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::format_matches": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::is_record_empty": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::keep_recorded_seal": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
@@ -60,6 +61,23 @@
     "proof::ring_step::probe_lost_name": "rust/crates/gc/src/ring_step.rs"
   },
   "controls": {
+    "collection_database_loses_high_bits": {
+      "defect": "A key or final retirement of a different database with the same low 64 bits is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "    recorded == expected\n}",
+          "replace": "    recorded % 0x1_0000_0000_0000_0000u128 == expected % 0x1_0000_0000_0000_0000u128\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "function": "belongs_to_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "key_format_accepts_mismatch": {
       "defect": "A record with an unknown wire format version is accepted instead of refused.",
       "mutate": [

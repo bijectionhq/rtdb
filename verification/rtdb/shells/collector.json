@@ -5,7 +5,7 @@
         "rust/crates/reclaim-ledger/src/collection.rs"
       ],
       "require": {
-        "collection key decode refuses keys of another database": "pub\\s+fn\\s+parse\\(key:\\s+\\&ObjectKey,\\s+expected_database:\\s+Uuid\\)\\s+\\->\\s+Result<Self>[\\s\\S]*?if\\s+parsed\\.database\\(\\)\\s*!=\\s*expected_database\\s*\\{\\s*return\\s+Err\\(bad_key\\(key,\\s+\"collection\\s+key\\s+belongs\\s+to\\s+another\\s+database\"\\)\\);\\s*\\}"
+        "collection key decode refuses keys of another database": "pub\\s+fn\\s+parse\\(key:\\s+\\&ObjectKey,\\s+expected_database:\\s+Uuid\\)\\s+\\->\\s+Result<Self>[\\s\\S]*?if\\s+!key_step::belongs_to_database\\(parsed\\.database\\(\\)\\.as_u128\\(\\),\\s*expected_database\\.as_u128\\(\\)\\)\\s*\\{\\s*return\\s+Err\\(bad_key\\(key,\\s+\"collection\\s+key\\s+belongs\\s+to\\s+another\\s+database\"\\)\\);\\s*\\}"
       }
     },
     {

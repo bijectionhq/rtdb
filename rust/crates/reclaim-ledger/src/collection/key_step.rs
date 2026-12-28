@@ -67,6 +67,12 @@ pub(crate) fn unit_key_step<T>(register: Option<T>, disposal: Option<T>) -> Opti
     disposal
 }
 
+/// A collection key and a final retirement each name the database that may use them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (recorded == expected)))]
+pub(super) fn belongs_to_database(recorded: u128, expected: u128) -> bool {
+    recorded == expected
+}
+
 /// Whether an observed wire format byte matches the expected collection format version.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (found == expected),

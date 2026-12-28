@@ -36,6 +36,7 @@
     "contract/src/batch_seal.rs"
   ],
   "required_functions": {
+    "proof::register::same_root": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::register::RegisteredEntry::is_birth": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::register::PublishedRoot::own_object": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::edit::Edited::answer": "rust/crates/reclaim-ledger/src/collection/edit.rs",
@@ -4525,12 +4526,46 @@
         }
       ]
     },
+    "root_ignores_position": {
+      "defect": "A catalog republished at another position matches the retired root.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "held.0 == requested.0 && digest_eq(&held.1, &requested.1)",
+          "replace": "digest_eq(&held.1, &requested.1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "function": "same_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "root_ignores_catalog": {
+      "defect": "A rival catalog at the same position matches the retired root.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "held.0 == requested.0 && digest_eq(&held.1, &requested.1)",
+          "replace": "held.0 == requested.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "function": "same_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "register_position": {
       "defect": "Let the catalog digest alone match an entry.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
-          "find": "if held.root.0 == root.0 && digest_eq(&held.root.1, &root.1) {",
+          "find": "if same_root(held.root, root) {",
           "replace": "if digest_eq(&held.root.1, &root.1) {"
         }
       ],
@@ -4552,7 +4587,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
-          "find": "if held.root.0 == root.0 && digest_eq(&held.root.1, &root.1) {",
+          "find": "if same_root(held.root, root) {",
           "replace": "if held.root.0 == root.0 {"
         }
       ],

@@ -257,7 +257,7 @@ impl CollectionKey {
             None => Self::parse_unit_key(kind, database, key)?,
             Some(name) => Self::parse_named_key(kind, database, name, key)?,
         };
-        if parsed.database() != expected_database {
+        if !key_step::belongs_to_database(parsed.database().as_u128(), expected_database.as_u128()) {
             return Err(bad_key(key, "collection key belongs to another database"));
         }
         if parsed.encode()? != *key {
@@ -677,7 +677,7 @@ impl Retirement {
     /// `Logkeeper.Settlement.Verdict.join_{idem,comm,assoc}` and `Writer.step_absorbed` as the root record
     /// (`RTDB.Writer.RootLife`) reads them; a root's retirement itself is the CutView floor passing it (`RootLife.retired`).
     pub fn join(&self, other: &Retirement) -> Option<Retirement> {
-        if self.identity() != other.identity() { return None; }
+        if !register::same_root(self.identity(), other.identity()) { return None; }
         let (one, more) = (Names::of(self), Names::of(other));
         let Joined { retired, added, reserved, seals } = object_names::join(one.side(), more.side(), RetiredObject::key)?;
         Some(Self { format: COLLECTION_FORMAT, at: self.at, root: self.root, retired, added, seals, reserved })
@@ -785,7 +785,7 @@ impl FinalRetirement {
             ));
         }
         let record: Self = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
-        if record.database != expected_database {
+        if !key_step::belongs_to_database(record.database.as_u128(), expected_database.as_u128()) {
             return Err(malformed_retirement());
         }
         for object in &record.retired {
@@ -1211,7 +1211,7 @@ impl<'a> CollectionRecords<'a> {
                     Err(error) => return Err(error.into()),
                 };
                 let record = Retirement::decode(&bytes)?;
-                if record.identity() != identity {
+                if !register::same_root(record.identity(), identity) {
                     return Err(bad_key(&key, "retirement identity disagrees with its key"));
                 }
                 return Ok(Some(((key, record), keys)));
@@ -2976,6 +2976,8 @@ mod tests {
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(2);
         let final_record = FinalRetirement::from_keys(db, DisposalEnd::Unborn, rtdb_log::WitnessedDeadline::from_micros(0), [data]).unwrap();
+        let foreign = Uuid::from_u128(db.as_u128() ^ (1u128 << 127));
+        assert!(FinalRetirement::decode(&final_record.encode().unwrap(), foreign).is_err());
         records.write_final_retirement(&final_record).await.unwrap();
         assert_eq!(records.final_retirement(db).await.unwrap(), Some(final_record));
     }
@@ -3637,6 +3639,7 @@ mod tests {
         let mut sibling = digest;
         sibling[31] ^= 0xFF;
         let other = Retirement::from_keys(60, sibling, [], [cur_page]).unwrap();
+        assert_eq!(stored[0].1.join(&other), None);
         assert!(!other.prepare(db).unwrap().unwrap().record(&store).await.unwrap());
         let all = records.retirements(db).await.unwrap();
         assert_eq!(all.len(), 2);

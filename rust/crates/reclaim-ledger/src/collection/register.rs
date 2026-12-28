@@ -12,6 +12,12 @@ use vstd::prelude::*;
 /// A registered root is its physical position and catalog digest.
 pub type RegisteredRoot = (u64, [u8; 32]);
 
+/// Publication, retirement joins and listed records must agree on the entire root identity.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (held == requested)))]
+pub(super) fn same_root(held: RegisteredRoot, requested: RegisteredRoot) -> bool {
+    held.0 == requested.0 && digest_eq(&held.1, &requested.1)
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Serialize, Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
@@ -454,7 +460,7 @@ impl RootRegister {
         ))]
         while i < self.covered.len() {
             let held = &self.covered[i];
-            if held.root.0 == root.0 && digest_eq(&held.root.1, &root.1) {
+            if same_root(held.root, root) {
                 #[cfg(verus_keep_ghost)]
                 proof! {
                     self.found(root, i as int);

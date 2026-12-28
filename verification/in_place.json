@@ -88665,6 +88665,7 @@
         "rtdb_reclaim_ledger::collection::key_leases::latest": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
         "rtdb_reclaim_ledger::collection::key_leases::merged": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
         "rtdb_reclaim_ledger::collection::key_leases::place": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+        "rtdb_reclaim_ledger::collection::key_step::belongs_to_database": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::classify_root_send": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::format_matches": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::has_retired_leases_to_write": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
@@ -88761,6 +88762,7 @@
         "rtdb_reclaim_ledger::collection::register::RootRegister::valid_entries": "rust/crates/reclaim-ledger/src/collection/validation.rs",
         "rtdb_reclaim_ledger::collection::register::RootRegister::winner": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
         "rtdb_reclaim_ledger::collection::register::RootRegister::writer_roots": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+        "rtdb_reclaim_ledger::collection::register::same_root": "rust/crates/reclaim-ledger/src/collection/register.rs",
         "rtdb_reclaim_ledger::collection::staged_payload::unit_order::canonical": "rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs",
         "rtdb_reclaim_ledger::collection::validation::before": "rust/crates/reclaim-ledger/src/collection/validation.rs",
         "rtdb_reclaim_ledger::collection::validation::words": "rust/crates/reclaim-ledger/src/collection/validation.rs",
@@ -88840,6 +88842,27 @@
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::valid_pack_name": "rust/crates/reclaim-ledger/src/seal_archive_step.rs"
       },
       "controls": {
+        "root_ignores_position": {
+          "function": "rtdb_reclaim_ledger::collection::register::same_root",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "held.0 == requested.0 && digest_eq(&held.1, &requested.1)",
+          "replace": "digest_eq(&held.1, &requested.1)",
+          "defect": "A catalog republished at another position matches the retired root."
+        },
+        "root_ignores_catalog": {
+          "function": "rtdb_reclaim_ledger::collection::register::same_root",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "held.0 == requested.0 && digest_eq(&held.1, &requested.1)",
+          "replace": "held.0 == requested.0",
+          "defect": "A rival catalog at the same position matches the retired root."
+        },
+        "collection_database_loses_high_bits": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::belongs_to_database",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "    recorded == expected\n}",
+          "replace": "    recorded % 0x1_0000_0000_0000_0000u128 == expected % 0x1_0000_0000_0000_0000u128\n}",
+          "defect": "A key or final retirement of a different database with the same low 64 bits is accepted."
+        },
         "retirement_cas_hides_conflict": {
           "function": "rtdb_reclaim_ledger::collection::drop_step::retirement_cas_step",
           "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",

@@ -29211,7 +29211,7 @@ rust/crates/reclaim-ledger/src/collection.rs	claims_listing	shell	thin async I/O
 rust/crates/reclaim-ledger/src/collection.rs	commit_log_tail	shell	thin collection shell; key_step::should_commit_log_tail decides
 rust/crates/reclaim-ledger/src/collection.rs	cover_boundary	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	database	shell	thin collection projection or adapter over verified steps
-rust/crates/reclaim-ledger/src/collection.rs	decode	shell	thin collection shell; key_step::format_matches decides
+rust/crates/reclaim-ledger/src/collection.rs	decode	shell	Checks register and retirement formats with format_matches, passes the final row and requested UUIDs to belongs_to_database, validates names and delegates lease decoding to decode_envelope.
 rust/crates/reclaim-ledger/src/collection.rs	delete_root_register	shell	thin collection shell; key_step::should_retire_disposed_payloads decides
 rust/crates/reclaim-ledger/src/collection.rs	delete_tombstone	shell	one delete of the tombstone; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
 rust/crates/reclaim-ledger/src/collection.rs	disposal_admitted	shell	thin async I/O shell over verified collection steps
@@ -29238,7 +29238,7 @@ rust/crates/reclaim-ledger/src/collection.rs	holds_unbounded	shell	thin collecti
 rust/crates/reclaim-ledger/src/collection.rs	into_key	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	is_disposed	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	is_past	shell	thin collection projection or adapter over verified steps
-rust/crates/reclaim-ledger/src/collection.rs	join	shell	thin collection shell; object_names::join decides
+rust/crates/reclaim-ledger/src/collection.rs	join	shell	Checks both root identities with register::same_root before passing both sets of names, reservations and seals to object_names::join.
 rust/crates/reclaim-ledger/src/collection.rs	key	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	kind	shell	Uses unit_key_step for database records and projects the named kind otherwise.
 rust/crates/reclaim-ledger/src/collection.rs	lease_edit_act	shell	thin async I/O shell over verified collection steps
@@ -29254,7 +29254,7 @@ rust/crates/reclaim-ledger/src/collection.rs	named_successors	shell	head_end rea
 rust/crates/reclaim-ledger/src/collection.rs	observe_boundary	shell	passes the boundary to edit_roots, which decides; open callees: edit_roots (this file)
 rust/crates/reclaim-ledger/src/collection.rs	observe_root	shell	one tagged read; RootRegister::decode decides what the bytes hold
 rust/crates/reclaim-ledger/src/collection.rs	park_checkpoint	shell	projects the writer and checkpoint to ParkedObject::registration and sends only the resulting covered root to edit_roots
-rust/crates/reclaim-ledger/src/collection.rs	parse	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	parse	shell	Parses the directory and optional name, checks the parsed and requested UUIDs with belongs_to_database and rejects a different canonical encoding.
 rust/crates/reclaim-ledger/src/collection.rs	parse_disposal_unit_key	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	parse_named_key	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	parse_register_unit_key	shell	Builds the register input of unit_key_step from the parsed database.
@@ -29291,7 +29291,7 @@ rust/crates/reclaim-ledger/src/collection.rs	retire_disposed_payloads	shell	thin
 rust/crates/reclaim-ledger/src/collection.rs	retire_dropped_log	shell	Uses ending::given_up to retire the ended log or read the existing retirement row.
 rust/crates/reclaim-ledger/src/collection.rs	retired_key_leases	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	retired_keys	shell	thin collection projection or adapter over verified steps
-rust/crates/reclaim-ledger/src/collection.rs	retirement_records	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	retirement_records	shell	Lists keys in order, skips vanished objects and checks each decoded identity against its parsed key with register::same_root before yielding the record.
 rust/crates/reclaim-ledger/src/collection.rs	retirements	shell	collects the stream of retirement_records; open callees: retirement_records (this file)
 rust/crates/reclaim-ledger/src/collection.rs	root_published	shell	Projects each published object to its registered root without consulting pending roots.
 rust/crates/reclaim-ledger/src/collection.rs	run_lease_edit_once	shell	thin collection shell; lease_edit_run::begin decides
