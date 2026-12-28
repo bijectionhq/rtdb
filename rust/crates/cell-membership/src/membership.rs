@@ -24,6 +24,7 @@ use bijection_effects::{Monotonic, WallClock};
 #[cfg(feature = "network")]
 use rtdb_effects::actor::drive;
 use rtdb_identity_records::member::MemberAddress;
+use rtdb_storage_encoding::hash::Digest;
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
 use rtdb_store::register::{Cell, Millis, NodeId, Pool, RegisterRead, Tag, Tagged};
 use crate::dispatch::DispatchBudget;
@@ -90,8 +91,8 @@ pub enum HomeWriter {
 pub struct HotWriter {
     db: rtdb_domain::placement::DbRef,
     version: u64,
-    segment: rtdb_log::physical::SegmentId,
-    writer: rtdb_log::physical::KeyDigest,
+    installation: u128,
+    writer: Digest,
     node: NodeId,
 }
 
@@ -107,21 +108,22 @@ impl HotWriter {
             return None;
         }
         let node = names::NodeId::new(uuid::Uuid::from_u128(genesis.writer_node.0)).ok()?;
-        Some(Self { db: log.db.clone(), version: head.version.0, segment: *segment, writer: *writer, node: NodeId::new(node.to_string()) })
+        Some(Self { db: log.db.clone(), version: head.version.0, installation: segment.0, writer: *writer, node: NodeId::new(node.to_string()) })
     }
 
     pub fn version(&self) -> u64 { self.version }
 
-    pub fn segment(&self) -> rtdb_log::physical::SegmentId { self.segment }
+    /// Only a fence for this installation can justify recovering the named writer.
+    pub fn covers_installation(&self, installation: u128) -> bool { self.installation == installation }
 
-    pub fn writer(&self) -> rtdb_log::physical::KeyDigest { self.writer }
+    pub fn writer(&self) -> Digest { self.writer }
 
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn named(
-        db: rtdb_domain::placement::DbRef, version: u64, segment: rtdb_log::physical::SegmentId,
-        writer: rtdb_log::physical::KeyDigest, node: NodeId,
+        db: rtdb_domain::placement::DbRef, version: u64, installation: u128,
+        writer: Digest, node: NodeId,
     ) -> Self {
-        Self { db, version, segment, writer, node }
+        Self { db, version, installation, writer, node }
     }
 }
 
@@ -148,7 +150,7 @@ pub struct WriterAbsence {
 
 impl WriterAbsence {
     /// Whether this evidence covers the `Open` predecessor at `version` written by `writer`.
-    pub fn names(&self, version: u64, writer: rtdb_log::physical::KeyDigest) -> bool {
+    pub fn names(&self, version: u64, writer: Digest) -> bool {
         absence_step::covers(self.subject.version, version, self.subject.writer == writer)
     }
 
@@ -157,7 +159,7 @@ impl WriterAbsence {
     /// Records the nomination this evidence supports, before the keeper transition decides it.
     pub fn trace_nomination(&self) {
         tracing::info!(
-            db = %self.subject.db.db, version = self.subject.version, segment = %self.subject.segment.0,
+            db = %self.subject.db.db, version = self.subject.version, segment = %self.subject.installation,
             node = self.subject.node.as_str(), read_start = self.read_start, settled = ?self.settled,
             "The exact writer advertisement settled absent; nominating its fence",
         );
@@ -175,7 +177,7 @@ pub struct WriterPeer {
     cell: Cell,
     pool: Pool,
     node: NodeId,
-    writer: rtdb_log::physical::KeyDigest,
+    writer: Digest,
     addr: String,
     valid_before: Millis,
 }
@@ -194,7 +196,7 @@ impl WriterPeer {
 
     pub fn node(&self) -> &NodeId { &self.node }
 
-    pub fn writer(&self) -> rtdb_log::physical::KeyDigest { self.writer }
+    pub fn writer(&self) -> Digest { self.writer }
 
     pub fn authenticates(&self, peer: &rtdb_identity_records::Certified, now: Millis) -> bool {
         now < self.valid_before
@@ -852,7 +854,7 @@ impl Membership {
     }
 
     pub fn published_writer_peer(
-        &self, cell: &Cell, pool: &Pool, writer: rtdb_log::physical::KeyDigest, now: Millis,
+        &self, cell: &Cell, pool: &Pool, writer: Digest, now: Millis,
     ) -> Option<WriterPeer> {
         let view = self.pool(pool)?;
         let MemberStatus::Live(record) = view.by_writer_key(writer, now) else { return None };
@@ -861,7 +863,7 @@ impl Membership {
     }
 
     pub async fn resolve_local_writer(
-        &self, records: &ControlRecords, cell: &Cell, pool: &Pool, writer: rtdb_log::physical::KeyDigest,
+        &self, records: &ControlRecords, cell: &Cell, pool: &Pool, writer: Digest,
         wall: &dyn WallClock, deadline: &DispatchBudget,
     ) -> Result<HomeWriter> {
         if deadline.expired() { return Ok(HomeWriter::Unknown); }
@@ -891,7 +893,7 @@ impl Membership {
     /// Resolve the Home writer within the caller's existing register scope.
     pub async fn resolve_home_writer(
         records: &ControlRecords, cell: &Cell, local_pool: &Pool, pool: &Pool,
-        writer: rtdb_log::physical::KeyDigest, wall: &dyn WallClock, deadline: &DispatchBudget,
+        writer: Digest, wall: &dyn WallClock, deadline: &DispatchBudget,
     ) -> Result<HomeWriter> {
         if deadline.expired() { return Ok(HomeWriter::Unknown); }
         let clock = || rtdb_cell_registers::timing::wall_millis(wall);
@@ -1964,12 +1966,12 @@ mod tests {
         ));
     }
 
-    fn hot_writer(cell: &str, pool: &str, version: u64, writer: logkeeper_contract::KeyDigest, node: &NodeId) -> HotWriter {
+    fn hot_writer(cell: &str, pool: &str, version: u64, writer: Digest, node: &NodeId) -> HotWriter {
         let db = rtdb_domain::placement::Scope {
             cell: cell.to_owned().try_into().unwrap(),
             pool: rtdb_domain::placement::PoolId::new("domain".to_owned().try_into().unwrap(), pool.to_owned().try_into().unwrap()),
         }.db(uuid::Uuid::from_u128(7));
-        HotWriter::named(db, version, logkeeper_contract::SegmentId(3), writer, node.clone())
+        HotWriter::named(db, version, 3, writer, node.clone())
     }
 
     #[tokio::test]

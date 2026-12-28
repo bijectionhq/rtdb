@@ -2440,7 +2440,7 @@ async fn recovery_rotation_seats_the_selected_cold_version_and_completes_the_par
 fn absence_of(version: u64, writer: logkeeper_contract::KeyDigest) -> super::WakeBasis {
     let db = rtdb_log::memory::named("c1", "p1").db(Uuid::from_u128(101));
     let subject = rtdb_cell_membership::membership::HotWriter::named(
-        db, version, logkeeper_contract::SegmentId(9), writer, rtdb_store::register::NodeId::new("writer-node"),
+        db, version, 9, writer, rtdb_store::register::NodeId::new("writer-node"),
     );
     super::WakeBasis::Absent(rtdb_cell_membership::membership::WriterAbsence::certified_miss(subject, 0))
 }

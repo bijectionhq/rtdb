@@ -154,7 +154,7 @@ fn a_live_writer_is_asked_without_a_quorum_round_and_a_redirect_ends_no_awake_du
 fn a_settled_absence_wakes_over_the_exact_writer_that_was_read() {
     let db = rtdb_log::memory::named("c1", "p1").db(Uuid::from_u128(101));
     let subject = HotWriter::named(
-        db, 6, logkeeper_contract::SegmentId(9), [4; 32], rtdb_store::register::NodeId::new("absent-writer"),
+        db, 6, 9, [4; 32], rtdb_store::register::NodeId::new("absent-writer"),
     );
     let absence = WriterAbsence::certified_miss(subject, 12);
     assert_eq!(awake_standing(NamedWriter::Absent(absence.clone())), AwakeStanding::Wake(absence));

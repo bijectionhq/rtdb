@@ -29,7 +29,7 @@ pub struct RestoredCut {
 impl RestoredCut {
     /// The physical successor of the authenticated source checkpoint.
     pub fn marker_lsn(&self) -> rtdb_value::error::Result<Lsn> {
-        rtdb_log::segment_log::next(logkeeper_contract::Lsn(self.source_through.0)).map(|lsn| Lsn(lsn.0))
+        self.source_through.next().ok_or_else(rtdb_log::segment_log::log_exhausted)
     }
 }
 

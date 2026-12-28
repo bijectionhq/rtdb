@@ -26,7 +26,7 @@ impl ConfirmedSegmentFence {
 /// another segment contradicts the checked head: it is `Corrupted`, never a basis.
 pub(super) fn certified_predecessor(db: Db, subject: &HotWriter, fenced: QuorumFenced) -> Result<Option<ConfirmedSegmentFence>> {
     match fenced {
-        QuorumFenced::Certified { segment, end, chain } if segment == subject.segment() => {
+        QuorumFenced::Certified { segment, end, chain } if subject.covers_installation(segment.0) => {
             tracing::info!(
                 %db, version = subject.version(), segment = %segment.0, end = end.0, chain = ?chain,
                 "A quorum of the unresolved writer's segment is fenced; recovering its exact Hot predecessor",
@@ -50,7 +50,7 @@ mod tests {
     fn unresolved_writer(segment: u128) -> (Db, HotWriter) {
         let db = rtdb_log::memory::named("c1", "p1").db(uuid::Uuid::from_u128(101));
         let subject = HotWriter::named(
-            db, 6, SegmentId(segment), [4; 32], rtdb_store::register::NodeId::new("unresolved-writer"),
+            db, 6, segment, [4; 32], rtdb_store::register::NodeId::new("unresolved-writer"),
         );
         (Db(uuid::Uuid::from_u128(101)), subject)
     }

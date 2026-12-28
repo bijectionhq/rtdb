@@ -61,7 +61,6 @@ uuid.workspace = true
 rtdb-cell-membership = { path = ".", features = ["network"] }
 rtdb-store = { workspace = true, features = ["test-support"] }
 rtdb-cell-registers = { workspace = true, features = ["test-fixtures"] }
-logkeeper-contract.workspace = true
 rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 tokio = { workspace = true, features = ["test-util"] }
