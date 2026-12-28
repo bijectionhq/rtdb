@@ -45,9 +45,51 @@ pub(super) fn slot_masks(kind: Option<Slot>) -> (bool, bool) {
     }
 }
 
+/// Only a tombstone needs a delete leg. An unslotted row keeps its original leg.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires kind is None ==> call_requires(original, ()),
+    ensures
+        kind is None ==> out is Some && call_ensures(original, (), out->Some_0),
+        kind == Some(Slot::Erased) ==> out == Some(erase),
+        kind == Some(Slot::Tombstone) ==> out == delete,
+))]
+pub(super) fn operation_leg<F: FnOnce() -> i8>(kind: Option<Slot>, erase: i8, delete: Option<i8>, original: F) -> Option<i8> {
+    match kind {
+        None => Some(original()),
+        Some(Slot::Erased) => Some(erase),
+        Some(Slot::Tombstone) => delete,
+    }
+}
+
+/// A null leg needs only a count. Its placeholder never reads the old payload.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires kind is None ==> call_requires(original, ()),
+    ensures
+        kind is None ==> call_ensures(original, (), out),
+        kind is Some ==> out == Ok::<u32, E>(0),
+))]
+pub(super) fn operation_offset<E, F: FnOnce() -> Result<u32, E>>(kind: Option<Slot>, original: F) -> Result<u32, E> {
+    match kind {
+        None => original(),
+        Some(_) => Ok(0),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_retained_operations_read_their_stored_leg_and_offset() {
+        assert_eq!(operation_leg(None, 4, Some(7), || 2), Some(2));
+        assert_eq!(operation_offset(None, || Ok::<_, ()>(19)), Ok(19));
+        assert_eq!(operation_offset(None, || Err(11)), Err(11));
+        assert_eq!(operation_leg(Some(Slot::Erased), 4, None, || panic!()), Some(4));
+        assert_eq!(operation_leg(Some(Slot::Tombstone), 4, Some(7), || panic!()), Some(7));
+        assert_eq!(operation_leg(Some(Slot::Tombstone), 4, None, || panic!()), None);
+        assert_eq!(operation_offset::<(), _>(Some(Slot::Erased), || panic!()), Ok(0));
+        assert_eq!(operation_offset::<(), _>(Some(Slot::Tombstone), || panic!()), Ok(0));
+    }
 
     #[test]
     fn a_version_with_nothing_left_to_remove_stays() {

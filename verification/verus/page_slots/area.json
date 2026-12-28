@@ -12,7 +12,9 @@
     "proof::laws::a_version_that_is_left_reads_as_the_erase_says": "verification/verus/page_slots/laws.rs",
     "proof::laws::evidence_does_not_outlast_the_erase": "verification/verus/page_slots/laws.rs",
     "proof::slot_step::erase_slot": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
-    "proof::slot_step::slot_masks": "rust/crates/file-rewrite/src/page_values/slot_step.rs"
+    "proof::slot_step::slot_masks": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+    "proof::slot_step::operation_leg": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+    "proof::slot_step::operation_offset": "rust/crates/file-rewrite/src/page_values/slot_step.rs"
   },
   "controls": {
     "a_named_put_stays": {
@@ -164,6 +166,40 @@
         {
           "file": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
           "function": "slot_masks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "file_rewrite_operation_leg": {
+      "defect": "Routes a tombstone to the erase leg and hides older versions outside its valid-time slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+          "find": "Some(Slot::Tombstone) => delete,",
+          "replace": "Some(Slot::Tombstone) => Some(erase),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+          "function": "operation_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "file_rewrite_operation_offset": {
+      "defect": "Reads the first payload for every retained row and discards offset errors.",
+      "mutate": [
+        {
+          "file": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+          "find": "None => original(),",
+          "replace": "None => Ok(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+          "function": "operation_offset",
           "category": "postcondition not satisfied"
         }
       ]

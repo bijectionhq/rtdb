@@ -163,17 +163,14 @@ fn placed_rows(op: &UnionArray, fields: &UnionFields, slotted: &[Option<Slot>], 
     let mut type_ids = Vec::with_capacity(slotted.len());
     let mut leg_offsets = Vec::with_capacity(slotted.len());
     for (row, slot) in slotted.iter().enumerate() {
-        let id = match slot {
-            Some(Slot::Erased) => erase,
-            Some(Slot::Tombstone) => delete.ok_or_else(|| invalid("A tombstone slot needs a delete leg"))?,
-            None => op.type_id(row),
-        };
+        let id = slot_step::operation_leg(*slot, erase, delete, || op.type_id(row))
+            .ok_or_else(|| invalid("A tombstone slot needs a delete leg"))?;
         let (leg, (_, rows)) = kept.iter_mut().enumerate().find(|(_, leg)| leg.0 == id).ok_or_else(|| invalid("An operation names no leg"))?;
         leg_offsets.push(places.place(leg).ok_or_else(|| invalid("An operation leg exceeds i32 offsets"))?);
-        rows.push(if slot.is_some() { 0 } else {
+        rows.push(slot_step::operation_offset(*slot, || {
             let offset = offsets.get(row).ok_or_else(|| invalid("An event operation has no offset"))?;
-            u32::try_from(*offset).map_err(invalid)?
-        });
+            u32::try_from(*offset).map_err(invalid)
+        })?);
         type_ids.push(id);
     }
     Ok(Placed { type_ids, leg_offsets, kept })

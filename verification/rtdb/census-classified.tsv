@@ -13383,7 +13383,7 @@ rust/crates/file-rewrite/src/page_values.rs	patch_basis	shell	reads the blooms a
 rust/crates/file-rewrite/src/page_values.rs	patch_block	shell	passes an erased slot for each hidden row to patch_block_slots
 rust/crates/file-rewrite/src/page_values.rs	patch_block_slots	shell	is_whole_block of the verified page_step decides; decodes, patches and pads one block
 rust/crates/file-rewrite/src/page_values.rs	patch_metadata	shell	lacks_leaf of the verified page_step decides; replaces the patched leaves and writes the directory
-rust/crates/file-rewrite/src/page_values.rs	placed_rows	shell	gives each row the leg of its slot or its own; UnionPlaces counts the places
+rust/crates/file-rewrite/src/page_values.rs	placed_rows	shell	Supplies the stored leg and offset lazily to operation_leg and operation_offset, then gathers each leg's rows in UnionPlaces order.
 rust/crates/file-rewrite/src/page_values.rs	redact_event_page	shell	passes an erased slot for each hidden row to slot_event_page
 rust/crates/file-rewrite/src/page_values.rs	replace	shell	sets one column to what the given function makes of it
 rust/crates/file-rewrite/src/page_values.rs	rewrite_parquet_metadata	shell	lacks_leaf and columns_charge of the verified page_step decide; replaces the rebuilt leaves
