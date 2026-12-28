@@ -337,7 +337,7 @@ This module runs the cell's control service: `control_tasks.count` replicas of t
 Nodes reach its peer listener (3001) to relay lifecycle requests, dispose of registers and rotate roots in-band; the control replicas reach the nodes' peer listener to dispatch acts.
 
 This module runs the edge behind an internal network load balancer with TCP passthrough on 5432.
-Use `<pool>.<host>` and `ingress_endpoint.port` for both protocols.
+Use `ingress_endpoint.port` for both protocols and `<pool>.<host>` for pgwire.
 The edge accepts one ALPN per TLS ClientHello and closes a connection that offers both or neither.
 
 * For pgwire, use direct TLS (`sslnegotiation=direct`, ALPN `postgresql`).
@@ -346,8 +346,9 @@ The node presents its own renewed pool certificate.
 * For gRPC and Flight SQL, use ALPN `h2`.
 The edge presents the cell's client wildcard and verifies the workload certificate against `ingress.client_ca_pem`, which defaults to the cell CA.
 The certificate must name this cell and each authorized pool in its URI SANs.
-On every RPC send the database selector (16 id bytes, generation presence byte, pool restriction length byte, optional big-endian uint64 generation, then the restriction bytes) in `x-rtdb-database-target-bin`, or a serialized `rtdb.gateway.v1.PoolTarget` in `x-rtdb-pool-target-bin`.
-The edge finds the pool of a database that is named.
+Use the cell endpoint for HTTP/2.
+Send `rtdb.gateway.v1.DatabaseTarget` in `x-rtdb-database-target-bin` for database RPCs or the name in `x-rtdb-database` for Flight SQL.
+Creation and account discovery need no routing header.
 The edge authorizes the target and relays the call over the member's peer listener.
 
 Clients trust the cell CA (`ca_bundle`) or the regional root for a subordinate CA.

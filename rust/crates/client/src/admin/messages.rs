@@ -7,7 +7,7 @@ use rtdb_wire::disposal::v1 as disposal;
 
 use super::{
     CreateDatabase, DeleteDatabase, DropCoverage, DropStatement, ErasureProof, FailoverRegion, ForkDatabase, Restored,
-    RestoreDatabase, ResumeDatabase, Resumed, Rewind, Standing, Stopped, SuspendDatabase, Suspension, proto,
+    RestoreDatabase, ResumeDatabase, Resumed, Rewind, Standing, SuspendDatabase, Suspension, proto,
 };
 use crate::answers::malformed;
 
@@ -100,6 +100,14 @@ fn statement(stated: &DropStatement) -> disposal::DropStatement {
         dropped_database_id: stated.dropped.0.to_vec(), listed_database_id: stated.listed.0.to_vec(),
         hidden_restore_id: stated.hidden_restore.map(|id| id.to_vec()), coverage: Some(coverage),
     }
+}
+
+/// Server-issued suspension scope, validated and echoed only by the admin codec.
+#[derive(Clone, Eq, PartialEq)]
+pub(super) struct Stopped {
+    epoch: u64,
+    pool: PoolName,
+    cell: CellName,
 }
 
 fn suspension(suspension: &Suspension) -> proto::Suspension {

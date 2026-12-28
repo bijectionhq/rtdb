@@ -7,7 +7,7 @@ use tonic::{Code, Status, metadata::MetadataValue};
 
 use crate::{error::v1::Error, error_codec};
 
-pub mod pool;
+pub mod database;
 
 /// Database name requested by a Flight SQL session.
 pub const DATABASE_HEADER: &str = "x-rtdb-database";

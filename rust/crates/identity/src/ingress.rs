@@ -91,10 +91,13 @@ pub struct IngressClient {
 /// the same one, so its caller does not learn which of the two it was.
 pub fn unauthorized_pool() -> Anomaly { invalid(UNAUTHORIZED_POOL) }
 
-const UNAUTHORIZED_POOL: &str = "The client certificate does not authorize the requested pool";
+const UNAUTHORIZED_POOL: &str = "The client certificate does not authorize this request";
 
 impl IngressClient {
     pub fn not_after(&self) -> SystemTime { self.not_after }
+
+    /// Candidates for a cell-level call. The ingress still authorizes the chosen destination at dispatch.
+    pub fn granted_pools(&self) -> impl Iterator<Item = &PoolName> { self.pools.iter() }
 
     /// Authorizes one request, unless the certificate's end can have passed ([`certificate_cutoff`]), and returns
     /// the key the selected node binds the request's capability to.

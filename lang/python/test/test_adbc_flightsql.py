@@ -17,11 +17,6 @@ def connect(db_name, *, autocommit=False, **db_kwargs):
         host = os.environ['PG_HOST']
         port = os.getenv('PG_PORT', '5432')
         uri = f'grpc+tls://{host}:{port}'
-        pool = host.split('.')[0].lower()
-        if not pool.isascii() or not 1 <= len(pool) <= 63:
-            raise ValueError('Expected a pool DNS label')
-        # PoolTarget.pool is protobuf field 1, with a one-byte length for a DNS label.
-        db_kwargs['adbc.flight.sql.rpc.call_header.x-rtdb-pool-target-bin'] = '\x0a' + chr(len(pool)) + pool
         for option, name in [('tls_root_certs', 'CA'), ('mtls_cert_chain', 'CERT'), ('mtls_private_key', 'KEY')]:
             db_kwargs[f'adbc.flight.sql.client_option.{option}'] = Path(os.environ[f'RTDB_CLIENT_{name}']).read_text()
     return flightsql.connect(

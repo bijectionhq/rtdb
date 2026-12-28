@@ -4,7 +4,7 @@ use std::{future::Future, time::Duration};
 use bijection_effects::Entropy;
 use parking_lot::Mutex;
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, OutcomeEffect}};
-use rtdb_wire::grpc::pool::DatabaseTarget;
+use rtdb_wire::grpc::database::DatabaseTarget;
 
 use crate::{Effects, SubmissionFootprint, SubmissionQueue, SubmissionTurn, retry::{self, Sends, may_repeat}};
 

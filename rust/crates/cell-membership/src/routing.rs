@@ -31,6 +31,17 @@ impl rtdb_cell_records::routing::CellRouter for MembershipRouter {
         })
     }
 
+    fn home_by_name<'a>(&'a self, name: &'a str) -> futures::future::BoxFuture<'a, Result<Option<PoolName>>> {
+        Box::pin(async move {
+            let name = rtdb_cell_registers::name::DatabaseName::parse(name)?;
+            match self.resolve(name.as_str()).await {
+                Ok(resolved) => PoolName::try_from(resolved.pool.as_str().to_owned()).map(Some),
+                Err(error) if error.code == rtdb_cell_registers::errors::UNKNOWN_NAME => Ok(None),
+                Err(error) => Err(error),
+            }
+        })
+    }
+
     fn candidates(&self, pool: &str, hint: &str, limit: usize) -> Vec<rtdb_cell_records::routing::Candidate> {
         self.ranked_members(pool, hint).take(limit).map(|member| {
             let record = member.record;
@@ -273,7 +284,9 @@ mod tests {
         let moved = records.route_name_to(&cell, "orders", &second, db).await.unwrap();
         assert_eq!(router.home(database, None).await.unwrap(), Some(first));
         let ingress: &dyn rtdb_cell_records::routing::CellRouter = &router;
+        assert_eq!(ingress.home_by_name("missing").await.unwrap(), None);
         let home = ingress.home(database, Some(moved.generation.0)).await.unwrap().unwrap();
+        assert_eq!(ingress.home_by_name("orders").await.unwrap(), Some(home.clone()));
         assert_eq!(home.as_str(), second.as_str());
         assert_eq!(router.home(database, None).await.unwrap(), Some(second), "the newer route replaced the cached one");
     }

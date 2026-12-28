@@ -298,7 +298,7 @@ fn wall_millis() -> i64 {
 async fn one_edge_port_splices_pgwire_and_relays_authorized_http2_rpcs() {
     use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
     use rtdb_adapter_api::peer::directory::v1::PoolEnvelopeRequest;
-    use rtdb_domain::names::{CellName, PoolName, RootId};
+    use rtdb_domain::names::{CellName, RootId};
     use rtdb_host::{assemble::assemble, memory::{MEMORY_CELL, MemoryMedia}, spec::{IngressSections, ProcessSpec, Role}};
     use rtdb_identity::ingress::ClientPoolTrust;
     use rtdb_trust::{
@@ -376,19 +376,17 @@ async fn one_edge_port_splices_pgwire_and_relays_authorized_http2_rpcs() {
         expires_at: rtdb_value::timestamp::Timestamp(effects.wall().now().as_micros() + 120_000_000),
     };
     let chain = DatabaseToken::from_signed(rtdb_crypto::signed::Signed::sign(&leaf, &signer).unwrap()).unwrap();
-    let request = |pool: &str| {
+    let request = || {
         let mut request = tonic::Request::new(PoolEnvelopeRequest {});
         request.metadata_mut().insert("authorization", format!("Bearer {}", chain.encode_base64url()).parse().unwrap());
-        rtdb_wire::grpc::pool::target(&mut request, &PoolName::try_from(pool.to_owned()).unwrap());
         request
     };
-    assert_eq!(client.pool_envelope(request("pool-b")).await.unwrap_err().code(), tonic::Code::PermissionDenied);
-    assert_eq!(client.pool_envelope(request("pool-a")).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+    assert_eq!(client.pool_envelope(request()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
 
     let mut data = rtdb_adapter_api::RtdbClient::new(channel);
     let capabilities = tokio::time::timeout(within, async {
         loop {
-            let read = request("pool-a").map(|_| rtdb_adapter_api::v1::CapabilitiesRequest {});
+            let read = request().map(|_| rtdb_adapter_api::v1::CapabilitiesRequest {});
             match data.capabilities(read).await {
                 Err(status) if status.code() == tonic::Code::Unavailable => tokio::time::sleep(Duration::from_millis(100)).await,
                 result => break result.unwrap().into_inner(),

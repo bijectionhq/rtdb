@@ -177,7 +177,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn admin_and_database_calls_take_ready_replies_at_the_deadline_and_refuse_silence() {
-        use crate::{FixedCredentials, HostedConfig, HostedDatabase, PoolName, admin::AdminConfig, test_clock::TestClock};
+        use crate::{FixedCredentials, HostedConfig, HostedDatabase, admin::AdminConfig, test_clock::TestClock};
         use rtdb_value::coord::DatabaseId;
         use std::future::pending;
         use tokio::time::{Instant, sleep, timeout};
@@ -188,7 +188,7 @@ mod tests {
         let connections = Arc::new(Connections::new(&origin, effects).unwrap());
         let patience = Duration::from_secs(3);
         let admin = crate::AdminClient::new(connections.clone(), AdminConfig {
-            entry: PoolName::try_from("pool".to_owned()).unwrap(), login: None, patience,
+            login: None, patience,
         });
         let database = HostedDatabase::new(connections, HostedConfig {
             id: DatabaseId([7; 16]), name: "test".to_owned(), credentials: Arc::new(FixedCredentials(None)),

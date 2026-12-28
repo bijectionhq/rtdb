@@ -13,7 +13,6 @@ use prost::Message;
 use rtdb_auth::ListenerAuth;
 use rtdb_crypto::{ConnectionProof, KeyDigest};
 use rtdb_domain::names::PoolName;
-use rtdb_wire::gateway::v1::RoutedClient;
 use tonic::{Status, metadata::{MetadataMap, MetadataValue}};
 
 /// A gateway's request marker: its value is `forward` when the gateway routes the call's answers, so each answer is
@@ -36,7 +35,20 @@ pub struct RequestOrigin {
     pub authorized_pool: Option<PoolName>,
 }
 
-pub(crate) const ROUTED_CLIENT_HEADER: &str = "x-rtdb-routed-client-bin";
+/// Private metadata on the authenticated cell-ingress-to-node channel.
+#[derive(Clone, PartialEq, Message)]
+struct RoutedClient {
+    #[prost(bytes = "vec", tag = "1")]
+    key: Vec<u8>,
+    #[prost(string, tag = "2")]
+    address: String,
+    #[prost(string, tag = "3")]
+    pool: String,
+    #[prost(string, tag = "4")]
+    authorized_pool: String,
+}
+
+pub const ROUTED_CLIENT_HEADER: &str = "x-rtdb-routed-client-bin";
 
 /// The destination pool authenticated by the private cell ingress ALPN.
 #[derive(Clone)]

@@ -1,8 +1,6 @@
 //! What the cell ingress decides about a call before it knows the answer of the pool.
 //!
-//! The Verus area `ingress_route` proves over the verb table that no failure of a call that can change state is settled
-//! here, that a call goes to another pool only where the pools carry one for another, and that every read of a writer
-//! port needs a keeper witness.
+//! A failure of a call that can change state is never settled here. Every read of a writer port needs a keeper witness.
 
 #![allow(unexpected_cfgs)]
 
@@ -90,30 +88,30 @@ pub(crate) fn forward(changes: bool) -> Forward {
     if changes { Forward::Changes } else { Forward::Direct }
 }
 
-/// The pool whose trust the certificate of the client must carry. `crosses`: pools carry the path for one another. There is
-/// none when the path does not cross pools and the call still names a home pool.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures match out {
-        Some(pool) => match home {
-            Some(home) => crosses && *pool == *home,
-            None => *pool == *target,
-        },
-        None => home is Some && !crosses,
-    },
-))]
-pub(crate) fn authorizing_pool<'a, P>(crosses: bool, target: &'a P, home: Option<&'a P>) -> Option<&'a P> {
-    match home {
-        Some(home) => if crosses { Some(home) } else { None },
-        None => Some(target),
-    }
+/// A cell call has no database route. All other admitted calls carry exactly one identity.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Destination<I, N> {
+    Id(I),
+    Name(N),
+    Cell,
+    Refuse,
 }
 
-/// The serving pool must understand the home pool's feature only when the two differ.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if different { feature } else { None },
+    ensures
+        out is Id <==> !create && id is Some && name is None,
+        out is Name <==> !create && id is None && name is Some,
+        out is Cell <==> (create || capabilities) && id is None && name is None,
+        out matches Destination::Id(value) ==> id == Some(value),
+        out matches Destination::Name(value) ==> name == Some(value),
 ))]
-pub(crate) fn relay_requirement<F>(different: bool, feature: Option<F>) -> Option<F> {
-    if different { feature } else { None }
+pub(crate) fn destination<I, N>(create: bool, capabilities: bool, id: Option<I>, name: Option<N>) -> Destination<I, N> {
+    match (id, name) {
+        (Some(id), None) if !create => Destination::Id(id),
+        (None, Some(name)) if !create => Destination::Name(name),
+        (None, None) if create || capabilities => Destination::Cell,
+        _ => Destination::Refuse,
+    }
 }
 
 /// The state of the write of a call that was handed on and has no answer. `changes` is `None` for a path with no verb.
@@ -244,14 +242,6 @@ mod tests {
     fn only_the_change_feed_leaves_the_direct_path() {
         assert_eq!(forward(true), Forward::Changes);
         assert_eq!(forward(false), Forward::Direct);
-    }
-
-    #[test]
-    fn a_home_pool_authorizes_only_a_path_that_crosses_pools() {
-        assert_eq!(authorizing_pool(true, &1, Some(&2)), Some(&2));
-        assert_eq!(authorizing_pool(false, &1, Some(&2)), None);
-        assert_eq!(authorizing_pool(true, &1, None), Some(&1));
-        assert_eq!(authorizing_pool(false, &1, None), Some(&1));
     }
 
     #[test]

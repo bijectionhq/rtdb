@@ -4255,14 +4255,13 @@
         "rtdb_adapter_services::protocol::status::status_step::verb_appended_nothing": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
         "rtdb_adapter_services::protocol::status::write::write_step::leaves_open": "rust/crates/adapter-services/src/protocol/status/write/write_step.rs",
         "rtdb_adapter_services::protocol::verb::ingress_step::answer": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
-        "rtdb_adapter_services::protocol::verb::ingress_step::authorizing_pool": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+        "rtdb_adapter_services::protocol::verb::ingress_step::destination": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_services::protocol::verb::ingress_step::forward": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_services::protocol::verb::ingress_step::handed_on": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_services::protocol::verb::ingress_step::key_claim": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_services::protocol::verb::ingress_step::loss": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_services::protocol::verb::ingress_step::method_start": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_services::protocol::verb::ingress_step::needs_witness": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
-        "rtdb_adapter_services::protocol::verb::ingress_step::relay_requirement": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_services::protocol::verb::ingress_step::witness_headers": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_services::protocol::verb::table::is_keyed_write": "rust/crates/adapter-services/src/protocol/verb/table.rs",
         "rtdb_adapter_services::protocol::verb::table::is_mutating": "rust/crates/adapter-services/src/protocol/verb/table.rs",
@@ -4913,6 +4912,12 @@
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "find": "if imported { predecessor } else { start }",
           "replace": "if imported { start } else { predecessor }"
+        },
+        "ingress_accepts_unnamed_data": {
+          "function": "rtdb_adapter_services::protocol::verb::ingress_step::destination",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+          "find": "(None, None) if create || capabilities => Destination::Cell,",
+          "replace": "(None, None) => Destination::Cell,"
         },
         "ingress_discards_pool_error": {
           "function": "rtdb_adapter_services::protocol::verb::ingress_step::loss",
@@ -121304,10 +121309,7 @@
         "rtdb_wire::fields_rule::nested_frame": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::pool_relay::pool_relay_step::same_path": "rust/crates/wire/src/pool_relay_step.rs",
         "rtdb_wire::pool_relay::pool_relay_w44_step::in_directory": "rust/crates/wire/src/pool_relay/pool_relay_w44_step.rs",
-        "rtdb_wire::pool_rule::pool_field_step": "rust/crates/wire/src/pool_rule.rs",
         "rtdb_wire::pool_rule::check_sole_header": "rust/crates/wire/src/pool_rule.rs",
-        "rtdb_wire::pool_rule::read_selector": "rust/crates/wire/src/pool_rule.rs",
-        "rtdb_wire::pool_rule::selector_fields": "rust/crates/wire/src/pool_rule.rs",
         "rtdb_wire::status::plain::plain_step::code_of": "rust/crates/wire/src/status/plain/plain_step.rs",
         "rtdb_wire::told::cut::named_form": "rust/crates/wire/src/told/cut.rs",
         "rtdb_wire::told::cut::named_of": "rust/crates/wire/src/told/cut.rs",
@@ -121326,13 +121328,6 @@
         "rtdb_wire::whole_stream::step::request_step": "rust/crates/wire/src/whole_stream/step.rs"
       },
       "controls": {
-        "database_pool_trailing_bytes": {
-          "function": "rtdb_wire::pool_rule::pool_field_step",
-          "file": "rust/crates/wire/src/pool_rule.rs",
-          "find": "if width as usize != remaining",
-          "replace": "if width as usize > remaining",
-          "defect": "Permit extra bytes after the declared pool name."
-        },
         "wire_unknown_receipt": {
           "function": "rtdb_wire::error_codec::table::decode_step",
           "file": "rust/crates/wire/src/error_codec/table.rs",
@@ -121473,18 +121468,6 @@
           "file": "rust/crates/wire/src/pool_rule.rs",
           "find": "(Some(_), Some(_)) => Err(SoleHeaderFault::Duplicate),",
           "replace": "(Some(value), Some(_)) => Ok(value),"
-        },
-        "pool_rule_bad_home_means_direct": {
-          "function": "rtdb_wire::pool_rule::read_selector",
-          "file": "rust/crates/wire/src/pool_rule.rs",
-          "find": "Some(Err(error)) => Err(error),",
-          "replace": "Some(Err(_)) => Ok(Selector::Direct(pool)),"
-        },
-        "pool_rule_swaps_destination_and_home": {
-          "function": "rtdb_wire::pool_rule::selector_fields",
-          "file": "rust/crates/wire/src/pool_rule.rs",
-          "find": "Selector::Through { destination, home } => (destination, Some(home)),",
-          "replace": "Selector::Through { destination, home } => (home, Some(destination)),"
         },
         "restore_certificate_loses_its_last_tag": {
           "function": "rtdb_wire::told::table::adapter_extensions",

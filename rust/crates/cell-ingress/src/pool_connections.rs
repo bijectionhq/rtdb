@@ -91,7 +91,7 @@ impl<C: Clone + Send + Sync + 'static> PoolConnections<C> {
                 return Ok(connection.clone());
             }
         }
-        Err(Anomaly::from_code(super::errors::NO_NODE, "The target pool has no reachable serving node"))
+        Err(Anomaly::from_code(super::errors::NO_NODE, "No serving node is reachable"))
     }
 
     fn slot(&self, upstream: &Upstream) -> Arc<OnceCell<PoolConnection<C>>> {

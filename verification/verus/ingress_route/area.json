@@ -1,7 +1,7 @@
 {
-  "summary": "What the cell ingress decides about a call before it knows the answer of the pool. A lost call that can change state is never settled, a keyed write stays unsettled, a call is authorized on its target unless it names a home on a path that crosses pools, and every read of a writer port needs a keeper witness. The pool relay policy determines which path may name a home and which stays between the nodes of a pool.",
+  "summary": "The ingress accepts one database identity or a cell call for creation and discovery. It preserves write uncertainty and requires a keeper witness for every writer read.",
   "caller_sources": [
-    "rust/crates/wire/src/grpc/pool.rs",
+    "rust/crates/wire/src/grpc/database.rs",
     "rust/crates/adapter-services/src/ingress.rs",
     "rust/crates/cell-ingress/src/pool_connections.rs",
     "rust/crates/adapter-services/src/data/service/unary.rs",
@@ -13,28 +13,25 @@
   ],
   "required_functions": {
     "proof::pool_rule::check_sole_header": "rust/crates/wire/src/pool_rule.rs",
-    "proof::pool_rule::selector_fields": "rust/crates/wire/src/pool_rule.rs",
-    "proof::pool_rule::read_selector": "rust/crates/wire/src/pool_rule.rs",
     "proof::ingress_call_step::feed_end": "rust/crates/adapter-services/src/ingress_call_step.rs",
     "proof::laws::feed_failure_keeps_the_claim": "verification/verus/ingress_route/laws.rs",
     "proof::pool_connections_step::slot_action": "rust/crates/cell-ingress/src/pool_connections_step.rs",
     "proof::laws::closed_slots_cannot_reuse_a_handshake": "verification/verus/ingress_route/laws.rs",
     "proof::ingress_step::answer": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::laws::a_writer_body_requires_a_unique_witness": "verification/verus/ingress_route/laws.rs",
-    "proof::ingress_step::authorizing_pool": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+    "proof::ingress_step::destination": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::handed_on": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::key_claim": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::needs_witness": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::laws::a_lost_change_is_never_settled": "verification/verus/ingress_route/laws.rs",
     "proof::laws::an_unknown_path_is_never_settled": "verification/verus/ingress_route/laws.rs",
     "proof::laws::a_keyed_write_is_never_settled": "verification/verus/ingress_route/laws.rs",
-    "proof::laws::only_a_crossing_path_trusts_the_home": "verification/verus/ingress_route/laws.rs",
-    "proof::laws::a_plain_call_is_authorized_on_its_target": "verification/verus/ingress_route/laws.rs",
+    "proof::laws::database_calls_keep_their_identity": "verification/verus/ingress_route/laws.rs",
+    "proof::laws::cell_entry_is_limited": "verification/verus/ingress_route/laws.rs",
     "proof::laws::a_writer_read_needs_a_witness": "verification/verus/ingress_route/laws.rs",
     "proof::laws::only_a_read_needs_a_witness": "verification/verus/ingress_route/laws.rs",
     "proof::laws::a_writer_read_changes_nothing": "verification/verus/ingress_route/laws.rs",
-    "proof::ingress_step::relay_requirement": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
-    "proof::laws::a_crossing_carries_its_feature": "verification/verus/ingress_route/laws.rs",
+    "proof::laws::creation_refuses_a_destination": "verification/verus/ingress_route/laws.rs",
     "proof::ingress_step::forward": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::method_start": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::laws::method_frame_round_trip": "verification/verus/ingress_route/laws.rs"
@@ -142,19 +139,19 @@
         }
       ]
     },
-    "any_path_trusts_the_home": {
-      "defect": "A path that does not cross pools is authorized on the home that the client names.",
+    "any_path_takes_cell_entry": {
+      "defect": "A request without a database reaches cell entry on an ordinary data path.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
-          "find": "if crosses { Some(home) } else { None }",
-          "replace": "Some(home)"
+          "find": "(None, None) if create || capabilities => Destination::Cell,",
+          "replace": "(None, None) => Destination::Cell,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
-          "function": "authorizing_pool",
+          "function": "destination",
           "category": "postcondition not satisfied"
         }
       ]
@@ -254,19 +251,19 @@
         }
       ]
     },
-    "lost_cross_pool_feature": {
-      "defect": "The relay omits the required feature on a call across pools.",
+    "create_takes_existing_id": {
+      "defect": "An existing database can steer creation.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
-          "find": "    if different { feature } else { None }",
-          "replace": "    if different { None } else { feature }"
+          "find": "(Some(id), None) if !create => Destination::Id(id),",
+          "replace": "(Some(id), None) => Destination::Id(id),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
-          "function": "relay_requirement",
+          "function": "destination",
           "category": "postcondition not satisfied"
         }
       ]

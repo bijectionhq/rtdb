@@ -11,13 +11,13 @@ use std::{future::Future, sync::Arc, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use rtdb_client_api::CommitProof;
-use rtdb_domain::names::{CellName, PoolName};
+use rtdb_domain::names::CellName;
 use rtdb_value::{
     coord::{Cut, DatabaseId, Version},
     error::Anomaly,
     timestamp::Timestamp,
 };
-use rtdb_wire::{admin::v1 as proto, grpc::pool::{target, target_database}};
+use rtdb_wire::{admin::v1 as proto, grpc::database::target_database};
 use tonic::{Request, Response, Status, metadata::AsciiMetadataValue};
 
 use crate::{CellTrustAnchors, DatabaseSession, EffectiveCapabilities, EvidenceVerifier, answers::{self, invalid}, connections::{AdminCalls, Connections}};
@@ -51,9 +51,6 @@ impl Login {
 pub struct AdminConfig {
     /// `None` for an account that the certificate of the connection proves.
     pub login: Option<Login>,
-    /// The pool that takes an order to create, because a database that does not exist yet has none. It need not be the pool
-    /// that serves the database afterwards.
-    pub entry: PoolName,
     /// How long one send may take.
     pub patience: Duration,
 }
@@ -96,14 +93,7 @@ pub struct Suspension {
     database: DatabaseId,
     key: OrderKey,
     fence: Standing,
-    scope: Stopped,
-}
-
-#[derive(Clone, Eq, PartialEq)]
-struct Stopped {
-    epoch: u64,
-    pool: PoolName,
-    cell: CellName,
+    scope: messages::Stopped,
 }
 
 impl Suspension {
@@ -255,10 +245,9 @@ impl AdminClient {
     /// What the account may do on the databases of the cell, by their names. Ask before the first order, and give none if it is too
     /// little. The grant to administer databases is another one, and only an order tells whether the account has it.
     ///
-    /// The entry pool is asked once. After an error ask again.
+    /// This call needs no existing database. After an error ask again.
     pub async fn caller(&self) -> Result<EffectiveCapabilities, Anomaly> {
-        let mut request = self.signed(Request::new(rtdb_adapter_api::v1::CapabilitiesRequest {}));
-        target(&mut request, &self.config.entry);
+        let request = self.signed(Request::new(rtdb_adapter_api::v1::CapabilitiesRequest {}));
         let mut client = self.connections.call(self.connections.turn());
         let told = self.in_time(client.capabilities(request)).await?;
         EffectiveCapabilities::told(told.caller)
@@ -269,8 +258,7 @@ impl AdminClient {
         let message = messages::create(order);
         let session = DatabaseSession::new(order.database);
         let made = self.ordered(&session, || {
-            let mut request = Request::new(message.clone());
-            target(&mut request, &self.config.entry);
+            let request = Request::new(message.clone());
             self.send(request, |mut client, request| async move { client.create_database(request).await })
         }).await?;
         messages::named(order.database, &order.name, made)
@@ -389,7 +377,7 @@ impl AdminClient {
 
 fn addressed<M>(session: &DatabaseSession, message: M) -> Request<M> {
     let mut request = Request::new(message);
-    target_database(&mut request, session.target(), None);
+    target_database(&mut request, session.target());
     request
 }
 
@@ -420,16 +408,12 @@ mod tests {
 
     #[test]
     fn an_order_names_its_database_and_the_move_that_was_told() {
-        use rtdb_wire::grpc::pool::DATABASE_TARGET_HEADER;
-        let session = DatabaseSession::new(DatabaseId([7; 16]));
-        let sent = |session: &DatabaseSession| {
-            addressed(session, ()).metadata().get_bin(DATABASE_TARGET_HEADER).unwrap().to_bytes().unwrap().to_vec()
-        };
-        let first = sent(&session);
-        assert_eq!(first[..16], [7; 16]);
+        use rtdb_wire::grpc::database::{DatabaseTarget, take_database_target};
+        let database = DatabaseId([7; 16]);
+        let session = DatabaseSession::new(database);
+        let sent = || take_database_target(addressed(&session, ()).metadata_mut()).unwrap().unwrap();
+        assert_eq!(sent(), DatabaseTarget { database, told: None });
         session.learn(&Anomaly::moved("home", 9));
-        let second = sent(&session);
-        assert_ne!(first, second);
-        assert_eq!(second[second.len() - 8..], 9u64.to_be_bytes());
+        assert_eq!(sent(), DatabaseTarget { database, told: Some(9) });
     }
 }

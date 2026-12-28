@@ -168,32 +168,29 @@ Pgwire puts the producer's Busy code in `ErrorResponse` field `y` and derives SQ
 An unmet prerequisite such as `rtdb.shard/merge-folding` or `rtdb.shard/floor-untaken` uses `55000`, while connection overload uses `53300`.
 Hosted replies and gRPC adapter status details carry non-overload Busy as `Refusal.busy` with `Busy.code`, or use the existing typed arm for staging, erasure, or SPAN.
 Connection and admission limits carry their actual overload dimension.
-Each RPC on the cell ingress, including a streaming one, names its database or its pool in metadata, and never both.
-The selector in `x-rtdb-database-target-bin` carries the 16 id bytes, a byte indicating generation presence (0 or 1) and a byte giving the pool restriction length (0 to 63).
-The eight big-endian bytes of the last known route generation follow when present, then the pool name bytes when restricted.
-A restriction pins the pool whose signer the caller admits.
-It cannot choose a destination or grant access.
-The ingress refuses a mismatch before forwarding, just as it refuses an unknown database.
-The ingress reads the pool from the database's route and caches it for `route_ttl`, and reads it again when the cached generation is below the one that the caller was told.
-It then checks that pool against the client certificate, as if the caller had named it.
-A database without a route gets the same refusal as a pool that the certificate does not grant, so the refusal does not say which of the two it was.
-An RPC that concerns a pool, or that goes through an authorized home or root pool, carries one `rtdb.gateway.v1.PoolTarget` in `x-rtdb-pool-target-bin`.
+Each database RPC on the cell ingress names its database once.
+The `x-rtdb-database-target-bin` header carries a canonical `rtdb.gateway.v1.DatabaseTarget` with the 16 id bytes and an optional route generation.
+Flight SQL sends the database name in `x-rtdb-database` on every call.
+The ingress refuses mixed or repeated selectors, unknown target headers and client-supplied relay origins.
+The ingress caches routes for `route_ttl` and refreshes a cached route below the generation a caller observed.
+A database without a route gets the same refusal as a destination that the client certificate does not grant.
+Creation carries the new identity in the request body and accepts no route selector.
+For creation and account capability discovery without a database, the ingress chooses a serving member within the certificate grants.
+Control determines placement.
 Its separately configured client CA certifies one `urn:rtdb:client-cell:<cell>` URI and one `urn:rtdb:client-pool:<pool>` URI for each allowed data pool.
 The certificate can carry names for other programs, such as a SPIFFE ID or a sign-in name; they give nothing at the ingress.
 Any other name that begins with `urn:rtdb:`, in any letter case, refuses the certificate, and so do bytes that are no name.
-An ordinary route requires the certificate to name the target pool.
-For owner-scoped `Changes`, the selector may name the certificate-authorized home as `authorized_pool` and the physical owner pool as `pool`.
+The live certificate must grant the resolved destination, including for `Changes`.
 `rtdb.peer.family.v1.Family` is called only between the nodes of one pool: the ingress refuses its path to a client before it looks for a pool, and never calls it.
 Its one call, `DescendantBindingProbe`, goes from the writer of a parent to a node of its own pool, under a delegation that the pool signed.
 The ingress authenticates the target member in its own cell and preserves the client's proved key for the target pool's capability admission.
-On cross-pool requests the ingress requires `changes.owner-relay`.
 The Cell-owned ingress process uses the reserved `ingress` identity and the cell's client DNS wildcard.
 Under `rtdb-pool-http2/1` a data node accepts a relay from that cell's ingress identity and checks the pool and client key carried by each routed RPC.
 The relayed client metadata also names the pool the ingress authorized against the client certificate.
 The owner-feed handlers check the home recorded by the cell route register and the installed owner head before serving.
 The ingress identity carries no storage domain or operator authority.
-Clients multiplex calls to multiple pools on the same HTTPS connection and keep one target for each RPC stream.
-The initial SNI selects the client DNS endpoint and contributes to member ranking over the pool named in the RPC.
+Clients multiplex calls to multiple databases on the same HTTPS connection and keep one destination for each RPC stream.
+The initial SNI selects the client DNS endpoint and contributes to member ranking within the resolved pool.
 The ingress authenticates the target member and reuses bounded upstream HTTP/2 channels across clients.
 Protected replies install the target's delivery cutoff on the client socket before forwarding the response.
 The public pgwire listener accepts only the PostgreSQL ALPN and uses the pool name from SNI.

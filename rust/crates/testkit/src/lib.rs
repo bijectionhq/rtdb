@@ -11,7 +11,7 @@ use bijection_effects::Skew;
 use rtdb_auth::{AuthConfig, ROOT_USERNAME, Secret};
 use rtdb_client::{
     AdminClient, CellName, CellTrustAnchors, Connections, Effects, FixedCredentials, HandleEvidence, HostedConfig,
-    HostedDatabase, Origin, PoolName,
+    HostedDatabase, Origin,
     admin::{AdminConfig, CreateDatabase, Login}, api::{Anomaly, DatabaseId},
 };
 use rtdb_effects::deterministic::{Consultation, DeterministicEffects, FaultPlan, ProcessIdentity, Seed, SiteFilter, StreamFault};
@@ -34,7 +34,6 @@ fn invalid(message: &str) -> Anomaly { Anomaly::from_code(INVALID_NODE_CONFIG, m
 /// A client of one serving node, with the time and credentials of this simulation.
 pub struct Endpoint {
     connections: Arc<Connections>,
-    entry: PoolName,
     login: Login,
     evidence: HandleEvidence,
     consultation: Consultation,
@@ -47,7 +46,7 @@ impl Endpoint {
 
     pub fn admin(&self) -> AdminClient {
         AdminClient::new(self.connections(), AdminConfig {
-            login: Some(self.login.clone()), entry: self.entry.clone(), patience: WITHIN,
+            login: Some(self.login.clone()), patience: WITHIN,
         })
     }
 
@@ -203,7 +202,7 @@ fn endpoint(
         clock: effects.monotonic().clone(), entropy: effects.entropy().clone(),
     })?);
     Ok(Endpoint {
-        connections, entry: PoolName::try_from(POOL.to_owned())?, login: Login::password(ROOT_USERNAME, PASSWORD)?,
+        connections, login: Login::password(ROOT_USERNAME, PASSWORD)?,
         evidence, client, consultation: consultation.clone(),
     })
 }

@@ -44,7 +44,7 @@ pub struct Metadata {
 }
 
 pub struct Adapter {
-    route: family::Route,
+    local: Option<Box<Adapter>>,
     data: RtdbClient<Channel>,
     cell: AdminClient<Channel>,
     admin: AdminClient<Channel>,
@@ -67,7 +67,7 @@ impl Adapter {
         features: &[&str],
     ) -> Result<Self> {
         Ok(Self {
-            route: family::Route::Direct,
+            local: None,
             data: RtdbClient::new(channel.clone()),
             admin: AdminClient::new(channel.clone()),
             cell: AdminClient::new(channel),
@@ -358,8 +358,13 @@ impl Adapter {
     }
 
     fn request<T>(&self, body: T) -> Request<T> {
+        self.request_for(&self.target, body)
+    }
+
+    fn request_for<T>(&self, target: &Target, body: T) -> Request<T> {
+        use rtdb_wire::grpc::database::{DatabaseTarget, target_database};
         let mut request = Request::new(body);
-        self.route.target(&mut request);
+        target_database(&mut request, DatabaseTarget { database: DatabaseId(target.id), told: None });
         let headers = request.metadata_mut();
         if let Some(authorization) = &self.metadata.authorization {
             headers.insert("authorization", authorization.clone());
@@ -424,7 +429,7 @@ impl Runner for Adapter {
     async fn read(&mut self, database: Database, at: Option<u64>, query: &Query) -> Result<Read> {
         let target = rules::target_for(database, &self.target, self.child.as_ref())
             .ok_or("adapter fork was not attached")?;
-        let request = self.request(wire::ReadRequest {
+        let request = self.request_for(target, wire::ReadRequest {
             database: target.name.clone(),
             identity: Some(wire::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&target.id))),
             writer_epoch: target.writer_epoch,

@@ -3187,21 +3187,18 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("owner-single-log", law, original, (mutant,))
 
-    def test_pool_selection_preserves_both_names_until_consumption(self):
+    def test_database_selector_is_unique_and_keeps_the_complete_identity(self):
         for law, original, mutant in (
-            ("direct and owner selectors preserve both pool roles",
-             "Selector::Through { destination: owner, home }", "Selector::Direct(owner)"),
-            ("a selector replaces the target header with its exact encoded fields",
-             "request.metadata_mut().insert_bin(POOL_TARGET_HEADER, MetadataValue::from_bytes(&target.encode_to_vec()));\n}",
-             "request.metadata_mut().append_bin(POOL_TARGET_HEADER, MetadataValue::from_bytes(&target.encode_to_vec()));\n}"),
-            ("only the sole target reaches both protobuf decode paths",
+            ("the database selector carries the id and generation exactly once",
+             "route_generation: target.told,", "route_generation: None,"),
+            ("the database selector carries the id and generation exactly once",
+             "request.metadata_mut().insert_bin(DATABASE_TARGET_HEADER,", "request.metadata_mut().append_bin(DATABASE_TARGET_HEADER,"),
+            ("only a sole database selector reaches decoding",
              "pool_rule::check_sole_header(values.next(), values.next())", "pool_rule::check_sole_header(values.next(), None)"),
-            ("only the sole target reaches both protobuf decode paths",
-             "PoolTarget::decode(bytes::Buf::chain(first, rest))", "PoolTarget::decode(bytes::Buf::chain(rest, first))"),
-            ("the ingress consumes metadata only after both names survive admission",
-             "pool_rule::read_selector(pool, authorized)", "pool_rule::read_selector(pool, None)"),
-            ("the ingress consumes metadata only after both names survive admission",
-             "metadata.remove_bin(POOL_TARGET_HEADER);", ""),
+            ("only a canonical selector with a complete identity is consumed",
+             "message.encode_to_vec().as_slice() != bytes.as_ref()", "false"),
+            ("only a canonical selector with a complete identity is consumed",
+             "metadata.remove_bin(DATABASE_TARGET_HEADER);", ""),
         ):
             self.check_rejected_replacements("cell-ingress", law, original, (mutant,))
 
@@ -3250,7 +3247,7 @@ class ProtocolsShellTests(ShellCase):
             ("deadline and disconnect preserve the claim of each handed-off call",
              "loss(passed_deadline(error), effect, ())", "loss(passed_deadline(error), RefusalEffect::NotApplied, ())"),
             ("each RPC authorizes its selected route before forwarding to the exact target",
-             "let pool = admit_route(&mut request, &client, now, remote)?;", "let pool = sni_pool;"),
+             "admit_route(&mut request, &pool, &client, now, remote)?;", ""),
             ("each RPC authorizes its selected route before forwarding to the exact target",
              "Forward::Direct => Arc::clone(&self).channel(pool, hint, watch).await?",
              "Forward::Direct => Arc::clone(&self).channel(sni_pool, hint, watch).await?"),
@@ -3260,8 +3257,8 @@ class ProtocolsShellTests(ShellCase):
              "let after_handoff = forwarded_effect(request.uri().path());",
              "let after_handoff = RefusalEffect::NotApplied;"),
             ("each RPC authorizes its selected route before forwarding to the exact target",
-             "set_routed_client(request.headers_mut(), &target.pool, authorized_pool, key, remote);",
-             "set_routed_client(request.headers_mut(), &target.pool, &target.pool, key, remote);"),
+             "set_routed_client(request.headers_mut(), pool, pool, key, remote);",
+             "set_routed_client(request.headers_mut(), pool, other, key, remote);"),
             ("each forwarded call's stream inherits the pool answer cutoff before returning the reply",
              "self.admit_answer(&mut response, bounded, &channel.peer, &fence, &anchor, after_handoff)?;", "let _ = fence;"),
             ("each forwarded call's stream inherits the pool answer cutoff before returning the reply",
@@ -3280,13 +3277,15 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("cell-ingress", law, original, (mutant,))
 
-    def test_cell_ingress_owner_relay_rejects_an_unauthorized_home_verb_and_cell(self):
+    def test_cell_ingress_resolves_and_checks_the_authenticated_destination(self):
         for law, original, mutants in (
-            ("only allowlisted RPCs may select a home and every selected pool must be in the live certificate",
-             "authorizing_pool(feature.is_some(), &target.pool,", ("authorizing_pool(true, &target.pool,",)),
-            ("only allowlisted RPCs may select a home and every selected pool must be in the live certificate",
-             "let key = client.authorize(authorized_pool, now).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;",
-             ("let key = [0; 32];", "let key = client.authorize(&target.pool, now).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;")),
+            ("the router resolves the caller identity and cell entry stays within the certificate",
+             "router.home(target.database, target.told)", ("router.home(target.database, None)",)),
+            ("the router resolves the caller identity and cell entry stays within the certificate",
+             "client.granted_pools().find", ("all_pools().find",)),
+            ("each RPC authorizes its selected route before forwarding to the exact target",
+             "let key = client.authorize(pool, now).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;",
+             ("let key = [0; 32];",)),
             ("the owner relay allowlist names exactly Changes",
              'data_paths::CHANGES.as_bytes()',
              ('data_paths::READ.as_bytes()',)),
@@ -3299,12 +3298,6 @@ class ProtocolsShellTests(ShellCase):
             ("the ingress dials an authenticated member of the exact pool in its own cell",
              "if peer.scope.pool() != pool.as_str() || !peer.scope.is_data() || peer.role != PoolRole::Member",
              ("if peer.scope.pool() != pool.as_str() || peer.role != PoolRole::Member",)),
-            ("cross-pool calls require target support for interpreting the routed home",
-             "ingress_step::relay_requirement(authorized_pool != &target.pool, feature)",
-             ("ingress_step::relay_requirement(false, feature)",)),
-            ("cross-pool calls require target support for interpreting the routed home",
-             'request.headers_mut().append("x-rtdb-require", http::HeaderValue::from_static(feature));',
-             ("",)),
             ("a Cell call that names an unknown feature is refused before its path is read",
              "if let Err(status) = require_known_features(request.headers()) {",
              ("if false {",)),

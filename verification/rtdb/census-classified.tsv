@@ -2558,7 +2558,7 @@ rust/crates/adapter-services/src/idle_owner/mark_codec.rs	decoder	shell	Selects 
 rust/crates/adapter-services/src/idle_owner/mark_codec.rs	encoder	shell	returns the Prost codec encoder
 rust/crates/adapter-services/src/idle_owner/mark_codec.rs	encoder	shell	returns the Prost encoder for the selected message types
 rust/crates/adapter-services/src/ingress.rs	admit_answer	shell	adapts response headers to ingress_step::answer and validates and fences the unique witness through RelayAnswer
-rust/crates/adapter-services/src/ingress.rs	admit_route	shell	applies authorizing_pool and relay_requirement to the target metadata and passes the selected pool to the client certificate validator
+rust/crates/adapter-services/src/ingress.rs	admit_route	shell	authorizes the resolved home and binds it to the private request origin
 rust/crates/adapter-services/src/ingress.rs	channel	shell	takes a connection of rtdb-cell to the pool and maps its refusal to a status
 rust/crates/adapter-services/src/ingress.rs	for_worker	shell	clones the shared ingress dependencies with an empty worker channel map
 rust/crates/adapter-services/src/ingress.rs	forward	shell	admits the route, then ingress_step decides the forward and the witness headers; open callees: admit_route, forward_routed (this file)
@@ -2572,7 +2572,7 @@ rust/crates/adapter-services/src/ingress.rs	new	shell	starts with an empty chann
 rust/crates/adapter-services/src/ingress.rs	open_channel	shell	opens the pool transport over the supplied stream and reports the ingress I/O anomaly on failure
 rust/crates/adapter-services/src/ingress.rs	passed_deadline	shell	walks the transport error chain for the tonic timeout type
 rust/crates/adapter-services/src/ingress.rs	refuse_private_exchange	shell	rejects family exchanges and peer directory paths before target resolution
-rust/crates/adapter-services/src/ingress.rs	route_database	shell	puts the pool that the router found in place of the database that the request names; an absent database gets the refusal of an ungranted pool
+rust/crates/adapter-services/src/ingress.rs	route_database	shell	resolves the identity selected by ingress_step::destination or finds a serving member within the verified certificate grants
 rust/crates/adapter-services/src/ingress.rs	send	shell	waits for the channel, publishes the handoff flag before call and passes the selected effect to lost_call
 rust/crates/adapter-services/src/lib.rs	execute	shell	passes the call on with its own arguments
 rust/crates/adapter-services/src/protocol/change_feed.rs	admit_keyed	shell	returns the unindexed refusal for a port without a keyed implementation
@@ -4577,6 +4577,7 @@ rust/crates/cell-membership/src/routing.rs	follow	shell	follows redirects with t
 rust/crates/cell-membership/src/routing.rs	forget	shell	removes one cached route
 rust/crates/cell-membership/src/routing.rs	fresh	shell	clones an entry only within the checked TTL
 rust/crates/cell-membership/src/routing.rs	home	shell	reads or populates the cache of routes by database id; reaches decides whether a cached route is new enough for what the caller was told
+rust/crates/cell-membership/src/routing.rs	home_by_name	shell	resolves a validated name and maps an unknown binding to an absent home
 rust/crates/cell-membership/src/routing.rs	new	shell	allocates the bounded route cache and empty membership
 rust/crates/cell-membership/src/routing.rs	ranked_members	shell	ranks the current snapshot with wall time and admitted schemas
 rust/crates/cell-membership/src/routing.rs	resolve	shell	reads the binding and follows the bounded refresh decision
@@ -9771,7 +9772,8 @@ rust/crates/conformance/src/adapter.rs	read_outcome	shell	Dispatches typed refus
 rust/crates/conformance/src/adapter.rs	receive_read	shell	Decodes transport failures with status_reason and checks database identity with same_bytes.
 rust/crates/conformance/src/adapter.rs	refused_read	shell	Decodes the refusal tag and table identity and wraps the answer and position from refused_answer without evidence.
 rust/crates/conformance/src/adapter.rs	registration	shell	Decodes explicit selections and passes keyed and other targets to implicit_projection.
-rust/crates/conformance/src/adapter.rs	request	shell	Adds the route and supplied authorization and feature metadata to a tonic request.
+rust/crates/conformance/src/adapter.rs	request	shell	Addresses the current database through request_for.
+rust/crates/conformance/src/adapter.rs	request_for	shell	Supplies the database selector, authorization and feature metadata.
 rust/crates/conformance/src/adapter.rs	require_revision	shell	Compares the deployed revision with the fixture using same_bytes.
 rust/crates/conformance/src/adapter.rs	run	shell	Dispatches each hosted case to its matching adapter method.
 rust/crates/conformance/src/adapter.rs	run_read	shell	Forwards the read probe selected by HostedCase to its matching adapter method.
@@ -9790,7 +9792,6 @@ rust/crates/conformance/src/adapter/family.rs	applied	shell	Returns applied_posi
 rust/crates/conformance/src/adapter/family.rs	family	shell	Opens the two targets with features from requires_family and features and installs their scope tables.
 rust/crates/conformance/src/adapter/family.rs	family_scope_keys	shell	Sends writes on the local child around the root erase and compares the exact refused key.
 rust/crates/conformance/src/adapter/family.rs	fixture	shell	Anchors a fixture to the adapter clock.
-rust/crates/conformance/src/adapter/family.rs	target	shell	Supplies the pool metadata of a member or root and leaves direct requests unaddressed.
 rust/crates/conformance/src/adapter/read_limits.rs	byte_budgeted_selectors	shell	Submits one hundred small selectors below the byte budget and passes their qualified table name to missing_table.
 rust/crates/conformance/src/adapter/read_limits.rs	count_selectors	shell	Sends the big-endian ordinal to selector_place and attaches the resulting places to a count query.
 rust/crates/conformance/src/adapter/read_limits.rs	read_refusal	shell	Checks the reply database with same_bytes and extracts a typed read refusal from a response or transport status.
@@ -42052,13 +42053,8 @@ rust/crates/wire/src/grpc.rs	detail	shell	passes the anomaly to encode_anomaly
 rust/crates/wire/src/grpc.rs	foreign_anomaly	shell	passes the number of the status to foreign_kind and keeps the message
 rust/crates/wire/src/grpc.rs	grpc_code	shell	passes Kind to verified error_codec::table::grpc_code_number and tonic::Code::from_i32
 rust/crates/wire/src/grpc.rs	with_error_detail	shell	writes the encoded detail into one metadata entry
-rust/crates/wire/src/grpc/pool.rs	database_selection	shell	reads the database and optional generation and parses only the exact pool tail admitted by pool_field_step
-rust/crates/wire/src/grpc/pool.rs	set_target	shell	projects selector_fields into the protobuf and inserts its bytes into the request
-rust/crates/wire/src/grpc/pool.rs	take_database_target	shell	checks the sole database header and excludes simultaneous pool targeting before removing valid metadata
-rust/crates/wire/src/grpc/pool.rs	take_target	shell	check_sole_header supplies the value and read_selector admits the parsed names before metadata removal
-rust/crates/wire/src/grpc/pool.rs	target	shell	passes the direct selector to set_target
-rust/crates/wire/src/grpc/pool.rs	target_database	shell	encodes the id and the told generation into the request metadata
-rust/crates/wire/src/grpc/pool.rs	target_owner_feed	shell	passes the serving owner and authorized home to set_target
+rust/crates/wire/src/grpc/database.rs	take_database_target	shell	checks one canonical database selector with check_sole_header and exact_bytes before consuming it
+rust/crates/wire/src/grpc/database.rs	target_database	shell	encodes the id and the told generation into the request metadata
 rust/crates/wire/src/lib.rs	from	shell	copies the encoded cut into the message
 rust/crates/wire/src/pool_relay.rs	authorized_pool_feature	shell	Supplies the owner and family feature strings to pool_feature for the exact path
 rust/crates/wire/src/pool_relay.rs	family_exchange_path	shell	classifies the path and asks family_exchange

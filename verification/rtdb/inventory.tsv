@@ -12197,8 +12197,8 @@ rust/crates/wire/src/fields.rs	told	verus	keep	r-w11-adapter	Reject placed certi
 rust/crates/wire/src/fields.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: caller of fields_rule (Verus wire_rules)	design	active
 rust/crates/wire/src/fields_rule.rs	analytical_admission	verus	keep	r-w11-adapter	The nested walk contributes both count and allocation to analytical page admission (analytical_admission)	design	active
 rust/crates/wire/src/fields_rule.rs	wire_rules	verus	keep	r-w11-adapter	Protobuf field memory, shared saturated occurrence bounds and M59 consecutive frame and callback byte preservation (Verus wire_rules, Link wire_evidence)	design	active
-rust/crates/wire/src/grpc/pool.rs	ingress_route	verus	keep	r-w11-adapter	The sole pool target supplies both the destination and the optional certificate authority before metadata removal	design	active
-rust/crates/wire/src/grpc/pool.rs	wire_rules	verus	keep	r-w11-adapter	A validated selector is consumed once and preserves the serving and authorizing pools (wire_rules)	design	active
+rust/crates/wire/src/grpc/database.rs	ingress_route	verus	keep	r-w11-adapter	The ingress accepts at most one database id selector before route resolution	design	active
+rust/crates/wire/src/grpc/database.rs	wire_rules	verus	keep	r-w11-adapter	The selector preserves the database id and optional route generation (wire_rules)	design	active
 rust/crates/wire/src/pool_relay.rs	ingress_route	verus	keep	r-w11-adapter	Only owner feeds and member exchanges may name a home on a client call (ingress_route)	design	active
 rust/crates/wire/src/pool_relay.rs	w25_c16_steps	verus	keep	r-w1-core	W25-C16: Pure decisions for page refusals, parking, recovery certificates, missed units, writer admission and relay path separation. (w25_c16_steps)	inferred	active
 rust/crates/wire/src/pool_relay.rs	w44_a17_steps	verus	keep	r-w1-core	W44-A17: Ingress-only directory reads match complete path bytes using the relay comparator. (w44_a17_steps)	inferred	active
@@ -12206,8 +12206,8 @@ rust/crates/wire/src/pool_relay/pool_relay_w44_step.rs	w44_a17_steps	verus	keep	
 rust/crates/wire/src/pool_relay_step.rs	ingress_route	verus	keep	r-w11-adapter	Exact byte comparison and separation of the owner, private and member path tables	design	active
 rust/crates/wire/src/pool_relay_step.rs	w25_c16_steps	verus	keep	r-w1-core	W25-C16: Pure decisions for page refusals, parking, recovery certificates, missed units, writer admission and relay path separation. (w25_c16_steps)	design	active
 rust/crates/wire/src/pool_relay_step.rs	w44_a17_steps	verus	keep	r-w1-core	W44-A17: Ingress-only directory reads match complete path bytes using the relay comparator. (w44_a17_steps)	design	active
-rust/crates/wire/src/pool_rule.rs	ingress_route	verus	keep	r-w11-adapter	M59 selector readback preserves the pool requiring authorization and the exact relay feature on an admitted client path	design	active
-rust/crates/wire/src/pool_rule.rs	wire_rules	verus	keep	r-w11-adapter	Sole pool-target selection and both M59 directions for a destination and its optional home, including malformed home refusal (wire_rules)	design	active
+rust/crates/wire/src/pool_rule.rs	ingress_route	verus	keep	r-w11-adapter	The sole database selector reaches the decoder unchanged	design	active
+rust/crates/wire/src/pool_rule.rs	wire_rules	verus	keep	r-w11-adapter	Duplicate database selector headers are refused (wire_rules)	design	active
 rust/crates/wire/src/requirement.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image, writer_receipt, entry_round_trip, charged_roundtrip, charged_lengths, envelope_pair, framed_replay, imported_identity, imported_position and no_import_read [rtdb-wire]	inferred	active
 rust/crates/wire/src/requirement.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: protobuf field memory and traversal bounds, admission proof-arm matching and fixed-width extraction, and sole pool-target header cardinality (Verus wire_rules) [rtdb-wire]	inferred	active
 rust/crates/wire/src/status/plain.rs	w38_c04_steps	verus	keep	r-w1-core	W38-C04: Pure decisions for the codes of a status and the sorts of an operation. (w38_c04_steps)	inferred	active

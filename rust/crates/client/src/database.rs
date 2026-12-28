@@ -14,7 +14,7 @@ use rtdb_client_api::{
 use rtdb_client_api::RaisedFloor;
 use rtdb_typed_model::{query::join_read::JOIN_FEATURE, read::UNWITNESSED_READ_FEATURE, submit::Submit};
 use {rtdb_value::{coord::{Cut, DatabaseId, SpeculativeGeneration, TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind, OutcomeEffect, UnsupportedKind}, timestamp::Timestamp}, rtdb_domain::table_versions::VersionExpectation};
-use rtdb_wire::grpc::pool::target_database;
+use rtdb_wire::grpc::database::target_database;
 use tonic::{Request, Streaming, metadata::MetadataValue};
 
 use self::database_w40_step::Judge;
@@ -125,7 +125,7 @@ impl HostedDatabase {
 
     fn route<T>(&self, request: &mut Request<T>) {
         if !request.metadata().contains_key("authorization") && let Some(login) = &self.login { login.admit(request); }
-        target_database(request, self.session.target(), None);
+        target_database(request, self.session.target());
     }
 
     pub(crate) async fn admitted<T>(&self, message: T) -> Result<Request<T>, Anomaly> {

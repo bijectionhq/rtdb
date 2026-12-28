@@ -197,7 +197,7 @@ An `Origin` names the network that carries it: `TcpNetwork` in a process, and `M
 `rtdb_outbound::grpc` opens the connections and owns their bounds.
 
 A request names its database by its id, and the router of the cell finds the pool ([the boundary](bijection-boundary-endgame.md)).
-The client reads no pool envelope, and asks for the route only to learn which pool seals the evidence of a database.
+The handle sends only the database id and the highest observed route generation for routing.
 `DatabaseSession` owns the highest generation and bounded retries of an ordinary exact read for both clients.
 Session state, watch registration, head fences and restore walks stay inside the client.
 The client API owns the public retention results and pin choices.
@@ -212,12 +212,8 @@ A database that the cell does not have, and one in a pool that the client's cert
 
 `AdminClient` gives the orders of `rtdb.admin.v1` for one account: create, fork, suspend, resume, restore and delete.
 The same Admin service handles scope, heads and lifecycle observations.
-`AdminClient::apply_assignment` sends capability-authorized placement orders to a named pool and checks birth, discard and terminal evidence.
-`AdminClient::grant_roots` uses operator connections to read and publish typed rules, rotate roots and fetch a pool key.
-`grants` signs root leaves, delegations, narrowed leaves and root rotations.
-A delegated parent can also supply `narrow_read_token`.
-
-An order to create goes to the pool that the host configured as its entry.
+For account discovery and creation the ingress chooses an authorized serving member.
+A create order carries the new name and id in its body.
 Every other order names its database by its id, as a read does, and the router of the cell finds the pool.
 The account is proved by the certificate of the connection or by a password. A capability authorizes assignment separately from account administration.
 

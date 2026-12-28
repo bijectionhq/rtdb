@@ -20,6 +20,9 @@ pub trait CellRouter: Send + Sync {
     /// last move, but not older than the move of generation `told` that the caller knows of.
     fn home(&self, database: DatabaseId, told: Option<u64>) -> Pin<Box<dyn Future<Output = Result<Option<PoolName>>> + Send + '_>>;
 
+    /// The current binding of a database named by a Flight SQL session.
+    fn home_by_name<'a>(&'a self, name: &'a str) -> Pin<Box<dyn Future<Output = Result<Option<PoolName>>> + Send + 'a>>;
+
     /// At most `limit` members of `pool` that can serve a call now, best first for `hint`.
     fn candidates(&self, pool: &str, hint: &str, limit: usize) -> Vec<Candidate>;
 }

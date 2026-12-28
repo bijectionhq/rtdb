@@ -1,8 +1,8 @@
 {
-  "summary": "Pure wire decision rules of rtdb-wire: protobuf field memory estimation and traversal depth/count/saturation bounds (fields_rule), authority arms, authority position round trips and fixed-width byte extraction (admission_rule), and sole pool-target header cardinality (pool_rule).",
+  "summary": "Pure wire decision rules of rtdb-wire: protobuf field memory estimation and traversal depth/count/saturation bounds (fields_rule), authority arms, authority position round trips and fixed-width byte extraction (admission_rule), and database selector cardinality (pool_rule).",
   "caller_sources": [
     "rust/crates/wire/src/fields.rs",
-    "rust/crates/wire/src/grpc/pool.rs",
+    "rust/crates/wire/src/grpc/database.rs",
     "rust/crates/adapter-api/src/data_rules.rs",
     "rust/crates/adapter-api/src/evidence/limit.rs",
     "rust/crates/wire/src/requirement.rs",
@@ -40,12 +40,8 @@
     "proof::laws::position_round_trip": "verification/verus/wire_rules/laws.rs",
     "proof::laws::position_reencodes": "verification/verus/wire_rules/laws.rs",
     "proof::laws::permit_frames_preserve_distinct_identities": "verification/verus/wire_rules/laws.rs",
-    "proof::pool_rule::pool_field_step": "rust/crates/wire/src/pool_rule.rs",
     "proof::pool_rule::check_sole_header": "rust/crates/wire/src/pool_rule.rs",
-    "proof::pool_rule::selector_fields": "rust/crates/wire/src/pool_rule.rs",
-    "proof::pool_rule::read_selector": "rust/crates/wire/src/pool_rule.rs",
-    "proof::laws::selector_round_trip": "verification/verus/wire_rules/laws.rs",
-    "proof::laws::selector_reencodes": "verification/verus/wire_rules/laws.rs",
+    "proof::laws::database_identity": "verification/verus/wire_rules/laws.rs",
     "proof::laws::depth_zero_refuses_and_positive_decreases": "verification/verus/wire_rules/laws.rs",
     "proof::laws::charges_are_monotone": "verification/verus/wire_rules/laws.rs",
     "proof::laws::count_step_detects_limit": "verification/verus/wire_rules/laws.rs",
@@ -83,23 +79,6 @@
     "proof::admission_rule::route_identifier": "rust/crates/wire/src/admission_rule.rs"
   },
   "controls": {
-    "database_pool_trailing_bytes": {
-      "defect": "Permit extra bytes after the declared pool name.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/pool_rule.rs",
-          "find": "if width as usize != remaining",
-          "replace": "if width as usize > remaining"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/pool_rule.rs",
-          "function": "pool_field_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "source_as_sequence": {
       "defect": "The Cell source identifier replaces its sequence.",
       "mutate": [
@@ -572,64 +551,8 @@
         }
       ]
     },
-    "home_becomes_the_destination": {
-      "defect": "The relay writes the home as the serving destination.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/pool_rule.rs",
-          "find": "Selector::Through { destination, home } => (destination, Some(home)),",
-          "replace": "Selector::Through { destination, home } => (home, Some(destination)),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/pool_rule.rs",
-          "function": "selector_fields",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "bad_home_means_direct": {
-      "defect": "A malformed home is silently dropped.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/pool_rule.rs",
-          "find": "Some(Err(error)) => Err(error),",
-          "replace": "Some(Err(_)) => Ok(Selector::Direct(pool)),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/pool_rule.rs",
-          "function": "read_selector",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "selector_reader_forgets_home": {
-      "defect": "The contract promises only a successful read of a valid relay.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/pool_rule.rs",
-          "find": "Some(Ok(home)) => out == Ok(Selector::Through { destination: pool, home }),",
-          "replace": "Some(Ok(_)) => out is Ok,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/wire_rules/laws.rs",
-          "function": "selector_round_trip",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/wire_rules/laws.rs",
-          "function": "selector_reencodes",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "check_sole_header_accepts_duplicate": {
-      "defect": "`check_sole_header` accepts a request carrying duplicate pool-target headers.",
+      "defect": "`check_sole_header` accepts a request carrying duplicate database selectors.",
       "mutate": [
         {
           "file": "rust/crates/wire/src/pool_rule.rs",

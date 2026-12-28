@@ -1,12 +1,11 @@
 use vstd::prelude::*;
 
 use crate::ingress_call_step as feed;
-use crate::ingress_step::{authorizing_pool, key_claim, handed_on, needs_witness, KeyClaim};
+use crate::ingress_step::{destination, Destination, key_claim, handed_on, needs_witness, KeyClaim};
 use crate::pool_connections_step::{slot_action, Slot};
 use crate::table::{is_mutating, is_repeatable, work, Verb};
 
 use crate::pool_relay_step as relay;
-use crate::pool_rule::{check_sole_header, read_selector, selector_fields, Selector};
 
 verus! {
 
@@ -76,26 +75,29 @@ pub(crate) fn a_keyed_write_is_never_settled(verb: Verb, sent: bool)
     assert(sent ==> out is Unsettled);
 }
 
-/// The client may use another pool only through its home, and only where the pools carry the path for one another.
-pub(crate) fn only_a_crossing_path_trusts_the_home(target: u64, home: u64) {
-    let out = authorizing_pool(false, &target, Some(&home));
-    assert(out is None);
+/// A named request cannot use cell entry, even on the capabilities path.
+fn database_calls_keep_their_identity(id: u64, name: u64, capabilities: bool) {
+    let by_id = destination::<u64, u64>(false, capabilities, Some(id), None);
+    let by_name = destination::<u64, u64>(false, capabilities, None, Some(name));
+    let both = destination(false, capabilities, Some(id), Some(name));
+    assert(by_id == Destination::Id(id));
+    assert(by_name == Destination::Name(name));
+    assert(both is Refuse);
 }
 
-/// An admitted call across pools never drops the feature that made that route legal.
-fn a_crossing_carries_its_feature(target: u64, home: u64, feature: Option<u64>) {
-    let route = authorizing_pool(feature.is_some(), &target, Some(&home));
-    if let Some(pool) = route {
-        let header = crate::ingress_step::relay_requirement(*pool != target, feature);
-        assert(home != target ==> header is Some && header == feature);
-        assert(home == target ==> header is None);
-    }
+/// Only creation and discovery admit a request without a database.
+fn cell_entry_is_limited(create: bool, capabilities: bool) {
+    let empty = destination::<u64, u64>(create, capabilities, None, None);
+    assert(empty is Cell <==> create || capabilities);
+    assert(empty is Refuse <==> !create && !capabilities);
 }
 
-/// A call that names no home is authorized on the pool that serves it.
-pub(crate) fn a_plain_call_is_authorized_on_its_target(crosses: bool, target: u64) {
-    let out = authorizing_pool(crosses, &target, None);
-    assert(out matches Some(pool) && *pool == target);
+/// No selector can steer an order to create a database.
+fn creation_refuses_a_destination(id: Option<u64>, name: Option<u64>)
+    requires id is Some || name is Some,
+{
+    let out = destination(true, false, id, name);
+    assert(out is Refuse);
 }
 
 /// Every read of a writer port leaves only under a keeper witness.

@@ -12231,3 +12231,17 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run `dev/check-static.sh`, `dev/lint-vocabulary.sh` and the Lean, Link, Verus and simulation obligations from `python3 verification/verify_queue.py --since 1241e827e84bbbf3cc24d30b31e6b63af85315c3 --emit-commands`.
     Check persisted name retirement, membership replay with overlapping binary output prefixes and empty projections, feed invalidation, retry serialization, guard and filter proof coverage after deleting the single-source selector.
     Implementation and review were source-only.
+
+- `refactor(gateway): route hosted calls by database identity (unverified)` (Wave 30, cut 88, RTDB).
+  - [ ] Regenerate and review Prost bindings and descriptors with `cargo build --locked -p rtdb-wire -p rtdb-grpc -p rtdb-adapter-services`.
+    Check the gateway field inventory and the private relay tags with `python3 tools/crate-graph/persisted.py --check`.
+    Coordinate the database selector encoding and removal of the admin entry field with the Bijection client cutover.
+  - [ ] Run `cargo check --locked --all-targets -p rtdb-client -p rtdb-client-api -p rtdb-testkit -p rtdb-host -p rtdb-flight-sql -p rtdb-cell-ingress -p rtdb-cell-records` and `cargo check --locked -p rtdb-conformance --features adapter`.
+    Run `cargo test --locked -p rtdb-wire --features grpc grpc::database`, `cargo test --locked -p rtdb-grpc origin::`, `cargo test --locked -p rtdb-grpc router::`, `cargo test --locked -p rtdb-identity ingress::`, `cargo test --locked -p rtdb-cell-membership routing::`, `cargo test --locked -p rtdb-adapter-services ingress::` and `cargo test --locked -p rtdb-client`.
+  - [ ] Run `cargo test --locked -p rtdb-testkit --test hosted`, `cargo test --locked -p rtdb-host --test edge_ingress`, `cargo test --locked -p rtdb-acceptance --test family_conformance`, `cargo test --locked --manifest-path lang/rust/Cargo.toml --test flight_sql_test` and `python3 -m pytest lang/python/test/test_adbc_flightsql.py`.
+    Exercise Flight SQL with provisioned names, account discovery and creation before a route exists, multi-database streams, stale generations, unknown and unauthorized homes, expired certificates and rejected forged or mixed selectors.
+    Check that capability ceilings still apply at the serving node and that owner feeds need no client-supplied physical destination.
+  - [ ] Run `dev/check-static.sh`, `dev/lint-vocabulary.sh`, `python3 verification/rtdb/check_verus_bindings.py`, `python3 verification/rtdb/shell_gate.py` and `python3 verification/rtdb/run_area.py ingress_route wire_rules --full-controls`.
+    Refresh the generated census with `python3 verification/rtdb/census.py` and review stale shell and mutation bindings for the cell ingress.
+    Run the affected in-place, Verus, Lean, Link and TLA+ checks selected by `python3 verification/verify_queue.py --since ca4746835a027947d7f998ce13adb1bf48932459 --emit-commands`.
+    Implementation used source and diff inspection only.

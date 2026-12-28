@@ -14,7 +14,7 @@
 
 pub mod admin;
 pub use rtdb_client_api as api;
-pub use rtdb_domain::names::{CellName, PoolName, RootId};
+pub use rtdb_domain::names::{CellName, RootId};
 mod answers;
 mod arrow;
 mod caller;

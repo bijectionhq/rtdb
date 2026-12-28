@@ -2527,6 +2527,10 @@
    "Reservation#5=oneof=\"WireReservation\"",
    "Resume#1=message,optional",
    "Resume#2=message,optional",
+   "RoutedClient#1=bytes=\"vec\"",
+   "RoutedClient#2=string",
+   "RoutedClient#3=string",
+   "RoutedClient#4=string",
    "SessionOption#1=oneof=\"OptionValue\"",
    "SessionOption#2=oneof=\"OptionValue\"",
    "SessionOption#3=oneof=\"OptionValue\"",
@@ -3983,12 +3987,8 @@
    "rtdb.format.trie.TrieMetadata.data_format=3",
    "rtdb.format.trie.TrieMetadata.row_count=2",
    "rtdb.format.trie.TrieMetadata.temporal_metadata=1",
-   "rtdb.gateway.v1.PoolTarget.authorized_pool=2",
-   "rtdb.gateway.v1.PoolTarget.pool=1",
-   "rtdb.gateway.v1.RoutedClient.address=2",
-   "rtdb.gateway.v1.RoutedClient.authorized_pool=4",
-   "rtdb.gateway.v1.RoutedClient.key=1",
-   "rtdb.gateway.v1.RoutedClient.pool=3",
+   "rtdb.gateway.v1.DatabaseTarget.database_id=1",
+   "rtdb.gateway.v1.DatabaseTarget.route_generation=2",
    "rtdb.history.Admission.family=1",
    "rtdb.history.Admission.schema=2",
    "rtdb.history.Birth.created=1",
@@ -6954,8 +6954,7 @@
    "rtdb.format.trie.TemporalMetadata",
    "rtdb.format.trie.TerminalPublication",
    "rtdb.format.trie.TrieMetadata",
-   "rtdb.gateway.v1.PoolTarget",
-   "rtdb.gateway.v1.RoutedClient",
+   "rtdb.gateway.v1.DatabaseTarget",
    "rtdb.history.Admission",
    "rtdb.history.Birth",
    "rtdb.history.Created",
@@ -24278,6 +24277,19 @@
     "proto.value rtdb.v1.When.WHEN_UNSPECIFIED=0"
    ],
    "reason": "The unified RPC cutover in 48b818d6ff5 moves tables and SQL under rtdb.v1, moves cell operations to the admin and peer services, and replaces the previous caller errors and refusals."
+  },
+  {
+   "names": [
+    "proto.field rtdb.gateway.v1.PoolTarget.authorized_pool=2",
+    "proto.field rtdb.gateway.v1.PoolTarget.pool=1",
+    "proto.field rtdb.gateway.v1.RoutedClient.address=2",
+    "proto.field rtdb.gateway.v1.RoutedClient.authorized_pool=4",
+    "proto.field rtdb.gateway.v1.RoutedClient.key=1",
+    "proto.field rtdb.gateway.v1.RoutedClient.pool=3",
+    "proto.message rtdb.gateway.v1.PoolTarget",
+    "proto.message rtdb.gateway.v1.RoutedClient"
+   ],
+   "reason": "The gateway resolves database identities and conveys the admitted origin only in private ingress transport metadata."
   }
  ]
 }

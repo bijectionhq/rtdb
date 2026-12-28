@@ -102,20 +102,24 @@ impl std::fmt::Debug for CellTrustAnchors {
 /// The key under which a pool sealed its statements at one time.
 ///
 /// Obtain this key through authenticated operator provisioning and keep it apart from the evidence.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub struct PoolKey {
     cell: CellName,
     pool: PoolName,
     signer: PoolSignerSlot,
 }
 
+impl std::fmt::Debug for PoolKey {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("PoolKey").field("cell", &self.cell).finish_non_exhaustive()
+    }
+}
+
 impl PoolKey {
     const FIELDS: u64 = 4;
 
-
-    pub(crate) fn told(cell: CellName, pool: PoolName, signer: PoolSignerSlot) -> Self { Self { cell, pool, signer } }
-
-    pub fn pool(&self) -> &PoolName { &self.pool }
+    #[cfg(test)]
+    fn told(cell: CellName, pool: PoolName, signer: PoolSignerSlot) -> Self { Self { cell, pool, signer } }
 
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = Writer::new();
@@ -210,6 +214,7 @@ mod tests {
     #[test]
     fn a_pool_key_comes_back_from_its_bytes_and_from_no_others() {
         let kept = key("cell", 3);
+        assert!(!format!("{kept:?}").contains(kept.pool.as_str()));
         let bytes = kept.to_bytes();
         assert_eq!(PoolKey::from_bytes(&bytes).unwrap(), kept);
         assert!(PoolKey::from_bytes(&bytes[..bytes.len() - 1]).is_err());

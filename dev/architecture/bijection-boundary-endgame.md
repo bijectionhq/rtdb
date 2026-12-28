@@ -104,23 +104,22 @@ A caller names a database. RTDB finds the pool, the member and the writer.
 
 A caller names the database in `x-rtdb-database-target-bin`, and the ingress finds the pool (built, unverified).
 Only the authenticated ingress connection to a pool carries the six directory calls of `PeerPort`.
-The ingress refuses those methods from clients, including clients that know a pool and name it in `x-rtdb-pool-target-bin`.
+The ingress refuses those methods from clients before it reads routing metadata.
 The client watch stream carries database subscriptions only.
 A client whose evidence depends on a pool signer receives its keys from a trusted operator.
 
 `rtdb_cell_records::routing::CellRouter` is the boundary.
-The cell ingress takes from it the home of a database id and the members that can answer a call, and nothing else.
+The cell ingress uses it to find a database by id or name and to rank members that can answer a call.
 `CellRouter` implements it from the membership and the route registers.
 
-The ingress checks the pool that it found against the client certificate, like one that the caller named.
-So a certificate still grants pools, and naming a database gives a caller nothing that naming its pool did not.
+The ingress checks the resolved home against the live client certificate.
 A database without a route is refused like a pool that is not granted, so the refusal does not say whether the database exists.
 
 The ingress caches a route, so a call can still reach the pool that a database has left.
 That pool answers `Moved` with the route generation. The caller sends the generation with its next call, and the ingress reads the route again if its own is older.
 
-Removing `PoolTarget` still requires the router to join owner feeds below Watch and callers to address databases directly.
-The six private directory calls no longer need a client-supplied pool target.
+The client cannot select a physical owner for a change feed.
+Only the authenticated ingress-to-node transport conveys the admitted destination and client identity.
 
 ## One Submit for every batch
 
@@ -211,7 +210,7 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
    Beside it, `Submit` takes every batch, and the four staging calls are gone. The staging directory of the writer is left.
 2. **The router resolves a database (built, unverified).**
    The ingress takes the database id, and `rtdb-client` names no pool.
-   [`PoolTarget` stays](#the-router) for the calls that name no single database, and until the last caller has stopped finding pools.
+   For creation and account discovery the ingress selects a serving node within the certificate grants.
    The seven topology calls move to the peer plane once Bijection has stopped reading them.
 3. **One table of deadlines (the table is built, unverified).**
    `rtdb.row_deadlines` holds each deadline that a submission armed, and `Watch` tells each that fired. The deadlines that an interest arms stand in the deadline index alone, so the table does not show them yet.

@@ -6,24 +6,25 @@ use std::{convert::Infallible, net::SocketAddr, sync::{Arc, atomic::{AtomicBool,
 use futures::future::BoxFuture;
 use hyper::{body::Incoming, server::conn::http2, service::service_fn};
 use hyper_util::rt::{TokioExecutor, TokioIo};
+use rtdb_adapter_api::{admin_paths, status::invalid_request_status};
 use rtdb_cell_ingress::pool_connections::{PoolConnection, PoolConnections};
 use rtdb_cell_records::routing::{CellRouter, IngressDialer};
 use rtdb_identity::network_caps::RelaySession;
 use crate::data::service::{MAX_MESSAGE_BYTES, check_relay, deadline_exceeded_status, feed_codec::{Delivery, peer_changes}, forwarded_commands, relayed_feed};
 use bijection_effects::RelayAnchor;
 use rtdb_effects::Effects;
-use rtdb_grpc::origin::{DELEGATION_HEADER, set_routed_client};
+use rtdb_grpc::origin::{DELEGATION_HEADER, ROUTED_CLIENT_HEADER, set_routed_client};
 use rtdb_identity::ingress::{ClientPoolTrust, IngressClient, unauthorized_pool};
 use rtdb_net::NetStream;
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::PoolName};
 use rtdb_wire::whole_stream::whole_request;
-use rtdb_wire::pool_relay::{authorized_pool_feature, ingress_only_path};
-use rtdb_wire::grpc::pool::{take_database_target, take_target, target};
+use rtdb_wire::{pool_relay::ingress_only_path, rtdb_paths};
+use rtdb_wire::grpc::{DATABASE_HEADER, database::{DATABASE_TARGET_HEADER, take_database_target}};
 use tonic::{Status, body::Body, codegen::Service, metadata::MetadataMap, transport::{Channel, Endpoint}};
 use tower::ServiceExt;
 
-use crate::protocol::{Verb, ingress_step::{self, KeyClaim, Loss, WitnessHeaders}, status::{
+use crate::protocol::{Verb, ingress_step::{self, Destination, KeyClaim, Loss, WitnessHeaders}, status::{
     RefusalEffect, forbidden_status, has_terminal_status, status_from_anomaly, status_from_external,
     told_of, unavailable_status, unknown_transport_status, unappended_write_status, unsettled_write_status, write_of,
 }};
@@ -33,7 +34,7 @@ use crate::protocol::{Verb, ingress_step::{self, KeyClaim, Loss, WitnessHeaders}
 mod ingress_call_step;
 
 const MAX_STREAMS_PER_CLIENT: u32 = 128;
-const WATCH_SESSION: &str = "/rtdb.admin.v1.Admin/WatchSession";
+const WATCH_SESSION: &str = admin_paths::WATCH_SESSION;
 
 /// A passive RPC router. Backend channels are shared by all clients of this ingress.
 pub struct RoutedIngress {
@@ -124,12 +125,12 @@ impl RoutedIngress {
                 rtdb_effects::yield_now().await;
             }
             refuse_private_exchange(request.uri().path())?;
-            route_database(self.pools.router(), &mut request).await?;
+            let pool = route_database(self.pools.router(), &mut request, &client, &hint).await?;
             let now = self.effects.wall().now().to_system_time().ok_or_else(|| unavailable_status("The cell clock is outside the certificate time range", RefusalEffect::NotApplied))?;
-            let pool = admit_route(&mut request, &client, now, remote)?;
+            admit_route(&mut request, &pool, &client, now, remote)?;
             let watch = request.uri().path() == WATCH_SESSION;
             let bounded = Verb::from_path(request.uri().path()).is_some_and(ingress_step::needs_witness);
-            let route = ingress_step::forward(request.uri().path() == rtdb_wire::rtdb_paths::CHANGES);
+            let route = ingress_step::forward(request.uri().path() == rtdb_paths::CHANGES);
             let WitnessHeaders { ask_pool, report_deadline } = ingress_step::witness_headers(
                 watch, request.headers().get(DELEGATION_HEADER).map(|value| value == "forward"),
             );
@@ -178,7 +179,7 @@ impl RoutedIngress {
     ) -> BoxFuture<'a, std::result::Result<http::Response<Body>, Status>> {
         Box::pin(async move {
             let ready = channel.ready().await.map_err(|_| {
-                unavailable_status("The target pool connection is unavailable", RefusalEffect::NotApplied)
+                unavailable_status("The serving connection is unavailable", RefusalEffect::NotApplied)
             })?;
             sent.store(true, Ordering::SeqCst);
             ready.call(request).await.map_err(|error| lost_call(&error, after_handoff))
@@ -217,7 +218,7 @@ impl RoutedIngress {
         &self, response: &mut http::Response<Body>, bounded: bool, peer: &RelaySession,
         anchor: &RelayAnchor, after_handoff: RefusalEffect,
     ) -> std::result::Result<(), Status> {
-        let refused = || unknown_transport_status("The pool did not supply a usable keeper witness for its answer", after_handoff);
+        let refused = || unknown_transport_status("The answer lacks a usable keeper witness", after_handoff);
         let mut values = response.headers().get_all(DELEGATION_HEADER).iter();
         use ingress_step::Answer;
         let value = match ingress_step::answer(
@@ -269,7 +270,7 @@ fn lost_open(error: Status) -> Status {
 fn lost_call(error: &(dyn std::error::Error + 'static), effect: RefusalEffect) -> Status {
     match ingress_step::loss(passed_deadline(error), effect, ()) {
         Loss::Deadline(effect) => deadline_exceeded_status(effect),
-        Loss::Channel(effect, ()) => unknown_transport_status("The routed RPC lost its pool connection", effect),
+        Loss::Channel(effect, ()) => unknown_transport_status("The routed RPC lost its connection", effect),
     }
 }
 
@@ -282,22 +283,41 @@ fn ingress_refusal(verb: Option<Verb>, status: Status, sent: bool) -> Status {
     }
 }
 
-/// Puts the pool in place of the database that a request names, as its caller would have named it. [`admit_route`]
-/// judges it like any other, so what the certificate grants stays the same.
-async fn route_database<B>(router: &dyn CellRouter, request: &mut http::Request<B>) -> std::result::Result<(), Status> {
-    let mut call = tonic::Request::new(());
-    *call.metadata_mut() = MetadataMap::from_headers(std::mem::take(request.headers_mut()));
-    let database = take_database_target(call.metadata_mut()).map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
-    if let Some(database) = database {
-        let pool = router.home(database.target.database, database.target.told).await.and_then(|pool| {
-            pool.filter(|home| database.granted_pool.as_ref().is_none_or(|grant| grant == home))
-                .ok_or_else(unauthorized_pool)
-        })
-            .map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
-        target(&mut call, &pool);
+/// Resolve once per RPC, before opening a channel. No routing decision comes back through client metadata.
+async fn route_database<B>(
+    router: &dyn CellRouter, request: &mut http::Request<B>, client: &IngressClient, hint: &str,
+) -> std::result::Result<PoolName, Status> {
+    let path = request.uri().path();
+    let create = path == admin_paths::CREATE_DATABASE;
+    let capabilities = path == rtdb_paths::CAPABILITIES;
+    let invalid = || invalid_request_status("Invalid database selector for this RPC");
+    for name in request.headers().keys() {
+        let name = name.as_str();
+        if name == ROUTED_CLIENT_HEADER
+            || (name.starts_with("x-rtdb-") && name.ends_with("-target-bin") && name != DATABASE_TARGET_HEADER)
+        {
+            return Err(invalid());
+        }
     }
-    *request.headers_mut() = call.into_parts().0.into_headers();
-    Ok(())
+    let mut metadata = MetadataMap::from_headers(std::mem::take(request.headers_mut()));
+    let target = take_database_target(&mut metadata).map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
+    *request.headers_mut() = metadata.into_headers();
+    let mut names = request.headers().get_all(DATABASE_HEADER).iter();
+    let name = names.next();
+    if names.next().is_some() { return Err(invalid()); }
+    let home = match ingress_step::destination(create, capabilities, target, name) {
+        Destination::Id(target) => router.home(target.database, target.told).await,
+        Destination::Name(name) => router.home_by_name(name.to_str().map_err(|_| invalid())?).await,
+        // A new database has no route yet. Control chooses its placement from the order in the body.
+        Destination::Cell => {
+            return client.granted_pools().find(|pool| {
+                router.candidates(pool.as_str(), hint, 1).first().is_some_and(|node| node.writer_key.is_some())
+            }).cloned().ok_or_else(|| unavailable_status("No serving node is available", RefusalEffect::NotApplied));
+        }
+        Destination::Refuse => return Err(invalid()),
+    };
+    home.and_then(|pool| pool.ok_or_else(unauthorized_pool))
+        .map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))
 }
 
 /// Only RTDB processes may ask for the peer directory.
@@ -308,42 +328,29 @@ fn refuse_private_exchange(path: &str) -> std::result::Result<(), Status> {
     Ok(())
 }
 
+/// Check the live certificate after the asynchronous directory lookup, then bind the private relay to that home.
 fn admit_route<B>(
-    request: &mut http::Request<B>, client: &IngressClient, now: SystemTime, remote: Option<SocketAddr>,
-) -> std::result::Result<PoolName, Status> {
-    let mut metadata = MetadataMap::from_headers(std::mem::take(request.headers_mut()));
-    let target = take_target(&mut metadata).map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
-    let feature = authorized_pool_feature(request.uri().path());
-    let authorized_pool = ingress_step::authorizing_pool(feature.is_some(), &target.pool, target.authorized_pool.as_ref())
-        .ok_or_else(|| forbidden_status("This RPC does not allow an authorized pool"))?;
-    let key = client.authorize(authorized_pool, now).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
-    *request.headers_mut() = metadata.into_headers();
-    if let Some(feature) = ingress_step::relay_requirement(authorized_pool != &target.pool, feature) {
-        request.headers_mut().append("x-rtdb-require", http::HeaderValue::from_static(feature));
-    }
-    set_routed_client(request.headers_mut(), &target.pool, authorized_pool, key, remote);
-    Ok(target.pool)
+    request: &mut http::Request<B>, pool: &PoolName, client: &IngressClient, now: SystemTime, remote: Option<SocketAddr>,
+) -> std::result::Result<(), Status> {
+    let key = client.authorize(pool, now).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
+    set_routed_client(request.headers_mut(), pool, pool, key, remote);
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use parking_lot::Mutex;
-    use prost::Message;
     use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
     use rtdb_domain::names::CellName;
-    use rtdb_wire::{rtdb_paths::QUERY as DATA_READ, pool_relay::OWNER_RELAY_FEATURE};
-    use rtdb_wire::{gateway::v1::RoutedClient, grpc::pool::{DATABASE_TARGET_HEADER, DatabaseTarget, POOL_TARGET_HEADER, target_database, target_owner_feed}};
+    use rtdb_wire::{rtdb_paths::QUERY as DATA_READ, grpc::database::{DatabaseTarget, target_database}};
     use rtdb_cell_records::routing::Candidate;
     use rtdb_value::coord::DatabaseId;
     use std::{collections::BTreeMap, time::{Duration, UNIX_EPOCH}};
 
     #[test]
     fn a_lost_forwarded_exchange_keeps_its_transport_code_and_typed_effect() {
-        use rtdb_adapter_api::v1::tables::{Reason, refusal::{Effect}};
-
-        use rtdb_wire::rtdb_paths;
-        use rtdb_adapter_api::{admin_paths};
+        use rtdb_adapter_api::v1::tables::{Reason, refusal::Effect};
 
         for (path, expected) in [
             (DATA_READ, Effect::NotApplied),
@@ -386,8 +393,6 @@ mod tests {
 
     #[test]
     fn a_recovery_certificate_read_needs_a_witness_like_every_writer_port_read() {
-        use rtdb_wire::rtdb_paths;
-
         for path in [DATA_READ] {
             assert!(Verb::from_path(path).is_some_and(ingress_step::needs_witness), "{path}");
         }
@@ -398,8 +403,7 @@ mod tests {
 
     #[test]
     fn an_ingress_refusal_leaves_only_a_keyed_write_or_an_order_unsettled() {
-        use rtdb_wire::rtdb_paths;
-        use rtdb_adapter_api::{admin_paths, v1::tables::{Reason, refusal::{Effect}}};
+        use rtdb_adapter_api::v1::tables::{Reason, refusal::Effect};
 
         for (path, expected) in [
             (rtdb_paths::TRANSACT, Effect::MayHaveApplied),
@@ -441,76 +445,7 @@ mod tests {
     }
 
     #[test]
-    fn the_ingress_authorizes_the_root_pool_and_forwards_only_supported_cross_pool_routes() {
-        let (client, now, key) = client_of_home();
-        let home = PoolName::try_from("home".to_owned()).unwrap();
-        let owner = PoolName::try_from("owner".to_owned()).unwrap();
-        let other = PoolName::try_from("other".to_owned()).unwrap();
-        let request = |path: &str, pool: &PoolName, authorized_pool: Option<&PoolName>| {
-            let mut call = tonic::Request::new(());
-            call.metadata_mut().append("x-rtdb-require", "typed.positioned-witness-events".parse().unwrap());
-            match authorized_pool {
-                Some(home) => target_owner_feed(&mut call, pool, home),
-                None => target(&mut call, pool),
-            }
-            let mut request = http::Request::builder().uri(path).body(()).unwrap();
-            *request.headers_mut() = call.metadata().clone().into_headers();
-            request
-        };
-
-        {
-            let (path, feature) = ("/rtdb.v1.Rtdb/Changes", OWNER_RELAY_FEATURE);
-            let mut routed = request(path, &owner, Some(&home));
-            assert_eq!(admit_route(&mut routed, &client, now, None).unwrap(), owner);
-            let metadata = MetadataMap::from_headers(routed.into_parts().0.headers);
-            assert!(metadata.get_bin(POOL_TARGET_HEADER).is_none());
-            let features: Vec<_> = metadata.get_all("x-rtdb-require").iter().map(|value| value.to_str().unwrap()).collect();
-            assert_eq!(features, ["typed.positioned-witness-events", feature]);
-            assert!(features.into_iter().all(crate::protocol::requirement::has_feature), "a node of this release knows what its ingress adds");
-            let bytes = metadata.get_bin("x-rtdb-routed-client-bin").unwrap().to_bytes().unwrap();
-            let forwarded = RoutedClient::decode(bytes).unwrap();
-            assert_eq!(forwarded.pool, owner.as_str());
-            assert_eq!(forwarded.authorized_pool, home.as_str());
-            assert_eq!(forwarded.key.as_slice(), key.as_slice());
-
-            for mut refused in [request(path, &owner, None), request(path, &owner, Some(&other)), request(path, &home, Some(&other))] {
-                assert_eq!(admit_route(&mut refused, &client, now, None).unwrap_err().code(), tonic::Code::PermissionDenied);
-            }
-            let mut expired = request(path, &owner, Some(&home));
-            assert_eq!(
-                admit_route(&mut expired, &client, client.not_after(), None).unwrap_err().code(),
-                tonic::Code::PermissionDenied,
-            );
-        }
-        for path in [DATA_READ, "/rtdb.v1.Rtdb/Transact", WATCH_SESSION, "/rtdb.v1.Rtdb/ChangesOther"] {
-            let mut refused = request(path, &owner, Some(&home));
-            assert_eq!(admit_route(&mut refused, &client, now, None).unwrap_err().code(), tonic::Code::PermissionDenied);
-            let mut direct = request(path, &home, None);
-            assert_eq!(admit_route(&mut direct, &client, now, None).unwrap(), home);
-            assert_eq!(direct.headers().get_all("x-rtdb-require").iter().count(), 1);
-        }
-
-        // The ingress adds no name to a Cell call and removes none, so the serving node judges what the caller named.
-        for path in [WATCH_SESSION, rtdb_adapter_api::admin_paths::HEADS, rtdb_adapter_api::admin_paths::CREATE_DATABASE] {
-            let mut relayed = request(path, &home, None);
-            admit_route(&mut relayed, &client, now, None).unwrap();
-            assert_eq!(relayed.headers().get_all("x-rtdb-require").iter().collect::<Vec<_>>(), ["typed.positioned-witness-events"], "{path}");
-            crate::protocol::requirement::require_known_features(relayed.headers()).unwrap();
-
-            let mut unknown = request(path, &home, None);
-            unknown.headers_mut().append("x-rtdb-require", "typed.future".parse().unwrap());
-            admit_route(&mut unknown, &client, now, None).unwrap();
-            let refused = crate::protocol::requirement::require_known_features(unknown.headers()).unwrap_err();
-            let detail = crate::protocol::status::decode_status_refusal(&refused).unwrap();
-            assert!(matches!(detail.reason(),
-                Some(rtdb_adapter_api::v1::tables::Reason::Unsupported(feature)) if feature.feature == "typed.future"), "{path}");
-        }
-    }
-
-    #[test]
     fn ingress_rejects_all_private_directory() {
-        use rtdb_wire::rtdb_paths;
-
         for path in rtdb_wire::peer_paths::DIRECTORY {
             let status = refuse_private_exchange(path).unwrap_err();
             assert_eq!(status.code(), tonic::Code::PermissionDenied, "{path}");
@@ -532,76 +467,82 @@ mod tests {
             Box::pin(async move { pool })
         }
 
-        fn candidates(&self, _: &str, _: &str, _: usize) -> Vec<Candidate> { Vec::new() }
+        fn home_by_name<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Option<PoolName>>> {
+            self.home(DatabaseId(match name { "orders" => [1; 16], _ => [0; 16] }), None)
+        }
+
+        fn candidates(&self, pool: &str, _: &str, _: usize) -> Vec<Candidate> {
+            assert_eq!(pool, "home");
+            vec![Candidate { node: "node".into(), address: "address".into(), client: None, writer_key: Some([7; 32]) }]
+        }
     }
 
-    #[tokio::test]
-    async fn a_request_that_names_a_database_is_judged_by_the_pool_that_the_router_found() {
-        let (client, now, _) = client_of_home();
-        let (granted, elsewhere, unknown) = ([1; 16], [2; 16], [3; 16]);
-        let homes = Homes([(granted, "home"), (elsewhere, "owner")].into(), Mutex::default());
-        let request = |database: [u8; 16], told: Option<u64>| {
-            let mut call = tonic::Request::new(());
-            target_database(&mut call, DatabaseTarget { database: DatabaseId(database), told }, None);
-            let mut request = http::Request::builder().uri(DATA_READ).body(()).unwrap();
-            *request.headers_mut() = call.metadata().clone().into_headers();
-            request
-        };
-
-        let mut routed = request(granted, Some(4));
-        route_database(&homes, &mut routed).await.unwrap();
-        assert_eq!(admit_route(&mut routed, &client, now, None).unwrap().as_str(), "home");
-        let metadata = MetadataMap::from_headers(routed.into_parts().0.headers);
-        assert!(metadata.get_bin(DATABASE_TARGET_HEADER).is_none());
-        assert!(metadata.get_bin(POOL_TARGET_HEADER).is_none());
-        assert_eq!(*homes.1.lock(), [Some(4)]);
-
-        let mut foreign = request(elsewhere, None);
-        route_database(&homes, &mut foreign).await.unwrap();
-        let foreign = admit_route(&mut foreign, &client, now, None).unwrap_err();
-        let absent = route_database(&homes, &mut request(unknown, None)).await.unwrap_err();
-        assert_eq!(foreign.code(), tonic::Code::PermissionDenied);
-        assert_eq!((absent.code(), absent.message(), absent.details()), (foreign.code(), foreign.message(), foreign.details()),
-            "the caller does not learn whether the database exists");
-    }
-
-    #[tokio::test]
-    async fn a_pool_scoped_grant_cannot_follow_a_database_outside_its_pool() {
-        let homes = Homes([([1; 16], "home"), ([2; 16], "owner")].into(), Mutex::default());
-        let pool = PoolName::try_from("home".to_owned()).unwrap();
-        let request = |id| {
-            let mut call = tonic::Request::new(());
-            let target = DatabaseTarget { database: DatabaseId(id), told: Some(8) };
-            target_database(&mut call, target, Some(&pool));
-            let mut request = http::Request::builder().uri(DATA_READ).body(()).unwrap();
-            *request.headers_mut() = call.metadata().clone().into_headers();
-            request
-        };
-        let mut home = request([1; 16]);
-        route_database(&homes, &mut home).await.unwrap();
-        let (client, now, _) = client_of_home();
-        assert_eq!(admit_route(&mut home, &client, now, None).unwrap(), pool);
-        let moved = route_database(&homes, &mut request([2; 16])).await.unwrap_err();
-        let absent = route_database(&homes, &mut request([3; 16])).await.unwrap_err();
-        assert_eq!(moved.code(), tonic::Code::PermissionDenied);
-        assert_eq!((absent.code(), absent.message(), absent.details()), (moved.code(), moved.message(), moved.details()));
-        assert_eq!(*homes.1.lock(), [Some(8); 3]);
-    }
-
-    #[tokio::test]
-    async fn a_request_that_names_its_pool_does_not_ask_the_router_for_a_home() {
-        let homes = Homes(BTreeMap::new(), Mutex::default());
+    fn request(path: &str, database: [u8; 16], told: Option<u64>) -> http::Request<()> {
         let mut call = tonic::Request::new(());
-        target(&mut call, &PoolName::try_from("home".to_owned()).unwrap());
-        let mut request = http::Request::builder().uri(DATA_READ).body(()).unwrap();
-        *request.headers_mut() = call.metadata().clone().into_headers();
-        let named = request.headers().clone();
-        route_database(&homes, &mut request).await.unwrap();
-        assert_eq!(*request.headers(), named);
-        assert!(homes.1.lock().is_empty());
+        target_database(&mut call, DatabaseTarget { database: DatabaseId(database), told });
+        let mut request = http::Request::post(path).body(()).unwrap();
+        *request.headers_mut() = call.into_parts().0.into_headers();
+        request
+    }
 
-        target_database(&mut call, DatabaseTarget { database: DatabaseId([1; 16]), told: None }, None);
-        *request.headers_mut() = call.metadata().clone().into_headers();
-        assert_eq!(route_database(&homes, &mut request).await.unwrap_err().code(), tonic::Code::InvalidArgument);
+    #[tokio::test]
+    async fn only_the_resolved_home_can_receive_the_authenticated_request() {
+        let (client, now, key) = client_of_home();
+        let homes = Homes([([1; 16], "home"), ([2; 16], "owner")].into(), Mutex::default());
+        let mut routed = request(rtdb_paths::CHANGES, [1; 16], Some(4));
+        routed.headers_mut().append("x-rtdb-require", "typed.positioned-witness-events".parse().unwrap());
+        let home = route_database(&homes, &mut routed, &client, "hint").await.unwrap();
+        assert_eq!(home.as_str(), "home");
+        assert_eq!(*homes.1.lock(), [Some(4)]);
+        assert!(!routed.headers().contains_key(DATABASE_TARGET_HEADER));
+        assert_eq!(admit_route(&mut routed, &home, &client, client.not_after(), None).unwrap_err().code(), tonic::Code::PermissionDenied);
+        admit_route(&mut routed, &home, &client, now, None).unwrap();
+        let mut expected = http::HeaderMap::new();
+        set_routed_client(&mut expected, &home, &home, key, None);
+        assert_eq!(routed.headers()[ROUTED_CLIENT_HEADER], expected[ROUTED_CLIENT_HEADER]);
+        assert_eq!(routed.headers().get_all("x-rtdb-require").iter().collect::<Vec<_>>(), ["typed.positioned-witness-events"]);
+
+        let mut foreign = request(DATA_READ, [2; 16], None);
+        let owner = route_database(&homes, &mut foreign, &client, "hint").await.unwrap();
+        let foreign = admit_route(&mut foreign, &owner, &client, now, None).unwrap_err();
+        let absent = route_database(&homes, &mut request(DATA_READ, [3; 16], None), &client, "hint").await.unwrap_err();
+        assert_eq!(foreign.code(), tonic::Code::PermissionDenied);
+        assert_eq!((absent.code(), absent.message(), absent.details()), (foreign.code(), foreign.message(), foreign.details()));
+    }
+
+    #[tokio::test]
+    async fn a_database_name_selects_its_home_and_remains_for_the_flight_session() {
+        let (client, _, _) = client_of_home();
+        let homes = Homes([([1; 16], "home")].into(), Mutex::default());
+        let mut call = http::Request::post("/arrow.flight.protocol.FlightService/Handshake")
+            .header(DATABASE_HEADER, "orders").body(()).unwrap();
+        assert_eq!(route_database(&homes, &mut call, &client, "hint").await.unwrap().as_str(), "home");
+        assert_eq!(call.headers()[DATABASE_HEADER], "orders");
+        call.headers_mut().append(DATABASE_HEADER, "orders".parse().unwrap());
+        assert_eq!(route_database(&homes, &mut call, &client, "hint").await.unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
+
+    #[tokio::test]
+    async fn only_create_and_account_discovery_can_omit_the_database() {
+        let (client, now, _) = client_of_home();
+        let homes = Homes(BTreeMap::new(), Mutex::default());
+        for path in [admin_paths::CREATE_DATABASE, rtdb_paths::CAPABILITIES] {
+            let mut call = http::Request::post(path).body(()).unwrap();
+            let home = route_database(&homes, &mut call, &client, "hint").await.unwrap();
+            admit_route(&mut call, &home, &client, now, None).unwrap();
+            assert!(call.headers().contains_key(ROUTED_CLIENT_HEADER));
+        }
+        for path in [DATA_READ, rtdb_paths::CHANGES, WATCH_SESSION, "/other/Capabilities", "/other/CreateDatabase"] {
+            let mut call = http::Request::post(path).body(()).unwrap();
+            assert_eq!(route_database(&homes, &mut call, &client, "hint").await.unwrap_err().code(), tonic::Code::InvalidArgument);
+        }
+        let mut create = request(admin_paths::CREATE_DATABASE, [1; 16], None);
+        assert_eq!(route_database(&homes, &mut create, &client, "hint").await.unwrap_err().code(), tonic::Code::InvalidArgument);
+        for header in [DATABASE_HEADER, ROUTED_CLIENT_HEADER, "x-rtdb-other-target-bin"] {
+            let mut call = request(DATA_READ, [1; 16], None);
+            call.headers_mut().insert(header, "other".parse().unwrap());
+            assert_eq!(route_database(&homes, &mut call, &client, "hint").await.unwrap_err().code(), tonic::Code::InvalidArgument);
+        }
+        assert!(homes.1.lock().is_empty());
     }
 }

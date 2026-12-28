@@ -27,13 +27,6 @@ fn connect() -> Result<ManagedConnection> {
     } else {
         let host = env::var("PG_HOST")?;
         let port = env::var("PG_PORT").unwrap_or_else(|_| "5432".to_owned()).parse::<u16>()?;
-        let pool = host.split('.').next().unwrap().to_ascii_lowercase();
-        anyhow::ensure!(pool.is_ascii() && (1..=63).contains(&pool.len()), "Expected a pool DNS label");
-        // PoolTarget.pool is protobuf field 1, with a one-byte length for a DNS label.
-        options.push((
-            OptionDatabase::Other("adbc.flight.sql.rpc.call_header.x-rtdb-pool-target-bin".into()),
-            OptionValue::String(format!("\x0a{}{pool}", char::from(pool.len() as u8))),
-        ));
         for (option, name) in [("tls_root_certs", "CA"), ("mtls_cert_chain", "CERT"), ("mtls_private_key", "KEY")] {
             options.push((
                 OptionDatabase::Other(format!("adbc.flight.sql.client_option.{option}")),
