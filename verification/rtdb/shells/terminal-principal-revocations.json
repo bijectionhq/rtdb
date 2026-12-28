@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell-bridge/src/writer_ports.rs"
+      ],
+      "require": {
+        "the writer receives the terminal revocations of the requested cell or the lookup error": "impl PrincipalRevocationReader for WriterPorts \\{\\s*async fn read_principal_revocations\\(&self, cell: &Cell\\) -> Result<Arc<PrincipalRevocations>> \\{\\s*self\\.0\\.terminal_principal_revocations\\(cell\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell-registers/src/records/terminal_principal_revocations.rs"
       ],
       "require": {

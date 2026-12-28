@@ -158,7 +158,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`geometry-heights`](shells/geometry-heights.json) | 3 | 0 | - | `geometry` |
 | [`geometry-spatial`](shells/geometry-spatial.json) | 73 | 0 | - | `geometry` |
 | [`global-expectation`](shells/global-expectation.json) | 13 | 0 | - | `fold-persisted`, `tx`, `typed-engine` |
-| [`group-commit`](shells/group-commit.json) | 84 | 1 | - | `fold-persisted`, `log`, `tx`, `writer` |
+| [`group-commit`](shells/group-commit.json) | 86 | 1 | - | `cell-bridge`, `fold-persisted`, `log`, `tx`, `writer` |
 | [`head-annex-budget`](shells/head-annex-budget.json) | 7 | 0 | - | `log` |
 | [`head-decisions`](shells/head-decisions.json) | 2 | 0 | - | `fold-persisted`, `storage-encoding` |
 | [`held-copy-subject-erase`](shells/held-copy-subject-erase.json) | 37 | 7 | - | `adapter-feeds`, `database`, `erase-ledger`, `fold-persisted`, `tx`, `writer` |
@@ -318,7 +318,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`registered-retained-roots`](shells/registered-retained-roots.json) | 68 | 3 | - | `cell`, `erasure`, `fold-persisted`, `reclaim-ledger`, `tx`, `writer`, every crate |
 | [`remote-port`](shells/remote-port.json) | 2 | 4 | - | `cell`, `writer` |
 | [`request-facts`](shells/request-facts.json) | 4 | 0 | - | `query`, `typed-model` |
-| [`reservation-order`](shells/reservation-order.json) | 84 | 2 | - | `adapter-services`, `cell-records`, `cell-registers`, `cell`, `database`, `fold-persisted`, `format-keys`, `index-witness`, `tx-contract`, `tx`, `typed-model`, `writer` |
+| [`reservation-order`](shells/reservation-order.json) | 85 | 2 | - | `adapter-services`, `cell-bridge`, `cell-records`, `cell-registers`, `cell`, `database`, `fold-persisted`, `format-keys`, `index-witness`, `tx-contract`, `tx`, `typed-model`, `writer` |
 | [`restorable-floor`](shells/restorable-floor.json) | 82 | 1 | - | `cell`, `erasure`, `fold-persisted`, `history`, `log`, `reclaim-ledger`, `reclaim`, `tx`, `writer`, every crate |
 | [`restore-chain`](shells/restore-chain.json) | 40 | 0 | - | `adapter-feeds`, `adapter-services`, `cell`, `fold-persisted`, `frame-evidence`, `log`, `reclaim-ledger`, `writer` |
 | [`restore-fork-cut-t-regression`](shells/restore-fork-cut-t-regression.json) | 2 | 0 | - | `fold-persisted` |
@@ -414,7 +414,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`tenure-fences`](shells/tenure-fences.json) | 39 | 3 | - | `adapter-services`, `cell-membership`, `cell-registers`, `cell`, `identity`, `log`, `tx`, `typed-model`, `writer` |
 | [`terminal-cut-time`](shells/terminal-cut-time.json) | 4 | 0 | - | `cell`, `writer` |
 | [`terminal-disposal`](shells/terminal-disposal.json) | 41 | 1 | - | `adapter-services`, `cell`, `erasure`, `keys`, `log`, `reclaim`, `unit-store`, `writer` |
-| [`terminal-principal-revocations`](shells/terminal-principal-revocations.json) | 22 | 0 | - | `adapter-services`, `cell-registers`, `domain`, `fold-persisted`, `iam`, `identity` |
+| [`terminal-principal-revocations`](shells/terminal-principal-revocations.json) | 23 | 0 | - | `adapter-services`, `cell-bridge`, `cell-registers`, `domain`, `fold-persisted`, `iam`, `identity` |
 | [`terminal-split`](shells/terminal-split.json) | 13 | 0 | - | `adapter-services`, `cell-registers`, `cell`, `fold-persisted`, `log` |
 | [`terminal-successor`](shells/terminal-successor.json) | 79 | 4 | - | `cell-registers`, `cell`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `log`, `unit-store`, `writer`, every crate |
 | [`terraform-outputs`](shells/terraform-outputs.json) | 0 | 0 | `terraform_outputs` | `**/terraform` |

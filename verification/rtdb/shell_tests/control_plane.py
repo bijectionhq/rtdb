@@ -69,6 +69,27 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("suspension", law, original, (mutant,))
 
+    def test_bridge_writer_ports(self):
+        self.check_rejected_replacements(
+            "group-commit", "the writer reads the restore time fence of the requested database and propagates lookup errors",
+            "self.0.read_restore_time_fence(cell, db).await",
+            ("Ok(self.0.read_restore_time_fence(cell, db).await.ok().flatten())",),
+        )
+        self.check_rejected_replacements(
+            "terminal-principal-revocations", "the writer receives the terminal revocations of the requested cell or the lookup error",
+            "self.0.terminal_principal_revocations(cell).await",
+            ('self.0.terminal_principal_revocations(&Cell::new("other")).await',),
+        )
+        for original, mutant in (
+            ("self.0.named(cell, db).await?", "self.0.named(cell, db).await.ok().flatten()"),
+            ("birth.value.ordering.dedicated()", "None::<rtdb_cell_registers::records::ReservationLimits>"),
+            ("attempt_lease_micros: lease.attempt_lease_micros", "attempt_lease_micros: std::num::NonZeroU64::MIN"),
+        ):
+            self.check_rejected_replacements(
+                "reservation-order", "the writer receives only the dedicated attempt lease from the requested birth record",
+                original, (mutant,),
+            )
+
     def test_reservation_basis(self):
         for law, original, mutant in (
             ("the birth order grants reservation limits to dedicated FIFO databases alone",
