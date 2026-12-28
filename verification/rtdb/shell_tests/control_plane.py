@@ -75,10 +75,15 @@ class ControlPlaneShellTests(ShellCase):
             "self.0.read_restore_time_fence(cell, db).await",
             ("Ok(self.0.read_restore_time_fence(cell, db).await.ok().flatten())",),
         )
+        revocations = "the writer reads the requested cell's terminal revocations through the supplied ControlRecords and propagates errors"
         self.check_rejected_replacements(
-            "terminal-principal-revocations", "the writer receives the terminal revocations of the requested cell or the lookup error",
-            "self.0.terminal_principal_revocations(cell).await",
-            ('self.0.terminal_principal_revocations(&Cell::new("other")).await',),
+            "terminal-principal-revocations", revocations, "Self(records)",
+            ("Self(ControlRecords::on(records.store().clone()))",),
+        )
+        self.check_rejected_replacements(
+            "terminal-principal-revocations", revocations, "self.0.terminal_principal_revocations(cell).await",
+            ('self.0.terminal_principal_revocations(&Cell::new("other")).await',
+             "self.0.terminal_principal_revocations(cell).await.or_else(|_| Ok(Arc::new(PrincipalRevocations::empty(cell.as_str().to_owned()))))"),
         )
         for original, mutant in (
             ("self.0.named(cell, db).await?", "self.0.named(cell, db).await.ok().flatten()"),
