@@ -5,7 +5,7 @@
 
 #[path = "providers_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod providers_step;
+pub(super) mod providers_step;
 
 use std::sync::Arc;
 

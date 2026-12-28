@@ -20256,6 +20256,7 @@ rust/crates/host/src/runtime.rs	remember	shell	stores the first reportable task 
 rust/crates/host/src/runtime.rs	shutdown	shell	one cancellation
 rust/crates/host/src/runtime.rs	unexpected	shell	constructs the typed premature stop anomaly
 rust/crates/host/src/runtime.rs	validated_options	shell	Validates authentication and analytics, checks runtime_w50_step::execution_budget and reports any missing erase reserve.
+rust/crates/host/src/spec.rs	name	shell	Forwards each process role to the corresponding diagnostic name in providers_step, ignoring the role's configuration.
 rust/crates/host/src/spec.rs	new	shell	listener_step::judge rules on both addresses with their loopback flags, and each ruling has one answer
 rust/crates/host/src/worker.rs	telemetry	shell	Opens no registry unless has_reader holds, else registers the cache, accept and incident series and opens the exporter.
 rust/crates/iam/src/key_home.rs	allow	shell	puts each value in the field of an allowing statement

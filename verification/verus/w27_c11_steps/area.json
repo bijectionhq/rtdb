@@ -4,6 +4,7 @@
     "rust/crates/storage-encoding/src/hash.rs",
     "rust/crates/cell/src/control/store_admission.rs",
     "rust/crates/host/src/providers.rs",
+    "rust/crates/host/src/spec.rs",
     "rust/crates/tx-contract/src/slot_order.rs"
   ],
   "flags": [

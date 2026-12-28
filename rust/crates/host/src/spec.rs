@@ -40,12 +40,14 @@ pub enum Role {
 impl Role {
     /// The role's name in diagnostics.
     pub fn name(&self) -> &'static str {
+        use crate::providers::providers_step;
+
         match self {
-            Self::Node(_) => "node",
-            Self::Worker(_) => "worker",
-            Self::Ingress(_) => "ingress",
-            Self::Control(_) => "control",
-            Self::Follower(_) => "follower",
+            Self::Node(_) => providers_step::node_name(),
+            Self::Worker(_) => providers_step::worker_name(),
+            Self::Ingress(_) => providers_step::ingress_name(),
+            Self::Control(_) => providers_step::control_name(),
+            Self::Follower(_) => providers_step::follower_name(),
         }
     }
 }
