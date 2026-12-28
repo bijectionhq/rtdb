@@ -127,6 +127,7 @@
         "rust/crates/host/src/local_listener.rs"
       ],
       "require": {
+        "dedicated gRPC workers check the bound loopback address": "let workers = crate::reactors::Reactors::bind\\(address, count,[\\s\\S]*?\\}\\)\\.await\\?;\\s*config\\.require_bound_local_root_loopback\\(Some\\(workers\\.address\\)\\)\\?;\\s*Ok\\(Grpc::Dedicated\\(workers, registration\\)\\)",
         "the local listener checks each actual pgwire and gRPC bind": "let\\s+service\\s+=\\s+server\\.pgwire\\(\\)[\\s\\S]*?let\\s+bound\\s+=\\s+listener\\.local_addr\\(\\);\\s+config\\.require_bound_local_root_loopback\\(bound\\.as_tcp\\(\\)\\)\\?;[\\s\\S]*?let\\s+service\\s+=\\s+server\\.grpc\\(\\)[\\s\\S]*?let\\s+bound\\s+=\\s+listener\\.local_addr\\(\\);\\s+config\\.require_bound_local_root_loopback\\(bound\\.as_tcp\\(\\)\\)\\?;"
       }
     },
