@@ -1,11 +1,10 @@
 {
-  "summary": "Control leases, retained file stamps, certificate routing, span windows, receipt projection and Stage rights.",
+  "summary": "Control leases, retained file stamps, certificate routing, span windows and receipt projection.",
   "caller_sources": [
     "rust/crates/cell/src/peer/control_entries.rs",
     "rust/crates/frame-evidence/src/certificate.rs",
     "rust/crates/index-witness/src/spans.rs",
-    "rust/crates/tx/src/transact/receipts/vacant.rs",
-    "rust/crates/typed-engine/src/judge/stage_rights.rs"
+    "rust/crates/tx/src/transact/receipts/vacant.rs"
   ],
   "flags": [
     "--edition",
@@ -40,13 +39,6 @@
     "proof::spans_step::width": "rust/crates/index-witness/src/spans_step.rs",
     "proof::spans_step::skip_take": "rust/crates/index-witness/src/spans_step.rs",
     "proof::vacant_step::taken_receipt": "rust/crates/tx/src/transact/receipts/vacant_step.rs",
-    "proof::stage_rights_step::names_units": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-    "proof::stage_rights_step::unit_write": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-    "proof::stage_rights_step::place_allowed": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-    "proof::stage_rights_step::standing": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-    "proof::stage_rights_step::put_allowed": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-    "proof::stage_rights_step::delete_allowed": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-    "proof::stage_rights_step::retract_allowed": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
     "proof::laws::a_fresh_request_cannot_skip_the_roster": "verification/verus/w26_c16_steps/laws.rs",
     "proof::laws::an_expired_entry_cannot_become_usable_again": "verification/verus/w26_c16_steps/laws.rs",
     "proof::laws::a_plain_reply_never_uses_an_owner_certificate": "verification/verus/w26_c16_steps/laws.rs",
@@ -54,8 +46,7 @@
     "proof::laws::a_shared_window_selects_exactly_the_skipped_prefix_remainder": "verification/verus/w26_c16_steps/laws.rs",
     "proof::laws::empty_footprints_have_no_work": "verification/verus/w26_c16_steps/laws.rs",
     "proof::laws::only_a_taken_slot_can_replay": "verification/verus/w26_c16_steps/laws.rs",
-    "proof::laws::a_retained_refusal_is_not_a_miss": "verification/verus/w26_c16_steps/laws.rs",
-    "proof::laws::a_unit_requires_stage_review": "verification/verus/w26_c16_steps/laws.rs"
+    "proof::laws::a_retained_refusal_is_not_a_miss": "verification/verus/w26_c16_steps/laws.rs"
   },
   "controls": {
     "w26_c16_control_entries_read_mode": {
@@ -496,125 +487,6 @@
         {
           "file": "rust/crates/tx/src/transact/receipts/vacant_step.rs",
           "function": "taken_receipt",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c16_stage_rights_names_units": {
-      "defect": "Skips the rights check for one unit.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "find": "    units != 0\n",
-          "replace": "    units > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "function": "names_units",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c16_stage_rights_unit_write": {
-      "defect": "Selects writes with no unit references.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "find": "    if check { Some(write) } else { None }\n",
-          "replace": "    if !check { Some(write) } else { None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "function": "unit_write",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c16_stage_rights_place_allowed": {
-      "defect": "Refuses an independent label before examining its value.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "find": "    if by_place { writable() } else { true }\n",
-          "replace": "    if by_place { writable() } else { false }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "function": "place_allowed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c16_stage_rights_standing": {
-      "defect": "Treats an out-of-interval version as standing.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "find": "    if valid { live() } else { false }\n",
-          "replace": "    if valid { live() } else { true }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "function": "standing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c16_stage_rights_put_allowed": {
-      "defect": "Allows a put that cannot write its stated label.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "find": "    if stated { replacements() } else { false }\n",
-          "replace": "    if stated { replacements() } else { true }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "function": "put_allowed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c16_stage_rights_delete_allowed": {
-      "defect": "Refuses a delete when there is no standing version.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "find": "    if present { ended() } else { true }\n",
-          "replace": "    if present { ended() } else { false }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "function": "delete_allowed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c16_stage_rights_retract_allowed": {
-      "defect": "Lets a retract erase a version it cannot read.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "find": "    if readable { writable() } else { false }\n",
-          "replace": "    if readable { writable() } else { true }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "function": "retract_allowed",
           "category": "postcondition not satisfied"
         }
       ]

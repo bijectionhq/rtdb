@@ -39,12 +39,12 @@
       ]
     },
     "w42-a06-access-flags": {
-      "defect": "Lets a labelled reader bypass row filtering.",
+      "defect": "Expose all fields and skip filtering for a reader with no row access.",
       "mutate": [
         {
           "file": "rust/crates/typed-engine/src/read/read_w42_step.rs",
-          "find": "        ScopeReach::Labelled => (true, true),",
-          "replace": "        ScopeReach::Labelled => (false, true),"
+          "find": "        ScopeReach::Nothing => (true, false),",
+          "replace": "        ScopeReach::Nothing => (false, true),"
         }
       ],
       "expect": [

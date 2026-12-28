@@ -1,12 +1,11 @@
 {
-  "summary": "Pure decisions for recovery peers, delivery custody, host assembly, identity forwarding, branch order and edit coverage.",
+  "summary": "Pure decisions for recovery peers, delivery custody, host assembly, identity forwarding and branch order.",
   "caller_sources": [
     "rust/crates/cell/src/peer/image_holders.rs",
     "rust/crates/database/src/delivery/cleared.rs",
     "rust/crates/host/src/assemble.rs",
     "rust/crates/identity/src/port.rs",
-    "rust/crates/tx-contract/src/transaction_api/request.rs",
-    "rust/crates/typed-engine/src/judge/replaced.rs"
+    "rust/crates/tx-contract/src/transaction_api/request.rs"
   ],
   "flags": [
     "--edition",
@@ -48,21 +47,11 @@
     "proof::request_step::append_declaration": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
     "proof::request_step::append_write": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
     "proof::request_step::parts": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
-    "proof::replaced_step::before_limit": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-    "proof::replaced_step::before_end": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-    "proof::replaced_step::delete_overlaps": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-    "proof::replaced_step::first_version": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-    "proof::replaced_step::has_version": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-    "proof::replaced_step::version_at": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-    "proof::replaced_step::advance": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-    "proof::replaced_step::all_checked": "rust/crates/typed-engine/src/judge/replaced_step.rs",
     "proof::laws::only_a_peer_can_stop_refresh": "verification/verus/w26_c17_steps/laws.rs",
     "proof::laws::analytical_check_also_checks_the_same_storage": "verification/verus/w26_c17_steps/laws.rs",
     "proof::laws::issuance_dispatch_preserves_operation_and_key": "verification/verus/w26_c17_steps/laws.rs",
     "proof::laws::writing_another_schema_does_not_bar_a_declaration": "verification/verus/w26_c17_steps/laws.rs",
-    "proof::laws::writing_a_table_bars_reordering_its_declaration": "verification/verus/w26_c17_steps/laws.rs",
-    "proof::laws::touching_windows_do_not_replace_each_other": "verification/verus/w26_c17_steps/laws.rs",
-    "proof::laws::delete_overlap_is_symmetric": "verification/verus/w26_c17_steps/laws.rs"
+    "proof::laws::writing_a_table_bars_reordering_its_declaration": "verification/verus/w26_c17_steps/laws.rs"
   },
   "controls": {
     "w26_c17_image_holders_holder_or_unknown": {
@@ -605,142 +594,6 @@
         {
           "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
           "function": "parts",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c17_replaced_before_limit": {
-      "defect": "Includes the endpoint of a half-open interval.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "find": "    start < limit\n",
-          "replace": "    start <= limit\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "function": "before_limit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c17_replaced_before_end": {
-      "defect": "Rejects an unbounded interval.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "find": "    None => true,",
-          "replace": "    None => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "function": "before_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c17_replaced_delete_overlaps": {
-      "defect": "Ignores the delete's upper bound.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "find": "    before_end(since, to) && before_end(from, until)",
-          "replace": "    before_end(since, to)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "function": "delete_overlaps",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c17_replaced_first_version": {
-      "defect": "Skips the first version.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "find": "    0\n}",
-          "replace": "    1\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "function": "first_version",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c17_replaced_has_version": {
-      "defect": "Treats the end of the slice as a version.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "find": "    index < count\n",
-          "replace": "    index <= count\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "function": "has_version",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c17_replaced_version_at": {
-      "defect": "Checks the first version repeatedly.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "find": "    held[index]\n",
-          "replace": "    held[0]\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "function": "version_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c17_replaced_advance": {
-      "defect": "Stops the scan from progressing.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "find": "    index + 1\n",
-          "replace": "    index\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "function": "advance",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c17_replaced_all_checked": {
-      "defect": "Denies a completely checked edit.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "find": "    checked == count\n",
-          "replace": "    checked != count\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "function": "all_checked",
           "category": "postcondition not satisfied"
         }
       ]

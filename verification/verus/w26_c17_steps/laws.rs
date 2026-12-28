@@ -1,6 +1,6 @@
-//! Composition laws for the six production decisions.
+//! Composition laws for the production decisions.
 
-use crate::{assemble_step, image_holders_step, port_step, replaced_step, request_step};
+use crate::{assemble_step, image_holders_step, port_step, request_step};
 use vstd::prelude::*;
 
 verus! {
@@ -31,18 +31,6 @@ proof fn writing_another_schema_does_not_bar_a_declaration(a: Seq<char>, b: Seq<
 
 proof fn writing_a_table_bars_reordering_its_declaration(schema: Seq<char>, table: Seq<char>)
     ensures !request_step::allowed(request_step::same(schema, table, schema, table)),
-{
-}
-
-proof fn touching_windows_do_not_replace_each_other(from: i64, edge: i64, until: Option<i64>)
-    ensures
-        !replaced_step::intersects(from, Some(edge), edge, until),
-        !replaced_step::intersects(edge, until, from, Some(edge)),
-{
-}
-
-proof fn delete_overlap_is_symmetric(a: i64, b: Option<i64>, c: i64, d: Option<i64>)
-    ensures replaced_step::intersects(a, b, c, d) == replaced_step::intersects(c, d, a, b),
 {
 }
 

@@ -138453,24 +138453,6 @@
         "rtdb_typed_engine::judge::removals::removals_step::pending": "rust/crates/typed-engine/src/judge/removals_step.rs",
         "rtdb_typed_engine::judge::removals::removals_step::short_sweep": "rust/crates/typed-engine/src/judge/removals_step.rs",
         "rtdb_typed_engine::judge::removals::removals_step::single_deadline": "rust/crates/typed-engine/src/judge/removals_step.rs",
-        "rtdb_typed_engine::judge::replaced::label": "rust/crates/typed-engine/src/judge/replaced.rs",
-        "rtdb_typed_engine::judge::replaced::may_edit": "rust/crates/typed-engine/src/judge/replaced.rs",
-        "rtdb_typed_engine::judge::replaced::replaced_step::advance": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-        "rtdb_typed_engine::judge::replaced::replaced_step::all_checked": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-        "rtdb_typed_engine::judge::replaced::replaced_step::before_end": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-        "rtdb_typed_engine::judge::replaced::replaced_step::before_limit": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-        "rtdb_typed_engine::judge::replaced::replaced_step::delete_overlaps": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-        "rtdb_typed_engine::judge::replaced::replaced_step::first_version": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-        "rtdb_typed_engine::judge::replaced::replaced_step::has_version": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-        "rtdb_typed_engine::judge::replaced::replaced_step::version_at": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-        "rtdb_typed_engine::judge::replaced::takes": "rust/crates/typed-engine/src/judge/replaced.rs",
-        "rtdb_typed_engine::judge::stage_rights::stage_rights_step::delete_allowed": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-        "rtdb_typed_engine::judge::stage_rights::stage_rights_step::names_units": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-        "rtdb_typed_engine::judge::stage_rights::stage_rights_step::place_allowed": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-        "rtdb_typed_engine::judge::stage_rights::stage_rights_step::put_allowed": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-        "rtdb_typed_engine::judge::stage_rights::stage_rights_step::retract_allowed": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-        "rtdb_typed_engine::judge::stage_rights::stage_rights_step::standing": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-        "rtdb_typed_engine::judge::stage_rights::stage_rights_step::unit_write": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
         "rtdb_typed_engine::judge::sweep_page::a_row_has_one_run": "rust/crates/typed-engine/src/judge/sweep_page.rs",
         "rtdb_typed_engine::judge::sweep_page::names_one_row": "rust/crates/typed-engine/src/judge/sweep_page.rs",
         "rtdb_typed_engine::judge::sweep_page::runs": "rust/crates/typed-engine/src/judge/sweep_page.rs",
@@ -138483,8 +138465,6 @@
         "rtdb_typed_engine::judge::unique::counted": "rust/crates/typed-engine/src/judge/unique.rs",
         "rtdb_typed_engine::judge::unique_read::counts": "rust/crates/typed-engine/src/judge/unique_read.rs",
         "rtdb_typed_engine::judge::woken::first_woken": "rust/crates/typed-engine/src/judge/woken.rs",
-        "rtdb_typed_engine::judge::write_gate::authorized": "rust/crates/typed-engine/src/judge/write_gate.rs",
-        "rtdb_typed_engine::judge::write_gate::may_change": "rust/crates/typed-engine/src/judge/write_gate.rs",
         "rtdb_typed_engine::ordered_merge::candidate::entry_count": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
         "rtdb_typed_engine::ordered_merge::candidate::first_of_key": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
         "rtdb_typed_engine::ordered_merge::candidate::head_seat": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
@@ -139330,12 +139310,6 @@
           "find": "    } else if after < floor {\n        Resume::Retired\n",
           "replace": "    } else if after < floor {\n        Resume::Reads\n"
         },
-        "a_row_is_judged_by_a_stated_label_where_its_place_labels_it": {
-          "function": "rtdb_typed_engine::judge::replaced::label",
-          "file": "rust/crates/typed-engine/src/judge/replaced.rs",
-          "find": "    if by_place { Some(place) } else { stated }\n}",
-          "replace": "    if by_place { stated } else { stated }\n}"
-        },
         "a_row_without_an_end_takes_its_quantity_back": {
           "function": "rtdb_typed_engine::judge::bounds::movement::ends",
           "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
@@ -139377,18 +139351,6 @@
           "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
           "find": "if start > key.len()",
           "replace": "if start >= key.len()"
-        },
-        "an_edit_of_live_rows_takes_from_an_expired_one": {
-          "function": "rtdb_typed_engine::judge::replaced::takes",
-          "file": "rust/crates/typed-engine/src/judge/replaced.rs",
-          "find": "Edit::OverLive(over) => held.live && held.valid.overlaps(&over),",
-          "replace": "Edit::OverLive(over) => held.valid.overlaps(&over),"
-        },
-        "an_edit_takes_a_version_that_the_caller_may_not_write": {
-          "function": "rtdb_typed_engine::judge::replaced::may_edit",
-          "file": "rust/crates/typed-engine/src/judge/replaced.rs",
-          "find": "        if takes(edit, one) && !one.writable { return false; }\n",
-          "replace": "        if takes(edit, one) && !one.writable { return true; }\n"
         },
         "an_erase_at_the_basis_is_told": {
           "function": "rtdb_typed_engine::judge::evidence::tells_of_an_erase",
@@ -140774,96 +140736,6 @@
           "find": "    count == 1\n",
           "replace": "    count == 2\n"
         },
-        "w26_c16_stage_rights_delete_allowed": {
-          "function": "rtdb_typed_engine::judge::stage_rights::stage_rights_step::delete_allowed",
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "find": "    if present { ended() } else { true }\n",
-          "replace": "    if present { ended() } else { false }\n"
-        },
-        "w26_c16_stage_rights_names_units": {
-          "function": "rtdb_typed_engine::judge::stage_rights::stage_rights_step::names_units",
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "find": "    units != 0\n",
-          "replace": "    units > 1\n"
-        },
-        "w26_c16_stage_rights_place_allowed": {
-          "function": "rtdb_typed_engine::judge::stage_rights::stage_rights_step::place_allowed",
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "find": "    if by_place { writable() } else { true }\n",
-          "replace": "    if by_place { writable() } else { false }\n"
-        },
-        "w26_c16_stage_rights_put_allowed": {
-          "function": "rtdb_typed_engine::judge::stage_rights::stage_rights_step::put_allowed",
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "find": "    if stated { replacements() } else { false }\n",
-          "replace": "    if stated { replacements() } else { true }\n"
-        },
-        "w26_c16_stage_rights_retract_allowed": {
-          "function": "rtdb_typed_engine::judge::stage_rights::stage_rights_step::retract_allowed",
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "find": "    if readable { writable() } else { false }\n",
-          "replace": "    if readable { writable() } else { true }\n"
-        },
-        "w26_c16_stage_rights_standing": {
-          "function": "rtdb_typed_engine::judge::stage_rights::stage_rights_step::standing",
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "find": "    if valid { live() } else { false }\n",
-          "replace": "    if valid { live() } else { true }\n"
-        },
-        "w26_c16_stage_rights_unit_write": {
-          "function": "rtdb_typed_engine::judge::stage_rights::stage_rights_step::unit_write",
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "find": "    if check { Some(write) } else { None }\n",
-          "replace": "    if !check { Some(write) } else { None }\n"
-        },
-        "w26_c17_replaced_advance": {
-          "function": "rtdb_typed_engine::judge::replaced::replaced_step::advance",
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "find": "    index + 1\n",
-          "replace": "    index\n"
-        },
-        "w26_c17_replaced_all_checked": {
-          "function": "rtdb_typed_engine::judge::replaced::replaced_step::all_checked",
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "find": "    checked == count\n",
-          "replace": "    checked != count\n"
-        },
-        "w26_c17_replaced_before_end": {
-          "function": "rtdb_typed_engine::judge::replaced::replaced_step::before_end",
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "find": "    None => true,",
-          "replace": "    None => false,"
-        },
-        "w26_c17_replaced_before_limit": {
-          "function": "rtdb_typed_engine::judge::replaced::replaced_step::before_limit",
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "find": "    start < limit\n",
-          "replace": "    start <= limit\n"
-        },
-        "w26_c17_replaced_delete_overlaps": {
-          "function": "rtdb_typed_engine::judge::replaced::replaced_step::delete_overlaps",
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "find": "    before_end(since, to) && before_end(from, until)",
-          "replace": "    before_end(since, to)"
-        },
-        "w26_c17_replaced_first_version": {
-          "function": "rtdb_typed_engine::judge::replaced::replaced_step::first_version",
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "find": "    0\n}",
-          "replace": "    1\n}"
-        },
-        "w26_c17_replaced_has_version": {
-          "function": "rtdb_typed_engine::judge::replaced::replaced_step::has_version",
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "find": "    index < count\n",
-          "replace": "    index <= count\n"
-        },
-        "w26_c17_replaced_version_at": {
-          "function": "rtdb_typed_engine::judge::replaced::replaced_step::version_at",
-          "file": "rust/crates/typed-engine/src/judge/replaced_step.rs",
-          "find": "    held[index]\n",
-          "replace": "    held[0]\n"
-        },
         "w27_c02_page_count_valid": {
           "function": "rtdb_typed_engine::submit::global_changes::page_step::count_valid",
           "file": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
@@ -141300,9 +141172,9 @@
         "w42-a06-access-flags": {
           "function": "rtdb_typed_engine::read::read_w42_step::access_flags",
           "file": "rust/crates/typed-engine/src/read/read_w42_step.rs",
-          "find": "        ScopeReach::Labelled => (true, true),",
-          "replace": "        ScopeReach::Labelled => (false, true),",
-          "defect": "Lets a labelled reader bypass row filtering."
+          "find": "        ScopeReach::Nothing => (true, false),",
+          "replace": "        ScopeReach::Nothing => (false, true),",
+          "defect": "Expose all fields and skip filtering for a reader with no row access."
         },
         "w42-a06-empty-replay": {
           "function": "rtdb_typed_engine::read::read_w42_step::empty_replay",

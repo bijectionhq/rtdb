@@ -38,9 +38,6 @@ pub mod instant;
 #[path = "../../../rust/crates/typed-model/src/submit/edit_time.rs"]
 mod edit_time;
 
-#[path = "../../../rust/crates/typed-engine/src/judge/replaced.rs"]
-mod replaced;
-
 mod laws;
 
 fn main() {}

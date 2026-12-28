@@ -1,6 +1,6 @@
 //! Consequences of composing the decisions in each production caller.
 
-use crate::{certificate_step, control_entries_step, spans_step, stage_rights_step, vacant_step};
+use crate::{certificate_step, control_entries_step, spans_step, vacant_step};
 use vstd::prelude::*;
 
 verus! {
@@ -57,12 +57,6 @@ fn a_retained_refusal_is_not_a_miss(reason: u64) {
     let slot: vacant_step::Lookup<Result<u64, u64>, ()> = vacant_step::Lookup::Taken(Err(reason));
     let held = vacant_step::taken_receipt(slot);
     assert(held == Some(Err(reason)));
-}
-
-proof fn a_unit_requires_stage_review<T>(write: T, units: usize)
-    requires units > 0,
-    ensures stage_rights_step::selected(stage_rights_step::names(units), write) == Some(write),
-{
 }
 
 }

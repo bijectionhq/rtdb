@@ -36806,7 +36806,6 @@ rust/crates/typed-engine/src/operators/seek.rs	aggregate_index	shell	thin seek s
 rust/crates/typed-engine/src/operators/seek.rs	aggregate_index_covers	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-engine/src/operators/seek.rs	aggregate_measure_covered	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-engine/src/operators/seek.rs	aggregate_shape_targets	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
-rust/crates/typed-engine/src/operators/seek.rs	aggregate_stored_label_values	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-engine/src/operators/seek.rs	aggregate_summary_fields	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-engine/src/operators/seek.rs	aggregate_width_covers	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-engine/src/seek.rs	change_ranges	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
@@ -36818,7 +36817,6 @@ rust/crates/typed-engine/src/operators/seek.rs	index_access	shell	range_rank ord
 rust/crates/typed-engine/src/operators/seek.rs	indexed	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-engine/src/seek.rs	is_changes	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-engine/src/operators/seek.rs	is_restricted	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
-rust/crates/typed-engine/src/operators/seek.rs	label_value_ctor	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-engine/src/operators/seek.rs	matches_candidate	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-engine/src/operators/seek.rs	matches_entry	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-engine/src/operators/seek.rs	needs_of	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step

@@ -3,7 +3,7 @@
 use crate::{
     authority_cut_w42_step::{Scans, evidence},
     read_w42_step::{clear_fields, filtered, finishes_early, opens_sections},
-    reader_reach::{ScopeReach, may_see},
+    reader_reach::ScopeReach,
     witness_step::{Disposed, Family, disposal_permitted},
 };
 use vstd::prelude::*;
@@ -19,16 +19,16 @@ proof fn replay_respects_admission(reach: ScopeReach)
 {
 }
 
-/// A replay that reaches a section can see a labelled row, and a row filter is needed exactly
-/// when an unlabelled row can still be hidden from that reader.
+/// A recorded replay reaches sections only with full database read access.
 proof fn replay_with_sections(reach: ScopeReach, spans: usize)
     requires
         !finishes_early(true, reach),
         opens_sections(spans),
     ensures
         spans > 0,
-        may_see(reach, true),
-        filtered(reach) <==> reach is Labelled,
+        reach is Every,
+        clear_fields(reach),
+        !filtered(reach),
 {
 }
 
