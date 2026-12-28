@@ -12517,3 +12517,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - [ ] refactor(history): keep prost in wire parity tests (unverified)
   - [ ] Run `cargo test --locked -p rtdb-history --features proto-tests` and `cargo check --locked -p rtdb-history --no-default-features`. Verify canonical descriptor IDs and protobuf admission, restore and proof bytes.
+
+- [ ] refactor(value): separate owned literals from packed arrow storage (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-value --features owned value` and `cargo test --locked -p rtdb-value --features arrow list`. Check order, numeric and temporal conversions in both builds.

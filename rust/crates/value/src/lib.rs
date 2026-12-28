@@ -15,7 +15,7 @@ pub use rtdb_scalar::{
     murmur3, native_order, nearest_integer, packed_bits, scalar_key, scalar_order, signed_bytes, sum_total, tens, text_lookup, text_order,
     truth, utf8, varint, whole_part, wide, word_bits,
 };
-#[cfg(feature = "arrow")]
+#[cfg(feature = "owned")]
 use rtdb_scalar::whole_float;
 
 pub mod client_input;
@@ -32,7 +32,7 @@ pub mod calendar;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod canonical;
-#[cfg(feature = "arrow")]
+#[cfg(feature = "owned")]
 pub mod calendar_value;
 #[cfg(feature = "arrow")]
 pub mod canonical_size;
@@ -94,17 +94,17 @@ pub mod interval_step;
 pub mod key_range;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod lawful_keys;
-#[cfg(feature = "arrow")]
+#[cfg(feature = "owned")]
 pub mod list_value;
-#[cfg(feature = "arrow")]
+#[cfg(feature = "owned")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod list_value_step;
 pub mod logical;
-#[cfg(feature = "arrow")]
+#[cfg(feature = "owned")]
 pub mod numeric;
-#[cfg(feature = "arrow")]
+#[cfg(feature = "owned")]
 pub mod numeric_list;
-#[cfg(feature = "arrow")]
+#[cfg(feature = "owned")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod numeric_list_step;
 pub mod order;
@@ -124,7 +124,7 @@ pub mod needed;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod record_field;
-#[cfg(feature = "arrow")]
+#[cfg(feature = "owned")]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod same_value;
@@ -159,7 +159,7 @@ pub mod gather;
 pub mod tree;
 pub mod tzdb;
 pub mod uri;
-#[cfg(feature = "arrow")]
+#[cfg(feature = "owned")]
 pub mod value;
 /// One walk over what a caller holds.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

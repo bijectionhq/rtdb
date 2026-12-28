@@ -1,6 +1,9 @@
 use crate::decimal_text::DecimalValue;
 use crate::ordered::StructFields;
-use crate::{calendar_value::CalendarValue, numeric_list::NumericCell};
+use crate::calendar_value::CalendarValue;
+#[cfg(feature = "arrow")]
+use crate::numeric_list::NumericCell;
+#[cfg(feature = "arrow")]
 use arrow_array::Array;
 use crate::{error::{Anomaly, Result}, id::{EntityId, Keyword}, list_value::{ListValue, ListView}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}};
 use crate::calendar::{CalendarDate, CivilDate, DateUnit};
@@ -46,6 +49,7 @@ pub enum Value {
     Struct(StructFields<Value>),
 }
 
+#[cfg(feature = "arrow")]
 fn float_bound(len: usize, nulls: usize, present: &Value) -> Result<usize> {
     let (absent, present) = (Value::Null.text_allocation_bound()?, present.text_allocation_bound()?);
     value_step::packed_bound(len, nulls, absent, present).ok_or_else(text_size_overflow)
@@ -223,8 +227,11 @@ impl Value {
 
     fn list_text_bound(values: ListView<'_>) -> Result<usize> {
         match values {
+            #[cfg(feature = "arrow")]
             ListView::F32(values) => float_bound(values.len(), values.null_count(), &Value::F32(0.0)),
+            #[cfg(feature = "arrow")]
             ListView::F64(values) => float_bound(values.len(), values.null_count(), &Value::F64(0.0)),
+            #[cfg(feature = "arrow")]
             ListView::Union(_) | ListView::Numeric(_) => (0..values.len())
                 .try_fold(0usize, |bytes, index| Self::numeric_text_bound(bytes, values.numeric_component(index))),
             values => values.iter().try_fold(0usize, |bytes, value| {
@@ -233,6 +240,7 @@ impl Value {
         }
     }
 
+    #[cfg(feature = "arrow")]
     fn numeric_text_bound(bytes: usize, cell: NumericCell) -> Result<usize> {
         let bits = match cell {
             NumericCell::Decimal(_, params) => Some(params.bit_width),

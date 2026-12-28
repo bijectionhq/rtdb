@@ -37,7 +37,7 @@ impl fmt::Display for Keyword {
 }
 
 impl EntityId {
-    #[cfg(feature = "arrow")]
+    #[cfg(feature = "owned")]
     pub fn as_value(&self) -> crate::value::Value {
         match self {
             Self::String(value) => crate::value::Value::Utf8(value.clone()),

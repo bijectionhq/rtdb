@@ -4,23 +4,7 @@ use arrow_schema::Field;
 use rtdb_value::{logical::LogicalType, error::Result, value::Value};
 use crate::raw_cell::raw_cell_step;
 
-/// Returns the opened-vector type, reinterpreting unsigned integer storage at its signed width.
-/// Child layouts and nullability are retained; union legs that become equal are joined.
-pub fn execution_type(physical: &LogicalType) -> LogicalType {
-    use LogicalType as T;
-    match physical {
-        T::Scalar(scalar) => match rtdb_value::scalar_table::signed_type(scalar) {
-            Some(signed) => T::Scalar(signed),
-            None => physical.clone(),
-        },
-        T::Maybe(value) => execution_type(value).maybe(),
-        T::RunEndEncoded { width, value } => T::RunEndEncoded { width: *width, value: Box::new(execution_type(value)) },
-        T::List { kind, element } => T::List { kind: kind.clone(), element: Box::new(execution_type(element)) },
-        T::Struct(fields) => T::Struct(fields.iter().map(|(name, ty)| (name.clone(), execution_type(ty))).collect()),
-        T::Union(legs) => T::join_all(&legs.iter().map(execution_type).collect::<Vec<_>>()),
-        T::Nothing | T::Null => physical.clone(),
-    }
-}
+pub use rtdb_value::logical::execution_type;
 
 /// Reads an execution type from a validated native Arrow field without changing its physical metadata.
 pub fn execution_field_type(field: &Field) -> Result<LogicalType> { Ok(execution_type(&crate::from_field(field)?)) }

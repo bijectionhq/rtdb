@@ -17,10 +17,10 @@
 mod coefficient;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key;
-#[cfg_attr(not(feature = "arrow"), allow(dead_code, reason = "Only a value or an Arrow cell makes the key of an interval."))]
+#[cfg_attr(not(feature = "owned"), allow(dead_code, reason = "Only a value or an Arrow cell makes the key of an interval."))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod compared;
-#[cfg_attr(not(feature = "arrow"), allow(dead_code, reason = "Only a value or an Arrow cell makes the key of an interval."))]
+#[cfg_attr(not(feature = "owned"), allow(dead_code, reason = "Only a value or an Arrow cell makes the key of an interval."))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod interval;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -44,7 +44,7 @@ mod settled;
 mod number;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod order_step;
-#[cfg_attr(not(feature = "arrow"), allow(dead_code, reason = "Only a value shows its zeros."))]
+#[cfg_attr(not(feature = "owned"), allow(dead_code, reason = "Only a value shows its zeros."))]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod zeros;
@@ -430,7 +430,7 @@ impl Direction {
     }
 
     /// Compares two values under this direction. It answers as [`Self::compare_key`] does or refuses.
-    #[cfg(feature = "arrow")]
+    #[cfg(feature = "owned")]
     fn compare_present<'a>(self, left: &OrderKey<'a>, right: &OrderKey<'a>) -> std::result::Result<Ordering, Refused> {
         Ok(match key_order::by_absence(self.nulls_first, left.is_null(), right.is_null()) {
             Some(order) => order.into(),
@@ -515,7 +515,7 @@ impl<'a> OrderKey<'a> {
 }
 
 // ---------------------------------------------------------------------------
-// Value and Arrow conversions (feature = "arrow")
+// Value and Arrow conversions (feature = "owned")
 // ---------------------------------------------------------------------------
 
 /// Which order the ordered comparisons of a predicate read. The two differ only where byte buffers of two kinds meet.
@@ -527,16 +527,20 @@ pub enum PredicateOrder {
     Sql,
 }
 
-#[cfg(feature = "arrow")]
-pub use arrow_support::{compare_extremum_values, compare_predicate_values, compare_sql_values, compare_values};
+#[cfg(feature = "owned")]
+pub use value_support::{compare_extremum_values, compare_predicate_values, compare_sql_values, compare_values};
 
-#[cfg(feature = "arrow")]
-mod arrow_support {
+#[cfg(feature = "owned")]
+mod value_support {
     use super::*;
     use super::{compared::month_day_key, interval::Interval, zeros::Zeros};
+    #[cfg(feature = "arrow")]
     use crate::calendar::MILLIS_PER_DAY;
+    #[cfg(feature = "arrow")]
     use crate::decimal_arrow::decimal_scale;
+    #[cfg(feature = "arrow")]
     use crate::extension::{EXTENSION_NAME_KEY, ExtensionType};
+    #[cfg(feature = "arrow")]
     use crate::period_relation::Period;
     use crate::value::Value;
 
@@ -650,6 +654,7 @@ mod arrow_support {
         })
     }
 
+    #[cfg(feature = "arrow")]
     use arrow_array::{
         Array, BinaryArray, BooleanArray, Date32Array, Date64Array, Decimal32Array, Decimal64Array,
         Decimal128Array, Decimal256Array, DictionaryArray, DurationMicrosecondArray,
@@ -666,8 +671,10 @@ mod arrow_support {
             UInt16Type, UInt32Type, UInt64Type,
         },
     };
+    #[cfg(feature = "arrow")]
     use arrow_schema::{DataType, Field, IntervalUnit as ArrowIntervalUnit, TimeUnit as ArrowTimeUnit, UnionMode};
 
+    #[cfg(feature = "arrow")]
     fn arrow_unit(unit: ArrowTimeUnit) -> TimeUnit {
         match unit {
             ArrowTimeUnit::Second => TimeUnit::Second,
@@ -681,6 +688,7 @@ mod arrow_support {
         Anomaly::from_code(crate::errors::ORDER_KEY, message)
     }
 
+    #[cfg(feature = "arrow")]
     fn downcast<'a, T: 'static>(array: &'a dyn Array) -> Result<&'a T> {
         array
             .as_any()
@@ -804,6 +812,10 @@ mod arrow_support {
             Self::from_value_collection(value, zone)
         }
 
+    }
+
+    #[cfg(feature = "arrow")]
+    impl<'a> OrderKey<'a> {
         fn from_arrow_union(
             fields: &'a arrow_schema::UnionFields,
             mode: UnionMode,
@@ -1091,6 +1103,7 @@ mod arrow_support {
         }
     }
 
+    #[cfg(feature = "arrow")]
     fn decimal_scale_or(field: &Field, fallback: i8) -> Result<i32> {
         match decimal_scale(field)? {
             Some(scale) => Ok(scale),
@@ -1098,6 +1111,7 @@ mod arrow_support {
         }
     }
 
+    #[cfg(feature = "arrow")]
     fn arrow_timestamp_ticks(unit: ArrowTimeUnit, array: &dyn Array, row: usize) -> Result<i64> {
         Ok(match unit {
             ArrowTimeUnit::Second => downcast::<TimestampSecondArray>(array)?.value(row),
@@ -1107,6 +1121,7 @@ mod arrow_support {
         })
     }
 
+    #[cfg(feature = "arrow")]
     fn arrow_time32_ticks(unit: ArrowTimeUnit, array: &dyn Array, row: usize) -> Result<i64> {
         match unit {
             ArrowTimeUnit::Second => Ok(i64::from(downcast::<Time32SecondArray>(array)?.value(row))),
@@ -1115,6 +1130,7 @@ mod arrow_support {
         }
     }
 
+    #[cfg(feature = "arrow")]
     fn arrow_time64_ticks(unit: ArrowTimeUnit, array: &dyn Array, row: usize) -> Result<i64> {
         match unit {
             ArrowTimeUnit::Microsecond => Ok(downcast::<Time64MicrosecondArray>(array)?.value(row)),
@@ -1123,6 +1139,7 @@ mod arrow_support {
         }
     }
 
+    #[cfg(feature = "arrow")]
     fn arrow_duration_ticks(unit: ArrowTimeUnit, array: &dyn Array, row: usize) -> Result<i64> {
         Ok(match unit {
             ArrowTimeUnit::Second => downcast::<DurationSecondArray>(array)?.value(row),
@@ -1132,6 +1149,7 @@ mod arrow_support {
         })
     }
 
+    #[cfg(feature = "arrow")]
     fn dictionary_lookup_signed<'a>(key_type: &DataType, array: &'a dyn Array, row: usize) -> Result<Option<(&'a dyn Array, usize)>> {
         match key_type {
             DataType::Int8 => dictionary_value::<Int8Type>(array, row).map(Some),
@@ -1142,6 +1160,7 @@ mod arrow_support {
         }
     }
 
+    #[cfg(feature = "arrow")]
     fn dictionary_lookup<'a>(key_type: &DataType, array: &'a dyn Array, row: usize) -> Result<(&'a dyn Array, usize)> {
         if let Some(found) = dictionary_lookup_signed(key_type, array, row)? { return Ok(found); }
         match key_type {
@@ -1153,6 +1172,7 @@ mod arrow_support {
         }
     }
 
+    #[cfg(feature = "arrow")]
     fn dictionary_value<'a, K>(
         array: &'a dyn Array,
         row: usize,

@@ -12,7 +12,7 @@ pub const MILLIS_PER_DAY: i64 = 86_400_000;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum DateUnit { Day, Millisecond }
 
-#[cfg(any(feature = "arrow", verus_keep_ghost))]
+#[cfg(any(feature = "owned", verus_keep_ghost))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum PhysicalDate {
     Day(i32),
@@ -20,7 +20,7 @@ pub(crate) enum PhysicalDate {
 }
 
 /// Preserve the requested unit or leave the date in its wider calendar form.
-#[cfg(any(feature = "arrow", verus_keep_ghost))]
+#[cfg(any(feature = "owned", verus_keep_ghost))]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match unit {
         DateUnit::Day => {

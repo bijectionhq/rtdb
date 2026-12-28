@@ -1,10 +1,16 @@
-use std::{borrow::Cow, fmt, ops::Range, sync::Arc};
+use std::{borrow::Cow, fmt, ops::Range};
+#[cfg(feature = "arrow")]
+use std::sync::Arc;
 
+#[cfg(feature = "arrow")]
 use arrow_array::{Array, ArrayRef, Float32Array, Float64Array, UnionArray};
+#[cfg(feature = "arrow")]
 use arrow_schema::{DataType, Field, UnionMode};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{error::{Anomaly, Result}, list_value_step, scalar_list::ScalarList, logical::{LogicalType, ScalarType, TimeUnit}, time_bins::{bins_over, covered}, value::Value, numeric_list::{self, NumericCell, NumericList, NumericListBuilder}};
+use crate::{error::{Anomaly, Result}, list_value_step, logical::{LogicalType, ScalarType, TimeUnit}, time_bins::{bins_over, covered}, value::Value};
+#[cfg(feature = "arrow")]
+use crate::{scalar_list::ScalarList, numeric_list::{self, NumericCell, NumericList, NumericListBuilder}};
 
 #[derive(Clone)]
 pub struct ListValue(Storage);
@@ -12,10 +18,15 @@ pub struct ListValue(Storage);
 #[derive(Clone, Debug)]
 enum Storage {
     Values(Vec<Value>),
+    #[cfg(feature = "arrow")]
     F32(Arc<Float32Array>),
+    #[cfg(feature = "arrow")]
     F64(Arc<Float64Array>),
+    #[cfg(feature = "arrow")]
     Union(Arc<UnionArray>),
+    #[cfg(feature = "arrow")]
     Numeric(NumericList),
+    #[cfg(feature = "arrow")]
     Scalars(ScalarList),
     TimeBins(TimeBins),
 }
@@ -23,10 +34,15 @@ enum Storage {
 #[derive(Clone, Copy)]
 pub enum ListView<'a> {
     Values(&'a [Value]),
+    #[cfg(feature = "arrow")]
     F32(&'a Float32Array),
+    #[cfg(feature = "arrow")]
     F64(&'a Float64Array),
+    #[cfg(feature = "arrow")]
     Union(&'a UnionArray),
+    #[cfg(feature = "arrow")]
     Numeric(&'a NumericList),
+    #[cfg(feature = "arrow")]
     Scalars(&'a ScalarList),
     TimeBins(&'a TimeBins),
 }
@@ -103,6 +119,7 @@ pub enum FloatComponent {
     F64(f64),
 }
 
+#[cfg(feature = "arrow")]
 impl FloatComponent {
     fn read(array: &dyn Array, index: usize) -> Option<Self> {
         if array.is_null(index) || array.data_type() == &DataType::Null {
@@ -148,10 +165,15 @@ impl<'a> ListView<'a> {
     pub fn len(self) -> usize {
         match self {
             Self::Values(values) => values.len(),
+            #[cfg(feature = "arrow")]
             Self::F32(values) => values.len(),
+            #[cfg(feature = "arrow")]
             Self::F64(values) => values.len(),
+            #[cfg(feature = "arrow")]
             Self::Union(values) => values.len(),
+            #[cfg(feature = "arrow")]
             Self::Numeric(values) => values.array().len(),
+            #[cfg(feature = "arrow")]
             Self::Scalars(values) => values.array().len(),
             Self::TimeBins(bins) => bins.length as usize,
         }
@@ -159,13 +181,20 @@ impl<'a> ListView<'a> {
 
     pub fn is_empty(self) -> bool { self.len() == 0 }
 
-    pub fn is_float(self) -> bool { matches!(self, Self::F32(_) | Self::F64(_) | Self::Union(_)) }
+    pub fn is_float(self) -> bool {
+        match self {
+            #[cfg(feature = "arrow")]
+            Self::F32(_) | Self::F64(_) | Self::Union(_) => true,
+            _ => false,
+        }
+    }
 
     pub fn float_slice(self, range: Range<usize>) -> Option<FloatListSlice<'a>> {
         list_value_step::float_slice_valid(self.is_float(), range.start, range.end, self.len())
             .then_some(FloatListSlice { view: self, range })
     }
 
+    #[cfg(feature = "arrow")]
     fn typed_float_in_numeric(values: &NumericList, index: usize) -> Option<FloatComponent> {
         let array = values.array();
         if let Some(union) = array.as_any().downcast_ref::<UnionArray>() {
@@ -187,15 +216,24 @@ impl<'a> ListView<'a> {
     pub fn typed_float(self, index: usize) -> Option<FloatComponent> {
         if !list_value_step::index_in_bounds(index, self.len()) { return None; }
         match self {
+            #[cfg(feature = "arrow")]
             Self::F32(values) => FloatComponent::read(values, index),
+            #[cfg(feature = "arrow")]
             Self::F64(values) => FloatComponent::read(values, index),
+            #[cfg(feature = "arrow")]
             Self::Union(values) => FloatComponent::read(values.child(values.type_id(index)).as_ref(), values.value_offset(index)),
+            #[cfg(feature = "arrow")]
             Self::Numeric(values) => Self::typed_float_in_numeric(values, index),
-            Self::Scalars(_) | Self::TimeBins(_) => None,
+            #[cfg(feature = "arrow")]
+            Self::Scalars(_) => None,
+            Self::TimeBins(_) => None,
             Self::Values(values) => Self::typed_float_in_values(values, index),
         }
     }
+}
 
+#[cfg(feature = "arrow")]
+impl<'a> ListView<'a> {
     fn get_union_value(values: &UnionArray, index: usize) -> Value {
         let child = values.child(values.type_id(index));
         let offset = values.value_offset(index);
@@ -217,16 +255,23 @@ impl<'a> ListView<'a> {
     fn get_f64_value(values: &Float64Array, index: usize) -> Value {
         if values.is_null(index) { Value::Null } else { Value::F64(values.value(index)) }
     }
+}
 
+impl<'a> ListView<'a> {
     pub fn get(self, index: usize) -> Option<Cow<'a, Value>> {
         if !list_value_step::index_in_bounds(index, self.len()) { return None; }
         Some(match self {
             Self::Values(values) => Cow::Borrowed(values.get(index)?),
+            #[cfg(feature = "arrow")]
             Self::Numeric(values) => Cow::Owned(values.value(index)),
+            #[cfg(feature = "arrow")]
             Self::Scalars(values) => Cow::Owned(values.value(index)),
             Self::TimeBins(bins) => Cow::Owned(bins.value(index)),
+            #[cfg(feature = "arrow")]
             Self::F32(values) => Cow::Owned(Self::get_f32_value(values, index)),
+            #[cfg(feature = "arrow")]
             Self::F64(values) => Cow::Owned(Self::get_f64_value(values, index)),
+            #[cfg(feature = "arrow")]
             Self::Union(values) => Cow::Owned(Self::get_union_value(values, index)),
         })
     }
@@ -234,6 +279,7 @@ impl<'a> ListView<'a> {
     pub fn utf8(self, index: usize) -> Option<&'a str> {
         match self {
             Self::Values(values) => match values.get(index)? { Value::Utf8(text) => Some(text), _ => None },
+            #[cfg(feature = "arrow")]
             Self::Scalars(values) if list_value_step::index_in_bounds(index, self.len()) => values.utf8(index),
             _ => None,
         }
@@ -242,13 +288,16 @@ impl<'a> ListView<'a> {
     pub fn binary(self, index: usize) -> Option<&'a [u8]> {
         match self {
             Self::Values(values) => match values.get(index)? { Value::Binary(bytes) => Some(bytes), _ => None },
+            #[cfg(feature = "arrow")]
             Self::Scalars(values) if list_value_step::index_in_bounds(index, self.len()) => values.binary(index),
             _ => None,
         }
     }
 
+    #[cfg(feature = "arrow")]
     pub fn is_packed_numeric(self) -> bool { !matches!(self, Self::Values(_) | Self::Scalars(_) | Self::TimeBins(_)) }
 
+    #[cfg(feature = "arrow")]
     fn union_numeric_component(values: &UnionArray, index: usize) -> NumericCell {
         let child = values.child(values.type_id(index));
         let offset = values.value_offset(index);
@@ -258,6 +307,7 @@ impl<'a> ListView<'a> {
         NumericCell::Null
     }
 
+    #[cfg(feature = "arrow")]
     #[allow(clippy::expect_used, clippy::indexing_slicing, clippy::panic, reason = "Only a list that `is_packed_numeric`, and an index below its length, are asked for.")]
     pub fn numeric_component(self, index: usize) -> NumericCell {
         match self {
@@ -270,6 +320,7 @@ impl<'a> ListView<'a> {
         }
     }
 
+    #[cfg(feature = "arrow")]
     pub fn float_component(self, index: usize) -> Option<f64> {
         let primitive = |array: &dyn Array, index| {
             if array.is_null(index) { return None; }
@@ -282,10 +333,12 @@ impl<'a> ListView<'a> {
             Self::F32(values) => (!values.is_null(index)).then(|| f64::from(values.value(index))),
             Self::F64(values) => (!values.is_null(index)).then(|| values.value(index)),
             Self::Union(values) => primitive(values.child(values.type_id(index)).as_ref(), values.value_offset(index)),
-            Self::Numeric(_) | Self::Values(_) | Self::Scalars(_) | Self::TimeBins(_) => None,
+            Self::Numeric(_) | Self::Values(_) | Self::Scalars(_) => None,
+            Self::TimeBins(_) => None,
         }
     }
 
+    #[cfg(feature = "arrow")]
     /// Reads a finite component using SQL's cosine operand rules.
     pub fn cosine_component(self, index: usize) -> Option<f64> {
         let value = match self {
@@ -317,7 +370,10 @@ impl ListValue {
         }
         Ok(Self(Storage::TimeBins(TimeBins::new(lower, upper, width, origin)?)))
     }
+}
 
+#[cfg(feature = "arrow")]
+impl ListValue {
     fn entity_id_field_valid(field: &Field) -> bool {
         match field.data_type() {
             DataType::Union(fields, UnionMode::Dense) => {
@@ -394,21 +450,31 @@ impl ListValue {
     pub fn from_float_union(values: UnionArray) -> Option<Self> {
         Self::supports_float_union(values.data_type()).then(|| Self(Storage::Union(Arc::new(values))))
     }
+}
 
+impl ListValue {
     pub fn view(&self) -> ListView<'_> {
         match &self.0 {
             Storage::Values(values) => ListView::Values(values),
+            #[cfg(feature = "arrow")]
             Storage::F32(values) => ListView::F32(values),
+            #[cfg(feature = "arrow")]
             Storage::F64(values) => ListView::F64(values),
+            #[cfg(feature = "arrow")]
             Storage::Union(values) => ListView::Union(values),
+            #[cfg(feature = "arrow")]
             Storage::Numeric(values) => ListView::Numeric(values),
+            #[cfg(feature = "arrow")]
             Storage::Scalars(values) => ListView::Scalars(values),
             Storage::TimeBins(bins) => ListView::TimeBins(bins),
         }
     }
 
     pub fn get(&self, index: usize) -> Option<Cow<'_, Value>> { self.view().get(index) }
+}
 
+#[cfg(feature = "arrow")]
+impl ListValue {
     fn slice_scalar_list(values: &ScalarList, offset: usize, length: usize) -> Option<Self> {
         let slice = values.slice(offset, length);
         let is_union = matches!(slice.array().data_type(), DataType::Union(..));
@@ -440,11 +506,14 @@ impl ListValue {
             Storage::Scalars(values) => Some(values.array().as_ref()),
         }
     }
+}
 
+impl ListValue {
     pub fn len(&self) -> usize { self.view().len() }
     pub fn is_empty(&self) -> bool { self.view().is_empty() }
     pub fn iter(&self) -> impl ExactSizeIterator<Item = Cow<'_, Value>> + Clone { self.view().iter() }
 
+    #[cfg(feature = "arrow")]
     pub fn packed_column(&self) -> Option<(Arc<Field>, ArrayRef)> {
         let array: ArrayRef = match &self.0 {
             Storage::Values(_) | Storage::TimeBins(_) => return None,
@@ -457,6 +526,7 @@ impl ListValue {
         Some((Arc::new(Field::new("value", array.data_type().clone(), array.is_nullable())), array))
     }
 
+    #[cfg(feature = "arrow")]
     pub fn admit_signed(&mut self) {
         match &mut self.0 {
             Storage::Numeric(values) => values.admit_signed(),
@@ -472,10 +542,15 @@ impl ListValue {
     pub fn into_values(self) -> Vec<Value> {
         match self.0 {
             Storage::Values(values) => values,
+            #[cfg(feature = "arrow")]
             Storage::F32(values) => values.iter().map(|value| value.map_or(Value::Null, Value::F32)).collect(),
+            #[cfg(feature = "arrow")]
             Storage::F64(values) => values.iter().map(|value| value.map_or(Value::Null, Value::F64)).collect(),
+            #[cfg(feature = "arrow")]
             Storage::Union(values) => ListView::Union(&values).iter().map(Cow::into_owned).collect(),
+            #[cfg(feature = "arrow")]
             Storage::Numeric(values) => ListView::Numeric(&values).iter().map(Cow::into_owned).collect(),
+            #[cfg(feature = "arrow")]
             Storage::Scalars(values) => ListView::Scalars(&values).iter().map(Cow::into_owned).collect(),
             Storage::TimeBins(bins) => ListView::TimeBins(&bins).iter().map(Cow::into_owned).collect(),
         }
@@ -488,15 +563,21 @@ impl ListValue {
                 let inline = list_value_step::retained_inline_bytes(values.capacity(), std::mem::size_of::<Value>()).ok_or_else(overflow)?;
                 values.iter().try_fold(inline, |bytes, value| list_value_step::retained_bytes_add(bytes, value.heap_bytes()?).ok_or_else(overflow))
             }
+            #[cfg(feature = "arrow")]
             Storage::F32(values) => Ok(values.get_array_memory_size()),
+            #[cfg(feature = "arrow")]
             Storage::F64(values) => Ok(values.get_array_memory_size()),
+            #[cfg(feature = "arrow")]
             Storage::Union(values) => Ok(values.get_array_memory_size()),
+            #[cfg(feature = "arrow")]
             Storage::Numeric(values) => list_value_step::retained_bytes_add(values.array().get_array_memory_size(), values.field().size()).ok_or_else(overflow),
+            #[cfg(feature = "arrow")]
             Storage::Scalars(values) => list_value_step::retained_bytes_add(values.array().get_array_memory_size(), values.field().size()).ok_or_else(overflow),
             Storage::TimeBins(_) => Ok(0),
         }
     }
 
+    #[cfg(feature = "arrow")]
     fn packed_scalar_element_type(scalar: ScalarType, length: usize, nulls: usize) -> LogicalType {
         match list_value_step::packed_element_kind(length, nulls) {
             list_value_step::PackedElementKind::Empty => LogicalType::Nothing,
@@ -512,11 +593,16 @@ impl ListValue {
                 let types = values.iter().map(Value::logical_type).collect::<Vec<_>>();
                 LogicalType::join_all(&types)
             }
+            #[cfg(feature = "arrow")]
             Storage::Numeric(values) => values.observed_type(),
+            #[cfg(feature = "arrow")]
             Storage::Scalars(values) => values.observed_type(),
             Storage::TimeBins(_) => TimeBins::element_type(),
+            #[cfg(feature = "arrow")]
             Storage::F32(values) => Self::packed_scalar_element_type(ScalarType::F32, values.len(), values.null_count()),
+            #[cfg(feature = "arrow")]
             Storage::F64(values) => Self::packed_scalar_element_type(ScalarType::F64, values.len(), values.null_count()),
+            #[cfg(feature = "arrow")]
             Storage::Union(values) => {
                 let field = Field::new("", values.data_type().clone(), false);
                 numeric_list::observed_numeric_type(&field, values.as_ref())
@@ -525,6 +611,7 @@ impl ListValue {
     }
 }
 
+#[cfg(feature = "arrow")]
 fn entity_id_plain_scalar(data_type: &DataType) -> Option<ScalarType> {
     match data_type {
         DataType::Utf8 => Some(ScalarType::Utf8),
@@ -536,6 +623,7 @@ fn entity_id_plain_scalar(data_type: &DataType) -> Option<ScalarType> {
     }
 }
 
+#[cfg(feature = "arrow")]
 fn entity_id_scalar(field: &Field) -> Option<ScalarType> {
     let extension = match field.metadata().get(crate::extension::EXTENSION_NAME_KEY) {
         None => return field.metadata().is_empty().then(|| entity_id_plain_scalar(field.data_type())).flatten(),
@@ -548,12 +636,14 @@ fn entity_id_scalar(field: &Field) -> Option<ScalarType> {
     }
 }
 
+#[cfg(feature = "arrow")]
 fn is_packable_numeric_value(value: &Value) -> bool {
     matches!(value, Value::Null | Value::F16(_) | Value::F32(_) | Value::F64(_)
         | Value::I8(_) | Value::I16(_) | Value::I32(_) | Value::I64(_)
         | Value::U8(_) | Value::U16(_) | Value::U32(_) | Value::U64(_) | Value::Decimal(_))
 }
 
+#[cfg(feature = "arrow")]
 fn pack_numeric_values(values: Vec<Value>) -> ListValue {
     if let Some(packed) = numeric_list::pack(&values)
         && let Some(list) = ListValue::from_numeric_arrow(Arc::clone(packed.field()), Arc::clone(packed.array()))
@@ -564,22 +654,27 @@ fn pack_numeric_values(values: Vec<Value>) -> ListValue {
     }
 }
 
+#[cfg(feature = "arrow")]
 fn pack_f32_values(values: &[Value]) -> ListValue {
     ListValue::from_f32(values.iter().map(|v| match v { Value::F32(x) => Some(*x), _ => None }).collect())
 }
 
+#[cfg(feature = "arrow")]
 fn pack_f64_values(values: &[Value]) -> ListValue {
     ListValue::from_f64(values.iter().map(|v| match v { Value::F64(x) => Some(*x), _ => None }).collect())
 }
 
+#[cfg(feature = "arrow")]
 fn all_f32_or_null(values: &[Value]) -> bool {
     values.iter().all(|v| matches!(v, Value::F32(_) | Value::Null))
 }
 
+#[cfg(feature = "arrow")]
 fn all_f64_or_null(values: &[Value]) -> bool {
     values.iter().all(|v| matches!(v, Value::F64(_) | Value::Null))
 }
 
+#[cfg(feature = "arrow")]
 fn classify_pack_kind(values: &[Value]) -> list_value_step::ListPackKind {
     let first = values.iter().find(|value| !matches!(value, Value::Null));
     let is_f32 = matches!(first, Some(Value::F32(_)));
@@ -595,6 +690,9 @@ fn classify_pack_kind(values: &[Value]) -> list_value_step::ListPackKind {
 
 impl From<Vec<Value>> for ListValue {
     fn from(values: Vec<Value>) -> Self {
+        #[cfg(not(feature = "arrow"))]
+        { Self(Storage::Values(values)) }
+        #[cfg(feature = "arrow")]
         match classify_pack_kind(&values) {
             list_value_step::ListPackKind::AllF32 => pack_f32_values(&values),
             list_value_step::ListPackKind::AllF64 => pack_f64_values(&values),
@@ -604,13 +702,16 @@ impl From<Vec<Value>> for ListValue {
     }
 }
 
+#[cfg(feature = "arrow")]
 pub struct ListBuilder(BuildingList);
 
+#[cfg(feature = "arrow")]
 enum BuildingList {
     Numeric(NumericListBuilder),
     Mixed { prefix: ListValue, tail: Vec<Value> },
 }
 
+#[cfg(feature = "arrow")]
 impl ListBuilder {
     pub fn with_capacity(size: usize) -> Self {
         Self(BuildingList::Numeric(NumericListBuilder::new(size)))
@@ -660,6 +761,7 @@ impl ListBuilder {
     }
 }
 
+#[cfg(feature = "arrow")]
 #[allow(clippy::expect_used, reason = "The builder made every field with its array, and losing the cells it took would be a wrong answer.")]
 fn finish_numeric(builder: NumericListBuilder) -> ListValue {
     let array = builder.finish().expect("validated numeric components");
@@ -677,6 +779,7 @@ impl PartialEq for ListValue {
     fn eq(&self, other: &Self) -> bool {
         if !list_value_step::list_lengths_equal(self.len(), other.len()) { return false; }
         let (left, right) = (self.view(), other.view());
+        #[cfg(feature = "arrow")]
         if list_value_step::both_packed_numeric(left.is_packed_numeric(), right.is_packed_numeric()) {
             return (0..left.len()).all(|index| left.numeric_component(index) == right.numeric_component(index));
         }
@@ -710,6 +813,7 @@ impl<'de> Deserialize<'de> for ListValue {
     }
 }
 
+#[cfg(feature = "arrow")]
 #[test]
 fn packed_list_serialization_retains_the_value_tags_and_float_bits() {
     let raw = vec![Value::F32(-0.0), Value::Null, Value::F64(f64::from_bits(0xfff8_0000_0000_4321))];
@@ -721,6 +825,7 @@ fn packed_list_serialization_retains_the_value_tags_and_float_bits() {
     assert_eq!(serde_json::to_vec(&view.float_slice(1..3).unwrap()).unwrap(), serde_json::to_vec(&raw[1..]).unwrap());
 }
 
+#[cfg(feature = "arrow")]
 #[cfg(test)]
 mod tests {
     use super::*;

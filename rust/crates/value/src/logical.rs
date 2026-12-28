@@ -524,3 +524,21 @@ impl ScalarType {
         if invalid { Err(Anomaly::from_code(crate::errors::INVALID_TYPE, format!("Invalid scalar type {self:?}"))) } else { Ok(()) }
     }
 }
+
+/// Returns the opened-vector type, reinterpreting unsigned integer storage at its signed width.
+/// Child layouts and nullability are retained; union legs that become equal are joined.
+pub fn execution_type(physical: &LogicalType) -> LogicalType {
+    use LogicalType as T;
+    match physical {
+        T::Scalar(scalar) => match crate::scalar_table::signed_type(scalar) {
+            Some(signed) => T::Scalar(signed),
+            None => physical.clone(),
+        },
+        T::Maybe(value) => execution_type(value).maybe(),
+        T::RunEndEncoded { width, value } => T::RunEndEncoded { width: *width, value: Box::new(execution_type(value)) },
+        T::List { kind, element } => T::List { kind: kind.clone(), element: Box::new(execution_type(element)) },
+        T::Struct(fields) => T::Struct(fields.iter().map(|(name, ty)| (name.clone(), execution_type(ty))).collect()),
+        T::Union(legs) => T::join_all(&legs.iter().map(execution_type).collect::<Vec<_>>()),
+        T::Nothing | T::Null => physical.clone(),
+    }
+}

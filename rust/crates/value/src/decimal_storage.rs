@@ -28,3 +28,7 @@ pub fn decimal_storage_precision(precision: i32) -> u8 {
 pub fn decimal_storage_scale(scale: i32) -> i8 {
     if -128 <= scale && scale <= 127 { scale as i8 } else { 1 }
 }
+
+/// Logical decimal metadata; signed precision and scale do not constrain the physical coefficient until an ordinary write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DecimalParameters { pub precision: i32, pub scale: i32, pub bit_width: u16 }

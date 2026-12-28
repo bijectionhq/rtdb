@@ -187,7 +187,7 @@ pub fn interval(months: i32, days: i32, nanos: i64) -> String {
     output
 }
 
-#[cfg(feature = "arrow")]
+#[cfg(feature = "owned")]
 pub fn interval_parts(value: &crate::value::Value) -> Option<(i32, i32, i64)> {
     use crate::value::Value;
     match value {
@@ -530,7 +530,7 @@ impl IntervalLiteralError {
 }
 
 /// Parses an ISO-8601 (`P...T...`) or PostgreSQL (`N years ...`) interval literal into a [`crate::value::Value`].
-#[cfg(feature = "arrow")]
+#[cfg(feature = "owned")]
 pub fn parse_interval_literal(text: &str) -> std::result::Result<crate::value::Value, IntervalLiteralError> {
     let (months, days, nanoseconds) = parse_interval_parts(text, false)?;
     Ok(if nanoseconds % 1000 != 0 {
@@ -853,7 +853,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "arrow")]
+    #[cfg(feature = "owned")]
     #[test]
     fn interval_literal_parses_iso_and_postgres_forms() {
         assert_eq!(parse_interval_literal("P1Y2M").unwrap(), crate::value::Value::IntervalYearMonth(14));
