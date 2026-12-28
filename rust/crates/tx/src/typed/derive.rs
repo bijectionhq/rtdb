@@ -40,7 +40,7 @@ use crate::text_place_step::{self, Held, PlaceStep, Written, fits};
 use super::derive_step::{self, AssertedEventAction, ReplayTextAction, UnheldNameKind};
 use super::cells;
 use rtdb_index::router::CommittedRouter;
-use rtdb_typed_model::erase::row_ends::{self, Ending, VersionName};
+use rtdb_domain::row_ends::{self, Ending, VersionName};
 use rtdb_schema::model::{ColumnDef, Defined, ID, Row, TableName, Value};
 
 /// Where a write's derivation reads the versions it starts from.
@@ -974,7 +974,7 @@ pub(crate) fn derive_write(
 }
 
 /// The changes of the expiry deadlines that a decision derives, beside the versions that its own effects erase
-/// ([`rtdb_typed_model::erase::row_ends`]).
+/// ([`rtdb_domain::row_ends`]).
 pub(crate) struct ExpiryChanges<'a> {
     changes: &'a mut BTreeMap<ExpiryDeadline, bool>,
     /// By row, and without the rows whose changes are derived already.

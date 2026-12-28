@@ -41,7 +41,6 @@ pub mod series_resample;
 pub mod series_query;
 pub mod read;
 pub mod query_witness;
-pub mod erase;
 pub mod submit;
 pub mod summary_witness;
 pub mod interest;

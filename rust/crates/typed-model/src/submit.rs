@@ -67,7 +67,7 @@ use rtdb_index::lifecycle::SectionCoverage;
 use crate::{filter::{MembershipOperand, Predicate, WitnessSelection}, summary_witness::SummaryWitness};
 use rtdb_schema::model::{Defined, Row, TableDef, TableName, Value as TypedValue};
 use rtdb_storage_encoding::row_key::row_key;
-use crate::erase::row_ends::{Ending, VersionName, ends_taken};
+use rtdb_domain::row_ends::{Ending, VersionName, ends_taken};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BatchOutcome {

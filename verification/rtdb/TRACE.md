@@ -1105,7 +1105,7 @@ The table says what is registered. A run record says what passed.
 | [`exact_sum`](../verus/exact_sum/area.json) | 88 | 52 | `rust/crates/scalar/src/limbs.rs`, `rust/crates/storage-encoding/src/exact_sum/answer.rs`, `rust/crates/storage-encoding/src/exact_sum/digits.rs`, `rust/crates/storage-encoding/src/exact_sum/magnitude.rs`, `rust/crates/storage-encoding/src/exact_sum/nearest.rs`, `rust/crates/storage-encoding/src/exact_sum/ratio.rs`, `rust/crates/storage-encoding/src/exact_sum/state.rs`, `rust/crates/storage-encoding/src/exact_sum/wide_step.rs` |
 | [`exact_ticks`](../verus/exact_ticks/area.json) | 1 | 3 | `rust/crates/storage-encoding/src/exact_ticks.rs` |
 | [`expiry_invitation`](../verus/expiry_invitation/area.json) | 11 | 9 | `rust/crates/writer/src/pipeline/expiry/invitation_step.rs` |
-| [`expiry_step`](../verus/expiry_step/area.json) | 17 | 19 | `rust/crates/typed-model/src/erase/row_ends.rs` |
+| [`expiry_step`](../verus/expiry_step/area.json) | 17 | 19 | `rust/crates/domain/src/row_ends.rs` |
 | [`expose_run`](../verus/expose_run/area.json) | 4 | 5 | `rust/crates/restore-plan/src/expose_run.rs` |
 | [`exposed_pieces`](../verus/exposed_pieces/area.json) | 6 | 5 | `rust/crates/geometry/src/topology/exposed.rs` |
 | [`exposure_slot`](../verus/exposure_slot/area.json) | 9 | 5 | `rust/crates/dr-recovery/src/family_head/recovery/witness/exposure_slot.rs` |

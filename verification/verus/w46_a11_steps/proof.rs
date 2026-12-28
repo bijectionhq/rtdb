@@ -1,7 +1,7 @@
 #![feature(proc_macro_hygiene)]
 #![forbid(unsafe_code)]
 
-#[path = "../../../rust/crates/typed-model/src/erase/row_ends.rs"]
+#[path = "../../../rust/crates/domain/src/row_ends.rs"]
 mod row_ends;
 use row_ends::ShownEnd;
 

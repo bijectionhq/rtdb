@@ -5562,7 +5562,7 @@ rust/crates/typed-model/src/count_contributors/row_step.rs	rust/crates/typed-mod
 rust/crates/typed-model/src/count_contributors/value_bytes.rs	rust/crates/typed-model	kernel+test	11	5	5	0	0	0	0	0	1	0	10	0	value_bytes
 rust/crates/typed-model/src/count_contributors_step.rs	rust/crates/typed-model	kernel	13	8	4	0	0	0	0	0	0	1	12	0	w20_c15_steps
 rust/crates/typed-model/src/digest_step.rs	rust/crates/typed-model	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w19_c11_steps
-rust/crates/typed-model/src/erase/row_ends.rs	rust/crates/typed-model	kernel	8	7	0	0	0	0	0	0	0	1	7	0	expiry_step
+rust/crates/domain/src/row_ends.rs	rust/crates/typed-model	kernel	8	7	0	0	0	0	0	0	0	1	7	0	expiry_step
 rust/crates/typed-model/src/errors.rs	rust/crates/typed-model	kernel	5	0	0	1	0	0	0	4	0	0	0	0	-
 rust/crates/typed-model/src/errors_step.rs	rust/crates/typed-model	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w26_c19_steps
 rust/crates/typed-model/src/expiry.rs	rust/crates/typed-model	kernel	2	2	0	0	0	0	0	0	0	0	2	0	contributor_page

@@ -28,6 +28,7 @@ pub mod lapse;
 pub mod relay;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod liveness;
+pub mod row_ends;
 pub mod names;
 pub mod pause;
 pub mod placement;

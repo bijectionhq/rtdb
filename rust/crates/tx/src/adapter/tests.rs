@@ -136,7 +136,7 @@ impl Predecessor for View {
     fn erases_in_parts(&self) -> bool { false }
     fn row_ends(&self, table: &TableName, key: &[u8]) -> Result<rtdb_typed_model::submit::RowEnds, Refusal> {
         let held = self.unit_versions.iter().filter(|version| version.table == *table && version.key == key).filter_map(|version| {
-            Some(rtdb_typed_model::erase::row_ends::Ending { name: version.version.into(), at: version.expires? })
+            Some(rtdb_domain::row_ends::Ending { name: version.version.into(), at: version.expires? })
         }).collect();
         Ok(rtdb_typed_model::submit::RowEnds { held, ..Default::default() })
     }

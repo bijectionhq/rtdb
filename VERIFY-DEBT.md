@@ -13083,3 +13083,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
 
 - `refactor(storage-encoding): move ordered_merge out of typed-model` (unverified — implementation-only session):
   `cargo test --locked -p rtdb-storage-encoding -p rtdb-typed-model` and Verus areas `keyset_order` and `ordered_selection`, plus `every_value_order`, `filter_meaning`, `filter_needs`, `filter_shape`, `id_bounds`, `interest_keys`, `interval_tree`, `join_key`, `subject_order`.
+
+- `refactor(domain): move row_ends expiry math out of typed-model` (unverified — implementation-only session):
+  `cargo test --locked -p rtdb-domain -p rtdb-typed-model -p rtdb-embedded -p rtdb-erasure -p rtdb-fold-persisted -p rtdb-tx -p rtdb-writer` and Verus areas `expiry_step` and `w46_a11_steps`.
