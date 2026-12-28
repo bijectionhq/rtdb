@@ -1,7 +1,7 @@
 // What the callers of a guarded write rely on.
 use crate::{
     adapter::AppendMark, effects::{CatalogEffect, Effects, RowEffect}, id::{EntityId, TableRef},
-    looked_up::OwnAnswers, model::{Declaration, FenceAdmission, FenceGate, FencePremises},
+    looked_up::OwnAnswers, model::Declaration,
     reservation::Turn, submission::GuardedWrite, submit::{SubmitWork, decision::Binding}, timestamp::Timestamp,
 };
 use std::sync::Arc;
@@ -21,8 +21,8 @@ fn a_request_without_a_submission_takes_nothing(
     let bound = bound.with_turn(turn).with_closed_ancestors();
     let bound = bound.with_looked_up(own);
     assert(bound == request);
-    let planned = bound.plans_held_copies();
-    assert(!planned);
+    let refused = bound.with_expected_incarnation(None);
+    assert(refused is Err);
 }
 
 /// A request that only validates neither erases nor writes, whichever of its branches applies.

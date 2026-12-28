@@ -8,6 +8,7 @@ extern crate self as rtdb_tx_contract;
 extern crate self as rtdb_typed_engine;
 extern crate self as rtdb_typed_model;
 extern crate self as rtdb_value;
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_domain;
 
 // A type that no checked function looks into has an opaque carrier of its own here, so each varies on its own.
@@ -27,10 +28,10 @@ pub mod retry_identity { pub type RetryIdentity = crate::Payload<6>; }
 pub mod submit {
     pub type Submit = crate::Payload<7>;
     pub type SubmitWork = crate::Payload<8>;
-    pub type FamilyHoldVersion = crate::Payload<9>;
+    pub type DatabaseIncarnation = crate::Payload<9>;
     pub mod decision { pub type Binding = crate::Payload<10>; }
 }
-pub mod fence { pub type FenceActor = crate::Payload<12>; }
+pub mod owner_counter { pub type CounterActor = crate::Payload<12>; }
 pub mod filter { pub type Predicate = crate::Payload<13>; }
 pub mod reservation { pub type Turn = crate::Payload<14>; }
 pub mod recorded_answer { pub type RecordedAnswer = crate::Payload<15>; }
@@ -39,7 +40,6 @@ pub mod memory { pub type MemoryReservation = crate::Payload<18>; }
 pub mod event { pub type EventAdmission = crate::Payload<19>; }
 pub mod looked_up { pub type OwnAnswers = crate::Payload<33>; }
 pub mod adapter { pub type AppendMark = crate::Payload<20>; }
-pub mod premises { pub type FencePremises = crate::Payload<27>; }
 pub mod valid_time { pub type ValidTime = crate::Payload<21>; }
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
@@ -55,8 +55,6 @@ pub mod model {
     pub use crate::{effect_use, effects};
     pub type AnswerFloor = crate::Payload<22>;
     pub type Declaration = crate::Payload<24>;
-    pub type FenceAdmission = crate::Payload<25>;
-    pub type FenceGate = crate::Payload<26>;
     pub type Guard = crate::Payload<28>;
     pub type OpenedWitness = crate::Payload<29>;
     pub type PlacedEntity = crate::Payload<30>;

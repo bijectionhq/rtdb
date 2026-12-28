@@ -16,7 +16,6 @@
     "proof::effects::Effects::is_empty": "rust/crates/tx/src/model/effects.rs",
     "proof::effects::Effects::used": "rust/crates/tx/src/model/effects.rs",
     "proof::submission::GuardedWrite::with_decision": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::fence_premises": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::adapter_submit": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_span": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::publication_live_until": "rust/crates/tx/src/model/submission.rs",
@@ -30,13 +29,10 @@
     "proof::laws::an_erase_is_told_wherever_it_stands": "verification/verus/guarded_write/laws.rs",
     "proof::laws::an_erase_tells_the_table_that_it_names": "verification/verus/guarded_write/laws.rs",
     "proof::laws::a_declaration_tells_the_table_that_it_names": "verification/verus/guarded_write/laws.rs",
-    "proof::submission::GuardedWrite::with_fence_premises": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::with_fence_gate": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::with_fence_admission": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::with_fence_read_count": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_publication_lease": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_looked_up": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::releasing": "rust/crates/tx/src/model/submission.rs"
+    "proof::submission::GuardedWrite::releasing": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_expected_incarnation": "rust/crates/tx/src/model/submission.rs"
   },
   "controls": {
     "a_placed_erase_is_told_as_a_write": {
@@ -328,23 +324,6 @@
         }
       ]
     },
-    "the_fence_premises_are_not_told": {
-      "defect": "The premises of a submission are hidden from the fence that judges them.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "find": "Some(adapter) => Some(&adapter.fences)",
-          "replace": "Some(_) => None"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "function": "fence_premises",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_submission_is_not_told": {
       "defect": "A typed submission reads as a request without one.",
       "mutate": [
@@ -375,74 +354,6 @@
         {
           "file": "rust/crates/tx/src/model/submission.rs",
           "function": "publication_live_until",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_fences_are_dropped": {
-      "defect": "A write is decided without the fences that its caller relies on.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "find": "Some(held) => Some(AdapterSubmission { fences, ..held }),",
-          "replace": "Some(held) => Some(held),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "function": "with_fence_premises",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_gate_is_dropped": {
-      "defect": "A write is decided without the enrollment gate of its database.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "find": "Some(held) => Some(AdapterSubmission { fence_gate: Some(gate), ..held }),",
-          "replace": "Some(held) => Some(held),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "function": "with_fence_gate",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_admission_is_dropped": {
-      "defect": "A write is decided without the lineage that admitted it.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "find": "Some(held) => Some(AdapterSubmission { fence_admission: Some(admission), ..held }),",
-          "replace": "Some(held) => Some(held),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "function": "with_fence_admission",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_read_count_is_dropped": {
-      "defect": "A write is decided without the number of rows that its fence read.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "find": "Some(held) => Some(AdapterSubmission { fence_read_count: Some(count), ..held }),",
-          "replace": "Some(held) => Some(held),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "function": "with_fence_read_count",
           "category": "postcondition not satisfied"
         }
       ]
@@ -545,6 +456,23 @@
         {
           "file": "rust/crates/tx/src/model/effects.rs",
           "function": "table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "submission_loses_its_expected_incarnation": {
+      "defect": "A typed write silently drops the database incarnation supplied by its caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(held) => Some(AdapterSubmission { expected_incarnation, ..held }),",
+          "replace": "Some(held) => Some(AdapterSubmission { expected_incarnation: None, ..held }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "with_expected_incarnation",
           "category": "postcondition not satisfied"
         }
       ]

@@ -90,7 +90,6 @@
     "proof::state_step::group_predecessor": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::has_successor": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::bound_write": "rust/crates/tx/src/transact/state_step.rs",
-    "proof::state_step::plain_adapter_fences_and_pub": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::rebindable_header_matches": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::rebindable_arms_shape_matches": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::plain_table_rebind_eligible": "rust/crates/tx/src/transact/state_step.rs",
@@ -123,7 +122,8 @@
     "proof::laws::state_rebind_order_advances_cut_and_matches_batch": "verification/verus/w8_tx_steps/laws.rs",
     "proof::state_step::plain_adapter_guards": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::range_time": "rust/crates/tx/src/transact/state_step.rs",
-    "proof::state_step::range_fits": "rust/crates/tx/src/transact/state_step.rs"
+    "proof::state_step::range_fits": "rust/crates/tx/src/transact/state_step.rs",
+    "proof::state_step::plain_adapter_options": "rust/crates/tx/src/transact/state_step.rs"
   },
   "controls": {
     "tx_retry_decision": {
@@ -1367,23 +1367,6 @@
         }
       ]
     },
-    "state_step_plain_adapter_fences_and_pub_breaks_postcondition": {
-      "defect": "Plain adapter check ignores publication state.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/state_step.rs",
-          "find": "    no_span && no_edep && no_fences && no_work && no_publication",
-          "replace": "    no_span && no_edep && no_fences && no_work"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/state_step.rs",
-          "function": "plain_adapter_fences_and_pub",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "state_step_rebindable_header_matches_breaks_postcondition": {
       "defect": "A rebind accepts a different digest.",
       "mutate": [
@@ -1499,23 +1482,6 @@
         {
           "file": "rust/crates/tx/src/transact/state_step.rs",
           "function": "adapter_tx_write_rebind_eligible",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "state_step_adapter_submit_rebind_eligible_breaks_postcondition": {
-      "defect": "Adapter submit rebind ignores sweeps and reclaims.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/state_step.rs",
-          "find": "    no_fence_lineage && no_erases_or_interests && no_fence_or_global && no_sweeps_or_reclaims\n}",
-          "replace": "    no_fence_lineage && no_erases_or_interests && no_fence_or_global\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/state_step.rs",
-          "function": "adapter_submit_rebind_eligible",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1890,6 +1856,40 @@
         {
           "file": "rust/crates/tx/src/transact/state_step.rs",
           "function": "range_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "state_step_plain_adapter_options_breaks_postcondition": {
+      "defect": "A submission with an incarnation or counter binding passes as plain.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "no_span && no_bindings && no_work && no_publication\n}",
+          "replace": "no_span && no_work && no_publication\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "function": "plain_adapter_options",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "state_step_adapter_submit_rebind_eligible_breaks_postcondition": {
+      "defect": "A sweep or reclaim can be rebound.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "no_erases_or_interests && no_global && no_sweeps_or_reclaims\n}",
+          "replace": "no_erases_or_interests && no_global\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "function": "adapter_submit_rebind_eligible",
           "category": "postcondition not satisfied"
         }
       ]

@@ -46,23 +46,6 @@
         }
       ]
     },
-    "an_enrollment_is_no_control_record": {
-      "defect": "The head refuses the enrollment of a fence.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/section_family.rs",
-          "find": "            | Self::FencesEnrolled => true,",
-          "replace": "            => true,\n            Self::FencesEnrolled => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/section_family.rs",
-          "function": "is_control",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_root_is_appended_without_evidence": {
       "defect": "A root record is appended as if it named no stored object.",
       "mutate": [
@@ -212,6 +195,74 @@
         {
           "file": "rust/crates/history/src/section_family.rs",
           "function": "commits_beyond_erasure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_is_no_control_record": {
+      "defect": "A history window loses its control record classification.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": " | Self::HistoryWindow\n            | Self::HistoryFloorRaised | Self::StagingRootEdit | Self::TextSamplePublished => true,",
+          "replace": "\n            | Self::HistoryFloorRaised | Self::StagingRootEdit | Self::TextSamplePublished => true,\n            Self::HistoryWindow => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "function": "is_control",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_decides_nothing": {
+      "defect": "A restore passes as a section that decides nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::Restored | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates",
+          "replace": "Self::Restored => true,\n            Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "function": "decides_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "genesis_rejects_the_census": {
+      "defect": "A database birth cannot carry its census snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::SchemaAdmitted | Self::CensusSnapshot => true,",
+          "replace": "Self::SchemaAdmitted => true,\n            Self::CensusSnapshot => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "function": "qualifies_genesis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_payload_loses_its_binding": {
+      "defect": "A carried transaction loses its separate decision binding.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::DecisionBinding => true,",
+          "replace": "Self::DecisionBinding => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "function": "stands_beside_payload",
           "category": "postcondition not satisfied"
         }
       ]
