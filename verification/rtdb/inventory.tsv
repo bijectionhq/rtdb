@@ -5108,6 +5108,7 @@ rust/crates/history/src/pin_charge.rs	pin_charge	verus	keep	r-w1-core	RTDB.Core.
 rust/crates/history/src/proof.rs	w45_a04_steps	verus	keep	r-w1-core	W45-A04: History proof payload admission, bounded commit path links and evidence. (w45_a04_steps)	inferred	active
 rust/crates/history/src/proof_w45_step.rs	w45_a04_steps	verus	keep	r-w1-core	W45-A04: History proof payload admission, bounded commit path links and evidence. (w45_a04_steps)	inferred	active
 rust/crates/history/src/proto.rs	w45_a04_steps	verus	keep	r-w1-core	Schema and restore field reader and restore record writers.	inferred	active
+rust/crates/history/src/proto/restore_scope_change.rs	w45_a04_steps	verus	keep	r-w1-core	Record, scope, proof and seal field keys and tags, including repeated exact proof fragments.	design	active
 rust/crates/history/src/proto/wire.rs	w45_a04_steps	verus	keep	r-w1-core	Protobuf payload projection, varint digits, keys, fixed widths and nested group bounds.	design	active
 rust/crates/history/src/restored_claims.rs	history_floor	verus	keep	r-w2-fold	The history floor: raises, passing, within (HeadImage.passes, RaiseFloor, RecordInPlaceRestore)	design	active
 rust/crates/history/src/section_family.rs	section_family	verus	keep	r-w1-core	Section families (no Lean rule): what replay does with a section is one total decision of its family [spec/history.allium; rtdb-history]	design	active

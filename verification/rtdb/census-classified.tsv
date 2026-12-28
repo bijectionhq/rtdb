@@ -19887,8 +19887,15 @@ rust/crates/history/src/proof.rs	next	shell	reads one big-endian length and adva
 rust/crates/history/src/proof.rs	open	shell	Reads the two wire fields and copies the payload only when envelope_step accepts the complete canonical envelope.
 rust/crates/history/src/proof.rs	path	shell	reads the three leading fields and follows payload_matches, link_step and has_evidence for admission
 rust/crates/history/src/proof.rs	wrap	shell	serializes the supplied purpose and payload as a prost envelope
+rust/crates/history/src/proto.rs	append	shell	Emits the present proof arm with its evidence_key and the corresponding nested bytes.
+rust/crates/history/src/proto.rs	decode	shell	Fills a fresh restore record or scope by passing successive fields to read_field or merge.
+rust/crates/history/src/proto.rs	empty_message	shell	Consumes the unknown fields of a genesis or loss message and propagates framing errors.
+rust/crates/history/src/proto.rs	encode_to_vec	shell	Writes each present record, scope or seal field in declaration order with its contracted key and the matching scalar or bytes encoder.
 rust/crates/history/src/proto.rs	key	shell	Narrows the varint to a protobuf key and forwards it to field_key.
+rust/crates/history/src/proto.rs	merge	shell	Walks a scope or seal message, passing through read_field or filling the byte slot named by seal_field.
 rust/crates/history/src/proto.rs	next	shell	Reports end of input or reads the next key and its value with the schema reader’s group depth limit.
+rust/crates/history/src/proto.rs	read_field	shell	Transfers the payload selected by record_field or scope_field, merging nested scopes and forwarding remaining scope tags to read_proof.
+rust/crates/history/src/proto.rs	read_proof	shell	Decodes the arm selected by evidence_field, using prior_seal to carry earlier fragments only for a repeated exact proof.
 rust/crates/history/src/proto.rs	signed	shell	Passes the checked number to the scalar ZigZag decoder.
 rust/crates/history/src/proto.rs	take	shell	Advances the borrowed input by the length returned from a checked slice split.
 rust/crates/history/src/proto.rs	text	shell	Decodes the checked bytes field as UTF-8 and owns the resulting text.

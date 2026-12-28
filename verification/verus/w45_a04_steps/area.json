@@ -1,5 +1,5 @@
 {
-  "summary": "History schema admission, protobuf field framing, proof payload admission, bounded commit path links and evidence.",
+  "summary": "History schema admission, protobuf framing, restore field keys and oneof merging, proof payload admission and bounded commit paths.",
   "caller_sources": [
     "rust/crates/history/src/admission.rs",
     "rust/crates/history/src/proof.rs",
@@ -26,7 +26,16 @@
     "proof::wire::digit": "rust/crates/history/src/proto/wire.rs",
     "proof::wire::field_key": "rust/crates/history/src/proto/wire.rs",
     "proof::wire::wire_type": "rust/crates/history/src/proto/wire.rs",
-    "proof::wire::closes_group": "rust/crates/history/src/proto/wire.rs"
+    "proof::wire::closes_group": "rust/crates/history/src/proto/wire.rs",
+    "proof::restore_scope_change::prior_seal": "rust/crates/history/src/proto/restore_scope_change.rs",
+    "proof::restore_scope_change::record_key": "rust/crates/history/src/proto/restore_scope_change.rs",
+    "proof::restore_scope_change::record_field": "rust/crates/history/src/proto/restore_scope_change.rs",
+    "proof::restore_scope_change::scope_key": "rust/crates/history/src/proto/restore_scope_change.rs",
+    "proof::restore_scope_change::scope_field": "rust/crates/history/src/proto/restore_scope_change.rs",
+    "proof::restore_scope_change::evidence_key": "rust/crates/history/src/proto/restore_scope_change.rs",
+    "proof::restore_scope_change::evidence_field": "rust/crates/history/src/proto/restore_scope_change.rs",
+    "proof::restore_scope_change::seal_key": "rust/crates/history/src/proto/restore_scope_change.rs",
+    "proof::restore_scope_change::seal_field": "rust/crates/history/src/proto/restore_scope_change.rs"
   },
   "controls": {
     "envelope_explicit_zero": {
@@ -263,6 +272,159 @@
         {
           "file": "rust/crates/history/src/proto/wire.rs",
           "function": "closes_group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_exact_loses_prior_seal": {
+      "defect": "Forgets a previous exact seal when the same proof arm continues.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "Some(Proof::Exact(seal)) => Some(seal),",
+          "replace": "Some(Proof::Exact(_)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "function": "prior_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_record_key": {
+      "defect": "Writes Cap under the key of Position.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "Record::Cap => 8,",
+          "replace": "Record::Cap => 16,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "function": "record_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_record_field": {
+      "defect": "Reads the tag of Cap as Position.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "1 => Some(Record::Cap),",
+          "replace": "1 => Some(Record::Position),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "function": "record_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_scope_key": {
+      "defect": "Writes Database under the key of RetryDigest.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "Scope::Database => 10,",
+          "replace": "Scope::Database => 18,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "function": "scope_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_scope_field": {
+      "defect": "Reads the tag of Database as RetryDigest.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "1 => Some(Scope::Database),",
+          "replace": "1 => Some(Scope::RetryDigest),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "function": "scope_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_evidence_key": {
+      "defect": "Writes Genesis under the key of Exact.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "Evidence::Genesis => 66,",
+          "replace": "Evidence::Genesis => 74,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "function": "evidence_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_evidence_field": {
+      "defect": "Reads the tag of Genesis as Exact.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "8 => Some(Evidence::Genesis),",
+          "replace": "8 => Some(Evidence::Exact),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "function": "evidence_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_seal_key": {
+      "defect": "Writes FrameDigest under the key of Sealed.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "Seal::FrameDigest => 10,",
+          "replace": "Seal::FrameDigest => 18,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "function": "seal_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_seal_field": {
+      "defect": "Reads the tag of FrameDigest as Sealed.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "1 => Some(Seal::FrameDigest),",
+          "replace": "1 => Some(Seal::Sealed),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "function": "seal_field",
           "category": "postcondition not satisfied"
         }
       ]

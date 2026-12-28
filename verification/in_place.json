@@ -56884,6 +56884,15 @@
     },
     "rust/crates/history": {
       "required": {
+        "rtdb_history::proto::restore_scope_change::prior_seal": "rust/crates/history/src/proto/restore_scope_change.rs",
+        "rtdb_history::proto::restore_scope_change::record_key": "rust/crates/history/src/proto/restore_scope_change.rs",
+        "rtdb_history::proto::restore_scope_change::record_field": "rust/crates/history/src/proto/restore_scope_change.rs",
+        "rtdb_history::proto::restore_scope_change::scope_key": "rust/crates/history/src/proto/restore_scope_change.rs",
+        "rtdb_history::proto::restore_scope_change::scope_field": "rust/crates/history/src/proto/restore_scope_change.rs",
+        "rtdb_history::proto::restore_scope_change::evidence_key": "rust/crates/history/src/proto/restore_scope_change.rs",
+        "rtdb_history::proto::restore_scope_change::evidence_field": "rust/crates/history/src/proto/restore_scope_change.rs",
+        "rtdb_history::proto::restore_scope_change::seal_key": "rust/crates/history/src/proto/restore_scope_change.rs",
+        "rtdb_history::proto::restore_scope_change::seal_field": "rust/crates/history/src/proto/restore_scope_change.rs",
         "rtdb_history::proto::wire::Field::bytes": "rust/crates/history/src/proto/wire.rs",
         "rtdb_history::proto::wire::Field::number": "rust/crates/history/src/proto/wire.rs",
         "rtdb_history::proto::wire::digit": "rust/crates/history/src/proto/wire.rs",
@@ -57261,6 +57270,69 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "history_exact_loses_prior_seal": {
+          "function": "rtdb_history::proto::restore_scope_change::prior_seal",
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "Some(Proof::Exact(seal)) => Some(seal),",
+          "replace": "Some(Proof::Exact(_)) => None,",
+          "defect": "Forgets a previous exact seal when the same proof arm continues."
+        },
+        "history_record_key": {
+          "function": "rtdb_history::proto::restore_scope_change::record_key",
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "Record::Cap => 8,",
+          "replace": "Record::Cap => 16,",
+          "defect": "Writes Cap under the key of Position."
+        },
+        "history_record_field": {
+          "function": "rtdb_history::proto::restore_scope_change::record_field",
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "1 => Some(Record::Cap),",
+          "replace": "1 => Some(Record::Position),",
+          "defect": "Reads the tag of Cap as Position."
+        },
+        "history_scope_key": {
+          "function": "rtdb_history::proto::restore_scope_change::scope_key",
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "Scope::Database => 10,",
+          "replace": "Scope::Database => 18,",
+          "defect": "Writes Database under the key of RetryDigest."
+        },
+        "history_scope_field": {
+          "function": "rtdb_history::proto::restore_scope_change::scope_field",
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "1 => Some(Scope::Database),",
+          "replace": "1 => Some(Scope::RetryDigest),",
+          "defect": "Reads the tag of Database as RetryDigest."
+        },
+        "history_evidence_key": {
+          "function": "rtdb_history::proto::restore_scope_change::evidence_key",
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "Evidence::Genesis => 66,",
+          "replace": "Evidence::Genesis => 74,",
+          "defect": "Writes Genesis under the key of Exact."
+        },
+        "history_evidence_field": {
+          "function": "rtdb_history::proto::restore_scope_change::evidence_field",
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "8 => Some(Evidence::Genesis),",
+          "replace": "8 => Some(Evidence::Exact),",
+          "defect": "Reads the tag of Genesis as Exact."
+        },
+        "history_seal_key": {
+          "function": "rtdb_history::proto::restore_scope_change::seal_key",
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "Seal::FrameDigest => 10,",
+          "replace": "Seal::FrameDigest => 18,",
+          "defect": "Writes FrameDigest under the key of Sealed."
+        },
+        "history_seal_field": {
+          "function": "rtdb_history::proto::restore_scope_change::seal_field",
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "1 => Some(Seal::FrameDigest),",
+          "replace": "1 => Some(Seal::Sealed),",
+          "defect": "Reads the tag of FrameDigest as Sealed."
+        },
         "history_bytes_refuse_payload": {
           "function": "rtdb_history::proto::wire::Field::bytes",
           "file": "rust/crates/history/src/proto/wire.rs",

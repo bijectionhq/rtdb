@@ -9,6 +9,9 @@ mod proof_w45_step;
 #[path = "../../../rust/crates/history/src/proto/wire.rs"]
 mod wire;
 
+#[path = "../../../rust/crates/history/src/proto/restore_scope_change.rs"]
+mod restore_scope_change;
+
 mod laws;
 
 fn main() {}

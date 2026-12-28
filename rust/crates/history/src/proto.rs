@@ -93,36 +93,24 @@ pub(crate) struct RestoreScopeChange {
     pub proof: Option<Proof>,
 }
 
-#[derive(Default)]
-pub(crate) struct RestoredCutSeal {
-    pub frame_digest: Option<Vec<u8>>,
-    pub sealed: Option<Vec<u8>>,
-    pub frame: Option<Vec<u8>>,
-}
-
-pub(crate) struct RestoreGenesis {}
-pub(crate) struct RestoreLoss {}
-
-pub(crate) mod restore_scope_change {
-    pub(crate) enum Proof {
-        Genesis(super::RestoreGenesis),
-        Exact(super::RestoredCutSeal),
-        ForkBirth(Vec<u8>),
-        DeclaredLoss(super::RestoreLoss),
-    }
-}
-use restore_scope_change::Proof;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod restore_scope_change;
+pub(crate) use restore_scope_change::{RestoreGenesis, RestoreLoss, RestoredCutSeal};
+use restore_scope_change::{
+    Evidence, Proof, Record, Scope, Seal, evidence_field, evidence_key, prior_seal,
+    record_field, record_key, scope_field, scope_key, seal_field, seal_key,
+};
 
 impl Restored {
     pub fn encode_to_vec(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        if let Some(n) = self.cap { put_signed(&mut out, 8, n); }
-        if let Some(n) = self.position { put_number(&mut out, 16, n); }
-        if let Some(n) = self.at { put_number(&mut out, 24, n); }
-        if let Some(b) = &self.root { put_bytes(&mut out, 34, b); }
-        if let Some(s) = &self.scope_change { put_bytes(&mut out, 50, &s.encode_to_vec()); }
-        if let Some(n) = self.previous_marker { put_number(&mut out, 56, n); }
-        if let Some(n) = self.marker_commit_micros { put_signed(&mut out, 64, n); }
+        if let Some(n) = self.cap { put_signed(&mut out, record_key(Record::Cap), n); }
+        if let Some(n) = self.position { put_number(&mut out, record_key(Record::Position), n); }
+        if let Some(n) = self.at { put_number(&mut out, record_key(Record::At), n); }
+        if let Some(b) = &self.root { put_bytes(&mut out, record_key(Record::Root), b); }
+        if let Some(s) = &self.scope_change { put_bytes(&mut out, record_key(Record::Scope), &s.encode_to_vec()); }
+        if let Some(n) = self.previous_marker { put_number(&mut out, record_key(Record::PreviousMarker), n); }
+        if let Some(n) = self.marker_commit_micros { put_signed(&mut out, record_key(Record::MarkerTime), n); }
         out
     }
 
@@ -130,44 +118,37 @@ impl Restored {
         let mut fields = Fields(bytes);
         let mut record = Self::default();
         while let Some((tag, field)) = fields.next()? {
-            match tag {
-                1 => record.cap = Some(field.signed()?),
-                2 => record.position = Some(field.number()?),
-                3 => record.at = Some(field.number()?),
-                4 => record.root = Some(field.bytes()?.to_vec()),
-                6 => record.scope_change.get_or_insert_default().merge(field.bytes()?)?,
-                7 => record.previous_marker = Some(field.number()?),
-                8 => record.marker_commit_micros = Some(field.signed()?),
-                _ => {}
-            }
+            record.read_field(tag, field)?;
         }
         Ok(record)
+    }
+
+    fn read_field(&mut self, tag: u32, field: Field<'_>) -> Read<()> {
+        match record_field(tag) {
+            Some(Record::Cap) => self.cap = Some(field.signed()?),
+            Some(Record::Position) => self.position = Some(field.number()?),
+            Some(Record::At) => self.at = Some(field.number()?),
+            Some(Record::Root) => self.root = Some(field.bytes()?.to_vec()),
+            Some(Record::Scope) => self.scope_change.get_or_insert_default().merge(field.bytes()?)?,
+            Some(Record::PreviousMarker) => self.previous_marker = Some(field.number()?),
+            Some(Record::MarkerTime) => self.marker_commit_micros = Some(field.signed()?),
+            None => {}
+        }
+        Ok(())
     }
 }
 
 impl RestoreScopeChange {
     pub fn encode_to_vec(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        if let Some(b) = &self.database { put_bytes(&mut out, 10, b); }
-        if let Some(b) = &self.retry_digest { put_bytes(&mut out, 18, b); }
-        if let Some(n) = self.predecessor_epoch { put_number(&mut out, 24, n); }
-        if let Some(n) = self.successor_epoch { put_number(&mut out, 32, n); }
-        if let Some(s) = &self.pool { put_bytes(&mut out, 42, s.as_bytes()); }
-        if let Some(s) = &self.cell { put_bytes(&mut out, 50, s.as_bytes()); }
-        if let Some(n) = self.cut_time_micros { put_signed(&mut out, 56, n); }
-        match &self.proof {
-            Some(Proof::Genesis(_)) => put_bytes(&mut out, 66, &[]),
-            Some(Proof::Exact(seal)) => {
-                let mut nested = Vec::new();
-                if let Some(b) = &seal.frame_digest { put_bytes(&mut nested, 10, b); }
-                if let Some(b) = &seal.sealed { put_bytes(&mut nested, 18, b); }
-                if let Some(b) = &seal.frame { put_bytes(&mut nested, 26, b); }
-                put_bytes(&mut out, 74, &nested);
-            }
-            Some(Proof::ForkBirth(b)) => put_bytes(&mut out, 82, b),
-            Some(Proof::DeclaredLoss(_)) => put_bytes(&mut out, 90, &[]),
-            None => {}
-        }
+        if let Some(b) = &self.database { put_bytes(&mut out, scope_key(Scope::Database), b); }
+        if let Some(b) = &self.retry_digest { put_bytes(&mut out, scope_key(Scope::RetryDigest), b); }
+        if let Some(n) = self.predecessor_epoch { put_number(&mut out, scope_key(Scope::Predecessor), n); }
+        if let Some(n) = self.successor_epoch { put_number(&mut out, scope_key(Scope::Successor), n); }
+        if let Some(s) = &self.pool { put_bytes(&mut out, scope_key(Scope::Pool), s.as_bytes()); }
+        if let Some(s) = &self.cell { put_bytes(&mut out, scope_key(Scope::Cell), s.as_bytes()); }
+        if let Some(n) = self.cut_time_micros { put_signed(&mut out, scope_key(Scope::CutTime), n); }
+        Proof::append(self.proof.as_ref(), &mut out);
         out
     }
 
@@ -180,37 +161,77 @@ impl RestoreScopeChange {
     fn merge(&mut self, bytes: &[u8]) -> Read<()> {
         let mut fields = Fields(bytes);
         while let Some((tag, field)) = fields.next()? {
-            match tag {
-                1 => self.database = Some(field.bytes()?.to_vec()),
-                2 => self.retry_digest = Some(field.bytes()?.to_vec()),
-                3 => self.predecessor_epoch = Some(field.number()?),
-                4 => self.successor_epoch = Some(field.number()?),
-                5 => self.pool = Some(field.text()?),
-                6 => self.cell = Some(field.text()?),
-                7 => self.cut_time_micros = Some(field.signed()?),
-                8 | 11 => {
-                    let mut empty = Fields(field.bytes()?);
-                    while empty.next()?.is_some() {}
-                    self.proof = Some(if tag == 8 { Proof::Genesis(RestoreGenesis {}) } else { Proof::DeclaredLoss(RestoreLoss {}) });
-                }
-                9 => {
-                    let mut seal = match self.proof.take() {
-                        Some(Proof::Exact(seal)) => seal,
-                        _ => RestoredCutSeal::default(),
-                    };
-                    let mut nested = Fields(field.bytes()?);
-                    while let Some((tag, value)) = nested.next()? {
-                        match tag {
-                            1 => seal.frame_digest = Some(value.bytes()?.to_vec()),
-                            2 => seal.sealed = Some(value.bytes()?.to_vec()),
-                            3 => seal.frame = Some(value.bytes()?.to_vec()),
-                            _ => {}
-                        }
-                    }
-                    self.proof = Some(Proof::Exact(seal));
-                }
-                10 => self.proof = Some(Proof::ForkBirth(field.bytes()?.to_vec())),
-                _ => {}
+            self.read_field(tag, field)?;
+        }
+        Ok(())
+    }
+
+    fn read_field(&mut self, tag: u32, field: Field<'_>) -> Read<()> {
+        match scope_field(tag) {
+            Some(Scope::Database) => self.database = Some(field.bytes()?.to_vec()),
+            Some(Scope::RetryDigest) => self.retry_digest = Some(field.bytes()?.to_vec()),
+            Some(Scope::Predecessor) => self.predecessor_epoch = Some(field.number()?),
+            Some(Scope::Successor) => self.successor_epoch = Some(field.number()?),
+            Some(Scope::Pool) => self.pool = Some(field.text()?),
+            Some(Scope::Cell) => self.cell = Some(field.text()?),
+            Some(Scope::CutTime) => self.cut_time_micros = Some(field.signed()?),
+            None => self.read_proof(tag, field)?,
+        }
+        Ok(())
+    }
+
+    fn read_proof(&mut self, tag: u32, field: Field<'_>) -> Read<()> {
+        let Some(arm) = evidence_field(tag) else { return Ok(()) };
+        let bytes = field.bytes()?;
+        self.proof = Some(match arm {
+            Evidence::Genesis => { empty_message(bytes)?; Proof::Genesis(RestoreGenesis {}) }
+            Evidence::DeclaredLoss => { empty_message(bytes)?; Proof::DeclaredLoss(RestoreLoss {}) }
+            Evidence::ForkBirth => Proof::ForkBirth(bytes.to_vec()),
+            Evidence::Exact => {
+                let mut seal = prior_seal(self.proof.take()).unwrap_or_default();
+                seal.merge(bytes)?;
+                Proof::Exact(seal)
+            }
+        });
+        Ok(())
+    }
+}
+
+fn empty_message(bytes: &[u8]) -> Read<()> {
+    let mut fields = Fields(bytes);
+    while fields.next()?.is_some() {}
+    Ok(())
+}
+
+impl Proof {
+    fn append(proof: Option<&Self>, out: &mut Vec<u8>) {
+        let Some(proof) = proof else { return };
+        match proof {
+            Self::Genesis(_) => put_bytes(out, evidence_key(Evidence::Genesis), &[]),
+            Self::Exact(seal) => put_bytes(out, evidence_key(Evidence::Exact), &seal.encode_to_vec()),
+            Self::ForkBirth(b) => put_bytes(out, evidence_key(Evidence::ForkBirth), b),
+            Self::DeclaredLoss(_) => put_bytes(out, evidence_key(Evidence::DeclaredLoss), &[]),
+        }
+    }
+}
+
+impl RestoredCutSeal {
+    fn encode_to_vec(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        if let Some(b) = &self.frame_digest { put_bytes(&mut out, seal_key(Seal::FrameDigest), b); }
+        if let Some(b) = &self.sealed { put_bytes(&mut out, seal_key(Seal::Sealed), b); }
+        if let Some(b) = &self.frame { put_bytes(&mut out, seal_key(Seal::Frame), b); }
+        out
+    }
+
+    fn merge(&mut self, bytes: &[u8]) -> Read<()> {
+        let mut fields = Fields(bytes);
+        while let Some((tag, field)) = fields.next()? {
+            match seal_field(tag) {
+                Some(Seal::FrameDigest) => self.frame_digest = Some(field.bytes()?.to_vec()),
+                Some(Seal::Sealed) => self.sealed = Some(field.bytes()?.to_vec()),
+                Some(Seal::Frame) => self.frame = Some(field.bytes()?.to_vec()),
+                None => {}
             }
         }
         Ok(())
@@ -220,6 +241,28 @@ impl RestoreScopeChange {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_fragments_merge_until_another_proof_arm_replaces_them() {
+        let first = [74, 3, 10, 1, 42];
+        let last = [74, 3, 26, 1, 99];
+        let mut scope = RestoreScopeChange::decode(&first).unwrap();
+        scope.merge(&[96, 7]).unwrap();
+        scope.merge(&last).unwrap();
+        assert_eq!(scope.encode_to_vec(), [74, 6, 10, 1, 42, 26, 1, 99]);
+        scope.merge(&[66, 0]).unwrap();
+        scope.merge(&last).unwrap();
+        assert_eq!(scope.encode_to_vec(), last);
+        assert!(RestoreScopeChange::decode(&[90, 1, 8]).is_err());
+    }
+
+    #[test]
+    fn restore_keeps_explicit_defaults_and_ignores_the_gap_before_scope() {
+        let record = Restored::decode(&[64, 0, 40, 1, 16, 5, 8, 1, 16, 0, 50, 0]).unwrap();
+        assert_eq!(record.cap, Some(-1));
+        assert_eq!(record.encode_to_vec(), [8, 1, 16, 0, 50, 0, 64, 0]);
+        assert!(Restored::decode(&[10, 0]).is_err());
+    }
 
     #[test]
     fn only_one_payload_bit_fits_in_the_tenth_byte() {
