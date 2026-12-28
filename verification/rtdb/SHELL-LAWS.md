@@ -78,7 +78,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`cell-published-audience`](shells/cell-published-audience.json) | 4 | 0 | - | `adapter-services`, `cell` |
 | [`certificate-role`](shells/certificate-role.json) | 14 | 0 | - | `cell-custody`, `cell-registers`, `host`, `identity`, `log` |
 | [`certified-read-index`](shells/certified-read-index.json) | 28 | 0 | - | `adapter-services`, `cell-membership`, `cell`, `database`, `host`, `log`, `writer` |
-| [`change-feed`](shells/change-feed.json) | 103 | 0 | - | `adapter-api`, `adapter-feeds`, `adapter-services`, `database`, `fold-persisted`, `format`, `history`, `index-witness`, `native-api`, `query`, `session`, `typed-model`, `writer` |
+| [`change-feed`](shells/change-feed.json) | 102 | 0 | - | `adapter-api`, `adapter-feeds`, `adapter-services`, `changes`, `database`, `fold-persisted`, `format`, `history`, `index-witness`, `native-api`, `query`, `session`, `writer` |
 | [`change-scan`](shells/change-scan.json) | 2 | 2 | - | `typed-engine` |
 | [`checkpoint-made`](shells/checkpoint-made.json) | 26 | 13 | - | `cell`, `fold-persisted`, `log`, `writer`, every crate |
 | [`child-floor-is-birth`](shells/child-floor-is-birth.json) | 2 | 0 | - | `fold-persisted` |
@@ -294,7 +294,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`primary-row-page`](shells/primary-row-page.json) | 18 | 0 | - | `adapter-feeds`, `fold-persisted`, `query`, `typed-model` |
 | [`public-health`](shells/public-health.json) | 4 | 0 | - | `host` |
 | [`purge-receipt`](shells/purge-receipt.json) | 43 | 2 | - | `adapter-api`, `cell-membership`, `cell-registers`, `cell`, `database`, `erase-ledger`, `erasure`, `fold-persisted`, `restore-plan`, `unit-store`, `writer` |
-| [`queries-filter`](shells/queries-filter.json) | 12 | 0 | - | `adapter-api`, `domain`, `query-scan`, `query`, `session` |
+| [`queries-filter`](shells/queries-filter.json) | 11 | 0 | - | `adapter-api`, `domain`, `query-scan`, `query`, `session` |
 | [`quota-backstop`](shells/quota-backstop.json) | 5 | 1 | - | `adapter-services`, `cell-membership`, `cell-registers`, `cell`, `deploy`, `fold-persisted`, `host`, `log`, `restore-plan`, `tx`, `writer` |
 | [`r60-birth`](shells/r60-birth.json) | 2 | 0 | - | `fold-persisted`, `tx` |
 | [`r79-applied`](shells/r79-applied.json) | 1 | 0 | - | `adapter-services` |

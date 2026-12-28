@@ -152,7 +152,7 @@
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "a configured session authorizes the requested rights on the attached database": "fn authorize_principal\\([\\s\\S]*?let needed = needed\\.into\\(\\);\\s*if let Some\\(capability\\) = principal\\.capability\\(\\) \\{[^}]*\\} else \\{\\s*principal\\.authorize_scoped\\(database\\.name\\(\\), needed\\)\\.map\\(DatabaseAdmission::Configured\\)\\s*\\}"
+        "a configured session authorizes the requested rights on the attached database": "fn authorize_principal\\([\\s\\S]*?let needed = needed\\.into\\(\\);\\s*if let Some\\(capability\\) = principal\\.role_session\\(\\) \\{[^}]*\\} else \\{\\s*principal\\.authorize_scoped\\(database\\.name\\(\\), needed\\)\\.map\\(DatabaseAdmission::Configured\\)\\s*\\}"
       }
     },
     {

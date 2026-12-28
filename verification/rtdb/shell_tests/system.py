@@ -1269,8 +1269,6 @@ class SystemShellTests(ShellCase):
             ("queries-filter", "detached query construction passes the supplied scope",
              "ReadSettings::at(current_time, timezone, rtdb_lang::Asker::in_public(Some(\"xtdb\")), reader_scope, DeliveryGuard::Unguarded(Unguarded::Internal)), memory, options, parent_cancellation, parent_cancellation",
              "ReadSettings::at(current_time, timezone, rtdb_lang::Asker::in_public(Some(\"xtdb\")), rtdb_domain::scope::ScopeFilter::Unrestricted, DeliveryGuard::Unguarded(Unguarded::Internal)), memory, options, parent_cancellation, parent_cancellation"),
-            ("queries-filter", "empty-partition feed delivery takes the admitted scope",
-             "                    self.reader_scope().clone(),", "                    ScopeFilter::Unrestricted,"),
             ("queries-filter", "held wire statements compare the admitted database before catalog opening",
              "if read.cut().basis.database_id() != held.database_id() { return Err(catalog_not_admitted()); }", ""),
             ("queries-filter", "plain attached queries use the authorized scope",

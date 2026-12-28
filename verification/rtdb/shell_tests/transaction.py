@@ -5576,10 +5576,8 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_a_label_scoped_change_page_is_judged_at_every_frame(self):
+    def test_a_read_with_no_partition_is_judged_at_every_frame(self):
         for law, original, mutant in (
-            ("each frame of a label scoped change page is judged against the erases that followed its read",
-             "Arc::clone(ports.node.catalog()), database, inflight,", "Arc::clone(ports.node.catalog()), database, later,"),
             ("a read with no partition keeps the delivery guard it was opened with",
              "DeliveryGuard::Judged(delivery_guard)", "DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)"),
         ):

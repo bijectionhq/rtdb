@@ -2091,11 +2091,24 @@ class ProtocolsShellTests(ShellCase):
              "            owner_cancellation: self.owner_cancellation.clone(),\n        };",),
         )
 
+    def test_change_feed_cannot_read_under_an_attachment_that_moved_or_another_scope(self):
+        law = "the unscoped feed opens its read context and reconfirms the attachment before reading"
+        self.check_rejected_replacements(
+            "change-feed", law,
+            ")).await.ok_or_else(interrupted)??;\n        self.check_still_attached()?;",
+            (")).await.ok_or_else(interrupted)??;",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", law,
+            ".changes_with_delivery(change, context, self.reader_scope(), cancellation)",
+            (".changes_with_delivery(change, context, &ScopeFilter::Database, cancellation)",),
+        )
+
     def test_change_feed_cannot_drop_post_read_authority_and_attachment_check(self):
         law = "the change feed re-checks the reader's authority and attachment after the ordered read, before delivery"
         self.check_rejected_replacements(
             "change-feed", law,
-            "self.check_delivery_after_read(snapshot).await?;",
+            "self.check_delivery_after_read(ports.node.monotonic().now()).await?;",
             ("",),
         )
         self.check_rejected_replacements(
