@@ -103115,8 +103115,8 @@
         "w47-a04-open-abort-days": {
           "function": "rtdb_s3::open::open_w47_step::abort_days",
           "file": "rust/crates/s3/src/open/open_w47_step.rs",
-          "find": "Some(n) if enabled && n > held => n,",
-          "replace": "Some(n) if n > held => n,"
+          "find": "Some(n) if enabled && covering && n > 0 && (held == 0 || n < held) => n,",
+          "replace": "Some(n) if covering && n > 0 && (held == 0 || n < held) => n,"
         },
         "w47-a04-open-abort-seconds": {
           "function": "rtdb_s3::open::open_w47_step::abort_seconds",
