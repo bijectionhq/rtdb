@@ -64,6 +64,15 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     append_adapter(view, vacant, &input, adapter, admitted, &mut predecessor, batch, time)
 }
 
+pub(super) fn incarnation_matches(
+    meta: &rtdb_fold_persisted::history::DbHead, expected: Option<rtdb_typed_model::submit::DatabaseIncarnation>,
+) -> bool {
+    judgment_step::incarnation_admitted(expected.map(|expected| {
+        let current = meta.database_incarnation();
+        (expected.database == current.database, expected.marker == current.marker)
+    }))
+}
+
 fn admit_adapter<'a>(
     view: &View<'_>, input: &AdapterResolve<'_>, adapter: &'a AdapterSubmission,
 ) -> Result<Judged<Admitted<'a>>> {
@@ -84,7 +93,7 @@ fn admit_adapter<'a>(
         }
         Err(refusal) => return Err(refusal.into()),
     }
-    if adapter.expected_incarnation.is_some_and(|expected| expected != view.meta().database_incarnation()) {
+    if !incarnation_matches(view.meta(), adapter.expected_incarnation) {
         return Ok(Judged::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(Refusal::IncarnationChanged))));
     }
     check_publication(view, adapter, input.census_moment)?;

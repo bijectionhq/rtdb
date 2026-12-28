@@ -221,5 +221,12 @@
     "find": "Err(refusal) => Err(refusal),",
     "replace": "Err(refusal) => ledgers,",
     "theorem": "link_closed_unit_spec"
+  },
+  {
+    "name": "a_matching_restore_marker_hides_a_foreign_database",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
+    "find": "Some((database, marker)) => database && marker,",
+    "replace": "Some((database, marker)) => marker,",
+    "theorem": "link_incarnation_admitted_spec"
   }
 ]

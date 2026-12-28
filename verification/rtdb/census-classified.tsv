@@ -33317,7 +33317,7 @@ rust/crates/tx/src/transact/adapter_resolve/expiry.rs	expiring_rows	shell	Select
 rust/crates/tx/src/transact/adapter_resolve/expiry.rs	expiry_event_version	shell	Copies the event IID, system time, transaction version and ordinal into VersionId under expiry-folded-total.
 rust/crates/tx/src/transact/adapter_resolve/expiry.rs	expiry_group	shell	Decodes a stored put and forwards the image and version to the typed projection.
 rust/crates/tx/src/transact/adapter_resolve/expiry.rs	verify_expiry_transfers	shell	Reads each selected predecessor and compares the reconstructed expiry evidence including its group.
-rust/crates/tx/src/transact/adapter_resolve/judgment.rs	admit_adapter	shell	Runs receipt slot, client write and retry key admission before checking the publication.
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	admit_adapter	shell	Checks receipt slot, client write, retry key and incarnation_matches before publication and visibility admission.
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	answer	shell	wraps a typed answer and maps the index building refusal to its receipt outcome
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	append_adapter	shell	Applies the judged writes or records the refusal and reclaim effects, then binds the answered request to the append.
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	check_publication	shell	Checks missing_settlement, is_leg_live and staging predecessor equality before publication.
@@ -33325,6 +33325,7 @@ rust/crates/tx/src/transact/adapter_resolve/judgment.rs	counter_decision	shell	c
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	erase_deadline	shell	For effects recording an erasure, checks erase_stamp and asks erase_by for the deadline.
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	execute_writes	shell	Lowers and executes the typed operations, checks constraints and forwards the candidate to finish_writes.
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	finish_writes	shell	Collects globals, checks the counter edit and records erased models, row debt and settlement.
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	incarnation_matches	shell	Projects database and restore marker equality from the optional expected incarnation into incarnation_admitted.
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	index_building	shell	constructs the backfill refusal
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	judge_adapter	shell	Carries the assigned time through predecessor reads, signed coverage checks and refusal evidence.
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	ordered_frame	shell	Uses answer_validation to distinguish a validation reply from publication and positions an appended batch at its log version.
@@ -33456,7 +33457,7 @@ rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_refused	shell	Checks
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_remainders	shell	Checks residual changes, expiry folds, placement declarations and refused-branch evidence.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_row	shell	Consumes row effects in order, checking their identities, valid intervals and erasure versions.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_seed_frame	shell	Routes maintenance evidence through sweep, reclaim, seed and activation checks.
-rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_submission	shell	Checks record framing and binds the submitted request, receipt image and publication manifest.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_submission	shell	Uses incarnation_matches against replay metadata, compares the retained arm with the frame outcome and forwards the receipt image.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_sweep	shell	walks the page beside its writes; page_step::sweeps decides
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_sweep_time	shell	Routes maintenance evidence through sweep, reclaim, seed and activation checks.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_typed_identity	shell	compares the slot and the digest of the request

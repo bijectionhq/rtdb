@@ -112,6 +112,21 @@ theorem two_counted_rows_share_the_epoch {current : Option Nat} {a b : Nat} {lef
 def bindingClock (assignment : Option Int) (head : Int) : Int :=
   assignment.getD head
 
+/-- The expected database and its restore marker are either absent together or checked together. -/
+def incarnationAdmitted : Option (Bool × Bool) → Prop
+  | none => True
+  | some (database, marker) => database = true ∧ marker = true
+
+theorem only_the_current_incarnation_or_no_premise (comparison : Option (Bool × Bool)) :
+    incarnationAdmitted comparison ↔ comparison = none ∨ comparison = some (true, true) := by
+  cases comparison with
+  | none => simp [incarnationAdmitted]
+  | some pair =>
+    obtain ⟨database, marker⟩ := pair
+    simp [incarnationAdmitted]
+
+#print axioms only_the_current_incarnation_or_no_premise
+
 def censusTime (grant : Option Int) (clock floor : Int) : Int :=
   grant.getD (max clock floor)
 

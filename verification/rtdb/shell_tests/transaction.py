@@ -5956,7 +5956,7 @@ class TransactionShellTests(ShellCase):
         shell = "global-expectation"
         for law, original, mutants in (
             ("the shared judge refuses the wrong incarnation before the predecessor is judged (R94)",
-             "fence_gate.require_incarnation(adapter.fences.expected_incarnation)", ("fence_gate.require_incarnation(None)",)),
+             "incarnation_matches(view.meta(), adapter.expected_incarnation)", ("incarnation_matches(view.meta(), None)",)),
             ("only incarnation-bound common global guards join a publication (R94)",
              "for (at, part) in parts.iter().enumerate() {\n        part.require_expected_incarnation()?;",
              ("for (at, part) in parts.iter().enumerate() {",)),

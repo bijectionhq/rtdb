@@ -72,6 +72,17 @@ theorem link_absence_prefix_spec (through head : Nat) (eligible defined restored
 #print axioms link_absence_prefix_spec
 #print axioms Predecessor.an_absence_cannot_change_the_guard_basis
 
+theorem link_incarnation_admitted_spec (comparison : Option (Bool × Bool)) :
+    incarnation_admitted_spec comparison ↔ Predecessor.incarnationAdmitted comparison := by
+  cases comparison with
+  | none => simp [incarnation_admitted_spec, Predecessor.incarnationAdmitted]
+  | some pair =>
+    obtain ⟨database, marker⟩ := pair
+    cases database <;> cases marker <;> simp [incarnation_admitted_spec, Predecessor.incarnationAdmitted]
+
+#print axioms link_incarnation_admitted_spec
+#print axioms Predecessor.only_the_current_incarnation_or_no_premise
+
 theorem link_census_time_spec (grant : Option Int) (clock floor : Int) :
     census_time_spec grant clock floor = Predecessor.censusTime grant clock floor := by
   cases grant with

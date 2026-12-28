@@ -30,7 +30,8 @@
     "proof::laws::unrooted_opening_starts_at_birth": "verification/verus/w50_a04_steps/laws.rs",
     "proof::laws::publication_requires_a_record": "verification/verus/w50_a04_steps/laws.rs",
     "proof::laws::correction_requires_erase_and_complete_evidence": "verification/verus/w50_a04_steps/laws.rs",
-    "proof::laws::scoped_moving_totals_read_images": "verification/verus/w50_a04_steps/laws.rs"
+    "proof::laws::scoped_moving_totals_read_images": "verification/verus/w50_a04_steps/laws.rs",
+    "proof::judgment_step::incarnation_admitted": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs"
   },
   "controls": {
     "w50-a04-warm-start": {
@@ -233,6 +234,23 @@
         {
           "file": "verification/verus/w50_a04_steps/laws.rs",
           "function": "publication_requires_a_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_incarnation_admitted": {
+      "defect": "A request ignores a restore marker change on the same database.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
+          "find": "        Some((same_database, same_marker)) => same_database && same_marker,",
+          "replace": "        Some((same_database, _)) => same_database,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
+          "function": "incarnation_admitted",
           "category": "postcondition not satisfied"
         }
       ]

@@ -12,6 +12,14 @@ pub open spec fn prior(position: u64) -> u64 {
     if position == 0 { 0 } else { (position - 1) as u64 }
 }
 
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.incarnationAdmitted
+pub open spec fn incarnation_admitted_spec(comparison: Option<(bool, bool)>) -> bool {
+    match comparison {
+        None => true,
+        Some((database, marker)) => database && marker,
+    }
+}
+
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.censusTime
 pub open spec fn census_time_spec(grant: Option<i64>, clock: i64, floor: i64) -> i64 {
     match grant {
@@ -79,4 +87,15 @@ pub(crate) fn needs_actor(adds: usize) -> bool {
 ))]
 pub(crate) fn answer_validation(settlement: bool) -> bool {
     !settlement
+}
+
+/// An unbound request has no incarnation premise. A bound request must match both fields.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> incarnation_admitted_spec(comparison),
+))]
+pub(crate) fn incarnation_admitted(comparison: Option<(bool, bool)>) -> bool {
+    match comparison {
+        None => true,
+        Some((same_database, same_marker)) => same_database && same_marker,
+    }
 }

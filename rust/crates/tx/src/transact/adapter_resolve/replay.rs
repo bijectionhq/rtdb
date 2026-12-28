@@ -167,7 +167,7 @@ fn check_submission(
     frame_bytes: &[u8], order: crate::model::RecordOrder,
 ) -> Result<()> {
     let meta = &view.meta;
-    if adapter.expected_incarnation.is_some_and(|expected| expected != meta.database_incarnation()) {
+    if !super::judgment::incarnation_matches(meta, adapter.expected_incarnation) {
         return Err(invalid_record());
     }
     // The record keeps the arm its own frame says was applied or full, and no other.
