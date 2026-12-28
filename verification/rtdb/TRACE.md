@@ -1782,7 +1782,7 @@ The table says what is registered. A run record says what passed.
 | [`stated_length`](../verus/stated_length/area.json) | 8 | 11 | `rust/crates/value/src/stated.rs` |
 | [`stated_settings`](../verus/stated_settings/area.json) | 11 | 14 | `rust/crates/host/src/config/setting_step.rs` |
 | [`statement_choices`](../verus/statement_choices/area.json) | 23 | 17 | `rust/crates/session/src/connection/attached_connection/placement_step.rs`, `rust/crates/session/src/connection/control/show_step.rs`, `rust/crates/session/src/statement/prepared_result.rs`, `rust/crates/session/src/statement/rebind_step.rs`, `rust/crates/session/src/statement_read/arrow_step.rs` |
-| [`stepped_line`](../verus/stepped_line/area.json) | 13 | 10 | `rust/crates/fold-persisted/src/history/stepped_line.rs` |
+| [`stepped_line`](../verus/stepped_line/area.json) | 14 | 11 | `rust/crates/fold-persisted/src/history/stepped_line.rs` |
 | [`stored_column_types`](../verus/stored_column_types/area.json) | 8 | 12 | `rust/crates/tx/src/family/column_types.rs`, `rust/crates/typed-model/src/model/decimal_type.rs` |
 | [`stored_key`](../verus/stored_key/area.json) | 5 | 5 | `rust/crates/keys/src/bucket/stored_key.rs` |
 | [`stored_keyring`](../verus/stored_keyring/area.json) | 15 | 8 | `rust/crates/keys/src/keyrings/keyring/stored.rs` |
@@ -1888,7 +1888,7 @@ The table says what is registered. A run record says what passed.
 | [`value_bytes`](../verus/value_bytes/area.json) | 25 | 30 | `rust/crates/scalar/src/big_endian.rs`, `rust/crates/typed-model/src/count_contributors/value_bytes.rs` |
 | [`value_columns`](../verus/value_columns/area.json) | 14 | 12 | `rust/crates/columnar/src/run_ends.rs`, `rust/crates/columnar/src/union_places.rs` |
 | [`value_identity`](../verus/value_identity/area.json) | 24 | 20 | `rust/crates/value/src/canonical.rs`, `rust/crates/value/src/identity.rs`, `rust/crates/value/src/same_value.rs`, `rust/crates/value/src/tree.rs`, `rust/crates/value/src/value/pairs.rs` |
-| [`value_line`](../verus/value_line/area.json) | 33 | 26 | `rust/crates/fold-persisted/src/history/custody_edep/stamp.rs`, `rust/crates/fold-persisted/src/history/value_line.rs` |
+| [`value_line`](../verus/value_line/area.json) | 34 | 27 | `rust/crates/fold-persisted/src/history/custody_edep/stamp.rs`, `rust/crates/fold-persisted/src/history/value_line.rs` |
 | [`variance_places`](../verus/variance_places/area.json) | 3 | 4 | `rust/crates/query-operators/src/variance_places.rs` |
 | [`varint`](../verus/varint/area.json) | 32 | 23 | `rust/crates/scalar/src/varint.rs` |
 | [`vector_direction`](../verus/vector_direction/area.json) | 1 | 4 | `rust/crates/index/src/direction.rs` |

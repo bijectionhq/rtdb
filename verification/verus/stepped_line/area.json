@@ -8,6 +8,7 @@
   ],
   "required_functions": {
     "proof::stepped_line::reached_are_upto": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+    "proof::stepped_line::SteppedLine::default": "rust/crates/fold-persisted/src/history/stepped_line.rs",
     "proof::stepped_line::SteppedLine::new": "rust/crates/fold-persisted/src/history/stepped_line.rs",
     "proof::stepped_line::SteppedLine::restored": "rust/crates/fold-persisted/src/history/stepped_line.rs",
     "proof::stepped_line::SteppedLine::first_cut": "rust/crates/fold-persisted/src/history/stepped_line.rs",
@@ -22,6 +23,23 @@
     "proof::laws::a_joined_change_adds_what_is_new": "verification/verus/stepped_line/laws.rs"
   },
   "controls": {
+    "stepped_line_default_invents_history": {
+      "defect": "A default register refuses the genesis cut even though it holds no changes.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "find": "Self::new()",
+          "replace": "Self { since: Version(1), changes: ValueLine::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_change_that_leaves_is_not_told": {
       "defect": "the change that leaves the line is not told",
       "mutate": [

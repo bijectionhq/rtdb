@@ -25,6 +25,7 @@
     "proof::value_line::entered": "rust/crates/fold-persisted/src/history/value_line.rs",
     "proof::value_line::kept_reads": "rust/crates/fold-persisted/src/history/value_line.rs",
     "proof::value_line::kept_from": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::ValueLine::default": "rust/crates/fold-persisted/src/history/value_line.rs",
     "proof::value_line::ValueLine::new": "rust/crates/fold-persisted/src/history/value_line.rs",
     "proof::value_line::ValueLine::is_empty": "rust/crates/fold-persisted/src/history/value_line.rs",
     "proof::value_line::ValueLine::entries": "rust/crates/fold-persisted/src/history/value_line.rs",
@@ -47,6 +48,23 @@
     "proof::value_line::ValueLine::forget_first": "rust/crates/fold-persisted/src/history/value_line.rs"
   },
   "controls": {
+    "value_line_default_invents_history": {
+      "defect": "The default history promises a first entry without any write.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "ensures out.view().len() == 0, out.wf(),",
+          "replace": "ensures out.view().len() == 1, out.wf(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_trim_drops_the_only_reached_value": {
       "defect": "The trim check reports a removal when the only reached entry must stay.",
       "mutate": [

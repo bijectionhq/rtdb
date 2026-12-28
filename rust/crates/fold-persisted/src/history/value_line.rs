@@ -21,9 +21,11 @@ pub struct ValueLine<T> {
     entries: Vec<(Version, T)>,
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T> Default for ValueLine<T> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out.view().len() == 0, out.wf(),
+    ))]
     fn default() -> Self { Self::new() }
 }
 
@@ -556,6 +558,16 @@ mod tests {
         let mut line = ValueLine::new();
         for at in versions { assert!(line.enter(Version(*at), at * 10)); }
         line
+    }
+
+    #[test]
+    fn default_has_no_value_at_any_cut_before_the_first_write() {
+        let mut line = ValueLine::<u64>::default();
+        assert!(line.is_empty());
+        assert_eq!(line.at(Version(u64::MAX)), None);
+        assert!(line.enter(Version(1), 42));
+        assert_eq!(line.at(Version(0)), None);
+        assert_eq!(line.at(Version(1)), Some(&42));
     }
 
     #[test]

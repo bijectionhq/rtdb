@@ -24,9 +24,11 @@ pub struct SteppedLine<C, const N: usize> {
     changes: ValueLine<C>,
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<C, const N: usize> Default for SteppedLine<C, N> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out.since() == 0, out.view().len() == 0, out.wf() <==> 0 < N,
+    ))]
     fn default() -> Self { Self::new() }
 }
 
@@ -107,8 +109,7 @@ impl<C, const N: usize> SteppedLine<C, N> {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<C, const N: usize> SteppedLine<C, N> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires 0 < N,
-        ensures out.wf(), out.since() == 0, out.view().len() == 0,
+        ensures out.since() == 0, out.view().len() == 0, out.wf() <==> 0 < N,
     ))]
     pub fn new() -> Self { Self { since: Version(0), changes: ValueLine::new() } }
 
@@ -259,6 +260,17 @@ impl<C, const N: usize> SteppedLine<C, N> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_starts_at_genesis_without_an_invented_change() {
+        let line = SteppedLine::<u64, 1>::default();
+        assert_eq!(line.first_cut(), Version(0));
+        assert!(line.changes().is_empty());
+        assert_eq!(line.reach(Version(0)), Reach::Head);
+        let empty = SteppedLine::<u64, 0>::default();
+        assert_eq!(empty.first_cut(), Version(0));
+        assert!(empty.changes().is_empty());
+    }
 
     #[test]
     fn a_full_line_gives_up_its_oldest_change_and_answers_from_there() {

@@ -36153,6 +36153,7 @@
         "rtdb_fold_persisted::history::stepped_line::SteppedLine::enter": "rust/crates/fold-persisted/src/history/stepped_line.rs",
         "rtdb_fold_persisted::history::stepped_line::SteppedLine::first_cut": "rust/crates/fold-persisted/src/history/stepped_line.rs",
         "rtdb_fold_persisted::history::stepped_line::SteppedLine::joined": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+        "rtdb_fold_persisted::history::stepped_line::SteppedLine::default": "rust/crates/fold-persisted/src/history/stepped_line.rs",
         "rtdb_fold_persisted::history::stepped_line::SteppedLine::new": "rust/crates/fold-persisted/src/history/stepped_line.rs",
         "rtdb_fold_persisted::history::stepped_line::SteppedLine::reach": "rust/crates/fold-persisted/src/history/stepped_line.rs",
         "rtdb_fold_persisted::history::stepped_line::SteppedLine::restate": "rust/crates/fold-persisted/src/history/stepped_line.rs",
@@ -36198,6 +36199,7 @@
         "rtdb_fold_persisted::history::value_line::ValueLine::is_empty": "rust/crates/fold-persisted/src/history/value_line.rs",
         "rtdb_fold_persisted::history::value_line::ValueLine::last": "rust/crates/fold-persisted/src/history/value_line.rs",
         "rtdb_fold_persisted::history::value_line::ValueLine::last_version": "rust/crates/fold-persisted/src/history/value_line.rs",
+        "rtdb_fold_persisted::history::value_line::ValueLine::default": "rust/crates/fold-persisted/src/history/value_line.rs",
         "rtdb_fold_persisted::history::value_line::ValueLine::new": "rust/crates/fold-persisted/src/history/value_line.rs",
         "rtdb_fold_persisted::history::value_line::ValueLine::only_from": "rust/crates/fold-persisted/src/history/value_line.rs",
         "rtdb_fold_persisted::history::value_line::ValueLine::reaching": "rust/crates/fold-persisted/src/history/value_line.rs",
@@ -37577,6 +37579,12 @@
           "file": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
           "find": "Ordering::Less) { return false; }",
           "replace": "Ordering::Less) { return true; }"
+        },
+        "stepped_line_default_invents_history": {
+          "function": "rtdb_fold_persisted::history::stepped_line::SteppedLine::default",
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "find": "Self::new()",
+          "replace": "Self { since: Version(1), changes: ValueLine::new() }"
         },
         "a_later_value_is_passed_over": {
           "function": "rtdb_fold_persisted::history::value_line::ValueLine::only_from",

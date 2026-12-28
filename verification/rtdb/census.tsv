@@ -2123,7 +2123,7 @@ rust/crates/fold-persisted/src/history/staging/objects.rs	rust/crates/fold-persi
 rust/crates/fold-persisted/src/history/staging/objects_step.rs	rust/crates/fold-persisted	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w22_c03_steps
 rust/crates/fold-persisted/src/history/staging/pages.rs	rust/crates/fold-persisted	kernel	6	6	0	0	0	0	0	0	0	0	6	0	staged_payload
 rust/crates/fold-persisted/src/history/staging/staging_step.rs	rust/crates/fold-persisted	kernel	13	9	0	0	0	0	0	0	0	4	9	0	w17_c06_steps
-rust/crates/fold-persisted/src/history/stepped_line.rs	rust/crates/fold-persisted	kernel+test	12	8	0	1	0	0	0	0	2	1	8	0	stepped_line
+rust/crates/fold-persisted/src/history/stepped_line.rs	rust/crates/fold-persisted	kernel+test	13	9	0	0	0	0	0	0	3	1	9	0	stepped_line
 rust/crates/fold-persisted/src/history/table_versions.rs	rust/crates/fold-persisted	kernel+test	26	0	0	4	0	0	0	13	9	0	0	0	-
 rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs	rust/crates/fold-persisted	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w19_c11_steps
 rust/crates/fold-persisted/src/history/table_versions/table_versions_w41_step.rs	rust/crates/fold-persisted	kernel	2	1	0	0	0	0	0	0	0	1	1	0	w41_c01_steps
@@ -2133,7 +2133,7 @@ rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs	rust/crates/fol
 rust/crates/fold-persisted/src/history/text_epochs/text_epochs_step.rs	rust/crates/fold-persisted	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w11_fccfv_steps
 rust/crates/fold-persisted/src/history/text_sample.rs	rust/crates/fold-persisted	kernel+test	13	0	0	0	0	0	0	12	1	0	0	0	-
 rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs	rust/crates/fold-persisted	kernel+test	11	8	0	0	0	0	0	0	3	0	8	0	w22_c02_steps
-rust/crates/fold-persisted/src/history/value_line.rs	rust/crates/fold-persisted	kernel+test	28	19	0	1	0	0	0	0	7	1	19	0	fold;stepped_line;value_line
+rust/crates/fold-persisted/src/history/value_line.rs	rust/crates/fold-persisted	kernel+test	29	20	0	0	0	0	0	0	8	1	20	0	fold;stepped_line;value_line
 rust/crates/fold-persisted/src/history/witness.rs	rust/crates/fold-persisted	kernel	6	2	4	0	0	0	0	0	0	0	6	0	decided_once;receipt_lifetime;replayed_witness;retry_identity
 rust/crates/fold-persisted/src/index.rs	rust/crates/fold-persisted	kernel+test	88	0	0	8	0	0	0	59	20	1	0	0	-
 rust/crates/fold-persisted/src/index/derive.rs	rust/crates/fold-persisted	kernel	11	0	0	3	0	0	0	8	0	0	0	0	-
