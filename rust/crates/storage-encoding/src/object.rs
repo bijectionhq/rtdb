@@ -14,16 +14,31 @@ use std::{fmt, str::FromStr};
 use crate::{coord::SpaceId, hash::Digest};
 use rtdb_value::{error::{Anomaly, Result}, ordered_hex::{invalid_storage_key, lex_hex}};
 use uuid::Uuid;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 /// The namespace of a stored object's name, including catalog pages and producer allocations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub struct ObjectSpace([u8; 32]);
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl ObjectSpace {
+        pub closed spec fn namespace(self) -> Seq<u8> { self.0@ }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ObjectSpace {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.namespace() == bytes@))]
     pub const fn from_bytes(bytes: [u8; 32]) -> Self { Self(bytes) }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.namespace()))]
     pub const fn bytes(self) -> [u8; 32] { self.0 }
+}
 
+impl ObjectSpace {
     pub fn producer(allocation: Uuid) -> Self {
         SpaceId::producer(allocation).into()
     }
