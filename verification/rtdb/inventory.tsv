@@ -13508,7 +13508,7 @@ verification/rtdb/shells/atomic-add.json	-	shell	keep	r-shard-xact	selected fiel
 verification/rtdb/shells/authz-admin-work-classes.json	-	shell	keep	eg-w8-access	Admin authorizes lifecycle work before opening it [rtdb-adapter-services]	design	active
 verification/rtdb/shells/authz-authority-cut.json	-	shell	keep	eg-w8-access	Control-only register keys are cell scoped [rtdb-store]	design	active
 verification/rtdb/shells/authz-client-admission-commitment.json	-	shell	keep	eg-w8-access	The peer checks the recorded permit and canonical payload commitments before installing the forwarded fingerprint [rtdb-tx]	design	active
-verification/rtdb/shells/authz-client-admission-ingress.json	-	shell	keep	eg-w8-access	Native validates the tag before obtaining the database [rtdb-native-api]	design	active
+verification/rtdb/shells/authz-client-admission-ingress.json	-	shell	keep	eg-w8-access	Native derives write authority from the admitted caller and checks erasure before database resolution [rtdb-native-api]	design	active
 verification/rtdb/shells/authz-client-admission.json	-	shell	keep	eg-w8-access	Reject unsupported tag versions [rtdb-value]	design	active
 verification/rtdb/shells/authz-configured-construction.json	-	shell	keep	eg-w8-access	Configured admission consumes the proved account [rtdb-auth]	design	active
 verification/rtdb/shells/authz-copy-export-actor.json	-	shell	keep	eg-w8-access	The export permit binds a realm-checked actor and the verified member key [rtdb-trust]	design	active

@@ -389,9 +389,13 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements("authz-embedded-work-classes", law, original, (mutant,))
 
     def test_client_admission_ingress_mutants(self):
+        self.check_forbidden_replacements(
+            "authz-client-admission-ingress", "Native takes authority from a retired client admission tag",
+            "principal: Arc::clone(admitted.principal()),", ("principal: client_admission_tag.principal(),",),
+        )
         for law, original, mutant in (
-            ("Native validates the tag before obtaining the database",
-             ".map(rtdb_domain::admission::client_tag::ClientAdmissionTag::try_from).transpose()", ".map(|_| Ok::<(), Anomaly>(())).transpose()"),
+            ("Native derives write authority from the admitted caller and checks erasure before database resolution",
+             "call.caller.principal.require_erasure(&call.database).map_err(unasked)?;", ""),
             ("Data decodes the first tag before routing",
              "let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes, admitted.memory())?;", ""),
             ("Publish compares the client's tag commitment before any fresh effect",

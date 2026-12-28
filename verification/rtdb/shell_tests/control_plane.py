@@ -192,12 +192,14 @@ class ControlPlaneShellTests(ShellCase):
     def test_native_key_birth_selection_mutants(self):
         shell = "authz-receipt-birth"
         for law, original, mutant in (
-            ("a native call that names a key is refused and stopped as one whose key nobody looked up",
-             "matches!(path, native_paths::TRANSACT | native_paths::TX_STATUS)", "matches!(path, native_paths::TRANSACT)"),
-            ("a native call that names a key is refused and stopped as one whose key nobody looked up",
+            ("native admission refusals and cancelled calls leave the retry key unsettled",
+             "let cancelled = || unasked(Anomaly::from_code(", "let cancelled = || WriteEnd::answered(Anomaly::from_code("),
+            ("native admission refusals and cancelled calls leave the retry key unsettled",
+             "let cancelled = || WriteEnd::behind(Anomaly::from_code(", "let cancelled = || WriteEnd::answered(Anomaly::from_code("),
+            ("native admission refusals and cancelled calls leave the retry key unsettled",
              "fn unasked(refused: Anomaly) -> WriteEnd { WriteEnd::before(refused, Key::Uncompared) }",
              "fn unasked(refused: Anomaly) -> WriteEnd { WriteEnd::answered(refused) }"),
-            ("a native call that names a key is refused and stopped as one whose key nobody looked up",
+            ("native admission refusals and cancelled calls leave the retry key unsettled",
              "status::refused_write(refused, Key::Uncompared)", "status::refused_write(refused, Key::Absent)"),
             ("a name-only Native Transact binds its key to the named birth before the writer admits it",
              "births.bind(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await\n                .map_err(unasked)?;",
