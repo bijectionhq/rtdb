@@ -107722,6 +107722,7 @@
         "rtdb_store_fs::bucket_step::log_prefix": "rust/crates/store-fs/src/bucket_step.rs",
         "rtdb_store_fs::bucket_step::optional": "rust/crates/store-fs/src/bucket_step.rs",
         "rtdb_store_fs::bucket_step::visible": "rust/crates/store-fs/src/bucket_step.rs",
+        "rtdb_store_fs::settled::TagState::matching": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::Unsettled::new": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::Unsettled::settled": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::ascii_lower": "rust/crates/store-fs/src/settled.rs",
@@ -107730,6 +107731,7 @@
         "rtdb_store_fs::settled::child_listing_ended": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::child_page_limit": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::decode_change_count": "rust/crates/store-fs/src/settled.rs",
+        "rtdb_store_fs::settled::fork_candidate": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::inspect_path_step": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::inventory_path_step": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::is_changed": "rust/crates/store-fs/src/settled.rs",
@@ -107744,7 +107746,9 @@
         "rtdb_store_fs::settled::parse_sync_setting": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::raised": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::read_capacity": "rust/crates/store-fs/src/settled.rs",
+        "rtdb_store_fs::settled::same_tag": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::should_skip_inventory_entry": "rust/crates/store-fs/src/settled.rs",
+        "rtdb_store_fs::settled::tag_state": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::unpack_object_metadata": "rust/crates/store-fs/src/settled.rs"
       },
       "controls": {
@@ -107862,6 +107866,12 @@
           "find": "name.len() == 2 && name[0] == b'.' && name[1] == b'.'",
           "replace": "name.len() == 2 && name[0] == b'.'"
         },
+        "fork_accepts_replacement": {
+          "function": "rtdb_store_fs::settled::fork_candidate",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    same_tag(actual, expected) && matches_expected_length(length, size)",
+          "replace": "    matches_expected_length(length, size)"
+        },
         "identity_ignores_inode": {
           "function": "rtdb_store_fs::settled::is_same_identity",
           "file": "rust/crates/store-fs/src/settled.rs",
@@ -107891,6 +107901,12 @@
           "file": "rust/crates/store-fs/src/settled.rs",
           "find": "        Some(len) => len == actual,",
           "replace": "        Some(len) => len >= actual,"
+        },
+        "matching_upload_loses_metadata": {
+          "function": "rtdb_store_fs::settled::TagState::matching",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "            TagState::Current(meta) => Some(meta),",
+          "replace": "            TagState::Current(_) => None,"
         },
         "metadata_accepts_trailing_bytes": {
           "function": "rtdb_store_fs::settled::is_xattr_length_valid",
@@ -107933,6 +107949,18 @@
           "file": "rust/crates/store-fs/src/settled.rs",
           "find": "&& ascii_lower(bytes[3]) == b'l'\n    {\n        return Some(SyncChoice::Full);",
           "replace": "&& ascii_lower(bytes[3]) == b'l'\n    {\n        return Some(SyncChoice::Fsync);"
+        },
+        "tag_accepts_other_generation": {
+          "function": "rtdb_store_fs::settled::same_tag",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    actual == expected\n",
+          "replace": "    actual != expected\n"
+        },
+        "tag_conflict_reported_missing": {
+          "function": "rtdb_store_fs::settled::tag_state",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "        Some((false, _)) => TagState::Conflict,",
+          "replace": "        Some((false, _)) => TagState::Missing,"
         },
         "unpack_object_metadata_loses_digest": {
           "function": "rtdb_store_fs::settled::unpack_object_metadata",

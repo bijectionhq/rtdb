@@ -425,6 +425,56 @@ pub(crate) fn is_sync_dir_valid(is_dir: bool, is_symlink: bool) -> bool {
     is_dir && !is_symlink
 }
 
+/// A conditional deletion distinguishes a missing name from a newer generation.
+/// Only the generation requested by the caller can supply completion metadata.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) enum TagState<T> {
+    Missing,
+    Conflict,
+    Current(T),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (actual@ == expected@)))]
+pub(crate) fn same_tag(actual: &str, expected: &str) -> bool {
+    actual == expected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Missing <==> observed is None,
+    out is Conflict <==> (observed is Some && !observed->Some_0.0),
+    out is Current <==> (observed is Some && observed->Some_0.0),
+    out matches TagState::Current(meta) ==> observed == Some((true, meta)),
+))]
+pub(crate) fn tag_state<T>(observed: Option<(bool, T)>) -> TagState<T> {
+    match observed {
+        None => TagState::Missing,
+        Some((false, _)) => TagState::Conflict,
+        Some((true, meta)) => TagState::Current(meta),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<T> TagState<T> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some <==> self is Current,
+        out matches Some(meta) ==> self == TagState::Current(meta),
+    ))]
+    pub(crate) fn matching(self) -> Option<T> {
+        match self {
+            TagState::Current(meta) => Some(meta),
+            TagState::Missing | TagState::Conflict => None,
+        }
+    }
+}
+
+/// A fork still needs its payload digest checked after the metadata check.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (actual@ == expected@ && (length matches Some(n) ==> n == size)),
+))]
+pub(crate) fn fork_candidate(actual: &str, expected: &str, length: Option<u64>, size: u64) -> bool {
+    same_tag(actual, expected) && matches_expected_length(length, size)
+}
+
 /// Whether an observed object size satisfies an optional expected length.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> match expected {
     Some(len) => len == actual,

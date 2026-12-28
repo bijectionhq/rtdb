@@ -37,9 +37,9 @@ use crate::{
     names::{Custody, RootGuard, RootLock},
     object_metadata,
     settled::{
-        InventoryPathStep, ReadPathStep, Step, Unsettled, checked_range_len, child_cursor_matches,
-        child_listing_ended, child_page_limit, inspect_path_step, inventory_path_step,
-        is_hidden_inventory_name, matches_expected_length, read_capacity, should_skip_inventory_entry,
+        InventoryPathStep, ReadPathStep, Step, TagState, Unsettled, checked_range_len, child_cursor_matches,
+        child_listing_ended, child_page_limit, fork_candidate, inspect_path_step, inventory_path_step,
+        is_hidden_inventory_name, read_capacity, same_tag, should_skip_inventory_entry, tag_state,
     },
 };
 
@@ -456,13 +456,14 @@ struct ChildDirectory {
     interrupted: bool,
 }
 
-fn check_matching_tag(guard: &mut RootGuard<'_>, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+fn check_matching_tag(guard: &mut RootGuard<'_>, key: &ObjectKey, tag: &Tag, step: Step) -> Result<TagState<BlobMeta>> {
     let caller = Arc::new(());
-    match guard.meta(key, &Arc::downgrade(&caller), Step::Before) {
-        Ok(meta) => Ok(meta.tag == *tag),
-        Err(Error::MissingObject(_)) => Ok(false),
-        Err(error) => Err(error),
-    }
+    let observed = match guard.meta(key, &Arc::downgrade(&caller), step) {
+        Ok(meta) => Some((same_tag(&meta.tag.0, &tag.0), meta)),
+        Err(Error::MissingObject(_)) => None,
+        Err(error) => return Err(error),
+    };
+    Ok(tag_state(observed))
 }
 
 fn write_ephemeral_replacement(dest: &Path, key: &ObjectKey, generation: Uuid, bytes: &Bytes) -> Result<()> {
@@ -651,7 +652,7 @@ impl BlobStore for FsBlobStore {
                 Custody::Ephemeral => None,
             };
             let mut guard = lock.lock(custody)?;
-            if !check_matching_tag(&mut guard, &key, &tag)? {
+            if check_matching_tag(&mut guard, &key, &tag, Step::Before)?.matching().is_none() {
                 return Ok(ReplaceOutcome::Conflict);
             }
             match durable {
@@ -671,14 +672,12 @@ impl BlobStore for FsBlobStore {
             .run(&ctx, move || {
                 // The end of a lease is promised like that of any other object.
                 let mut guard = lock.lock(Custody::Durable)?;
-                let caller = Arc::new(());
-                match guard.meta(&key, &Arc::downgrade(&caller), Step::After) {
-                    Ok(current) if current.tag == tag => {
+                match check_matching_tag(&mut guard, &key, &tag, Step::After)? {
+                    TagState::Current(_) => {
                         Ok(if guard.remove(&key)? { DeleteOutcome::Deleted } else { DeleteOutcome::Missing })
                     }
-                    Ok(_) => Ok(DeleteOutcome::Conflict),
-                    Err(Error::MissingObject(_)) => Ok(DeleteOutcome::Missing),
-                    Err(error) => Err(error),
+                    TagState::Conflict => Ok(DeleteOutcome::Conflict),
+                    TagState::Missing => Ok(DeleteOutcome::Missing),
                 }
             })
             .await
@@ -860,16 +859,11 @@ impl BlobStore for FsBlobStore {
         }
         self.io.run(&ReadContext::foreground(), move || {
             let mut guard = lock.lock(Custody::Durable)?;
-            let caller = Arc::new(());
             let dest = root.join(key.as_str());
             let tag = object_metadata::tag(generation);
-            match guard.meta(&key, &Arc::downgrade(&caller), Step::After) {
-                Ok(meta) if meta.tag == tag => {
-                    abort_stage(&root, generation, apple_sync).map_err(Error::after_change)?;
-                    return Ok(CreateOutcome::Created(tag));
-                }
-                Ok(_) | Err(Error::MissingObject(_)) => (),
-                Err(error) => return Err(error),
+            if check_matching_tag(&mut guard, &key, &tag, Step::After)?.matching().is_some() {
+                abort_stage(&root, generation, apple_sync).map_err(Error::after_change)?;
+                return Ok(CreateOutcome::Created(tag));
             }
             let staged = stage_path(&root, generation);
             let file = open_staged_for_complete(&root, &key, generation, apple_sync)?;
@@ -895,12 +889,8 @@ impl BlobStore for FsBlobStore {
             if abort_stage(&root, generation, apple_sync)? {
                 return Ok(AbortOutcome::Revoked);
             }
-            let caller = Arc::new(());
-            let completed = match guard.meta(&key, &Arc::downgrade(&caller), Step::Before) {
-                Ok(meta) if meta.tag == object_metadata::tag(generation) => Some(meta),
-                Ok(_) | Err(Error::MissingObject(_)) => None,
-                Err(error) => return Err(error),
-            };
+            let tag = object_metadata::tag(generation);
+            let completed = check_matching_tag(&mut guard, &key, &tag, Step::Before)?.matching();
             Ok(AbortOutcome::AlreadyEnded { completed })
         }).await
     }
@@ -912,23 +902,20 @@ impl BlobStore for FsBlobStore {
         let lock = self.cas_lock.clone();
         let apple_sync = self.apple_sync;
         self.io.run(&ReadContext::foreground(), move || {
-            let caller = Arc::new(());
             let mut guard = lock.lock(Custody::Durable)?;
-            match guard.meta(&key, &Arc::downgrade(&caller), Step::Before) {
-                Ok(meta) if meta.tag == object_metadata::tag(generation) => {
-                    let staged = stage_path(&root, generation);
-                    match fs::metadata(&staged) {
-                        Ok(_) => {
-                            abort_stage(&root, generation, apple_sync)?;
-                        }
-                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-                        Err(error) => return Err(Error::io(&staged, error)),
+            let tag = object_metadata::tag(generation);
+            let completed = check_matching_tag(&mut guard, &key, &tag, Step::Before)?.matching();
+            if completed.is_some() {
+                let staged = stage_path(&root, generation);
+                match fs::metadata(&staged) {
+                    Ok(_) => {
+                        abort_stage(&root, generation, apple_sync)?;
                     }
-                    Ok(Some(meta))
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                    Err(error) => return Err(Error::io(&staged, error)),
                 }
-                Ok(_) | Err(Error::MissingObject(_)) => Ok(None),
-                Err(error) => Err(error),
             }
+            Ok(completed)
         }).await
     }
 
@@ -1002,7 +989,7 @@ impl BlobStore for FsBlobStore {
                 let mut guard = lock.lock(Custody::Durable)?;
                 let Some(mut file) = guard.find(&key, &Arc::downgrade(&caller), Step::Before)? else { return Ok(None) };
                 let meta = object_metadata::read(&file, &path, &key)?;
-                if meta.tag != object_metadata::tag(stage_id) || !matches_expected_length(expected.length, meta.size) {
+                if !fork_candidate(&meta.tag.0, &object_metadata::tag(stage_id).0, expected.length, meta.size) {
                     return Ok(None);
                 }
                 let mut bytes = Vec::new();
@@ -1308,6 +1295,7 @@ mod tests {
         let CreateOutcome::Created(old) = one.create(&key, bytes.clone()).await.unwrap() else { panic!() };
         let ReplaceOutcome::Replaced(next) = two.replace(&key, &old, bytes.clone()).await.unwrap() else { panic!() };
         assert_ne!(old, next);
+        assert_eq!(one.replace(&key, &old, bytes.clone()).await.unwrap(), ReplaceOutcome::Conflict);
         assert_eq!(BlobRetirement::delete_tagged(two.as_ref(), &key, &old).await.unwrap(), DeleteOutcome::Conflict);
         assert_eq!(BlobRetirement::delete_tagged(two.as_ref(), &key, &next).await.unwrap(), DeleteOutcome::Deleted);
         assert_eq!(BlobRetirement::delete_tagged(two.as_ref(), &key, &next).await.unwrap(), DeleteOutcome::Missing);
@@ -1316,6 +1304,36 @@ mod tests {
         drop((one, two));
         let (reopened, _) = open_probed(&config, IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy()).await.unwrap();
         assert_eq!(reopened.head(&key, &ReadContext::foreground()).await.unwrap().tag, current);
+    }
+
+    #[tokio::test]
+    async fn fork_completion_requires_the_generation_and_expected_content() {
+        let directory = tempfile::tempdir().unwrap();
+        let (store, _) = open_probed(
+            &FsConfig::new(directory.path()),
+            IoRegion::new(rtdb_effects::system::monotonic()),
+            rtdb_effects::system::entropy(),
+        ).await.unwrap();
+        let key = ObjectKey::new("fork/object").unwrap();
+        let bytes = Bytes::from_static(b"fork");
+        let expected = ExpectedObject { sha256: sha256(&bytes), length: Some(4) };
+        let token = store.allocate_fork(&key, ForkUploadId(Uuid::from_u128(1)), 4).await.unwrap();
+        let reply = store.transfer_fork(&token, StagePayload(bytes.clone()), expected).await.unwrap();
+        let CreateOutcome::Created(tag) = reply.open(&token, expected).unwrap() else { panic!() };
+        for request in [expected, ExpectedObject { length: None, ..expected }] {
+            let reply = store.completed_fork(&token, request).await.unwrap();
+            assert_eq!(reply.open(&token, request).unwrap().unwrap().tag, tag);
+        }
+        for request in [
+            ExpectedObject { length: Some(3), ..expected },
+            ExpectedObject { sha256: sha256(b"else"), ..expected },
+        ] {
+            let reply = store.completed_fork(&token, request).await.unwrap();
+            assert_eq!(reply.open(&token, request).unwrap(), None);
+        }
+        assert!(matches!(store.replace(&key, &tag, bytes).await.unwrap(), ReplaceOutcome::Replaced(_)));
+        let reply = store.completed_fork(&token, expected).await.unwrap();
+        assert_eq!(reply.open(&token, expected).unwrap(), None);
     }
 
     #[tokio::test]

@@ -1,6 +1,7 @@
 {
-  "summary": "When what a directory of a storage root shows may be told to a caller, and which directories a handle remembers as durable. Premises: RootGuard::settle passes the sync of the directory of the answer, every change of a name goes through RootGuard::announce under the exclusive lock of the root, and no operation removes a directory of objects. A read without the lock looks before it compares the count, and a writer stores the count before it changes a name. The file system shows the eight bytes of a count, written in one call, as a whole. Local buckets reserve hidden and object-suffixed components and store log identifiers as lowercase byte pairs.",
+  "summary": "When what a directory of a storage root shows may be told to a caller, and which directories a handle remembers as durable. Premises: RootGuard::settle passes the sync of the directory of the answer, every change of a name goes through RootGuard::announce under the exclusive lock of the root, and no operation removes a directory of objects. A read without the lock looks before it compares the count, and a writer stores the count before it changes a name. The file system shows the eight bytes of a count, written in one call, as a whole. Local buckets reserve hidden and object-suffixed components and store log identifiers as lowercase byte pairs. A matching generation supplies completion metadata, while deletion distinguishes a different generation from absence.",
   "caller_sources": [
+    "rust/crates/store-fs/src/blob_store.rs",
     "rust/crates/store-fs/src/bucket.rs",
     "rust/crates/store-fs/src/names.rs"
   ],
@@ -53,7 +54,11 @@
     "proof::bucket_step::optional": "rust/crates/store-fs/src/bucket_step.rs",
     "proof::bucket_step::visible": "rust/crates/store-fs/src/bucket_step.rs",
     "proof::bucket_step::entry": "rust/crates/store-fs/src/bucket_step.rs",
-    "proof::bucket_step::listed": "rust/crates/store-fs/src/bucket_step.rs"
+    "proof::bucket_step::listed": "rust/crates/store-fs/src/bucket_step.rs",
+    "proof::settled::same_tag": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::tag_state": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::TagState::matching": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::fork_candidate": "rust/crates/store-fs/src/settled.rs"
   },
   "controls": {
     "an_answer_follows_a_failed_sync": {
@@ -749,6 +754,74 @@
         {
           "file": "rust/crates/store-fs/src/bucket_step.rs",
           "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tag_accepts_other_generation": {
+      "defect": "An unrelated generation authorizes a conditional write.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    actual == expected\n",
+          "replace": "    actual != expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "same_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tag_conflict_reported_missing": {
+      "defect": "A stale deletion reports that the occupying object is absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "        Some((false, _)) => TagState::Conflict,",
+          "replace": "        Some((false, _)) => TagState::Missing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "tag_state",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "matching_upload_loses_metadata": {
+      "defect": "A repeated completion misses its own published generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "            TagState::Current(meta) => Some(meta),",
+          "replace": "            TagState::Current(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "matching",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_accepts_replacement": {
+      "defect": "A replacement of the same size passes the fork generation check.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    same_tag(actual, expected) && matches_expected_length(length, size)",
+          "replace": "    matches_expected_length(length, size)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "fork_candidate",
           "category": "postcondition not satisfied"
         }
       ]

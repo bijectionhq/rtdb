@@ -32267,21 +32267,21 @@ rust/crates/storage-encoding/src/zone.rs	utc	shell	puts each value in the field 
 rust/crates/storage-encoding/src/zone_label.rs	label_bit	shell	passes the tag of the label on to the proved tag_mark
 rust/crates/storage-encoding/src/zone_label.rs	label_mask	shell	folds the marks of the labels with the proved union of tag_marks
 rust/crates/storage-encoding/src/zone_label.rs	label_tag	shell	hashes the salt, the length that zone_label_w41_step gives and the label
-rust/crates/store-fs/src/blob_store.rs	abort	shell	decodes token, revokes stage file via abort_stage, and inspects durable metadata
+rust/crates/store-fs/src/blob_store.rs	abort	shell	revokes the stage or uses TagState::matching to report the completed generation under RootGuard
 rust/crates/store-fs/src/blob_store.rs	abort_stage	shell	unlinks one stage marker and syncs the stage directory
 rust/crates/store-fs/src/blob_store.rs	allocate_fork	shell	creates and syncs a fork stage marker file and mints its token
 rust/crates/store-fs/src/blob_store.rs	cancel_fork	shell	decodes fork token, revokes stage marker under lock, and returns Fenced reply
 rust/crates/store-fs/src/blob_store.rs	canonical_root	shell	probes that root exists as a directory and canonicalizes its path
 rust/crates/store-fs/src/blob_store.rs	certifies_tagged_absence	shell	reports platform cfg capability for tagged absence certification
-rust/crates/store-fs/src/blob_store.rs	check_matching_tag	shell	reads object metadata under RootGuard and compares its tag
+rust/crates/store-fs/src/blob_store.rs	check_matching_tag	shell	reads metadata under RootGuard, maps only MissingObject to absence and passes the tag comparison to settled::tag_state
 rust/crates/store-fs/src/blob_store.rs	collect_child_page	shell	enumerates up to limit directory entries and delegates completion to settled::child_listing_ended
-rust/crates/store-fs/src/blob_store.rs	complete	shell	publishes a staged upload under RootGuard and cleans up its stage marker
-rust/crates/store-fs/src/blob_store.rs	completed	shell	checks durable metadata for a staged upload and cleans up any remaining marker
-rust/crates/store-fs/src/blob_store.rs	completed_fork	shell	checks fork object metadata and digest using settled::matches_expected_length
+rust/crates/store-fs/src/blob_store.rs	complete	shell	uses TagState::matching for retries, publishes under RootGuard and cleans up the stage marker
+rust/crates/store-fs/src/blob_store.rs	completed	shell	cleans up a remaining marker only for the generation returned by TagState::matching
+rust/crates/store-fs/src/blob_store.rs	completed_fork	shell	reads metadata under RootGuard, gates the payload read on settled::fork_candidate and checks the bytes with ExpectedObject::check
 rust/crates/store-fs/src/blob_store.rs	create	shell	stages bytes and publishes durably via RootGuard::create or ephemerally via link_unsynced
 rust/crates/store-fs/src/blob_store.rs	create_parent	shell	creates parent directories for a destination path
 rust/crates/store-fs/src/blob_store.rs	decode_token	shell	verifies upload token namespace and decodes its UUID generation
-rust/crates/store-fs/src/blob_store.rs	delete_tagged	shell	checks object tag under RootGuard and delegates removal to RootGuard::remove
+rust/crates/store-fs/src/blob_store.rs	delete_tagged	shell	dispatches the TagState from check_matching_tag and removes only the current generation under RootGuard
 rust/crates/store-fs/src/blob_store.rs	directory	shell	reads directory entries, settles durability via RootGuard::settle, sorts, and recurses
 rust/crates/store-fs/src/blob_store.rs	drawn	shell	wraps the entropy provider’s UUID bytes and maps failure to the typed entropy anomaly
 rust/crates/store-fs/src/blob_store.rs	ended	shell	syncs the stage directory before reporting an ended upload
@@ -32311,7 +32311,7 @@ rust/crates/store-fs/src/blob_store.rs	read_all_interruptible	shell	reads file c
 rust/crates/store-fs/src/blob_store.rs	read_directory_entries	shell	collects non-hidden directory entries using settled::is_hidden_inventory_name
 rust/crates/store-fs/src/blob_store.rs	read_file_range	shell	validates byte range via settled::checked_range_len, seeks, and reads exact bytes
 rust/crates/store-fs/src/blob_store.rs	read_whole_file	shell	allocates buffer via settled::read_capacity and reads file to EOF
-rust/crates/store-fs/src/blob_store.rs	replace	shell	checks matching tag under RootGuard and publishes durable or ephemeral replacement
+rust/crates/store-fs/src/blob_store.rs	replace	shell	prepares the replacement and publishes under RootGuard only when TagState::matching returns metadata
 rust/crates/store-fs/src/blob_store.rs	require_read_caller	shell	checks weak caller liveness token before filesystem I/O
 rust/crates/store-fs/src/blob_store.rs	stage	shell	writes and durably publishes a staged upload file and mints its UploadToken
 rust/crates/store-fs/src/blob_store.rs	stage_path	shell	joins stage directory and UUID hex name
