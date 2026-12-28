@@ -3016,6 +3016,16 @@ async fn a_feed_on_a_listener_serving_no_floors_waits_on_no_raise() {
 }
 
 #[test]
+fn collection_watches_never_regress_or_repeat_an_advance() {
+    assert_eq!(floor_position(None), 0);
+    assert_eq!(floor_position(Some(u64::MAX)), u64::MAX);
+    assert_eq!(collection_observation(0, 0), (0, false));
+    assert_eq!(collection_observation(5, 4), (5, false));
+    assert_eq!(collection_observation(5, 5), (5, false));
+    assert_eq!(collection_observation(5, 6), (6, true));
+}
+
+#[test]
 fn floors_rise_when_the_database_or_a_listed_incarnation_rises_and_never_when_a_fork_lowers_them() {
     let base = restored_floors(4, 4, 4);
     assert!(!verbs::floors_rose(&base, &base));

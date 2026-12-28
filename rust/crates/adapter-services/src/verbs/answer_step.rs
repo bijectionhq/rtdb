@@ -128,6 +128,28 @@ pub(super) fn proceed(held: Next, met: Met) -> Next {
     }
 }
 
+/// A missing floor position starts its watch at genesis.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    position is None ==> out == 0,
+    position matches Some(at) ==> out == at,
+))]
+pub(super) fn floor_position(position: Option<u64>) -> u64 {
+    match position {
+        Some(at) => at,
+        None => 0,
+    }
+}
+
+/// The next collection watch starts at the greatest observed position.
+/// Only a strict advance triggers witness judgment and delivery.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == (if reported > seen { reported } else { seen }),
+    out.1 <==> reported > seen,
+))]
+pub(super) fn collection_observation(seen: u64, reported: u64) -> (u64, bool) {
+    if rose(Some(seen), reported) { (reported, true) } else { (seen, false) }
+}
+
 /// Whether a floor rose. `previous` is absent for a writer that the earlier answer did not list: it opens at the floor in
 /// force, and that is no raise.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (previous is Some && next > previous->0)))]

@@ -7,7 +7,7 @@
 
 use acknowledge_step::event_reach;
 use rtdb_typed_model::changes::assembly::DeliveryPosition;
-use answer_step::{Met, Next, Progress, proceed, progress, restore_meets, rose};
+use answer_step::{Met, Next, Progress, collection_observation, floor_position, proceed, progress, restore_meets, rose};
 use submitted::submit_reply;
 use rtdb_query::interest::PrefixRows;
 use rtdb_query::sections::read::ReadReport;
@@ -264,7 +264,7 @@ where
 /// Whether `next` raised any floor of `previous`: the database's own, or that of a writer incarnation both list.
 /// A new incarnation is never a raise (it opens at the floor in force), nor is a floor a new fork lowered.
 pub(crate) fn floors_rose(previous: &proto::RestorableFloors, next: &proto::RestorableFloors) -> bool {
-    let position = |cut: Option<&proto::Cut>| cut.and_then(|cut| cut.position).unwrap_or(0);
+    let position = |cut: Option<&proto::Cut>| floor_position(cut.and_then(|cut| cut.position));
     rose(Some(position(previous.database_floor.as_ref())), position(next.database_floor.as_ref()))
         || next.incarnations.iter().any(|entry| {
             let before = previous.incarnations.iter().find(|before| before.incarnation == entry.incarnation);
@@ -385,8 +385,8 @@ pub fn change_feed<P: ChangeFeedPort>(
         if let Some(baseline) = &retained {
             directory::retained_floor_reply(&open.database.0, baseline)?;
         }
-        let mut collection_update = port.retained_floor_advanced(retained.as_ref().map_or(0, |floor| floor.collected_before));
-        let mut floor_seen = floors.as_ref().and_then(|floors| floors.database_floor.as_ref()).and_then(|cut| cut.position).unwrap_or(0);
+        let mut collection_update = port.retained_floor_advanced(floor_position(retained.as_ref().map(|floor| floor.collected_before)));
+        let mut floor_seen = floor_position(floors.as_ref().and_then(|floors| floors.database_floor.as_ref()).and_then(|cut| cut.position));
         // A read is owed after a registration or an advance, until one moves the position no further.
         let mut turn = Next::Wait;
         let mut witness_position = position;
@@ -429,7 +429,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                                     id, after: position, lapses_at_micros: lapses_at.map(WallTime::as_micros),
                                     after_event: after_event.clone(),
                                 })));
-                                if let Some(mut baseline) = retained.clone().filter(|floor| floor.collected_before > 0) {
+                                if let Some(mut baseline) = retained.as_ref().filter(|floor| rose(Some(0), floor.collected_before)).cloned() {
                                     let delivered = port.retained_floor_for(&mut baseline, &interests, Some(id)).await;
                                     if let Some(ids) = delivered {
                                         yield FeedFrame::Released(Cleared::unerasable(vec![reply(Reply::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
@@ -505,9 +505,10 @@ pub fn change_feed<P: ChangeFeedPort>(
                 }
                 Step::RetainedFloorAdvanced(Ok(mut next)) => {
                     directory::retained_floor_reply(&open.database.0, &next)?;
-                    let seen = retained.as_ref().map_or(0, |floor| floor.collected_before);
-                    collection_update = port.retained_floor_advanced(seen.max(next.collected_before));
-                    if next.collected_before > seen {
+                    let seen = floor_position(retained.as_ref().map(|floor| floor.collected_before));
+                    let (observed, advanced) = collection_observation(seen, next.collected_before);
+                    collection_update = port.retained_floor_advanced(observed);
+                    if advanced {
                         let judges = interests.has_witnesses();
                         if judges { interests.require_witness_judgment(); }
                         turn = proceed(turn, Met::FloorRose { judges });

@@ -2823,7 +2823,7 @@ rust/crates/adapter-services/src/verbs.rs	drain	shell	Moves the ready prefix of 
 rust/crates/adapter-services/src/verbs.rs	drop_database	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	erase_status	shell	Calls status only after database::admit accepts the requested identity and encodes the certificate with its issuer lineage or the refusal.
 rust/crates/adapter-services/src/verbs.rs	feed_position	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	floors_rose	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-services/src/verbs.rs	floors_rose	shell	Pairs writer incarnations by identity and sends the database and matched writer positions to floor_position and rose.
 rust/crates/adapter-services/src/verbs.rs	keep	shell	Retains pending invalidations only for ids that the supplied live-interest lookup still finds.
 rust/crates/adapter-services/src/verbs.rs	pool_envelope	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	pool_watch	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step

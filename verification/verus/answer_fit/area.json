@@ -12,6 +12,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::answer_step::floor_position": "rust/crates/adapter-services/src/verbs/answer_step.rs",
+    "proof::answer_step::collection_observation": "rust/crates/adapter-services/src/verbs/answer_step.rs",
     "proof::answer_step::restore_meets": "rust/crates/adapter-services/src/verbs/answer_step.rs",
     "proof::answer_step::pin_fits": "rust/crates/adapter-services/src/verbs/answer_step.rs",
     "proof::admission_step::clamp_pins": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
@@ -32,6 +34,40 @@
     "proof::answer_step::erased_evidence": "rust/crates/adapter-services/src/verbs/answer_step.rs"
   },
   "controls": {
+    "missing_floor_skips_genesis": {
+      "defect": "A missing floor starts the watch above genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/answer_step.rs",
+          "find": "Some(at) => at,\n        None => 0,",
+          "replace": "Some(at) => at,\n        None => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/answer_step.rs",
+          "function": "floor_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "collection_replays_report": {
+      "defect": "A repeated or regressing observation triggers delivery and witness judgment again.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/answer_step.rs",
+          "find": "if rose(Some(seen), reported) { (reported, true) } else { (seen, false) }",
+          "replace": "if rose(Some(seen), reported) { (reported, true) } else { (seen, true) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/answer_step.rs",
+          "function": "collection_observation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_restore_at_the_cursor_is_missed": {
       "defect": "A cursor at the cap of a restore is not told of it.",
       "mutate": [
