@@ -44,7 +44,7 @@ pub use answer_step::DeleteProof;
 use answer_step::{
     Answer, DeleteDone, DeleteReply, DeleteStanding, Proof, SendKind, SettledLanding, Standing, Told,
     cas_reply_answer, delete_proved, delete_reply_answer, settle_tagged_delete, is_non_nil_bytes, proved, same_record,
-    settled_landing as answer_settled_landing, told, unwritten_answer,
+    settled_landing as answer_settled_landing, told, unwritten_answer, write_decision,
 };
 pub(crate) use answer_step::format_matches;
 pub use exchange::{Attempts, Ruling};
@@ -364,11 +364,7 @@ impl<T> WriteSettlement<T> {
 
     /// Discard the payload only once the write is decided.
     pub fn decision(&self) -> Option<CasOutcome<()>> {
-        match self {
-            Self::Applied(_) => Some(CasOutcome::Applied(())),
-            Self::NotApplied(_) => Some(CasOutcome::Conflict),
-            Self::Pending(_) | Self::Unknown(_) => None,
-        }
+        write_decision(verdict(self.tagged()), CasOutcome::Applied(()), CasOutcome::Conflict)
     }
 }
 
@@ -567,7 +563,7 @@ pub fn outcome_unknown(detail: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::OUTCOME_UNKNOWN, detail)
 }
 
-/// The verdict of Logkeeper's law, as [`proved`] takes it.
+/// The blob store's settlement verdict, as [`proved`] takes it.
 const fn verdict(settlement: TaggedSettlement) -> Proof {
     match settlement {
         TaggedSettlement::Landed => Proof::Landed,
@@ -619,7 +615,7 @@ fn unwritten<D>(error: Anomaly) -> Answer<D, Anomaly> {
     unwritten_answer(is_outcome_unknown(&error), error)
 }
 
-/// The answer as Logkeeper's latch counts it.
+/// The answer as the blob store's send latch counts it.
 fn sent<D>(answer: &Answer<D, Anomaly>) -> Sent {
     match answer.send_kind() {
         SendKind::Unknown => Sent::Unknown,
@@ -1664,6 +1660,9 @@ mod tests {
             write: WriteId::from_uuid(uuid::Uuid::from_u128(1)).unwrap(),
         };
         let prepared_replace = cas_reg.prepare_replace(&prev, &Counter { n: 2 }).unwrap();
+        let unchanged = prepared_replace.settle_observed(Some(prev.clone()));
+        assert_eq!(unchanged, WriteSettlement::Pending(Some(prev.clone())));
+        assert_eq!(unchanged.decision(), None);
         // Equal payload under a distinct WriteId must settle Unknown/Superseded, never Applied.
         let rival_same_payload = Identified {
             value: Counter { n: 2 },

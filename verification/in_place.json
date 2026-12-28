@@ -107498,6 +107498,7 @@
         "rtdb_store::register::answer_step::settled_landing": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::answer_step::told": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::answer_step::unwritten_answer": "rust/crates/store/src/register/answer_step.rs",
+        "rtdb_store::register::answer_step::write_decision": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::exchange::Proposal::answered": "rust/crates/store/src/register/exchange.rs",
         "rtdb_store::register::exchange::Proposal::next": "rust/crates/store/src/register/exchange.rs",
         "rtdb_store::register::exchange::Proposal::over": "rust/crates/store/src/register/exchange.rs",
@@ -107514,6 +107515,13 @@
           "file": "rust/crates/store/src/register/answer_step.rs",
           "find": "Answer::Refused if !doubt => Told::NotDone,",
           "replace": "Answer::Refused => Told::NotDone,"
+        },
+        "lost_write_reported_as_applied": {
+          "function": "rtdb_store::register::answer_step::write_decision",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "Proof::Lost => Some(conflict),",
+          "replace": "Proof::Lost => Some(applied),",
+          "defect": "Report a definite conflict as a successful write."
         },
         "exchange_missing_answer_told_as_contended": {
           "function": "rtdb_store::register::exchange::Proposal::answered",

@@ -32377,17 +32377,15 @@ rust/crates/store/src/register.rs	advance	shell	validates prefix key and forward
 rust/crates/store/src/register.rs	after	shell	draws a fresh WriteId distinct from the replaced WriteId
 rust/crates/store/src/register.rs	applied	shell	projects Applied tag from CasOutcome
 rust/crates/store/src/register.rs	as_str	shell	macro-generated string slice accessor on scope component newtype
-rust/crates/store/src/register.rs	base	shell	validates scope/owner/family components and formats base register key
 rust/crates/store/src/register.rs	cas	shell	checks family/replace discipline and dispatches create or replace
-rust/crates/store/src/register.rs	check_component	shell	validates one key component via valid_component
 rust/crates/store/src/register.rs	check_continuation	shell	delegates cursor progress check to verified key_step::continuation_advances
 rust/crates/store/src/register.rs	check_family	shell	verifies handle RegisterFamily matches key family
-rust/crates/store/src/register.rs	check_key_bounds	shell	delegates length bound check to verified key_step::fits
 rust/crates/store/src/register.rs	check_named	shell	checks key belongs to handle family via RegisterFamily::names
 rust/crates/store/src/register.rs	check_prepared_discipline	shell	enforces replace discipline before starting a conditional replace send
 rust/crates/store/src/register.rs	check_replace	shell	checks verified WriteDiscipline::allows_replace
 rust/crates/store/src/register.rs	collect_names	shell	Walks provider pages through ListingWalk and retains the first requested names in key order.
 rust/crates/store/src/register.rs	create	shell	one conditional create of the register space; open callees: register_object_key (this file), check_family (this file)
+rust/crates/store/src/register.rs	decision	shell	passes the tagged settlement through verdict to answer_step::write_decision with the applied and conflict outcomes
 rust/crates/store/src/register.rs	decode_envelope	shell	returns the value that decode_envelope_with_id accepts; open callees: decode_envelope_with_id (this file)
 rust/crates/store/src/register.rs	decode_envelope_with_id	shell	deserializes JSON header, checks format via verified answer_step::format_matches, and decodes envelope
 rust/crates/store/src/register.rs	delete	shell	checks family/removable wrapper and delegates to RegisterStore::remove
@@ -32400,24 +32398,23 @@ rust/crates/store/src/register.rs	encode_envelope_with_id	shell	one serde_json c
 rust/crates/store/src/register.rs	exchange	shell	runs verified exchange::Rounds retry loop over exchange_round
 rust/crates/store/src/register.rs	exchange_round	shell	executes one read-judge-offer-answered round using verified exchange::judge and Proposal::answered
 rust/crates/store/src/register.rs	fmt	shell	formats Display/Debug representation
-rust/crates/store/src/register.rs	fresh	shell	draws random entropy bytes until non-nil UUID
+rust/crates/store/src/register.rs	fresh	shell	wraps one uuid_from draw as a WriteId and maps a failed draw to entropy_failed
+rust/crates/store/src/register.rs	fresh_uuid	shell	draws a UUID through uuid_from using the register space entropy port and maps a failed draw to entropy_failed
 rust/crates/store/src/register.rs	from_uuid	shell	validates non-nil UUID bytes via verified answer_step::is_non_nil_bytes
 rust/crates/store/src/register.rs	get_tagged	shell	one tagged read of the register space; open callees: register_object_key (this file)
-rust/crates/store/src/register.rs	in_doubt	shell	delegates to logkeeper_law::MutationSends::in_doubt
+rust/crates/store/src/register.rs	in_doubt	shell	delegates to rtdb_blob::mutation::MutationSends::in_doubt
 rust/crates/store/src/register.rs	in_memory	shell	opens an in-memory MemoryBlobStore for testing and local registers
 rust/crates/store/src/register.rs	into_update	shell	projects Exchanged outcome to UpdateOutcome
 rust/crates/store/src/register.rs	invalid_key	shell	constructs KEY Anomaly
 rust/crates/store/src/register.rs	is_outcome_unknown	shell	checks Anomaly kind for OutcomeUnknown
-rust/crates/store/src/register.rs	key	shell	validates suffix components and bounds to construct RegisterKey or borrows the exact key of an observation
+rust/crates/store/src/register.rs	key	shell	borrows the observed or prepared key or delegates key construction to RegisterFamily::key
 rust/crates/store/src/register.rs	key_of	shell	checks tag key belongs to family and wraps RegisterKey
 rust/crates/store/src/register.rs	law	shell	projects DeleteSettlement to the register owner’s DeleteProof
-rust/crates/store/src/register.rs	law_outcome	shell	passes its tagged form to settled_tagged_write of the law, which decides; open callees: tagged (this file)
 rust/crates/store/src/register.rs	list	shell	validates cursor, collects ordered keys, and cuts page via verified Page::cut
 rust/crates/store/src/register.rs	list_all	shell	checks family and collects all keys under prefix
 rust/crates/store/src/register.rs	list_children	shell	lists provider children under prefix and validates child components
 rust/crates/store/src/register.rs	list_directories	shell	collects ordered immediate child directory names and cuts page via verified Page::cut
 rust/crates/store/src/register.rs	list_page	shell	one listing of the register space after the family check; open callees: check_family (this file), list (this file)
-rust/crates/store/src/register.rs	names	shell	checks key family membership via verified key_step::scope_end and valid_component
 rust/crates/store/src/register.rs	new	shell	constructs scope component, RegisterStore, or const RemovableRoot using verified key_step guards
 rust/crates/store/src/register.rs	numbered_result	shell	maps Exchanged ending to NumberedEdit result
 rust/crates/store/src/register.rs	observe	shell	reads register value and binds it to its key as Observed
@@ -32426,8 +32423,7 @@ rust/crates/store/src/register.rs	offer	shell	sends one conditional Offer and cl
 rust/crates/store/src/register.rs	or_contended	shell	passes on the outcome of cas_update and turns Contended into its error
 rust/crates/store/src/register.rs	other_family	shell	constructs wrong-family KEY Anomaly
 rust/crates/store/src/register.rs	outcome_unknown	shell	Constructs the typed OUTCOME_UNKNOWN refusal from the caller’s detail.
-rust/crates/store/src/register.rs	path_parts	shell	formats literal namespace prefix and suffix segments
-rust/crates/store/src/register.rs	prefix	shell	validates suffix components and bounds to construct RegisterPrefix
+rust/crates/store/src/register.rs	prefix	shell	delegates prefix construction to RegisterFamily::prefix
 rust/crates/store/src/register.rs	prepare_create	shell	checks family, mints fresh WriteId, and encodes PreparedWrite
 rust/crates/store/src/register.rs	prepare_delete	shell	copies the observed tag and write id into the prepared delete after the family checks; open callees: check_family (this file)
 rust/crates/store/src/register.rs	prepare_replace	shell	checks family/replace discipline, mints distinct WriteId, and encodes PreparedWrite
@@ -32449,24 +32445,22 @@ rust/crates/store/src/register.rs	replace_observed	shell	passes the observed tag
 rust/crates/store/src/register.rs	require_replace	shell	delegates to check_replace
 rust/crates/store/src/register.rs	resume	shell	delegates to verified ListingWalk::resume and maps error
 rust/crates/store/src/register.rs	scan_page	shell	lists one provider page, checks cursor progress via check_continuation, and wraps keys
-rust/crates/store/src/register.rs	scope_kind	shell	projects ScopeKind from RegisterNamespace
 rust/crates/store/src/register.rs	send	shell	checks discipline, latches MutationSends, dispatches write, and rules via verified answer_step::told
 rust/crates/store/src/register.rs	send_delete	shell	checks family, latches MutationSends, sends delete, and rules via verified answer_step::told
-rust/crates/store/src/register.rs	sent	shell	maps verified answer_step::Answer::send_kind to logkeeper_law::Sent
+rust/crates/store/src/register.rs	sent	shell	maps verified answer_step::Answer::send_kind to rtdb_blob::mutation::Sent
 rust/crates/store/src/register.rs	serialize	shell	passes the inner value to serde
 rust/crates/store/src/register.rs	settle	shell	reads register back preserving doubt via unread and delegates to PreparedWrite::settle_observed
 rust/crates/store/src/register.rs	settle_delete	shell	reads register back preserving doubt via unread and delegates to PreparedDelete::settle_observed
-rust/crates/store/src/register.rs	settle_identified	shell	compares predecessor via verified answer_step::same_record and delegates to logkeeper_law::settle_tagged_mutation
+rust/crates/store/src/register.rs	settle_identified	shell	compares predecessor via verified answer_step::same_record and delegates to rtdb_blob::mutation::settle_tagged_mutation
 rust/crates/store/src/register.rs	settle_observed	shell	delegates write/delete read-back settlement to verified answer_step::proved and delete_proved
 rust/crates/store/src/register.rs	settle_unknown_offer	shell	reads back an unanswered offer and classifies landing via settle_identified and settled_landing
 rust/crates/store/src/register.rs	settled_landing	shell	delegates to verified answer_step::settled_landing
-rust/crates/store/src/register.rs	tagged	shell	projects WriteSettlement to logkeeper_law::TaggedSettlement
+rust/crates/store/src/register.rs	tagged	shell	projects WriteSettlement to rtdb_blob::mutation::TaggedSettlement
 rust/crates/store/src/register.rs	told_send_outcome	shell	maps verified answer_step::Told to SendOutcome result
 rust/crates/store/src/register.rs	unread	shell	preserves doubt on failed read-back via verified answer_step::told
 rust/crates/store/src/register.rs	unsettled	shell	constructs OUTCOME_UNKNOWN Anomaly
 rust/crates/store/src/register.rs	unwritten	shell	delegates to verified answer_step::unwritten_answer
-rust/crates/store/src/register.rs	valid_component	shell	checks ObjectKey::valid_component and verified key_step::is_plain
-rust/crates/store/src/register.rs	verdict	shell	maps logkeeper_law::TaggedSettlement to verified answer_step::Proof
+rust/crates/store/src/register.rs	verdict	shell	maps rtdb_blob::mutation::TaggedSettlement to verified answer_step::Proof
 rust/crates/store/src/register.rs	with_read_context	shell	passes the context to ReadContextSource::overlay
 rust/crates/store/src/register.rs	write_error	shell	maps provider unknown-write errors to OUTCOME_UNKNOWN Anomaly
 rust/crates/store/src/register.rs	written	shell	maps CasOutcome reply through verified answer_step::cas_reply_answer

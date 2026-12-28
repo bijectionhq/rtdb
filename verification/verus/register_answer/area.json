@@ -1,5 +1,5 @@
 {
-  "summary": "What a caller hears of a conditional write or deletion of a register. That nothing was written is told only where no send was carried out, a lost answer stays unknown whatever later sends are answered, and a reading tells no more of a write than the record that it shows. Premises: a store refuses or fails only what it did not do (Error::is_unknown_write), and Logkeeper's settle_tagged_mutation gives the proof.",
+  "summary": "A caller hears of a definite refusal only when no send succeeded. A lost answer leaves doubt until the record settles the write. Only a landed or definitively lost write yields a CAS decision. This relies on Error::is_unknown_write distinguishing uncertain failures and rtdb_blob::mutation::settle_tagged_mutation classifying read-back evidence.",
   "caller_sources": [
     "rust/crates/store/src/register.rs"
   ],
@@ -16,6 +16,7 @@
     "proof::answer_step::told": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::same_record": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::proved": "rust/crates/store/src/register/answer_step.rs",
+    "proof::answer_step::write_decision": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::unwritten_answer": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::cas_reply_answer": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::delete_reply_answer": "rust/crates/store/src/register/answer_step.rs",
@@ -146,6 +147,23 @@
         {
           "file": "rust/crates/store/src/register/answer_step.rs",
           "function": "proved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unsettled_write_reported_as_conflict": {
+      "defect": "A resend or a superseding write is taken as proof that the original write lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "Proof::Resend | Proof::Superseded => None,",
+          "replace": "Proof::Resend | Proof::Superseded => Some(conflict),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "write_decision",
           "category": "postcondition not satisfied"
         }
       ]

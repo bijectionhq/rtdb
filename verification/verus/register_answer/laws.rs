@@ -63,6 +63,10 @@ fn answer_helpers_preserve_doubt_and_identity(
     let land = settled_landing(proof, shown);
     assert(land is Landed ==> proof is Landed && shown is Some);
     assert(land is NotLanded ==> proof is Lost);
+    let decision = write_decision(proof, true, false);
+    assert((decision == Some(true) && shown is Some) <==> land is Landed);
+    assert(decision == Some(false) <==> land is NotLanded);
+    assert(decision is None ==> land is Unknown);
     let del_standing = delete_proved(del_proof, shown);
     assert(del_standing is Absent <==> shown is None);
     assert(del_standing is Pending ==> shown is Some && del_proof is Resend);

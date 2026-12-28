@@ -37,7 +37,7 @@ pub(super) enum Told<D, E> {
     Failed(E),
 }
 
-/// What the settlement law of Logkeeper says of a mutation without an answer, once the record was read.
+/// What the blob store's settlement rule says of a mutation without an answer, once the record was read.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -210,6 +210,20 @@ pub(super) fn proved<S>(proven: Proof, shown: Option<S>) -> Standing<S> {
         Proof::Lost => Standing::NotApplied(shown),
         Proof::Resend => Standing::Pending(shown),
         Proof::Superseded => Standing::Unknown(shown),
+    }
+}
+
+/// Select the caller's CAS outcome only when the settlement rules out the other outcome.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    proven is Landed ==> out == Some(applied),
+    proven is Lost ==> out == Some(conflict),
+    out is None <==> (proven is Resend || proven is Superseded),
+))]
+pub(super) fn write_decision<D>(proven: Proof, applied: D, conflict: D) -> Option<D> {
+    match proven {
+        Proof::Landed => Some(applied),
+        Proof::Lost => Some(conflict),
+        Proof::Resend | Proof::Superseded => None,
     }
 }
 
