@@ -106461,6 +106461,7 @@
         "rtdb_scalar::signed_bytes::sixteen_bytes": "rust/crates/scalar/src/signed_bytes.rs",
         "rtdb_scalar::sum_total::integer_total": "rust/crates/scalar/src/sum_total.rs",
         "rtdb_scalar::sum_total::narrow": "rust/crates/scalar/src/sum_total.rs",
+        "rtdb_scalar::tens::tens_add": "rust/crates/scalar/src/tens.rs",
         "rtdb_scalar::tens::tens_rise": "rust/crates/scalar/src/tens.rs",
         "rtdb_scalar::text_lookup::under": "rust/crates/scalar/src/text_lookup.rs",
         "rtdb_scalar::text_order::texts_are_ordered": "rust/crates/scalar/src/text_order.rs",

@@ -29,4 +29,18 @@ pub proof fn tens_rise(low: nat, high: nat)
     }
 }
 
+/// Places that are taken in two steps.
+pub proof fn tens_add(a: nat, b: nat)
+    ensures tens(a + b) == tens(a) * tens(b),
+    decreases b,
+{
+    if b > 0 {
+        tens_add(a, (b - 1) as nat);
+        assert((a + b - 1) as nat == a + (b - 1) as nat);
+        assert(tens(a) * (10 * tens((b - 1) as nat)) == 10 * (tens(a) * tens((b - 1) as nat))) by (nonlinear_arith);
+    } else {
+        assert(tens(a) * 1 == tens(a));
+    }
+}
+
 }

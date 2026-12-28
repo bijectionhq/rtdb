@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use crate::{limbs::{base, low, low_is_below_its_place, low_reads_its_limbs, place}, tens::{tens, tens_rise}};
+use crate::{limbs::{base, low, low_is_below_its_place, low_reads_its_limbs, place}, tens::{tens, tens_add, tens_rise}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -88,19 +88,6 @@ pub proof fn places_rise(a: nat, b: nat)
     } else if b > 0 {
         places_rise((a - 1) as nat, (b - 1) as nat);
         assert(place(b) >= 1) by (nonlinear_arith) requires place(b) == place((b - 1) as nat) * base(), place((b - 1) as nat) >= 1;
-    }
-}
-
-proof fn tens_add(a: nat, b: nat)
-    ensures tens(a + b) == tens(a) * tens(b),
-    decreases b,
-{
-    if b > 0 {
-        tens_add(a, (b - 1) as nat);
-        assert((a + b - 1) as nat == a + (b - 1) as nat);
-        assert(tens(a) * (10 * tens((b - 1) as nat)) == 10 * (tens(a) * tens((b - 1) as nat))) by (nonlinear_arith);
-    } else {
-        assert(tens(a) * 1 == tens(a));
     }
 }
 
