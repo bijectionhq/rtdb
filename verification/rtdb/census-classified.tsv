@@ -25287,34 +25287,28 @@ rust/crates/observe/src/recording.rs	start	shell	thin telemetry/trace shell dele
 rust/crates/observe/src/recording.rs	take	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/recording.rs	trace_recording	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/registry.rs	drop	shell	Takes the one-shot deregistration callback and runs it when present.
-rust/crates/outbound/src/aws.rs	answer_limit	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/aws.rs	call	shell	passes the request to exchange; open callees: exchange (this file)
-rust/crates/outbound/src/aws.rs	connector	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/aws.rs	exchange	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/aws.rs	http_connector	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/aws.rs	response_body	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/aws.rs	user_error	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/binding.rs	bind	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/binding.rs	issue	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/binding.rs	post	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/connector.rs	connect	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/connector.rs	connect_tcp	shell	check_destination decides the name and admit_socket_addr each address; open callees: check_destination (outbound/src/egress.rs), dial_resolved (this file), admit_socket_addr (outbound/src/egress.rs)
-rust/crates/outbound/src/connector.rs	dial_addresses	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/connector.rs	dial_resolved	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/connector.rs	secure	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/connector.rs	transport_error	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/connector.rs	upgrade_tls	shell	passes the call to secure; open callees: secure (this file)
-rust/crates/outbound/src/connector.rs	validate_resolved_addresses	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/egress.rs	admit_socket_addr	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/egress.rs	admit_url	shell	Destination::parse_http and check_destination decide; open callees: parse_http (this file), check_destination (this file)
-rust/crates/outbound/src/egress.rs	authority	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/egress.rs	check_destination	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/egress.rs	egress_denied	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/aws.rs	call	shell	Parses the signed URI and forwards to the connector with the same_origin grant or returns an SDK user error.
+rust/crates/outbound/src/aws.rs	http_connector	shell	Binds only HTTPS endpoints to SDK connectors with the supplied timeout and response limit.
+rust/crates/outbound/src/binding.rs	bind	shell	Dispatches through the sealed role or checks the exporter URI via export_uri_valid and binds its single infrastructure endpoint.
+rust/crates/outbound/src/binding.rs	issue	shell	Wraps the bound export as the OTLP port.
+rust/crates/outbound/src/binding.rs	post	shell	Builds the POST with the bound URI and content type and sends it under the export timeout and byte limit.
+rust/crates/outbound/src/connector.rs	connect	shell	Applies plaintext_connection_admitted and connects before the optional TLS upgrade.
+rust/crates/outbound/src/connector.rs	connect_tcp	shell	Checks the destination grant and supplies admit_socket_addr for the resolved sockets.
+rust/crates/outbound/src/connector.rs	dial_addresses	shell	Tries the admitted addresses against one monotonic deadline and returns the first stream or the last transport error.
+rust/crates/outbound/src/connector.rs	dial_resolved	shell	Resolves once, validates the whole answer and passes the original deadline to dial_addresses.
+rust/crates/outbound/src/connector.rs	transport_error	shell	Attaches the outbound transport code to the supplied diagnostic.
+rust/crates/outbound/src/connector.rs	upgrade_tls	shell	Builds the TLS configuration for the destination and calls secure_client under the handshake timeout.
+rust/crates/outbound/src/connector.rs	validate_resolved_addresses	shell	Checks each TCP port with resolved_port_matches, preserves literal IPs and invokes the socket grant before dialing.
+rust/crates/outbound/src/egress.rs	admit_socket_addr	shell	Passes the socket to the shared policy bound to its port.
+rust/crates/outbound/src/egress.rs	admit_url	shell	Parses the destination and applies check_destination before returning it.
+rust/crates/outbound/src/egress.rs	authority	shell	Formats a host and port with brackets for IPv6.
+rust/crates/outbound/src/egress.rs	check_destination	shell	Passes the destination URI to the shared policy bound to its port.
+rust/crates/outbound/src/egress.rs	egress_denied	shell	Attaches the outbound egress refusal code to the supplied diagnostic.
 rust/crates/outbound/src/egress.rs	exact_hosts	shell	collects the given hosts as exact rules beside the defaults of the policy
 rust/crates/outbound/src/egress.rs	for_port	shell	restates the grant as a policy of bijection_outbound, which decides; an empty list of ports becomes the port that is asked for
-rust/crates/outbound/src/egress.rs	http_authority	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/egress.rs	parse_http	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/egress.rs	same_origin	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/egress.rs	http_authority	shell	Uses is_default_http_port to omit the standard port and brackets IPv6 hosts.
+rust/crates/outbound/src/egress.rs	parse_http	shell	Parses an HTTP or HTTPS URL with host and nonzero port, applies url_credentials_absent and retains the path and query.
+rust/crates/outbound/src/egress.rs	same_origin	shell	Compares the parsed scheme, host and port without the request path or query.
 rust/crates/outbound/src/egress.rs	uri	shell	spells the parts of an admitted destination as a URI; the http crate refuses a bad one
 rust/crates/outbound/src/errors.rs	failure_kind	shell	Projects the transport error variant without its diagnostic payload.
 rust/crates/outbound/src/errors.rs	outbound	shell	Binds the report from classify to a typed anomaly and preserves the original message.
@@ -25324,64 +25318,53 @@ rust/crates/outbound/src/grpc.rs	loopback	shell	Supplies the socket loopback fla
 rust/crates/outbound/src/grpc.rs	of	shell	Passes path and query facts to grpc_origin_admitted before constructing the origin pool.
 rust/crates/outbound/src/grpc.rs	tls	shell	Rejects URL fragments before parsing and delegates HTTPS and verified transport admission to grpc_tls_admitted.
 rust/crates/outbound/src/grpc.rs	tls_at	shell	Delegates direct dial admission to grpc_address_admitted and wires the injected network, TLS name, HTTP/2 and wall clock.
-rust/crates/outbound/src/http_client.rs	admit_origin	shell	admit_url decides; open callees: admit_url (outbound/src/infrastructure.rs)
-rust/crates/outbound/src/http_client.rs	apply_http_auth	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_client.rs	box_body	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_client.rs	build_external_headers	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_client.rs	collect	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_client.rs	execute	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_client.rs	fmt	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_client.rs	admit_origin	shell	Delegates admission to Infrastructure::admit_url and discards the returned pool.
+rust/crates/outbound/src/http_client.rs	apply_http_auth	shell	Encodes the chosen authentication scheme and inserts its validated Authorization header.
+rust/crates/outbound/src/http_client.rs	build_external_headers	shell	Parses caller headers and applies authentication and destination authority.
+rust/crates/outbound/src/http_client.rs	collect	shell	Copies status, textual headers and response bytes into the external response, using an empty value for non-text headers.
+rust/crates/outbound/src/http_client.rs	execute	shell	Checks security, constructs the request and uses the granted pool with the request limits and memory budget.
+rust/crates/outbound/src/http_client.rs	fmt	shell	Renders the authentication variant and Basic user name without credentials.
 rust/crates/outbound/src/http_client.rs	for_origin	shell	Clones the pooled client returned by infrastructure URL admission.
-rust/crates/outbound/src/http_client.rs	json	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_client.rs	json	shell	Serializes JSON into a response and translates serializer errors.
 rust/crates/outbound/src/http_client.rs	pool	shell	Checks the destination grant and delegates TLS identity to http_client_w47_step::admits_server_name before wiring the origin dialer.
-rust/crates/outbound/src/http_client.rs	request_uri	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_client.rs	send	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_client.rs	send_metadata	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_client.rs	set_authority	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_client.rs	stream	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_client.rs	stream_aws	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_client.rs	stream_body	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_client.rs	stream_metadata	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_client.rs	stream_origin	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_client.rs	validate_external_security	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_stream.rs	as_ref	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_stream.rs	bytes	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_stream.rs	charge	shell	the budget decides; a refusal ends the stream through fail
-rust/crates/outbound/src/http_stream.rs	chunk	shell	reads one chunk and passes it to charge; open callees: read_data (this file), charge (this file)
-rust/crates/outbound/src/http_stream.rs	frame	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_stream.rs	json	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_stream.rs	new	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_stream.rs	read_data	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_stream.rs	release_if_complete	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_stream.rs	response_too_large	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/http_stream.rs	text	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/infrastructure.rs	address	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/infrastructure.rs	admit_metadata	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/infrastructure.rs	admit_url	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/infrastructure.rs	check_host	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/infrastructure.rs	check_ip	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_client.rs	request_uri	shell	Parses the origin-form path and query with a root path for an absent target.
+rust/crates/outbound/src/http_client.rs	send	shell	Collects the response of the bounded infrastructure stream.
+rust/crates/outbound/src/http_client.rs	send_metadata	shell	Uses the typed metadata grant and drives the non-pooled HTTP connection and bounded read under one timeout.
+rust/crates/outbound/src/http_client.rs	set_authority	shell	Parses the admitted HTTP authority into the Host header.
+rust/crates/outbound/src/http_client.rs	stream	shell	Obtains the admitted pool and sends with timeout and size limit before reserving response memory.
+rust/crates/outbound/src/http_client.rs	validate_external_security	shell	Uses scheme_matches_security and passes the presence of authentication or authorization headers to require_tls_for_password.
+rust/crates/outbound/src/http_stream.rs	as_ref	shell	Borrows the charged bytes while retaining their reservation.
+rust/crates/outbound/src/http_stream.rs	bytes	shell	Returns the buffered body or empty bytes for an absent body.
+rust/crates/outbound/src/http_stream.rs	chunk	shell	Takes the single buffered body from the stream.
+rust/crates/outbound/src/http_stream.rs	json	shell	Decodes the buffered bytes as JSON and translates decoder errors.
+rust/crates/outbound/src/http_stream.rs	new	shell	Reserves the nonempty body size with the memory budget and binds the reservation to the bytes owner.
+rust/crates/outbound/src/http_stream.rs	text	shell	Decodes the buffered bytes with lossy UTF-8 conversion.
+rust/crates/outbound/src/infrastructure.rs	address	shell	Builds the fixed socket for the selected metadata service.
+rust/crates/outbound/src/infrastructure.rs	admit_metadata	shell	Checks that the typed target belongs to the configured metadata service.
+rust/crates/outbound/src/infrastructure.rs	admit_url	shell	Parses and checks the host and looks up the configured pool by same_origin.
+rust/crates/outbound/src/infrastructure.rs	check_host	shell	Applies the configured host policy to the destination.
 rust/crates/outbound/src/infrastructure.rs	configured	shell	States the egress policy of a configured host: that host alone, with private, loopback and plaintext access
-rust/crates/outbound/src/infrastructure.rs	connect_metadata	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/infrastructure.rs	metadata	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/infrastructure.rs	new	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/refresh.rs	from	shell	Reads the provider wall time in microseconds for the lifetime step.
-rust/crates/outbound/src/refresh.rs	get_or_refresh	shell	cached, replacement and fallback of refresh_step decide under the refresh lock; reads the clock and calls the provider
-rust/crates/outbound/src/refresh.rs	micros	shell	Supplies the duration in microseconds to the bounded margin conversion.
-rust/crates/outbound/src/refresh.rs	read_again_after	shell	Samples the credential clock and passes the file lifetime to life_step::of_file.
-rust/crates/outbound/src/security.rs	build_rustls_config	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/security.rs	eq	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/security.rs	fmt	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/infrastructure.rs	connect_metadata	shell	Dials the fixed service address with the supplied timeout.
+rust/crates/outbound/src/infrastructure.rs	metadata	shell	Uses metadata_path_valid and constructs a target from the configured service socket.
+rust/crates/outbound/src/infrastructure.rs	new	shell	Validates endpoint trust via infrastructure_security_admitted or builds the pools after rejecting duplicate origins.
+rust/crates/outbound/src/refresh.rs	from	shell	Projects the optional provider expiry into microseconds for refresh_step::lifetime.
+rust/crates/outbound/src/refresh.rs	get_or_refresh	shell	Holds the refresh lock across the provider call and delegates hits, replacement and fallback to refresh_step.
+rust/crates/outbound/src/refresh.rs	micros	shell	Projects the duration into microseconds for refresh_step::margin_micros to saturate.
+rust/crates/outbound/src/refresh.rs	read_again_after	shell	Samples the injected wall clock and passes the unstated expiry and TTL to life_step::of_file.
+rust/crates/outbound/src/security.rs	build_rustls_config	shell	Requires verified TLS and builds the rustls config and server name from the selected identity.
+rust/crates/outbound/src/security.rs	eq	shell	Compares the certificate chain and key bytes of two client identities.
+rust/crates/outbound/src/security.rs	fmt	shell	Reports certificate count and redacts the private key.
 rust/crates/outbound/src/security.rs	foundation	shell	gives none for plaintext; otherwise hands each pinned anchor and the client identity to the foundation, and refuses an anchor that it does not take
-rust/crates/outbound/src/security.rs	from_pem	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/security.rs	is_verified_tls	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/security.rs	new	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/security.rs	require_tls_for_password	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/timeout.rs	from	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/timeout.rs	from_millis	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/timeout.rs	from_secs	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/timeout.rs	new	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/timeout.rs	of_secs	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
-rust/crates/outbound/src/timeout.rs	try_from	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/security.rs	from_pem	shell	Decodes and validates the PEM roots before constructing the anchor set.
+rust/crates/outbound/src/security.rs	is_verified_tls	shell	Projects the VerifiedTls variant tag.
+rust/crates/outbound/src/security.rs	new	shell	Checks the certificate count with trust_anchors_non_empty before storing the roots.
+rust/crates/outbound/src/security.rs	require_tls_for_password	shell	Applies secret_requires_tls and reports a typed TLS refusal.
+rust/crates/outbound/src/timeout.rs	from	shell	Encodes a timeout as milliseconds saturated to the unsigned wire range.
+rust/crates/outbound/src/timeout.rs	from_millis	shell	Converts milliseconds to Duration for NonZeroTimeout::new.
+rust/crates/outbound/src/timeout.rs	from_secs	shell	Converts seconds to Duration for NonZeroTimeout::new.
+rust/crates/outbound/src/timeout.rs	new	shell	Applies timeout_duration_valid to the duration components before wrapping the value.
+rust/crates/outbound/src/timeout.rs	of_secs	shell	Converts an already nonzero seconds value into a duration.
+rust/crates/outbound/src/timeout.rs	try_from	shell	Delegates millisecond decoding to from_millis.
 rust/crates/pg-codec/src/arrays.rs	integer	shell	takes one big-endian word and advances the input slice
 rust/crates/pg-codec/src/arrays.rs	parse_text_bounds	shell	parses optional bounds and delegates count and range checks to codec_step and float_array_step
 rust/crates/pg-codec/src/arrays.rs	read_count	shell	reads the binary header and applies the header verdict and validated NULL flag
