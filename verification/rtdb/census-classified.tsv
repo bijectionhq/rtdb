@@ -11145,7 +11145,7 @@ rust/crates/embedded/src/database.rs	keeps_itself_up	shell	only a database in a 
 rust/crates/embedded/src/database.rs	limited	shell	sets the image limit of the local database
 rust/crates/embedded/src/database.rs	new	shell	starts a configuration from the identity, the key, the default image limit and the ports of the host
 rust/crates/embedded/src/database.rs	of_key	shell	hashes the key under its own domain and takes the first half as the identity
-rust/crates/embedded/src/database.rs	open	shell	opens the site, its log and the database over it, or names the configuration of a key
+rust/crates/embedded/src/database.rs	open	shell	Opens the selected site and installation log, then passes the log, database ID and key to LocalDatabase::from_log.
 rust/crates/embedded/src/database.rs	open_at	shell	database_w33_step::image_admitted and opening decide; the recipe opens or creates
 rust/crates/embedded/src/database.rs	open_local	shell	names the directory to open_at
 rust/crates/embedded/src/database.rs	open_memory	shell	names the simulation to open_at
@@ -11188,7 +11188,7 @@ rust/crates/embedded/src/reference.rs	replay_control	shell	passes the replay cut
 rust/crates/embedded/src/reference.rs	restore	shell	forwards the restore cap and time to the memory database
 rust/crates/embedded/src/reference.rs	submit	shell	forwards the submission, principal, scope and time to the memory database
 rust/crates/embedded/src/reference.rs	verdict	shell	maps the memory database witness verdict to the invalidation version or the next recheck time
-rust/crates/embedded/src/reference.rs	watch	shell	wraps the held witness registered for the sealed answer, recipe and scope
+rust/crates/embedded/src/reference.rs	watch	shell	Registers the query dependency with the supplied scope as an unpositioned witness and wraps the result.
 rust/crates/embedded/src/reference.rs	witness_time	shell	forwards the witnessed time to the local writer
 rust/crates/embedded/src/registered.rs	checkpoint_host_bytes	shell	hands on the bound that the projection of the host states
 rust/crates/embedded/src/registered.rs	compact	shell	asks the directory for a checkpoint and hands its result to finish
@@ -11253,7 +11253,7 @@ rust/crates/embedded/src/session.rs	apply_schema	shell	one call of the shared sc
 rust/crates/embedded/src/session.rs	arrow_page	shell	hands the scan to scan_page
 rust/crates/embedded/src/session.rs	asked	shell	names each place of a read for session_step
 rust/crates/embedded/src/session.rs	basis_ahead	shell	names one refusal
-rust/crates/embedded/src/session.rs	bind	shell	reads the identity of the database and opens its lock and its wake
+rust/crates/embedded/src/session.rs	bind	shell	Installs the database lock and turn signal and starts upkeep when the database reports that it keeps itself up.
 rust/crates/embedded/src/session.rs	broken	shell	names one fault
 rust/crates/embedded/src/session.rs	changes	shell	waits for a turn between two looks at the changes
 rust/crates/embedded/src/session.rs	code_of	shell	Names the public code of each session_step fault. The decision about an unknown outcome stays in may_be_decided.
@@ -11272,7 +11272,7 @@ rust/crates/embedded/src/session.rs	fund	shell	a join has no bound here but its 
 rust/crates/embedded/src/session.rs	head	shell	Reads the simulator’s current cut under the database lock.
 rust/crates/embedded/src/session.rs	held	shell	runs one look under the lock
 rust/crates/embedded/src/session.rs	is_erase_pending	shell	Queries the database under the lock and maps storage errors.
-rust/crates/embedded/src/session.rs	join	shell	puts the rest of a commit behind its first part
+rust/crates/embedded/src/session.rs	join	shell	Holds the database at the requested cut for a join read. For change pages, appends event groups according to session_w40_step::continues_commit.
 rust/crates/embedded/src/session.rs	keep_up	shell	keeps the database up under its lock and wakes who follows it
 rust/crates/embedded/src/session.rs	looked_up	shell	reads under the lock at the cut that session_step names, and only a recorded read wakes followers
 rust/crates/embedded/src/session.rs	lookup	shell	Checks the log and follows the snapshot’s retry_route under one turn. Only a retained key goes to submit.
@@ -11285,7 +11285,7 @@ rust/crates/embedded/src/session.rs	place	shell	Translates Read and Durable one 
 rust/crates/embedded/src/session.rs	query_join	shell	one call of join
 rust/crates/embedded/src/session.rs	raise_floor	shell	runs one turn that raises the floor
 rust/crates/embedded/src/session.rs	read	shell	Delegates to read_bounded with the full host allocation.
-rust/crates/embedded/src/session.rs	read_bounded	shell	Pairs answers from looked_up with their observations and encodes continuations for the client.
+rust/crates/embedded/src/session.rs	read_bounded	shell	Pairs each answer with its optional query dependency and encodes continuations for the client.
 rust/crates/embedded/src/session.rs	read_options	shell	names the witness that the request asks for
 rust/crates/embedded/src/session.rs	rebuild	shell	takes the version that every end of a feed names
 rust/crates/embedded/src/session.rs	release	shell	Forwards the pin ID to release_pin and returns its result.
