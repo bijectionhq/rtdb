@@ -5652,6 +5652,10 @@
       "status": "unproved"
     },
     {
+      "id": "verus/ended_node",
+      "status": "unproved"
+    },
+    {
       "id": "verus/ended_page",
       "status": "unproved"
     },
@@ -7157,6 +7161,10 @@
     },
     {
       "id": "verus/polygon_regions",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/pool_custody",
       "status": "unproved"
     },
     {

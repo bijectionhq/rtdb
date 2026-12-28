@@ -126,10 +126,7 @@ impl BoxRegion {
         // meridian again and has no width.
         let parts: Vec<_> = self.parts().into_iter().filter(|(west, east)| west < east).collect();
         let (kind, coords) = match predicates_step::box_shape(self.south == self.north, self.one_meridian() || self.is_pole()) {
-            BoxShape::Point => {
-                let longitude = if self.is_pole() { 0.0 } else { self.west };
-                (Kind::Point, Coords::Point([longitude, self.south]))
-            },
+            BoxShape::Point => (Kind::Point, Coords::Point(self.place())),
             BoxShape::Parallel => {
                 let lines = parts.into_iter().map(|(west, east)| parallel(self.south, west, east)).collect();
                 (Kind::MultiLineString, Coords::Lines(lines))
@@ -143,6 +140,11 @@ impl BoxRegion {
             },
         };
         Geometry::new(kind, coords, crate::GeometrySpace::wgs84_xy())
+    }
+
+    /// The one position of a box without width or height; a pole is written at longitude 0.
+    fn place(self) -> Pos {
+        [if self.is_pole() { 0.0 } else { self.west }, self.south]
     }
 
     fn is_pole(self) -> bool {

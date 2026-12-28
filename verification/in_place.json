@@ -64063,6 +64063,7 @@
         "rtdb_geometry::extent_step::widens": "rust/crates/geometry/src/extent_step.rs",
         "rtdb_geometry::extent_step::names_pole": "rust/crates/geometry/src/extent_step.rs",
         "rtdb_geometry::extent_step::still_holds": "rust/crates/geometry/src/extent_step.rs",
+        "rtdb_geometry::extent_step::drawn_band": "rust/crates/geometry/src/extent_step.rs",
         "rtdb_geometry::line_step::is_fraction": "rust/crates/geometry/src/line_step.rs",
         "rtdb_geometry::line_step::end_of": "rust/crates/geometry/src/line_step.rs",
         "rtdb_geometry::line_step::lies_on": "rust/crates/geometry/src/line_step.rs",
@@ -67513,6 +67514,13 @@
           "find": "{ held && left }",
           "replace": "{ held || left }",
           "defect": "A pole in a hole counts as inside."
+        },
+        "a_shell_without_its_hole_is_a_band": {
+          "function": "rtdb_geometry::extent_step::drawn_band",
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "2 if west && hole_east && rises",
+          "replace": "2 if west && rises",
+          "defect": "A polygon whose second ring does not start at 180 is a drawn band."
         },
         "a_fraction_below_zero": {
           "function": "rtdb_geometry::line_step::is_fraction",
