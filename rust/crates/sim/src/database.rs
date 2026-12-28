@@ -13,7 +13,7 @@ use tokio::sync::watch;
 
 use crate::{
     clock::{SimClock, SimWall}, faults::{FaultProfile, PerMille}, handle::SimHandle, link::{self, Lost},
-    trace::{Call, Effect, EffectKind, EffectTrace, follow_effect, link_effect, power_effect, restart_effect},
+    trace::{Call, Effect, EffectKind, EffectTrace, crash_effect, follow_effect, link_effect, power_effect, restart_effect},
 };
 
 /// The streams that the seed is split into, so that a change to one draw leaves the others as they were.
@@ -303,8 +303,8 @@ impl FaultController {
 
     fn link(&self, cut: bool) {
         let mut state = self.machine.state.lock();
-        state.cut = cut;
-        self.machine.record(&mut state, link_effect(cut));
+        let kind = link_effect(&mut state.cut, cut);
+        self.machine.record(&mut state, kind);
         self.machine.turned.send_replace(());
     }
 
@@ -315,10 +315,10 @@ impl FaultController {
         let profile = state.faults.disk;
         // The database would tidy up when it is dropped, and nothing that it does after the crash may last.
         machine.disk.set_faults(profile.at_crash().on_disk());
-        state.running = None;
+        let kind = crash_effect(&mut state.running);
         machine.disk.set_faults(profile.on_disk());
         machine.disk.crash();
-        machine.record(&mut state, EffectKind::Crashed);
+        machine.record(&mut state, kind);
         machine.turned.send_replace(());
     }
 

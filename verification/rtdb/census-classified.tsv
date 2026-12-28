@@ -31134,7 +31134,7 @@ rust/crates/sim/src/database.rs	advance	shell	Forwards the duration to the virtu
 rust/crates/sim/src/database.rs	below	shell	Supplies a seeded draw and the duration in microseconds to link::delay_micros and wraps the result as a duration.
 rust/crates/sim/src/database.rs	call	shell	Under the machine lock, samples losses only after link::connected, records link::missed on rejection or link::observed after work, then wakes followers before delivery.
 rust/crates/sim/src/database.rs	calm	shell	Installs FaultProfile::calm through set_profile.
-rust/crates/sim/src/database.rs	crash	shell	Installs DiskFaults::at_crash during session drop, restores the configured rates, crashes the disk and notifies followers.
+rust/crates/sim/src/database.rs	crash	shell	Applies trace::crash_effect under DiskFaults::at_crash, restores the configured rates and crashes the disk before recording the event and waking followers.
 rust/crates/sim/src/database.rs	cut_link	shell	Sends the cut command through the controller's link operation.
 rust/crates/sim/src/database.rs	disk_holds	shell	Forwards the byte probe to the simulated disk.
 rust/crates/sim/src/database.rs	draw	shell	Fills the request name from caller entropy and maps a failed read to the typed unavailable anomaly.
@@ -31145,7 +31145,7 @@ rust/crates/sim/src/database.rs	happens	shell	Draws only when link::needs_draw r
 rust/crates/sim/src/database.rs	head	shell	Reads the running session's head under the state lock and projects its version when available.
 rust/crates/sim/src/database.rs	heal_link	shell	Sends the heal command through the controller's link operation.
 rust/crates/sim/src/database.rs	limit_disk	shell	Sets the simulated capacity and records the supplied limit.
-rust/crates/sim/src/database.rs	link	shell	Updates the cut flag under the machine lock, records trace::link_effect and wakes followers.
+rust/crates/sim/src/database.rs	link	shell	Applies trace::link_effect to the cut flag under the machine lock, records its event and wakes followers.
 rust/crates/sim/src/database.rs	new	shell	Binds the supplied seed to the calm profile, default epoch and one millisecond call duration.
 rust/crates/sim/src/database.rs	notice_power_loss	shell	Passes the disk power reading and session slot to trace::power_effect and records its event when present.
 rust/crates/sim/src/database.rs	open	shell	Wires seeded ports, virtual clock, memory disk and turn notifications, opening the embedded session with the requested absence policy before enabling faults.

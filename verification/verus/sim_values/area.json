@@ -39,7 +39,8 @@
     "proof::trace::power_effect": "rust/crates/sim/src/trace.rs",
     "proof::trace::restart_effect": "rust/crates/sim/src/trace.rs",
     "proof::clock_step::wake_boundary": "rust/crates/sim/src/clock/step.rs",
-    "proof::Duration::as_nanos": "verification/verus/sim_values/proof.rs"
+    "proof::Duration::as_nanos": "verification/verus/sim_values/proof.rs",
+    "proof::trace::crash_effect": "rust/crates/sim/src/trace.rs"
   },
   "controls": {
     "sim_new": {
@@ -540,8 +541,8 @@
       "mutate": [
         {
           "file": "rust/crates/sim/src/trace.rs",
-          "find": "*running = None;",
-          "replace": ""
+          "find": "        *running = None;\n        Some(EffectKind::LostPower)",
+          "replace": "        Some(EffectKind::LostPower)"
         }
       ],
       "expect": [
@@ -684,6 +685,57 @@
         {
           "file": "rust/crates/sim/src/clock/step.rs",
           "function": "registration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_link_state": {
+      "defect": "Reports a link change without updating reachability.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "    *current = cut;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "link_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_crash_session": {
+      "defect": "Reports a crash while leaving a live session installed.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "    *running = None;\n    EffectKind::Crashed",
+          "replace": "    EffectKind::Crashed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "crash_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_crash_event": {
+      "defect": "Conflates a forced crash with power loss during a call.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "    EffectKind::Crashed\n}",
+          "replace": "    EffectKind::LostPower\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "crash_effect",
           "category": "postcondition not satisfied"
         }
       ]

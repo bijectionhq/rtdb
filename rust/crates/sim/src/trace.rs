@@ -73,10 +73,26 @@ pub struct Effect {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if cut { EffectKind::LinkCut } else { EffectKind::LinkHealed },
+    ensures
+        *final(current) == cut,
+        (out == EffectKind::LinkHealed) <==> crate::link::can_reach(*final(current), true),
+        out == if cut { EffectKind::LinkCut } else { EffectKind::LinkHealed },
 ))]
-pub(crate) fn link_effect(cut: bool) -> EffectKind {
+pub(crate) fn link_effect(current: &mut bool, cut: bool) -> EffectKind {
+    *current = cut;
     if cut { EffectKind::LinkCut } else { EffectKind::LinkHealed }
+}
+
+/// Stop the session while the crash profile still prevents durable cleanup.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        *final(running) == None,
+        !crate::link::can_reach(false, final(running).is_some()),
+        out == EffectKind::Crashed,
+))]
+pub(crate) fn crash_effect<T>(running: &mut Option<T>) -> EffectKind {
+    *running = None;
+    EffectKind::Crashed
 }
 
 /// The session stops before the power loss is recorded.
@@ -207,9 +223,25 @@ mod tests {
     }
 
     #[test]
+    fn a_crash_stops_the_session_even_if_the_link_is_healed() {
+        let mut running = Some(7);
+        let mut cut = true;
+        assert_eq!(crash_effect(&mut running), EffectKind::Crashed);
+        assert_eq!(link_effect(&mut cut, false), EffectKind::LinkHealed);
+        assert_eq!(crate::link::connected(cut, running), Err(crate::link::Lost::Unreachable));
+        assert_eq!(crash_effect(&mut running), EffectKind::Crashed);
+        assert_eq!(running, None);
+    }
+
+    #[test]
     fn link_events_name_the_resulting_state() {
-        assert_eq!(link_effect(true), EffectKind::LinkCut);
-        assert_eq!(link_effect(false), EffectKind::LinkHealed);
+        let mut cut = false;
+        assert_eq!(link_effect(&mut cut, true), EffectKind::LinkCut);
+        assert!(cut);
+        assert_eq!(link_effect(&mut cut, true), EffectKind::LinkCut);
+        assert!(cut);
+        assert_eq!(link_effect(&mut cut, false), EffectKind::LinkHealed);
+        assert!(!cut);
     }
 
     #[test]

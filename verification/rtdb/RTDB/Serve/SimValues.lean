@@ -29,6 +29,11 @@ theorem samples_iff_possible (chance : Nat) : samples chance ↔ ∃ draw, injec
 
 def reachable (cut running : Bool) : Prop := running = true ∧ cut = false
 
+/-- Healing the link cannot replace a stopped session, and a restart cannot heal a cut. -/
+theorem independent_barriers (cut running : Bool) :
+    reachable cut running ↔ reachable cut true ∧ reachable false running := by
+  cases cut <;> cases running <;> simp [reachable]
+
 def stillRunning (running lostPower : Bool) : Prop :=
   running = true ∧ lostPower = false
 
