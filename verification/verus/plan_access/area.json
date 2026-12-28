@@ -5,6 +5,7 @@
     "rust/crates/query/src/scan_admission/identity.rs",
     "rust/crates/plan/src/physical.rs",
     "rust/crates/plan/src/side_index.rs",
+    "rust/crates/plan/src/side_index/spatial_step.rs",
     "rust/crates/plan/src/rules/membership.rs"
   ],
   "flags": [
