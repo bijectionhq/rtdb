@@ -50,6 +50,7 @@
     "proof::histories_step::before_erase": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
     "proof::histories_step::resident": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
     "proof::histories_step::first_identity": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
+    "proof::physical_step::needs_masking": "rust/crates/reclaim/src/physical_step.rs",
     "proof::physical_step::past_deadline": "rust/crates/reclaim/src/physical_step.rs",
     "proof::physical_step::met_deadline": "rust/crates/reclaim/src/physical_step.rs",
     "proof::physical_step::late_evidence": "rust/crates/reclaim/src/physical_step.rs",
@@ -664,6 +665,40 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs",
           "function": "first_identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mask_zero_without_mark": {
+      "defect": "Treats the missing mark as position zero and skips the first erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "find": "(Some(_), None) => true,",
+          "replace": "(Some(newest), None) => newest > 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "function": "needs_masking",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mask_equal_position": {
+      "defect": "Requires a second pass for an entry already covered by the mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "find": "=> newest > masked,",
+          "replace": "=> newest >= masked,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "function": "needs_masking",
           "category": "postcondition not satisfied"
         }
       ]

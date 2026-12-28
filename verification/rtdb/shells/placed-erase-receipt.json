@@ -22,7 +22,15 @@
       ],
       "require": {
         "retirement uses the minimum timestamp for an elapsed deadline only": "match\\s+deadline\\s*\\{\\s*EraseBy::Passed\\s*=>\\s*Some\\(Timestamp::MIN\\),\\s*EraseBy::Due\\(deadline\\)\\s*=>\\s*Some\\(deadline\\),\\s*EraseBy::Unknown\\s*=>\\s*None,\\s*\\}",
-        "fresh masking compares the latest entry to the mark": "pub\\s+fn\\s+needs_masking\\(newest_entry:\\s+Option<u64>,\\s+masked_through:\\s+Option<u64>\\)\\s+\\->\\s+bool\\s+\\{\\s+newest_entry\\s+>\\s+masked_through\\s+\\}"
+        "the public masking check is the contracted physical step": "pub\\s+use\\s+physical_step::needs_masking;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim/src/physical_step.rs"
+      ],
+      "require": {
+        "fresh masking compares the latest entry to the mark": "fn\\s+needs_masking\\(newest_entry:\\s*Option<u64>,\\s*masked_through:\\s*Option<u64>\\)\\s*->\\s*bool\\s*\\{\\s*match\\s*\\(newest_entry,\\s*masked_through\\)\\s*\\{\\s*\\(None,\\s*_\\)\\s*=>\\s*false,\\s*\\(Some\\(_\\),\\s*None\\)\\s*=>\\s*true,\\s*\\(Some\\(newest\\),\\s*Some\\(masked\\)\\)\\s*=>\\s*newest\\s*>\\s*masked,\\s*\\}\\s*\\}"
       }
     },
     {

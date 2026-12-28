@@ -29526,7 +29526,6 @@ rust/crates/reclaim/src/outside.rs	unsettled	shell	Ends a walk with the first da
 rust/crates/reclaim/src/physical.rs	classify_deadline_incident	shell	maps the public verdict to the finding and supplies the registered incident tags
 rust/crates/reclaim/src/physical.rs	judge_deadline	shell	converts witness timestamps to bounds and translates the landing finding to a deadline verdict
 rust/crates/reclaim/src/physical.rs	metric	shell	dispatches the generated incident variants to their registered metric names
-rust/crates/reclaim/src/physical.rs	needs_masking	shell	compares the two optional ledger marks in their native order as required by the erase receipt
 rust/crates/reclaim/src/physical.rs	retirement_deadline	shell	translates the three folded deadline variants into the retirement timestamp required by the erase receipt
 rust/crates/reclaim/src/plaintext_hold.rs	fits	shell	passes the full nanosecond period and place to fits_nanos
 rust/crates/reclaim/src/reach.rs	add_cold_manifest_for_birth	shell	inserts the manifest and references into the historical walk

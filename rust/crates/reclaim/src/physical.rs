@@ -12,6 +12,7 @@ use crate::evidence::Witness;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod physical_step;
 use physical_step as step;
+pub use physical_step::needs_masking;
 
 /// Non-empty puncture plan decided by [`crate::PunctureScope::decide`]; never `Keep` and never empty (Pass D §5.12, N24).
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -106,11 +107,6 @@ pub fn classify_deadline_incident(verdict: DeadlineVerdict) -> Option<IncidentKi
     step::incident(finding, IncidentKind::PunctureLate, IncidentKind::PunctureUnjudged)
 }
 
-/// Whether a newer erase ledger entry exists above a database's current masking mark.
-pub fn needs_masking(newest_entry: Option<u64>, masked_through: Option<u64>) -> bool {
-    newest_entry > masked_through
-}
-
 /// The retirement deadline for a folded erase: `Timestamp::MIN` if its legal deadline has elapsed,
 /// its open deadline if still due, or `None` when unknown.
 pub fn retirement_deadline(deadline: rtdb_value::coord::EraseBy) -> Option<Timestamp> {
@@ -125,6 +121,16 @@ pub fn retirement_deadline(deadline: rtdb_value::coord::EraseBy) -> Option<Times
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn masking_requires_an_entry_strictly_beyond_any_existing_mark() {
+        assert!(!needs_masking(None, None));
+        assert!(!needs_masking(None, Some(0)));
+        assert!(needs_masking(Some(0), None));
+        assert!(!needs_masking(Some(0), Some(0)));
+        assert!(!needs_masking(Some(1), Some(2)));
+        assert!(needs_masking(Some(u64::MAX), Some(u64::MAX - 1)));
+    }
 
     #[test]
     fn deadline_judgement_uses_only_witness_bounds() {

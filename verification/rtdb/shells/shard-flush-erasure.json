@@ -32,7 +32,15 @@
         "rust/crates/reclaim/src/physical.rs"
       ],
       "require": {
-        "an erase needs masking past a mark iff its newest entry is above it": "pub\\s+fn\\s+needs_masking\\(newest_entry:\\s*Option<u64>,\\s*masked_through:\\s*Option<u64>\\)\\s*->\\s*bool\\s*\\{\\s*newest_entry\\s*>\\s*masked_through\\s*\\}"
+        "the public masking check is the contracted physical step": "pub\\s+use\\s+physical_step::needs_masking;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim/src/physical_step.rs"
+      ],
+      "require": {
+        "an erase needs masking past a mark iff its newest entry is above it": "fn\\s+needs_masking\\(newest_entry:\\s*Option<u64>,\\s*masked_through:\\s*Option<u64>\\)\\s*->\\s*bool\\s*\\{\\s*match\\s*\\(newest_entry,\\s*masked_through\\)\\s*\\{\\s*\\(None,\\s*_\\)\\s*=>\\s*false,\\s*\\(Some\\(_\\),\\s*None\\)\\s*=>\\s*true,\\s*\\(Some\\(newest\\),\\s*Some\\(masked\\)\\)\\s*=>\\s*newest\\s*>\\s*masked,\\s*\\}\\s*\\}"
       }
     },
     {

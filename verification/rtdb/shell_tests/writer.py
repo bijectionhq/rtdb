@@ -2596,7 +2596,7 @@ class WriterShellTests(ShellCase):
             ("masked_under merges a mark into the database's unrooted mark by its earliest",
              "Some(unrooted) => unrooted.earliest(mark),", "Some(_) => mark.clone(),"),
             ("an erase needs masking past a mark iff its newest entry is above it",
-             "newest_entry > masked_through", "newest_entry > masked_through && false"),
+             "newest > masked,", "newest >= masked,"),
             ("at N = 1 today's cut masks its upload under the ledgers it read and holds their mark",
              "erasure.refresh_ledgers_now().await?;\n        erasure.resolve_family_erasures().await?;",
              "erasure.resolve_family_erasures().await?;"),

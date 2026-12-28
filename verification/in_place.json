@@ -87382,6 +87382,7 @@
         "rtdb_reclaim::physical::physical_step::landing": "rust/crates/reclaim/src/physical_step.rs",
         "rtdb_reclaim::physical::physical_step::late_evidence": "rust/crates/reclaim/src/physical_step.rs",
         "rtdb_reclaim::physical::physical_step::met_deadline": "rust/crates/reclaim/src/physical_step.rs",
+        "rtdb_reclaim::physical::physical_step::needs_masking": "rust/crates/reclaim/src/physical_step.rs",
         "rtdb_reclaim::physical::physical_step::owes_incident": "rust/crates/reclaim/src/physical_step.rs",
         "rtdb_reclaim::physical::physical_step::past_deadline": "rust/crates/reclaim/src/physical_step.rs",
         "rtdb_reclaim::physical::physical_step::proven_late": "rust/crates/reclaim/src/physical_step.rs",
@@ -87845,6 +87846,20 @@
           "file": "rust/crates/reclaim/src/physical_step.rs",
           "find": "    upper <= by\n",
           "replace": "    upper < by\n"
+        },
+        "mask_zero_without_mark": {
+          "function": "rtdb_reclaim::physical::physical_step::needs_masking",
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "find": "(Some(_), None) => true,",
+          "replace": "(Some(newest), None) => newest > 0,",
+          "defect": "Treats the missing mark as position zero and skips the first erase."
+        },
+        "mask_equal_position": {
+          "function": "rtdb_reclaim::physical::physical_step::needs_masking",
+          "file": "rust/crates/reclaim/src/physical_step.rs",
+          "find": "=> newest > masked,",
+          "replace": "=> newest >= masked,",
+          "defect": "Requires a second pass for an entry already covered by the mark."
         },
         "w24_c11_physical_owes_incident": {
           "function": "rtdb_reclaim::physical::physical_step::owes_incident",
