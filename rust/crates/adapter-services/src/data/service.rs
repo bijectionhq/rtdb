@@ -1982,7 +1982,7 @@ mod tests {
     use super::*;
     use crate::protocol::status::unmet_requirement_status;
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_grpc::deadline::GRPC_TIMEOUT_HEADER;
+    use rtdb_wire::grpc::TIMEOUT_HEADER;
 
     #[test]
     fn only_a_bare_head_read_opens_the_clock_window() {
@@ -3416,7 +3416,7 @@ mod tests {
         let deadline = monotonic.now().saturating_add(Duration::from_secs(2));
         let forwarded = relayed_with_deadline(&metadata, (), monotonic.as_ref(), Some(deadline), RefusalEffect::NotApplied).unwrap();
         assert_eq!(forwarded.metadata().get(TRAFFIC_LANE_HEADER).unwrap(), "bulk");
-        assert!(forwarded.metadata().contains_key(GRPC_TIMEOUT_HEADER));
+        assert!(forwarded.metadata().contains_key(TIMEOUT_HEADER));
 
         let expired = monotonic.now();
         let err = relayed_with_deadline(&metadata, (), monotonic.as_ref(), Some(expired), RefusalEffect::NotApplied).unwrap_err();
@@ -3529,7 +3529,7 @@ mod tests {
         let mut req = http::Request::builder().uri("/rtdb.v1.Rtdb/Query").body(Body::empty()).unwrap();
         req.headers_mut().insert("authorization", "Basic cnRkYjo=".parse().unwrap());
         if let Some(timeout) = timeout {
-            req.headers_mut().insert(GRPC_TIMEOUT_HEADER, timeout.parse().unwrap());
+            req.headers_mut().insert(TIMEOUT_HEADER, timeout.parse().unwrap());
         }
         req.extensions_mut().insert(RequestOrigin {
             remote: Some(std::net::SocketAddr::from(([127, 0, 0, 1], 9))),

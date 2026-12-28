@@ -18,11 +18,10 @@ use bytes::Bytes;
 use http_body::{Frame, SizeHint};
 use bijection_effects::{Monotonic, Pause, Tick};
 use rtdb_value::ending::{Stop, first_limit};
+use rtdb_wire::grpc::TIMEOUT_HEADER;
 use tonic::{Status, body::Body};
 
 use deadline_step::{FrameAction, Stated};
-
-pub const GRPC_TIMEOUT_HEADER: &str = "grpc-timeout";
 
 /// When the head of a request arrived.
 #[derive(Clone, Copy)]
@@ -62,7 +61,7 @@ pub(crate) fn pause(clock: Arc<dyn Monotonic>, duration: Duration) -> Pause<'sta
 }
 
 fn timeout(headers: &http::HeaderMap) -> Result<Option<Duration>, Status> {
-    let mut values = headers.get_all(GRPC_TIMEOUT_HEADER).iter();
+    let mut values = headers.get_all(TIMEOUT_HEADER).iter();
     let first = values.next();
     match deadline_step::stated(first.is_some(), values.next().is_some()) {
         Stated::Never => Ok(None),
@@ -164,7 +163,7 @@ mod tests {
     fn request(timeouts: &[&str]) -> http::Request<Body> {
         let mut request = http::Request::new(Body::empty());
         for timeout in timeouts {
-            request.headers_mut().append(GRPC_TIMEOUT_HEADER, timeout.parse().unwrap());
+            request.headers_mut().append(TIMEOUT_HEADER, timeout.parse().unwrap());
         }
         request
     }

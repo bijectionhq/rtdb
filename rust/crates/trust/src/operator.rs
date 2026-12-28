@@ -27,12 +27,10 @@ pub struct OperatorActor {
 }
 
 impl OperatorActor {
-    #[cfg(feature = "relay")]
-    pub fn from_handshake(operator: &rtdb_identity::CertifiedOperator) -> Self {
-        Self {
-            cell: operator.subject().cell().clone(), name: operator.subject().name().to_owned(),
-            key: operator.key(), not_after: WallTime::from_system_time(operator.not_after()),
-        }
+    /// The operator `name` of `cell`, whose handshake proved `key` under a certificate chain that ends at `not_after`.
+    /// Only the listener that verified that chain may say so.
+    pub fn from_handshake(cell: CellName, name: String, key: KeyDigest, not_after: WallTime) -> Self {
+        Self { cell, name, key, not_after }
     }
 
     #[cfg(any(test, feature = "test-support"))]

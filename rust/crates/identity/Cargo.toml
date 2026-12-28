@@ -10,16 +10,16 @@ publish.workspace = true
 verify = true
 
 [features]
-records = ["dep:rtdb-identity-records", "dep:x509-parser", "dep:rtdb-effects"]
+records = ["dep:rtdb-identity-records", "dep:x509-parser", "dep:rtdb-effects", "dep:rtdb-crypto", "dep:bijection-effects", "dep:uuid"]
 issuance = ["records", "dep:rcgen", "dep:async-trait", "dep:tokio", "dep:tokio-util", "dep:tracing", "dep:time", "dep:zeroize", "dep:rtdb-budget"]
 sim = ["issuance"]
 verus = [
     "logkeeper-contract/verus",
     "logkeeper-pki/verus",
     "rtdb-identity-records?/verus",
-    "bijection-effects/verus",
+    "bijection-effects?/verus",
     "rtdb-budget?/verus",
-    "rtdb-crypto/verus",
+    "rtdb-crypto?/verus",
     "rtdb-domain/verus",
     "rtdb-effects?/verus",
     "rtdb-net/verus",
@@ -30,10 +30,10 @@ verus = [
 logkeeper-contract.workspace = true
 logkeeper-pki.workspace = true
 rtdb-identity-records = { workspace = true, optional = true }
-bijection-effects.workspace = true
+bijection-effects = { workspace = true, optional = true }
 rtdb-budget = { workspace = true, optional = true }
 rtdb-domain.workspace = true
-rtdb-crypto.workspace = true
+rtdb-crypto = { workspace = true, optional = true }
 rtdb-net = { workspace = true, features = ["tls"] }
 rtdb-effects = { workspace = true, optional = true, features = ["host"] }
 rtdb-value.workspace = true
@@ -46,7 +46,7 @@ time = { version = "0.3", optional = true }
 tokio = { workspace = true, optional = true, features = ["macros", "rt", "sync"] }
 tokio-util = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
-uuid.workspace = true
+uuid = { workspace = true, optional = true }
 x509-parser = { version = "0.18", optional = true }
 zeroize = { workspace = true, optional = true }
 

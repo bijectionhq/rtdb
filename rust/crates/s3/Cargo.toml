@@ -10,14 +10,14 @@ publish.workspace = true
 verify = true
 
 [features]
-provider = ["dep:rtdb-outbound"]
+provider = ["dep:rtdb-outbound", "dep:rtdb-storage-encoding", "dep:url"]
 verus = [
     "bijection-object-store/verus",
     "bijection-effects/verus",
     "rtdb-blob/verus",
     "rtdb-identity-records/verus",
     "rtdb-outbound?/verus",
-    "rtdb-storage-encoding/verus",
+    "rtdb-storage-encoding?/verus",
     "rtdb-value/verus",
 ]
 
@@ -27,10 +27,10 @@ bijection-object-store = { workspace = true, features = ["s3"] }
 bijection-effects.workspace = true
 rtdb-blob = { workspace = true, features = ["s3"] }
 rtdb-outbound = { workspace = true, features = ["aws"], optional = true }
-rtdb-storage-encoding.workspace = true
+rtdb-storage-encoding = { workspace = true, optional = true }
 rtdb-value.workspace = true
 serde.workspace = true
-url.workspace = true
+url = { workspace = true, optional = true }
 async-trait.workspace = true
 aws-sdk-s3.workspace = true
 

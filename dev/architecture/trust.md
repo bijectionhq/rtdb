@@ -173,7 +173,7 @@ It counts the same lifetime through a host suspend from before the wall sample, 
 Once a protected read, write, flush or shutdown observes a terminal clock sample, every subsequent I/O poll on that handshake refuses.
 Terminal closure wakes the other I/O direction even if its monotonic timer has yet to reach the deadline.
 `rtdb_identity::network_caps::CellAdmission` admits every Cell peer listener and dialer stream to a `CellChannel` that holds the verified same-cell peer and the handshake's single terminal lifetime; Cell handlers and peer extensions receive only that channel.
-`OperatorAdmission` authenticates a named operator on a separate socket and supplies the certified name, cell, public key digest and chain cutoff to `OperatorActor::from_handshake`.
+`OperatorAdmission` authenticates a named operator on a separate socket and supplies the certified name, cell, public key digest and chain cutoff, which its listener alone hands to `OperatorActor::from_handshake`.
 Control advances that Permit at each dispatch, receipt, owner effect and reply release under the accepted terminal revocations.
 Identity issues separate job and cache capabilities over the existing dedicated mutual TLS endpoints.
 Each listener admits the data pool's certified member class, which covers both nodes and workers.

@@ -6865,7 +6865,6 @@ dependencies = [
  "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",
- "rtdb-identity",
  "rtdb-scalar",
  "rtdb-storage-encoding",
  "rtdb-value",

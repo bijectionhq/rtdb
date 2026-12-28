@@ -800,8 +800,6 @@ class ControlPlaneShellTests(ShellCase):
              'accepted.get(&self.actor.revocation_principal()).is_some()', 'unchecked'),
             ("the actor retains its named principal across renewal",
              '.chain_update(self.name.as_bytes())', 'unchecked'),
-            ("the actor carries the certified name, key and cutoff",
-             'key: operator.key()', 'unchecked'),
             ("each admin operation carries its typed target, write effect and exact request digest",
              'request: rtdb_trust::operator::request_digest(request)?', 'request: [0; 32]'),
             ("Control authorizes each exact admin command under current revocations",
@@ -818,7 +816,12 @@ class ControlPlaneShellTests(ShellCase):
             ("operator Create provisions the certified creator without additional grants",
              'key_digest: actor.proved_key()', 'key_digest: [0; 32]'),
             ("the operator listener performs mutual TLS before constructing the actor",
-             'actor: OperatorActor::from_handshake(&certified)', 'unchecked'),
+             'actor: operator_actor(&certified)', 'unchecked'),
+            ("the listener names the actor by the certified name, key and cutoff",
+             'WallTime::from_system_time(operator.not_after())', 'WallTime::MAX'),
+            ("the actor carries the certified name, key and cutoff",
+             'pub fn from_handshake(cell: CellName, name: String, key: KeyDigest, not_after: WallTime) -> Self {\n        Self { cell, name, key, not_after }',
+             'pub fn from_handshake(cell: CellName, name: String, key: KeyDigest, not_after: WallTime) -> Self {\n        Self { cell, name, key: [0; 32], not_after }'),
             ("maintenance rechecks the Control registration before each action",
              'self.agent.admits_control(peer).await', 'unchecked'),
             ("Control rechecks the operator permit before sending maintenance",
@@ -4930,7 +4933,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_tenure_fence_census_is_frozen_complete_and_disposed_once(self):
         for law, original, mutants in (
             ("the operator listener hands each call the operator its handshake proved",
-             'actor: OperatorActor::from_handshake(&certified)', ('unchecked',)),
+             'actor: operator_actor(&certified)', ('unchecked',)),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, mutants)
 

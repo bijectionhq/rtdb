@@ -624,7 +624,7 @@ class ProtocolsShellTests(ShellCase):
             ("only a same-cell operator certificate admits a connection",
              'OperatorSubject::parse(leaf).is_ok_and(|operator| same_cell(&operator.cell, &scope.cell))', ('unchecked',)),
             ("the operator actor comes from the admitted handshake",
-             'actor: OperatorActor::from_handshake(&certified)', ('unchecked',)),
+             'actor: operator_actor(&certified)', ('unchecked',)),
             ("the operator listener performs mutual TLS before constructing the actor",
              'admission.accept(stream, Duration::from_secs(10)).await', ('unchecked',)),
             ("the operator server registers one operator service",

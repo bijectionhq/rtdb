@@ -73,7 +73,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/tenure.rs"
+        "rust/crates/cell/src/tenure.rs"
       ],
       "require": {
         "a settled absence permits a seal over exactly the version and writer it names": "impl From<&rtdb_cell_membership::membership::WriterAbsence> for Permit \\{\\s*fn from\\(absence: &rtdb_cell_membership::membership::WriterAbsence\\) -> Self \\{\\s*Self::Absent \\{ version: absence\\.subject\\(\\)\\.version\\(\\), writer: absence\\.subject\\(\\)\\.writer\\(\\) \\}\\s*\\}\\s*\\}"
@@ -134,7 +134,7 @@
         "rust/crates/adapter-services/src/admin/root_admin.rs"
       ],
       "require": {
-        "the operator listener hands each call the operator its handshake proved": "(?s)admission\\.accept\\(stream, Duration::from_secs\\(10\\)\\)\\.await.*?actor: OperatorActor::from_handshake\\(\\&certified\\)"
+        "the operator listener hands each call the operator its handshake proved": "(?s)admission\\.accept\\(stream, Duration::from_secs\\(10\\)\\)\\.await.*?actor: operator_actor\\(\\&certified\\)"
       }
     }
   ]

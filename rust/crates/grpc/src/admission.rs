@@ -643,7 +643,7 @@ mod tests {
 
     fn timed(path: &str, timeout: &str) -> http::Request<Body> {
         let mut request = request(path, false, ConnectionProof::Anonymous);
-        request.headers_mut().insert(deadline::GRPC_TIMEOUT_HEADER, timeout.parse().unwrap());
+        request.headers_mut().insert(rtdb_wire::grpc::TIMEOUT_HEADER, timeout.parse().unwrap());
         request
     }
 
@@ -670,7 +670,7 @@ mod tests {
         for (timeout, code) in [(None, crate::errors::STATEMENT_TIMEOUT), (Some("30S"), crate::errors::STATEMENT_TIMEOUT), (Some("50m"), crate::errors::STATUS_DEADLINE_EXCEEDED)] {
             let mut hanging = request("/t.T/DataRead", false, ConnectionProof::Anonymous);
             if let Some(timeout) = timeout {
-                hanging.headers_mut().insert(deadline::GRPC_TIMEOUT_HEADER, timeout.parse().unwrap());
+                hanging.headers_mut().insert(rtdb_wire::grpc::TIMEOUT_HEADER, timeout.parse().unwrap());
             }
             hanging.headers_mut().insert("x-hang", "1".parse().unwrap());
             let status = Status::from_header_map(service.call(hanging).await.unwrap().headers()).unwrap();

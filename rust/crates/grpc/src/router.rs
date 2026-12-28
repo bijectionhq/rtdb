@@ -329,7 +329,7 @@ mod tests {
         ] {
             let request = http::Request::builder()
                 .uri(format!("/{}/{method}", Hanging::NAME))
-                .header(deadline::GRPC_TIMEOUT_HEADER, timeout)
+                .header(rtdb_wire::grpc::TIMEOUT_HEADER, timeout)
                 .body(Body::empty())
                 .unwrap();
             let status = Status::from_header_map(router.call(request).await.unwrap().headers()).unwrap();
@@ -340,7 +340,7 @@ mod tests {
         }
         let malformed = http::Request::builder()
             .uri(format!("/{}/DoPut", Hanging::NAME))
-            .header(deadline::GRPC_TIMEOUT_HEADER, "5x")
+            .header(rtdb_wire::grpc::TIMEOUT_HEADER, "5x")
             .body(Body::empty())
             .unwrap();
         let status = Status::from_header_map(router.call(malformed).await.unwrap().headers()).unwrap();

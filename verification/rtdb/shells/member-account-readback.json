@@ -13,9 +13,9 @@
         "rust/crates/adapter-services/src/admin/root_admin.rs"
       ],
       "require": {
-        "the operator listener performs mutual TLS before constructing the actor": "(?s)admission\\.accept\\(stream, Duration::from_secs\\(10\\)\\)\\.await.*?Ok\\(\\(stream, certified\\)\\).*?actor: OperatorActor::from_handshake\\(\\&certified\\)",
+        "the operator listener performs mutual TLS before constructing the actor": "(?s)admission\\.accept\\(stream, Duration::from_secs\\(10\\)\\)\\.await.*?Ok\\(\\(stream, certified\\)\\).*?actor: operator_actor\\(\\&certified\\)",
         "the operator server registers one operator service": "(?s)\\.add_service\\(WholeAnswers::of\\(OperatorService \\{ cell \\}\\)\\)",
-        "the operator actor comes from the admitted handshake": "(?s)actor: OperatorActor::from_handshake\\(\\&certified\\)"
+        "the operator actor comes from the admitted handshake": "(?s)actor: operator_actor\\(\\&certified\\)"
       }
     },
     {

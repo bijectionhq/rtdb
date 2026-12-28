@@ -2,8 +2,8 @@
 use std::{io, pin::Pin, sync::Arc, task::{Context, Poll}, time::Duration};
 
 use futures::StreamExt;
-use bijection_effects::WallClock;
-use rtdb_identity::{OperatorAdmission, OperatorIdentity};
+use bijection_effects::{WallClock, WallTime};
+use rtdb_identity::{CertifiedOperator, OperatorAdmission, OperatorIdentity};
 use rtdb_net::{NetStream, Network, listen::Listening};
 use rtdb_trust::operator::OperatorActor;
 use rtdb_wire::whole_stream::WholeAnswers;
@@ -145,6 +145,14 @@ pub async fn serve_operator(
     Ok(())
 }
 
+/// The actor that the verified certificate of an operator names.
+fn operator_actor(operator: &CertifiedOperator) -> OperatorActor {
+    OperatorActor::from_handshake(
+        operator.subject().cell().clone(), operator.subject().name().to_owned(), operator.key(),
+        WallTime::from_system_time(operator.not_after()),
+    )
+}
+
 /// Hands the server each connection that an operator's certificate opened. One that fails ends alone.
 async fn admit(
     accept: Listening, admission: OperatorAdmission, admitted: tokio::sync::mpsc::Sender<Connection<OperatorPeer>>,
@@ -156,7 +164,7 @@ async fn admit(
             let ip = stream.peer_addr().as_tcp().map(|addr| addr.ip());
             match admission.accept(stream, Duration::from_secs(10)).await {
                 Ok((stream, certified)) => {
-                    let peer = OperatorPeer { actor: OperatorActor::from_handshake(&certified), ip };
+                    let peer = OperatorPeer { actor: operator_actor(&certified), ip };
                     let _ = admitted.send(Connection(stream, peer)).await;
                 }
                 Err(error) => tracing::debug!(%error, "Operator handshake refused"),

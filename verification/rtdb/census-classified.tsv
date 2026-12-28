@@ -31029,7 +31029,7 @@ rust/crates/trust/src/authorization.rs	facts	shell	Projects feed, route or journ
 rust/crates/trust/src/operator.rs	advance	shell	Projects the cutoff, observed and certified cell names and revocation membership for permit_use and renders its verdict.
 rust/crates/trust/src/operator.rs	authorize	shell	Passes both cell names and the typed target to operator_admitted and advances the permit before returning it.
 rust/crates/trust/src/operator.rs	certificate_expired	shell	constructs expired operator Anomaly via denied
-rust/crates/trust/src/operator.rs	from_handshake	shell	extracts OperatorActor fields from CertifiedOperator mTLS handshake
+rust/crates/adapter-services/src/admin/root_admin.rs	operator_actor	shell	takes the fields of an OperatorActor from the CertifiedOperator of its mTLS handshake
 rust/crates/trust/src/operator.rs	principal	shell	formats stable operator lifecycle principal string
 rust/crates/trust/src/operator.rs	request_digest	shell	sorts JSON object keys with serde_json, serializes the request and hashes it under SigningDomain::OperatorRequest
 rust/crates/trust/src/operator.rs	require_live	shell	delegates certificate cutoff check to verified operator_step::is_live
