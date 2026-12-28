@@ -35,8 +35,6 @@ pub mod acts;
 pub mod storage_rights;
 
 use rtdb_blob::{RegisterSpace, StorageRoot};
-use logkeeper_proto::locator::{HEAD_ROOT, Part, scope_prefixes};
-use logkeeper_contract::ScopeId;
 use rtdb_register_schema::register::{GrantClass, RegisterNamespace, ScopeKind};
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::{CellName, DomainName, PoolName}};
@@ -169,18 +167,14 @@ fn keeper_sidecars_path(below: &str) -> String {
     format!("{}/{}/{KEEPER_SIDECARS}/{below}", managed_register_prefix(), RegisterNamespace::ROOT)
 }
 
-/// The pattern of every head of the cell's logs, of whatever domain.
-fn every_head() -> String { format!("{HEAD_ROOT}*") }
+/// Control may list this prefix but has no grant to list the entire log bucket.
+const HEAD_CENSUS_PREFIX: &str = "head/";
 
-#[allow(clippy::expect_used, reason = "Every DomainName is a valid ScopeId.")]
-fn log_scope(facts: &Facts) -> ScopeId {
-    ScopeId::new(facts.domain.as_str()).expect("validated domain name")
-}
+fn every_head() -> String { format!("{HEAD_CENSUS_PREFIX}*") }
 
-/// The pattern of the operator's words that a keeper's store was destroyed, which the nodes of `domain` read
-/// (`logkeeper::destroyed_store_key`).
-fn destroyed_stores(domain: Part<'_, ScopeId>) -> String {
-    format!("{}destroyed-stores/*", scope_prefixes(domain).head_annexes)
+/// Only create-only operator declarations in the cell's domain may be written.
+fn destroyed_stores(domain: &str) -> String {
+    format!("head-annex/{domain}/destroyed-stores/*")
 }
 
 /// A bucket of registers.
@@ -535,7 +529,7 @@ impl Resource {
             Self::DomainKeeperSidecars => vec![keeper_sidecars_path(&format!("{}/*", facts.domain.as_str()))],
             Self::AllKeeperEvidence => vec![keeper_sidecars_path("*/evidence/*")],
             Self::AllHeadObjects => vec![every_head()],
-            Self::DestroyedStores => vec![destroyed_stores(Part::Id(&log_scope(facts)))],
+            Self::DestroyedStores => vec![destroyed_stores(facts.domain.as_str())],
         }
     }
 
@@ -727,7 +721,7 @@ fn template_path(resource: &Resource) -> Option<String> {
         Resource::DomainKeeperSidecars => keeper_sidecars_path("${domain}/*"),
         Resource::AllKeeperEvidence => keeper_sidecars_path("*/evidence/*"),
         Resource::AllHeadObjects => every_head(),
-        Resource::DestroyedStores => destroyed_stores(Part::Symbol("${domain}")),
+        Resource::DestroyedStores => destroyed_stores("${domain}"),
     })
 }
 

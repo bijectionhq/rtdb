@@ -13034,9 +13034,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
 
 ## Logkeeper pin at 78e7ebfb3ccecaae7182bd659f26cb2e37b7ce6a
 - Recheck product and deployment sources, the revision-38 contract, the narrowed local Tokio features and the segment-key lock entry after the upstream dependency changes.
-- Resolve the public IAM policy constructor and pool key rotation interfaces before host qualification. ClientStores needs a Part for each name and the public key home view cannot rotate segment keys.
+- Resolve the pool key rotation interface before host qualification. The public key home view cannot rotate segment keys.
 
 ## Trim regression scope
 - Run the writer pipeline trim module on the hosted test cluster with the RTDB root register and archive. Check the missing readback and absent archive refusals, durable pending state, reopened collection, retained pressure and append after retry.
 - The replacement pressure case exercises budget admission and an explicit collector retry. Re-establish end-to-end coverage of autonomous pressure relief without a new client write when the writer actor uses the scoped backend.
 - Verify key destruction and shipped segment disposal inside Logkeeper. RTDB now checks retained reads, image availability and its confirmed frontier.
+- Verify control head census, domain isolation and create-only destroyed-store grants against the pinned client and the rendered cell IAM policies.

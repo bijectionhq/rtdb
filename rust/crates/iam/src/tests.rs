@@ -43,16 +43,6 @@ pub(super) fn strings(value: &Value) -> Vec<String> {
     }
 }
 
-/// Logkeeper's address of database 1 of the pool `p1` in `domain`.
-fn log_ref(domain: &str) -> logkeeper_contract::LogRef {
-    use logkeeper_contract::{ClusterId, GroupId, LogId, LogRef, OwnerGroup, ScopeId};
-    LogRef {
-        cluster: ClusterId::new("c1").unwrap(),
-        owner: GroupId::new(ScopeId::new(domain).unwrap(), OwnerGroup::new("p1").unwrap()),
-        log: LogId(1),
-    }
-}
-
 /// The records that RTDB keeps beside the head of database 1 of `domain`.
 fn sidecars(domain: &str) -> [String; 4] {
     let database = uuid::Uuid::from_u128(1);
@@ -229,8 +219,7 @@ fn each_bucket_denies_every_unconditional_put_of_its_registers() {
         assert_eq!(deny["Condition"], json!({"Null": {"s3:if-none-match": "true", "s3:if-match": "true"}}));
     }
     let policy = section(None, "log_bucket");
-    let address = log_ref("d1");
-    for key in [logkeeper_proto::locator::head_key(&address), format!("head-annex/{}/retirement-after", logkeeper_proto::locator::head_path(&address))] {
+    for key in ["head/d1/00/00000000000000000000000000000001", "head-annex/d1/destroyed-stores/declaration"] {
         let denied = |request: &[(&str, &str)]| !s3_decisions(&policy, "s3:PutObject", &format!("{LOG}/{key}"), request).is_empty();
         assert!(denied(&[("aws:SecureTransport", "true")]), "{key}");
         assert!(!denied(&[("aws:SecureTransport", "true"), ("s3:if-match", "etag")]), "{key}");
@@ -654,21 +643,18 @@ fn a_pool_root_writes_only_its_own_pool() {
 
 #[test]
 fn control_can_list_and_read_the_physical_heads() {
-    use logkeeper_proto::locator::HEAD_ROOT;
-
     let control = section(None, "control");
     let census = statement(&control, "ControlHeadCensusList");
     assert_eq!(census["Effect"], "Allow");
     assert_eq!(strings(&census["Action"]), ["s3:ListBucket"]);
     assert_eq!(strings(&census["Resource"]), [LOG]);
-    assert_eq!(census["Condition"], json!({"StringLike": {"s3:prefix": [HEAD_ROOT]}}));
-    let key = logkeeper_proto::locator::head_key(&log_ref("domain"));
-    assert!(key.starts_with(HEAD_ROOT));
+    assert_eq!(census["Condition"], json!({"StringLike": {"s3:prefix": ["head/"]}}));
+    let key = "head/domain/ff/00000000000000000000000000000001";
     let get = statement(&control, "ControlHeadCensusRead");
     assert_eq!(get["Effect"], "Allow");
     assert_eq!(strings(&get["Action"]), ["s3:GetObject"]);
     let [pattern] = <[String; 1]>::try_from(strings(&get["Resource"])).unwrap();
-    assert_eq!(pattern, format!("{LOG}/{}*", HEAD_ROOT));
+    assert_eq!(pattern, format!("{LOG}/head/*"));
     assert!(covers(&pattern, &format!("{LOG}/{key}")));
     let evidence = statement(&control, "ControlKeeperEvidence");
     assert_eq!(strings(&evidence["Action"]), ["s3:GetObject"]);

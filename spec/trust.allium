@@ -180,8 +180,8 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- The name contains one to 64 lowercase ASCII letters, digits, underscores or hyphens and excludes node, worker, follower and analytical.
 -- The cell CA and certificate lifetime are shared with processes, but no process certificate may name an operator.
 -- Operator admission requires the same cell, HTTP/2 and a live chain on both sides, with Control as the server.
--- The hosted RTDB issuer and its peers use the RTDB subject namespace.
--- Logkeeper clients use separate credentials issued for the cluster.
+-- The hosted RTDB issuer and its peers agree on the Logkeeper node, cluster, group, scope and access URIs and the RTDB process role.
+-- The Logkeeper transport loads cluster credentials separately from the cell process identity.
 -- Renewal preserves the certified pool, role and storage domain.
 -- Hosted keepers use the pinned Logkeeper cluster to request and renew their own certificates from AWS Private CA.
 -- The cluster grants its keeper role issuance on the cluster CA with the end-entity template and retrieval of the resulting certificate.
