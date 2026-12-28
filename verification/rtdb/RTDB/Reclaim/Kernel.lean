@@ -133,7 +133,6 @@ inductive AwaitReason where
   | uncertifiedCoverage
   | successorUnrooted (successor : Db)
   | retentionHeld (deadline : Time)
-  | forkStagingActive
   | lineageHoldsRemain
   | holdInstanceStands
   deriving DecidableEq
@@ -262,8 +261,8 @@ inductive UnreadStep where
   deriving DecidableEq
 
 /-- `unread_step`: the one decision that an uncertified range no longer keeps a dropped database. -/
-def unreadStep (dropped staging : Bool) (u : Unread) : UnreadStep :=
-  if !dropped || !u.noHold || !u.holdCurrent || staging then .keep
+def unreadStep (dropped : Bool) (u : Unread) : UnreadStep :=
+  if !dropped || !u.noHold || !u.holdCurrent then .keep
   else
     match u.readers with
     | .unknown => .keep
@@ -302,7 +301,6 @@ structure Evidence where
   hasRootRegister : Bool
   hasFinalRetirement : Bool
   tombstone : Bool
-  hasForkStagingWriters : Bool
   parent : Option Db
   lineageHolds : Bool
   inventoryEmpty : Bool
@@ -338,7 +336,7 @@ def isDropped : EndingKind → Bool
   | .dropped _ => true
   | _ => false
 
-def unreadOf (e : Evidence) : UnreadStep := unreadStep (isDropped e.ending.kind) e.hasForkStagingWriters e.unread
+def unreadOf (e : Evidence) : UnreadStep := unreadStep (isDropped e.ending.kind) e.unread
 
 /-- `coverage_settled`: certified, nothing of its own to certify, or an excused unread range. -/
 def coverageSettled (e : Evidence) : Bool :=
@@ -375,8 +373,7 @@ def verdictWith (hold : Evidence → Option Time) (e : Evidence) : Verdict :=
   match hold e with
   | some deadline => .await (.retentionHeld deadline)
   | none =>
-    if admitted e && e.hasForkStagingWriters then .await .forkStagingActive
-    else if e.issuedInstance then .await .holdInstanceStands
+    if e.issuedInstance then .await .holdInstanceStands
     else if !e.tombstone then
       if e.hasFinalRetirement && e.lineageHolds then .await .lineageHoldsRemain
       else retireStep e
@@ -577,34 +574,32 @@ theorem retireStep_ne_gone (e : Evidence) (d : Db) : retireStep e ≠ .gone d :=
 
 theorem gone_cases {e : Evidence} {d : Db} (h : verdict e = .gone d) :
     d = e.ending.database ∧ witnessedHold e = none ∧
-      e.hasForkStagingWriters = false ∧ swept e = true := by
+      e.issuedInstance = false ∧ swept e = true := by
   simp only [verdict, verdictWith] at h
   split at h
   · cases h
   · split at h
     · cases h
     · split at h
-      · cases h
       · split at h
-        · split at h
-          · cases h
-          · exact absurd h (retireStep_ne_gone e d)
-        · split at h
-          · cases h
-            simp_all [admitted]
-          · cases h
+        · cases h
+        · exact absurd h (retireStep_ne_gone e d)
+      · split at h
+        · cases h
+          simp_all
+        · cases h
 
 /-- The sole series grant requires a tombstone even for a drop with no objects. The evidence may be incomplete in one way: an
 excused drop goes with a range that nothing certifies. `UnreadDisposal` says what excuses it. -/
 theorem gone_only_with_certified_or_excused_evidence {e : Evidence} {d : Db} (h : verdict e = .gone d) :
     d = e.ending.database ∧ witnessedHold e = none ∧ e.tombstone = true ∧
       (coverageKnown e.coverage = true ∨ endingSkipsCoverage e.ending = true ∨ unreadOf e = .excused) ∧
-      e.hasForkStagingWriters = false ∧ e.hasRootObjects = false ∧ e.hasRootRegister = false ∧
+      e.issuedInstance = false ∧ e.hasRootObjects = false ∧ e.hasRootRegister = false ∧
       e.lineageHolds = false ∧ e.inventoryEmpty = true := by
-  obtain ⟨hd, hold, hst, hsw⟩ := gone_cases h
+  obtain ⟨hd, hold, unissued, hsw⟩ := gone_cases h
   simp only [swept, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsw
   obtain ⟨⟨⟨⟨⟨ht, hc⟩, ho⟩, hr⟩, hl⟩, hi⟩ := hsw
-  exact ⟨hd, hold, ht, coverageSettled_cases hc, hst, ho, hr, hl, hi⟩
+  exact ⟨hd, hold, ht, coverageSettled_cases hc, unissued, ho, hr, hl, hi⟩
 
 /-- While the family's slot holds an instance the ended database issued, nothing of it is recorded, retired, swept or
 destroyed. -/
@@ -612,10 +607,7 @@ theorem an_own_hold_instance_keeps_the_database {e : Evidence} (h : e.issuedInst
     ∃ reason, verdict e = .await reason := by
   cases hold : witnessedHold e with
   | some t => exact ⟨_, a_held_database_awaits hold⟩
-  | none =>
-    by_cases staging : (admitted e && e.hasForkStagingWriters) = true
-    · exact ⟨.forkStagingActive, by simp only [verdict, verdictWith, hold]; rw [ite_eq_left staging]⟩
-    · exact ⟨.holdInstanceStands, by simp only [verdict, verdictWith, hold]; rw [ite_eq_right staging, ite_eq_left h]⟩
+  | none => exact ⟨.holdInstanceStands, by simp [verdict, verdictWith, hold, h]⟩
 
 /-- At fixed admission and other observations, no verdict distinguishes two nonempty inventories.
 The sweeper reads names afresh, so this substitution grants no authority to reuse a deletion list. -/
@@ -638,7 +630,7 @@ theorem grant_inventory {α : Type} {e : Evidence} {d : Db} (objects progress le
 
 theorem retire_cases {e : Evidence} {p : Plan} (h : verdict e = .retire p) :
     witnessedHold e = none ∧ e.tombstone = false ∧
-      (e.hasFinalRetirement = true → e.hasForkStagingWriters = false ∧ e.lineageHolds = false) ∧
+      (e.hasFinalRetirement = true → e.lineageHolds = false) ∧
       retireStep e = .retire p := by
   simp only [verdict, verdictWith] at h
   split at h
@@ -646,12 +638,10 @@ theorem retire_cases {e : Evidence} {p : Plan} (h : verdict e = .retire p) :
   · split at h
     · cases h
     · split at h
-      · cases h
       · split at h
-        · split at h
-          · cases h
-          · cases hf : e.hasFinalRetirement <;> simp_all [admitted]
-        · split at h <;> cases h
+        · cases h
+        · cases hf : e.hasFinalRetirement <;> simp_all
+      · split at h <;> cases h
 
 theorem successorWait_none {e : Evidence} (h : successorWait e = none) :
     ∀ s, e.ending.kind = .lost s → e.hasFinalRetirement = false → e.successorRootedOrEnded = true := by
@@ -841,7 +831,6 @@ def heldDrop (witness : Witness) : Evidence :=
     hasRootRegister := false
     hasFinalRetirement := false
     tombstone := false
-    hasForkStagingWriters := false
     parent := none
     lineageHolds := false
     inventoryEmpty := true }

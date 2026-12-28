@@ -371,7 +371,7 @@ pub open spec fn listed_holds_of(origin: HoldOrigin) -> LaterHolds {
     }
 }
 
-/// `unreadStep`: only a drop is ever excused from coverage, and only while no hold applies, no fork is being staged and
+/// `unreadStep`: only a drop is ever excused from coverage, and only while no hold applies and
 /// the living readers of the family are known. What an outage could hide from them or from the incident must be accounted for.
 /// The incident is recorded before anything is excused.
 pub open spec fn unread_of<H, S>(facts: DisposalFacts<H, S>) -> UnreadStep {

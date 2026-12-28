@@ -1035,33 +1035,37 @@ theorem indefinite_sibling (h other : Handle) (different : other ≠ h) (n : Nat
     simpa [List.replicate_succ, runVisits, settleTurn, owned, exact_removal,
       readback_payment, different, Payment.landed] using ih
 
-/-- The disposal driver observes a complete staging scan for this child.
-One closed attempt contributes its actual remaining queue. Other attempts
-can independently hold the barrier. A failed scan produces no Evidence. -/
-def stagingEvidence (e : Kernel.Evidence) (otherWriters : Bool) (remaining : List Handle) :
-    Kernel.Evidence :=
-  { e with hasForkStagingWriters := otherWriters || !remaining.isEmpty }
+/-- The retired staging protocol required a clear provider scan before asking for a disposal verdict.
+The scan is a premise of this provider model. The reclaim kernel receives no staging observation. -/
+def afterScan (e : Kernel.Evidence) (busy : Bool) : Option Kernel.Verdict :=
+  if busy then none else some (Kernel.verdict e)
+
+theorem afterScan_gone {e : Kernel.Evidence} {busy : Bool} {db : Kernel.Db}
+    (h : afterScan e busy = some (.gone db)) :
+    busy = false ∧ Kernel.verdict e = .gone db := by
+  cases busy with
+  | false => exact ⟨rfl, Option.some.inj h⟩
+  | true => cases h
 
 /-- Between this turn and the scan there are no intervening resolutions.
 Gone needs the last handle's exact payment, even with no roots left. A
 Retire plan or completion of a logical discard need not clear this barrier. -/
 theorem gone_after_turn (e : Kernel.Evidence) (otherWriters : Bool) (slot : Handle → Slot)
     (h : Handle) (rest : List Handle) (r : Resolution) (db : Kernel.Db)
-    (gone : Kernel.verdict (stagingEvidence e otherWriters (settleTurn slot r (h :: rest))) =
-      .gone db) :
+    (gone : afterScan e (otherWriters || !(settleTurn slot r (h :: rest)).isEmpty) = some (.gone db)) :
     otherWriters = false ∧ rest = [] ∧ r.receipt = slot h ∧
       paidAt h (slot h) r.observation = true ∧ r.current = some (slot h) ∧
       r.payment.landed = true := by
-  obtain ⟨_, _, _, _, noWriters, _⟩ := Kernel.gone_only_with_certified_or_excused_evidence gone
+  have noWriters := (afterScan_gone gone).1
   by_cases paid : removes h (slot h) r = true
   · refine ⟨?_, ?_, (resolve_turn h (slot h) r).mp paid⟩
     · cases otherWriters with
       | false => rfl
-      | true => simp [stagingEvidence] at noWriters
+      | true => simp at noWriters
     · cases rest with
       | nil => rfl
-      | cons => simp [stagingEvidence, settleTurn, paid] at noWriters
-  · cases rest <;> simp [stagingEvidence, settleTurn, paid] at noWriters
+      | cons => simp [settleTurn, paid] at noWriters
+  · cases rest <;> simp [settleTurn, paid] at noWriters
 
 /-- A fresh empty observation after any number of visits accounts for every
 original handle. A receipt must occur at that handle's turn, even when
@@ -1093,11 +1097,11 @@ theorem empty_after_visits (slot : Handle → Slot) (vs : List Resolution)
 
 theorem gone_accounts_for_every_visit (e : Kernel.Evidence) (others : Bool)
     (slot : Handle → Slot) (vs : List Resolution) (q : List Handle) (db : Kernel.Db)
-    (gone : Kernel.verdict (stagingEvidence e others (runVisits slot vs q)) = .gone db) :
+    (gone : afterScan e (others || !(runVisits slot vs q).isEmpty) = some (.gone db)) :
     others = false ∧ ∀ h ∈ q, ∃ r ∈ vs, removes h (slot h) r = true := by
-  obtain ⟨_, _, _, _, clear, _⟩ := Kernel.gone_only_with_certified_or_excused_evidence gone
+  have clear := (afterScan_gone gone).1
   have closed : others = false ∧ runVisits slot vs q = [] := by
-    cases others <;> cases eq : runVisits slot vs q <;> simp [stagingEvidence, eq] at clear ⊢
+    cases others <;> cases eq : runVisits slot vs q <;> simp [eq] at clear ⊢
   refine ⟨closed.1, ?_⟩
   intro h live
   obtain ⟨before, r, after, _, path, _, evidence⟩ := empty_after_visits slot vs q h live closed.2
@@ -1110,10 +1114,10 @@ theorem disposal_restart :
     let h : Handle := ⟨1,2,3,1,4,5,6,7,8,9⟩
     let sibling := { h with operation := 10, generation := 11 }
     let payment := owned h .appliedReplyLost
-    let observe := fun q => Kernel.verdict (stagingEvidence e false q)
-    observe (settleTurn Slot.attached payment [h,sibling]) = .await .forkStagingActive ∧
-      observe (settleTurn Slot.attached (owned h .interrupted) [h]) = .await .forkStagingActive ∧
-      observe (settleTurn Slot.attached payment [h]) = .gone 1 := by
+    let observe := fun (q : List Handle) => afterScan e (!q.isEmpty)
+    observe (settleTurn Slot.attached payment [h,sibling]) = none ∧
+      observe (settleTurn Slot.attached (owned h .interrupted) [h]) = none ∧
+      observe (settleTurn Slot.attached payment [h]) = some (.gone 1) := by
   decide
 
 /-! The terminal read spans register versions. Times below are positions in
@@ -1499,7 +1503,7 @@ def Covers (book : Attempts) (domain : Nat) (child : Kernel.Db)
 def terminal (book : Attempts) (domain : Nat) (pages : List Page) (e : Kernel.Evidence) :
     Option Kernel.Verdict :=
   if e.tombstone && exhausted domain e.ending.database [] pages then
-    some (Kernel.verdict { e with hasForkStagingWriters := observed book domain e.ending.database pages })
+    afterScan e (observed book domain e.ending.database pages)
   else none
 
 /-- Disposal and ordered erase retirement use the same physical scan.
@@ -1544,10 +1548,8 @@ theorem grant_requires_payments {book : Attempts} {domain : Nat} {pages : List P
       trial.2.current = some d.slot ∧ trial.2.payment.landed = true := by
   unfold terminal at grant
   split at grant
-  · obtain ⟨same, _, _, _, clear, _⟩ :=
-      Kernel.gone_only_with_certified_or_excused_evidence (Option.some.inj grant)
-    change db = e.ending.database at same
-    change observed book domain e.ending.database pages = false at clear
+  · obtain ⟨clear, gone⟩ := afterScan_gone grant
+    have same := (Kernel.gone_cases gone).1
     rw [same] at row
     have prior := Nat.le_trans (Nat.le_of_lt (announced_before_retirement admitted)) fenced
     rw [same] at keyed ⊢
@@ -1629,20 +1631,18 @@ def short : List Page := [{ first with next := none }]
 def loss : Kernel.Evidence :=
   { e with
     tombstone := false, lineageHolds := true, successorRootedOrEnded := true,
-    hasForkStagingWriters := true, inventoryEmpty := false }
+    inventoryEmpty := false }
 
-def retired (pages : List Page) : Kernel.Evidence :=
-  { loss with
-    hasFinalRetirement := true, successorRootedOrEnded := false,
-    hasForkStagingWriters := observed book 3 1 pages }
+def retired : Kernel.Evidence :=
+  { loss with hasFinalRetirement := true, successorRootedOrEnded := false }
 
 theorem retirement_with_live_successor :
     Kernel.verdict { loss with successorRootedOrEnded := false } = .await (.successorUnrooted 77) ∧
     Kernel.verdict loss = .retire ⟨1, true, none⟩ ∧
-    Kernel.verdict (retired [first, second]) = .await .forkStagingActive ∧
-    Kernel.verdict (retired [restart]) = .await .lineageHoldsRemain ∧
-    terminal book 3 [restart] (retired [restart]) = none ∧
-    Kernel.verdict { (retired [restart]) with lineageHolds := false } = .retire ⟨1, false, some (some 42)⟩ := by
+    afterScan retired (observed book 3 1 [first, second]) = none ∧
+    afterScan retired (observed book 3 1 [restart]) = some (.await .lineageHoldsRemain) ∧
+    terminal book 3 [restart] retired = none ∧
+    Kernel.verdict { retired with lineageHolds := false } = .retire ⟨1, false, some (some 42)⟩ := by
   decide
 
 -- A terminal driver discards all navigation at process loss. The evidence
@@ -1669,7 +1669,7 @@ theorem changed_page :
     terminal book 3 [first, { second with domain := 7 }] e = none ∧
     terminal book 3 [first, { second with child := 2 }] e = none ∧
     terminal book 3 [first, { second with next := some 77 }, restart] e = none ∧
-    terminal book 3 [first, second] e = some (.await .forkStagingActive) ∧
+    terminal book 3 [first, second] e = none ∧
     terminal book 3 [restart] { e with inventoryEmpty := false } = some .sweep ∧
     terminal book 3 [restart] e = some (.gone 1) := by
   decide
@@ -1738,7 +1738,7 @@ theorem interrupted_family :
     residual 10 = [sibling] ∧ residual 12 = [sibling] ∧ residual 13 = [] ∧
     terminal book 3 [⟨3, 1, [(2, 2)], some 71⟩] { e with tombstone := false } = none ∧
     terminal book 3 [⟨3, 1, [(1, 6)], some 72⟩, second] e =
-      some (.await .forkStagingActive) ∧
+      none ∧
     late.blocks 10 = true ∧ late.blocks 11 = false ∧
     terminal book 3 [restart] { e with lineageHolds := true } = some .sweep ∧
     terminal book 3 [restart] { e with coverage := .unknown } = some .sweep := by

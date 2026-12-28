@@ -2046,7 +2046,7 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "disposal-tombstone",
             gone_law,
-            "if (facts.tombstone_present || facts.has_final_retirement) && facts.has_fork_staging_writers {\n        return Disposal::AwaitForkStaging;\n    }",
+            "if facts.issued_instance {\n        return Disposal::AwaitHoldInstance;\n    }",
             ("",),
         )
 

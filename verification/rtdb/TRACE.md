@@ -2542,6 +2542,8 @@ The specs, coverage and status below are written by hand. `proof_index.py --chec
 | `CapabilityIsolation` | trust, transaction | `Trust/ReceiptScope` (`another_actor_cannot_change_lookup`), `Trust/RootStaleness` (`no_write_is_decided_after_the_window`, `nothing_is_admitted_after_the_window`), `Read/Visibility` (`label_noninterference`, `hidden_decision_refuses_before_filter`, `filter_first_discloses_hidden_bit`); Verus `capability_admission`, `receipt_f2`; shells `capability-use`, `decisions-refuse` (DecisionScopeSupport) and the 24 `authz-*.json` rules | partial (credential validation and scoped rights per database, pool, label scope and action are checked statically, not proved; decision noninterference outside cleared support has no theorem, see PROOF-TASKS "Decision clearance noninterference") |
 | `BoundedResources` | read, sql, writer, control-plane | `Query/MemoryAdmission` (rounded grants via `admitted_charge_stays_within_its_limits`, ordinary parent-first `ordinary_charge`, `single_sample`, `residual_polls`), `Query/Controls` (`page_exact_iff`, `funded_cover` for one candidate reservation and one measured window); Verus `limit_bounds`; shells `capacity-refusal`, `quota-backstop`, `head-annex-budget`, `escrow-bounds`, `shard-capacity`, `total-bound` | partial (spill, derivation concurrency, fork-filter ranges and census register entries have no bound theorem) |
 
+The following provider model describes the retired fork staging protocol.
+Its scan and payment premises apply only to that protocol.
 ForkStaging::drain reserves one of at most 64 ids before ForkSpace::settle_attached races cancellation against an exact lookup.
 Reclaim.Provider.Fork.next_after_removed and wrap_after_last describe the BTreeMap split, one_cycle and productive_cycle the resulting queue, and indefinite_sibling a permanently ambiguous last handle.
 BlobStore leaves bind transfer and completion replies to the native token and expected content, and cancellation to the token.
@@ -2564,9 +2566,9 @@ Fork.foreign_or_stale, sibling_survives and restart_payment separate interruptio
 unit-store/tests/fork_staging.rs interrupts the provider read and the register reply, then returns the paid sibling’s actual receipt to drain.
 Fork.Service.pays and finite_drain require recurrent useful dispatch with exact service and successful conditional mutation on a common turn while debt persists.
 The external staging register blocks physical collection independently of RootRef.owed, which carries inherited erase closures.
-Fork.gone_after_turn and disposal_restart feed the recovered queue through has_writers to Kernel.gone_only_with_certified_or_excused_evidence.
-The driver in erasure/src/passes/collection/disposal_evidence.rs reads all attempts for that child through fork_uploads_in_flight before reclaim/src/disposal.rs calls disposal_step.
-The custody-destroy, reclaim-wiring and disposal-tombstone shells own that path.
+Fork.gone_after_turn and disposal_restart require a clear provider scan through Fork.afterScan.
+The current disposal kernel receives no staging observation.
+Kernel.gone_only_with_certified_or_excused_evidence requires the issued hold instance to be clear alongside the tombstone, coverage, lineage and inventory checks.
 The single-turn comparison assumes a complete scan of the same child after the turn and no further payment before observation.
 Fork.Attempt.Keyed ties the handle to the domain, child and attempt selected by ForkStaging::key and update before the slot comparison in resolve.
 Fork.Pages.misplaced excludes transplanting a settled row under a different key.

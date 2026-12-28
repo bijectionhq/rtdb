@@ -18,11 +18,11 @@ namespace RTDB.Reclaim.UnreadDisposal
 open Kernel (DroppedOriginal Evidence FamilyReaders HoldOrigin LaterHolds StatementDigest Unread UnreadStep laterHolds originalDroppedFirst unreadStep unreadOf verdict Db)
 
 /-- An exemption is a drop's only, and needs every condition. -/
-theorem excused_needs {dropped staging : Bool} {u : Unread} (h : unreadStep dropped staging u = .excused) :
-    dropped = true ∧ staging = false ∧ u.noHold = true ∧ u.holdCurrent = true ∧ u.recorded = true ∧ u.readers ≠ .unknown ∧
+theorem excused_needs {dropped : Bool} {u : Unread} (h : unreadStep dropped u = .excused) :
+    dropped = true ∧ u.noHold = true ∧ u.holdCurrent = true ∧ u.recorded = true ∧ u.readers ≠ .unknown ∧
       u.accounted = true := by
   obtain ⟨recorded, noHold, holdCurrent, readers, accounted⟩ := u
-  cases dropped <;> cases staging <;> cases recorded <;> cases noHold <;> cases holdCurrent <;> cases readers <;> cases accounted <;>
+  cases dropped <;> cases recorded <;> cases noHold <;> cases holdCurrent <;> cases readers <;> cases accounted <;>
     first
       | exact absurd h (by decide)
       | decide
@@ -30,7 +30,7 @@ theorem excused_needs {dropped staging : Bool} {u : Unread} (h : unreadStep drop
 /-- The keys of a database with an uncertified range are destroyed only under every condition of its exemption. -/
 theorem an_uncovered_range_is_destroyed_only_when_excused {e : Evidence} {d : Db} (gone : verdict e = .gone d)
     (uncovered : Kernel.coverageKnown e.coverage = false) (owes : Kernel.endingSkipsCoverage e.ending = false) :
-    Kernel.isDropped e.ending.kind = true ∧ e.hasForkStagingWriters = false ∧ e.unread.noHold = true ∧ e.unread.holdCurrent = true ∧
+    Kernel.isDropped e.ending.kind = true ∧ e.unread.noHold = true ∧ e.unread.holdCurrent = true ∧
       e.unread.recorded = true ∧ e.unread.readers ≠ .unknown ∧ e.unread.accounted = true := by
   rcases (Kernel.gone_only_with_certified_or_excused_evidence gone).2.2.2.1 with known | skips | excused
   · rw [uncovered] at known
@@ -42,7 +42,7 @@ theorem an_uncovered_range_is_destroyed_only_when_excused {e : Evidence} {d : Db
 /-- The first destructive step, the retirement, needs the same. -/
 theorem an_uncovered_range_is_retired_only_when_excused {e : Evidence} {p : Kernel.Plan} (retire : verdict e = .retire p)
     (uncovered : Kernel.coverageKnown e.coverage = false) (owes : Kernel.endingSkipsCoverage e.ending = false) :
-    Kernel.isDropped e.ending.kind = true ∧ e.hasForkStagingWriters = false ∧ e.unread.noHold = true ∧ e.unread.holdCurrent = true ∧
+    Kernel.isDropped e.ending.kind = true ∧ e.unread.noHold = true ∧ e.unread.holdCurrent = true ∧
       e.unread.recorded = true ∧ e.unread.readers ≠ .unknown ∧ e.unread.accounted = true := by
   rcases (Kernel.retireStep_retire (Kernel.retire_cases retire).2.2.2).1 with known | skips | excused
   · rw [uncovered] at known
@@ -66,7 +66,6 @@ theorem every_condition_is_needed :
       verdict { excusedDrop with unread := ⟨true, true, true, .living, false⟩ } = .await .uncertifiedCoverage ∧
       verdict { excusedDrop with unread := ⟨true, true, true, .nobody, false⟩ } = .await .uncertifiedCoverage ∧
       verdict { excusedDrop with unread := ⟨true, true, true, .nobody, true⟩ } = .retire ⟨1, false, some none⟩ ∧
-      verdict { excusedDrop with hasForkStagingWriters := true } = .await .uncertifiedCoverage ∧
       verdict { excusedDrop with ending := ⟨1, 5, .lost 2⟩ } = .await .uncertifiedCoverage ∧
       verdict { excusedDrop with issuedInstance := true } = .await .holdInstanceStands := by
   decide

@@ -379,7 +379,7 @@ pub fn gone_only_with_certified_or_excused_evidence(facts: DisposalFacts<i64, u6
     if matches!(step, Disposal::Gone) {
         assert((facts.held is None)
             && (facts.coverage_known || skips_coverage(facts.ending) || unread_of(facts) is Excused)
-            && !facts.issued_instance && !facts.has_fork_staging_writers
+            && !facts.issued_instance
             && !facts.has_root_objects && !facts.has_root_register && facts.tombstone_present
             && !facts.lineage_holds && facts.inventory_empty);
     }
@@ -591,9 +591,9 @@ pub fn an_end_settles_only_the_branch_and_the_parent_it_names(origin: HoldOrigin
     assert(later is Possible);
 }
 
-pub fn an_unknown_family_or_a_fork_under_way_keeps_an_unread_range(facts: DisposalFacts<i64, u64>)
+pub fn an_unknown_family_keeps_an_unread_range(facts: DisposalFacts<i64, u64>)
     requires
-        facts.unread.readers is Unknown || facts.has_fork_staging_writers,
+        facts.unread.readers is Unknown,
 {
     let step = unread_step(&facts);
     assert(step is Keep);
@@ -640,7 +640,7 @@ pub fn an_own_hold_instance_keeps_the_database(facts: DisposalFacts<i64, u64>)
         facts.issued_instance,
 {
     let step = disposal_step(facts);
-    assert(step is AwaitHeld || step is AwaitForkStaging || step is AwaitHoldInstance);
+    assert(step is AwaitHeld || step is AwaitHoldInstance);
 }
 
 // Obligation 5: only Unborn and an UnsealedFork ended at its inherited cut skip coverage.
@@ -892,7 +892,7 @@ pub fn loss_retirement_takes_roots_once_and_resumes_only_after_lineage_clears(fa
     if matches!(step, Disposal::Retire { .. }) {
         assert(!facts.tombstone_present);
         if facts.has_final_retirement {
-            assert(!facts.has_fork_staging_writers && !facts.lineage_holds && step == Disposal::<i64, u64>::Retire {
+            assert(!facts.issued_instance && !facts.lineage_holds && step == Disposal::<i64, u64>::Retire {
                 include_root_objects: false,
                 tombstone_names_parent: true,
             });

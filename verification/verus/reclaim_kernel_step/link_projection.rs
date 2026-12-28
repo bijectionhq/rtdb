@@ -48,9 +48,9 @@ pub open spec fn lost_code(successor: Option<nat>) -> Option<nat> {
 /// `unreadStep` coded: 0 keep, 1 record, 2 excused. The readers are 0 unknown, 1 nobody, 2 living.
 // lean-link: reclaim_kernel_step = RTDB.Reclaim.Kernel.unreadStep
 pub open spec fn unread_code(
-    dropped: bool, staging: bool, no_hold: bool, hold_current: bool, recorded: bool, readers: int, accounted: bool,
+    dropped: bool, no_hold: bool, hold_current: bool, recorded: bool, readers: int, accounted: bool,
 ) -> int {
-    if !dropped || !no_hold || !hold_current || staging { 0 }
+    if !dropped || !no_hold || !hold_current { 0 }
     else if readers == 1 || readers == 2 { if !accounted { 0 } else if recorded { 2 } else { 1 } }
     else { 0 }
 }
@@ -213,7 +213,7 @@ pub fn later_holds_projects_to_the_link(
 }
 
 pub fn unread_projects_to_the_link(
-    dropped: bool, staging: bool, no_hold: bool, hold_current: bool, recorded: bool, readers: u8, accounted: bool, successor: u64,
+    dropped: bool, no_hold: bool, hold_current: bool, recorded: bool, readers: u8, accounted: bool, successor: u64,
 ) {
     let ending = if dropped { EndingStep::Dropped } else { EndingStep::Lost(successor) };
     let family = if readers == 1 {
@@ -232,7 +232,6 @@ pub fn unread_projects_to_the_link(
         has_root_register: true,
         has_final_retirement: false,
         tombstone_present: false,
-        has_fork_staging_writers: staging,
         lineage_holds: true,
         inventory_empty: false,
         issued_instance: false,
@@ -244,7 +243,7 @@ pub fn unread_projects_to_the_link(
         UnreadStep::Record => 1int,
         UnreadStep::Excused => 2int,
     };
-    assert(observed == unread_code(dropped, staging, no_hold, hold_current, recorded, readers as int, accounted));
+    assert(observed == unread_code(dropped, no_hold, hold_current, recorded, readers as int, accounted));
 }
 
 pub fn removal_projects_to_the_link(
