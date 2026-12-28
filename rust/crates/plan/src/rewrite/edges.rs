@@ -115,3 +115,46 @@ pub(super) fn changed_inputs_step<T>(inputs: ChildInputs<Mapped<T>>) -> Option<C
         },
     }
 }
+
+/// Install a changed edge set as a unit, including a sibling that was reused.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires match mapped {
+        ChildInputs::Leaf => true,
+        ChildInputs::One(input) => !input.reused ==> call_requires(install, (ChildInputs::One(input.child),)),
+        ChildInputs::Pair(left, right) => !(left.reused && right.reused)
+            ==> call_requires(install, (ChildInputs::Pair(left.child, right.child),)),
+    },
+    ensures match mapped {
+        ChildInputs::Leaf => out is None,
+        ChildInputs::One(input) => if input.reused {
+            out is None
+        } else {
+            out matches Some(node) && call_ensures(install, (ChildInputs::One(input.child),), node)
+        },
+        ChildInputs::Pair(left, right) => if left.reused && right.reused {
+            out is None
+        } else {
+            out matches Some(node) && call_ensures(install, (ChildInputs::Pair(left.child, right.child),), node)
+        },
+    },
+))]
+pub(super) fn install_step<T, N, F: FnOnce(ChildInputs<T>) -> N>(
+    mapped: ChildInputs<Mapped<T>>, install: F,
+) -> Option<N> {
+    match changed_inputs_step(mapped) {
+        None => None,
+        Some(edges) => Some(install(edges)),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn installation_skips_reused_inputs_and_keeps_both_sides_of_a_change() {
+    use ChildInputs::{One, Pair};
+    let kept = || Mapped { child: 2, reused: true };
+    assert!(install_step(One(kept()), |_| -> u8 { panic!() }).is_none());
+    assert!(install_step(Pair(kept(), kept()), |_| -> u8 { panic!() }).is_none());
+    let changed = Mapped { child: 3, reused: false };
+    let node = install_step(Pair(kept(), changed), |edges| edges);
+    assert!(matches!(node, Some(Pair(2, 3))));
+}

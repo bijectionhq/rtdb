@@ -68,6 +68,99 @@ pub(super) fn shape_step<R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>(
     }
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Shape<C, P, F, W, J> {
+    Scan(P),
+    Filter { input: [C; 1], row_number_limit: Option<F> },
+    Window { input: [C; 1], input_order: Option<W> },
+    Leaf,
+    Unary([C; 1]),
+    Binary([C; 2]),
+    Join { inputs: [C; 2], evidence: Option<J> },
+}
+
+/// A strategy sees its own child and arguments. Only joins carry build evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires match rule {
+        Lowering::Scan(scan) => children@.len() == 0 ==> call_requires(path, (scan,)),
+        Lowering::Filter(expr) => children@.len() == 1 ==> call_requires(limit, (&children@[0], expr)),
+        Lowering::Window(ids, keys) => children@.len() == 1 ==> call_requires(order, (&children@[0], ids, keys)),
+        _ => true,
+    },
+    ensures
+        out is Some <==> children@.len() == match rule {
+            Lowering::Scan(_) | Lowering::Leaf => 0,
+            Lowering::Filter(_) | Lowering::Window(_, _) | Lowering::Unary => 1,
+            Lowering::Join | Lowering::Binary => 2,
+        },
+        match (rule, out) {
+            (_, None) => true,
+            (Lowering::Scan(scan), Some(Shape::Scan(selected))) => call_ensures(path, (scan,), selected),
+            (Lowering::Filter(expr), Some(Shape::Filter { input, row_number_limit })) =>
+                input@[0] == children@[0] && call_ensures(limit, (&children@[0], expr), row_number_limit),
+            (Lowering::Window(ids, keys), Some(Shape::Window { input, input_order })) =>
+                input@[0] == children@[0] && call_ensures(order, (&children@[0], ids, keys), input_order),
+            (Lowering::Leaf, Some(Shape::Leaf)) => true,
+            (Lowering::Unary, Some(Shape::Unary(input))) => input@[0] == children@[0],
+            (Lowering::Binary, Some(Shape::Binary(inputs))) =>
+                inputs@[0] == children@[0] && inputs@[1] == children@[1],
+            (Lowering::Join, Some(Shape::Join { inputs, evidence: kept })) =>
+                inputs@[0] == children@[0] && inputs@[1] == children@[1] && kept == evidence,
+            _ => false,
+        },
+))]
+pub(super) fn inputs_step<
+    S, E, I, K, C, P, F, W, J,
+    Path: FnOnce(S) -> P, Limit: FnOnce(&C, E) -> Option<F>, Order: FnOnce(&C, I, K) -> Option<W>,
+>(
+    rule: Lowering<S, E, I, K>, mut children: Vec<C>, evidence: Option<J>, path: Path, limit: Limit, order: Order,
+) -> Option<Shape<C, P, F, W, J>> {
+    match (rule, children.len()) {
+        (Lowering::Scan(scan), 0) => Some(Shape::Scan(path(scan))),
+        (Lowering::Filter(expr), 1) => {
+            let child = children.pop()?;
+            let row_number_limit = limit(&child, expr);
+            Some(Shape::Filter { input: [child], row_number_limit })
+        }
+        (Lowering::Window(ids, keys), 1) => {
+            let child = children.pop()?;
+            let input_order = order(&child, ids, keys);
+            Some(Shape::Window { input: [child], input_order })
+        }
+        (Lowering::Leaf, 0) => Some(Shape::Leaf),
+        (Lowering::Unary, 1) => Some(Shape::Unary([children.pop()?])),
+        (Lowering::Binary, 2) => {
+            let right = children.pop()?;
+            Some(Shape::Binary([children.pop()?, right]))
+        }
+        (Lowering::Join, 2) => {
+            let right = children.pop()?;
+            Some(Shape::Join { inputs: [children.pop()?, right], evidence })
+        }
+        _ => None,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn lowering_preserves_child_order_and_strategy_arguments() {
+    let lower = |rule: Lowering<u8, u8, u8, u8>, children: Vec<u8>| {
+        inputs_step(rule, children, Some(9), |scan| scan, |child, expr| Some((*child, expr)),
+            |child, ids, keys| Some((*child, ids, keys)))
+    };
+    assert!(matches!(lower(Lowering::Scan(3), vec![]), Some(Shape::Scan(3))));
+    assert!(matches!(lower(Lowering::Filter(3), vec![2]),
+        Some(Shape::Filter { input: [2], row_number_limit: Some((2, 3)) })));
+    assert!(matches!(lower(Lowering::Window(3, 5), vec![2]),
+        Some(Shape::Window { input: [2], input_order: Some((2, 3, 5)) })));
+    assert!(matches!(lower(Lowering::Binary, vec![2, 7]), Some(Shape::Binary([2, 7]))));
+    assert!(matches!(lower(Lowering::Join, vec![2, 7]), Some(Shape::Join { inputs: [2, 7], evidence: Some(9) })));
+    assert!(lower(Lowering::Join, vec![2]).is_none());
+    assert!(lower(Lowering::Filter(1), vec![2, 7]).is_none());
+    assert!(lower(Lowering::Leaf, vec![2]).is_none());
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match *scalar {
         ScalarType::I8 => Some(Layout::I8),

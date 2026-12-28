@@ -26,6 +26,7 @@ impl EmissionMode {
     }
 }
 
+use projection_step::Shape;
 pub use projection_step::WindowKeyLayout;
 
 impl WindowKeyLayout {
@@ -195,25 +196,7 @@ impl JoinBuildReason {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct PhysicalNode {
     relation: Arc<Relation>,
-    shape: Shape,
-}
-
-#[derive(Debug)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-enum Shape {
-    Scan(ScanPath),
-    Filter {
-        input: [Arc<PhysicalNode>; 1],
-        row_number_limit: Option<WindowRowNumberLimit>,
-    },
-    Window {
-        input: [Arc<PhysicalNode>; 1],
-        input_order: Option<WindowInputOrder>,
-    },
-    Leaf,
-    Unary([Arc<PhysicalNode>; 1]),
-    Binary([Arc<PhysicalNode>; 2]),
-    Join { inputs: [Arc<PhysicalNode>; 2], evidence: Option<JoinPlanEvidence> },
+    shape: Shape<Arc<Self>, ScanPath, WindowRowNumberLimit, WindowInputOrder, JoinPlanEvidence>,
 }
 
 impl ScanPath {
@@ -260,29 +243,14 @@ impl PhysicalNode {
 
     #[allow(clippy::expect_used, reason = "Every caller gives the lowered form of each of the relation's own inputs, so their number fits its kind.")]
     pub(crate) fn with_inputs(
-        relation: Arc<Relation>, mut children: Vec<Arc<Self>>, scan_path: &impl Fn(&Scan) -> ScanPath,
+        relation: Arc<Relation>, children: Vec<Arc<Self>>, scan_path: &impl Fn(&Scan) -> ScanPath,
         evidence: Option<JoinPlanEvidence>,
     ) -> Arc<Self> {
-        use projection_step::Lowering;
-        let shape = match projection_step::shape_step(relation.node()) {
-            Lowering::Scan(scan) => Shape::Scan(scan_path(scan)),
-            Lowering::Filter(predicate) => {
-                let child = children.pop().expect("a filter has one input");
-                let row_number_limit = WindowRowNumberLimit::plan(&child, predicate);
-                Shape::Filter { input: [child], row_number_limit }
-            }
-            Lowering::Window(partition_by, order_by) => {
-                let child = children.pop().expect("a window has one input");
-                let input_order = WindowInputOrder::plan(&child, partition_by, order_by);
-                Shape::Window { input: [child], input_order }
-            }
-            Lowering::Join => Shape::Join {
-                inputs: children.try_into().expect("a join has two inputs"), evidence,
-            },
-            Lowering::Leaf => Shape::Leaf,
-            Lowering::Unary => Shape::Unary(children.try_into().expect("one input")),
-            Lowering::Binary => Shape::Binary(children.try_into().expect("two inputs")),
-        };
+        let shape = projection_step::inputs_step(
+            projection_step::shape_step(relation.node()), children, evidence, scan_path,
+            |child, predicate| WindowRowNumberLimit::plan(child, predicate),
+            |child, partition, order| WindowInputOrder::plan(child, partition, order),
+        ).expect("lowered inputs match the logical operator arity");
         Arc::new(Self { relation, shape })
     }
 

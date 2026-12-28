@@ -22,9 +22,9 @@ pub fn over_children(relation: &Relation, mut f: impl FnMut(&Arc<Relation>) -> R
         let mapped = rewrite(child)?;
         Ok((rewrite, Mapped { reused: Arc::ptr_eq(&mapped, child), child: mapped }))
     })?;
-    let changes = edges::changed_inputs_step(mapped);
-    Ok(changes.map(|edges| node.clone().rewrite_step(edges)
-        .expect("mapped edges retain the rewrite arity of this operator")))
+    Ok(edges::install_step(mapped, |edges| {
+        node.clone().rewrite_step(edges).expect("mapped edges retain the rewrite arity of this operator")
+    }))
 }
 
 /// Column ids no field or expression of the plan uses, for the columns the optimizer adds.

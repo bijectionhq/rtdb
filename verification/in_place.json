@@ -76623,6 +76623,7 @@
         "rtdb_plan::physical::projection_step::layout_step": "rust/crates/plan/src/physical/projection_step.rs",
         "rtdb_plan::physical::projection_step::numeric_storage_step": "rust/crates/plan/src/physical/projection_step.rs",
         "rtdb_plan::physical::projection_step::operator_step": "rust/crates/plan/src/physical/projection_step.rs",
+        "rtdb_plan::physical::projection_step::inputs_step": "rust/crates/plan/src/physical/projection_step.rs",
         "rtdb_plan::physical::projection_step::shape_step": "rust/crates/plan/src/physical/projection_step.rs",
         "rtdb_plan::physical_step::correlated_mark": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::is_whole_sort": "rust/crates/plan/src/physical_step.rs",
@@ -76672,6 +76673,7 @@
         "rtdb_plan::relation_step::set_widths_match": "rust/crates/plan/src/relation_step.rs",
         "rtdb_plan::relation_step::window_expressions_nonempty": "rust/crates/plan/src/relation_step.rs",
         "rtdb_plan::relation_step::window_offset_valid": "rust/crates/plan/src/relation_step.rs",
+        "rtdb_plan::rewrite::edges::install_step": "rust/crates/plan/src/rewrite/edges.rs",
         "rtdb_plan::rewrite::edges::changed_inputs_step": "rust/crates/plan/src/rewrite/edges.rs",
         "rtdb_plan::rewrite::edges::map_inputs_step": "rust/crates/plan/src/rewrite/edges.rs",
         "rtdb_plan::rewrite::edges::parent_step": "rust/crates/plan/src/rewrite/edges.rs",
@@ -77251,6 +77253,13 @@
           "find": "BinaryOp::GtEq => Compared::GreaterOrEqual",
           "replace": "BinaryOp::GtEq => Compared::Greater"
         },
+        "physical_join_reverses_child_roles": {
+          "function": "rtdb_plan::physical::projection_step::inputs_step",
+          "file": "rust/crates/plan/src/physical/projection_step.rs",
+          "find": "Some(Shape::Join { inputs: [children.pop()?, right], evidence })",
+          "replace": "Some(Shape::Join { inputs: [right, children.pop()?], evidence })",
+          "defect": "The join applies build evidence to the opposite input by swapping its children."
+        },
         "physical_join_loses_its_strategy": {
           "function": "rtdb_plan::physical::projection_step::shape_step",
           "file": "rust/crates/plan/src/physical/projection_step.rs",
@@ -77792,6 +77801,13 @@
           "file": "rust/crates/plan/src/rewrite/edges.rs",
           "find": "let (mid, first) = map(state, left)?;\n            let (end, second) = map(mid, right)?;",
           "replace": "let (mid, first) = map(state, right)?;\n            let (end, second) = map(mid, left)?;"
+        },
+        "plan_rewrite_drops_changed_operator": {
+          "function": "rtdb_plan::rewrite::edges::install_step",
+          "file": "rust/crates/plan/src/rewrite/edges.rs",
+          "find": "Some(edges) => Some(install(edges)),",
+          "replace": "Some(_) => None,",
+          "defect": "A changed operator is reported as unchanged and its rewritten inputs are lost."
         },
         "plan_rewrite_rebuilds_an_unchanged_unary": {
           "function": "rtdb_plan::rewrite::edges::changed_inputs_step",
