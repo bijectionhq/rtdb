@@ -229,6 +229,20 @@ fn a_scan_of_a_page_that_no_row_fits_ends_with_the_refusal() {
 }
 
 #[test]
+fn recording_an_answer_and_checking_its_cut_are_independent() {
+    let (_parent, session) = open();
+    let at = commit(&session, 1, vec![define(), put(1, "a")]);
+    for record in [false, true] {
+        for verify in [Verify::No, Verify::Record] {
+            let request = ReadRequest { record, verify, ..notes(ReadAt::Exact(at)) };
+            let page = wait(session.read(&request)).unwrap();
+            assert_eq!(page.verified.is_some(), verify == Verify::Record);
+            assert_eq!(page.answers[0].observation.is_some(), record);
+        }
+    }
+}
+
+#[test]
 fn a_database_of_this_process_has_no_certified_writer() {
     let (_parent, session) = open();
     commit(&session, 1, vec![define()]);

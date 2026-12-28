@@ -16,6 +16,22 @@ pub(super) enum Asked {
     AtLeast(u64),
 }
 
+pub(super) enum CutCheck {
+    No,
+    Record,
+    Certified,
+}
+
+pub(super) enum ReadTurn {
+    Quiet,
+    Record,
+}
+
+pub(super) struct ReadPlan {
+    pub(super) turn: ReadTurn,
+    pub(super) verify: bool,
+}
+
 /// Where the answer to one query begins.
 pub(super) enum Start<T> {
     /// The query names a section itself, beside the continuation that its caller may give.
@@ -70,6 +86,22 @@ pub(super) open spec fn ends_at(cut_commit: Option<u64>, through: u64, after: u6
 /// Only a submission whose fate nobody knows can have been decided.
 pub(super) open spec fn undecided(fault: Fault) -> bool { !(fault is Unsettled) }
 
+}
+
+/// Checking a cut uses the local log. Only recording an answer needs a writer turn.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> check is Certified,
+    out matches Some(plan) ==> (plan.verify <==> check is Record),
+    out matches Some(plan) ==> (plan.turn is Record <==> record),
+))]
+pub(super) fn read_plan(check: CutCheck, record: bool) -> Option<ReadPlan> {
+    let verify = match check {
+        CutCheck::No => false,
+        CutCheck::Record => true,
+        CutCheck::Certified => return None,
+    };
+    let turn = if record { ReadTurn::Record } else { ReadTurn::Quiet };
+    Some(ReadPlan { turn, verify })
 }
 
 /// The version of the one cut that answers, if the read names one.

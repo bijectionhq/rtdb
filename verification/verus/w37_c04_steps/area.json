@@ -40,7 +40,8 @@
     "proof::laws::sends_run_out": "verification/verus/w37_c04_steps/laws.rs",
     "proof::laws::each_frame_that_recovers_nothing_says_why": "verification/verus/w37_c04_steps/laws.rs",
     "proof::laws::gathering_ignores_order_and_groups": "verification/verus/w37_c04_steps/laws.rs",
-    "proof::laws::a_mixed_batch_stays_mixed": "verification/verus/w37_c04_steps/laws.rs"
+    "proof::laws::a_mixed_batch_stays_mixed": "verification/verus/w37_c04_steps/laws.rs",
+    "proof::session_step::read_plan": "rust/crates/embedded/src/session/session_step.rs"
   },
   "controls": {
     "w37_c04_session_exact": {
@@ -328,6 +329,57 @@
         {
           "file": "rust/crates/identity-aws/src/registers_step.rs",
           "function": "arrived_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_certified_read": {
+      "defect": "Accepts a local record as a certified cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "CutCheck::Certified => return None,",
+          "replace": "CutCheck::Certified => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "read_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_verify_record": {
+      "defect": "Skips the local cut check when the caller asks for a record.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "CutCheck::Record => true,",
+          "replace": "CutCheck::Record => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "read_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_record_turn": {
+      "defect": "Records answers only when the caller asks to verify the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "let turn = if record { ReadTurn::Record }",
+          "replace": "let turn = if verify { ReadTurn::Record }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "read_plan",
           "category": "postcondition not satisfied"
         }
       ]

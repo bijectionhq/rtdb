@@ -11015,7 +11015,7 @@ rust/crates/embedded/src/session.rs	id	shell	Reads the database ID captured at b
 rust/crates/embedded/src/session.rs	is_erase_pending	shell	Queries the database under the lock and maps storage errors.
 rust/crates/embedded/src/session.rs	join	shell	Extends the last change group when session_w40_step::continues_commit says it continues the same commit, otherwise appends a group.
 rust/crates/embedded/src/session.rs	keep_up	shell	keeps the database up under its lock and wakes who follows it
-rust/crates/embedded/src/session.rs	looked_up	shell	reads under the lock at the cut that session_step names, and only a recorded read wakes followers
+rust/crates/embedded/src/session.rs	looked_up	shell	Executes session_step::read_plan under one lock, pairing the recorded witness with a waking turn and checking the local cut when requested.
 rust/crates/embedded/src/session.rs	lookup	shell	Checks the log and follows the snapshot’s retry_route under one turn. Only a retained key goes to submit.
 rust/crates/embedded/src/session.rs	open	shell	Passes the local key configuration and unrestricted owner scope to open_local.
 rust/crates/embedded/src/session.rs	open_local	shell	Opens the standalone directory and binds the supplied principal and scope.
@@ -11026,7 +11026,6 @@ rust/crates/embedded/src/session.rs	principal	shell	Returns the principal digest
 rust/crates/embedded/src/session.rs	raise_floor	shell	runs one turn that raises the floor
 rust/crates/embedded/src/session.rs	read	shell	Delegates to read_bounded with the full host allocation.
 rust/crates/embedded/src/session.rs	read_bounded	shell	Pairs each answer with its optional query dependency and encodes continuations for the client.
-rust/crates/embedded/src/session.rs	read_options	shell	names the witness that the request asks for
 rust/crates/embedded/src/session.rs	rebuild	shell	takes the version that every end of a feed names
 rust/crates/embedded/src/session.rs	release	shell	Forwards the pin ID to release_pin and returns its result.
 rust/crates/embedded/src/session.rs	release_on_drop	shell	Requests release through release_pin without a result channel. Witnessed expiry still bounds the hold if release fails.

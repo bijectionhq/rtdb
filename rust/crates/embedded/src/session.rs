@@ -20,7 +20,7 @@ use {rtdb_storage_encoding::{coord::{DatabaseId, TimedCut, Version}, hash::Diges
 use tokio::sync::watch;
 
 use crate::{EmbeddedConfig, Lifetime, OpenError, Standalone, database, inline::run_inline, upkeep::Upkeep};
-use self::session_step::{Asked, Fault, PageEnd, Start};
+use self::session_step::{Asked, CutCheck, Fault, PageEnd, ReadTurn, Start};
 
 mod interests;
 mod session_step;
@@ -150,11 +150,16 @@ impl EmbeddedDatabase {
 
     /// What the engine answers, and the versions that the read expects and the record that it has verified at the same cut.
     fn looked_up(&self, request: &ReadRequest, budget: usize) -> Result<(MemoryRead, Option<ObservedVersions>, Option<VerifiedCut>), Anomaly> {
-        if request.verify == Verify::Certified { return Err(uncertified()); }
+        let check = match request.verify {
+            Verify::No => CutCheck::No,
+            Verify::Record => CutCheck::Record,
+            Verify::Certified => CutCheck::Certified,
+        };
+        let plan = session_step::read_plan(check, request.record).ok_or_else(uncertified)?;
         let queries = request.asks.iter().map(continued).collect::<Result<Vec<_>, _>>()?;
-        let options = read_options(request);
         let asked = asked(request.at);
-        let read = |database: &mut Standalone| {
+        let read = |database: &mut Standalone, witness| {
+            let options = ReadOptions { max_page_bytes: request.max_page_bytes, witness };
             database.resume().map_err(storage)?;
             require_reached(database, session_step::least(asked))?;
             // Under one lock with the read, so both stand at one cut.
@@ -163,11 +168,13 @@ impl EmbeddedDatabase {
                 .map_err(|suspended| unavailable(&suspended.to_string()))?
                 .map_err(storage)?
                 .map_err(|refusal| refusal.reason)?;
-            let verified = verified(database, request.verify, read.cut)?;
+            let verified = plan.verify.then(|| verified(database, read.cut)).transpose()?;
             Ok::<_, Anomaly>((read, versions, verified))
         };
-        // Only a recorded answer is written, so no other read wakes a follower.
-        if request.record { self.turn(read) } else { read(&mut self.shared.core.database.lock()) }
+        match plan.turn {
+            ReadTurn::Record => self.turn(|database| read(database, AnswerWitness::Recorded)),
+            ReadTurn::Quiet => read(&mut self.shared.core.database.lock(), AnswerWitness::Unasked),
+        }
     }
 
     /// The same read as [`Database::read`] within the host's available allocation.
@@ -217,13 +224,6 @@ impl EmbeddedDatabase {
 
 fn broken(message: &str) -> Anomaly { Anomaly::from_code(Kind::Fault(FaultKind::Internal).code(), message) }
 
-fn read_options(request: &ReadRequest) -> ReadOptions {
-    ReadOptions {
-        max_page_bytes: request.max_page_bytes,
-        witness: if request.record { AnswerWitness::Recorded } else { AnswerWitness::Unasked },
-    }
-}
-
 fn asked(at: ReadAt) -> Asked {
     match at {
         ReadAt::Head => Asked::Head,
@@ -240,15 +240,14 @@ fn versions(database: &Standalone, expected: Option<&VersionExpectation>, asked:
 }
 
 /// The record at the cut of an answer. The log of this process holds it, so its digest is that of the record itself.
-fn verified(database: &Standalone, asked: Verify, cut: TimedCut) -> Result<Option<VerifiedCut>, Anomaly> {
-    if asked == Verify::No { return Ok(None); }
+fn verified(database: &Standalone, cut: TimedCut) -> Result<VerifiedCut, Anomaly> {
     let snapshot = database.snapshot().map_err(storage)?;
     let record = match snapshot.retained_witness(cut.basis.version().0).ok_or_else(unrecorded)? {
         CutWitness::Genesis => CutRecord::Empty,
         CutWitness::Birth { digest, .. } => CutRecord::Birth { digest },
         CutWitness::Record { digest } => CutRecord::Frame { digest },
     };
-    Ok(Some(VerifiedCut::of_own_log(cut.into(), record)))
+    Ok(VerifiedCut::of_own_log(cut.into(), record))
 }
 
 fn require_reached(database: &Standalone, least: Option<u64>) -> Result<(), Anomaly> {
