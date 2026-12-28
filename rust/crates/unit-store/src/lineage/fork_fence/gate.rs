@@ -319,8 +319,9 @@ impl FenceGate {
     }
 
     fn current(&self, state: &GateState) -> bool {
-        state.read_at.is_some_and(|read_at| self.monotonic.now() - read_at < self.interval)
-            && state.lease.held().is_some_and(|(lease, _)| matches!(lease.state, FenceLeaseState::Open { .. }))
+        let age = state.read_at.map(|read_at| (self.monotonic.now() - read_at).as_nanos());
+        let is_open = state.lease.held().is_some_and(|(lease, _)| matches!(lease.state, FenceLeaseState::Open { .. }));
+        gate_w33_step::view_current(age, self.interval.as_nanos(), is_open)
     }
 
     pub fn has_unsettled_tail(&self) -> bool {
@@ -348,12 +349,14 @@ impl FenceGate {
         let mut state = self.state.write().await;
         if let Some(lease) = self.answered_lease(&mut state).await? {
             let recovered = match lease.state {
-                FenceLeaseState::Open { fence_seen, .. } => Some(FenceLeaseState::Open { fence_seen, sent_through: Lsn(through.0) }),
-                FenceLeaseState::Opening { .. } => Some(FenceLeaseState::Opening { sent_through: Lsn(through.0) }),
+                FenceLeaseState::Open { fence_seen, sent_through } => gate_w33_step::recovered_extent(sent_through.0, through.0)
+                    .map(|next| FenceLeaseState::Open { fence_seen, sent_through: Lsn(next) }),
+                FenceLeaseState::Opening { sent_through } => gate_w33_step::recovered_extent(sent_through.0, through.0)
+                    .map(|next| FenceLeaseState::Opening { sent_through: Lsn(next) }),
                 FenceLeaseState::Ended { .. } => None,
             };
-            if let Some(recovered) = recovered.map(|state| FenceLease { state, ..lease }).filter(|recovered| *recovered != lease) {
-                self.replace_lease(&mut state, recovered).await?;
+            if let Some(next) = recovered {
+                self.replace_lease(&mut state, FenceLease { state: next, ..lease }).await?;
             }
         }
         self.sent_through.store(through.0, Ordering::Release);
@@ -565,13 +568,14 @@ impl FenceGate {
     pub async fn end_idle(&self) -> Result<()> {
         let mut state = self.state.write().await;
         let last_gated = *self.last_gated.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if self.monotonic.now() - last_gated < self.interval {
+        if !gate_w33_step::interval_elapsed((self.monotonic.now() - last_gated).as_nanos(), self.interval.as_nanos()) {
             return Ok(());
         }
         let Some(lease) = self.answered_lease(&mut state).await? else { return Ok(()); };
         if matches!(lease.state, FenceLeaseState::Ended { .. }) { return Ok(()); }
         let last = self.sent_through();
-        if *self.settled.borrow() < last || *self.recovery_due.borrow() {
+        let settled = self.settled.borrow().0;
+        if !gate_w33_step::may_end(settled, last.0, *self.recovery_due.borrow()) {
             return Ok(());
         }
         let ended = FenceLease { state: FenceLeaseState::Ended { last: Lsn(last.0) }, ..lease };
@@ -804,6 +808,53 @@ mod tests {
 
     async fn stored(gate: &FenceGate) -> FenceLease {
         FenceLease::read(&gate.store, FAMILY, STREAM).await.unwrap().unwrap().0
+    }
+
+    #[test]
+    fn a_cached_view_expires_at_the_first_idle_instant() {
+        use gate_w33_step::{interval_elapsed, view_current};
+
+        assert!(!view_current(None, 10, true));
+        assert!(!view_current(Some(9), 10, false));
+        for (age, interval, current) in [(9, 10, true), (10, 10, false), (11, 10, false), (0, 0, false)] {
+            assert_eq!(view_current(Some(age), interval, true), current);
+            assert_eq!(interval_elapsed(age, interval), !current);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_idle_lease_waits_for_both_settlement_and_recovery() {
+        let gate = gate(Duration::ZERO);
+        gate.renew().await.unwrap();
+        let before = stored(&gate).await;
+        gate.sent_through.store(9, Ordering::Release);
+        gate.end_idle().await.unwrap();
+        assert_eq!(stored(&gate).await, before);
+
+        gate.recovery_due.send_replace(true);
+        gate.acknowledge(KeeperLsn(9));
+        gate.end_idle().await.unwrap();
+        assert_eq!(stored(&gate).await, before);
+
+        gate.settle_recovered(KeeperLsn(9)).await.unwrap();
+        gate.end_idle().await.unwrap();
+        assert_eq!(stored(&gate).await.state, FenceLeaseState::Ended { last: Lsn(9) });
+    }
+
+    #[tokio::test]
+    async fn recovery_retracts_an_unanswered_extent_without_changing_the_fence() {
+        let gate = gate(Duration::from_secs(3600));
+        gate.sent_through.store(9, Ordering::Release);
+        gate.renew().await.unwrap();
+        let before = stored(&gate).await;
+        let FenceLeaseState::Open { fence_seen, sent_through: Lsn(9) } = before.state else { panic!("expected an open lease") };
+        gate.settle_recovered(KeeperLsn(4)).await.unwrap();
+        let expected = FenceLease { state: FenceLeaseState::Open { fence_seen, sent_through: Lsn(4) }, ..before };
+        assert_eq!(stored(&gate).await, expected);
+        assert_eq!(gate.sent_through(), KeeperLsn(4));
+        let repaired = FenceLease::read(&gate.store, FAMILY, STREAM).await.unwrap();
+        gate.settle_recovered(KeeperLsn(4)).await.unwrap();
+        assert_eq!(FenceLease::read(&gate.store, FAMILY, STREAM).await.unwrap(), repaired);
     }
 
     /// Stores `Ended` over the held lease and forgets the answer, as a failed or dropped `end_idle` leaves the gate.

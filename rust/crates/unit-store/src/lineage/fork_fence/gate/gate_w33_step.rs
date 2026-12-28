@@ -1,4 +1,4 @@
-//! When to renew a lease for an eraser and when a renewal has to open a lease first.
+//! When a gate can reuse, renew, repair or end its lease.
 //!
 //! `verification/verus/w33_c09_steps` mounts this file.
 
@@ -9,6 +9,43 @@
 use vstd::prelude::*;
 
 use super::gate_step::Lease;
+
+/// At the boundary the view expires and an idle stream has waited long enough.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (age_ns >= interval_ns),
+))]
+pub(super) fn interval_elapsed(age_ns: u128, interval_ns: u128) -> bool {
+    age_ns >= interval_ns
+}
+
+/// Only an open lease can admit a send on a cached view.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (is_open && (age_ns matches Some(age) && age < interval_ns)),
+))]
+pub(super) fn view_current(age_ns: Option<u128>, interval_ns: u128, is_open: bool) -> bool {
+    match age_ns {
+        Some(age) => is_open && !interval_elapsed(age, interval_ns),
+        None => false,
+    }
+}
+
+/// Recovery fixes the exact end, even when it retracts an unanswered send.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is None) == (sent == through),
+        out matches Some(next) ==> next == through,
+))]
+pub(super) fn recovered_extent(sent: u64, through: u64) -> Option<u64> {
+    if sent == through { None } else { Some(through) }
+}
+
+/// An idle stream still owes a live lease while its tail or a recovery is outstanding.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (settled >= sent && !recovery_due),
+))]
+pub(super) fn may_end(settled: u64, sent: u64, recovery_due: bool) -> bool {
+    !super::gate_step::is_unsettled(settled, sent) && !recovery_due
+}
 
 pub(super) enum EraserAction {
     Read,

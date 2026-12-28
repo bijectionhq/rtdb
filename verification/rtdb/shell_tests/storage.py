@@ -265,6 +265,9 @@ class StorageShellTests(ShellCase):
               'fence_seen >= slot.gating_gen && through.0 >= sent_through.0',
               # H.19 G1: fence_seen compared with another instance's added_at
               'fence_seen >= other.added_at && through.0 >= sent_through.0')),
+            ('hold-lease-settle', 'HG3 lease ends only after its sent extent settles and no recovery is due (\u00a72.10-H.1.2, H.19 U8)',
+             'gate_w33_step::may_end(settled, last.0, *self.recovery_due.borrow())',
+             ('gate_w33_step::may_end(settled, last.0, false)', 'gate_w33_step::may_end(settled, settled, *self.recovery_due.borrow())')),
             ('hold-lease-before-fence', 'HG3 an Opening lease settles only under the fixed-tenure rule (\u00a72.10-H.8)',
              'Some(FenceLeaseState::Opening { .. }) => false,', ('Some(FenceLeaseState::Opening { .. }) => true,',)),
             ('hold-lease-settle', 'HG3\u2032 the generation moves only when the instance set changes, and the slot is never deleted (\u00a72.10-H.19.0, G1)',

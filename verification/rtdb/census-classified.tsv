@@ -40635,9 +40635,10 @@ rust/crates/unit-store/src/lineage/fork_fence/gate.rs	answered_lease	shell	opens
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	check	shell	repeats the renewal until the view is current; its parts decide
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	check_marks	shell	compares each written unit with the closures behind its mark
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	classify	shell	passes the frames on
-rust/crates/unit-store/src/lineage/fork_fence/gate.rs	current	shell	compares the age of the view and the state of the lease
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	current	shell	reads the monotonic age and held lease state for view_current
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	descendant	shell	builds the gate; gate_step::is_gated decides whether there is one
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	drop	shell	raises the sent extent and the last send
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	end_idle	shell	holds the write guard across lease resolution and replacement, with interval_elapsed and may_end deciding when to end
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	fence_poll	shell	passes the two bounds to next_pause
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	flags_publication	shell	reads whether an issuer flagged the member
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	gate_error	shell	maps the turn of an error to its refusal
@@ -40659,10 +40660,13 @@ rust/crates/unit-store/src/lineage/fork_fence/gate.rs	owed_marks	shell	collects 
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	publish_view	shell	writes the lease where it does not state the generation
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	read_marks	shell	reads each mark in order; keeps_closures decides whether its closures are read again
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	recovery_due	shell	subscribes once to the channel
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	renew	shell	checks the cached view under the write guard before calling renew_held
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	renew_for_eraser	shell	reads the stored lease only on EraserAction::Read and passes its epoch and end state to renew_observed
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	renew_held	shell	reads the slot, then the marks, and stores the view; must_open and wakes_recovery decide
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	replace_lease	shell	one conditional write of the lease
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	seen	shell	keeps the time at which an instance was first seen
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	sent_through	shell	one atomic load
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	settle_recovered	shell	applies recovered_extent to live leases before publishing the recovered end and clearing the wake
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	still_draining	shell	reads whether an issuer flagged the member; drained decides
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	unsent	shell	forgets the reserved extent
 rust/crates/unit-store/src/lineage/fork_retention.rs	admit	shell	passes the edit to update, which decides; open callees: update (this file)

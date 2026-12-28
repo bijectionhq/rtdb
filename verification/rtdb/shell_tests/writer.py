@@ -825,8 +825,8 @@ class WriterShellTests(ShellCase):
              ('            if *gate.recovery_due().borrow() { gate.settle_recovered(head).await?; }\n',)),
             # a failed renew admits gated sends on a stale view
             ('hold-gate-store-down', 'H.15.10 a renewal that fails refuses gated sends Busy until one succeeds; no gated send is admitted on a stale view (\u00a72.10-H.15.10)',
-             'state.read_at.is_some_and(|read_at| self.monotonic.now() - read_at < self.interval)',
-             ('state.read_at.is_some()',)),
+             'gate_w33_step::view_current(age, self.interval.as_nanos(), is_open)',
+             ('age.is_some()', 'gate_w33_step::view_current(age, self.interval.as_nanos(), true)')),
             ('hold-gate-store-down', 'H.15.10 a renewal that fails refuses gated sends Busy until one succeeds; no gated send is admitted on a stale view (\u00a72.10-H.15.10)',
              '            self.renew().await.map_err(gate_error)?;',
              ('            if self.renew().await.is_err() { return Ok(GateCheck::Exempt); }',)),

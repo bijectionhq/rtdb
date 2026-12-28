@@ -110690,6 +110690,10 @@
         "rtdb_unit_store::lineage::fork_fence::gate::gate_step::settles_more": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
         "rtdb_unit_store::lineage::fork_fence::gate::gate_step::stops_all": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
         "rtdb_unit_store::lineage::fork_fence::gate::gate_step::wakes_recovery": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::interval_elapsed": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::view_current": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::recovered_extent": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::may_end": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
         "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::eraser_action": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
         "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::renew_observed": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
         "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::must_open": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
@@ -112670,6 +112674,41 @@
           "file": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
           "find": "!link && listed\n",
           "replace": "listed\n"
+        },
+        "w33_c09_gate_expiry_boundary": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::interval_elapsed",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "    age_ns >= interval_ns\n",
+          "replace": "    age_ns > interval_ns\n",
+          "defect": "Keeps the view for one instant beyond its lease."
+        },
+        "w33_c09_gate_non_open_view": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::view_current",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "Some(age) => is_open && !interval_elapsed(age, interval_ns),",
+          "replace": "Some(age) => !interval_elapsed(age, interval_ns),",
+          "defect": "Admits a send on a fresh view without an open lease."
+        },
+        "w33_c09_gate_lost_retraction": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::recovered_extent",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "if sent == through { None } else { Some(through) }",
+          "replace": "if sent >= through { None } else { Some(through) }",
+          "defect": "Leaves an unanswered suffix in the stored lease after recovery retracts it."
+        },
+        "w33_c09_gate_pending_recovery": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::may_end",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "!super::gate_step::is_unsettled(settled, sent) && !recovery_due",
+          "replace": "!super::gate_step::is_unsettled(settled, sent)",
+          "defect": "Ends a settled lease while recovery is still due."
+        },
+        "w33_c09_gate_unsettled_tail": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::may_end",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "!super::gate_step::is_unsettled(settled, sent) && !recovery_due",
+          "replace": "!recovery_due",
+          "defect": "Ends a lease before the keeper acknowledges its tail."
         },
         "w33_c09_gate_eraser_unanswered": {
           "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::eraser_action",

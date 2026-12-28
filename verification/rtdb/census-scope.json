@@ -1256,11 +1256,11 @@
     },
     "rust/crates/unit-store/src/lineage/fork_fence/gate.rs::end_idle": {
       "model": "StorageAndEffectsConcurrency",
-      "test": "rust/crates/unit-store/src/lineage/fork_fence/gate.rs::an_unanswered_end_admits_nothing_until_the_lease_is_open_again"
+      "test": "rust/crates/unit-store/src/lineage/fork_fence/gate.rs::an_idle_lease_waits_for_both_settlement_and_recovery"
     },
     "rust/crates/unit-store/src/lineage/fork_fence/gate.rs::renew": {
       "model": "StorageAndEffectsConcurrency",
-      "test": "rust/crates/unit-store/src/lineage/fork_fence/gate.rs::renewal_preserves_definite_refusals"
+      "test": "rust/crates/unit-store/src/lineage/fork_fence/gate.rs::an_unanswered_end_admits_nothing_until_the_lease_is_open_again"
     },
     "rust/crates/unit-store/src/lineage/fork_fence/gate.rs::renew_for_eraser": {
       "model": "StorageAndEffectsConcurrency",

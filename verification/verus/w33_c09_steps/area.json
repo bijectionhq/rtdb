@@ -28,6 +28,10 @@
     "proof::replication_w33_step::advance": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
     "proof::routes_w33_step::settles_absence": "rust/crates/cell-registers/src/records/routes/routes_w33_step.rs",
     "proof::head_evidence_w33_step::bound_to": "rust/crates/cell/src/head_evidence_w33_step.rs",
+    "proof::gate_w33_step::interval_elapsed": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+    "proof::gate_w33_step::view_current": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+    "proof::gate_w33_step::recovered_extent": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+    "proof::gate_w33_step::may_end": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
     "proof::gate_w33_step::eraser_action": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
     "proof::gate_w33_step::renew_observed": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
     "proof::gate_w33_step::must_open": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
@@ -248,6 +252,91 @@
         {
           "file": "rust/crates/cell/src/head_evidence_w33_step.rs",
           "function": "bound_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_gate_expiry_boundary": {
+      "defect": "Keeps the view for one instant beyond its lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "    age_ns >= interval_ns\n",
+          "replace": "    age_ns > interval_ns\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "function": "interval_elapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_gate_non_open_view": {
+      "defect": "Admits a send on a fresh view without an open lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "Some(age) => is_open && !interval_elapsed(age, interval_ns),",
+          "replace": "Some(age) => !interval_elapsed(age, interval_ns),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "function": "view_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_gate_lost_retraction": {
+      "defect": "Leaves an unanswered suffix in the stored lease after recovery retracts it.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "if sent == through { None } else { Some(through) }",
+          "replace": "if sent >= through { None } else { Some(through) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "function": "recovered_extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_gate_pending_recovery": {
+      "defect": "Ends a settled lease while recovery is still due.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "!super::gate_step::is_unsettled(settled, sent) && !recovery_due",
+          "replace": "!super::gate_step::is_unsettled(settled, sent)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "function": "may_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_gate_unsettled_tail": {
+      "defect": "Ends a lease before the keeper acknowledges its tail.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "!super::gate_step::is_unsettled(settled, sent) && !recovery_due",
+          "replace": "!recovery_due"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "function": "may_end",
           "category": "postcondition not satisfied"
         }
       ]
