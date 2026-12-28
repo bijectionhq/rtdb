@@ -37706,6 +37706,34 @@
           "find": "MarkRegister { erase: held.erase, entries: held.entries, closed: true }",
           "replace": "MarkRegister { erase: held.erase, entries: held.entries, closed: false }",
           "defect": "Closes a register that still takes an erase."
+        },
+        "a_told_ledger_needs_no_register": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::is_whole",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "        None => entries == 0 && !told,\n    }\n}",
+          "replace": "        None => entries == 0,\n    }\n}",
+          "defect": "Accepts a missing register after an erase was counted."
+        },
+        "an_erase_enters_before_its_predecessor": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::may_enter",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "    may_pass(mark, after) && held\n",
+          "replace": "    held\n",
+          "defect": "Enters an erase before the mark reached the one before it."
+        },
+        "an_unread_ledger_forgets_the_named_erase": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::entered_after",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "        None => named,\n",
+          "replace": "        None => None,\n",
+          "defect": "Drops the erase that a notice follows when no entry was read."
+        },
+        "a_held_ledger_may_miss_the_retirement": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::is_held",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "    may_pass(newest, mark) && may_pass(newest, retired)\n",
+          "replace": "    may_pass(newest, mark)\n",
+          "defect": "Keeps a ledger that ends before the retirement frontier."
         }
       }
     },
@@ -59773,6 +59801,104 @@
           "find": "        self.on(answer)",
           "replace": "        Next::Ask(Act::Settle, self)",
           "defect": "Settles the swaps again without consuming the answer or decreasing the remaining work."
+        },
+        "a_first_deadline_is_lost": {
+          "function": "rtdb_gc::disposal_plan::earliest_timestamp",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "        None => candidate,\n",
+          "replace": "        None => 0,\n",
+          "defect": "Drops the first deadline that a pass observes."
+        },
+        "an_incoming_edge_is_free": {
+          "function": "rtdb_gc::disposal_plan::graph_member_entries",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "let inc: usize = if has_incoming { 1 } else { 0 };",
+          "replace": "let inc: usize = 0;",
+          "defect": "Leaves the incoming edge out of the graph budget."
+        },
+        "an_admitted_birth_waits_in_the_queue": {
+          "function": "rtdb_gc::disposal_plan::judge_birth_reference",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "} else if !birth_admitted {",
+          "replace": "} else if birth_admitted {",
+          "defect": "Swaps the births that are admitted and those that are not."
+        },
+        "an_overdue_file_without_readers_is_an_incident": {
+          "function": "rtdb_gc::disposal_plan::judge_condemned_deadline",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "} else if past_deadline && has_live_reader {",
+          "replace": "} else if past_deadline {",
+          "defect": "Raises an incident for a file that no live reader holds."
+        },
+        "damage_without_a_key_names_an_object": {
+          "function": "rtdb_gc::disposal_plan::judge_damage_incident",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "} else if has_key {",
+          "replace": "} else if !has_key {",
+          "defect": "Swaps damage of a named object and damage without a key."
+        },
+        "a_lost_mark_is_not_deferred": {
+          "function": "rtdb_gc::disposal_plan::judge_disposed_error",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "if uncertified || disposal_await || not_disposed || mark_lost {",
+          "replace": "if uncertified || disposal_await || not_disposed {",
+          "defect": "Fails the pass over a lost mark, which a later pass repairs."
+        },
+        "a_missing_head_is_an_error": {
+          "function": "rtdb_gc::disposal_plan::judge_stray_head",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "} else if is_missing {",
+          "replace": "} else if !is_missing {",
+          "defect": "Swaps a missing head and a failed probe."
+        },
+        "a_later_pass_does_not_move_the_deadline": {
+          "function": "rtdb_gc::disposal_plan::later_timestamp",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "        lease_micros\n    } else {\n        next_pass_micros\n    }",
+          "replace": "        lease_micros\n    } else {\n        lease_micros\n    }",
+          "defect": "Returns the lease deadline when the next pass is later."
+        },
+        "a_pending_edit_does_not_hold_the_lineage": {
+          "function": "rtdb_gc::disposal_plan::lineage_holds_present",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "    live_children || pending_edit || has_edges || owes_loss\n}",
+          "replace": "    live_children || has_edges || owes_loss\n}",
+          "defect": "Disposes of a database while an edit of its lineage is pending."
+        },
+        "a_begun_member_needs_no_birth_record": {
+          "function": "rtdb_gc::disposal_plan::member_missing_birth_record",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "    !spent && !recorded && (rooted || begun)\n}",
+          "replace": "    !spent && !recorded && rooted\n}",
+          "defect": "Overlooks a begun member without a birth record."
+        },
+        "an_underflow_schedules_the_last_instant": {
+          "function": "rtdb_gc::disposal_plan::next_disposal_micros",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "    } else {\n        i64::MIN\n    }",
+          "replace": "    } else {\n        i64::MAX\n    }",
+          "defect": "Moves a pass that underflows to the end of time."
+        },
+        "a_register_with_another_root_matches": {
+          "function": "rtdb_gc::disposal_plan::register_matches_cut",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "    reg_epoch == cut_epoch && max_eq_target\n}",
+          "replace": "    reg_epoch == cut_epoch\n}",
+          "defect": "Accepts a register whose newest root is not that of the cut."
+        },
+        "reach_is_walked_without_coverage": {
+          "function": "rtdb_gc::disposal_plan::should_stream_reach",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "    coverage_known && !unsettled\n}",
+          "replace": "    !unsettled\n}",
+          "defect": "Walks storage before the coverage is known."
+        },
+        "an_accounted_key_is_a_stray": {
+          "function": "rtdb_gc::disposal_plan::stray_candidate_kept",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "    !in_accounted && !in_reach\n}",
+          "replace": "    !in_reach\n}",
+          "defect": "Keeps an accounted key as a stray."
         }
       }
     },
@@ -63828,6 +63954,146 @@
           "file": "rust/crates/geometry/src/admission_step.rs",
           "find": "if used > limit || amount > limit - used {",
           "replace": "if used > limit {"
+        },
+        "a_collection_code_names_no_kind": {
+          "function": "rtdb_geometry::admission_step::Kind::from_wkb_code",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "7 => Kind::GeometryCollection,",
+          "replace": "7 => return None,",
+          "defect": "Refuses the code of a geometry collection."
+        },
+        "a_single_geometry_has_a_member_type": {
+          "function": "rtdb_geometry::admission_step::Kind::member",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "Some(code) => Self::from_wkb_code(code),\n            None => None,",
+          "replace": "Some(code) => Self::from_wkb_code(code),\n            None => Some(Kind::Point),",
+          "defect": "Gives a member type to a geometry without members."
+        },
+        "a_multipoint_takes_the_code_of_a_multiline": {
+          "function": "rtdb_geometry::admission_step::Kind::wkb_code",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "Kind::MultiPoint => 4,",
+          "replace": "Kind::MultiPoint => 5,",
+          "defect": "Writes a multipoint under the code of another kind."
+        },
+        "the_deepest_admitted_nesting_is_reversed": {
+          "function": "rtdb_geometry::admission_step::admit_depth_ok",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "    depth <= max_depth\n}",
+          "replace": "    max_depth <= depth\n}",
+          "defect": "Admits only nesting at the ceiling or beyond it."
+        },
+        "a_full_component_budget_is_exceeded": {
+          "function": "rtdb_geometry::admission_step::collection_step",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "if nc > max_components {",
+          "replace": "if nc >= max_components {",
+          "defect": "Refuses a collection that uses exactly its components."
+        },
+        "a_larger_declaration_never_contains_another": {
+          "function": "rtdb_geometry::admission_step::declaration_within",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "    same_space && (!self_large || other_large)\n}",
+          "replace": "    same_space && !self_large\n}",
+          "defect": "Refuses a large declaration inside another large one."
+        },
+        "an_empty_line_collapses_to_a_point": {
+          "function": "rtdb_geometry::admission_step::ground_line_collapses",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "    deduped_len == 1\n}",
+          "replace": "    deduped_len <= 1\n}",
+          "defect": "Calls a line without positions a point."
+        },
+        "a_form_feed_takes_a_long_escape": {
+          "function": "rtdb_geometry::admission_step::json_char_escaped_len",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "code == 0x08 || code == 0x0c {",
+          "replace": "code == 0x08 {",
+          "defect": "Counts six bytes for a form feed, which takes two."
+        },
+        "trailing_zeros_are_not_counted": {
+          "function": "rtdb_geometry::admission_step::json_number_body_len",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "if p >= with_dot { p } else { with_dot }",
+          "replace": "with_dot",
+          "defect": "Forgets the zeros between the last digit and the decimal position."
+        },
+        "a_multipoint_has_no_depth": {
+          "function": "rtdb_geometry::admission_step::kind_depth",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "if code == 2 || code == 4 {",
+          "replace": "if code == 2 {",
+          "defect": "Gives a multipoint the depth of a collection."
+        },
+        "a_multiline_is_made_of_points": {
+          "function": "rtdb_geometry::admission_step::kind_member_code",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "if code == 5 {\n        Some(2)",
+          "replace": "if code == 5 {\n        Some(1)",
+          "defect": "Names points as the members of a multiline."
+        },
+        "a_ring_closes_with_three_positions": {
+          "function": "rtdb_geometry::admission_step::line_min_positions",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "if is_ring { 4 } else { 2 }",
+          "replace": "if is_ring { 3 } else { 2 }",
+          "defect": "Admits a ring of three positions."
+        },
+        "a_point_may_carry_geometries": {
+          "function": "rtdb_geometry::admission_step::object_members_ok",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "    if !is_collection && has_geoms {\n        return false;\n    }\n",
+          "replace": "",
+          "defect": "Accepts member geometries on an object that is no collection."
+        },
+        "a_flat_position_has_a_height": {
+          "function": "rtdb_geometry::admission_step::position_arity",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "if has_heights { 3 } else { 2 }",
+          "replace": "3",
+          "defect": "Expects three ordinates where no heights are declared."
+        },
+        "allocation_is_held_to_the_work_limit": {
+          "function": "rtdb_geometry::admission_step::tier_bound_limit",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "tag == 5 {\n        allocated_bytes",
+          "replace": "tag == 5 {\n        work_steps",
+          "defect": "Reports the work limit for the allocation bound."
+        },
+        "a_ring_header_takes_five_bytes": {
+          "function": "rtdb_geometry::admission_step::wkb_max_bytes",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "coordinates * stride + rings * 4 +",
+          "replace": "coordinates * stride + rings * 5 +",
+          "defect": "Counts five bytes for the length of each ring."
+        },
+        "a_request_raises_the_work_ceiling": {
+          "function": "rtdb_geometry::admission_step::work_clamp_limit",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "if requested < max_limit { requested }",
+          "replace": "if requested > max_limit { requested }",
+          "defect": "Lets a caller ask for more work than the tier allows."
+        },
+        "the_peak_is_the_smaller_amount": {
+          "function": "rtdb_geometry::admission_step::work_peak",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "if allocated > peak { allocated }",
+          "replace": "if allocated < peak { allocated }",
+          "defect": "Lowers the high-water mark after a smaller allocation."
+        },
+        "the_last_bytes_cannot_be_released": {
+          "function": "rtdb_geometry::admission_step::work_release",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "if bytes > allocated {",
+          "replace": "if bytes >= allocated {",
+          "defect": "Refuses to release everything that is allocated."
+        },
+        "an_overdrawn_budget_starts_again": {
+          "function": "rtdb_geometry::admission_step::work_remaining",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "{ limit - used } else { 0 }",
+          "replace": "{ limit - used } else { limit }",
+          "defect": "Returns the whole limit once more than the limit is used."
         }
       }
     },
@@ -98168,6 +98434,104 @@
           "find": "pub(super) fn tombstone_parent<T>(names_parent: bool, parent: Option<T>) -> Option<Option<T>> {\n    if names_parent { Some(parent) } else { None }\n}",
           "replace": "pub(super) fn tombstone_parent<T>(names_parent: bool, parent: Option<T>) -> Option<Option<T>> {\n    Some(parent)\n}",
           "defect": "Names a parent when the kernel omitted the field."
+        },
+        "a_root_above_the_pin_is_covered": {
+          "function": "rtdb_reclaim::kernel_step::below_restorable",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        && within_time(point.time, floor.pin)\n",
+          "replace": "",
+          "defect": "Counts a root as covered while a pin still needs an earlier one."
+        },
+        "the_registered_epoch_releases_its_claim": {
+          "function": "rtdb_reclaim::kernel_step::claim_collectable_step",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "ClaimStep::WriterEpoch(epoch) => epoch < registered_epoch,\n",
+          "replace": "ClaimStep::WriterEpoch(epoch) => epoch <= registered_epoch,\n",
+          "defect": "Releases a claim of the first writer epoch that may still append."
+        },
+        "a_database_with_objects_left_is_gone": {
+          "function": "rtdb_reclaim::kernel_step::disposal_step",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        && !facts.lineage_holds\n        && facts.inventory_empty;",
+          "replace": "        && !facts.lineage_holds;",
+          "defect": "Calls a database gone while its inventory still lists objects."
+        },
+        "a_barred_head_accepts_any_epoch": {
+          "function": "rtdb_reclaim::kernel_step::drop_writer_step",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "if barred && named == current {",
+          "replace": "if barred {",
+          "defect": "Accepts a drop that names an epoch other than that of the barred head."
+        },
+        "an_unvisited_member_counts_as_visited": {
+          "function": "rtdb_reclaim::kernel_step::is_visited",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        index += 1;\n    }\n    false\n",
+          "replace": "        index += 1;\n    }\n    true\n",
+          "defect": "Reports a member that the walk never reached as visited."
+        },
+        "a_loss_certifies_the_later_end": {
+          "function": "rtdb_reclaim::kernel_step::loss_live_through",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "if durable < end { durable }",
+          "replace": "if durable > end { durable }",
+          "defect": "Takes the later of the durable point and the volatile end."
+        },
+        "an_opened_clear_database_still_owes": {
+          "function": "rtdb_reclaim::kernel_step::owed_step",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "if facts.published || facts.opened_clear {",
+          "replace": "if facts.published {",
+          "defect": "Keeps the mark open for a database that opened clear."
+        },
+        "a_live_claim_does_not_keep_an_object": {
+          "function": "rtdb_reclaim::kernel_step::removal_step",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "if unrooted_tail || live_claim {",
+          "replace": "if unrooted_tail {",
+          "defect": "Deletes an object that a live claim protects."
+        },
+        "a_hold_outlives_its_deadline": {
+          "function": "rtdb_reclaim::kernel_step::retention_hold_step",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "Some(lower) if lower >= until => None,",
+          "replace": "Some(lower) if lower > until => None,",
+          "defect": "Keeps a hold whose deadline the witness has just reached."
+        },
+        "a_retired_root_has_no_key": {
+          "function": "rtdb_reclaim::kernel_step::root_deletion_key",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "RootDecision::Delete) { Some(entry.0) }",
+          "replace": "RootDecision::Delete) { None }",
+          "defect": "Returns no key for a root that may retire."
+        },
+        "an_unborn_database_needs_coverage": {
+          "function": "rtdb_reclaim::kernel_step::skips_coverage_step",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "EndingStep::Unborn => true,\n        EndingStep::UnsealedFork { end_position, inherited_cut } => end_position == inherited_cut,\n        EndingStep::Dropped | EndingStep::Lost(_) => false,",
+          "replace": "EndingStep::Unborn => false,\n        EndingStep::UnsealedFork { end_position, inherited_cut } => end_position == inherited_cut,\n        EndingStep::Dropped | EndingStep::Lost(_) => false,",
+          "defect": "Asks an unborn database for coverage that it never has."
+        },
+        "the_current_epoch_is_newer": {
+          "function": "rtdb_reclaim::kernel_step::suspend_writer_step",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "fn suspend_writer_step(named: u64, current: u64, retired: u64) -> SuspendWriter {\n    if named <= retired {\n        SuspendWriter::Retired\n    } else if current < named {",
+          "replace": "fn suspend_writer_step(named: u64, current: u64, retired: u64) -> SuspendWriter {\n    if named <= retired {\n        SuspendWriter::Retired\n    } else if current <= named {",
+          "defect": "Refuses a suspension that names the current writer epoch."
+        },
+        "a_forked_root_is_not_named_as_an_edge": {
+          "function": "rtdb_reclaim::kernel_step::rank_root",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if holds.fork {\n        return RootDecision::ForkEdge;\n    }\n",
+          "replace": "",
+          "defect": "Lets a root retire while a fork stands on it."
+        },
+        "readers_that_are_known_keep_an_unread_range": {
+          "function": "rtdb_reclaim::kernel_step::unread_step",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "matches!(facts.unread.readers, FamilyReaders::Unknown)",
+          "replace": "!matches!(facts.unread.readers, FamilyReaders::Unknown)",
+          "defect": "Swaps readers of the family that are known and unknown."
         }
       }
     },
