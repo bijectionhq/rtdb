@@ -13,7 +13,12 @@
 
 use rtdb_value::error::{Anomaly, Result};
 
-use rtdb_typed_model::seek::prefix::MAX_ORDERED_PREFIXES;
+use rtdb_plan::sections::access::ShownReceipt;
+use rtdb_typed_model::{
+    algebra::AccessPredicate,
+    planning::{PhysicalStrategy, PlanDomain, PlanReceipt, RejectedCandidate, RejectionReason, SelectionBasis},
+    seek::prefix::MAX_ORDERED_PREFIXES,
+};
 use rtdb_budget::admission::Admission;
 
 #[path = "cost_step.rs"]
@@ -83,6 +88,44 @@ impl Choice {
             uncosted: cost_step::narrowed(candidates), discarded_bytes: 0,
         }
     }
+}
+
+fn uncosted_rejection_reason(choice: &Choice) -> RejectionReason {
+    if choice.reason == Reason::CompleteZero {
+        RejectionReason::HigherEstimatedCost
+    } else {
+        RejectionReason::SpeculationBudgetExhausted
+    }
+}
+
+/// Translate an RTDB [`Choice`] from speculative ordered-index
+/// costing into a closed, scope-safe [`PlanReceipt`].
+pub(super) fn scan_receipt_from_choice(
+    choice: &Choice,
+    access_predicate: &AccessPredicate,
+    allow_cost_alternatives: bool,
+    subsumed_by_whole_table: bool,
+) -> PlanReceipt {
+    if subsumed_by_whole_table {
+        return PlanReceipt::with_rejected(
+            PlanDomain::Scan, PhysicalStrategy::WholeTableScan, SelectionBasis::DeclarativePreference,
+            [RejectedCandidate::new(PhysicalStrategy::OrderedIndexSeek, RejectionReason::HigherEstimatedCost)],
+        )
+        .sanitize_for_scope(access_predicate, allow_cost_alternatives);
+    }
+    let basis = match choice.reason {
+        Reason::CompleteZero => SelectionBasis::CompleteZero,
+        Reason::LeastCost => SelectionBasis::CostEstimated,
+        Reason::StaticOrder => SelectionBasis::DeterministicFallback,
+    };
+    let mut receipt = PlanReceipt::new(PlanDomain::Scan, PhysicalStrategy::OrderedIndexSeek, basis);
+    if choice.costed > 1 {
+        receipt.push_rejected(PhysicalStrategy::OrderedIndexSeek, RejectionReason::HigherEstimatedCost);
+    }
+    if choice.uncosted > 0 {
+        receipt.push_rejected(PhysicalStrategy::OrderedIndexSeek, uncosted_rejection_reason(choice));
+    }
+    receipt.sanitize_for_scope(access_predicate, allow_cost_alternatives)
 }
 
 /// Planning units with a tie break on fetches. A complete zero is the least cost.

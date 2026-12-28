@@ -64,11 +64,10 @@ use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedR
 use rtdb_text_epochs::epochs::{self, PartitionLimit, PublishedStatistics};
 use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, TotalTime};
 use rtdb_typed_model::workspace;
-pub mod access;
 pub mod cost;
-use cost::{Choice, Cost, Estimate, Reason, Speculation, Withheld};
-use self::access::{
-    plan_rank, plan_scan, scan_receipt_from_choice, RankKind, RankPlanInputs, RankStrategy, ScanPlanInputs,
+use cost::{scan_receipt_from_choice, Choice, Cost, Estimate, Reason, Speculation, Withheld};
+use rtdb_plan::sections::access::{
+    plan_rank, plan_scan, PlanChoice, RankKind, RankPlanInputs, RankStrategy, ScanPlanInputs,
     ShownReceipt,
 };
 use rtdb_index::lifecycle::SectionCoverage;
@@ -3373,7 +3372,7 @@ struct VectorScan<'a> {
     mode: Nearness,
     ranges: Vec<KeyRange>,
     active: BTreeMap<Vec<u8>, CommittedRouter>,
-    rank_plan: self::access::PlanChoice<RankStrategy>,
+    rank_plan: PlanChoice<RankStrategy>,
 }
 
 async fn active_routers<S: RankedPageSource>(
@@ -3399,7 +3398,7 @@ async fn active_routers<S: RankedPageSource>(
 }
 
 fn flat_vector_plan(
-    name: &str, rank_plan: self::access::PlanChoice<RankStrategy>, work: Option<&mut QueryWork>,
+    name: &str, rank_plan: PlanChoice<RankStrategy>, work: Option<&mut QueryWork>,
 ) -> rtdb_typed_model::query::VectorRoute {
     let exact_fallback = match rank_plan.plan {
         RankStrategy::VectorExact { exact_fallback } => exact_fallback,

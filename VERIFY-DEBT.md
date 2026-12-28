@@ -12613,3 +12613,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
     Regenerate proof and shell indexes, check the contract registry, inventory and coverage, and run Verus and mutation controls for all 22 retained areas.
     Review replacement coverage for the six retired join and tuple harnesses against query-operators before claiming those properties.
     Build, test, lint, code generation and proof checks are deferred.
+
+- [ ] refactor(plan): select section scans and ranks in the planner (unverified)
+  - [ ] Run `cargo check --locked -p rtdb-plan -p rtdb-query -p rtdb-adapter-feeds`, `cargo test --locked -p rtdb-plan sections::access`, and the targeted section read and adapter receipt tests.
+    Check exact fallback, rejected alternative redaction and speculative costs across filtered and unrestricted reads.
+  - [ ] Run `dev/check-static.sh`, crate graph checks, code generation, inventory refresh, plan_properties Verus and mutation checks.

@@ -1,7 +1,7 @@
 {
   "summary": "Section planning preserves admitted properties, withholds data-dependent reasons from restricted readers and lists fitting alternatives at most once.",
   "caller_sources": [
-    "rust/crates/query/src/sections/read/access.rs",
+    "rust/crates/plan/src/sections/access.rs",
     "rust/crates/typed-model/src/planning.rs"
   ],
   "flags": [

@@ -1,6 +1,8 @@
 //! Lower a section query once the cut supplies the indexes that can answer it.
 //! The ordered access payload belongs to the source and lives only as long as the captured definitions.
 
+pub mod access;
+
 use rtdb_typed_model::{
     filter::Predicate,
     model::TableName,

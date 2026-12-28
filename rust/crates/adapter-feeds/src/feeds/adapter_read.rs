@@ -42,7 +42,7 @@ use rtdb_typed_model::{
     submit::columnar::arrow_value_at,
 };
 use rtdb_query::sections::read as engine_read;
-use rtdb_query::sections::read::access::ShownReceipt;
+use rtdb_plan::sections::access::ShownReceipt;
 use rtdb_typed_engine::{
     interest::{RegistrySnapshot, WitnessInterest},
     storage::TypedStoragePort,

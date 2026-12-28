@@ -136,7 +136,7 @@ USES = {
     'query-operators': 'eval lang scratch plan',
     'query-scan': 'blob unit-store plan',
     'tx': 'query typed-engine',  # The judge of typed writes, which the embedded and the hosted database share.
-    'adapter-feeds': 'query typed-engine',  # It serves the typed storage port over persisted pages.
+    'adapter-feeds': 'plan query typed-engine',  # It serves the typed storage port over persisted pages.
     'database': 'query adapter-feeds typed-engine',
     'typed-memory': 'query typed-engine typed-model',  # It serves the typed storage port over retained memory.
     'resolve': 'database eval plan query sql tx unit-store',  # It implements the database's resolution port over the query engine.

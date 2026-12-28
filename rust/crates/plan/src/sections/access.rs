@@ -1,6 +1,6 @@
 //! Project section access decisions onto the work receipt disclosed to this reader.
 
-use rtdb_plan::section_access;
+use crate::section_access;
 use rtdb_typed_model::{
     algebra::{AccessPredicate, Properties},
     planning::{
@@ -9,7 +9,6 @@ use rtdb_typed_model::{
     },
     read::ExactFallback,
 };
-use super::cost::{Choice, Reason};
 
 /// A receipt as the reader of its answer may see it.
 pub trait ShownReceipt {
@@ -168,43 +167,6 @@ pub fn plan_scan(inputs: ScanPlanInputs<'_>) -> PlanChoice<ScanPlan> {
     plan_scan_fallback(inputs, rejected)
 }
 
-fn uncosted_rejection_reason(choice: &Choice) -> RejectionReason {
-    if choice.reason == Reason::CompleteZero {
-        RejectionReason::HigherEstimatedCost
-    } else {
-        RejectionReason::SpeculationBudgetExhausted
-    }
-}
-
-/// Translate an RTDB [`Choice`] from speculative ordered-index
-/// costing into a closed, scope-safe [`PlanReceipt`].
-pub fn scan_receipt_from_choice(
-    choice: &Choice,
-    access_predicate: &AccessPredicate,
-    allow_cost_alternatives: bool,
-    subsumed_by_whole_table: bool,
-) -> PlanReceipt {
-    if subsumed_by_whole_table {
-        return PlanReceipt::with_rejected(
-            PlanDomain::Scan, PhysicalStrategy::WholeTableScan, SelectionBasis::DeclarativePreference,
-            [RejectedCandidate::new(PhysicalStrategy::OrderedIndexSeek, RejectionReason::HigherEstimatedCost)],
-        )
-        .sanitize_for_scope(access_predicate, allow_cost_alternatives);
-    }
-    let basis = match choice.reason {
-        Reason::CompleteZero => SelectionBasis::CompleteZero,
-        Reason::LeastCost => SelectionBasis::CostEstimated,
-        Reason::StaticOrder => SelectionBasis::DeterministicFallback,
-    };
-    let mut receipt = PlanReceipt::new(PlanDomain::Scan, PhysicalStrategy::OrderedIndexSeek, basis);
-    if choice.costed > 1 {
-        receipt.push_rejected(PhysicalStrategy::OrderedIndexSeek, RejectionReason::HigherEstimatedCost);
-    }
-    if choice.uncosted > 0 {
-        receipt.push_rejected(PhysicalStrategy::OrderedIndexSeek, uncosted_rejection_reason(choice));
-    }
-    receipt.sanitize_for_scope(access_predicate, allow_cost_alternatives)
-}
 /// Which ranking operator family is being planned.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -283,17 +245,33 @@ fn plan_vector_rank(inputs: RankPlanInputs<'_>) -> PlanChoice<RankStrategy> {
 ///
 /// A continuation ranks as its first page did. The generation its cursor binds names the routers of that page.
 pub fn plan_rank(inputs: RankPlanInputs<'_>) -> PlanChoice<RankStrategy> {
-    if inputs.kind == RankKind::Vector {
-        return plan_vector_rank(inputs);
-    }
     let (plan, strategy, basis) = match inputs.kind {
         RankKind::SpatialRegion => (RankStrategy::SpatialRegionLeafOrder, PhysicalStrategy::RankSpatialRegion, SelectionBasis::OnlyLegalCandidate),
         RankKind::SpatialDistance => (RankStrategy::SpatialDistanceRings, PhysicalStrategy::RankSpatialDistance, SelectionBasis::OnlyLegalCandidate),
         RankKind::TextBm25 => (RankStrategy::TextBm25, PhysicalStrategy::RankTextBm25, SelectionBasis::OnlyLegalCandidate),
         RankKind::Fused => (RankStrategy::FusedComponents, PhysicalStrategy::RankFused, SelectionBasis::DeclarativePreference),
-        RankKind::Vector => (RankStrategy::VectorApproximate, PhysicalStrategy::RankVectorApproximate, SelectionBasis::DeclarativePreference),
+        RankKind::Vector => return plan_vector_rank(inputs),
     };
     let receipt = PlanReceipt::new(PlanDomain::Rank, strategy, basis)
         .sanitize_for_scope(&inputs.properties.access_predicate, inputs.allow_cost_alternatives);
     PlanChoice { plan, receipt }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_typed_model::algebra::ValidTime;
+
+    #[test]
+    fn row_filter_forces_exact_ranking_even_with_an_active_router() {
+        let properties = Properties::index_scan(vec![], false, ValidTime::Atemporal, AccessPredicate {
+            row_filtered: true, clear_fields_only: true, row_exclusion_sensitive: false, expiry_enforced: false,
+        }, false, None);
+        let choice = plan_rank(RankPlanInputs {
+            kind: RankKind::Vector, properties: &properties, allow_cost_alternatives: true,
+            exact_requested: false, empty_places: false, has_active_router: true, router_forced_exact: false,
+        });
+        assert_eq!(choice.plan, RankStrategy::VectorExact { exact_fallback: Some(ExactFallback::ReaderScope) });
+        assert_eq!(choice.receipt.chosen, PhysicalStrategy::RankVectorExact);
+    }
 }

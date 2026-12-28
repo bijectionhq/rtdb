@@ -7097,7 +7097,7 @@ rust/crates/query/src/scan_admission/identity.rs	w19_c07_steps	verus	keep	r-w1-c
 rust/crates/query/src/scan_admission_step.rs	w22_c19_steps	verus	keep	r-w1-core	W22-C19: Row ranks, patch endpoints, scan admission, terminal counters and client input. (w22_c19_steps)	design	active
 rust/crates/query/src/sections/index_seek.rs	written_value	verus	keep	r-w1-core	Written values have a lawful order for ordered index constraints (written_value)	inferred	active
 rust/crates/query/src/sections/index_seek/written_value.rs	written_value	verus	keep	r-w1-core	Written values have a lawful order for ordered index constraints (written_value)	design	active
-rust/crates/query/src/sections/read/access.rs	plan_properties	verus	keep	r-w4-query	Section planning preserves admitted properties and hides data-dependent rejection reasons from restricted readers (plan_properties)	inferred	active
+rust/crates/plan/src/sections/access.rs	plan_properties	verus	keep	r-w4-query	Section planning preserves admitted properties and hides data-dependent rejection reasons from restricted readers (plan_properties)	inferred	active
 rust/crates/query/src/sections/read/cost.rs	w21_c09_steps	verus	keep	r-w1-core	Speculative costing of section reads (w21_c09_steps)	inferred	active
 rust/crates/query/src/side_indexes.rs	w21_c05_steps	verus	keep	r-w1-core	W21-C05: Pure decisions for change feed pages, Flight uploads, step meters, summary witnesses, unit sets and side-index registries. (w21_c05_steps)	inferred	active
 rust/crates/query/src/side_indexes_step.rs	w21_c05_steps	verus	keep	r-w1-core	W21-C05: Pure decisions for change feed pages, Flight uploads, step meters, summary witnesses, unit sets and side-index registries. (w21_c05_steps)	design	active
