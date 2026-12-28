@@ -23,7 +23,7 @@
     "proof::look_step::birth_decode_immediate": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::birth_fallback_resolution": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::birth_names_other": "rust/crates/head-look/src/look_step.rs",
-    "proof::look_step::annex_required_ok": "rust/crates/head-look/src/look_step.rs",
+    "proof::look_step::annex_order": "rust/crates/head-look/src/look_step.rs",
     "proof::frame_step::column_code": "rust/crates/seal/src/frame_step.rs",
     "proof::frame_step::code_is_page": "rust/crates/seal/src/frame_step.rs",
     "proof::frame_step::counts_valid": "rust/crates/seal/src/frame_step.rs",
@@ -233,19 +233,36 @@
         }
       ]
     },
-    "annex_required_accepts_unreadable": {
+    "annex_order_accepts_damage": {
       "defect": "An unreadable annex on a settled head is accepted.",
       "mutate": [
         {
           "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "    !settled || annex_ok\n}",
-          "replace": "    true\n}"
+          "find": "None => Err(DamagedAnnex),",
+          "replace": "None => Ok(None),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/head-look/src/look_step.rs",
-          "function": "annex_required_ok",
+          "function": "annex_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "annex_order_loses_order": {
+      "defect": "Discard the order named by a readable annex.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "find": "Some(order) => Ok(order),",
+          "replace": "Some(_) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "function": "annex_order",
           "category": "postcondition not satisfied"
         }
       ]
@@ -799,8 +816,8 @@
       "mutate": [
         {
           "file": "verification/verus/small_crates_rules/laws.rs",
-          "find": "assert(!unreadable_annex);",
-          "replace": "assert(unreadable_annex);"
+          "find": "assert(unreadable_annex is Err);",
+          "replace": "assert(unreadable_annex is Ok);"
         }
       ],
       "expect": [

@@ -37,12 +37,12 @@ fn read_root(asked: &AskedHead, bytes: &[u8]) -> Result<DurableRoot, String> {
     let Some(record) = read_head(asked, bytes)? else { return Ok(DurableRoot::Unborn) };
     let head: rtdb_log::physical::Versioned<rtdb_log::physical::Head> = record.into();
     let damaged = || "The annex of the head is damaged or has a format that this build does not know".to_owned();
-    let annex = HeadAnnex::decode(&head.annex);
-    if !look_step::annex_required_ok(true, annex.is_some()) { return Err(damaged()); }
+    let annex = HeadAnnex::decode(&head.annex).map(|annex| annex.end_order);
+    let order = look_step::annex_order(annex).map_err(|_| damaged())?;
     Ok(DurableRoot::Settled {
         at: EndPlace { head_version: head.version.0, position: head.value.recorded().0 },
         end: head_end(&head).map_err(|_| damaged())?,
-        order: annex.and_then(|annex| annex.end_order).map(|order| rtdb_storage_encoding::ordered_hex::hex_bytes(order.bytes())),
+        order: order.map(|order| rtdb_storage_encoding::ordered_hex::hex_bytes(order.bytes())),
     })
 }
 
@@ -118,6 +118,14 @@ mod tests {
         assert!(matches!(value(Err(RegisterError::Busy)), Err(RegisterFault::Store(RegisterError::Busy))));
         assert_eq!(look_step::scoped_head::<u8>(HeadSource::Fence { same_database: true }), Ok(None));
         assert_eq!(look_step::scoped_head::<u8>(HeadSource::Fence { same_database: false }), Err(HeadFault::Foreign));
+    }
+
+    #[test]
+    fn only_a_readable_annex_can_say_there_is_no_order() {
+        let order = look_step::annex_order::<u64>;
+        assert!(matches!(order(None), Err(look_step::DamagedAnnex)));
+        assert!(matches!(order(Some(None)), Ok(None)));
+        assert!(matches!(order(Some(Some(42))), Ok(Some(42))));
     }
 
     #[test]

@@ -17,10 +17,10 @@ fn archive_account_and_head_look_keep_their_boundaries(through: u64, held: u64) 
     let foreign = account_step::covers(false, through, held);
     let signed_code = look_step::birth_exit_code(look_step::BirthKind::Signed);
     let unsigned_code = look_step::birth_exit_code(look_step::BirthKind::Unsigned);
-    let unreadable_annex = look_step::annex_required_ok(true, false);
+    let unreadable_annex = look_step::annex_order::<u64>(None);
     assert(!foreign);
     assert(signed_code == 0 && unsigned_code != 0);
-    assert(!unreadable_annex);
+    assert(unreadable_annex is Err);
 }
 
 /// Frame headers refuse zero pages, enforce at least one chunk per page, encode non-zero column

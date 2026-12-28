@@ -56743,7 +56743,7 @@
         "rtdb_head_look::look_step::register_value": "rust/crates/head-look/src/look_step.rs",
         "rtdb_head_look::look_step::scoped_head": "rust/crates/head-look/src/look_step.rs",
         "rtdb_head_look::look_step::signed_birth_step": "rust/crates/head-look/src/look_step.rs",
-        "rtdb_head_look::look_step::annex_required_ok": "rust/crates/head-look/src/look_step.rs",
+        "rtdb_head_look::look_step::annex_order": "rust/crates/head-look/src/look_step.rs",
         "rtdb_head_look::look_step::birth_decode_immediate": "rust/crates/head-look/src/look_step.rs",
         "rtdb_head_look::look_step::birth_exit_code": "rust/crates/head-look/src/look_step.rs",
         "rtdb_head_look::look_step::birth_fallback_resolution": "rust/crates/head-look/src/look_step.rs",
@@ -56814,11 +56814,19 @@
           "replace": "Some(id) => id == asked,",
           "defect": "Accept a creation header naming a different database."
         },
-        "annex_required_accepts_unreadable": {
-          "function": "rtdb_head_look::look_step::annex_required_ok",
+        "annex_order_accepts_damage": {
+          "function": "rtdb_head_look::look_step::annex_order",
           "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "    !settled || annex_ok\n}",
-          "replace": "    true\n}"
+          "find": "None => Err(DamagedAnnex),",
+          "replace": "None => Ok(None),",
+          "defect": "An unreadable annex on a settled head is accepted."
+        },
+        "annex_order_loses_order": {
+          "function": "rtdb_head_look::look_step::annex_order",
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "find": "Some(order) => Ok(order),",
+          "replace": "Some(_) => Ok(None),",
+          "defect": "Discard the order named by a readable annex."
         },
         "birth_exit_code_zeros_unsigned": {
           "function": "rtdb_head_look::look_step::birth_exit_code",

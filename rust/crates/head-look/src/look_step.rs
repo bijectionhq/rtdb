@@ -157,10 +157,17 @@ pub(crate) fn birth_names_other(created: Option<u128>, asked: u128) -> bool {
     }
 }
 
-/// A settled head requires a readable annex so an unreadable annex never hides an end order.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct DamagedAnnex;
+
+/// Only a readable annex can establish the presence or absence of an end order.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (!settled || annex_ok),
+    out == Err(DamagedAnnex) <==> annex is None,
+    annex matches Some(order) ==> out == Ok(order),
 ))]
-pub(crate) fn annex_required_ok(settled: bool, annex_ok: bool) -> bool {
-    !settled || annex_ok
+pub(crate) fn annex_order<T>(annex: Option<Option<T>>) -> Result<Option<T>, DamagedAnnex> {
+    match annex {
+        Some(order) => Ok(order),
+        None => Err(DamagedAnnex),
+    }
 }

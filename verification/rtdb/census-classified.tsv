@@ -19676,7 +19676,7 @@ rust/crates/head-look/src/registers.rs	decode_birth_step	shell	Adapts the log de
 rust/crates/head-look/src/registers.rs	read_birth	shell	Renders birth_decode_immediate and consults read_head only for InspectHead, passing its result to birth_fallback_resolution.
 rust/crates/head-look/src/registers.rs	read_head	shell	Decodes the fence or public record, passes the domain identity checks to scoped_head and renders its faults.
 rust/crates/head-look/src/registers.rs	read_register	shell	Fetches the database key once, passes the store result to register_value and formats its typed faults.
-rust/crates/head-look/src/registers.rs	read_root	shell	Projects the scoped record, using annex_required_ok and head_end before returning coordinates and order.
+rust/crates/head-look/src/registers.rs	read_root	shell	Decodes a scoped record, passes its annex to annex_order and renders the order alongside head_end and the observed coordinates.
 rust/crates/head-look/src/registers.rs	root	shell	Awaits the register read and forwards its bytes to read_root.
 rust/crates/head-look/src/registers.rs	unread	shell	Renders fixed operator messages for register errors without printing store details.
 rust/crates/history/src/admission.rs	add	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
