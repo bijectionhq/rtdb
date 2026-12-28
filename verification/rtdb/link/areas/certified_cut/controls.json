@@ -21,6 +21,20 @@
     "theorem": "link_settled_time"
   },
   {
+    "name": "a_missed_database_loses_its_name",
+    "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "find": "has_cut || behind",
+    "replace": "has_cut",
+    "theorem": "link_census_member_spec"
+  },
+  {
+    "name": "the_right_generation_admits_another_fence",
+    "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "find": "source && same_fence && successor",
+    "replace": "source && successor",
+    "theorem": "link_settled_grant_spec"
+  },
+  {
     "name": "a_live_image_with_an_open_erase_is_signed",
     "file": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
     "find": "Some(_erase) => None,",

@@ -80,6 +80,28 @@ theorem settled_cuts_never_come_from_the_future {covered bucket now : Int}
     (settled : settledAt covered bucket now) : covered ≤ now :=
   Int.le_trans settled.1 settled.2
 
+/-- A missed database still occupies its name, including when it holds no earlier cut. -/
+def censusMember (behind hasCut : Bool) : Prop :=
+  behind = true ∨ hasCut = true
+
+theorem a_free_replacement_name_is_absent_from_both_lists (behind hasCut : Bool) :
+    ¬ censusMember behind hasCut ↔ behind = false ∧ hasCut = false := by
+  cases behind <;> cases hasCut <;> simp [censusMember]
+
+/-- The source and its settled fence bind the grant independently of its expiry. -/
+def settledGrant (source sameFence successor : Bool) : Prop :=
+  source = true ∧ sameFence = true ∧ successor = true
+
+theorem grants_for_one_lost_generation_agree {expected first second : Nat}
+    {source₁ fence₁ source₂ fence₂ : Bool}
+    (a : settledGrant source₁ fence₁ (decide (first = expected + 1)))
+    (b : settledGrant source₂ fence₂ (decide (second = expected + 1))) :
+    first = second := by
+  exact (of_decide_eq_true a.2.2).trans (of_decide_eq_true b.2.2).symm
+
+#print axioms a_free_replacement_name_is_absent_from_both_lists
+#print axioms grants_for_one_lost_generation_agree
+
 /-- The point Control signs for one live image in manifest order. -/
 def observedPoint {D : Type} (database : D) (version : Nat) (openErase : Option Nat) : Option (D × Nat) :=
   if openErase.isSome then none else some (database, version)

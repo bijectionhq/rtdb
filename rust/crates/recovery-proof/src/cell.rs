@@ -113,7 +113,7 @@ impl CellManifest {
 
     /// Whether the census of this point holds `database`, with a cut or without one.
     pub fn names(&self, database: Uuid) -> bool {
-        self.behind.contains_key(&database) || self.cut_of(database).is_some()
+        step::census_member(self.behind.contains_key(&database), self.cut_of(database).is_some())
     }
 
     /// The time of the census that certified the cut of `database`, if it has one.
@@ -424,8 +424,11 @@ impl WriterFence {
     pub fn verify<'v>(&self, cut: &VerifiedCellCut<'_>, view: &'v CellRecoveryView) -> Result<&'v ReaderGrant> {
         self.loss.check(cut)?;
         view.grant()
-            .filter(|grant| view.cell == self.loss.source_cell && grant.fence == *self
-                && follows(self.generation.get(), self.loss.expected_writer_generation.get()))
+            .filter(|grant| step::settled_grant(
+                view.cell == self.loss.source_cell,
+                grant.fence == *self,
+                follows(self.generation.get(), self.loss.expected_writer_generation.get()),
+            ))
             .ok_or_else(|| Anomaly::from_code(
                 Kind::Conflict(ConflictKind::Fenced).code(),
                 "The declared loss has no matching settled writer fence",

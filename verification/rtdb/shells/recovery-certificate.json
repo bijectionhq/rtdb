@@ -13,6 +13,8 @@
         "rust/crates/recovery-proof/src/cell.rs"
       ],
       "require": {
+        "the replacement name is looked up in both parts of the source census": "pub fn names\\(&self, database: Uuid\\) -> bool \\{\\s*step::census_member\\(self\\.behind\\.contains_key\\(&database\\), self\\.cut_of\\(database\\)\\.is_some\\(\\)\\)\\s*\\}",
+        "the settled grant matches the witnessed source and fence at the next generation": "impl WriterFence \\{\\s*(?://[^\\n]*\\n\\s*)*pub fn verify[^{]+\\{\\s*self\\.loss\\.check\\(cut\\)\\?;\\s*view\\.grant\\(\\)\\s*\\.filter\\(\\|grant\\| step::settled_grant\\(\\s*view\\.cell == self\\.loss\\.source_cell,\\s*grant\\.fence == \\*self,\\s*follows\\(self\\.generation\\.get\\(\\), self\\.loss\\.expected_writer_generation\\.get\\(\\)\\),\\s*\\)\\)\\s*\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(\\s*Kind::Conflict\\(ConflictKind::Fenced\\)\\.code\\(\\),",
         "live cut bounds use the certified times and the independent version floor": "(?s)check_live_bucket\\(&self\\.bucket, &live\\.bucket, live\\.window, now\\)\\?;\\s*self\\.bucket\\.check\\(live\\.window, self\\.bucket_time\\)\\?;\\s*if !step::cut_settled\\(self\\.covered_time\\.0, self\\.bucket_time\\.0, now\\.0\\) \\{\\s*return Err\\(fault\\(\"[^\"]+\"\\)\\);\\s*\\}\\s*if !step::cut_retained\\(self\\.covered_version, live\\.restorable_floor\\.0\\) \\{\\s*return Err\\(Anomaly::from_code\\(public::CUT_RETIRED"
       }
     },

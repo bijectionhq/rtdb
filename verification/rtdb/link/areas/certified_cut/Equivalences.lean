@@ -36,6 +36,17 @@ theorem link_settled_time (covered bucket now : Int) :
 #print axioms link_one_opening
 #print axioms link_settled_time
 
+theorem link_census_member_spec (behind hasCut : Bool) :
+    census_member_spec behind hasCut ↔ censusMember behind hasCut := by
+  simp [census_member_spec, censusMember, or_comm]
+
+theorem link_settled_grant_spec (source sameFence successor : Bool) :
+    settled_grant_spec source sameFence successor ↔ settledGrant source sameFence successor := by
+  simp [settled_grant_spec, settledGrant, and_assoc]
+
+#print axioms link_census_member_spec
+#print axioms link_settled_grant_spec
+
 theorem link_observed_point_spec {D : Type} [Nonempty D] (database : D) (version : Nat) (openErase : Option Nat) :
     observed_point_spec database version openErase = observedPoint database version openErase := by
   cases openErase <;> simp [observed_point_spec, observedPoint]

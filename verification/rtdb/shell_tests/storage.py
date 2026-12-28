@@ -96,6 +96,18 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("keyring-lease", law, original, (mutant,))
 
+    def test_replacement_name_and_settled_grant(self):
+        names = "the replacement name is looked up in both parts of the source census"
+        grant = "the settled grant matches the witnessed source and fence at the next generation"
+        for law, original, mutant in (
+            (names, "self.behind.contains_key(&database)", "false"),
+            (names, "self.cut_of(database).is_some())", "false)"),
+            (grant, "view.cell == self.loss.source_cell", "view.cell == self.loss.replacement_cell"),
+            (grant, "grant.fence == *self", "grant.fence.generation == self.generation"),
+            (grant, "follows(self.generation.get(), self.loss.expected_writer_generation.get())", "true"),
+        ):
+            self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
+
     def test_settled_cut_floor(self):
         for law, original, mutant in (
             ("live cut bounds use the certified times and the independent version floor",

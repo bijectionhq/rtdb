@@ -52,6 +52,16 @@ pub open spec fn settled_time(covered: i64, bucket: i64, now: i64) -> bool {
     covered <= bucket && bucket <= now
 }
 
+// lean-link: certified_cut = RTDB.System.RegionReturn.censusMember
+pub open spec fn census_member_spec(behind: bool, has_cut: bool) -> bool {
+    has_cut || behind
+}
+
+// lean-link: certified_cut = RTDB.System.RegionReturn.settledGrant
+pub open spec fn settled_grant_spec(source: bool, same_fence: bool, successor: bool) -> bool {
+    source && same_fence && successor
+}
+
 pub open spec fn later(a: i64, b: i64) -> i64 { if a >= b { a } else { b } }
 
 pub open spec fn admits_place(place: Place) -> bool {
@@ -168,6 +178,12 @@ pub fn pass_empty(certified: usize, census: usize) -> bool {
     census != 0 && certified == 0
 }
 
+/// A database without a cut still reserves its name in the source census.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == census_member_spec(behind, has_cut)))]
+pub(crate) fn census_member(behind: bool, has_cut: bool) -> bool {
+    behind || has_cut
+}
+
 /// The census that certified the cut of a database. `behind` is what the point says of one that its pass did not certify.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     behind matches Some(kept) ==> out == kept,
@@ -183,6 +199,12 @@ pub fn census_time(behind: Option<Option<i64>>, held: bool, census: i64) -> Opti
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> is_loss(loss)))]
 pub fn loss_declared(loss: Declared) -> bool {
     !(loss.unnamed || loss.unplaced || loss.in_place) && loss.of_source && loss.to_partner && loss.of_cut
+}
+
+/// The witness must return the requested fence at the immediate successor of the lost generation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == settled_grant_spec(source, same_fence, successor)))]
+pub(crate) fn settled_grant(source: bool, same_fence: bool, successor: bool) -> bool {
+    successor && source && same_fence
 }
 
 /// Whether a Cell still serves the generation that a writer names. A retired Cell serves none.
@@ -349,4 +371,22 @@ pub fn manifest_selected(selected: Option<&[u8; 32]>, candidate: &[u8; 32]) -> b
         i += 1;
     }
     true
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_replacement_name_must_be_absent_from_both_lists() {
+    assert!(!census_member(false, false));
+    assert!(census_member(true, false));
+    assert!(census_member(false, true));
+    assert!(census_member(true, true));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_grant_requires_the_source_fence_and_its_successor_generation() {
+    assert!(settled_grant(true, true, true));
+    assert!(!settled_grant(false, true, true));
+    assert!(!settled_grant(true, false, true));
+    assert!(!settled_grant(true, true, false));
 }

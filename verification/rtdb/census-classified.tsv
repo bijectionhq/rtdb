@@ -28659,7 +28659,7 @@ rust/crates/recovery-proof/src/cell.rs	grant	shell	gives the grant of a retired 
 rust/crates/recovery-proof/src/cell.rs	holding	shell	gives the cut of the database when it is exactly the one asked for
 rust/crates/recovery-proof/src/cell.rs	lacks	shell	loss_unrecorded decides, from the loss that the generation holds
 rust/crates/recovery-proof/src/cell.rs	literal_prefix	shell	prefix_byte decides on each byte
-rust/crates/recovery-proof/src/cell.rs	names	shell	looks the database up in the two lists of the point
+rust/crates/recovery-proof/src/cell.rs	names	shell	Passes the behind entry and cut lookup results for the same database to census_member.
 rust/crates/recovery-proof/src/cell.rs	object_prefix	shell	cuts the locator at its last part; literal_prefix and ObjectKey decide what a prefix may be
 rust/crates/recovery-proof/src/cell.rs	outside_scope	shell	puts one fixed error together
 rust/crates/recovery-proof/src/cell.rs	point	shell	pass_empty decides whether the pass stands; each database keeps the cut of the point before or is named without one
@@ -28667,7 +28667,7 @@ rust/crates/recovery-proof/src/cell.rs	select_fence	shell	fence_step decides; ea
 rust/crates/recovery-proof/src/cell.rs	shipment_prefix	shell	one format of the prefix and the barrier
 rust/crates/recovery-proof/src/cell.rs	sign	shell	Checks the birth binding and attaches its detached signature.
 rust/crates/recovery-proof/src/cell.rs	under_prefix	shell	one comparison of a locator with a prefix
-rust/crates/recovery-proof/src/cell.rs	verify	shell	Checks the loss and matches the witness Cell, grant fence and successor generation. Birth verification checks the binding, fence and installation.
+rust/crates/recovery-proof/src/cell.rs	verify	shell	Checks the loss and filters the witness grant through settled_grant using the source Cell, fence and generation comparison from follows. Birth verification checks the binding, fence and installation.
 rust/crates/recovery-proof/src/cell.rs	verify_installation	shell	installation_bound decides on the coordinates and Signed on the signature
 rust/crates/recovery-proof/src/cell.rs	writer_fenced	shell	puts one fixed error together
 rust/crates/recovery-proof/src/certificate.rs	check	shell	Checks the bucket and header, walks the certificate and object names under one prefix, rejects registrations and repeats, then checks the suffix.

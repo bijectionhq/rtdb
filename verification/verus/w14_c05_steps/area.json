@@ -64,8 +64,10 @@
     "proof::cell_step::image_admitted": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::cut_certified": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::pass_empty": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::census_member": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::census_time": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::loss_declared": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::settled_grant": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::writer_serves": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::loss_unrecorded": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::birth_certified": "rust/crates/recovery-proof/src/cell/cell_step.rs",
@@ -102,6 +104,40 @@
         {
           "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
           "function": "append_capacity_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_missed_database_available": {
+      "defect": "A database with no earlier cut can be reused as a replacement even though the source census names it.",
+      "mutate": [
+        {
+          "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+          "find": "    behind || has_cut\n",
+          "replace": "    has_cut\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+          "function": "census_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_grant_skips_generation": {
+      "defect": "A matching fence is accepted without checking the successor generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+          "find": "    successor && source && same_fence\n",
+          "replace": "    source && same_fence\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+          "function": "settled_grant",
           "category": "postcondition not satisfied"
         }
       ]

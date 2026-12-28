@@ -88695,6 +88695,7 @@
         "rtdb_recovery_proof::cell::cell_step::birth_bound": "rust/crates/recovery-proof/src/cell/cell_step.rs",
         "rtdb_recovery_proof::cell::cell_step::birth_certified": "rust/crates/recovery-proof/src/cell/cell_step.rs",
         "rtdb_recovery_proof::cell::cell_step::bucket_time": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+        "rtdb_recovery_proof::cell::cell_step::census_member": "rust/crates/recovery-proof/src/cell/cell_step.rs",
         "rtdb_recovery_proof::cell::cell_step::census_time": "rust/crates/recovery-proof/src/cell/cell_step.rs",
         "rtdb_recovery_proof::cell::cell_step::collective_refusal": "rust/crates/recovery-proof/src/cell/cell_step.rs",
         "rtdb_recovery_proof::cell::cell_step::coordinates_named": "rust/crates/recovery-proof/src/cell/cell_step.rs",
@@ -88715,6 +88716,7 @@
         "rtdb_recovery_proof::cell::cell_step::prefix_byte": "rust/crates/recovery-proof/src/cell/cell_step.rs",
         "rtdb_recovery_proof::cell::cell_step::regional_generation": "rust/crates/recovery-proof/src/cell/cell_step.rs",
         "rtdb_recovery_proof::cell::cell_step::witness_bound": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+        "rtdb_recovery_proof::cell::cell_step::settled_grant": "rust/crates/recovery-proof/src/cell/cell_step.rs",
         "rtdb_recovery_proof::cell::cell_step::writer_serves": "rust/crates/recovery-proof/src/cell/cell_step.rs",
         "rtdb_recovery_proof::cell::cell_w43_step::is_within": "rust/crates/recovery-proof/src/cell/cell_w43_step.rs",
         "rtdb_recovery_proof::cose::cose_step::awaits_item": "rust/crates/recovery-proof/src/cose/cose_step.rs",
@@ -89091,6 +89093,13 @@
           "find": "    if census < recorded {",
           "replace": "    if census > recorded {"
         },
+        "w14_c05_cell_census_member": {
+          "function": "rtdb_recovery_proof::cell::cell_step::census_member",
+          "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+          "find": "    behind || has_cut\n",
+          "replace": "    has_cut\n",
+          "defect": "A database with no earlier cut can be reused as a replacement even though the source census names it."
+        },
         "w14_c05_cell_census_time": {
           "function": "rtdb_recovery_proof::cell::cell_step::census_time",
           "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
@@ -89168,6 +89177,13 @@
           "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
           "find": "        b'/' | b'_' | b'~' | b'-' => true,",
           "replace": "        b'/' | b'_' | b'~' | b'-' | b'.' => true,"
+        },
+        "w14_c05_cell_settled_grant": {
+          "function": "rtdb_recovery_proof::cell::cell_step::settled_grant",
+          "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+          "find": "    successor && source && same_fence\n",
+          "replace": "    source && same_fence\n",
+          "defect": "A matching fence is accepted without checking the successor generation."
         },
         "w14_c05_cell_writer_serves": {
           "function": "rtdb_recovery_proof::cell::cell_step::writer_serves",
