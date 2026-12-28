@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/log/src/release_evidence/account.rs",
     "rust/crates/head-look/src/lib.rs",
+    "rust/crates/head-look/src/registers.rs",
     "rust/crates/seal/src/frames.rs",
     "rust/crates/seal/src/record.rs",
     "rust/crates/crypto/src/sign.rs",
@@ -15,10 +16,11 @@
   ],
   "required_functions": {
     "proof::account_step::covers": "rust/crates/log/src/release_evidence/account_step.rs",
+    "proof::look_step::register_value": "rust/crates/head-look/src/look_step.rs",
+    "proof::look_step::scoped_head": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::signed_birth_step": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::birth_exit_code": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::birth_decode_immediate": "rust/crates/head-look/src/look_step.rs",
-    "proof::look_step::birth_decode_damaged": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::birth_fallback_resolution": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::birth_names_other": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::annex_required_ok": "rust/crates/head-look/src/look_step.rs",
@@ -62,13 +64,64 @@
     "proof::laws::pool_feed_classification_and_scan_windows_stay_bounded": "verification/verus/small_crates_rules/laws.rs"
   },
   "controls": {
+    "register_loses_store_error": {
+      "defect": "Report a failed read as a missing register.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "find": "Err(error) => Err(RegisterFault::Store(error)),",
+          "replace": "Err(_) => Err(RegisterFault::Missing),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "function": "register_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_fence_retires_database": {
+      "defect": "Treat a fence for another database as a retirement of this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "find": "=> if same_database { Ok(None) } else { Err(HeadFault::Foreign) }",
+          "replace": "=> if !same_database { Ok(None) } else { Err(HeadFault::Foreign) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "function": "scoped_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_record_supplies_head": {
+      "defect": "Expose the record of another database to the reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "find": "=> if same_database { Ok(Some(head)) } else { Err(HeadFault::Foreign) }",
+          "replace": "=> if !same_database { Ok(Some(head)) } else { Err(HeadFault::Foreign) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "function": "scoped_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "foreign_birth_witness": {
       "defect": "Expose another database\u2019s signed birth as the witness.",
       "mutate": [
         {
           "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "if foreign { (None, BirthDecode::SignedForeign) }",
-          "replace": "if foreign { (Some(birth), BirthDecode::SignedForeign) }"
+          "find": "if foreign { BirthDecode::SignedForeign }",
+          "replace": "if foreign { BirthDecode::SignedOwn(birth) }"
         }
       ],
       "expect": [
@@ -113,13 +166,13 @@
         }
       ]
     },
-    "birth_decode_immediate_returns_foreign": {
-      "defect": "A foreign signed birth is returned directly instead of falling back.",
+    "birth_decode_retries_unread": {
+      "defect": "Discard the refusal of an intact birth and try to interpret the head.",
       "mutate": [
         {
           "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "BirthDecode::SignedForeign | BirthDecode::Absent | BirthDecode::OtherError => None,",
-          "replace": "BirthDecode::SignedForeign => Some(BirthResolution::ReturnSigned),\n        BirthDecode::Absent | BirthDecode::OtherError => None,"
+          "find": "BirthDecode::Unread(reason) => BirthStep::Unread(reason),",
+          "replace": "BirthDecode::Unread(_) => BirthStep::InspectHead { damaged: true },"
         }
       ],
       "expect": [
@@ -131,29 +184,29 @@
       ]
     },
     "birth_decode_damaged_clears_foreign": {
-      "defect": "A foreign signed birth is not marked damaged.",
+      "defect": "Treat a foreign signed birth as absent.",
       "mutate": [
         {
           "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "BirthDecode::SignedForeign | BirthDecode::OtherError => true,",
-          "replace": "BirthDecode::OtherError => true,\n        BirthDecode::SignedForeign => false,"
+          "find": "BirthDecode::SignedForeign | BirthDecode::OtherError => BirthStep::InspectHead { damaged: true },",
+          "replace": "BirthDecode::SignedForeign => BirthStep::InspectHead { damaged: false },\n        BirthDecode::OtherError => BirthStep::InspectHead { damaged: true },"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/head-look/src/look_step.rs",
-          "function": "birth_decode_damaged",
+          "function": "birth_decode_immediate",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "birth_fallback_ignores_damage": {
-      "defect": "A damaged birth on a settled head is reported as unsigned.",
+      "defect": "Report a damaged birth on a settled head as unsigned.",
       "mutate": [
         {
           "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "if damaged { BirthResolution::ReturnDamaged } else { BirthResolution::ReturnUnsigned }",
-          "replace": "BirthResolution::ReturnUnsigned"
+          "find": "Ok(Some(_)) => if damaged { BirthFallback::Damaged } else { BirthFallback::Unsigned },",
+          "replace": "Ok(Some(_)) => BirthFallback::Unsigned,"
         }
       ],
       "expect": [
@@ -165,12 +218,12 @@
       ]
     },
     "birth_names_other_accepts_mismatch": {
-      "defect": "A created birth naming another database is not flagged.",
+      "defect": "Accept a creation header naming a different database.",
       "mutate": [
         {
           "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "Some(false) => true,",
-          "replace": "Some(false) => false,"
+          "find": "Some(id) => id != asked,",
+          "replace": "Some(id) => id == asked,"
         }
       ],
       "expect": [

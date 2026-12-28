@@ -16,40 +16,78 @@ pub(crate) enum BirthKind {
     Unreadable,
 }
 
-/// Outcome of decoding a written birth from head bytes before consulting the head itself.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum RegisterFault<E> {
+    Missing,
+    Store(E),
+}
+
+/// Only a present register supplies bytes to either decoder.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    read matches Ok(Some((bytes, _))) ==> out == Ok(bytes),
+    out == Err(RegisterFault::Missing) <==> read == Ok(None),
+    read matches Err(error) ==> out == Err(RegisterFault::Store(error)),
+))]
+pub(crate) fn register_value<B, Tag, E>(read: Result<Option<(B, Tag)>, E>) -> Result<B, RegisterFault<E>> {
+    match read {
+        Ok(Some((bytes, _))) => Ok(bytes),
+        Ok(None) => Err(RegisterFault::Missing),
+        Err(error) => Err(RegisterFault::Store(error)),
+    }
+}
+
+/// A fence names its child, a public record names its log.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum HeadSource<T> {
+    Fence { same_database: bool },
+    Record { same_database: bool, head: T },
+    Damaged,
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum BirthDecode {
-    SignedOwn,
+pub(crate) enum HeadFault { Foreign, Damaged }
+
+/// Only a fence of the requested database establishes that it was never born.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Ok(None) <==> source == (HeadSource::Fence { same_database: true }),
+    out == Err(HeadFault::Damaged) <==> source is Damaged,
+    source matches HeadSource::Record { same_database, head } ==>
+        out == (if same_database { Ok(Some(head)) } else { Err(HeadFault::Foreign) }),
+    source == (HeadSource::Fence { same_database: false }) ==> out == Err(HeadFault::Foreign),
+))]
+pub(crate) fn scoped_head<T>(source: HeadSource<T>) -> Result<Option<T>, HeadFault> {
+    match source {
+        HeadSource::Fence { same_database } => if same_database { Ok(None) } else { Err(HeadFault::Foreign) },
+        HeadSource::Record { same_database, head } => if same_database { Ok(Some(head)) } else { Err(HeadFault::Foreign) },
+        HeadSource::Damaged => Err(HeadFault::Damaged),
+    }
+}
+
+/// Outcome of decoding a written birth before consulting the head itself.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum BirthDecode<B, E> {
+    SignedOwn(B),
     SignedForeign,
     Absent,
-    /// The birth is whole, and this build can't read it.
-    Unread,
+    Unread(E),
     OtherError,
 }
 
-/// Fallback head classification when no usable signed birth was decoded directly.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum HeadState {
-    Unborn,
-    Settled,
-    Unreadable,
+pub(crate) enum BirthStep<B, E> {
+    Signed(B),
+    Unread(E),
+    InspectHead { damaged: bool },
 }
 
-/// Final disposition of a birth lookup.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum BirthResolution {
-    ReturnSigned,
-    ReturnUnread,
-    ReturnNeverBorn,
-    ReturnDamaged,
-    ReturnUnsigned,
-    ReturnHeadError,
+pub(crate) enum BirthFallback<E> {
+    NeverBorn,
+    Damaged,
+    Unsigned,
+    HeadError(E),
 }
 
 /// Pure tag mirror of [`crate::told_end::EndRead`] for report-kind projection.
@@ -94,64 +132,51 @@ pub(crate) fn birth_exit_code(kind: BirthKind) -> u8 {
 
 /// A signed birth from a different database never supplies the witness.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out.0 == (if foreign { None } else { Some(birth) }),
-    out.1 is SignedForeign <==> foreign,
-    out.1 is SignedOwn <==> !foreign,
+    out == BirthDecode::SignedOwn(birth) <==> !foreign,
+    out is SignedForeign <==> foreign,
 ))]
-pub(crate) fn signed_birth_step<T>(birth: T, foreign: bool) -> (Option<T>, BirthDecode) {
-    if foreign { (None, BirthDecode::SignedForeign) } else { (Some(birth), BirthDecode::SignedOwn) }
+pub(crate) fn signed_birth_step<B, E>(birth: B, foreign: bool) -> BirthDecode<B, E> {
+    if foreign { BirthDecode::SignedForeign } else { BirthDecode::SignedOwn(birth) }
 }
 
-/// Immediate birth resolution before consulting the head record itself.
+/// Preserve a whole but unreadable birth's refusal without trying to reinterpret the head.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == Some(BirthResolution::ReturnSigned) <==> decode is SignedOwn,
-    out == Some(BirthResolution::ReturnUnread) <==> decode is Unread,
-    out is None <==> (decode is SignedForeign || decode is Absent || decode is OtherError),
+    decode matches BirthDecode::SignedOwn(birth) ==> out == BirthStep::Signed(birth),
+    decode matches BirthDecode::Unread(reason) ==> out == BirthStep::Unread(reason),
+    out == (BirthStep::InspectHead { damaged: false }) <==> decode is Absent,
+    out == (BirthStep::InspectHead { damaged: true }) <==> (decode is SignedForeign || decode is OtherError),
 ))]
-pub(crate) fn birth_decode_immediate(decode: BirthDecode) -> Option<BirthResolution> {
+pub(crate) fn birth_decode_immediate<B, E>(decode: BirthDecode<B, E>) -> BirthStep<B, E> {
     match decode {
-        BirthDecode::SignedOwn => Some(BirthResolution::ReturnSigned),
-        BirthDecode::Unread => Some(BirthResolution::ReturnUnread),
-        BirthDecode::SignedForeign | BirthDecode::Absent | BirthDecode::OtherError => None,
+        BirthDecode::SignedOwn(birth) => BirthStep::Signed(birth),
+        BirthDecode::Unread(reason) => BirthStep::Unread(reason),
+        BirthDecode::Absent => BirthStep::InspectHead { damaged: false },
+        BirthDecode::SignedForeign | BirthDecode::OtherError => BirthStep::InspectHead { damaged: true },
     }
 }
 
-/// Whether a non-immediate birth decode indicates a damaged or foreign birth rather than an absent one.
+/// Without a usable birth, only a scoped record can distinguish damage from an unsigned head.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (decode is SignedForeign || decode is OtherError),
+    out is NeverBorn <==> head == Ok(None),
+    head matches Ok(Some(_)) ==> out == (if damaged { BirthFallback::Damaged } else { BirthFallback::Unsigned }),
+    head matches Err(reason) ==> out == BirthFallback::HeadError(reason),
 ))]
-pub(crate) fn birth_decode_damaged(decode: BirthDecode) -> bool {
-    match decode {
-        BirthDecode::SignedForeign | BirthDecode::OtherError => true,
-        BirthDecode::SignedOwn | BirthDecode::Absent | BirthDecode::Unread => false,
-    }
-}
-
-/// Fallback birth resolution once the head object itself has been classified.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is ReturnNeverBorn <==> head is Unborn,
-    out is ReturnDamaged <==> (head is Settled && damaged),
-    out is ReturnUnsigned <==> (head is Settled && !damaged),
-    out is ReturnHeadError <==> head is Unreadable,
-))]
-pub(crate) fn birth_fallback_resolution(damaged: bool, head: HeadState) -> BirthResolution {
+pub(crate) fn birth_fallback_resolution<T, E>(damaged: bool, head: Result<Option<T>, E>) -> BirthFallback<E> {
     match head {
-        HeadState::Unborn => BirthResolution::ReturnNeverBorn,
-        HeadState::Settled => {
-            if damaged { BirthResolution::ReturnDamaged } else { BirthResolution::ReturnUnsigned }
-        }
-        HeadState::Unreadable => BirthResolution::ReturnHeadError,
+        Ok(None) => BirthFallback::NeverBorn,
+        Ok(Some(_)) => if damaged { BirthFallback::Damaged } else { BirthFallback::Unsigned },
+        Err(reason) => BirthFallback::HeadError(reason),
     }
 }
 
-/// Whether a created birth explicitly names a database other than the asked one.
+/// Only a creation header explicitly names a database to compare.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> same_id == Some(false),
+    out <==> (created is Some && created != Some(asked)),
 ))]
-pub(crate) fn birth_names_other(same_id: Option<bool>) -> bool {
-    match same_id {
-        Some(false) => true,
-        Some(true) | None => false,
+pub(crate) fn birth_names_other(created: Option<u128>, asked: u128) -> bool {
+    match created {
+        Some(id) => id != asked,
+        None => false,
     }
 }
 

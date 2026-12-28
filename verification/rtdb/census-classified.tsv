@@ -19681,25 +19681,23 @@ rust/crates/guidance/src/lib.rs	write_bool	shell	thin guidance wrapper delegatin
 rust/crates/guidance/src/lib.rs	write_record_json	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
 rust/crates/guidance/src/lib.rs	write_step_json	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
 rust/crates/guidance/src/lib.rs	write_u64	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
-rust/crates/head-look/src/lib.rs	decode_birth_step	shell	decodes written birth via rtdb-log and projects into look_step::BirthDecode
-rust/crates/head-look/src/lib.rs	end_of	shell	reads the end of the head with head_end and delegates to read_head_end
-rust/crates/head-look/src/lib.rs	ended_report	shell	assembles HeadReport::Ended from verified classification and metadata
-rust/crates/head-look/src/lib.rs	exit_code	shell	projects BirthLook variant and delegates to verified look_step::birth_exit_code
-rust/crates/head-look/src/lib.rs	finish_fallback_birth	shell	materializes fallback BirthLook from verified look_step::BirthResolution
-rust/crates/head-look/src/lib.rs	finish_immediate_birth	shell	materializes BirthLook from verified look_step::BirthResolution
-rust/crates/head-look/src/lib.rs	head_look_and_place	shell	extracts HeadLook and EndPlace from decoded head state
-rust/crates/head-look/src/lib.rs	key	shell	asks head_key about the database
-rust/crates/head-look/src/lib.rs	look	shell	async object-store read wrapper delegating decoding to read and report
-rust/crates/head-look/src/lib.rs	look_at_birth	shell	async object-store read wrapper delegating decoding to read_birth
-rust/crates/head-look/src/lib.rs	names_another	shell	delegates birth database comparison to verified look_step::birth_names_other
-rust/crates/head-look/src/lib.rs	new	shell	constructs AskedHead from validated CellId, DomainId and DatabaseId
-rust/crates/head-look/src/lib.rs	read	shell	decodes UnbornFenceReceipt or scoped head record and checks database identity
-rust/crates/head-look/src/lib.rs	read_birth	shell	dispatches birth decoding through verified look_step::birth_decode_immediate, birth_decode_damaged and birth_fallback_resolution
-rust/crates/head-look/src/lib.rs	read_head_end	shell	names the end of a head for told_end::read_end, which decides
-rust/crates/head-look/src/lib.rs	report	shell	orchestrates annex check, verified told_end::own_look and told_end::exit_code
-rust/crates/head-look/src/lib.rs	reported_kind	shell	projects EndRead through verified look_step::reported_kind_tag
-rust/crates/head-look/src/lib.rs	shown	shell	look_step::annex_required_ok decides; reads the end and the order of the head
-rust/crates/head-look/src/lib.rs	unread	shell	maps RegisterError variants to operator-facing message strings
+rust/crates/head-look/src/lib.rs	ended_report	shell	Assembles the end report from the classified kind, successor, order and observed coordinates.
+rust/crates/head-look/src/lib.rs	exit_code	shell	Projects BirthLook into BirthKind for look_step::birth_exit_code.
+rust/crates/head-look/src/lib.rs	head_look_and_place	shell	Projects the root into HeadLook and its coordinates for told_end::own_look.
+rust/crates/head-look/src/lib.rs	look	shell	Awaits one HeadReader root and passes the observation and named place to report.
+rust/crates/head-look/src/lib.rs	look_at_birth	shell	Forwards the requested database to the caller’s HeadReader.
+rust/crates/head-look/src/lib.rs	new	shell	Builds the database reference with validated cell and domain names and a placeholder pool.
+rust/crates/head-look/src/lib.rs	read_head_end	shell	Projects HeadEnd and successor presence into EndKind for told_end::read_end.
+rust/crates/head-look/src/lib.rs	report	shell	Renders told_end::own_look and pairs it with told_end::exit_code for the same answer.
+rust/crates/head-look/src/lib.rs	reported_kind	shell	Converts between the report enums and the tags consumed and returned by look_step::reported_kind_tag.
+rust/crates/head-look/src/registers.rs	birth	shell	Awaits the register read and passes the bytes to read_birth or carries its read error into BirthLook.
+rust/crates/head-look/src/registers.rs	decode_birth_step	shell	Adapts the log decoder and refusal text to BirthDecode, passing creation identity and witness selection to look_step.
+rust/crates/head-look/src/registers.rs	read_birth	shell	Renders birth_decode_immediate and consults read_head only for InspectHead, passing its result to birth_fallback_resolution.
+rust/crates/head-look/src/registers.rs	read_head	shell	Decodes the fence or public record, passes the domain identity checks to scoped_head and renders its faults.
+rust/crates/head-look/src/registers.rs	read_register	shell	Fetches the database key once, passes the store result to register_value and formats its typed faults.
+rust/crates/head-look/src/registers.rs	read_root	shell	Projects the scoped record, using annex_required_ok and head_end before returning coordinates and order.
+rust/crates/head-look/src/registers.rs	root	shell	Awaits the register read and forwards its bytes to read_root.
+rust/crates/head-look/src/registers.rs	unread	shell	Renders fixed operator messages for register errors without printing store details.
 rust/crates/history/src/admission.rs	add	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
 rust/crates/history/src/admission.rs	add_lazy	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
 rust/crates/history/src/admission.rs	admissions	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads

@@ -9,120 +9,84 @@ use rtdb_log::refusal::{HeadRefusal, Ruling};
 use rtdb_log::sealed_frame::SealedBirth;
 
 use super::{AskedHead, BirthLook, DurableRoot, EndPlace, HeadReader};
-use super::look_step::{self, BirthDecode, BirthResolution, HeadState};
-
-const NO_OBJECT: &str = "The store holds no such object";
+use super::look_step::{self, BirthDecode, BirthFallback, BirthStep, HeadFault, HeadSource, RegisterFault};
 
 impl<T: Objects + ?Sized> HeadReader for T {
     async fn root(&self, asked: &AskedHead) -> Result<DurableRoot, String> {
-        match self.get(&head_key(&log_address::log_ref(asked.database()))).await {
-            Ok(Some((bytes, _))) => root(asked, &bytes),
-            Ok(None) => Err(NO_OBJECT.to_owned()),
-            Err(error) => Err(unread(&error)),
-        }
+        let bytes = read_register(self, asked).await?;
+        read_root(asked, bytes.as_ref())
     }
 
     async fn birth(&self, asked: &AskedHead) -> BirthLook {
-        match self.get(&head_key(&log_address::log_ref(asked.database()))).await {
-            Ok(Some((bytes, _))) => read_birth(asked, &bytes),
-            Ok(None) => BirthLook::Unreadable { because: NO_OBJECT.to_owned() },
-            Err(error) => BirthLook::Unreadable { because: unread(&error) },
+        match read_register(self, asked).await {
+            Ok(bytes) => read_birth(asked, bytes.as_ref()),
+            Err(because) => BirthLook::Unreadable { because },
         }
     }
 }
 
-enum Presence {
-    Unborn,
-    Settled,
-}
-
-fn presence(asked: &AskedHead, bytes: &[u8]) -> Result<Presence, String> {
-    project(asked, bytes, Presence::Unborn, |_| Ok(Presence::Settled))
-}
-
-fn root(asked: &AskedHead, bytes: &[u8]) -> Result<DurableRoot, String> {
-    project(asked, bytes, DurableRoot::Unborn, |head| {
-        let damaged = || "The annex of the head is damaged or has a format that this build does not know".to_owned();
-        let annex = HeadAnnex::decode(&head.annex);
-        if !look_step::annex_required_ok(true, annex.is_some()) { return Err(damaged()); }
-        Ok(DurableRoot::Settled {
-            at: EndPlace { head_version: head.version.0, position: head.value.recorded().0 },
-            end: head_end(&head).map_err(|_| damaged())?,
-            order: annex.and_then(|annex| annex.end_order).map(|order| rtdb_storage_encoding::ordered_hex::hex_bytes(order.bytes())),
-        })
+async fn read_register(objects: &(impl Objects + ?Sized), asked: &AskedHead) -> Result<impl AsRef<[u8]>, String> {
+    let read = objects.get(&head_key(&log_address::log_ref(asked.database()))).await;
+    look_step::register_value(read).map_err(|fault| match fault {
+        RegisterFault::Missing => "The store holds no such object".to_owned(),
+        RegisterFault::Store(error) => unread(&error),
     })
 }
 
-fn project<T>(
-    asked: &AskedHead, bytes: &[u8], unborn: T,
-    settled: impl FnOnce(rtdb_log::physical::Versioned<rtdb_log::physical::Head>) -> Result<T, String>,
-) -> Result<T, String> {
-    let foreign = || "The object names another cell, storage domain or database".to_owned();
-    if let Some(receipt) = UnbornFenceReceipt::decode(bytes) {
-        return if receipt.child.same_database(asked.database()) { Ok(unborn) } else { Err(foreign()) };
-    }
-    let record = decode_public_head(bytes).ok_or("The object is damaged or has a format that this build does not know")?;
-    if !log_address::names(&record.log_ref, asked.database()) { return Err(foreign()); }
-    settled(record.into())
+fn read_root(asked: &AskedHead, bytes: &[u8]) -> Result<DurableRoot, String> {
+    let Some(record) = read_head(asked, bytes)? else { return Ok(DurableRoot::Unborn) };
+    let head: rtdb_log::physical::Versioned<rtdb_log::physical::Head> = record.into();
+    let damaged = || "The annex of the head is damaged or has a format that this build does not know".to_owned();
+    let annex = HeadAnnex::decode(&head.annex);
+    if !look_step::annex_required_ok(true, annex.is_some()) { return Err(damaged()); }
+    Ok(DurableRoot::Settled {
+        at: EndPlace { head_version: head.version.0, position: head.value.recorded().0 },
+        end: head_end(&head).map_err(|_| damaged())?,
+        order: annex.and_then(|annex| annex.end_order).map(|order| rtdb_storage_encoding::ordered_hex::hex_bytes(order.bytes())),
+    })
 }
 
-fn decode_birth_step(asked: &AskedHead, bytes: &[u8]) -> (Option<SealedBirth>, Option<String>, BirthDecode) {
+fn read_head(asked: &AskedHead, bytes: &[u8]) -> Result<Option<logkeeper_proto::HeadRecord>, String> {
+    let source = match UnbornFenceReceipt::decode(bytes) {
+        Some(receipt) => HeadSource::Fence { same_database: receipt.child.same_database(asked.database()) },
+        None => match decode_public_head(bytes) {
+            Some(head) => HeadSource::Record { same_database: log_address::names(&head.log_ref, asked.database()), head },
+            None => HeadSource::Damaged,
+        },
+    };
+    look_step::scoped_head(source).map_err(|fault| match fault {
+        HeadFault::Foreign => "The object names another cell, storage domain or database".to_owned(),
+        HeadFault::Damaged => "The object is damaged or has a format that this build does not know".to_owned(),
+    })
+}
+
+fn decode_birth_step(asked: &AskedHead, bytes: &[u8]) -> BirthDecode<SealedBirth, String> {
     match rtdb_log::scoped_head::decode_written_birth(asked.database(), bytes) {
         Ok(Some(birth)) => {
-            let foreign = names_another(&birth, asked);
-            let (witness, decoded) = look_step::signed_birth_step(birth, foreign);
-            (witness, None, decoded)
+            let created = birth.created().map(|(id, _)| id.uuid().as_u128());
+            let foreign = look_step::birth_names_other(created, asked.database().db.as_u128());
+            look_step::signed_birth_step(birth, foreign)
         }
-        Ok(None) => (None, None, BirthDecode::Absent),
-        // It is whole, and this build can't read it.
+        Ok(None) => BirthDecode::Absent,
         Err(HeadRefusal::Ruled(Ruling::Unread(why))) =>
-            (None, Some(format!("{}: {}", why.code.name, why.message.as_deref().unwrap_or_default())), BirthDecode::Unread),
-        Err(_) => (None, None, BirthDecode::OtherError),
-    }
-}
-
-fn finish_immediate_birth(decision: BirthResolution, birth: Option<SealedBirth>, refusal: Option<String>) -> BirthLook {
-    match (decision, birth, refusal) {
-        (BirthResolution::ReturnSigned, Some(birth), _) => BirthLook::Signed(Box::new(birth)),
-        (BirthResolution::ReturnUnread, _, Some(because)) => BirthLook::Unreadable { because },
-        _ => BirthLook::Unreadable { because: "The birth on the head is damaged or is that of another database".to_owned() },
-    }
-}
-
-fn finish_fallback_birth(decision: BirthResolution, head_read: std::result::Result<Presence, String>) -> BirthLook {
-    match decision {
-        BirthResolution::ReturnNeverBorn => BirthLook::NeverBorn,
-        BirthResolution::ReturnUnsigned => BirthLook::Unsigned,
-        BirthResolution::ReturnDamaged =>
-            BirthLook::Unreadable { because: "The birth on the head is damaged or is that of another database".to_owned() },
-        BirthResolution::ReturnHeadError => match head_read {
-            Err(because) => BirthLook::Unreadable { because },
-            Ok(_) => BirthLook::Unreadable { because: "There is no head".to_owned() },
-        },
-        BirthResolution::ReturnSigned | BirthResolution::ReturnUnread =>
-            BirthLook::Unreadable { because: "The birth on the head is damaged or is that of another database".to_owned() },
+            BirthDecode::Unread(format!("{}: {}", why.code.name, why.message.as_deref().unwrap_or_default())),
+        Err(_) => BirthDecode::OtherError,
     }
 }
 
 fn read_birth(asked: &AskedHead, bytes: &[u8]) -> BirthLook {
-    let (birth, refusal, decoded) = decode_birth_step(asked, bytes);
-    if let Some(decision) = look_step::birth_decode_immediate(decoded) {
-        return finish_immediate_birth(decision, birth, refusal);
+    match look_step::birth_decode_immediate(decode_birth_step(asked, bytes)) {
+        BirthStep::Signed(birth) => BirthLook::Signed(Box::new(birth)),
+        BirthStep::Unread(because) => BirthLook::Unreadable { because },
+        BirthStep::InspectHead { damaged } => match look_step::birth_fallback_resolution(damaged, read_head(asked, bytes)) {
+            BirthFallback::NeverBorn => BirthLook::NeverBorn,
+            BirthFallback::Unsigned => BirthLook::Unsigned,
+            BirthFallback::Damaged => BirthLook::Unreadable {
+                because: "The birth on the head is damaged or is that of another database".to_owned(),
+            },
+            BirthFallback::HeadError(because) => BirthLook::Unreadable { because },
+        },
     }
-    let damaged = look_step::birth_decode_damaged(decoded);
-    // Without a birth only the head itself names the database.
-    let head_read = presence(asked, bytes);
-    let state = match &head_read {
-        Ok(Presence::Unborn) => HeadState::Unborn,
-        Ok(Presence::Settled) => HeadState::Settled,
-        Err(_) => HeadState::Unreadable,
-    };
-    finish_fallback_birth(look_step::birth_fallback_resolution(damaged, state), head_read)
-}
-
-/// Whether the birth that the header states is the creation of another database than the asked one.
-fn names_another(birth: &SealedBirth, asked: &AskedHead) -> bool {
-    look_step::birth_names_other(birth.created().map(|(created, _)| created.0 == *asked.database().db.as_bytes()))
 }
 
 fn unread(error: &RegisterError) -> String {
@@ -147,11 +111,44 @@ mod tests {
     fn asked(n: u128) -> AskedHead { AskedHead::new("cell", "domain", DatabaseId(n.to_be_bytes())).unwrap() }
 
     #[test]
+    fn a_missing_register_is_distinct_from_a_store_failure_and_an_unborn_fence() {
+        let value = look_step::register_value::<u8, u8, RegisterError>;
+        assert!(matches!(value(Ok(Some((7, 9)))), Ok(7)));
+        assert!(matches!(value(Ok(None)), Err(RegisterFault::Missing)));
+        assert!(matches!(value(Err(RegisterError::Busy)), Err(RegisterFault::Store(RegisterError::Busy))));
+        assert_eq!(look_step::scoped_head::<u8>(HeadSource::Fence { same_database: true }), Ok(None));
+        assert_eq!(look_step::scoped_head::<u8>(HeadSource::Fence { same_database: false }), Err(HeadFault::Foreign));
+    }
+
+    #[test]
+    fn only_a_scoped_head_without_a_birth_is_unsigned() {
+        let record = |same_database| look_step::scoped_head(HeadSource::Record { same_database, head: 7 });
+        let resolve = look_step::birth_fallback_resolution;
+        assert_eq!(record(true), Ok(Some(7)));
+        assert!(matches!(resolve(false, record(true)), BirthFallback::Unsigned));
+        assert!(matches!(resolve(true, record(true)), BirthFallback::Damaged));
+        assert!(matches!(resolve(false, record(false)), BirthFallback::HeadError(HeadFault::Foreign)));
+        assert!(matches!(resolve(true, look_step::scoped_head(HeadSource::Damaged)), BirthFallback::HeadError(HeadFault::Damaged)));
+    }
+
+    #[test]
+    fn only_the_requested_witness_or_an_intact_refusal_finishes_immediately() {
+        let decide = look_step::birth_decode_immediate::<u8, &str>;
+        let signed = |created| decide(look_step::signed_birth_step(7, look_step::birth_names_other(created, 7)));
+        assert!(matches!(signed(Some(7)), BirthStep::Signed(7)));
+        assert!(matches!(signed(None), BirthStep::Signed(7)));
+        assert!(matches!(signed(Some(8)), BirthStep::InspectHead { damaged: true }));
+        assert!(matches!(decide(BirthDecode::Unread("format")), BirthStep::Unread("format")));
+        assert!(matches!(decide(BirthDecode::Absent), BirthStep::InspectHead { damaged: false }));
+        assert!(matches!(decide(BirthDecode::OtherError), BirthStep::InspectHead { damaged: true }));
+    }
+
+    #[test]
     fn what_cannot_be_read_or_names_another_database_is_no_end() {
         let fence = |n: u128| UnbornFenceReceipt {
             child: asked(n).0, feed_key: FeedKey::new(b"key".to_vec()).unwrap(), reservation: [1; 32], decision: [2; 32],
         }.bytes();
-        let look = |bytes: &[u8]| report(root(&asked(7), bytes), NamedPlace::default());
+        let look = |bytes: &[u8]| report(read_root(&asked(7), bytes), NamedPlace::default());
         assert_eq!(look(&fence(7)), Looked { report: HeadReport::NeverBorn, exit_code: 11 });
         for bytes in [fence(8), Vec::new(), b"rtdb/head-current/v9".to_vec()] {
             let looked = look(&bytes);
