@@ -74,7 +74,16 @@
     "proof::deadline::answering": "rust/crates/domain/src/lapse/deadline.rs",
     "proof::deadline::lapsed": "rust/crates/domain/src/lapse/deadline.rs",
     "proof::deadline::before": "rust/crates/domain/src/lapse/deadline.rs",
-    "proof::deadline::expired_deadline": "rust/crates/domain/src/lapse/deadline.rs"
+    "proof::deadline::expired_deadline": "rust/crates/domain/src/lapse/deadline.rs",
+    "proof::witnessed::WitnessedLower::as_micros": "rust/crates/domain/src/lapse/witnessed.rs",
+    "proof::witnessed::lapsed": "rust/crates/domain/src/lapse/witnessed.rs",
+    "proof::witnessed::before": "rust/crates/domain/src/lapse/witnessed.rs",
+    "proof::witnessed::before_reserve": "rust/crates/domain/src/lapse/witnessed.rs",
+    "proof::witnessed::WitnessedLower::from_persisted_widened": "rust/crates/domain/src/lapse/witnessed.rs",
+    "proof::witnessed::WitnessedLower::as_timestamp": "rust/crates/domain/src/lapse/witnessed.rs",
+    "proof::witnessed::WitnessedUpper::from_widened": "rust/crates/domain/src/lapse/witnessed.rs",
+    "proof::witnessed::WitnessedUpper::from_decided": "rust/crates/domain/src/lapse/witnessed.rs",
+    "proof::witnessed::WitnessedUpper::as_timestamp": "rust/crates/domain/src/lapse/witnessed.rs"
   },
   "controls": {
     "a_policy_out_of_order_stands": {
@@ -838,6 +847,159 @@
         {
           "file": "rust/crates/domain/src/lapse/deadline.rs",
           "function": "expired_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lower_bound_loses_negative_time": {
+      "defect": "Clamps pre-epoch lower bounds to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "find": "        self.0.0\n",
+          "replace": "        if self.0.0 < 0 { 0 } else { self.0.0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "function": "as_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard_the_lower_witness": {
+      "defect": "Treats a witnessed lower bound as silence.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "find": "Some(witnessed) => Some(witnessed.as_timestamp()),",
+          "replace": "Some(witnessed) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "function": "lapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "swap_deadline_and_witness": {
+      "defect": "Tests whether the deadline precedes the upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "find": "deadline::before(deadline, witnessed_upper.0)",
+          "replace": "deadline::before(witnessed_upper.0, deadline)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "function": "before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "use_the_ceiling_as_a_fresh_witness": {
+      "defect": "Uses the initial ceiling in place of the fresh upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "find": "deadline::before_reserve(ceiling, recorded, reserve, witnessed_upper.0)",
+          "replace": "deadline::before_reserve(ceiling, recorded, reserve, ceiling)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "function": "before_reserve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_the_persisted_lower_bound": {
+      "defect": "Restores the epoch in place of the persisted lower bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "find": "fn from_persisted_widened(widened: Timestamp) -> Self {\n        Self(widened)",
+          "replace": "fn from_persisted_widened(widened: Timestamp) -> Self {\n        Self(Timestamp(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "function": "from_persisted_widened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lower_bound_reports_the_epoch": {
+      "defect": "Reads a lower bound as the epoch regardless of the witnessed time.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "find": "ensures out == self.at()))]\n    pub const fn as_timestamp(self) -> Timestamp {\n        self.0",
+          "replace": "ensures out == self.at()))]\n    pub const fn as_timestamp(self) -> Timestamp {\n        Timestamp(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "function": "as_timestamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "upper_bound_loses_negative_time": {
+      "defect": "Clamps a pre-epoch upper bound to the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "find": "fn from_widened(widened: Timestamp) -> Self {\n        Self(widened)",
+          "replace": "fn from_widened(widened: Timestamp) -> Self {\n        Self(if widened.0 < 0 { Timestamp(0) } else { widened })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "function": "from_widened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_the_decision_time": {
+      "defect": "Uses the epoch in place of the assigned decision time.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "find": "        Self(decided)",
+          "replace": "        Self(Timestamp(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "function": "from_decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "upper_bound_reports_the_epoch": {
+      "defect": "Reads a fresh upper bound as the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "find": "ensures out == self.ceiling()))]\n    pub const fn as_timestamp(self) -> Timestamp {\n        self.0",
+          "replace": "ensures out == self.ceiling()))]\n    pub const fn as_timestamp(self) -> Timestamp {\n        Timestamp(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "function": "as_timestamp",
           "category": "postcondition not satisfied"
         }
       ]
