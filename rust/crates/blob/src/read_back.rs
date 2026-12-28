@@ -43,6 +43,27 @@ pub(crate) fn holds(wanted: &[u8; 32], length: Option<u64>, digest: &[u8; 32], s
     fits && same_digest(digest, wanted)
 }
 
+/// A foreign handle supplies no comparison. Only an explicit match releases the reply.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if request_mismatch == Some(false) { Some(outcome) } else { None },
+))]
+pub(crate) fn fork_reply<T>(request_mismatch: Option<bool>, outcome: T) -> Option<T> {
+    match request_mismatch {
+        Some(false) => Some(outcome),
+        Some(true) | None => None,
+    }
+}
+
+/// A receipt for identical content at another key or from another transfer cannot be reused.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (same_token && same_key && wanted@ == digest@ && length == size),
+))]
+pub(crate) fn matches_transfer(
+    same_token: bool, same_key: bool, wanted: &[u8; 32], length: u64, digest: &[u8; 32], size: u64,
+) -> bool {
+    same_token && same_key && holds(wanted, Some(length), digest, size)
+}
+
 /// What a head answer says: the `size` of the object, and the digest that the provider states of its bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Same <==> fits(length, size) && (stated matches Some(digest) && digest@ == wanted@),

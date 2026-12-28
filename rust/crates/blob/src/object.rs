@@ -12,7 +12,7 @@ use crate::{
     error::{Error, Result},
     key::ObjectKey,
     namespace::NamespaceId,
-    read_back::holds,
+    read_back::{fork_reply, holds},
 };
 
 use crate::Tag;
@@ -269,13 +269,11 @@ pub struct ForkReply<T, Request = ExpectedObject> {
 
 impl<T, Request: PartialEq> ForkReply<T, Request> {
     pub fn open(self, token: &ForkUploadToken, request: Request) -> Result<T> {
-        if &self.token != token || self.request != request {
-            return Err(Error::CorruptUnit {
-                key: token.key().to_string(),
-                reason: "provider reply belongs to a different fork upload".into(),
-            });
-        }
-        Ok(self.outcome)
+        let request_mismatch = (&self.token == token).then(|| self.request != request);
+        fork_reply(request_mismatch, self.outcome).ok_or_else(|| Error::CorruptUnit {
+            key: token.key().to_string(),
+            reason: "provider reply belongs to a different fork upload".into(),
+        })
     }
 }
 

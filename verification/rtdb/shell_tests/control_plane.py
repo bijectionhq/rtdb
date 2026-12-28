@@ -3377,8 +3377,8 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_rejected_replacements(
             shell, "provider replies must match handle and request",
-            "if &self.token != token || self.request != request {",
-            ("if self.request != request {", "if &self.token != token {"),
+            "(&self.token == token).then(|| self.request != request)",
+            ("Some(self.request != request)", "(&self.token == token).then_some(false)"),
         )
         self.check_rejected_replacements(
             shell, "native cancellation and completion must open their own replies",
@@ -3506,7 +3506,10 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a transfer receipt binds the handle and exact bytes after terminal evidence",
-            "&self.token == token && ", ("",),
+            "&self.token == token, &self.key == key, &digest, size,",
+            ("true, &self.key == key, &digest, size,", "&self.token == token, true, &digest, size,",
+             "&self.token == token, &self.key == key, &self.published.digest, size,",
+             "&self.token == token, &self.key == key, &digest, self.published.size,"),
         )
         self.check_rejected_replacements(
             shell, "a drain preserves each attached upload with an unproved outcome",

@@ -3469,7 +3469,7 @@ rust/crates/blob/src/object.rs	listed_directory	shell	validates and deduplicates
 rust/crates/blob/src/object.rs	listed_entry	shell	translates the entry_kind result to a provider observation
 rust/crates/blob/src/object.rs	mint	shell	initializes a tagged upload token or a fresh operation identity
 rust/crates/blob/src/object.rs	new	shell	initializes a continuation token or checksum state
-rust/crates/blob/src/object.rs	open	shell	checks both reply bindings before handing out the outcome
+rust/crates/blob/src/object.rs	open	shell	Compares the request only for a matching handle and maps a fork_reply refusal to CorruptUnit.
 rust/crates/blob/src/object.rs	parse_hex	shell	delegates strict operation identity parsing
 rust/crates/blob/src/object.rs	provider_page	shell	extracts a provider continuation and limits page size
 rust/crates/blob/src/object.rs	reply	shell	Attaches the cloned fork token and the supplied request to the provider outcome for ForkReply::open.
@@ -3623,7 +3623,7 @@ rust/crates/blob/src/spaces.rs	from_probed	shell	thin mounted blob-space wrapper
 rust/crates/blob/src/spaces.rs	get_if_changed	shell	one conditional read of the qualified key; open callees: get_if_changed (blob/src/store.rs)
 rust/crates/blob/src/spaces.rs	get_tagged	shell	one tagged read of the qualified key
 rust/crates/blob/src/spaces.rs	head	shell	reads the metadata of the qualified key and names it by the caller's key
-rust/crates/blob/src/spaces.rs	into_publication	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
+rust/crates/blob/src/spaces.rs	into_publication	shell	Passes both identity comparisons, both digests and both lengths to matches_transfer before returning the receipt.
 rust/crates/blob/src/spaces.rs	is_pending	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	list_all	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	list_children	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key

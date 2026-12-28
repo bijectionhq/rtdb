@@ -16,7 +16,7 @@ use crate::{
     },
     profile::ProviderProfile,
     publish::{Published, publish, publish_staged, verify_occupied},
-    read_back::{ByHead, by_head, holds},
+    read_back::{ByHead, by_head, holds, matches_transfer},
     spaces_step,
     store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT, list_all},
 };
@@ -196,8 +196,9 @@ impl ForkTransfer {
     pub fn into_publication(
         self, token: &ForkUploadToken, key: &ObjectKey, digest: [u8; 32], size: u64,
     ) -> Option<Published> {
-        (&self.token == token && &self.key == key && self.published.digest == digest
-            && self.published.size == size).then_some(self.published)
+        matches_transfer(
+            &self.token == token, &self.key == key, &digest, size, &self.published.digest, self.published.size,
+        ).then_some(self.published)
     }
 }
 
@@ -885,6 +886,32 @@ impl OpenedProvider {
 mod tests {
     use super::*;
     use crate::{memory::MemoryBlobStore, object::sha256};
+
+    #[test]
+    fn fork_replies_and_receipts_are_bound_to_the_exact_transfer() {
+        let key = ObjectKey::new("one").unwrap();
+        let other = ObjectKey::new("two").unwrap();
+        let mint = |id| ForkUploadToken::mint(
+            ForkUploadId(uuid::Uuid::from_u128(id)), NamespaceId::from_probe("fork"), key.clone(), b"test", b"body",
+        );
+        let token = mint(1);
+        let foreign = mint(2);
+        assert_eq!(token.reply(1, 7).open(&token, 1).unwrap(), 7);
+        assert!(matches!(token.reply(1, 7).open(&foreign, 1), Err(Error::CorruptUnit { .. })));
+        assert!(matches!(token.reply(1, 7).open(&token, 2), Err(Error::CorruptUnit { .. })));
+
+        let digest = sha256(b"data");
+        let receipt = || ForkTransfer {
+            token: token.clone(),
+            key: key.clone(),
+            published: Published { digest, size: 4, tag: Tag("tag".into()), version: None },
+        };
+        assert!(receipt().into_publication(&token, &key, digest, 4).is_some());
+        assert!(receipt().into_publication(&foreign, &key, digest, 4).is_none());
+        assert!(receipt().into_publication(&token, &other, digest, 4).is_none());
+        assert!(receipt().into_publication(&token, &key, sha256(b"else"), 4).is_none());
+        assert!(receipt().into_publication(&token, &key, digest, 5).is_none());
+    }
 
     #[tokio::test]
     async fn attached_settlement_distinguishes_ownership_from_fenced_read_back() {

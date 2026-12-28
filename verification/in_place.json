@@ -7759,6 +7759,8 @@
     },
     "rust/crates/blob": {
       "required": {
+        "rtdb_blob::read_back::fork_reply": "rust/crates/blob/src/read_back.rs",
+        "rtdb_blob::read_back::matches_transfer": "rust/crates/blob/src/read_back.rs",
         "rtdb_blob::io_lane::io_lane_step::QueueLoad::incoming": "rust/crates/blob/src/io_lane_step.rs",
         "rtdb_blob::io_lane::io_lane_step::QueueLoad::including": "rust/crates/blob/src/io_lane_step.rs",
         "rtdb_blob::io_lane::io_lane_step::QueueLoad::admits": "rust/crates/blob/src/io_lane_step.rs",
@@ -7959,6 +7961,20 @@
         "rtdb_blob::upload::upload_step::settle_staged_upload": "rust/crates/blob/src/upload/upload_step.rs"
       },
       "controls": {
+        "blob_reply_ignores_request": {
+          "function": "rtdb_blob::read_back::fork_reply",
+          "file": "rust/crates/blob/src/read_back.rs",
+          "find": "Some(false) => Some(outcome),\n        Some(true) | None => None,",
+          "replace": "Some(_) => Some(outcome),\n        None => None,",
+          "defect": "Accepts a reply for a different request on the same handle."
+        },
+        "blob_transfer_ignores_length": {
+          "function": "rtdb_blob::read_back::matches_transfer",
+          "file": "rust/crates/blob/src/read_back.rs",
+          "find": "same_token && same_key && holds(wanted, Some(length), digest, size)",
+          "replace": "same_token && same_key && holds(wanted, None, digest, size)",
+          "defect": "Credits a transfer with the wrong size when the digest matches."
+        },
         "blob_lane_free_arrival": {
           "function": "rtdb_blob::io_lane::io_lane_step::QueueLoad::incoming",
           "file": "rust/crates/blob/src/io_lane_step.rs",

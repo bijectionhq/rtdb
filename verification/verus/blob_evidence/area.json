@@ -13,6 +13,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::read_back::fork_reply": "rust/crates/blob/src/read_back.rs",
+    "proof::read_back::matches_transfer": "rust/crates/blob/src/read_back.rs",
     "proof::walked::Walked::new": "rust/crates/blob/src/object/walked.rs",
     "proof::walked::Walked::whole": "rust/crates/blob/src/object/walked.rs",
     "proof::walked::Walked::is_gapped": "rust/crates/blob/src/object/walked.rs",
@@ -34,6 +36,40 @@
     "proof::laws::an_accepted_range_is_the_asked_one": "verification/verus/blob_evidence/laws.rs"
   },
   "controls": {
+    "blob_reply_ignores_request": {
+      "defect": "Accepts a reply for a different request on the same handle.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_back.rs",
+          "find": "Some(false) => Some(outcome),\n        Some(true) | None => None,",
+          "replace": "Some(_) => Some(outcome),\n        None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_back.rs",
+          "function": "fork_reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_transfer_ignores_length": {
+      "defect": "Credits a transfer with the wrong size when the digest matches.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_back.rs",
+          "find": "same_token && same_key && holds(wanted, Some(length), digest, size)",
+          "replace": "same_token && same_key && holds(wanted, None, digest, size)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_back.rs",
+          "function": "matches_transfer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "editing_names_repairs_a_gap": {
       "defect": "The mutable loan promises that adding names makes even a gapped walk whole.",
       "mutate": [
