@@ -209,7 +209,7 @@
         "rust/crates/log/src/seat.rs"
       ],
       "require": {
-        "a writer observes its exact won head before opening": "let\\s+installed\\s+=\\s+writer\\.installed_head\\(\\);\\s+if\\s+\\*writer\\.segment\\(\\)\\.log_ref\\(\\)\\s+!=\\s+log\\.log_ref\\(\\)\\s+\\|\\|\\s+!log\\.holds_pool\\(installed\\)\\s+\\|\\|\\s+!opening_step::observes_install\\(\\s+installed\\.value\\s+==\\s+Head::open\\(writer\\.segment\\(\\)\\.genesis\\.clone\\(\\)\\),\\s+observed\\.head\\.version\\.0,\\s+installed\\.version\\.0,\\s+\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Fenced\\);\\s+\\}\\s+let\\s+named\\s+=\\s+observed\\.opened_by\\(writer\\.as_ref\\(\\)\\)\\.ok_or\\(Refusal::Fenced\\)\\?;\\s+let\\s+mut\\s+seat\\s+=\\s+Self::new\\(writer,\\s+tail,\\s+runtime_now\\);\\s+seat\\.settlement_origin\\s+=\\s+std::sync::OnceLock::from\\(\\(log\\.clone\\(\\),\\s+named\\.epoch\\(\\)\\)\\);"
+        "a writer observes its exact won head before opening": "let\\s+installed\\s+=\\s+writer\\.installed_head\\(\\);\\s+if\\s+\\*writer\\.segment\\(\\)\\.log_ref\\(\\)\\s+!=\\s+log\\.log_ref\\(\\)\\s+\\|\\|\\s+!log\\.holds_pool\\(installed\\)\\s+\\|\\|\\s+!opening_step::observes_install\\(\\s+installed\\.value\\s+==\\s+Head::open\\(writer\\.segment\\(\\)\\.genesis\\.clone\\(\\)\\),\\s+observed\\.head\\.version\\.0,\\s+installed\\.version\\.0,\\s+\\)\\s+\\{\\s+return\\s+Err\\(Cause::Fenced\\);\\s+\\}\\s+let\\s+named\\s+=\\s+observed\\.opened_by\\(writer\\.as_ref\\(\\)\\)\\.ok_or\\(Cause::Fenced\\)\\?;\\s+let\\s+mut\\s+seat\\s+=\\s+Self::new\\(writer,\\s+tail,\\s+runtime_now\\);\\s+seat\\.settlement_origin\\s+=\\s+std::sync::OnceLock::from\\(\\(log\\.clone\\(\\),\\s+named\\.epoch\\(\\)\\)\\);"
       }
     },
     {
