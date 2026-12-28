@@ -10827,9 +10827,10 @@ rust/crates/effects/src/deterministic.rs	consult_call_effect_async	shell	thin de
 rust/crates/effects/src/deterministic.rs	consult_stream	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	consult_stream_async	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	consultation	shell	hands on the shared fault state with the origin and the clock of this run
-rust/crates/effects/src/deterministic.rs	cooperate	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
+rust/crates/effects/src/deterministic.rs	cooperate	shell	both clocks return Tokio's task budget future
 rust/crates/effects/src/deterministic.rs	decide_call	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	decide_stream	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
+rust/crates/effects/src/deterministic.rs	default	shell	SuspendClock samples the Tokio origin and initializes its mutex-protected suspend duration to zero
 rust/crates/effects/src/deterministic.rs	discard	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	draw_u64	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	duration_in	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
@@ -10850,19 +10851,20 @@ rust/crates/effects/src/deterministic.rs	matches	shell	thin deterministic fault-
 rust/crates/effects/src/deterministic.rs	new	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	next_occurrence	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	next_u64	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
-rust/crates/effects/src/deterministic.rs	now	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
+rust/crates/effects/src/deterministic.rs	now	shell	both monotonic clocks read the Tokio instant as a tick and VirtualTime advances its wall epoch by inherited and local elapsed time
 rust/crates/effects/src/deterministic.rs	partition_call	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	partition_stream	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	reduce	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	reduce_hierarchical	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	reduce_step	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	sample	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
-rust/crates/effects/src/deterministic.rs	sleep_until	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
+rust/crates/effects/src/deterministic.rs	sleep_until	shell	both clocks convert the supplied tick to a Tokio deadline and return the pinned sleep
 rust/crates/effects/src/deterministic.rs	stream_fault_decision	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	stream_rule_from_trace	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	stream_rule_matches	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
+rust/crates/effects/src/deterministic.rs	suspend	shell	SuspendClock adds the supplied span to the locked duration without advancing Tokio time, retaining the counter on lock poisoning
 rust/crates/effects/src/deterministic.rs	sweep_stage	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
-rust/crates/effects/src/deterministic.rs	through_suspend	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
+rust/crates/effects/src/deterministic.rs	through_suspend	shell	VirtualTime adds elapsed Tokio time to its inherited duration and SuspendClock adds the mutex-protected suspend total to elapsed Tokio time
 rust/crates/effects/src/deterministic.rs	try_chunks	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	try_complements	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	with_delay	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
@@ -10870,7 +10872,7 @@ rust/crates/effects/src/deterministic.rs	with_epoch	shell	thin deterministic fau
 rust/crates/effects/src/deterministic.rs	with_gray_delay	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	with_host_sockets	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	with_on_park	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
-rust/crates/effects/src/deterministic.rs	yield_now	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
+rust/crates/effects/src/deterministic.rs	yield_now	shell	both clocks return Tokio's yield future
 rust/crates/effects/src/entropy.rs	fill_random_bytes	shell	fills through the active simulation stream or requires a successful system entropy read
 rust/crates/effects/src/entropy.rs	random_uuid_bytes	shell	fills one buffer through fill_random_bytes and leaves version and variant bits to uuid_v4
 rust/crates/effects/src/entropy.rs	uuid_from	shell	fills the buffer once through the supplied entropy port, propagates failure and passes the bytes to uuid_v4

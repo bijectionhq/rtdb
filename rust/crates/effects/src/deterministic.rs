@@ -1619,6 +1619,22 @@ impl DeterministicEffects {
 mod tests {
     use super::*;
 
+    #[tokio::test(start_paused = true)]
+    async fn suspends_accumulate_in_the_boot_reading_without_advancing_ticks() {
+        let clock = SuspendClock::default();
+        let start = clock.now();
+        assert_eq!(clock.through_suspend(), Some(Duration::ZERO));
+
+        clock.suspend(Duration::from_secs(2));
+        assert_eq!(clock.now(), start);
+        assert_eq!(clock.through_suspend(), Some(Duration::from_secs(2)));
+
+        tokio::time::advance(Duration::from_secs(3)).await;
+        clock.suspend(Duration::from_secs(7));
+        assert_eq!(clock.now().saturating_duration_since(start), Duration::from_secs(3));
+        assert_eq!(clock.through_suspend(), Some(Duration::from_secs(12)));
+    }
+
     #[test]
     fn owned_tasks_share_the_paused_clock_and_abort_on_drop() {
         let driver = DeterministicEffects::new(Seed(23), FaultPlan::empty()).unwrap();
