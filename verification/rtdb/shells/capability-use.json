@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/trust/src/authorization.rs"],
       "require": {
-        "policy positions compare only for the same target, token and lease": "let same_use = decision::same_use\\(\\s*self\\.target\\.cell == \\*role\\.cell\\(\\), self\\.target\\.pool\\.as_str\\(\\) == pool,\\s*self\\.target\\.id == id, self\\.target\\.birth_key\\.as_slice\\(\\) == birth_key,\\s*Arc::ptr_eq\\(&self\\.target\\.roots, role\\.source\\(\\)\\), self\\.target\\.token_digest == role\\.token_digest\\(\\),\\s*\\);\\s*if !decision::advance\\(\\s*same_use,\\s*\\(self\\.target\\.positions\\.cell, self\\.target\\.positions\\.signer\\),\\s*\\(current\\.versions\\(\\)\\.cell, current\\.versions\\(\\)\\.signer\\),"
+        "policy positions compare only for the same target, token and lease": "let same_use = decision::same_use\\(\\s*self\\.target\\.cell == \\*role\\.cell\\(\\), self\\.target\\.pool\\.as_str\\(\\) == pool,\\s*self\\.target\\.id == id, self\\.target\\.birth_key\\.as_slice\\(\\) == birth_key,\\s*Arc::ptr_eq\\(&self\\.target\\.roots, role\\.source\\(\\)\\), self\\.target\\.token_digest == role\\.token_digest\\(\\),\\s*\\);\\s*if !decision::advance\\(same_use, self\\.target\\.positions, current\\.versions\\(\\)\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}\\s*authorize\\(current, pool, id, birth_key, &self\\.target\\.ceilings, self\\.target\\.needed\\)"
       }
     },
     {
