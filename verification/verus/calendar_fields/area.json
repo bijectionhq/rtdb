@@ -1,7 +1,8 @@
 {
   "summary": "Every year lies in one century, one millennium and one decade, numbered as PostgreSQL's documentation numbers them, with no century 0, and DATE_TRUNC goes to the first year of it. A quarter has three months. The hours, minutes and seconds of a day add up to it, and the hours and minutes of an offset have its sign. The lower-case name identifies the field or refuses it. Each field that EXTRACT gives is that field of the moment. The ISO week, the weekday and the day of the year are proved in the area civil_date. The caller supplies the normalized spelling and constructs the moment from the calendar and clock.",
   "caller_sources": [
-    "rust/crates/lang/src/functions/temporal.rs"
+    "rust/crates/lang/src/functions/temporal.rs",
+    "rust/crates/lang/src/functions/temporal/execution.rs"
   ],
   "flags": [
     "--no-external-by-default"

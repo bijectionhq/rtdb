@@ -1,7 +1,8 @@
 {
   "summary": "The table of casts between scalar types: whether a cast exists, and whether it can refuse a value (cast_of). Between whole numbers it is total exactly where the target holds the range of the source (CAST-TABLE-1 and CAST-TABLE-2), so no number is cut. A row can hold a longer integer than its plan says, up to BIGINT, so the planner counts a cast of an integer as total only where the target holds every BIGINT too (is_total_for_rows, read by CastPlan::is_total_for). The table is read by execution in check_cast, both in cast.rs. NULL has no kind and becomes NULL in every cast. Read, not proved: the kind of a type and of a value, and that the conversions to text, binary, keyword, UUID and URI that the table calls total refuse nothing. A cast to a float counts as checked, because an SQL cast to REAL refuses what is past its range. An interval with a qualifier takes a whole number too (qualified_interval_of), and interval_cast.rs judges the units.",
   "caller_sources": [
-    "rust/crates/lang/src/cast.rs"
+    "rust/crates/lang/src/cast.rs",
+    "rust/crates/lang/src/cast/execution.rs"
   ],
   "flags": [
     "--no-external-by-default"

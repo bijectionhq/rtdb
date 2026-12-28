@@ -1086,6 +1086,7 @@ def main():
         "rust/crates/plan/src/optimize.rs",
         "rust/crates/plan/src/rules.rs",
         "rust/crates/lang/src/functions/search.rs",
+        "rust/crates/lang/src/functions/search/execution.rs",
         "rust/crates/eval/src/run.rs",
         "rust/crates/query/src/point_read.rs",
         "rust/crates/query/src/side_indexes.rs",

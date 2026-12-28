@@ -4,6 +4,7 @@
     "rust/crates/typed-engine/src/operators/maintained/ranked_state.rs",
     "rust/crates/erasure/src/passes/collection.rs",
     "rust/crates/lang/src/functions/period.rs",
+    "rust/crates/lang/src/functions/period/execution.rs",
     "rust/crates/index/src/section/part.rs"
   ],
   "flags": [

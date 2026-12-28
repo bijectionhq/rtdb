@@ -1,7 +1,8 @@
 {
   "summary": "What current_user and the functions of the search path answer is what the session of the statement holds, and where it holds nothing they are refused. That each read and write is built with the account of its principal and the path of its session, and that no shared plan holds the value, is read.",
   "caller_sources": [
-    "rust/crates/lang/src/functions/session_info.rs"
+    "rust/crates/lang/src/functions/session_info.rs",
+    "rust/crates/lang/src/functions/session_info/execution.rs"
   ],
   "flags": [
     "--no-external-by-default"

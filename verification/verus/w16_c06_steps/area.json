@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/storage-encoding/src/key_id.rs",
     "rust/crates/lang/src/functions/session_info.rs",
+    "rust/crates/lang/src/functions/session_info/execution.rs",
     "rust/crates/deploy/src/config.rs",
     "rust/crates/unit-store/src/lineage/fork_fence/gate.rs",
     "rust/crates/cell/src/lifecycle/seats/restore.rs",

@@ -1,7 +1,8 @@
 {
   "summary": "XTDB's byte comparator: difference walks both operands in big-endian two-byte words and answers the first nonzero difference of words, then of a last odd byte, then of the lengths, refusing a length difference outside i32. It is proved equal to the spec chunk_difference, which link area byte_difference proves equal to Lean RTDB.Query.Relational.chunkDifference, whose sign is the lexicographic byte order (chunkDifference_sign).",
   "caller_sources": [
-    "rust/crates/lang/src/functions/comparison.rs"
+    "rust/crates/lang/src/functions/comparison.rs",
+    "rust/crates/lang/src/functions/comparison/execution.rs"
   ],
   "flags": [
     "--no-external-by-default",

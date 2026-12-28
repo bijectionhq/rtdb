@@ -3,7 +3,9 @@
   "caller_sources": [
     "rust/crates/value/src/numeric.rs",
     "rust/crates/lang/src/cast.rs",
-    "rust/crates/lang/src/functions/arithmetic.rs"
+    "rust/crates/lang/src/cast/execution.rs",
+    "rust/crates/lang/src/functions/arithmetic.rs",
+    "rust/crates/lang/src/functions/arithmetic/execution.rs"
   ],
   "flags": [
     "--no-external-by-default"

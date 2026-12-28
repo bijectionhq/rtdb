@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/query/src/context.rs",
     "rust/crates/lang/src/functions/collection.rs",
+    "rust/crates/lang/src/functions/collection/execution.rs",
     "rust/crates/lang/src/context.rs",
     "rust/crates/lang/src/value_ops.rs",
     "rust/crates/lang/src/catalog.rs",

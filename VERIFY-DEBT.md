@@ -12529,3 +12529,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - [ ] test(graph): guard lightweight default dependency closures (unverified)
   - [ ] Run `dev/check-static.sh` and confirm resolved normal and build graphs with the final lockfile. Only manifest-based Python checks were authorized in Pass 12A.
+
+- [ ] tidy(verification): follow runtime kernels and parameter adapters (unverified)
+  - [ ] Run `python3 -I verification/verify_queue.py --plan` and qualify the affected caller inventories, shell checks and proofs on the final revision.
+    Review new codec and page-source functions and run `python3 -I tools/crate-graph/tools/test_persisted.py` for reference codec extraction.

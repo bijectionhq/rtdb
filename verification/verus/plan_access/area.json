@@ -2,6 +2,7 @@
   "summary": "A scan can retain its place restriction after its point budget is exhausted. A foreign database invalidates the footprint. A standing row claim requires the cut and excludes ended versions. A side-index declaration must match the table, provider kind, name and generation together. Claims compare by cost, kind, name and generation in that order.",
   "caller_sources": [
     "rust/crates/plan/src/access.rs",
+    "rust/crates/query/src/scan_admission/identity.rs",
     "rust/crates/plan/src/physical.rs",
     "rust/crates/plan/src/side_index.rs",
     "rust/crates/plan/src/rules/membership.rs"

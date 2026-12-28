@@ -7,6 +7,7 @@
     "rust/crates/query-operators/src/join_storage.rs",
     "rust/crates/query-operators/src/vectorized_join.rs",
     "rust/crates/lang/src/functions/spatial.rs",
+    "rust/crates/lang/src/functions/spatial/execution.rs",
     "rust/crates/query/src/query_cpu.rs",
     "rust/crates/index/src/read_token.rs",
     "rust/crates/keys/src/keyrings/ggm.rs"

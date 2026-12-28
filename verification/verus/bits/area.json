@@ -2,7 +2,9 @@
   "summary": "The operators over the bits of an integer. Each bit of &, | and # is the one of the operator over the two bits, and the result lies in each integer type, signed or not, that holds both operands, so it never overflows (combined). A shift brings each bit from its place, >> fills with the sign, << drops what leaves the type, and the count goes by its low bits as in PostgreSQL (shifted). Random draws keep the high 53 bits and UUID stamps preserve the payload in both modified bytes.",
   "caller_sources": [
     "rust/crates/lang/src/functions/bitwise.rs",
-    "rust/crates/lang/src/functions/volatile_effects.rs"
+    "rust/crates/lang/src/functions/bitwise/execution.rs",
+    "rust/crates/lang/src/functions/volatile_effects.rs",
+    "rust/crates/lang/src/functions/volatile_effects/execution.rs"
   ],
   "flags": [
     "--no-external-by-default"

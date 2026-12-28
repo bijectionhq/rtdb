@@ -1,7 +1,8 @@
 {
   "summary": "A bin starts at or before the instant that it holds, less than one stride before it, and a whole number of strides from the origin, before the origin too.",
   "caller_sources": [
-    "rust/crates/lang/src/functions/temporal.rs"
+    "rust/crates/lang/src/functions/temporal.rs",
+    "rust/crates/lang/src/functions/temporal/execution.rs"
   ],
   "flags": [
     "--no-external-by-default"

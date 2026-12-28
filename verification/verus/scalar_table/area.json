@@ -7,6 +7,7 @@
     "rust/crates/columnar/src/documents.rs",
     "rust/crates/columnar/src/documents/batch.rs",
     "rust/crates/columnar/src/execution.rs",
+    "rust/crates/value/src/logical.rs",
     "rust/crates/columnar/src/hash.rs",
     "rust/crates/columnar/src/layout.rs",
     "rust/crates/columnar/src/read_allocation.rs",

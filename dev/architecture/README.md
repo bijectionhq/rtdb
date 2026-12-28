@@ -259,7 +259,8 @@ No crate of Foundation takes one of these.
 
 **Owns.** `rtdb-net` owns the `Network` byte transport, name resolution, listener supervision and TLS handshakes over TCP and memory streams.
 `NetStream` carries the presented chain, and the passive `faulty::Faulty<N>` decorator acts below TLS in test builds only.
-`NetStream` is the byte-stream seam every protocol codec and session takes (`bijection_effects::WireStream`); sockets are leaves of `TcpNetwork`, and `faulty::Faulty<N>` drops the one deterministic pipe (`logkeeper_net::SimWire`) under each stream, with its `Consultation` as the pipe's fault source.
+`NetStream` gives protocol codecs and sessions a connected Tokio byte stream.
+`TcpNetwork` owns sockets, and `faulty::Faulty<N>` wraps each stream in `logkeeper_wire_sim::SimWire` with its `Consultation` as the fault source.
 The fault decorators of `rtdb-blob`, `rtdb-net` and `rtdb-keys` compile only under `cfg(test)` or their `test-support` feature, `rtdb-log`'s keeper decorators only under `test-fixtures`, and `rtdb-identity`'s only for its own tests, so no fault-injection path is compiled into a release artifact.
 `rtdb-net` owns the member address contract: member traffic is IPv6 only, and an advertised literal names one unicast address, a nonzero port and no zone id.
 `rtdb-outbound` owns verified outbound transport, external egress policy (`External`), exact infrastructure origins and typed instance metadata (`Infrastructure`), `NonZeroTimeout`, the pooled streaming HTTP client.
@@ -282,12 +283,12 @@ It proves nobody and opens no connection.
 `rtdb-cell` uses that verifier to authenticate a forwarded bearer at the placement owner.
 
 **Allowed dependencies.** Foundation plus these named edges, within this band or to Storage and log.
-`rtdb-auth` uses Foundation (`rtdb-budget`, `rtdb-crypto`, `rtdb-effects`, `rtdb-observe`, `rtdb-value`), `rtdb-trust`, plus `rtdb-outbound` for the OIDC exchange.
+`rtdb-auth` uses Foundation (`rtdb-budget`, `rtdb-crypto`, `rtdb-effects`, `rtdb-observe`, `rtdb-value`), `rtdb-trust`, plus `rtdb-outbound` under `oidc` for the OIDC exchange.
 `rtdb-trust` uses Foundation and asks a provider to renew a proof through its `CredentialRefresh` port.
 
 - `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing, TLS handshakes and verified certificate paths.
 It is the crate's only RTDB edge outside Foundation, so clients in other repositories can take `rtdb-outbound` without the engine, a Cell or a server.
-- `rtdb-net` takes `WireStream` from `logkeeper-net` and takes `SimWire` from `logkeeper-wire-sim` only under `test-support`.
+- `rtdb-net` enables handshakes and TLS-aware listeners under `tls` and takes `SimWire` from `logkeeper-wire-sim` only under `test-support` or in its own tests.
 - `rtdb-trust` takes the certificate cutoff from `rtdb-effects` and the relay time witness from `rtdb-domain`.
 - `rtdb-trust -> rtdb-identity` under the adapter’s `relay` feature consumes the authenticated channel’s private peer proof for relayed answers.
 - `rtdb-identity -> rtdb-net` validates certificate chains and supplies TLS verifiers.
@@ -413,9 +414,13 @@ The control plane implements the port in `rtdb-cell`.
 
 **Owns.** `rtdb-sql` owns SQL binding into `rtdb-plan` contracts over `rtdb-sql-syntax`, and reads an operator's role membership script into its edits for `rtdb-host`.
 `rtdb-lang` owns the single definition of the RTDB query language below `rtdb-plan`: `FunctionCatalog`, closed callable identities, one module per callable family (`Body::{Compute, Effect}`), type promotion, `CastPlan`, `AggregateDef`, the step of EVERY and ANY (`junction`), scalar compute kernels, `Operand`, lifts, `EvalContext`, session environment, pg-catalog lookup, spatial helper contracts, and value-level scalar operations.
+The default catalog carries overload signatures and lowering properties.
+The `eval` feature supplies executable callbacks, column kernels, pattern matching and cast execution.
 `rtdb-lang::regex` compiles query patterns with Rust `regex` over UTF-8 and owns match replacement and its budget admission.
 `rtdb-eval` sits above `rtdb-plan` and owns the sole synchronous expression evaluator: `Program` (`Lowered | RowOnly` lowering, lazy run-constant slots, compiled regexes), single-owner `ProgramRun` over `ColumnBatch` returning `ChargedColumn`, funded `BoundParameters`, and unconditional `Immutable` bind-time folding.
 `rtdb-plan` owns logical and physical plan shapes, relational rewrites, plan descriptions and the shared cursor contracts.
+Planning uses owned literals and asks for parameter identities and literal page dimensions through ports.
+`rtdb-query` reads bound Arrow identities, and `rtdb-query-operators` retains funded literal batches.
 `rtdb-query-operators` owns physical operators, including grouping, aggregation, sort, windows, key extraction, output materialization and spill cursors.
 `rtdb-query-scan` owns scan planning and row visibility resolution.
 `rtdb-plan::index_read` owns the passive plug-in contract, and the `SectionCapture` port that gives a plug-in the facts and the signed sections of one captured partition.

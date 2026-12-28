@@ -2,7 +2,9 @@
   "summary": "The places that SUBSTRING, OVERLAY, SPLIT_PART, NTH, a subscript and TRIM_ARRAY name in a text or a list. A window shows exactly the places from its start to its end, and a place outside the value names nothing, never a neighbour's element.",
   "caller_sources": [
     "rust/crates/lang/src/functions/string.rs",
+    "rust/crates/lang/src/functions/string/execution.rs",
     "rust/crates/lang/src/functions/collection.rs",
+    "rust/crates/lang/src/functions/collection/execution.rs",
     "rust/crates/lang/src/series.rs",
     "rust/crates/eval/src/run.rs"
   ],

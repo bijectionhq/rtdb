@@ -1,7 +1,8 @@
 {
   "summary": "An inquiry about privileges is true exactly where the connection holds one of those that it lists, and refused exactly where a word is none that PostgreSQL allows for the kind of object. Without a write only SELECT and USAGE are held, and no right to grant is held at all. Read, not proved: that `asked` of session_info.rs reads each word as the privilege of its name, and that the catalog says rightly whether the connection may write the object.",
   "caller_sources": [
-    "rust/crates/lang/src/functions/session_info.rs"
+    "rust/crates/lang/src/functions/session_info.rs",
+    "rust/crates/lang/src/functions/session_info/execution.rs"
   ],
   "flags": [
     "--no-external-by-default"

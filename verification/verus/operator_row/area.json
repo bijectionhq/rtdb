@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/lang/src/declared_integers.rs",
     "rust/crates/lang/src/functions/arithmetic.rs",
+    "rust/crates/lang/src/functions/arithmetic/execution.rs",
     "rust/crates/typed-model/src/query/tuple_expr.rs"
   ],
   "flags": [

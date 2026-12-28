@@ -1,7 +1,8 @@
 {
   "summary": "AGE of rtdb_lang: a month counts once its day and its clock are reached (whole_months), the start moved by the months lands on a day of the end's month or before it (landing), and from there the days and the nanoseconds make the end exactly (reaches). An age that does not run backwards has no negative field, and the nanoseconds are less than a day in the direction of the age.",
   "caller_sources": [
-    "rust/crates/lang/src/functions/temporal.rs"
+    "rust/crates/lang/src/functions/temporal.rs",
+    "rust/crates/lang/src/functions/temporal/execution.rs"
   ],
   "flags": [
     "--no-external-by-default"

@@ -2,6 +2,7 @@
   "summary": "A cosine distance lies in [0, 2]: a value that rounding put below or above is the nearest end, and any other stays. Read, not proved: that a float is subtracted from 1 as IEEE 754 says, and that to_bits and from_bits keep the bits.",
   "caller_sources": [
     "rust/crates/lang/src/functions/search.rs",
+    "rust/crates/lang/src/functions/search/execution.rs",
     "rust/crates/index/src/router.rs"
   ],
   "flags": [

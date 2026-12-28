@@ -5,6 +5,7 @@
     "rust/crates/session/src/settings.rs",
     "rust/crates/cell/src/maintenance/due_runner/ranges.rs",
     "rust/crates/plan/src/access.rs",
+    "rust/crates/query/src/scan_admission/identity.rs",
     "rust/crates/sql/src/expression.rs",
     "rust/crates/adapter-services/src/protocol/status/write.rs",
     "rust/crates/adapter-feeds/src/feeds/feed.rs"

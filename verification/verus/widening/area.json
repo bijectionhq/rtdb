@@ -1,7 +1,8 @@
 {
   "summary": "A cast of an integer that a plan takes to refuse nothing refuses no integer of its source type.",
   "caller_sources": [
-    "rust/crates/lang/src/cast.rs"
+    "rust/crates/lang/src/cast.rs",
+    "rust/crates/lang/src/cast/execution.rs"
   ],
   "flags": [
     "--no-external-by-default"

@@ -8,6 +8,7 @@
     "rust/crates/index/src/projection.rs",
     "rust/crates/index/src/router.rs",
     "rust/crates/value/src/numeric_list.rs",
+    "rust/crates/value/src/numeric_list/packed.rs",
     "rust/crates/columnar/src/cell.rs",
     "rust/crates/columnar/src/text.rs",
     "rust/crates/format/src/parquet/read.rs"

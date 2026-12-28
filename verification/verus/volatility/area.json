@@ -2,6 +2,7 @@
   "summary": "An expression is immutable only when both inputs are immutable and volatile whenever either input is volatile. The stability predicates agree on the memoisation boundary.",
   "caller_sources": [
     "rust/crates/lang/src/cast.rs",
+    "rust/crates/lang/src/cast/execution.rs",
     "rust/crates/lang/src/catalog.rs"
   ],
   "flags": ["--no-external-by-default"],

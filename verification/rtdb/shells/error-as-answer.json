@@ -20,6 +20,7 @@
         "rust/crates/unit-store/src/unit_store.rs",
         "rust/crates/value/src/list_value.rs",
         "rust/crates/value/src/numeric_list.rs",
+        "rust/crates/value/src/numeric_list/packed.rs",
         "rust/crates/value/src/scalar_list.rs"
       ],
       "forbid": {

@@ -6,7 +6,8 @@
     "rust/crates/typed-engine/src/filter/cells.rs",
     "rust/crates/value/src/calendar.rs",
     "rust/crates/format/src/trie/memory.rs",
-    "rust/crates/lang/src/functions/search.rs"
+    "rust/crates/lang/src/functions/search.rs",
+    "rust/crates/lang/src/functions/search/execution.rs"
   ],
   "flags": [
     "--edition",

@@ -24,7 +24,7 @@
     },
     {
       "paths": [
-        "rust/crates/lang/src/cast.rs"
+        "rust/crates/lang/src/cast/execution.rs"
       ],
       "require": {
         "a cast of a column narrows by the one judge": "narrowed\\(v\\.into\\(\\),\\ \\$width\\)\\.map\\(\\|v\\|\\ v\\ as\\ \\$native\\)\\.map_err\\(Anomaly::from\\)",
@@ -33,7 +33,7 @@
     },
     {
       "paths": [
-        "rust/crates/lang/src/functions/arithmetic.rs"
+        "rust/crates/lang/src/functions/arithmetic/execution.rs"
       ],
       "require": {
         "a shifted timestamp is made at the judged door": "Value::timestamp\\(ticks\\.ok_or_else\\(overflow\\)\\?,\\ output,\\ timezone\\)"

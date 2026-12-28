@@ -2,7 +2,9 @@
   "summary": "A time with more digits than its SQL type goes to a whole tick less than one tick away: an instant to the one before it, a duration to the one nearer to zero, and nothing is given only where that tick lies below the 64-bit range.",
   "caller_sources": [
     "rust/crates/lang/src/cast.rs",
-    "rust/crates/lang/src/functions/temporal.rs"
+    "rust/crates/lang/src/cast/execution.rs",
+    "rust/crates/lang/src/functions/temporal.rs",
+    "rust/crates/lang/src/functions/temporal/execution.rs"
   ],
   "flags": [
     "--no-external-by-default"

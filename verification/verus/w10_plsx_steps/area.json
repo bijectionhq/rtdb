@@ -7,8 +7,10 @@
     "rust/crates/plan/src/relation.rs",
     "rust/crates/plan/src/statement.rs",
     "rust/crates/lang/src/cast.rs",
+    "rust/crates/lang/src/cast/execution.rs",
     "rust/crates/lang/src/interval_cast.rs",
     "rust/crates/lang/src/functions/comparison.rs",
+    "rust/crates/lang/src/functions/comparison/execution.rs",
     "rust/crates/sql/src/bind/query.rs",
     "rust/crates/xtql/src/bind.rs",
     "rust/crates/flight-sql/src/service.rs"

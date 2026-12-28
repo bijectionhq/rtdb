@@ -2,6 +2,7 @@
   "summary": "SQL:2011 period relations over half-open [lower, upper) microsecond spans: contains_point (holds, Lean Span.mem), contains (covers, Lean Periods.covers, containment of instants for a nonempty inner period by covers_iff), narrow (the bounds Span.inter reads) and nonempty (spans, Lean Span.nonempty). Period::new is the one way to a period: it is refused exactly where it would hold no instant, and holds the others from its start up to its end. relates decides the other predicates by the bounds, and the laws say PRECEDES, STRICTLY OVERLAPS and STRICTLY CONTAINS by the instants of the periods. Link area period_relation proves the specs equal to the Lean definitions.",
   "caller_sources": [
     "rust/crates/lang/src/functions/period.rs",
+    "rust/crates/lang/src/functions/period/execution.rs",
     "rust/crates/query-operators/src/batch_join.rs",
     "rust/crates/pg-codec/src/text.rs",
     "rust/crates/pg-codec/src/transit/codec.rs",
