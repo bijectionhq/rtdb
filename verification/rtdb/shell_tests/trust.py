@@ -438,6 +438,8 @@ class TrustShellTests(ShellCase):
             ("erase status and floor raising select different authorities and seats",
              "verb: WriterVerb::RaiseFloor,", "verb: WriterVerb::EraseStatus { at_epoch: true },"),
             ("native ordering rechecks erasure and other writes on the bound attachment",
+             "self.authorize_write(&request)?;", ""),
+            ("native ordering rechecks erasure and other writes on the bound attachment",
              "authorize_principal(ports.principal, ports.database, needed, ports.node.now())?))",
              "authorize_principal(ports.principal, ports.database, RightSet::only(Right::Write), ports.node.now())?))"),
             ("SQL and document erasure recheck for fresh submission",

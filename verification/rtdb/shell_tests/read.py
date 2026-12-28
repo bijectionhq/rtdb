@@ -1351,10 +1351,12 @@ class ReadShellTests(ShellCase):
         )
 
     def test_statement_result_delivery_cannot_switch_query_cursors(self):
-        grant = "let grant = self.0.delivery_grant();"
+        law = "the statement result cursor checks delivery and context on its own query cursor"
         self.check_rejected_replacements(
-            "view-cache", "the statement result cursor obtains the transport grant from its query cursor",
-            grant, (grant.replace("self.0", "other_cursor"),),
+            "view-cache", law, "self.statement_read().check_delivery()", ("self.0.check_delivery()",),
+        )
+        self.check_rejected_replacements(
+            "view-cache", law, "self.0.check_delivery()", ("other_cursor.check_delivery()",),
         )
 
     def test_rtdb_v1_query_cannot_open_its_view_inside_the_response_stream(self):

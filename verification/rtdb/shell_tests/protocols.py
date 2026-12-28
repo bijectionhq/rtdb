@@ -388,8 +388,8 @@ class ProtocolsShellTests(ShellCase):
             ("cursor schema cannot write Arrow output outside the cursor claim",
              "cursor.deliver_schema(|schema| arrow::export_schema(schema, cursor.region.memory()), |schema| *out = schema)",
              "*out = arrow::export_schema(cursor.schema(), cursor.region.memory())?; Ok(())"),
-            ("the C delivery claim re-admits the original statement before taking current custody",
-             "drop(self.state.service.admit_retained_statement(read, cancellation).await?);", ""),
+            ("retained delivery re-admits the original statement before checking its guard",
+             "self.state.service.admit_retained_statement(read, cancellation).await?;", ""),
         ):
             self.check_rejected_replacements("authz-embedded-work-classes", law, original, (mutant,))
 

@@ -212,7 +212,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a SQL client key binds to the named birth before its commit is submitted",
              "if let Some(original) = self.original_outcome(&key, (operations.as_slice(), &options), database, needed, principal, placement, cancellation).await? {", "if let Some(original) = None {"),
             ("a SQL client key binds to the named birth before its commit is submitted",
-             "        // The bind can wait, so the write's one Permit is minted after it.\n        let admission = self.admit_write(database, needed, principal, placement, cancellation).await.map_err(|error| key.unasked(error))?;\n", ""),
+             "        // The bind can wait, so the write's one Permit is minted after it.\n        self.admit_write(database, needed, principal, placement, cancellation).await.map_err(|error| key.unasked(error))?;\n", ""),
             ("a binding another incarnation made is unknown before its database is compared or its receipt read",
              "if birth.namespace() != namespace { return Err(unknown()); }", ""),
             ("a binding another incarnation made is unknown before its database is compared or its receipt read",
@@ -1223,8 +1223,8 @@ class ControlPlaneShellTests(ShellCase):
              "plane.run_revocation_carry(cancellation).await;", "let _ = (&plane, cancellation);"),
             ("a carry of revocations that keeps failing reaches an operator",
              "let open = failed.iter().map(|_| ()).collect();", "let open = BTreeSet::new();"),
-            ("a configured session write records its configured provenance",
-             "DatabaseAdmission::Configured(_) => principal.configured_provenance(database),", "DatabaseAdmission::Configured(_) => Ok(None),"),
+            ("a configured session authorizes the requested rights on the attached database",
+             "principal.authorize_scoped(database.name(), needed)", "principal.authorize_scoped(database.name(), RightSet::only(Right::Read))"),
         ):
             self.check_rejected_replacements("authz-authority-cut", law, original, (mutant,))
 

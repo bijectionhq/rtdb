@@ -326,7 +326,7 @@
         "rust/crates/session/src/statement_read.rs"
       ],
       "require": {
-        "the statement result cursor obtains the transport grant from its query cursor": "pub fn statement_read\\(&self\\) -> StatementRead \\{\\s*StatementRead::new\\(Arc::clone\\(self\\.0\\.context\\(\\)\\)\\)\\s*\\}[\\s\\S]*?pub fn delivery_grant\\(&self\\) -> impl Future<Output = Result<DeliveryGrant>> \\+ Send \\+ use<> \\{\\s*self\\.statement_read\\(\\)\\.delivery_grant\\(\\)\\s*\\}[\\s\\S]*?pub fn custody_grant\\(&self\\) -> impl Future<Output = Result<UnjudgedGrant>> \\+ Send \\+ use<> \\{\\s*let grant = self\\.0\\.delivery_grant\\(\\);\\s*async move \\{ grant\\.await\\.map\\(UnjudgedGrant::new\\) \\}\\s*\\}"
+        "the statement result cursor checks delivery and context on its own query cursor": "pub fn statement_read\\(&self\\) -> StatementRead \\{\\s*StatementRead::new\\(Arc::clone\\(self\\.0\\.context\\(\\)\\)\\)\\s*\\}[\\s\\S]*?pub fn check_delivery\\(&self\\) -> impl Future<Output = Result<\\(\\)>> \\+ Send \\+ use<> \\{\\s*self\\.statement_read\\(\\)\\.check_delivery\\(\\)\\s*\\}[\\s\\S]*?pub fn check_context\\(&self\\) -> impl Future<Output = Result<\\(\\)>> \\+ Send \\+ use<> \\{\\s*self\\.0\\.check_delivery\\(\\)\\s*\\}"
       }
     },
     {
