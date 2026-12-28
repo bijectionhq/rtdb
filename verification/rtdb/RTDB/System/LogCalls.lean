@@ -1,4 +1,5 @@
 import RTDB.Log.Contract
+import Logkeeper.NativeMoves
 import RTDB.System.PrivateRestore
 import RTDB.System.WriterReplacement
 

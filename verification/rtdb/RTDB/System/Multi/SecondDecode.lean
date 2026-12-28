@@ -1,6 +1,7 @@
 import RTDB.System.Multi.ControlOpening
 import RTDB.System.Multi.NativeSegment
 import RTDB.Log.Contract
+import Logkeeper.RecoveredInterval
 
 set_option autoImplicit false
 

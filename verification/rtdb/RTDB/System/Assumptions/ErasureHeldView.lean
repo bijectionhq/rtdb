@@ -3,6 +3,7 @@ import RTDB.System.Assumptions.Erasure
 import RTDB.System.Assumptions.RecordedTime
 import RTDB.System.Execution.ErasureRead
 import RTDB.Log.Contract
+import Logkeeper.WitnessedTime
 
 set_option autoImplicit false
 

@@ -2,6 +2,8 @@ import Std
 import RTDB.Writer.RootLife
 import RTDB.Writer.Window
 import RTDB.Log.Contract
+import Logkeeper.Fold
+import Logkeeper.Settlement
 
 /-!
 # The writer model
@@ -833,7 +835,7 @@ theorem replay_snoc {v : RS → Entry → Bool} {base rs : RS} {log : List Entry
     (h : replay v base log = some rs) (ok : v rs e = true) :
     replay v base (log ++ [e]) = some (absorb rs e) := by
   have split : replay v base (log ++ [e]) = (replay v base log).bind (fun t => replay v t [e]) :=
-    by unfold replay; rw [List.foldlM_append]
+    by unfold replay; rw [List.foldlM_append]; rfl
   rw [split, h]
   show replay v rs [e] = some (absorb rs e)
   rw [replay_cons, ite_eq_left ok]
@@ -2798,7 +2800,12 @@ def twoCuts : List Entry := [.tx (.at .sibling 0), .cut, .cut]
 theorem replay_not_writer :
     (replay verify init.base.rs twoCuts).isSome = true ∧
       ¬ RTDB.Log.Contract.Replay.guarded Appends advance init twoCuts := by
-  decide
+  constructor
+  · decide
+  · intro h
+    simp only [RTDB.Log.Contract.Replay.guarded, twoCuts] at h
+    revert h
+    decide
 
 theorem regressed_recovery :
     recoveryAdmits 11 (some 13) 12 = false ∧ recoveryAdmits 13 (some 11) 12 = false ∧

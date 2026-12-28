@@ -2,6 +2,7 @@ import RTDB.Repr.Catalog.RangeRefinement
 import RTDB.System.Compose.Deployment
 import RTDB.System.Execution.ErasureRead
 import RTDB.Log.Contract
+import Logkeeper.Fold
 
 set_option autoImplicit false
 

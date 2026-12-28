@@ -95,7 +95,7 @@ structure Packet {W R X : Type} (state : Sys Nat W R X) (segment position : Nat)
   index : Nat → Nat
   encode : Nat → SignedAcceptance D → List UInt8
   scheduled : ∀ a ∈ votes, ∃ q n fs,
-    Receipt.Ordered expected.segment (encode expected.segment a) (index a.keeper) q ∧
+    _root_.Logkeeper.Keeper.DoubleBuffer.Receipt.Ordered expected.segment (encode expected.segment a) (index a.keeper) q ∧
     q.failed = false ∧ q.durable < index a.keeper + 1 ∧
     Service.Trace q n fs (queues a.keeper) ∧
     (∀ b ∈ fs, Service.Responsive q.origin b) ∧

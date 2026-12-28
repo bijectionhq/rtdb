@@ -1,5 +1,6 @@
 import Std
 import RTDB.Log.Contract
+import Logkeeper.WitnessedTime
 
 /-!
 # An erase stamps within a bounded number of rounds

@@ -1,4 +1,6 @@
 import RTDB.Log.Contract
+import Logkeeper.Catalog
+import Logkeeper.Fold
 
 set_option autoImplicit false
 
@@ -102,7 +104,7 @@ the origin of a page or authorize switching segments. -/
 namespace Boundary
 
 open _root_.Logkeeper.Catalog.Factors
-open RTDB.Log.Contract.Replay (guarded)
+open _root_.Logkeeper.Fold (guarded)
 
 abbrev accepts (bound : Nat) (s : Nat × Nat) (row : Nat × Bool) : Prop :=
   row.1 = s.2 ∧ row.1 ≤ bound ∧ row.1 < 18446744073709551615
@@ -120,7 +122,7 @@ theorem page_iff (bound last next : Nat) (rows : List (Nat × Bool)) (out : Nat 
   | nil => by_cases h : last < next <;> simp [maskingPage, guarded, h]
   | cons row rows ih =>
     obtain ⟨pos, bit⟩ := row
-    rw [maskingPage, RTDB.Log.Contract.Replay.guarded_cons, List.foldl_cons]
+    rw [maskingPage, _root_.Logkeeper.Fold.guarded_cons, List.foldl_cons]
     change (if last < next ∧ pos = next ∧ pos ≤ bound ∧ pos < 18446744073709551615 then
         maskingPage bound rows (if bit then pos else last) (pos + 1) else none) = some out ↔
       last < next ∧ ((pos = next ∧ pos ≤ bound ∧ pos < 18446744073709551615) ∧
@@ -146,7 +148,7 @@ theorem preflight (bound : Nat) (s : Nat × Nat) (rows : List (Nat × Bool)) :
   induction rows generalizing s with
   | nil => simp [guarded]
   | cons row rows ih =>
-    rw [RTDB.Log.Contract.Replay.guarded_cons, RTDB.Log.Contract.Replay.guarded_cons, ih]
+    rw [_root_.Logkeeper.Fold.guarded_cons, _root_.Logkeeper.Fold.guarded_cons, ih]
     simp only [accepts, advance, List.length_cons]
     constructor
     · rintro ⟨⟨atNext, within, room⟩, range, positions⟩
@@ -167,7 +169,7 @@ def probe (bound hot : Nat) (s : Nat × Nat) (work : Bool) : Option Nat :=
   else (if s.2 = bound + 1 then some (max s.1 hot) else none)
 
 def view (bound hot : Nat) (s : Nat × Nat) :=
-  future (RTDB.Log.Contract.Replay.guardStep (accepts bound) advance) (probe bound hot) (some s)
+  future (_root_.Logkeeper.Fold.guardStep (accepts bound) advance) (probe bound hot) (some s)
 
 /-- Necessity uses only possible plain records through the fixed end.
 No claim that these records can be fetched on the current invocation. -/

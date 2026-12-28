@@ -1,4 +1,5 @@
 import RTDB.Log.Contract
+import Logkeeper.Fold
 import RTDB.System.Multi.SeatRecovery
 
 /-!
@@ -566,7 +567,7 @@ theorem burst_answer (step : M → E → M) (init : M) (look : M → A) (whole :
     rw [parts]
     exact foldl_keeps step look _ quiet _
   unfold answer current
-  rw [if_pos within]
+  rw [ite_eq_left within]
   exact congrArg some same.symm
 
 /-- A successor that recovers from the log reads all of it. -/

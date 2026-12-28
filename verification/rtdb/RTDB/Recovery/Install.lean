@@ -1,4 +1,5 @@
 import RTDB.Log.Contract
+import Logkeeper.FoldableLog
 import RTDB.Recovery.Image
 
 namespace RTDB.Recovery.Install

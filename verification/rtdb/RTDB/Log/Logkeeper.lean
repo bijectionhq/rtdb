@@ -2,6 +2,13 @@ import RTDB.Log.FencedLog
 import RTDB.Log.Port
 import RTDB.Log.Settle
 import RTDB.Log.Contract
+import Logkeeper.Ideal.Durability
+import Logkeeper.Composition
+import Logkeeper.Keeper.DoubleBuffer
+import Logkeeper.Keeper.Queue
+import Logkeeper.QuorumDurability
+import Logkeeper.Ideal.Theorems
+import Logkeeper.WalNamespace
 
 set_option autoImplicit false
 set_option warningAsError true
@@ -1651,7 +1658,7 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
     (selected : acks = candidates.filter fun x =>
       Receipt.reports (queues x.keeper) (flight x.keeper) (index x.keeper)
         (memberStore x.keeper) (signedStore x) (delivered x.keeper))
-    (pushed : ∀ x ∈ acks, Receipt.Ordered expected.segment (encode expected.segment x)
+    (pushed : ∀ x ∈ acks, _root_.Logkeeper.Keeper.DoubleBuffer.Receipt.Ordered expected.segment (encode expected.segment x)
       (index x.keeper) (queues x.keeper))
     (detached : ∀ x ∈ acks,
       Install (flight x.keeper).file (flight x.keeper).names .active ∧
@@ -1868,7 +1875,7 @@ theorem Timeline.serviced_packet (line : Timeline H d0 key states)
     (queues : Nat → Queue) (index : Nat → Nat)
     (encode : Nat → SignedAcceptance D → List UInt8)
     (scheduled : ∀ x ∈ acks, ∃ q n fs,
-      Receipt.Ordered expected.segment (encode expected.segment x) (index x.keeper) q ∧
+      _root_.Logkeeper.Keeper.DoubleBuffer.Receipt.Ordered expected.segment (encode expected.segment x) (index x.keeper) q ∧
       q.failed = false ∧ q.durable < index x.keeper + 1 ∧
       Service.Trace q n fs (queues x.keeper) ∧
       (∀ g ∈ fs, Service.Responsive q.origin g) ∧
@@ -2498,7 +2505,7 @@ def releasedTicket (q : Queue) (index : Nat) (sent : List UInt8) : Prop :=
 An outstanding dependency can be covered by a newer ticket, never by
 a receipt for an earlier occupant of the slot. -/
 theorem ticket_transfer {slot index : Nat} {sent : List UInt8} {q : Queue}
-    (ordered : Receipt.Ordered slot sent index q) :
+    (ordered : _root_.Logkeeper.Keeper.DoubleBuffer.Receipt.Ordered slot sent index q) :
     (ticketReleases q index = 0 ∧ q.durable ≤ index ∧ index < q.ids slot ∧
       ∀ delivered, learned q (index + 1) delivered = none) ∨
     releasedTicket q index sent := by
@@ -2526,21 +2533,21 @@ theorem ticket_transfer {slot index : Nat} {sent : List UInt8} {q : Queue}
 /-- Two actual pushes reuse the slot. Neither disappearance of the first
 slot value nor failure of the worker constitutes release. -/
 theorem reused_slot_control (first second : List UInt8) :
-    ∃ q : Queue, Receipt.Ordered 7 first 0 q ∧ Receipt.Ordered 7 second 1 q ∧
+    ∃ q : Queue, _root_.Logkeeper.Keeper.DoubleBuffer.Receipt.Ordered 7 first 0 q ∧ _root_.Logkeeper.Keeper.DoubleBuffer.Receipt.Ordered 7 second 1 q ∧
       q.ids 7 = 2 ∧ q.failed = true ∧ ticketReleases q 0 = 0 ∧ ticketReleases q 1 = 0 := by
   let a := { Queue.initial with
     latest := 1
     ids := _root_.Logkeeper.Keeper.GroupCommit.pushTicket Queue.initial.ids 7 1
     log := [(7, 1)]
     pending := [first] }
-  have one : Receipt.Ordered 7 first 0 a := .push Queue.initial .initial rfl rfl
+  have one : _root_.Logkeeper.Keeper.DoubleBuffer.Receipt.Ordered 7 first 0 a := .push Queue.initial .initial rfl rfl
   let b := { a with
     latest := 2
     ids := _root_.Logkeeper.Keeper.GroupCommit.pushTicket a.ids 7 2
     log := (7, 2) :: a.log
     pending := a.pending ++ [second] }
-  have two : Receipt.Ordered 7 second 1 b := .push a one.position.1 rfl rfl
-  have both : Receipt.Ordered 7 first 0 b := .later one (.decide a 7 second rfl)
+  have two : _root_.Logkeeper.Keeper.DoubleBuffer.Receipt.Ordered 7 second 1 b := .push a one.position.1 rfl rfl
+  have both : _root_.Logkeeper.Keeper.DoubleBuffer.Receipt.Ordered 7 first 0 b := .later one (.decide a 7 second rfl)
   let c := { b with frontier := some 2, flight := b.pending, pending := [] }
   have detach : _root_.Logkeeper.Keeper.DoubleBuffer.Step b c := .detach b rfl rfl (Nat.zero_lt_succ 1)
   exact ⟨{ c with failed := true }, .later (.later both detach) (.syncFails c 2 rfl),
@@ -2561,11 +2568,11 @@ theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
     {State : Type} {q : Queue} (f : Segment State)
     (cut : Nat) (images : List Nat) (files : List (Segment State))
     {priorTickets initialEnd n : Nat} {sentBody : List UInt8} {prior : List Nat}
-    (ordered : Receipt.Ordered fact.seg sentBody (priorTickets + n) q)
+    (ordered : _root_.Logkeeper.Keeper.DoubleBuffer.Receipt.Ordered fact.seg sentBody (priorTickets + n) q)
     (earlier : Frames (_root_.Logkeeper.WalPrefix.readTicket f.codec f.old) 24 prior initialEnd)
-    (extent : frameEnd initialEnd (Receipt.bodies q priorTickets) (q.durable - priorTickets) ≤ f.codec.extent)
+    (extent : frameEnd initialEnd (_root_.Logkeeper.Keeper.DoubleBuffer.Receipt.bodies q priorTickets) (q.durable - priorTickets) ≤ f.codec.extent)
     (writes : Receipt.Writes q priorTickets initialEnd f.codec f.old)
-    (power : PowerLoss f.old f.disk (frameEnd initialEnd (Receipt.bodies q priorTickets) (q.durable - priorTickets)))
+    (power : PowerLoss f.old f.disk (frameEnd initialEnd (_root_.Logkeeper.Keeper.DoubleBuffer.Receipt.bodies q priorTickets) (q.durable - priorTickets)))
     (accepted : List UInt8 → List (Nat × BatchSeal D))
     (sent : (fact.seg, batch) ∈ accepted sentBody) :
     let x : Receipt.Claim fact.seg batch := ⟨expected, ev.receipt_bound⟩

@@ -1,4 +1,6 @@
 import RTDB.Log.Contract
+import Logkeeper.Fold
+import Logkeeper.Settlement
 
 /-!
 # The served log: a reader's claims and their revocations, as a Fold of its log

@@ -1,4 +1,5 @@
 import RTDB.Log.Contract
+import Logkeeper.Catalog
 import RTDB.Erase.Scope
 import RTDB.Reclaim.Provider
 

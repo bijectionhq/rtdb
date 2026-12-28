@@ -1,4 +1,5 @@
 import RTDB.Log.Contract
+import Logkeeper.PhysicalRetirement
 
 set_option autoImplicit false
 set_option linter.unusedSectionVars false

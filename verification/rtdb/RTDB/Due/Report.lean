@@ -1,5 +1,6 @@
 import Std
 import RTDB.Log.Contract
+import Logkeeper.ProtocolBasis
 import RTDB.Cell.ReceiptRace
 import RTDB.Reclaim.Log
 

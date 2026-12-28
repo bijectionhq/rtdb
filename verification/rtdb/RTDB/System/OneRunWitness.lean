@@ -1,4 +1,5 @@
 import RTDB.Log.Contract
+import Logkeeper.Ideal.Example
 import RTDB.System.DurableWrites
 import RTDB.System.LostReply
 import RTDB.System.OneRun

@@ -1,4 +1,5 @@
 import RTDB.Log.Contract
+import Logkeeper.Ideal.DeclaredLoss
 import RTDB.Log.RecordedEpochs
 import RTDB.System.Compose.KeeperRun
 

@@ -1,5 +1,6 @@
 import Std
 import RTDB.Log.Contract
+import Logkeeper.Spending
 
 namespace RTDB.Query.MemoryAdmission
 

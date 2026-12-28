@@ -1,4 +1,5 @@
 import RTDB.Log.Contract
+import Logkeeper.Fold
 import RTDB.Algebra.Fold
 
 set_option autoImplicit false

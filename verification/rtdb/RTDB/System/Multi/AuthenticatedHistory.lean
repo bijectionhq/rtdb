@@ -1,4 +1,5 @@
 import RTDB.Log.Contract
+import Logkeeper.SealPlan
 import RTDB.Log.RootStore
 import RTDB.System.Multi.Record
 

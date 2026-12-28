@@ -3,7 +3,7 @@ import RTDB.Log.RootStore
 import RTDB.Read.CutView
 import RTDB.System.Execution.RecordedHistory
 import RTDB.Erase.Ledger
-import RTDB.Log.Contract
+import Logkeeper.Fold
 import RTDB.System.Multi.HistoryA
 import RTDB.System.Multi.Record
 import RTDB.Repr.Catalog
@@ -722,9 +722,9 @@ theorem directory_permits (r : Retained.State A) (e : Retained.Event A) :
     catch-up are inputs to the final read, independent of slot admission. -/
 theorem directory_future (r : Retained.State A) (h : Coherent r)
     (duration : Nat) (available caughtUp : Bool) :
-    Logkeeper.Catalog.Factors.future (RTDB.Log.Contract.Replay.guardStep Directory.permits Directory.step)
+    Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep Directory.permits Directory.step)
         (fun d q => some (d.observe q duration available caughtUp)) (some (directory r)) =
-      Logkeeper.Catalog.Factors.future (RTDB.Log.Contract.Replay.guardStep orderedOk Retained.step)
+      Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep orderedOk Retained.step)
         (fun s q => some (Retained.observe s q duration available caughtUp)) (some r) := by
   exact Logkeeper.Catalog.Factors.future_guarded orderedOk Retained.step Directory.permits
     Directory.step directory Coherent
@@ -739,13 +739,13 @@ reader takes its own retention, availability and catch-up observations.
 No successful directory run or coherence at the next cut is supplied. -/
 theorem directory_realization (r : Retained.State A) (h : Coherent r)
     (es : List (Retained.Event A)) (legal : orderedEvents r es) :
-    es.foldlM (RTDB.Log.Contract.Replay.guardStep Directory.permits Directory.step) (directory r) =
+    es.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step) (directory r) =
       some (directory (es.foldl Retained.step r)) ∧
     ∀ duration available caughtUp,
-      Logkeeper.Catalog.Factors.future (RTDB.Log.Contract.Replay.guardStep Directory.permits Directory.step)
+      Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep Directory.permits Directory.step)
         (fun d q => some (d.observe q duration available caughtUp))
         (some (directory (es.foldl Retained.step r))) =
-      Logkeeper.Catalog.Factors.future (RTDB.Log.Contract.Replay.guardStep orderedOk Retained.step)
+      Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep orderedOk Retained.step)
         (fun s q => some (Retained.observe s q duration available caughtUp))
         (some (es.foldl Retained.step r)) := by
   obtain ⟨preserved, reached⟩ := Logkeeper.Catalog.Factors.guarded_realization
@@ -832,9 +832,9 @@ theorem retry_miss_iff (es : List (Retained.Event A))
 agreement survives each permitted grant, erase, rollback or floor advance.
 The transaction is only a slot probe here, independent of turn authority. -/
 theorem admission_minimal (x y : Retained.State A) :
-    Logkeeper.Catalog.Factors.future (RTDB.Log.Contract.Replay.guardStep orderedOk Retained.step)
+    Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep orderedOk Retained.step)
         (fun _ (_ : Empty) => (none : Option Unit)) (some x) =
-      Logkeeper.Catalog.Factors.future (RTDB.Log.Contract.Replay.guardStep orderedOk Retained.step)
+      Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep orderedOk Retained.step)
         (fun _ (_ : Empty) => (none : Option Unit)) (some y) ↔
       ∀ k, Retained.admissible x k ↔ Retained.admissible y k := by
   have stable : ∀ r s : Retained.State A, (∀ e, orderedOk r e ↔ orderedOk s e) →
@@ -859,9 +859,9 @@ theorem admission_minimal (x y : Retained.State A) :
 /-- The minimal admission state can be read back from actual retry
 answers at the current cut. No independent permission table is needed. -/
 theorem admission_by_retry (x y : Retained.State A) (duration : Nat) :
-    Logkeeper.Catalog.Factors.future (RTDB.Log.Contract.Replay.guardStep orderedOk Retained.step)
+    Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep orderedOk Retained.step)
         (fun _ (_ : Empty) => (none : Option Unit)) (some x) =
-      Logkeeper.Catalog.Factors.future (RTDB.Log.Contract.Replay.guardStep orderedOk Retained.step)
+      Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep orderedOk Retained.step)
         (fun _ (_ : Empty) => (none : Option Unit)) (some y) ↔
       ∀ tx : Retained.Tx A,
         (directory x).observe (.retry tx.request) duration true true = .miss ↔
@@ -900,7 +900,7 @@ def Directory.probe (d : Directory A) (p : Retained.Query × Nat × Bool × Bool
   some (d.observe p.1 p.2.1 p.2.2.1 p.2.2.2, d.unconsumed p.1.slot)
 
 def Directory.joint (d : Directory A) :=
-  Logkeeper.Catalog.Factors.future (RTDB.Log.Contract.Replay.guardStep Directory.permits Directory.step)
+  Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep Directory.permits Directory.step)
     Directory.probe (some d)
 
 private theorem Directory.probe_guards {s t : Directory A}
@@ -937,8 +937,8 @@ the two predecessors. It suffices to inspect jointly admitted cuts. -/
 theorem Directory.common_cut_iff (x y : Directory A) :
     x.joint = y.joint ↔
       ∀ path : List (Retained.Event A),
-        RTDB.Log.Contract.Replay.guarded Directory.permits Directory.step x path →
-        RTDB.Log.Contract.Replay.guarded Directory.permits Directory.step y path →
+        Logkeeper.Fold.guarded Directory.permits Directory.step x path →
+        Logkeeper.Fold.guarded Directory.permits Directory.step y path →
         ∀ p, (path.foldl Directory.step x).probe p = (path.foldl Directory.step y).probe p := by
   unfold Directory.joint
   rw [Logkeeper.Catalog.Factors.common_cut_iff]
@@ -986,7 +986,7 @@ a semantic comparison, never permission to pretend a failed fetch worked. -/
 theorem Directory.cuts_iff (x y : Directory A) :
     x.joint = y.joint ↔
       ∀ path : List (Retained.Event A),
-        RTDB.Log.Contract.Replay.guarded Directory.permits Directory.step x path →
+        Logkeeper.Fold.guarded Directory.permits Directory.step x path →
         ∀ q n, (path.foldl Directory.step x).probe (q, n, true, true) =
           (path.foldl Directory.step y).probe (q, n, true, true) := by
   unfold Directory.joint
@@ -999,8 +999,8 @@ theorem Directory.cuts_iff (x y : Directory A) :
 
 theorem Directory.distinguish {x y : Directory A} (different : x.joint ≠ y.joint) :
     ∃ path : List (Retained.Event A),
-      RTDB.Log.Contract.Replay.guarded Directory.permits Directory.step x path ∧
-      RTDB.Log.Contract.Replay.guarded Directory.permits Directory.step y path ∧
+      Logkeeper.Fold.guarded Directory.permits Directory.step x path ∧
+      Logkeeper.Fold.guarded Directory.permits Directory.step y path ∧
       ∃ q n, (path.foldl Directory.step x).probe (q, n, true, true) ≠
         (path.foldl Directory.step y).probe (q, n, true, true) := by
   apply Classical.byContradiction
@@ -1018,20 +1018,20 @@ probes on legal continuations of the actual endpoint. This does not
 replace a reader still pinned to the old cut. -/
 theorem Directory.selected_iff (actual replacement : Directory A)
     (delta : List (Retained.Event A)) :
-    (∃ other, delta.foldlM (RTDB.Log.Contract.Replay.guardStep Directory.permits Directory.step)
+    (∃ other, delta.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
         replacement = some other ∧ actual.joint = other.joint) ↔
-    RTDB.Log.Contract.Replay.guarded Directory.permits Directory.step replacement delta ∧
+    Logkeeper.Fold.guarded Directory.permits Directory.step replacement delta ∧
       ∀ path : List (Retained.Event A),
-        RTDB.Log.Contract.Replay.guarded Directory.permits Directory.step actual path →
+        Logkeeper.Fold.guarded Directory.permits Directory.step actual path →
         ∀ q n, (path.foldl Directory.step actual).probe (q, n, true, true) =
           (path.foldl Directory.step (delta.foldl Directory.step replacement)).probe
             (q, n, true, true) := by
   constructor
   · rintro ⟨other, ran, same⟩
-    obtain ⟨ok, rfl⟩ := (RTDB.Log.Contract.Replay.replay_iff _ _ _ _ _).mp ran
+    obtain ⟨ok, rfl⟩ := (Logkeeper.Catalog.Factors.run_iff _ _ _ _ _).mp ran
     exact ⟨ok, (Directory.cuts_iff _ _).mp same⟩
   · rintro ⟨ok, probes⟩
-    exact ⟨_, (RTDB.Log.Contract.Replay.guarded_iff_replay _ _ _ _).mp ok,
+    exact ⟨_, (Logkeeper.Fold.guarded_iff_machineM _ _ _ _).mp ok,
       (Directory.cuts_iff _ _).mpr probes⟩
 
 /-- Failure has a readable witness. An earlier denial must be the
@@ -1039,27 +1039,27 @@ actual transaction at that occurrence. Otherwise both installations
 finish and a common legal continuation distinguishes their readers. -/
 theorem Directory.selected_split {start actual : Directory A}
     {delta : List (Retained.Event A)}
-    (ran : delta.foldlM (RTDB.Log.Contract.Replay.guardStep Directory.permits Directory.step)
+    (ran : delta.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
       start = some actual) (replacement : Directory A) :
     (∃ front tx tail, delta = front ++ Retained.Event.tx tx :: tail ∧
-      RTDB.Log.Contract.Replay.guarded Directory.permits Directory.step start front ∧
-      RTDB.Log.Contract.Replay.guarded Directory.permits Directory.step replacement front ∧
+      Logkeeper.Fold.guarded Directory.permits Directory.step start front ∧
+      Logkeeper.Fold.guarded Directory.permits Directory.step replacement front ∧
       (front.foldl Directory.step start).observe (.retry tx.request) 0 true true = .miss ∧
       (front.foldl Directory.step replacement).observe (.retry tx.request) 0 true true ≠ .miss) ∨
-    ∃ other, delta.foldlM (RTDB.Log.Contract.Replay.guardStep Directory.permits Directory.step)
+    ∃ other, delta.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
       replacement = some other ∧
       ((∃ path : List (Retained.Event A),
-        RTDB.Log.Contract.Replay.guarded Directory.permits Directory.step actual path ∧
-        RTDB.Log.Contract.Replay.guarded Directory.permits Directory.step other path ∧
+        Logkeeper.Fold.guarded Directory.permits Directory.step actual path ∧
+        Logkeeper.Fold.guarded Directory.permits Directory.step other path ∧
         ∃ q n, (path.foldl Directory.step actual).probe (q, n, true, true) ≠
           (path.foldl Directory.step other).probe (q, n, true, true)) ∨
         actual.joint = other.joint) := by
-  by_cases ok : RTDB.Log.Contract.Replay.guarded Directory.permits Directory.step replacement delta
-  · refine Or.inr ⟨_, (RTDB.Log.Contract.Replay.guarded_iff_replay _ _ _ _).mp ok, ?_⟩
+  by_cases ok : Logkeeper.Fold.guarded Directory.permits Directory.step replacement delta
+  · refine Or.inr ⟨_, (Logkeeper.Fold.guarded_iff_machineM _ _ _ _).mp ok, ?_⟩
     by_cases same : actual.joint = (delta.foldl Directory.step replacement).joint
     · exact Or.inr same
     · exact Or.inl (Directory.distinguish same)
-  · have legal := ((RTDB.Log.Contract.Replay.replay_iff _ _ _ _ _).mp ran).1
+  · have legal := ((Logkeeper.Catalog.Factors.run_iff _ _ _ _ _).mp ran).1
     obtain ⟨p, e, tail, split, left, right, yes, no⟩ :=
       Logkeeper.Catalog.Factors.first_denial _ _ legal ok
     cases e with
@@ -1105,11 +1105,11 @@ theorem Directory.replay_joint {x y : Directory A} (same : x.joint = y.joint)
 
 theorem Directory.follow_joint {x y actual : Directory A} (same : x.joint = y.joint)
     {path : List (Retained.Event A)}
-    (ran : path.foldlM (RTDB.Log.Contract.Replay.guardStep Directory.permits Directory.step) x = some actual) :
-    ∃ other, path.foldlM (RTDB.Log.Contract.Replay.guardStep Directory.permits Directory.step) y = some other ∧
+    (ran : path.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step) x = some actual) :
+    ∃ other, path.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step) y = some other ∧
       actual.joint = other.joint := by
   have equiv : Logkeeper.Catalog.Factors.Equivalent
-      (Logkeeper.Catalog.Factors.future (RTDB.Log.Contract.Replay.guardStep Directory.permits Directory.step)
+      (Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep Directory.permits Directory.step)
         Directory.probe) (some x) (some y) := fun q => congrFun same q
   obtain ⟨other, reached, rest⟩ := equiv.follow ran
   exact ⟨other, reached, funext rest⟩
@@ -1119,15 +1119,15 @@ Recover both intermediate readers from the full run, without assuming
 either prefix was separately checkpointed or the suffix delivered. -/
 theorem Directory.interrupted {x y actual : Directory A} (same : x.joint = y.joint)
     (front back : List (Retained.Event A))
-    (ran : (front ++ back).foldlM (RTDB.Log.Contract.Replay.guardStep Directory.permits Directory.step)
+    (ran : (front ++ back).foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
       x = some actual) :
     let run : Directory A → Retained.Event A → Option (Directory A) :=
-      RTDB.Log.Contract.Replay.guardStep Directory.permits Directory.step
+      Logkeeper.Fold.guardStep Directory.permits Directory.step
     ∃ left right, front.foldlM run x = some left ∧ front.foldlM run y = some right ∧
       left.joint = right.joint ∧ back.foldlM run left = some actual ∧
       ∃ other, back.foldlM run right = some other ∧ actual.joint = other.joint := by
   intro run
-  rw [List.foldlM_append] at ran
+  rw [Logkeeper.Fold.machineM_checkpoint] at ran
   cases prefixRun : front.foldlM run x with
   | none =>
     change (front.foldlM run x).bind (fun t => back.foldlM run t) = some actual at ran
@@ -1142,8 +1142,8 @@ theorem Directory.interrupted {x y actual : Directory A} (same : x.joint = y.joi
 
 theorem Directory.follow {x y actual : Directory A} (same : x.joint = y.joint)
     {path : List (Retained.Event A)}
-    (ran : path.foldlM (RTDB.Log.Contract.Replay.guardStep Directory.permits Directory.step) x = some actual) :
-    ∃ other, path.foldlM (RTDB.Log.Contract.Replay.guardStep Directory.permits Directory.step) y = some other ∧
+    (ran : path.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step) x = some actual) :
+    ∃ other, path.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step) y = some other ∧
       ∀ q duration available caughtUp,
         actual.observe q duration available caughtUp = other.observe q duration available caughtUp ∧
         actual.unconsumed q.slot = other.unconsumed q.slot := by
@@ -1288,7 +1288,7 @@ theorem directory_judge {orders : Retained.Orders A} {es : List (Retained.Event 
 Slot admission alone would miss a wrong predecessor or selected operation. -/
 theorem directory_valid (p : Multi.Record.Producer V A) {es : List (Retained.Event A)}
     (legal : Retained.Serialized p.orders (Retained.project []) es) (items : Chunk V A) :
-    RTDB.Log.Contract.Replay.guarded (fun d item => Multi.Record.Agrees p (Directory.resumeState d) item)
+    Logkeeper.Fold.guarded (fun d item => Multi.Record.Agrees p (Directory.resumeState d) item)
       (fun d item => item.events.foldl Directory.step d) (directory (Retained.project es)) items ↔
       Multi.Record.Valid p (Retained.project es) items := by
   induction items generalizing es with
@@ -1303,7 +1303,7 @@ theorem directory_valid (p : Multi.Record.Producer V A) {es : List (Retained.Eve
         | none => simp [Multi.Record.Agrees, found]
         | some input =>
           simp only [Multi.Record.Agrees, found, directory_head legal, directory_judge legal]
-    simp only [Multi.Record.Valid, RTDB.Log.Contract.Replay.guarded, agree]
+    simp only [Multi.Record.Valid, Logkeeper.Fold.guarded, agree]
     apply and_congr_right
     intro ok
     have one : Multi.Record.Valid p (Retained.project es) [item] := ⟨ok, trivial⟩
@@ -1311,6 +1311,7 @@ theorem directory_valid (p : Multi.Record.Producer V A) {es : List (Retained.Eve
       apply (Retained.serialized_append _ _ _ _).mpr
       exact ⟨legal, by simpa only [Retained.project, List.foldl_nil, List.map_cons, List.map_nil,
         List.flatten_cons, List.flatten_nil, List.append_nil] using one.serialized⟩
+    dsimp only
     rw [directory_suffix _ (coherent es), ← Retained.checkpoint]
     exact ih extended
 
@@ -1319,7 +1320,7 @@ theorem directory_valid (p : Multi.Record.Producer V A) {es : List (Retained.Eve
 theorem directory_restart (past warm delta : List (Retained.Event A)) :
     delta.foldl Directory.step (warm.foldl Directory.step (directory (Retained.project past))) =
       directory (Retained.project (past ++ warm ++ delta)) := by
-  rw [← List.foldl_append, List.append_assoc, Retained.checkpoint past,
+  rw [← Logkeeper.Fold.machine_checkpoint, List.append_assoc, Retained.checkpoint past,
     directory_suffix _ (coherent past)]
 
 /-- Materialize only the occupancy of a covered decision.
@@ -1683,7 +1684,7 @@ theorem Placement.sound (p : Placement line src store i n xs s) (binding : Bindi
     obtain ⟨run, mat, rows⟩ := ih
     refine ⟨.next run page, ?_, ?_⟩
     · unfold materialize at mat ⊢
-      rw [List.foldl_append, mat]
+      rw [Logkeeper.Fold.machine_checkpoint, mat]
       exact applied
     · simp [rows, events, List.flatten_append, Retained.project]
 
@@ -1856,7 +1857,7 @@ private theorem replay_eq {m : Material}
   rw [pub.opened binding read]
   unfold full replay
   unfold materialize at folded
-  simp only [List.foldl_append, folded]
+  simp only [Logkeeper.Fold.machine_checkpoint, folded]
   rw [directory_suffix _ (coherent (events xs)), directory_suffix _ (coherent [])]
   simp [events, List.flatten_append, Retained.project]
 
@@ -2697,12 +2698,12 @@ theorem Suffix.selected_summary (tail : Suffix line src i n xs j k ys)
     let actual := directory (Retained.project (events (xs ++ ys)))
     let survivors := outstanding src.db through src.ledger result.owed
     let pay := fun ds (sample : Nat × Ledger) => outstanding src.db sample.1 sample.2 ds
-    ((∃ other, (events ys).foldlM (RTDB.Log.Contract.Replay.guardStep Directory.permits Directory.step)
+    ((∃ other, (events ys).foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
         replacement = some other ∧ actual.joint = other.joint) ∧
       ∀ samples : List (Nat × Ledger), samples.foldl pay survivors = samples.foldl pay queue) ↔
-    (RTDB.Log.Contract.Replay.guarded Directory.permits Directory.step replacement (events ys) ∧
+    (Logkeeper.Fold.guarded Directory.permits Directory.step replacement (events ys) ∧
       ∀ path : List (Retained.Event A),
-        RTDB.Log.Contract.Replay.guarded Directory.permits Directory.step actual path →
+        Logkeeper.Fold.guarded Directory.permits Directory.step actual path →
         ∀ q n, (path.foldl Directory.step actual).probe (q, n, true, true) =
           (path.foldl Directory.step ((events ys).foldl Directory.step replacement)).probe
             (q, n, true, true)) ∧
@@ -2833,15 +2834,15 @@ theorem Suffix.loss_replacement (tail : Suffix line src i n xs j k ys)
       streamEvents src.basis src.codec.events frame = some group ∧
       Retained.Event.tx tx ∈ group)
     (replacement : Directory A)
-    (admit : RTDB.Log.Contract.Replay.guarded Directory.permits Directory.step replacement (events ys))
+    (admit : Logkeeper.Fold.guarded Directory.permits Directory.step replacement (events ys))
     (reads : ∀ path : List (Retained.Event A),
-      RTDB.Log.Contract.Replay.guarded Directory.permits Directory.step
+      Logkeeper.Fold.guarded Directory.permits Directory.step
         (directory (Retained.project (events (xs ++ ys)))) path →
       ∀ q n, (path.foldl Directory.step (directory (Retained.project (events (xs ++ ys))))).probe
         (q, n, true, true) =
         (path.foldl Directory.step ((events ys).foldl Directory.step replacement)).probe
           (q, n, true, true)) :
-    ∃ other, (events ys).foldlM (RTDB.Log.Contract.Replay.guardStep Directory.permits Directory.step)
+    ∃ other, (events ys).foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
       replacement = some other ∧
       let answer := (materialize src (xs ++ ys)).map (fun _ =>
         other.observe (.retry tx.request) duration available (decide (p ≤ k)))
@@ -3205,7 +3206,7 @@ The empty suffix is the immediate turn, and every rejected extension fails
 the same item guard before any subsequent turn can be used. -/
 theorem Placement.transaction_suffix (placed : Placement line src store i n xs s)
     (binding : Binding store) (items : Chunk V A) :
-    (RTDB.Log.Contract.Replay.guarded
+    (Logkeeper.Fold.guarded
       (fun d item => Multi.Record.Agrees src.producer (Directory.resumeState d) item)
       (fun d item => item.events.foldl Directory.step d) (directory s.receipts) items ↔
       Multi.Record.Valid src.producer s.receipts items) ∧
@@ -3683,11 +3684,11 @@ theorem Suffix.between_heads
       replay src read'.view ys' = (replay src read.view ys).bind (fun base => replay src base [extra]) ∧
       ∀ replacement : Directory A,
         (∀ path : List (Retained.Event A),
-          RTDB.Log.Contract.Replay.guarded Directory.permits Directory.step
+          Logkeeper.Fold.guarded Directory.permits Directory.step
             ((events ys).foldl Directory.step read.view.2) path →
           ∀ q n, (path.foldl Directory.step ((events ys).foldl Directory.step read.view.2)).probe
             (q, n, true, true) = (path.foldl Directory.step replacement).probe (q, n, true, true)) →
-        ∃ reached, (events [extra]).foldlM (RTDB.Log.Contract.Replay.guardStep Directory.permits Directory.step)
+        ∃ reached, (events [extra]).foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
           replacement = some reached ∧
           ((events ys').foldl Directory.step read'.view.2).joint = reached.joint := by
   have le := ((line.interval later).hot_prefix inj
@@ -4235,10 +4236,10 @@ theorem Surviving.installed {source : Source (Packet V) V A}
 theorem Surviving.future {source : Source (Packet V) V A}
     (w : Surviving row source xs ys) (warm delta : List (Retained.Event A))
     (duration : Nat) (available caughtUp : Bool) :
-    Logkeeper.Catalog.Factors.future (RTDB.Log.Contract.Replay.guardStep Directory.permits Directory.step)
+    Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep Directory.permits Directory.step)
         (fun d q => some (d.observe q duration available caughtUp))
         (some (delta.foldl Directory.step (warm.foldl Directory.step w.rows))) =
-      Logkeeper.Catalog.Factors.future (RTDB.Log.Contract.Replay.guardStep orderedOk Retained.step)
+      Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep orderedOk Retained.step)
         (fun s q => some (Retained.observe s q duration available caughtUp))
         (some (Retained.project (events [xs,ys] ++ warm ++ delta))) := by
   rw [w.installed.2, directory_restart]
@@ -4249,7 +4250,7 @@ A successful summary guard supplies the historical legality of the extension
 and the entire next verdict, without another read of the absorbed packet. -/
 theorem Surviving.transaction {source : Source (Packet V) V A}
     (w : Surviving row source xs ys) (items : Chunk V A) (t : Retained.Turn A) :
-    (RTDB.Log.Contract.Replay.guarded
+    (Logkeeper.Fold.guarded
       (fun d item => Multi.Record.Agrees source.producer (Directory.resumeState d) item)
       (fun d item => item.events.foldl Directory.step d) w.rows items ↔
       Multi.Record.Valid source.producer (Retained.project (events [xs,ys])) items ∧
@@ -4313,7 +4314,7 @@ theorem Surviving.retry_not_fresh {source : Source (Packet V) V A}
 unready, and the newly ordered chunk can itself mask the original. -/
 theorem Surviving.after_transaction_retry {source : Source (Packet V) V A}
     (w : Surviving row source xs ys) (items : Chunk V A)
-    (accepted : RTDB.Log.Contract.Replay.guarded
+    (accepted : Logkeeper.Fold.guarded
       (fun d item => Multi.Record.Agrees source.producer (Directory.resumeState d) item)
       (fun d item => item.events.foldl Directory.step d) w.rows items)
     (first : Retained.Tx A) (member : .tx first ∈ events [xs,ys])
@@ -5023,7 +5024,7 @@ theorem repeated_effects :
     rows.observe (.retry second.request) 10 true true = .unverifiable 46 ∧
     rows.observe (.retry second.request) 10 true false = .behind ∧
     rows.observe (.retry second.request) 10 false true = .unavailable := by
-  simp only [orderedEvents, RTDB.Log.Contract.Replay.guarded, orderedOk]
+  simp only [orderedEvents, Logkeeper.Fold.guarded, orderedOk]
   decide
 
 /-- Equal unanswered cancellations can leave the value unchanged on

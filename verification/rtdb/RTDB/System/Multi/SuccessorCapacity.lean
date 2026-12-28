@@ -1,5 +1,7 @@
 import RTDB.System.Multi.SuccessorFlush
 import RTDB.Log.Contract
+import Logkeeper.Ideal.Cutoff
+import Logkeeper.Ideal.Successor
 
 set_option autoImplicit false
 

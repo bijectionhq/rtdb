@@ -31,10 +31,12 @@ structure Reader {Entry : Type} (log : List Entry) where
   valid {floor cut : Nat} {bound : Bound} : select floor bound = some cut →
     bound.Accepts cut ∧ floor ≤ cut ∧ cut ≤ log.length
 
-variable {Entry Answer : Type} {log : List Entry} {floor : Nat} {read : List Entry → Answer} {answer : Answer}
+variable {Entry Answer : Type} {log : List Entry} {floor : Nat} {read : List Entry → Answer}
 
 def Reader.answer (reader : Reader log) (floor : Nat) (read : List Entry → Answer) (bound : Bound) : Option Answer :=
   (reader.select floor bound).map fun cut => read (log.take cut)
+
+variable {answer : Answer}
 
 theorem snapshot (reader : Reader log) {bound : Bound} (served : reader.answer floor read bound = some answer) :
     ∃ cut, reader.select floor bound = some cut ∧ bound.Accepts cut ∧ floor ≤ cut ∧ cut ≤ log.length ∧

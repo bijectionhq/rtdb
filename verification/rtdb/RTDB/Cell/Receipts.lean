@@ -1,5 +1,6 @@
 import Std
 import RTDB.Log.Contract
+import Logkeeper.Catalog
 
 set_option linter.unusedSimpArgs false
 

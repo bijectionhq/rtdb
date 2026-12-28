@@ -1,4 +1,5 @@
 import RTDB.Log.Contract
+import Logkeeper.ReplacedWriter
 import RTDB.System.Compose.RecordedJournal
 
 set_option autoImplicit false

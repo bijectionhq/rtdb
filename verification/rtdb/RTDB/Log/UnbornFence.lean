@@ -1,5 +1,6 @@
 import Std
 import RTDB.Log.Contract
+import Logkeeper.Catalog
 
 /-!
 # An unborn fence and a birth never both succeed

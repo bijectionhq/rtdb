@@ -4,6 +4,7 @@ import RTDB.Erase.Physical
 import RTDB.Erase.Views
 import RTDB.System.Assumptions
 import RTDB.Log.Contract
+import Logkeeper.WitnessedTime
 
 set_option autoImplicit false
 

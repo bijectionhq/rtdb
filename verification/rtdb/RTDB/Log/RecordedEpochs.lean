@@ -1,5 +1,6 @@
 import RTDB.Log.Logkeeper
 import RTDB.Log.Contract
+import Logkeeper.RegisterElection
 
 /-! # The epochs that the head records
 

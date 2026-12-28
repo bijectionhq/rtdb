@@ -1,4 +1,6 @@
 import RTDB.Log.Contract
+import Logkeeper.Keeper.DoubleBuffer
+import Logkeeper.Keeper.Queue
 import RTDB.System.Multi.FreshJournal
 import RTDB.System.Multi.FreshRegister
 
@@ -46,7 +48,7 @@ theorem recover (input : ThirdTenure.Input s 22) (claim data : R)
     {q : Queue} {flight : Flight} {index member signed : Nat} {delivered : Bool}
     (ack : SignedAcceptance (List R)) (voter : HistoryA.votes ack.keeper = true)
     (covers : 29 ≤ ack.accepted) (encode : Nat → SignedAcceptance (List R) → List UInt8)
-    (pushed : Receipt.Ordered 3 (encode 3 ack) index q)
+    (pushed : _root_.Logkeeper.Keeper.DoubleBuffer.Receipt.Ordered 3 (encode 3 ack) index q)
     (active : Install flight.file flight.names .active) (moved : flight.detached = q.flight)
     (reported : Receipt.reports q flight index member signed delivered = true)
     (physical : member = signed → flight.origin = q.origin → Barriers flight →

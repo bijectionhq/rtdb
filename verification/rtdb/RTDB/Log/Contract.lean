@@ -151,7 +151,7 @@ theorem replay_iff (s : S) (es : List E) (out : S) :
 
 theorem guarded_iff_replay (s : S) (es : List E) :
     guarded accept step s es ↔ es.foldlM (guardStep accept step) s = some (es.foldl step s) := by
-  rw [replay_iff, and_true]
+  simp [replay_iff]
 
 end Replay
 end RTDB.Log.Contract

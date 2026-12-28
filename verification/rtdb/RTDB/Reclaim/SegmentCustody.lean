@@ -1,4 +1,5 @@
 import RTDB.Log.Contract
+import Logkeeper.Ideal.Term
 
 /-!
 Every segment that ever held a row of an ended database is dropped by its keepers or still owed.

@@ -1,5 +1,6 @@
 import Std
 import RTDB.Log.Contract
+import Logkeeper.Fold
 import RTDB.Core.Relational
 import RTDB.Read.VisibleWindow
 

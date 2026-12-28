@@ -1,4 +1,5 @@
 import RTDB.Log.Contract
+import Logkeeper.ProtocolBasis
 import RTDB.Serve.Lease
 import RTDB.Writer.Schedule
 import RTDB.Writer.Suspension

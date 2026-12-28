@@ -1,4 +1,5 @@
 import RTDB.Log.Contract
+import Logkeeper.SuccessorCut
 
 set_option autoImplicit false
 

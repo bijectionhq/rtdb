@@ -1,4 +1,5 @@
 import RTDB.Log.Contract
+import Logkeeper.Ideal.Chain
 
 /-!
 # What a root of a database is exact over

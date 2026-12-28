@@ -1,5 +1,7 @@
 import RTDB.System.Multi.RepairedReentry
 import RTDB.Log.Contract
+import Logkeeper.Ideal.RepeatedFence
+import Logkeeper.Ideal.WalRestart
 import RTDB.System.Multi.PublicationReentry
 import RTDB.System.Multi.InterruptedDurability
 import RTDB.System.Multi.PhysicalRetirement

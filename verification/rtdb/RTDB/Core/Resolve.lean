@@ -1,5 +1,7 @@
 import RTDB.Core.Fold
 import RTDB.Log.Contract
+import Logkeeper.Settlement
+import Logkeeper.WitnessedTime
 
 namespace RTDB.Core.Resolve
 

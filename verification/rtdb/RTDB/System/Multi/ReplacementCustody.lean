@@ -1,4 +1,5 @@
 import RTDB.Log.Contract
+import Logkeeper.HistoryReclamation
 import RTDB.Log.RootStore
 import RTDB.System.Multi.RootPublication
 import RTDB.System.Multi.HistoryReclamation

@@ -1,4 +1,8 @@
 import RTDB.Log.Contract
+import Logkeeper.AppendCalls
+import Logkeeper.DropCalls
+import Logkeeper.FreshCalls
+import Logkeeper.SealCalls
 import RTDB.System.LogCalls
 
 set_option autoImplicit false

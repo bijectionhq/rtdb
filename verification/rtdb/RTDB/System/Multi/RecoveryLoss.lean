@@ -1,4 +1,5 @@
 import RTDB.Log.Contract
+import Logkeeper.Ideal.Membership
 import RTDB.System.Multi.CheckpointCuts
 import RTDB.System.Multi.PhysicalRetirement
 import RTDB.System.Multi.PublicationReentry

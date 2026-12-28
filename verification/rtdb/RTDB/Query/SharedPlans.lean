@@ -1,4 +1,5 @@
 import RTDB.Log.Contract
+import Logkeeper.Fold
 
 set_option linter.unusedSectionVars false
 

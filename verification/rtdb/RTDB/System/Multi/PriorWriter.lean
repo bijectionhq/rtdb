@@ -1,4 +1,5 @@
 import RTDB.Log.Contract
+import Logkeeper.Ideal.PriorWriter
 import RTDB.System.Multi.HistoryA
 
 set_option autoImplicit false

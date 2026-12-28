@@ -2,6 +2,7 @@ import RTDB.System.Multi.FrozenPredecessor
 import RTDB.System.Multi.NativeControl
 import RTDB.System.Multi.ServingAuthority
 import RTDB.Log.Contract
+import Logkeeper.RecurringPublication
 
 set_option autoImplicit false
 
