@@ -26,6 +26,56 @@ fn put<'a>(slot: &mut Option<&'a str>, value: &'a str) -> Result<()> {
     Ok(())
 }
 
+/// What the process URIs of a certificate name, each at most once.
+#[derive(Default)]
+struct ProcessNames<'a> {
+    node: Option<&'a str>,
+    cluster: Option<&'a str>,
+    group: Option<&'a str>,
+    domain: Option<&'a str>,
+    role: Option<&'a str>,
+    writer_key: Option<&'a str>,
+}
+
+impl<'a> ProcessNames<'a> {
+    fn read(uris: &[&'a str]) -> Result<Self> {
+        let mut names = Self::default();
+        for uri in uris.iter().filter_map(|uri| uri.strip_prefix(SAN_PREFIX)) {
+            let slot = uri.split_once(':').and_then(|(kind, value)| Some((names.slot(kind)?, value)));
+            let (slot, value) = slot.ok_or_else(|| invalid("The certificate carries an unknown process URI"))?;
+            put(slot, value)?;
+        }
+        Ok(names)
+    }
+
+    fn slot(&mut self, kind: &str) -> Option<&mut Option<&'a str>> {
+        match kind {
+            "node" => Some(&mut self.node),
+            "cluster" => Some(&mut self.cluster),
+            "group" => Some(&mut self.group),
+            "scope" => Some(&mut self.domain),
+            "role" => Some(&mut self.role),
+            "writer-key" => Some(&mut self.writer_key),
+            _ => None,
+        }
+    }
+}
+
+fn access_named(role: &str) -> Result<Access> {
+    match role {
+        "reader" => Ok(Access::Reader),
+        "writer" => Ok(Access::Writer),
+        "keeper" => Err(invalid("The RTDB cell CA does not admit keeper certificates")),
+        _ => Err(invalid("A cell process can only have reader or writer access")),
+    }
+}
+
+fn canonical_node(name: &str) -> Result<NodeId> {
+    let id = Uuid::parse_str(name).ok().filter(|id| id.to_string() == name)
+        .ok_or_else(|| invalid("A node URI needs a canonical UUID"))?;
+    NodeId::new(id).map_err(|_| invalid("A node URI needs a nonzero UUID"))
+}
+
 impl UrnSubjectCodec {
     pub const fn logkeeper() -> Self {
         Self(())
@@ -56,34 +106,14 @@ impl SubjectCodec for UrnSubjectCodec {
     fn decode<'a>(&self, names: &mut dyn Iterator<Item = &'a str>) -> Result<NodeSubject> {
         let uris: Vec<&str> = names.collect();
         let named = certificate_process(&uris)?;
-        let (mut node, mut cluster, mut group, mut domain, mut role, mut writer_key) =
-            (None, None, None, None, None, None);
-        for uri in uris.iter().filter_map(|uri| uri.strip_prefix(SAN_PREFIX)) {
-            match uri.split_once(':') {
-                Some(("node", value)) => put(&mut node, value)?,
-                Some(("cluster", value)) => put(&mut cluster, value)?,
-                Some(("group", value)) => put(&mut group, value)?,
-                Some(("scope", value)) => put(&mut domain, value)?,
-                Some(("role", value)) => put(&mut role, value)?,
-                Some(("writer-key", value)) => put(&mut writer_key, value)?,
-                _ => return Err(invalid("The certificate carries an unknown process URI")),
-            }
-        }
-        let access = match role {
-            Some("reader") => Some(Access::Reader),
-            Some("writer") => Some(Access::Writer),
-            Some("keeper") => return Err(invalid("The RTDB cell CA does not admit keeper certificates")),
-            Some(_) => return Err(invalid("A cell process can only have reader or writer access")),
-            None => None,
-        };
+        let ProcessNames { node, cluster, group, domain, role, writer_key } = ProcessNames::read(&uris)?;
+        let access = role.map(access_named).transpose()?;
         let (node, cluster, group) = urn_step::peer_names(node, cluster, group, writer_key.is_some())
             .map_err(|fault| invalid(match fault {
                 PeerFault::Missing => "The certificate lacks a node, cluster or group URI",
                 PeerFault::Evidence => "The certificate signs what a log keeps for another key, and no peer presents it",
             }))?;
-        let id = Uuid::parse_str(node).ok().filter(|id| id.to_string() == node)
-            .ok_or_else(|| invalid("A node URI needs a canonical UUID"))?;
-        let node = NodeId::new(id).map_err(|_| invalid("A node URI needs a nonzero UUID"))?;
+        let node = canonical_node(node)?;
         let scope = PoolAddress::new(cluster, group)?;
         let (role, placement) = certificate_role(&scope, named, access, domain.is_some(), false)?;
         finish_decoded_subject(node, scope, role, placement, domain)

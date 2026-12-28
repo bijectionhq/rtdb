@@ -13306,3 +13306,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - **refactor(embedded,fold-persisted,sql-indexes): the last shells above the audit ceiling are split (2026-12-28).** The expiry sweep of `rtdb-embedded` has one error path and one function for each way that it reads its page.
   Not compiled: `rtdb-embedded` and `rtdb-fold-persisted` depend on `rtdb-frame-evidence`, which does not build. Owes `cargo test --locked -p rtdb-embedded -p rtdb-fold-persisted --lib`.
   `rtdb-sql-indexes` compiles, but its tests need the same crate. Owes `cargo test --locked -p rtdb-sql-indexes`.
+- **`rtdb-unit-store` and `rtdb-identity`: tests that fail without a change of this pass (2026-12-28).** The test build of `rtdb-unit-store` compiles again, and shows eight failures in `lineage::tests`.
+  Six of them ask for the birth record of a parent that has none, or meet other bytes at a birth root. They fail in the same way on `0dbba3fcf51`.
+  `network_caps::cell::tests::only_a_pool_member_yields_a_relay` fails in about 2 of 100 runs, before and after. It reads the clock before the certificates are issued.

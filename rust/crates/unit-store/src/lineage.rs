@@ -1260,11 +1260,16 @@ pub async fn refuse_birth(store: &UnitStore, owner: Uuid, child: Uuid) -> Result
     }).await?;
     release_birth_root(store, owner, child).await?;
     if admitted { return Ok(false); }
+    forget_birth(store, child).await?;
+    Ok(true)
+}
+
+/// Removes the birth record of a refused child, and the lease that it has at another founder.
+async fn forget_birth(store: &UnitStore, child: Uuid) -> Result<()> {
     if let Some(birth) = crate::birth_origin::read_birth(store, child).await? && birth.founder() != child {
         fork_fence::delete_lease(store, birth.founder(), child).await?;
     }
-    crate::birth_origin::delete_birth_record(store, child).await?;
-    Ok(true)
+    crate::birth_origin::delete_birth_record(store, child).await
 }
 
 /// Whether a root object of `database` is stored: the one it was born with, or one it cut. The first is written only after
