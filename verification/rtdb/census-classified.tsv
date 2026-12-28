@@ -17396,18 +17396,39 @@ rust/crates/format/src/batch/layout.rs	payload_requirement	shell	Names the Arrow
 rust/crates/format/src/batch/layout.rs	refusal	shell	Renders the layout fault and its column as an event data anomaly.
 rust/crates/format/src/batch/layout.rs	unfit_field	shell	Renders timestamp errors and forwards other layout errors to payload_requirement.
 rust/crates/format/src/batch/page_rules.rs	leg_of	shell	forwards the Arrow field name and optional column kind to leg_name and leg_kind
+rust/crates/format/src/batch/selected.rs	absent_cell	shell	Translates missing_kind into the corresponding Arrow cell representation.
+rust/crates/format/src/batch/selected.rs	admits_range	shell	Checks the stored endpoints and asks the logical type join whether the target admits the canonical range.
+rust/crates/format/src/batch/selected.rs	admits_struct	shell	Matches Arrow fields by name, recurses on selected children and checks null admission for missing fields.
+rust/crates/format/src/batch/selected.rs	admits_value	shell	Checks compatible_kind and walks the selected list span, struct fields, range endpoints or scalar type.
+rust/crates/format/src/batch/selected.rs	admitted	shell	Visits run values or union legs and passes stored cells to admits_value and nulls to field nullability.
+rust/crates/format/src/batch/selected.rs	apply_aliases	shell	Rebinds stored fields at the rows for which ColumnPresence supplied aliases.
 rust/crates/format/src/batch/selected.rs	as_it_lies	shell	reusable_packed_child decides over the one span
 rust/crates/format/src/batch/selected.rs	build_primitive	shell	copies each value in its order
+rust/crates/format/src/batch/selected.rs	build_selected	shell	Uses run_positions for run-end arrays, holds the copy_bound reservation and settles the retained transport array.
 rust/crates/format/src/batch/selected.rs	byte_column	shell	selected_w34_step::payload_after bounds the payload; the shell copies each cell
 rust/crates/format/src/batch/selected.rs	bytes_of	shell	reads bytes
+rust/crates/format/src/batch/selected.rs	can_copy	shell	Uses tells_fault to preserve early errors, checks supported layouts and reports the first cell refused by fits_target.
+rust/crates/format/src/batch/selected.rs	column	shell	Requests preflight from deferred_sizing and tries the funded primitive builder before gather_events.
 rust/crates/format/src/batch/selected.rs	compatible_kind	shell	cells_meet decides over the two kinds
 rust/crates/format/src/batch/selected.rs	copies_extension	shell	lists the extension types that are copied as lists
+rust/crates/format/src/batch/selected.rs	copy_bound	shell	Folds Arrow payload and padding estimates with layout_bytes and with_cell.
+rust/crates/format/src/batch/selected.rs	deferred_sizing	shell	Reads stored fields and passes row validity and repeated-field ceilings to plain_row and defers_size.
 rust/crates/format/src/batch/selected.rs	dense_lengths	shell	counts the rows of each leg while they stand in order
 rust/crates/format/src/batch/selected.rs	exact_packed_children	shell	PackedSpans decides the spans; the shell copies them
+rust/crates/format/src/batch/selected.rs	finish_list	shell	Uses complete_keys for map validity and attaches offsets only to variable-width Arrow layouts.
+rust/crates/format/src/batch/selected.rs	first_missing_fault	shell	Locates the first top-level null or undefined cell rejected by accepts_missing.
+rust/crates/format/src/batch/selected.rs	fits_target	shell	Checks the logical bottom type for undefined values and passes all other cells to admitted.
 rust/crates/format/src/batch/selected.rs	fixed_column	shell	selected_w34_step::has_width decides the width; the shell copies each cell
 rust/crates/format/src/batch/selected.rs	flag_column	shell	copies each flag in its order
 rust/crates/format/src/batch/selected.rs	funded	shell	a refusal of memory gives no column
+rust/crates/format/src/batch/selected.rs	gather	shell	Dispatches each Arrow storage type to its array builder.
+rust/crates/format/src/batch/selected.rs	gather_events	shell	Reserves plan_bytes, collects event columns in order, applies aliases and hands accepted cells to build_selected.
+rust/crates/format/src/batch/selected.rs	gather_list	shell	Collects validity and child selections with padding_count and next_offset and dispatches to list_child.
+rust/crates/format/src/batch/selected.rs	gather_ranges	shell	Checks ranges_fit and copies endpoint pairs into the UTC layout with placeholders below masked ranges.
 rust/crates/format/src/batch/selected.rs	gather_runs	shell	pack_runs packs; the shell maps the width of the ends
+rust/crates/format/src/batch/selected.rs	gather_scalar	shell	Indexes source arrays by address and sends the selected source rows to copy_event_cells.
+rust/crates/format/src/batch/selected.rs	gather_struct	shell	Appends parent validity and gathers the selected children of each struct field.
+rust/crates/format/src/batch/selected.rs	gather_union	shell	Appends union_leg picks at UnionPlaces offsets and builds one gathered array per leg.
 rust/crates/format/src/batch/selected.rs	has_packed_null_payload	shell	reads the null bits of the values of one list
 rust/crates/format/src/batch/selected.rs	is_fresh_bitmap	shell	bitmap_bytes, fits_buffer and is_clean_tail decide
 rust/crates/format/src/batch/selected.rs	is_plain_cell	shell	compares the type of a cell with the target and reads its null bit
@@ -17418,7 +17439,10 @@ rust/crates/format/src/batch/selected.rs	is_tight	shell	fits_buffer decides
 rust/crates/format/src/batch/selected.rs	joined_chunks	shell	copies the chunks one after the other
 rust/crates/format/src/batch/selected.rs	leaf_ceiling	shell	fixed_ceiling bounds a fixed width; the others have a constant
 rust/crates/format/src/batch/selected.rs	leaf_column	shell	picks the builder of the type
+rust/crates/format/src/batch/selected.rs	list_child	shell	Gathers ordinary children or tries exact_packed_children before relayout_packed_children.
 rust/crates/format/src/batch/selected.rs	list_span	shell	reads the offsets of one row
+rust/crates/format/src/batch/selected.rs	mismatch	shell	Builds the typed column mismatch diagnostic for the reservation or row path.
+rust/crates/format/src/batch/selected.rs	needs_packed_children	shell	Applies may_pack before looking for null payloads in the stored numeric spans.
 rust/crates/format/src/batch/selected.rs	null	shell	adds the places below a null
 rust/crates/format/src/batch/selected.rs	of	shell	masked_places decides the places of a null; the shell walks the lists
 rust/crates/format/src/batch/selected.rs	payload_ceiling	shell	sequence_ceiling bounds a sequence; the shell walks the type
@@ -17426,18 +17450,29 @@ rust/crates/format/src/batch/selected.rs	plain_cells	shell	hands each column to 
 rust/crates/format/src/batch/selected.rs	plain_leaf_column	shell	takes a plain leaf that some event stores; a refusal of memory gives no column
 rust/crates/format/src/batch/selected.rs	plain_primitive_column	shell	is_plain_cell decides each cell; the shell picks the builder of the type
 rust/crates/format/src/batch/selected.rs	range_endpoint_type	shell	names one type
+rust/crates/format/src/batch/selected.rs	range_endpoints	shell	Reads both stored timestamp endpoints of the selected range in order at microsecond precision.
+rust/crates/format/src/batch/selected.rs	read_cell	shell	Reads Arrow union tags, run indices and null bits and maps bottom fields through absent_cell.
+rust/crates/format/src/batch/selected.rs	read_run	shell	Dispatches the physical row lookup to the Arrow reader of the declared run-end width.
 rust/crates/format/src/batch/selected.rs	read_size_ceiling	shell	adds one slot to payload_ceiling
+rust/crates/format/src/batch/selected.rs	read_stored	shell	Caches ColumnPresence readers and aliases under field_bytes reservations and reads the selected Arrow cell.
 rust/crates/format/src/batch/selected.rs	relayout_list	shell	relayout_arrow_column decides; the shell copies the values of one list
 rust/crates/format/src/batch/selected.rs	relayout_packed_children	shell	relayout_list lays each list out and joined_chunks joins them
+rust/crates/format/src/batch/selected.rs	reserve_plan	shell	Forwards the optional memory reservation and distinguishes unbudgeted copies from refused ones.
 rust/crates/format/src/batch/selected.rs	reusable_packed_child	shell	fits_buffer, is_fresh_bitmap and is_reusable_union decide
 rust/crates/format/src/batch/selected.rs	run_positions	shell	RunEnds decides; same_cell compares
+rust/crates/format/src/batch/selected.rs	same_cell	shell	Tests same_slot and compatible_kind before comparing stored endpoints or the selected values.
 rust/crates/format/src/batch/selected.rs	same_scalar	shell	compares the logical types of two fields
+rust/crates/format/src/batch/selected.rs	same_struct	shell	Compares field counts and names in order and recurses on the two selected child rows.
+rust/crates/format/src/batch/selected.rs	same_value	shell	Compares float bits, equal-length list spans, struct fields or single Arrow scalar slices for run grouping.
 rust/crates/format/src/batch/selected.rs	scalar_cell	shell	reads a value that lies in its document; selected_w34_step::null_cell decides a null
+rust/crates/format/src/batch/selected.rs	sources_supported	shell	Walks the stored fields and asks supported about each Arrow layout.
 rust/crates/format/src/batch/selected.rs	stored	shell	extends_span decides whether the span goes on
 rust/crates/format/src/batch/selected.rs	stored_cell	shell	compares the types and reads the null bit of one stored cell
+rust/crates/format/src/batch/selected.rs	struct_child	shell	Reads the named child of a stored struct and maps missing fields to nulls and masked parents to undefined children.
 rust/crates/format/src/batch/selected.rs	supported	shell	walks the type to its leaves
 rust/crates/format/src/batch/selected.rs	supports_legs	shell	names_apart decides over the legs
 rust/crates/format/src/batch/selected.rs	text_of	shell	reads a text
+rust/crates/format/src/batch/selected.rs	union_leg	shell	Uses the first tag for an undefined child and passes matching leg position, tag and ambiguity to unique_leg.
 rust/crates/format/src/batch_ipc.rs	append_compact_frame	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	append_frame	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	canonical_schema_id	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit

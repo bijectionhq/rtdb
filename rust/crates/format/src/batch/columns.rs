@@ -1,6 +1,6 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[path = "columns_step.rs"]
-mod columns_step;
+pub(super) mod columns_step;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

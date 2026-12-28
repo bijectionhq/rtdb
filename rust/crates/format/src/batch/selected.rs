@@ -4,14 +4,15 @@ use arrow_array::{Array, ArrayRef, MapArray, NullArray, TimestampMicrosecondArra
     cast::AsArray, make_array, types::{ArrowPrimitiveType, BinaryType, ByteArrayType, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, Utf8Type}};
 use arrow_buffer::{NullBufferBuilder, OffsetBuffer, ScalarBuffer};
 use arrow_data::ArrayData;
-use arrow_schema::{DataType, Field, UnionFields, UnionMode};
-use rtdb_budget::{credit::Credit, memory::MemoryBudget};
+use arrow_schema::{DataType, Field, Fields, UnionFields, UnionMode};
+use rtdb_budget::{credit::Credit, memory::{MemoryBudget, MemoryReservation}};
 use rtdb_columnar::{ColumnPresence, EXTENSION_NAME_KEY, FundedBooleanBuilder, FundedColumn, FundedColumnBuilder, FundedFixedSizeBinaryBuilder, FundedGenericByteBuilder, FundedPrimitiveBuilder, copy_event_cells, copy_selected_cells, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, from_field, pack_runs};
 use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
 use crate::event::{EncodedEvent, PutColumn, event_size};
 use rtdb_ipc::funded::sole_grant;
 use super::cell_rules::{cells_meet, names_apart};
+use super::columns::columns_step;
 use rtdb_value::column_type::ColumnKind;
 
 #[path = "selected_step.rs"]
@@ -22,7 +23,7 @@ mod selected_step;
 mod selected_w34_step;
 
 use selected_step::{
-    bitmap_bytes, defers_size, extends_span, fits_buffer, fixed_ceiling, is_clean_tail, layout_bytes, masked_places, next_offset,
+    FieldUse, Missing, bitmap_bytes, defers_size, extends_span, fits_buffer, fixed_ceiling, is_clean_tail, layout_bytes, masked_places, next_offset,
     ranges_fit, sequence_ceiling, tells_fault, with_cell,
 };
 use selected_w34_step::{has_width, null_cell, payload_after};
@@ -74,118 +75,178 @@ pub(super) fn column<E: EncodedEvent>(
     events: &[&E], target: &Field, logical: &LogicalType, memory: Option<&Arc<MemoryBudget>>,
     preflight_scalar_read: impl FnOnce() -> Result<()>,
 ) -> Result<Option<ArrayRef>> {
-    if events.is_empty() { return Ok(None); }
-    let reserved = memory.is_some();
-    let mut defer_read_size = reserved;
-    let mut previous = None;
-    let limit = usize::MAX / events.len();
-    for event in events {
-        let Some(column) = event.put_column(target.name()) else { return Ok(None); };
-        if defer_read_size && let PutColumn::Stored(field, array, row) = column {
-            let key = std::ptr::from_ref(field);
-            let seen = previous == Some(key);
-            let plain = row < array.len() && field.data_type() == array.data_type();
-            let ceiling = if plain && !seen { read_size_ceiling(field) } else { None };
-            defer_read_size = defers_size(plain, seen, ceiling, limit);
-            previous = Some(key);
-        }
-    }
-    if reserved && !defer_read_size { preflight_scalar_read()?; }
+    let Some(deferred) = deferred_sizing(events, target, memory.is_some()) else { return Ok(None); };
+    if memory.is_some() && !deferred { preflight_scalar_read()?; }
     if let Some(memory) = memory
         && let Some(array) = plain_primitive_column(events, target, memory)?
     {
         return Ok(Some(array));
     }
-    let mismatch = |row| {
-        let message = if reserved {
-            "Allocation estimate requires values belonging to the declared logical type".into()
-        } else {
-            format!("Value at row {row} does not belong to {logical:?}")
-        };
-        Anomaly::from_code(rtdb_columnar::errors::COLUMN_TYPE_MISMATCH, message)
-    };
-    // Without room for the gather plan the caller takes its per-cell path, so a refusal yields `None`.
-    enum Plan { Funded(Option<Arc<rtdb_budget::memory::MemoryReservation>>), Unfunded }
-    let reserve_plan = |bytes| match memory {
+    gather_events(events, target, logical, memory)
+}
+
+fn deferred_sizing<E: EncodedEvent>(events: &[&E], target: &Field, reserved: bool) -> Option<bool> {
+    let mut defer_read_size = reserved;
+    let mut previous = None;
+    let limit = usize::MAX.checked_div(events.len())?;
+    for event in events {
+        let column = event.put_column(target.name())?;
+        if defer_read_size && let PutColumn::Stored(field, array, row) = column {
+            let key = std::ptr::from_ref(field);
+            let seen = previous == Some(key);
+            let plain = selected_step::plain_row(row, array.len(), field.data_type() == array.data_type());
+            let ceiling = if plain && !seen { read_size_ceiling(field) } else { None };
+            defer_read_size = defers_size(plain, seen, ceiling, limit);
+            previous = Some(key);
+        }
+    }
+    Some(defer_read_size)
+}
+
+// Without room for the gather plan the caller takes its per-cell path.
+enum Plan { Funded(Option<Arc<MemoryReservation>>), Unfunded }
+
+fn reserve_plan(memory: Option<&Arc<MemoryBudget>>, bytes: usize) -> Plan {
+    match memory {
         None => Plan::Funded(None),
         Some(memory) => memory.try_reserve(bytes).map_or(Plan::Unfunded, |charge| Plan::Funded(Some(charge))),
-    };
-    let plan_size = events.len().checked_mul(std::mem::size_of::<Cell<'_>>()).ok_or_else(event_size)?;
-    let Plan::Funded(_plan) = reserve_plan(plan_size) else { return Ok(None); };
+    }
+}
+
+#[derive(Default)]
+struct GatherFields<'a> {
+    readers: BTreeMap<*const Field, ColumnPresence<'a>>,
+    aliases: Vec<(usize, Field)>,
+    charges: Vec<Arc<MemoryReservation>>,
+    needs_scalar: bool,
+}
+
+impl<'a> GatherFields<'a> {
+    fn read_stored(
+        &mut self, field: &'a Field, array: &'a dyn Array, index: usize, row: usize, memory: Option<&Arc<MemoryBudget>>,
+    ) -> Result<Option<Cell<'a>>> {
+        let reader = match self.readers.entry(std::ptr::from_ref(field)) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let bytes = selected_step::field_bytes(field.size(), FieldUse::Reader).ok_or_else(event_size)?;
+                let Plan::Funded(charge) = reserve_plan(memory, bytes) else { return Ok(None); };
+                self.charges.extend(charge);
+                entry.insert(ColumnPresence::new(field)?)
+            }
+        };
+        if !reader.validate_stored(array, index)? {
+            match reader.stored_alias(array, index)? {
+                Some(alias) => {
+                    let bytes = selected_step::field_bytes(alias.size(), FieldUse::Alias).ok_or_else(event_size)?;
+                    let Plan::Funded(charge) = reserve_plan(memory, bytes) else { return Ok(None); };
+                    self.charges.extend(charge);
+                    self.aliases.push((row, alias));
+                }
+                None => self.needs_scalar = true,
+            }
+        }
+        Ok(Some(if reader.is_bottom() { Cell::Undefined } else { read_cell(field, array, index) }))
+    }
+}
+
+fn gather_events<E: EncodedEvent>(
+    events: &[&E], target: &Field, logical: &LogicalType, memory: Option<&Arc<MemoryBudget>>,
+) -> Result<Option<ArrayRef>> {
+    let plan_size = selected_step::plan_bytes(events.len(), std::mem::size_of::<Cell<'_>>()).ok_or_else(event_size)?;
+    let Plan::Funded(_plan) = reserve_plan(memory, plan_size) else { return Ok(None); };
+    let mut fields = GatherFields::default();
     let mut cells = Vec::with_capacity(events.len());
-    let mut aliases = Vec::new();
-    let mut source_types = BTreeMap::new();
-    let mut field_charges = Vec::new();
-    let mut can_gather = true;
-    for event in events {
+    for &event in events {
         let Some(column) = event.put_column(target.name()) else { return Ok(None); };
         let cell = match column {
-            PutColumn::Absent if logical == &LogicalType::Nothing => Cell::Undefined,
-            PutColumn::Absent => Cell::Null,
+            PutColumn::Absent => absent_cell(logical == &LogicalType::Nothing),
             PutColumn::Stored(field, array, index) => {
-                let reader = match source_types.entry(std::ptr::from_ref(field)) {
-                    std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-                    std::collections::btree_map::Entry::Vacant(entry) => {
-                        let bytes = field.size().checked_mul(8).ok_or_else(event_size)?;
-                        let Plan::Funded(charge) = reserve_plan(bytes) else { return Ok(None); };
-                        field_charges.extend(charge);
-                        entry.insert(ColumnPresence::new(field)?)
-                    }
-                };
-                if !reader.validate_stored(array, index)? {
-                    match reader.stored_alias(array, index)? {
-                        Some(field) => {
-                            let bytes = field.size().checked_mul(2).ok_or_else(event_size)?;
-                            let Plan::Funded(charge) = reserve_plan(bytes) else { return Ok(None); };
-                            field_charges.extend(charge);
-                            aliases.push((cells.len(), field));
-                        }
-                        None => can_gather = false,
-                    }
-                }
-                if reader.is_bottom() { Cell::Undefined } else { select(field, array, index) }
+                let Some(cell) = fields.read_stored(field, array, index, cells.len(), memory)? else { return Ok(None); };
+                cell
             }
         };
         cells.push(cell);
     }
-    for (index, field) in &aliases {
+    apply_aliases(&mut cells, &fields.aliases);
+    if !can_copy(target, logical, &cells, !fields.needs_scalar, memory.is_some())? { return Ok(None); }
+    build_selected(target, &cells, memory)
+}
+
+fn absent_cell(undefined: bool) -> Cell<'static> {
+    match selected_step::missing_kind(undefined) {
+        Missing::Undefined => Cell::Undefined,
+        Missing::Null => Cell::Null,
+    }
+}
+
+fn apply_aliases<'a>(cells: &mut [Cell<'a>], aliases: &'a [(usize, Field)]) {
+    for (index, field) in aliases {
         if let Some(cell) = cells.get_mut(*index) && let Cell::Stored(_, array, row) = *cell {
             *cell = Cell::Stored(field, array, row);
         }
     }
-    if let Some(row) = cells.iter().position(|cell| match cell {
-        Cell::Null => !logical.nullable(),
-        Cell::Undefined => logical != &LogicalType::Nothing,
+}
+
+fn can_copy(target: &Field, logical: &LogicalType, cells: &[Cell<'_>], can_gather: bool, reserved: bool) -> Result<bool> {
+    if let Some(row) = first_missing_fault(cells, logical)
+        && tells_fault(can_gather, reserved, row) {
+        return Err(mismatch(row, logical, reserved));
+    }
+    if !can_gather || !supported(target, true) || !sources_supported(cells) { return Ok(false); }
+    if let Some(row) = cells.iter().position(|&cell| !fits_target(target, logical, cell)) {
+        return Err(mismatch(row, logical, reserved));
+    }
+    Ok(true)
+}
+
+fn mismatch(row: usize, logical: &LogicalType, reserved: bool) -> Anomaly {
+    let message = if reserved {
+        "Allocation estimate requires values belonging to the declared logical type".into()
+    } else {
+        format!("Value at row {row} does not belong to {logical:?}")
+    };
+    Anomaly::from_code(rtdb_columnar::errors::COLUMN_TYPE_MISMATCH, message)
+}
+
+fn first_missing_fault(cells: &[Cell<'_>], logical: &LogicalType) -> Option<usize> {
+    cells.iter().position(|cell| match cell {
+        Cell::Null => !selected_step::accepts_missing(Missing::Null, logical.nullable(), logical == &LogicalType::Nothing),
+        Cell::Undefined => !selected_step::accepts_missing(Missing::Undefined, logical.nullable(), logical == &LogicalType::Nothing),
         Cell::Stored(..) => false,
-    }) && tells_fault(can_gather, reserved, row) {
-        return Err(mismatch(row));
+    })
+}
+
+fn sources_supported(cells: &[Cell<'_>]) -> bool {
+    cells.iter().all(|cell| match cell {
+        Cell::Stored(field, ..) => supported(field, false),
+        Cell::Null | Cell::Undefined => true,
+    })
+}
+
+fn fits_target(target: &Field, logical: &LogicalType, cell: Cell<'_>) -> bool {
+    match cell {
+        Cell::Undefined => logical == &LogicalType::Nothing,
+        _ => admitted(target, cell),
     }
-    if !can_gather || !supported(target, true)
-        || cells.iter().any(|&cell| matches!(cell, Cell::Stored(field, ..) if !supported(field, false))) {
-        return Ok(None);
-    }
-    for (row, &cell) in cells.iter().enumerate() {
-        let fits = match cell {
-            Cell::Undefined => logical == &LogicalType::Nothing,
-            _ => admitted(target, cell),
+}
+
+fn copy_bound(target: &Field, selected: &[Cell<'_>]) -> Result<usize> {
+    let padding = estimate_event_null_cell_bytes(target)?;
+    selected.iter().try_fold(layout_bytes(target.size()).ok_or_else(event_size)?, |bytes, &cell| {
+        let selected = match cell {
+            Cell::Stored(field, array, row) => estimate_event_copy_cell_bytes(field, array, row)?,
+            _ => 0,
         };
-        if !fits { return Err(mismatch(row)); }
-    }
-    let runs = matches!(target.data_type(), DataType::RunEndEncoded(..)).then(|| run_positions(&cells));
-    let bound = memory.map(|_| {
-        let selected = runs.as_ref().map_or(cells.as_slice(), |(_, selected)| selected);
-        let padding = estimate_event_null_cell_bytes(target)?;
-        selected.iter().try_fold(layout_bytes(target.size()).ok_or_else(event_size)?, |bytes, &cell| {
-            let selected = match cell {
-                Cell::Stored(field, array, row) => estimate_event_copy_cell_bytes(field, array, row)?,
-                _ => 0,
-            };
-            with_cell(bytes, selected, padding).ok_or_else(event_size)
-        })
-    }).transpose()?;
+        with_cell(bytes, selected, padding).ok_or_else(event_size)
+    })
+}
+
+fn build_selected(target: &Field, cells: &[Cell<'_>], memory: Option<&Arc<MemoryBudget>>) -> Result<Option<ArrayRef>> {
+    let runs = matches!(target.data_type(), DataType::RunEndEncoded(..)).then(|| run_positions(cells));
+    let bound = memory.map(|_| copy_bound(target, runs.as_ref().map_or(cells, |(_, selected)| selected))).transpose()?;
     let build = || match runs {
         Some((ends, values)) => gather_runs(target, ends, &values),
-        None => gather(target, &cells),
+        None => gather(target, cells),
     };
     if let Some((memory, bound)) = memory.zip(bound) {
         let Some(mut charge) = memory.try_reserve(bound) else { return Ok(None); };
@@ -543,33 +604,35 @@ fn joined_chunks(item: &Field, chunks: &[ArrayRef]) -> Result<ArrayRef> {
     copy_selected_cells(&arrays, &picks)
 }
 
-#[allow(clippy::expect_used, clippy::unreachable, reason = "Arrow builds no union with a tag that its fields lack, and no run-end array with another width of its ends.")]
-fn select<'a>(field: &'a Field, array: &'a dyn Array, row: usize) -> Cell<'a> {
+#[allow(clippy::expect_used, reason = "Arrow builds no union with an undeclared tag.")]
+fn read_cell<'a>(field: &'a Field, array: &'a dyn Array, row: usize) -> Cell<'a> {
     match field.data_type() {
-        DataType::Null if !field.is_nullable() => Cell::Undefined,
-        DataType::Null => Cell::Null,
+        DataType::Null => absent_cell(!field.is_nullable()),
         DataType::Union(fields, UnionMode::Dense) => {
             let union = array.as_union();
             let id = union.type_id(row);
             let child = fields.iter().find(|(tag, _)| *tag == id).expect("Arrow union tag is declared").1;
-            select(child, union.child(id).as_ref(), union.value_offset(row))
+            read_cell(child, union.child(id).as_ref(), union.value_offset(row))
         }
-        DataType::RunEndEncoded(ends, child) => {
-            macro_rules! physical {
-                ($ty:ty) => {{
-                    let run = array.as_run::<$ty>();
-                    select(child, run.values().as_ref(), run.get_physical_index(row))
-                }};
-            }
-            match ends.data_type() {
-                DataType::Int16 => physical!(Int16Type),
-                DataType::Int32 => physical!(Int32Type),
-                DataType::Int64 => physical!(Int64Type),
-                _ => unreachable!("Validated run end width"),
-            }
-        }
+        DataType::RunEndEncoded(ends, child) => read_run(ends, child, array, row),
         _ if array.is_null(row) => Cell::Null,
         _ => Cell::Stored(field, array, row),
+    }
+}
+
+#[allow(clippy::unreachable, reason = "Arrow validates the run end width.")]
+fn read_run<'a>(ends: &Field, child: &'a Field, array: &'a dyn Array, row: usize) -> Cell<'a> {
+    macro_rules! physical {
+        ($ty:ty) => {{
+            let run = array.as_run::<$ty>();
+            read_cell(child, run.values().as_ref(), run.get_physical_index(row))
+        }};
+    }
+    match ends.data_type() {
+        DataType::Int16 => physical!(Int16Type),
+        DataType::Int32 => physical!(Int32Type),
+        DataType::Int64 => physical!(Int64Type),
+        _ => unreachable!("Validated run end width"),
     }
 }
 
@@ -629,7 +692,7 @@ fn range_endpoint_type() -> LogicalType {
 fn range_endpoints(field: &Field, array: &dyn Array, row: usize) -> Option<[i64; 2]> {
     let (field, values, start, _) = list_span(field, array, row);
     let endpoint = |position| {
-        let Cell::Stored(field, values, index) = select(field, values, position) else { return None };
+        let Cell::Stored(field, values, index) = read_cell(field, values, position) else { return None };
         matches!(field.data_type(), DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, Some(_)))
             .then(|| values.as_primitive::<arrow_array::types::TimestampMicrosecondType>().value(index))
     };
@@ -647,29 +710,36 @@ fn admitted(target: &Field, cell: Cell<'_>) -> bool {
         Cell::Null => return target.is_nullable(),
         Cell::Undefined => return true,
     };
+    admits_value(target, source, array, row)
+}
+
+fn admits_value(target: &Field, source: &Field, array: &dyn Array, row: usize) -> bool {
     if !compatible_kind(source, target) { return false; }
-    if is_range(source) {
-        if range_endpoints(source, array, row).is_none() { return false; }
-        let range = LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(range_endpoint_type()) };
-        return from_field(target).is_ok_and(|target| target.join(&range) == target);
-    }
+    if is_range(source) { return admits_range(target, source, array, row); }
     match target.data_type() {
         DataType::List(item) | DataType::FixedSizeList(item, _) | DataType::Map(item, _) => {
             let (source, array, start, end) = list_span(source, array, row);
-            (start..end).all(|row| admitted(item, select(source, array, row)))
+            (start..end).all(|row| admitted(item, read_cell(source, array, row)))
         }
-        DataType::Struct(targets) => {
-            let array = array.as_struct();
-            array.fields().iter().enumerate().all(|(position, field)| {
-                targets.iter().find(|target| target.name() == field.name()).is_some_and(|target| {
-                    admitted(target, select(field, array.column(position).as_ref(), row))
-                })
-            }) && targets.iter().all(|target| {
-                admitted(target, Cell::Null) || array.fields().iter().any(|field| field.name() == target.name())
-            })
-        }
+        DataType::Struct(targets) => admits_struct(targets, array.as_struct(), row),
         _ => same_scalar(source, target),
     }
+}
+
+fn admits_range(target: &Field, source: &Field, array: &dyn Array, row: usize) -> bool {
+    if range_endpoints(source, array, row).is_none() { return false; }
+    let range = LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(range_endpoint_type()) };
+    from_field(target).is_ok_and(|target| target.join(&range) == target)
+}
+
+fn admits_struct(targets: &Fields, array: &arrow_array::StructArray, row: usize) -> bool {
+    array.fields().iter().enumerate().all(|(position, field)| {
+        targets.iter().find(|target| target.name() == field.name()).is_some_and(|target| {
+            admitted(target, read_cell(field, array.column(position).as_ref(), row))
+        })
+    }) && targets.iter().all(|target| {
+        admitted(target, Cell::Null) || array.fields().iter().any(|field| field.name() == target.name())
+    })
 }
 
 fn run_positions<'a>(cells: &[Cell<'a>]) -> (Vec<usize>, Vec<Cell<'a>>) {
@@ -702,177 +772,204 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
             let (ends, values) = run_positions(cells);
             gather_runs(target, ends, &values)
         }
-        DataType::Union(legs, UnionMode::Dense) => {
-            let mut picks = vec![Vec::new(); legs.len()];
-            let mut places = rtdb_columnar::UnionPlaces::new(legs.len());
-            let mut ids = Vec::with_capacity(cells.len());
-            let mut offsets = Vec::with_capacity(cells.len());
-            for &cell in cells {
-                let mut matching = legs.iter().enumerate().filter(|(_, (_, leg))| admitted(leg, cell));
-                let (position, id) = if matches!(cell, Cell::Undefined) {
-                    let Some((id, _)) = legs.iter().next() else { return Ok(None); };
-                    (0, id)
-                } else {
-                    let Some((position, (id, _))) = matching.next() else { return Ok(None); };
-                    if matching.next().is_some() { return Ok(None); }
-                    (position, id)
-                };
-                ids.push(id);
-                offsets.push(places.place(position)
-                    .ok_or_else(|| Anomaly::from_code(rtdb_columnar::errors::UNION_OFFSET_OVERFLOW, "Union child exceeds i32 offsets"))?);
-                let Some(picks) = picks.get_mut(position) else { return Ok(None); };
-                picks.push(cell);
-            }
-            let mut values = Vec::with_capacity(legs.len());
-            for ((_, leg), picks) in legs.iter().zip(&picks) {
-                let Some(array) = gather(leg, picks)? else { return Ok(None); };
-                values.push(array);
-            }
-            let array = UnionArray::try_new(legs.clone(), ScalarBuffer::from(ids), Some(ScalarBuffer::from(offsets)), values)
-                .map_err(rtdb_columnar::arrow_error)?;
-            Ok(Some(Arc::new(array)))
-        }
-        DataType::Struct(fields) => {
-            let mut valid = NullBufferBuilder::new(cells.len());
-            for &cell in cells {
-                valid.append(matches!(cell, Cell::Stored(..)));
-            }
-            let mut arrays = Vec::with_capacity(fields.len());
-            let mut picks = Vec::with_capacity(cells.len());
-            for field in fields {
-                picks.clear();
-                picks.extend(cells.iter().map(|&cell| {
-                    match cell {
-                        Cell::Stored(_, array, index) => {
-                            let array = array.as_struct();
-                            match array.fields().iter().zip(array.columns()).find(|(source, _)| source.name() == field.name()) {
-                                Some((source, values)) => select(source, values.as_ref(), index),
-                                None => Cell::Null,
-                            }
-                        }
-                        Cell::Null | Cell::Undefined => Cell::Undefined,
-                    }
-                }));
-                let Some(array) = gather(field, &picks)? else { return Ok(None); };
-                arrays.push(array);
-            }
-            rtdb_columnar::build_struct_array(fields.clone(), &arrays, cells.len(), valid.finish()).map(Some)
-        }
-        DataType::FixedSizeList(item, 2) if is_range(target) => {
-            if !ranges_fit(cells.len()) {
-                return Err(Anomaly::from_code(rtdb_columnar::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets"));
-            }
-            // Range values store the endpoint integers verbatim and write them in the canonical UTC layout.
-            let field = rtdb_columnar::to_field(item.name(), &range_endpoint_type())?;
-            let mut valid = NullBufferBuilder::new(cells.len());
-            let mut endpoints = Vec::new();
-            let mut picks = Vec::new();
-            for &cell in cells {
-                if let Cell::Stored(source, array, row) = cell {
-                    valid.append_non_null();
-                    picks.push(Some(endpoints.len()));
-                    let Some(range) = range_endpoints(source, array, row) else { return Ok(None); };
-                    endpoints.extend(range);
-                } else {
-                    valid.append_null();
-                    picks.push(None);
-                }
-            }
-            let endpoints = TimestampMicrosecondArray::from(endpoints).with_timezone("UTC");
-            let picks = picks.into_iter().flat_map(|index| match index {
-                Some(index) => [Cell::Stored(&field, &endpoints, index), Cell::Stored(&field, &endpoints, index + 1)],
-                None => [Cell::Undefined; 2],
-            }).collect::<Vec<_>>();
-            let Some(child) = gather(item, &picks)? else { return Ok(None); };
-            let data = ArrayData::builder(target.data_type().clone()).len(cells.len()).nulls(valid.finish())
-                .add_child_data(child.to_data()).build().map_err(rtdb_columnar::arrow_error)?;
-            Ok(Some(make_array(data)))
-        }
-        DataType::List(item) | DataType::FixedSizeList(item, _) | DataType::Map(item, _) => {
-            let width = match target.data_type() { DataType::FixedSizeList(_, width) => Some(*width as usize), _ => None };
-            let packed = !target.metadata().contains_key(EXTENSION_NAME_KEY) && rtdb_value::list_value::ListValue::supports_numeric_arrow(item)
-                && cells.iter().any(|&cell| match cell {
-                    Cell::Stored(field, array, row) => {
-                        let (item, values, start, end) = list_span(field, array, row);
-                        has_packed_null_payload(item, values, start, end)
-                    }
-                    _ => false,
-                });
-            let mut children = Vec::new();
-            let mut offsets = vec![0i32];
-            let mut length = 0i32;
-            let mut valid = NullBufferBuilder::new(cells.len());
-            for &cell in cells {
-                let added = match cell {
-                    Cell::Stored(field, array, index) => {
-                        let (field, array, start, end) = list_span(field, array, index);
-                        if !packed { children.extend((start..end).map(|index| select(field, array, index))); }
-                        valid.append_non_null();
-                        end - start
-                    }
-                    Cell::Null | Cell::Undefined => {
-                        if !packed { children.extend(std::iter::repeat_n(Cell::Undefined, width.unwrap_or(0))); }
-                        valid.append_null();
-                        width.unwrap_or(0)
-                    }
-                };
-                let overflow = || Anomaly::from_code(rtdb_columnar::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets");
-                length = next_offset(length, added).ok_or_else(overflow)?;
-                if width.is_none() { offsets.push(length); }
-            }
-            let child = if packed {
-                match exact_packed_children(item, cells, width, length as usize)? {
-                    Some(child) => child,
-                    None => {
-                        let Some(child) = relayout_packed_children(item, cells, width)? else { return Ok(None); };
-                        child
-                    }
-                }
-            } else {
-                let Some(child) = gather(item, &children)? else { return Ok(None); };
-                child
-            };
-            if let DataType::Map(entries, sorted) = target.data_type() {
-                let child = child.as_struct();
-                if child.column(0).logical_null_count() != 0 {
-                    return Err(Anomaly::from_code(rtdb_columnar::errors::NULL_MAP_KEY, "Arrow map keys cannot be null"));
-                }
-                let array = MapArray::try_new(Arc::clone(entries), OffsetBuffer::new(ScalarBuffer::from(offsets)),
-                    child.clone(), valid.finish(), *sorted).map_err(rtdb_columnar::arrow_error)?;
-                return Ok(Some(Arc::new(array)));
-            }
-            let mut data = ArrayData::builder(target.data_type().clone()).len(cells.len()).nulls(valid.finish())
-                .add_child_data(child.to_data());
-            if width.is_none() { data = data.add_buffer(ScalarBuffer::from(offsets).into_inner()); }
-            Ok(Some(make_array(data.build().map_err(rtdb_columnar::arrow_error)?)))
-        }
+        DataType::Union(legs, UnionMode::Dense) => gather_union(legs, cells),
+        DataType::Struct(fields) => gather_struct(fields, cells),
+        DataType::FixedSizeList(item, 2) if is_range(target) => gather_ranges(target, item, cells),
+        DataType::List(item) | DataType::Map(item, _) => gather_list(target, item, cells, None),
+        DataType::FixedSizeList(item, width) => gather_list(target, item, cells, Some(*width as usize)),
         DataType::Null => Ok(Some(Arc::new(NullArray::new(cells.len())))),
-        _ => {
-            let mut slots = BTreeMap::new();
-            let mut sources = Vec::new();
-            let mut picks = Vec::with_capacity(cells.len());
-            for &cell in cells {
-                let pick = match cell {
-                    Cell::Stored(_, array, index) => {
-                        let source = *slots.entry(std::ptr::from_ref(array)).or_insert_with(|| {
-                            let source = sources.len();
-                            sources.push(array);
-                            source
-                        });
-                        Some((source, index))
-                    }
-                    _ => None,
-                };
-                picks.push(pick);
+        _ => gather_scalar(target, cells),
+    }
+}
+
+fn union_leg(legs: &UnionFields, cell: Cell<'_>) -> Option<(usize, i8)> {
+    if matches!(cell, Cell::Undefined) {
+        return legs.iter().next().map(|(id, _)| (0, id));
+    }
+    let mut matching = legs.iter().enumerate().filter(|(_, (_, leg))| admitted(leg, cell));
+    let (position, (id, _)) = matching.next()?;
+    selected_step::unique_leg(position, id, matching.next().is_some())
+}
+
+fn gather_union(legs: &UnionFields, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
+    let mut picks = vec![Vec::new(); legs.len()];
+    let mut places = rtdb_columnar::UnionPlaces::new(legs.len());
+    let mut ids = Vec::with_capacity(cells.len());
+    let mut offsets = Vec::with_capacity(cells.len());
+    for &cell in cells {
+        let Some((position, id)) = union_leg(legs, cell) else { return Ok(None); };
+        ids.push(id);
+        offsets.push(places.place(position)
+            .ok_or_else(|| Anomaly::from_code(rtdb_columnar::errors::UNION_OFFSET_OVERFLOW, "Union child exceeds i32 offsets"))?);
+        let Some(picks) = picks.get_mut(position) else { return Ok(None); };
+        picks.push(cell);
+    }
+    let mut values = Vec::with_capacity(legs.len());
+    for ((_, leg), picks) in legs.iter().zip(&picks) {
+        let Some(array) = gather(leg, picks)? else { return Ok(None); };
+        values.push(array);
+    }
+    let array = UnionArray::try_new(legs.clone(), ScalarBuffer::from(ids), Some(ScalarBuffer::from(offsets)), values)
+        .map_err(rtdb_columnar::arrow_error)?;
+    Ok(Some(Arc::new(array)))
+}
+
+fn struct_child<'a>(field: &Field, cell: Cell<'a>) -> Cell<'a> {
+    match cell {
+        Cell::Stored(_, array, index) => {
+            let array = array.as_struct();
+            match array.fields().iter().zip(array.columns()).find(|(source, _)| source.name() == field.name()) {
+                Some((source, values)) => read_cell(source, values.as_ref(), index),
+                None => Cell::Null,
             }
-            let empty;
-            if sources.is_empty() {
-                empty = arrow_array::new_empty_array(target.data_type());
-                sources.push(empty.as_ref());
-            }
-            copy_event_cells(&sources, &picks).map(Some)
+        }
+        Cell::Null | Cell::Undefined => Cell::Undefined,
+    }
+}
+
+fn gather_struct(fields: &Fields, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
+    let mut valid = NullBufferBuilder::new(cells.len());
+    for &cell in cells {
+        valid.append(matches!(cell, Cell::Stored(..)));
+    }
+    let mut arrays = Vec::with_capacity(fields.len());
+    let mut picks = Vec::with_capacity(cells.len());
+    for field in fields {
+        picks.clear();
+        picks.extend(cells.iter().map(|&cell| struct_child(field, cell)));
+        let Some(array) = gather(field, &picks)? else { return Ok(None); };
+        arrays.push(array);
+    }
+    rtdb_columnar::build_struct_array(fields.clone(), &arrays, cells.len(), valid.finish()).map(Some)
+}
+
+fn gather_ranges(target: &Field, item: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
+    if !ranges_fit(cells.len()) {
+        return Err(Anomaly::from_code(rtdb_columnar::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets"));
+    }
+    // Range values store the endpoint integers verbatim and write them in the canonical UTC layout.
+    let field = rtdb_columnar::to_field(item.name(), &range_endpoint_type())?;
+    let mut valid = NullBufferBuilder::new(cells.len());
+    let mut endpoints = Vec::new();
+    let mut picks = Vec::new();
+    for &cell in cells {
+        if let Cell::Stored(source, array, row) = cell {
+            valid.append_non_null();
+            picks.push(Some(endpoints.len()));
+            let Some(range) = range_endpoints(source, array, row) else { return Ok(None); };
+            endpoints.extend(range);
+        } else {
+            valid.append_null();
+            picks.push(None);
         }
     }
+    let endpoints = TimestampMicrosecondArray::from(endpoints).with_timezone("UTC");
+    let picks = picks.into_iter().flat_map(|index| match index {
+        Some(index) => [Cell::Stored(&field, &endpoints, index), Cell::Stored(&field, &endpoints, index + 1)],
+        None => [Cell::Undefined; 2],
+    }).collect::<Vec<_>>();
+    let Some(child) = gather(item, &picks)? else { return Ok(None); };
+    let data = ArrayData::builder(target.data_type().clone()).len(cells.len()).nulls(valid.finish())
+        .add_child_data(child.to_data()).build().map_err(rtdb_columnar::arrow_error)?;
+    Ok(Some(make_array(data)))
+}
+
+fn needs_packed_children(target: &Field, item: &Field, cells: &[Cell<'_>]) -> bool {
+    if !selected_step::may_pack(target.metadata().contains_key(EXTENSION_NAME_KEY),
+        rtdb_value::list_value::ListValue::supports_numeric_arrow(item)) {
+        return false;
+    }
+    cells.iter().any(|&cell| match cell {
+        Cell::Stored(field, array, row) => {
+            let (item, values, start, end) = list_span(field, array, row);
+            has_packed_null_payload(item, values, start, end)
+        }
+        Cell::Null | Cell::Undefined => false,
+    })
+}
+
+fn gather_list(target: &Field, item: &Field, cells: &[Cell<'_>], width: Option<usize>) -> Result<Option<ArrayRef>> {
+    let packed = needs_packed_children(target, item, cells);
+    let mut children = Vec::new();
+    let mut offsets = vec![0i32];
+    let mut length = 0i32;
+    let mut valid = NullBufferBuilder::new(cells.len());
+    for &cell in cells {
+        let added = match cell {
+            Cell::Stored(field, array, index) => {
+                let (field, array, start, end) = list_span(field, array, index);
+                if !packed { children.extend((start..end).map(|index| read_cell(field, array, index))); }
+                valid.append_non_null();
+                end - start
+            }
+            Cell::Null | Cell::Undefined => {
+                let count = selected_step::padding_count(width);
+                if !packed { children.extend(std::iter::repeat_n(Cell::Undefined, count)); }
+                valid.append_null();
+                count
+            }
+        };
+        let overflow = || Anomaly::from_code(rtdb_columnar::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets");
+        length = next_offset(length, added).ok_or_else(overflow)?;
+        if width.is_none() { offsets.push(length); }
+    }
+    let child = list_child(item, cells, width, length, packed, &children)?;
+    let Some(child) = child else { return Ok(None); };
+    finish_list(target, child, offsets, valid, cells.len(), width)
+}
+
+fn list_child(
+    item: &Field, cells: &[Cell<'_>], width: Option<usize>, length: i32, packed: bool, children: &[Cell<'_>],
+) -> Result<Option<ArrayRef>> {
+    if !packed { return gather(item, children); }
+    match exact_packed_children(item, cells, width, length as usize)? {
+        Some(child) => Ok(Some(child)),
+        None => relayout_packed_children(item, cells, width),
+    }
+}
+
+fn finish_list(
+    target: &Field, child: ArrayRef, offsets: Vec<i32>, mut valid: NullBufferBuilder, rows: usize, width: Option<usize>,
+) -> Result<Option<ArrayRef>> {
+    if let DataType::Map(entries, sorted) = target.data_type() {
+        let child = child.as_struct();
+        if !columns_step::complete_keys(child.column(0).logical_null_count()) {
+            return Err(Anomaly::from_code(rtdb_columnar::errors::NULL_MAP_KEY, "Arrow map keys cannot be null"));
+        }
+        let array = MapArray::try_new(Arc::clone(entries), OffsetBuffer::new(ScalarBuffer::from(offsets)),
+            child.clone(), valid.finish(), *sorted).map_err(rtdb_columnar::arrow_error)?;
+        return Ok(Some(Arc::new(array)));
+    }
+    let mut data = ArrayData::builder(target.data_type().clone()).len(rows).nulls(valid.finish())
+        .add_child_data(child.to_data());
+    if width.is_none() { data = data.add_buffer(ScalarBuffer::from(offsets).into_inner()); }
+    Ok(Some(make_array(data.build().map_err(rtdb_columnar::arrow_error)?)))
+}
+
+fn gather_scalar(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
+    let mut slots = BTreeMap::new();
+    let mut sources = Vec::new();
+    let mut picks = Vec::with_capacity(cells.len());
+    for &cell in cells {
+        let pick = match cell {
+            Cell::Stored(_, array, index) => {
+                let source = *slots.entry(std::ptr::from_ref(array)).or_insert_with(|| {
+                    let source = sources.len();
+                    sources.push(array);
+                    source
+                });
+                Some((source, index))
+            }
+            _ => None,
+        };
+        picks.push(pick);
+    }
+    let empty;
+    if sources.is_empty() {
+        empty = arrow_array::new_empty_array(target.data_type());
+        sources.push(empty.as_ref());
+    }
+    copy_event_cells(&sources, &picks).map(Some)
 }
 
 #[allow(clippy::indexing_slicing, clippy::unreachable, reason = "Every caller has matched a list, a fixed list or a map. Arrow holds one offset more than rows, and a stored cell names a row of its array.")]
@@ -901,34 +998,38 @@ fn same_cell(left: Cell<'_>, right: Cell<'_>) -> bool {
     match (left, right) {
         (Cell::Null, Cell::Null) | (Cell::Undefined, Cell::Undefined) => true,
         (Cell::Stored(a, left, i), Cell::Stored(b, right, j)) => {
-            if std::ptr::eq(a, b) && std::ptr::eq(left, right) && i == j { return true; }
+            if selected_step::same_slot(std::ptr::eq(a, b), std::ptr::eq(left, right), i, j) { return true; }
             if !compatible_kind(a, b) { return false; }
             if is_range(a) { return range_endpoints(a, left, i) == range_endpoints(b, right, j); }
-            match a.data_type() {
-                DataType::Float32 => left.as_primitive::<Float32Type>().value(i).to_bits() == right.as_primitive::<Float32Type>().value(j).to_bits(),
-                DataType::Float64 => left.as_primitive::<Float64Type>().value(i).to_bits() == right.as_primitive::<Float64Type>().value(j).to_bits(),
-                DataType::List(_) | DataType::FixedSizeList(..) | DataType::Map(..) => {
-                    let (a, left, start, end) = list_span(a, left, i);
-                    let (b, right, other, limit) = list_span(b, right, j);
-                    end - start == limit - other
-                        && (start..end).zip(other..limit).all(|(i, j)| same_cell(select(a, left, i), select(b, right, j)))
-                }
-                DataType::Struct(_) => {
-                    let left = left.as_struct();
-                    let right = right.as_struct();
-                    left.fields().len() == right.fields().len()
-                        && left.fields().iter().zip(right.fields()).enumerate().all(|(position, (a, b))| {
-                            a.name() == b.name() && same_cell(
-                                select(a, left.column(position).as_ref(), i),
-                                select(b, right.column(position).as_ref(), j),
-                            )
-                        })
-                }
-                _ => same_scalar(a, b) && left.slice(i, 1).to_data() == right.slice(j, 1).to_data(),
-            }
+            same_value(a, left, i, b, right, j)
         }
         _ => false,
     }
+}
+
+fn same_value(a: &Field, left: &dyn Array, i: usize, b: &Field, right: &dyn Array, j: usize) -> bool {
+    match a.data_type() {
+        DataType::Float32 => left.as_primitive::<Float32Type>().value(i).to_bits() == right.as_primitive::<Float32Type>().value(j).to_bits(),
+        DataType::Float64 => left.as_primitive::<Float64Type>().value(i).to_bits() == right.as_primitive::<Float64Type>().value(j).to_bits(),
+        DataType::List(_) | DataType::FixedSizeList(..) | DataType::Map(..) => {
+            let (a, left, start, end) = list_span(a, left, i);
+            let (b, right, other, limit) = list_span(b, right, j);
+            end - start == limit - other
+                && (start..end).zip(other..limit).all(|(i, j)| same_cell(read_cell(a, left, i), read_cell(b, right, j)))
+        }
+        DataType::Struct(_) => same_struct(left.as_struct(), i, right.as_struct(), j),
+        _ => same_scalar(a, b) && left.slice(i, 1).to_data() == right.slice(j, 1).to_data(),
+    }
+}
+
+fn same_struct(left: &arrow_array::StructArray, i: usize, right: &arrow_array::StructArray, j: usize) -> bool {
+    left.fields().len() == right.fields().len()
+        && left.fields().iter().zip(right.fields()).enumerate().all(|(position, (a, b))| {
+            a.name() == b.name() && same_cell(
+                read_cell(a, left.column(position).as_ref(), i),
+                read_cell(b, right.column(position).as_ref(), j),
+            )
+        })
 }
 
 #[cfg(test)]
@@ -976,6 +1077,29 @@ mod tests {
             write_stream(&actual.as_record_batch().schema(), &[actual.as_record_batch().clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
         drop(actual);
         assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn selection_preserves_tag_and_position_only_for_a_unique_leg() {
+        let fields = UnionFields::try_new([4, 9], [
+            Field::new("first", DataType::Int32, true),
+            Field::new("second", DataType::Int64, true),
+        ]).unwrap();
+        let values = arrow_array::Int64Array::from(vec![1]);
+        let field = Field::new("v", DataType::Int64, false);
+        assert_eq!(union_leg(&fields, Cell::Stored(&field, &values, 0)), Some((1, 9)));
+        assert_eq!(union_leg(&fields, Cell::Null), None);
+        assert_eq!(union_leg(&fields, Cell::Undefined), Some((0, 4)));
+    }
+
+    #[test]
+    fn gather_reservations_reject_the_first_unrepresentable_size() {
+        use selected_step::{field_bytes, plan_bytes};
+        assert_eq!(plan_bytes(usize::MAX, 1), Some(usize::MAX));
+        assert_eq!(plan_bytes(usize::MAX / 2 + 1, 2), None);
+        assert_eq!(field_bytes(usize::MAX / 8 + 1, FieldUse::Reader), None);
+        assert_eq!(field_bytes(usize::MAX / 8 + 1, FieldUse::Alias), Some(usize::MAX / 4 + 1));
+        assert_eq!(field_bytes(usize::MAX / 2 + 1, FieldUse::Alias), None);
     }
 
     #[test]

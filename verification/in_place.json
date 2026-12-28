@@ -44268,18 +44268,27 @@
         "rtdb_format::batch::page_rules::may_stand": "rust/crates/format/src/batch/page_rules.rs",
         "rtdb_format::batch::page_rules::place_before": "rust/crates/format/src/batch/page_rules.rs",
         "rtdb_format::batch::page_rules::the_forms": "rust/crates/format/src/batch/page_rules.rs",
+        "rtdb_format::batch::selected::selected_step::accepts_missing": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::bitmap_bytes": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::defers_size": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::extends_span": "rust/crates/format/src/batch/selected_step.rs",
+        "rtdb_format::batch::selected::selected_step::field_bytes": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::fits_buffer": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::fixed_ceiling": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::is_clean_tail": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::layout_bytes": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::masked_places": "rust/crates/format/src/batch/selected_step.rs",
+        "rtdb_format::batch::selected::selected_step::may_pack": "rust/crates/format/src/batch/selected_step.rs",
+        "rtdb_format::batch::selected::selected_step::missing_kind": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::next_offset": "rust/crates/format/src/batch/selected_step.rs",
+        "rtdb_format::batch::selected::selected_step::padding_count": "rust/crates/format/src/batch/selected_step.rs",
+        "rtdb_format::batch::selected::selected_step::plain_row": "rust/crates/format/src/batch/selected_step.rs",
+        "rtdb_format::batch::selected::selected_step::plan_bytes": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::ranges_fit": "rust/crates/format/src/batch/selected_step.rs",
+        "rtdb_format::batch::selected::selected_step::same_slot": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::sequence_ceiling": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::tells_fault": "rust/crates/format/src/batch/selected_step.rs",
+        "rtdb_format::batch::selected::selected_step::unique_leg": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::with_cell": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_w34_step::has_width": "rust/crates/format/src/batch/selected_w34_step.rs",
         "rtdb_format::batch::selected::selected_w34_step::null_cell": "rust/crates/format/src/batch/selected_w34_step.rs",
@@ -45464,6 +45473,69 @@
           "find": "    !prepared && compressed_lz4",
           "replace": "    compressed_lz4",
           "defect": "Charges LZ4 frames a second time for prepared files."
+        },
+        "format_selected_accepts_missing": {
+          "function": "rtdb_format::batch::selected::selected_step::accepts_missing",
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "        Missing::Undefined => bottom,",
+          "replace": "        Missing::Undefined => nullable,",
+          "defect": "Accepts an undefined value in an ordinary nullable column."
+        },
+        "format_selected_field_bytes": {
+          "function": "rtdb_format::batch::selected::selected_step::field_bytes",
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "FieldUse::Reader => field.checked_mul(8),",
+          "replace": "FieldUse::Reader => field.checked_mul(2),",
+          "defect": "Funds a cached reader as an alias."
+        },
+        "format_selected_may_pack": {
+          "function": "rtdb_format::batch::selected::selected_step::may_pack",
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "    !extension && numeric",
+          "replace": "    numeric",
+          "defect": "Reuses packed numeric children for an extension layout."
+        },
+        "format_selected_missing_kind": {
+          "function": "rtdb_format::batch::selected::selected_step::missing_kind",
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "    if bottom { Missing::Undefined } else { Missing::Null }",
+          "replace": "    if bottom { Missing::Null } else { Missing::Undefined }",
+          "defect": "Interchanges null and bottom columns."
+        },
+        "format_selected_padding_count": {
+          "function": "rtdb_format::batch::selected::selected_step::padding_count",
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "        Some(places) => places,",
+          "replace": "        Some(places) => 0,",
+          "defect": "Loses the places of a masked fixed-width row."
+        },
+        "format_selected_plain_row": {
+          "function": "rtdb_format::batch::selected::selected_step::plain_row",
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "    row < rows && same_type",
+          "replace": "    row <= rows && same_type",
+          "defect": "Defers sizing for the first row beyond the array."
+        },
+        "format_selected_plan_bytes": {
+          "function": "rtdb_format::batch::selected::selected_step::plan_bytes",
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "    rows.checked_mul(descriptor)",
+          "replace": "    rows.checked_add(descriptor)",
+          "defect": "Adds the descriptor size only once."
+        },
+        "format_selected_same_slot": {
+          "function": "rtdb_format::batch::selected::selected_step::same_slot",
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "    field && array && left == right",
+          "replace": "    field && array",
+          "defect": "Coalesces different rows of the same array."
+        },
+        "format_selected_unique_leg": {
+          "function": "rtdb_format::batch::selected::selected_step::unique_leg",
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "    if another { None } else { Some((position, tag)) }",
+          "replace": "    Some((position, tag))",
+          "defect": "Accepts the first of two matching union legs."
         },
         "a_block_out_of_order_is_accepted": {
           "function": "rtdb_format::timeseries::block_shape::fits",

@@ -896,30 +896,6 @@
       "model": "StorageAndEffectsConcurrency",
       "test": "rust/crates/fold-persisted/src/read.rs::a_punctured_page_whose_erase_stays_in_the_ledger_is_not_known_without_it"
     },
-    "rust/crates/format/src/batch/selected.rs::admitted": {
-      "model": "QueryAndMaintenanceConcurrency",
-      "test": "rust/crates/format/src/batch/selected.rs::dense_union_uses_selected_rows_and_components_to_admit_a_plain_vector"
-    },
-    "rust/crates/format/src/batch/selected.rs::column": {
-      "model": "QueryAndMaintenanceConcurrency",
-      "test": "rust/crates/format/src/batch/selected.rs::run_end_vectors_keep_the_scalar_writers_run_boundaries_and_bytes"
-    },
-    "rust/crates/format/src/batch/selected.rs::gather": {
-      "model": "QueryAndMaintenanceConcurrency",
-      "test": "rust/crates/format/src/batch/selected.rs::compaction_aligns_selected_nested_union_cells_when_whole_layout_scratch_is_unfunded"
-    },
-    "rust/crates/format/src/batch/selected.rs::range_endpoints": {
-      "model": "QueryAndMaintenanceConcurrency",
-      "test": "rust/crates/format/src/batch/selected.rs::a_stored_range_without_an_endpoint_is_refused"
-    },
-    "rust/crates/format/src/batch/selected.rs::same_cell": {
-      "model": "QueryAndMaintenanceConcurrency",
-      "test": "rust/crates/format/src/batch/selected.rs::absent_cells_and_invalid_reads_report_the_scalar_writers_errors"
-    },
-    "rust/crates/format/src/batch/selected.rs::select": {
-      "model": "QueryAndMaintenanceConcurrency",
-      "test": "rust/crates/format/src/batch/selected.rs::native_selection_defers_scalar_sizing_for_a_bounded_layout"
-    },
     "rust/crates/grpc/src/admission.rs::poll_ready": {
       "model": "NetAndGrpcConcurrency",
       "test": "rust/crates/grpc/src/admission.rs::one_actor_leaves_places_for_another"

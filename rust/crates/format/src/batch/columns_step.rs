@@ -54,7 +54,7 @@ pub(super) fn covers_column(picks: usize, cells: usize) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (nulls == 0)))]
 // lean-link: arrow_validity = RTDB.Read.ValueColumns.noSelection
-pub(super) fn complete_keys(nulls: usize) -> bool {
+pub(crate) fn complete_keys(nulls: usize) -> bool {
     nulls == 0
 }
 

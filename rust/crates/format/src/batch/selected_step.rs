@@ -153,3 +153,87 @@ pub(super) fn masked_places(width: Option<usize>) -> Option<usize> {
 pub(super) fn ranges_fit(rows: usize) -> bool {
     rows <= i32::MAX as usize / 2
 }
+
+/// The gather plan keeps one cell descriptor per event.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> rows * descriptor > usize::MAX,
+        out matches Some(bytes) ==> bytes == rows * descriptor,
+))]
+pub(super) fn plan_bytes(rows: usize, descriptor: usize) -> Option<usize> {
+    rows.checked_mul(descriptor)
+}
+
+pub(super) enum FieldUse { Reader, Alias }
+
+/// A cached reader needs eight copies of the field charge and a rewritten alias needs two.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        usage is Reader ==> (out is None <==> field * 8 > usize::MAX),
+        usage is Alias ==> (out is None <==> field * 2 > usize::MAX),
+        out matches Some(bytes) ==> bytes == if usage is Reader { field * 8 } else { field * 2 },
+))]
+pub(super) fn field_bytes(field: usize, usage: FieldUse) -> Option<usize> {
+    match usage {
+        FieldUse::Reader => field.checked_mul(8),
+        FieldUse::Alias => field.checked_mul(2),
+    }
+}
+
+/// A size ceiling is useful only for a row of the declared physical type.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> row < rows && same_type))]
+pub(super) fn plain_row(row: usize, rows: usize, same_type: bool) -> bool {
+    row < rows && same_type
+}
+
+pub(super) enum Missing { Null, Undefined }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Undefined <==> bottom, out is Null <==> !bottom,
+))]
+pub(super) fn missing_kind(bottom: bool) -> Missing {
+    if bottom { Missing::Undefined } else { Missing::Null }
+}
+
+/// A top-level missing cell must agree with the logical type before gathering.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (missing is Null && nullable) || (missing is Undefined && bottom),
+))]
+pub(super) fn accepts_missing(missing: Missing, nullable: bool, bottom: bool) -> bool {
+    match missing {
+        Missing::Null => nullable,
+        Missing::Undefined => bottom,
+    }
+}
+
+/// A repeated row shortcut is valid only for the same field of the same array.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> field && array && left == right,
+))]
+pub(super) fn same_slot(field: bool, array: bool, left: usize, right: usize) -> bool {
+    field && array && left == right
+}
+
+/// Preserve both the field position and the Arrow tag of a unique match.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None <==> another, !another ==> out == Some((position, tag)),
+))]
+pub(super) fn unique_leg(position: usize, tag: i8, another: bool) -> Option<(usize, i8)> {
+    if another { None } else { Some((position, tag)) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> numeric && !extension))]
+pub(super) fn may_pack(extension: bool, numeric: bool) -> bool {
+    !extension && numeric
+}
+
+/// A masked list occupies its full fixed width, or no places for variable offsets.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures width is None ==> out == 0, width matches Some(n) ==> out == n,
+))]
+pub(super) fn padding_count(width: Option<usize>) -> usize {
+    match width {
+        Some(places) => places,
+        None => 0,
+    }
+}
