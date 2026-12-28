@@ -140,9 +140,80 @@ pub(super) fn batch_mode(joins: bool, fusion: bool) -> BatchMode {
     else { BatchMode::Direct }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: served_page = RTDB.Read.PageLaws.showCosts
+pub open spec fn show_costs(allowed: bool, partitioned: bool, expires: bool) -> bool {
+    allowed && !(partitioned || expires)
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == show_costs(allowed, partitioned, expires)))]
+pub(super) fn cost_alternatives(allowed: bool, partitioned: bool, expires: bool) -> bool {
+    allowed && !partitioned && !expires
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !allowed || alternatives == 0))]
+pub(super) fn compare_seeks(allowed: bool, alternatives: usize) -> bool {
+    alternatives != 0 && allowed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> indexed || families == 0 || !id_order || unit))]
+pub(super) fn primary_families(indexed: bool, families: usize, id_order: bool, unit: bool) -> bool {
+    !indexed && families > 0 && id_order && !unit
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> allowed,
+    out matches Some(count) ==> count as int == if limit as int + 1025 > usize::MAX {
+        usize::MAX as int
+    } else { limit as int + 1025 },
+))]
+pub(super) fn family_probe(allowed: bool, limit: usize) -> Option<usize> {
+    if !allowed { return None; }
+    Some(if limit > usize::MAX - 1025 { usize::MAX } else { limit + 1025 })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !place || !valid || (indexed && !in_window)))]
+pub(super) fn count_input(place: bool, valid: bool, indexed: bool, in_window: bool) -> bool {
+    place && valid && (!indexed || in_window)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn costing_a_seek_does_not_authorize_reporting_its_alternatives() {
+        assert!(!compare_seeks(false, 1));
+        assert!(!compare_seeks(true, 0));
+        assert!(compare_seeks(true, 1));
+        assert!(!cost_alternatives(true, true, false));
+        assert!(!cost_alternatives(true, false, true));
+        assert!(!cost_alternatives(false, false, false));
+        assert!(cost_alternatives(true, false, false));
+    }
+
+    #[test]
+    fn family_probes_require_an_independent_id_walk_and_bound_only_unrestricted_reads() {
+        assert!(primary_families(false, 1, true, false));
+        assert!(!primary_families(true, 1, true, false));
+        assert!(!primary_families(false, 1, true, true));
+        assert!(!primary_families(false, 1, false, false));
+        assert!(!primary_families(false, 0, true, false));
+        assert_eq!(family_probe(false, 1), None);
+        assert_eq!(family_probe(true, 1), Some(1026));
+        assert_eq!(family_probe(true, usize::MAX - 1024), Some(usize::MAX));
+    }
+
+    #[test]
+    fn only_a_committed_index_input_needs_the_seek_window() {
+        assert!(count_input(true, true, false, false));
+        assert!(!count_input(true, true, true, false));
+        assert!(count_input(true, true, true, true));
+        assert!(!count_input(true, false, true, true));
+        assert!(!count_input(false, true, false, false));
+    }
 
     #[test]
     fn joins_sequence_the_batch_even_alongside_fusion() {

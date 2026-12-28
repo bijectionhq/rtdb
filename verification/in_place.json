@@ -82524,6 +82524,41 @@
           "find": "    held < limit\n",
           "replace": "    held <= limit\n"
         },
+        "page_policy_cost_alternatives": {
+          "function": "rtdb_query::sections::read::page_policy::cost_alternatives",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "allowed && !partitioned && !expires",
+          "replace": "allowed && !partitioned",
+          "defect": "An expiring table discloses rejected scan costs."
+        },
+        "page_policy_compare_seeks": {
+          "function": "rtdb_query::sections::read::page_policy::compare_seeks",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "alternatives != 0 && allowed",
+          "replace": "alternatives != 0",
+          "defect": "A hidden read probes alternative windows."
+        },
+        "page_policy_primary_families": {
+          "function": "rtdb_query::sections::read::page_policy::primary_families",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "!indexed && families > 0 && id_order && !unit",
+          "replace": "families > 0 && id_order && !unit",
+          "defect": "A membership selection opens an unrelated family walk."
+        },
+        "page_policy_family_probe": {
+          "function": "rtdb_query::sections::read::page_policy::family_probe",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "else { limit + 1025 }",
+          "replace": "else { limit + 1024 }",
+          "defect": "An unrestricted probe loses its lookahead key."
+        },
+        "page_policy_count_input": {
+          "function": "rtdb_query::sections::read::page_policy::count_input",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "place && valid && (!indexed || in_window)",
+          "replace": "place && valid",
+          "defect": "A committed row outside the ordered window counts as examined."
+        },
         "page_policy_batch_mode": {
           "function": "rtdb_query::sections::read::page_policy::batch_mode",
           "file": "rust/crates/query/src/sections/read/page_policy.rs",

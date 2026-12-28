@@ -35793,7 +35793,7 @@ rust/crates/query/src/sections/read.rs	spatial_stop	shell	Combines the stop deci
 rust/crates/query/src/sections/read.rs	spatial_window_at	shell	Opens the query window with its captured generation or replays it at the recorded basis.
 rust/crates/query/src/sections/read.rs	table	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/query/src/sections/read.rs	table_admission	shell	Builds the table predicate from access_flags and the declared lifetime.
-rust/crates/query/src/sections/read.rs	table_allow_cost_alternatives	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/query/src/sections/read.rs	table_allow_cost_alternatives	shell	Projects row access, partitioning and expiry into page_policy::cost_alternatives.
 rust/crates/query/src/sections/read.rs	table_scan_properties	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/query/src/sections/read.rs	take_projection	shell	Drains the half-open interval admitted by KeyBounds::is_proper and keeps unmatched prefixes in the map using bytes_begin.
 rust/crates/query/src/sections/read.rs	take_members	shell	Reuses the matching registry projection for repeated places and passes it to take_projection, or streams a single use through MembershipRange::member.

@@ -1723,15 +1723,15 @@ async fn answer_at<S: SectionSource>(
                 let mut telemetry = work.get_mut(number);
                 let started = clock.map(|now| now());
                 let mut family_destinations = None;
-                if indexed[number].is_none() && !query.predicate.partition_prefixes.is_empty()
-                    && let Shape::Rows { limit, order, .. } = &query.shape
-                    && order.iter().all(|key| key.column == rtdb_typed_model::filter::Column::Id)
-                    && !units.contains_key(&number)
+                if let Shape::Rows { limit, order, .. } = &query.shape
+                    && page_policy::primary_families(
+                        indexed[number].is_some(), query.predicate.partition_prefixes.len(),
+                        order.iter().all(|key| key.column == rtdb_typed_model::filter::Column::Id), units.contains_key(&number),
+                    )
                 {
-                    let wanted = effective_limit(*limit).saturating_add(1025);
                     let ranges = query.predicate.partition_prefixes.iter().map(|family| rtdb_typed_model::seek::prefix_entries(family)).collect();
                     // A restricted reader hears of no refusal that the places of hidden rows cause.
-                    let wanted = (access == RowAccess::All).then_some(wanted);
+                    let wanted = page_policy::family_probe(access == RowAccess::All, effective_limit(*limit));
                     let keys = captured.keys(KeyIndex::Places, name, ranges, wanted, admission).await?;
                     family_destinations = Some(query.predicate.partition_in.iter().cloned()
                         .chain(keys.iter().filter_map(|key| split_ordered_component_cow(key)
@@ -2004,7 +2004,7 @@ async fn answer_at<S: SectionSource>(
             match seek {
                 None => places.extend(at),
                 // Counts over a scoped table would include rows the reader cannot see, so only an unrestricted seek chooses by them.
-                Some(seek) if !seek.alternatives.is_empty() && access == RowAccess::All => {
+                Some(seek) if page_policy::compare_seeks(access == RowAccess::All, seek.alternatives.len()) => {
                     let at: BTreeSet<_> = at.collect();
                     let (key, entries, choice) = costed_seek(captured, seek, &at, expiry_at.0, admission).await?;
                     if let Some(report) = work.get_mut(number) {
@@ -2129,9 +2129,11 @@ async fn answer_at<S: SectionSource>(
                 };
                 let inputs = rows_with_staged(query, committed, additions.iter().copied(), &AdapterOrigin::Staged);
                 let answer = row_answer_bounded(query, def, query.predicate.spans_places(), inputs.inspect(|(row, origin)| {
-                    if !query.predicate.admits_place(&row.key.prefix) || !query.predicate.valid.admits(&row.valid) { return; }
+                    let place = query.predicate.admits_place(&row.key.prefix);
+                    let valid = query.predicate.valid.admits(&row.valid);
                     let indexed = page_policy::indexed_input(**origin == AdapterOrigin::Staged, seek.is_some());
-                    if !indexed || seek.is_some_and(|seek| seek.key.admits_row(def, row)) {
+                    let in_window = place && valid && indexed && seek.is_some_and(|seek| seek.key.admits_row(def, row));
+                    if page_policy::count_input(place, valid, indexed, in_window) {
                         telemetry.examined(1, indexed);
                     }
                 }), admission, max_page_bytes)?;
@@ -2194,7 +2196,7 @@ fn section_places(
 }
 
 fn table_allow_cost_alternatives(def: &TableDef, access: RowAccess) -> bool {
-    access == RowAccess::All && def.partition_by.is_none() && !def.expires
+    page_policy::cost_alternatives(access == RowAccess::All, def.partition_by.is_some(), def.expires)
 }
 
 fn table_admission(def: &TableDef, access: RowAccess) -> rtdb_typed_model::algebra::AccessPredicate {

@@ -18,6 +18,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::page_policy::cost_alternatives": "rust/crates/query/src/sections/read/page_policy.rs",
+    "proof::page_policy::compare_seeks": "rust/crates/query/src/sections/read/page_policy.rs",
+    "proof::page_policy::primary_families": "rust/crates/query/src/sections/read/page_policy.rs",
+    "proof::page_policy::family_probe": "rust/crates/query/src/sections/read/page_policy.rs",
+    "proof::page_policy::count_input": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::batch_mode": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::region_cell": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::region_boundary": "rust/crates/query/src/sections/read/page_policy.rs",
@@ -156,6 +161,91 @@
         {
           "file": "rust/crates/query/src/sections/read/answer_step.rs",
           "function": "addition_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c06_steps_cost_alternatives": {
+      "defect": "An expiring table discloses rejected scan costs.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "allowed && !partitioned && !expires",
+          "replace": "allowed && !partitioned"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "function": "cost_alternatives",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c06_steps_compare_seeks": {
+      "defect": "A hidden read probes alternative windows.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "alternatives != 0 && allowed",
+          "replace": "alternatives != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "function": "compare_seeks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c06_steps_primary_families": {
+      "defect": "A membership selection opens an unrelated family walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "!indexed && families > 0 && id_order && !unit",
+          "replace": "families > 0 && id_order && !unit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "function": "primary_families",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c06_steps_family_probe": {
+      "defect": "An unrestricted probe loses its lookahead key.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "else { limit + 1025 }",
+          "replace": "else { limit + 1024 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "function": "family_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c06_steps_count_input": {
+      "defect": "A committed row outside the ordered window counts as examined.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "place && valid && (!indexed || in_window)",
+          "replace": "place && valid"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "function": "count_input",
           "category": "postcondition not satisfied"
         }
       ]

@@ -22,6 +22,14 @@ still holds show what the whole log shows at the page's cut. That is the law of 
 
 namespace RTDB.Read.PageLaws
 
+/-- Alternatives disclose costs only for unrestricted reads of unpartitioned tables without expiry. -/
+def showCosts (allowed partitioned expires : Bool) : Prop :=
+  allowed = true ∧ ¬ (partitioned = true ∨ expires = true)
+
+theorem hidden_costs_withheld (partitioned expires : Bool) :
+    ¬ showCosts false partitioned expires := by
+  simp [showCosts]
+
 /-- A lifetime range and a declared order both require row access. -/
 def orderedAccess (allowed lifetime declared : Bool) : Prop :=
   allowed = true ∧ (lifetime = true ∨ declared = true)

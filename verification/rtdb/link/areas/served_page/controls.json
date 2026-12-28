@@ -14,6 +14,13 @@
     "theorem": "link_may_cost_spec"
   },
   {
+    "name": "a_hidden_scan_reveals_costs",
+    "file": "rust/crates/query/src/sections/read/page_policy.rs",
+    "find": "    allowed && !(partitioned || expires)",
+    "replace": "    !(partitioned || expires)",
+    "theorem": "link_show_costs"
+  },
+  {
     "name": "a_dependent_join_is_expanded_with_fusion",
     "file": "rust/crates/query/src/sections/read/page_policy.rs",
     "find": "    !joins && fusion",

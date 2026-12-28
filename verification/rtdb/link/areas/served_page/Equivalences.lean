@@ -23,6 +23,13 @@ theorem link_may_cost_spec (exhausted : Bool) (ranges : Nat) :
 #print axioms link_may_cost_spec
 #print axioms PageLaws.costing_stops
 
+theorem link_show_costs (allowed partitioned expires : Bool) :
+    show_costs allowed partitioned expires ↔ PageLaws.showCosts allowed partitioned expires := by
+  cases allowed <;> cases partitioned <;> cases expires <;> simp [show_costs, PageLaws.showCosts]
+
+#print axioms link_show_costs
+#print axioms PageLaws.hidden_costs_withheld
+
 theorem link_expand_batch (joins fusion : Bool) :
     expand_batch joins fusion ↔ PageLaws.expandBatch joins fusion := by
   cases joins <;> simp [expand_batch, PageLaws.expandBatch]
