@@ -1,6 +1,6 @@
 //! Pure verified decision steps and state machines for `rtdb-session::statement_read`.
 //!
-//! Covers COPY query validation, autocommit-idle detection, returning-statement error
+//! Covers delivery guard admission, COPY query validation, autocommit-idle detection, returning-statement error
 //! routing, exact-cut database matching, plain Arrow column admission, column presence
 //! checks, collection admission gating, per-column Arrow bindability, tracked byte
 //! argument checks, scalar-run and byte-run eligibility, plain float-list validation,
@@ -13,6 +13,26 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: session_admission = RTDB.Query.ExplicitSession.checksOwnDelivery
+pub(super) open spec fn checks_own_delivery(unguarded: bool) -> bool {
+    !unguarded
+}
+}
+
+/// Only a statement with its own guard can proceed to the asynchronous delivery check.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> checks_own_delivery(absence is Some),
+    out matches Err(reason) ==> absence == Some(reason),
+))]
+pub(super) fn require_guard<R>(absence: Option<R>) -> Result<(), R> {
+    match absence {
+        None => Ok(()),
+        Some(reason) => Err(reason),
+    }
+}
 
 /// Validation verdict for `StatementBinding::prepare_copy_query`.
 #[derive(Clone, Copy)]

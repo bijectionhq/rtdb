@@ -30911,8 +30911,8 @@ rust/crates/session/src/statement_read.rs	execute_columns	shell	thin orchestrati
 rust/crates/session/src/statement_read.rs	execute_query	shell	thin orchestration/IO shell delegating pure decisions to statement_read_step and verified kernels
 rust/crates/session/src/statement_read.rs	execute_rows	shell	thin orchestration/IO shell delegating pure decisions to statement_read_step and verified kernels
 rust/crates/session/src/statement_read.rs	execute_uploaded_query	shell	thin orchestration/IO shell delegating pure decisions to statement_read_step and verified kernels
-rust/crates/session/src/statement_read.rs	grant	shell	takes one grant and has guarded decide on it; open callees: guarded (this file)
-rust/crates/session/src/statement_read.rs	guarded	shell	thin orchestration/IO shell delegating pure decisions to statement_read_step and verified kernels
+rust/crates/session/src/statement_read.rs	grant	shell	Requires the materialized result’s own guard before awaiting its delivery check.
+rust/crates/session/src/statement_read.rs	guarded	shell	Projects the reason for a missing delivery guard into statement_read_step::require_guard and maps its refusal to UNGUARDED_DELIVERY.
 rust/crates/session/src/statement_read.rs	inner_type	shell	thin orchestration/IO shell delegating pure decisions to statement_read_step and verified kernels
 rust/crates/session/src/statement_read.rs	is_plain_numeric_or_bool	shell	thin orchestration/IO shell delegating pure decisions to statement_read_step and verified kernels
 rust/crates/session/src/statement_read.rs	is_plain_scalar_field	shell	thin orchestration/IO shell delegating pure decisions to statement_read_step and verified kernels

@@ -93438,6 +93438,7 @@
         "rtdb_session::statement_read::statement_read_step::plain_collection_leaf_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
         "rtdb_session::statement_read::statement_read_step::plain_float_list_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
         "rtdb_session::statement_read::statement_read_step::plain_scalar_runs_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
+        "rtdb_session::statement_read::statement_read_step::require_guard": "rust/crates/session/src/statement_read/statement_read_step.rs",
         "rtdb_session::statement_read::statement_read_step::returning_error_action": "rust/crates/session/src/statement_read/statement_read_step.rs",
         "rtdb_session::statement_read::statement_read_step::tracked_byte_arg_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
         "rtdb_session::statement_read::statement_read_step::tracked_scalar_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
@@ -94570,6 +94571,12 @@
           "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
           "find": "    metadata_empty && is_plain_primitive && valid_row0\n}",
           "replace": "    is_plain_primitive && valid_row0\n}"
+        },
+        "w12_sr_missing_guard_is_accepted": {
+          "function": "rtdb_session::statement_read::statement_read_step::require_guard",
+          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "find": "Some(reason) => Err(reason),",
+          "replace": "Some(_) => Ok(()),"
         },
         "w12_sr_returning_action_swapped": {
           "function": "rtdb_session::statement_read::statement_read_step::returning_error_action",

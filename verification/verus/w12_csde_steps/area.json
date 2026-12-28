@@ -23,6 +23,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::statement_read_step::require_guard": "rust/crates/session/src/statement_read/statement_read_step.rs",
     "proof::statement_read_step::copy_query_admitted": "rust/crates/session/src/statement_read/statement_read_step.rs",
     "proof::statement_read_step::autocommit_idle": "rust/crates/session/src/statement_read/statement_read_step.rs",
     "proof::statement_read_step::returning_error_action": "rust/crates/session/src/statement_read/statement_read_step.rs",
@@ -158,6 +159,23 @@
     "proof::laws::swap_step_invariants_hold": "verification/verus/w12_csde_steps/laws.rs"
   },
   "controls": {
+    "w12_sr_missing_guard_is_accepted": {
+      "defect": "A statement can proceed to its own delivery check without a guard.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "find": "Some(reason) => Err(reason),",
+          "replace": "Some(_) => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "function": "require_guard",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_zero_width_float_list_skips_validation": {
       "defect": "The fixed-size float fast path skips collection validation even when the width is zero.",
       "mutate": [

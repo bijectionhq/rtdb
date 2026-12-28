@@ -28,6 +28,13 @@
     "theorem": "link_needs_ingest"
   },
   {
+    "name": "a_statement_without_a_guard_checks_its_own_delivery",
+    "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+    "find": "    !unguarded\n}",
+    "replace": "    unguarded\n}",
+    "theorem": "link_checks_own_delivery"
+  },
+  {
     "name": "a_wire_deadline_can_carry_a_whole_second",
     "file": "rust/crates/session/src/settings/settings_step.rs",
     "find": "nanos >= 0 && nanos < 1000000000",

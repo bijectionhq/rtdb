@@ -89,11 +89,15 @@ theorem a_preparation_fits_iff_its_whole_image_fits (name source zone limit : Na
 
 #print axioms a_preparation_fits_iff_its_whole_image_fits
 
-def missingPermit (recorded tagged : Bool) : Prop := tagged = true ∧ recorded = false
+/-- Admission to the statement's own check precedes the asynchronous judgement. -/
+def checksOwnDelivery (unguarded : Bool) : Prop := unguarded = false
 
-theorem a_tagged_write_must_carry_its_permit (recorded : Bool) :
-    ¬ missingPermit recorded true ↔ recorded = true := by
-  cases recorded <;> simp [missingPermit]
+theorem own_delivery_needs_a_guard_and_a_successful_check (unguarded checked : Bool) :
+    (checksOwnDelivery unguarded ∧ checked = true) ↔
+      (if unguarded then false else checked) = true := by
+  cases unguarded <;> simp [checksOwnDelivery]
+
+#print axioms own_delivery_needs_a_guard_and_a_successful_check
 
 def durationAllowed (seconds nanos : Int) : Prop :=
   0 ≤ seconds ∧ 0 ≤ nanos ∧ nanos ≤ 999999999
@@ -142,7 +146,6 @@ theorem a_fixed_setting_needs_the_requested_word (yes no wanted : Bool) :
       (wanted = true ∧ yes = true) ∨ (wanted = false ∧ yes = false ∧ no = true) := by
   cases yes <;> cases no <;> cases wanted <;> simp [settingAgrees, settingValue]
 
-#print axioms a_tagged_write_must_carry_its_permit
 #print axioms a_fixed_setting_needs_the_requested_word
 
 inductive Access where

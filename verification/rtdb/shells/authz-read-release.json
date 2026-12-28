@@ -615,7 +615,9 @@
         "rust/crates/session/src/statement_read.rs"
       ],
       "require": {
-        "a statement grants its own custody only when its guard judged it": "DeliveryGuard::Judged\\(_\\) => custody\\.judged\\(\\),\\s*DeliveryGuard::Unguarded\\(why\\) => Err\\("
+        "the statement passes its missing guard reason to require_guard": "fn guarded\\(guard: &DeliveryGuard\\) -> Result<\\(\\)> \\{\\s*let absence = match guard \\{\\s*DeliveryGuard::Judged\\(_\\) => None,\\s*DeliveryGuard::Unguarded\\(why\\) => Some\\(why\\),\\s*\\};\\s*statement_read_step::require_guard\\(absence\\)\\.map_err\\(\\|why\\| Anomaly::from_code\\(\\s*crate::errors::UNGUARDED_DELIVERY,",
+        "the statement requires its own guard before checking delivery": "async move \\{ guarded\\(context\\.delivery_guard\\(\\)\\)\\?; context\\.check_delivery\\(\\)\\.await \\}",
+        "the materialized result requires its own guard before checking delivery": "pub async fn grant\\(&self\\) -> Result<\\(\\)> \\{\\s*guarded\\(self\\.0\\.guard\\(\\)\\)\\?;\\s*self\\.0\\.check\\(\\)\\.await\\s*\\}"
       }
     },
     {

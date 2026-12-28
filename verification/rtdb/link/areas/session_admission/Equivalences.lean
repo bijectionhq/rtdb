@@ -47,9 +47,11 @@ theorem link_schema_bytes (held capacity : Nat) :
 #print axioms link_definition_bytes
 #print axioms link_schema_bytes
 
-theorem link_is_unrecorded (recorded tagged : Bool) :
-    is_unrecorded recorded tagged ↔ ExplicitSession.missingPermit recorded tagged := by
-  cases recorded <;> cases tagged <;> simp [is_unrecorded, vouched, ExplicitSession.missingPermit]
+theorem link_checks_own_delivery (unguarded : Bool) :
+    checks_own_delivery unguarded ↔ ExplicitSession.checksOwnDelivery unguarded := by
+  cases unguarded <;> simp [checks_own_delivery, ExplicitSession.checksOwnDelivery]
+
+#print axioms link_checks_own_delivery
 
 theorem link_duration_allowed (seconds nanos : Int) :
     duration_allowed seconds nanos ↔ ExplicitSession.durationAllowed seconds nanos := by
@@ -77,7 +79,6 @@ theorem link_says (read : Option Bool) (wanted : Bool) :
     says read wanted ↔ ExplicitSession.settingAgrees read wanted := by
   simp [says, ExplicitSession.settingAgrees]
 
-#print axioms link_is_unrecorded
 #print axioms link_truth_spec
 #print axioms link_says
 

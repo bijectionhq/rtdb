@@ -56,11 +56,13 @@ impl StatementRead {
 }
 
 fn guarded(guard: &DeliveryGuard) -> Result<()> {
-    match guard {
-        DeliveryGuard::Judged(_) => Ok(()),
-        DeliveryGuard::Unguarded(why) => Err(Anomaly::from_code(crate::errors::UNGUARDED_DELIVERY,
-            format!("The statement carries no delivery guard: {why:?}"))),
-    }
+    let absence = match guard {
+        DeliveryGuard::Judged(_) => None,
+        DeliveryGuard::Unguarded(why) => Some(why),
+    };
+    statement_read_step::require_guard(absence).map_err(|why| Anomaly::from_code(
+        crate::errors::UNGUARDED_DELIVERY, format!("The statement carries no delivery guard: {why:?}"),
+    ))
 }
 
 /// Checked egress for a fully materialized result.
@@ -1048,6 +1050,18 @@ mod tests {
     };
     use arrow_buffer::{Buffer, OffsetBuffer};
     use rtdb_columnar::arguments::ArgumentLimits;
+
+    #[test]
+    fn only_a_statement_with_its_own_guard_can_check_delivery() {
+        use rtdb_query::Unguarded;
+
+        assert_eq!(statement_read_step::require_guard::<Unguarded>(None), Ok(()));
+        for reason in [Unguarded::Transport, Unguarded::Fragment, Unguarded::Internal] {
+            assert_eq!(statement_read_step::require_guard(Some(reason)), Err(reason));
+            let refusal = guarded(&DeliveryGuard::Unguarded(reason)).unwrap_err();
+            assert_eq!(refusal.code, crate::errors::UNGUARDED_DELIVERY);
+        }
+    }
 
     fn admit_ipc(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> ArgumentBatch {
         let ipc = rtdb_ipc::write_stream(batch.schema_ref(), std::slice::from_ref(batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
