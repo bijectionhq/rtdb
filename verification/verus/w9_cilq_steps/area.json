@@ -59,6 +59,7 @@
     "proof::node_dues_step::suspension_elapsed_outlasts": "rust/crates/cell/src/node_dues/node_dues_step.rs",
     "proof::node_dues_step::restore_incident_due": "rust/crates/cell/src/node_dues/node_dues_step.rs",
     "proof::node_dues_step::dispose_waited_since": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+    "proof::node_dues_step::awake_dispatch": "rust/crates/cell/src/node_dues/node_dues_step.rs",
     "proof::node_dues_step::classify_standing_head": "rust/crates/cell/src/node_dues/node_dues_step.rs",
     "proof::node_dues_step::maintenance_dispatch": "rust/crates/cell/src/node_dues/node_dues_step.rs",
     "proof::node_dues_step::archive_owes_collection": "rust/crates/cell/src/node_dues/node_dues_step.rs",
@@ -827,6 +828,57 @@
         {
           "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
           "function": "dispose_waited_since",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_dues_awake_live_fenced": {
+      "defect": "The awake timer starts a quorum round for a live writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "find": "        WriterRead::Live => AwakeStanding::Ask,",
+          "replace": "        WriterRead::Live => AwakeStanding::ProveFence,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "function": "awake_dispatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_dues_awake_absence_lost": {
+      "defect": "The awake timer discards the settled absence of the bound writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "find": "        WriterRead::Absent(absence) => AwakeStanding::Wake(absence),",
+          "replace": "        WriterRead::Absent(absence) => AwakeStanding::ProveFence,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "function": "awake_dispatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_dues_awake_unknown_asked": {
+      "defect": "The awake timer asks an unresolved writer without proving its segment fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "find": "        WriterRead::Unknown => AwakeStanding::ProveFence,",
+          "replace": "        WriterRead::Unknown => AwakeStanding::Ask,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "function": "awake_dispatch",
           "category": "postcondition not satisfied"
         }
       ]

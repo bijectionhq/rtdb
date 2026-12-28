@@ -7563,8 +7563,9 @@ rust/crates/cell/src/node_dues.rs	arm_member_drops	shell	thin node-dues wrapper 
 rust/crates/cell/src/node_dues.rs	arm_unfinished	shell	Arms member collection only when the collector reports pending work.
 rust/crates/cell/src/node_dues.rs	arming_damaged	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	at_issuer	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
-rust/crates/cell/src/node_dues.rs	awake_basis	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
+rust/crates/cell/src/node_dues.rs	awake_basis	shell	reads the bound writer and follows awake_dispatch, tracing a settled absence or requesting the segment fence that certified_predecessor checks
 rust/crates/cell/src/node_dues.rs	awake_recover_outcome	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
+rust/crates/cell/src/node_dues.rs	awake_standing	shell	projects each NamedWriter variant and its absence evidence into WriterRead for node_dues_step::awake_dispatch
 rust/crates/cell/src/node_dues.rs	classify_head	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	classify_maintenance	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	close_fork_edge	shell	passes the call to the collection

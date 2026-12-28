@@ -30,7 +30,7 @@ use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::lifecycle::awaited_births::AwaitedBirths;
 use crate::lifecycle::acts::{DropEvidence, ImportEnd, LifecycleActs, UnboundEnd, WakeBasis};
 use crate::lifecycle::desk::ActDispatcher;
-use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
+use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter, WriterAbsence};
 use crate::seat::SeatKind;
 use crate::maintenance::due_store::DueStore;
 use crate::peer::HoldCloseOutcome;
@@ -43,8 +43,8 @@ mod node_dues_step;
 mod segment_fence;
 use drop_due_step::{DropDue, drop_due};
 use node_dues_step::{
-    DestroyLateAction, HeadStateDecision, MaintenanceAction, PinExpiryAction, PlaceKind,
-    RowExpiryAction, StandingKind,
+    AwakeStanding, DestroyLateAction, HeadStateDecision, MaintenanceAction, PinExpiryAction, PlaceKind,
+    RowExpiryAction, StandingKind, WriterRead,
 };
 use segment_fence::{ConfirmedSegmentFence, certified_predecessor};
 
@@ -182,7 +182,7 @@ pub trait PoolDueWork: Send + Sync {
     async fn serve_woken(&self, db: Db);
 }
 
-/// What the awake timer does with a `Open` head.
+/// What the awake timer does with an `Open` head.
 #[derive(Debug, PartialEq, Eq)]
 enum AwakeAct {
     /// Ask the live writer for what the due was armed for.
@@ -193,27 +193,13 @@ enum AwakeAct {
     Recover(ConfirmedSegmentFence),
 }
 
-/// What the exact standing read of another node's bound writer settles before any quorum-fence round.
-#[derive(Debug, PartialEq, Eq)]
-enum AwakeStanding {
-    /// The standing alone decides: a writer live at read start is asked, and a settled absence fences.
-    Act(AwakeAct),
-    /// Neither live nor settled absent: only a certified quorum fence of the head's own segment recovers it.
-    ProveFence,
-}
-
-/// The awake step the exact standing of the head's bound writer decides. A writer whose own advertisement lease was
-/// live at read start is asked to end the wait itself, without any quorum round. A settled absence fences over the exact
-/// predecessor it names. Anything else leaves recovery to a certified quorum fence.
-fn awake_standing(standing: NamedWriter) -> AwakeStanding {
-    match standing {
-        NamedWriter::Live => AwakeStanding::Act(AwakeAct::Ask),
-        NamedWriter::Absent(absence) => {
-            absence.trace_nomination();
-            AwakeStanding::Act(AwakeAct::Wake(WakeBasis::Absent(absence)))
-        }
-        NamedWriter::Unknown => AwakeStanding::ProveFence,
-    }
+/// Pass the exact read to the awake decision with its original predecessor evidence.
+fn awake_standing(standing: NamedWriter) -> AwakeStanding<WriterAbsence> {
+    node_dues_step::awake_dispatch(match standing {
+        NamedWriter::Live => WriterRead::Live,
+        NamedWriter::Absent(absence) => WriterRead::Absent(absence),
+        NamedWriter::Unknown => WriterRead::Unknown,
+    })
 }
 
 /// What the wake of an awake due leaves to do. `None`: this node writes the database now, and its writer is asked like a
@@ -1025,7 +1011,11 @@ impl NodeDueExecutor {
         let standing =
             Membership::exact_writer_standing(&records, &self.cell, &self.pool, subject.clone(), self.wall.as_ref(), deadline).await;
         Ok(match awake_standing(standing) {
-            AwakeStanding::Act(act) => Some(act),
+            AwakeStanding::Ask => Some(AwakeAct::Ask),
+            AwakeStanding::Wake(absence) => {
+                absence.trace_nomination();
+                Some(AwakeAct::Wake(WakeBasis::Absent(absence)))
+            }
             AwakeStanding::ProveFence => {
                 let Some(segment) = head.value.segment() else { return Ok(None) };
                 let fenced = log.quorum_fence(&segment).await.map_err(|refusal| {
@@ -1698,9 +1688,19 @@ mod tests {
 
     #[test]
     fn a_live_writer_is_asked_without_a_quorum_round_and_a_redirect_ends_no_awake_due() {
-        assert_eq!(awake_standing(NamedWriter::Live), AwakeStanding::Act(AwakeAct::Ask));
+        assert_eq!(awake_standing(NamedWriter::Live), AwakeStanding::Ask);
         assert_eq!(woken(Outcome::Redirect { writer: [4; 32] }), Some(FireOutcome::NotYet));
         assert_eq!(woken(Outcome::Writing { db: Db(Uuid::from_u128(1)) }), None);
+    }
+
+    #[test]
+    fn a_settled_absence_wakes_over_the_exact_writer_that_was_read() {
+        let db = rtdb_log::memory::named("c1", "p1").db(Uuid::from_u128(101));
+        let subject = HotWriter::named(
+            db, 6, logkeeper_contract::SegmentId(9), [4; 32], rtdb_store::register::NodeId::new("absent-writer"),
+        );
+        let absence = WriterAbsence::certified_miss(subject, 12);
+        assert_eq!(awake_standing(NamedWriter::Absent(absence.clone())), AwakeStanding::Wake(absence));
     }
 
     #[test]

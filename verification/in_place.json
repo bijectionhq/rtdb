@@ -12080,6 +12080,7 @@
         "rtdb_cell::maintenance::wait_step::wait_taken_along": "rust/crates/cell/src/maintenance/wait_step.rs",
         "rtdb_cell::node_dues::drop_due_step::drop_due": "rust/crates/cell/src/node_dues/drop_due_step.rs",
         "rtdb_cell::node_dues::node_dues_step::archive_owes_collection": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+        "rtdb_cell::node_dues::node_dues_step::awake_dispatch": "rust/crates/cell/src/node_dues/node_dues_step.rs",
         "rtdb_cell::node_dues::node_dues_step::classify_standing_head": "rust/crates/cell/src/node_dues/node_dues_step.rs",
         "rtdb_cell::node_dues::node_dues_step::destroy_late_result_action": "rust/crates/cell/src/node_dues/node_dues_step.rs",
         "rtdb_cell::node_dues::node_dues_step::dispose_waited_since": "rust/crates/cell/src/node_dues/node_dues_step.rs",
@@ -19242,6 +19243,24 @@
           "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
           "find": "    is_pending || (is_reviewed && (has_windows || settled_below_position))\n}",
           "replace": "    is_reviewed && (has_windows || settled_below_position)\n}"
+        },
+        "w9_dues_awake_live_fenced": {
+          "function": "rtdb_cell::node_dues::node_dues_step::awake_dispatch",
+          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "find": "        WriterRead::Live => AwakeStanding::Ask,",
+          "replace": "        WriterRead::Live => AwakeStanding::ProveFence,"
+        },
+        "w9_dues_awake_absence_lost": {
+          "function": "rtdb_cell::node_dues::node_dues_step::awake_dispatch",
+          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "find": "        WriterRead::Absent(absence) => AwakeStanding::Wake(absence),",
+          "replace": "        WriterRead::Absent(absence) => AwakeStanding::ProveFence,"
+        },
+        "w9_dues_awake_unknown_asked": {
+          "function": "rtdb_cell::node_dues::node_dues_step::awake_dispatch",
+          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "find": "        WriterRead::Unknown => AwakeStanding::ProveFence,",
+          "replace": "        WriterRead::Unknown => AwakeStanding::Ask,"
         },
         "w9_dues_classify_head_parks_as_hot": {
           "function": "rtdb_cell::node_dues::node_dues_step::classify_standing_head",

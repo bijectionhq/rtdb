@@ -5510,18 +5510,20 @@ class ControlPlaneShellTests(ShellCase):
              "NamedWriter::Live | NamedWriter::Unknown => WakeBasis::Ordinary,",
              "NamedWriter::Live => WakeBasis::Ordinary,\n            NamedWriter::Unknown => WakeBasis::Reevaluate,"),
             ("the awake timer fences another node's writer only on its settled exact absence and retries an unresolved one (PC-D37 slice 3)",
-             "NamedWriter::Unknown => AwakeStanding::ProveFence,",
-             "NamedWriter::Unknown => AwakeStanding::Act(AwakeAct::Wake(WakeBasis::Reevaluate)),"),
+             "Some(AwakeAct::Wake(WakeBasis::Absent(absence)))", "Some(AwakeAct::Wake(WakeBasis::Reevaluate))"),
+            ("the awake timer fences another node's writer only on its settled exact absence and retries an unresolved one (PC-D37 slice 3)",
+             "NamedWriter::Unknown => WriterRead::Unknown,",
+             "NamedWriter::Unknown => WriterRead::Live,"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
     def test_awake_redirects_to_a_live_writer_before_any_quorum_fence_round(self):
         live = "the awake timer asks a writer live at read start to settle its hold lease before any quorum-fence round, and a redirect ends nothing (PC-D37 live redirect)"
         for original, mutant in (
-            ("NamedWriter::Live => AwakeStanding::Act(AwakeAct::Ask),",
-             "NamedWriter::Live => AwakeStanding::ProveFence,"),
+            ("NamedWriter::Live => WriterRead::Live,",
+             "NamedWriter::Live => WriterRead::Unknown,"),
             ("Outcome::Redirect { .. } => Some(FireOutcome::NotYet),", "Outcome::Redirect { .. } => Some(FireOutcome::Done),"),
-            ("AwakeStanding::Act(act) => Some(act),", "AwakeStanding::Act(_) => None,"),
+            ("AwakeStanding::Ask => Some(AwakeAct::Ask),", "AwakeStanding::Ask => None,"),
         ):
             self.check_rejected_replacements("tenure-fences", live, original, (mutant,))
 

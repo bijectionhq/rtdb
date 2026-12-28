@@ -2365,11 +2365,14 @@ The selftest controls follow `19f593963f`, which split out `rtdb-index-witness` 
 
 ## PC-D37 awake live redirect before the quorum fence
 
-| Prior law | Disposition | Binding and mutation controls |
+The `tenure-fences` rules bind the exact membership read to `awake_standing` and the resulting action to `awake_basis`.
+The `w9_cilq_steps` area and the in-place cell manifest require `node_dues_step::awake_dispatch` and challenge all three cases.
+
+| Writer at the exact read | Contract | Shell binding |
 | --- | --- | --- |
-| The awake timer redirects to a live writer and answers Done without a fence (marked GONE BY DESIGN under `985019ab05`). | RESTORED, reversing that entry. The awake due first takes the exact standing read; a writer whose own advertisement lease was live at read start is reevaluated, its wake redirects and the due answers Done with no quorum-fence round. | `tenure-fences.json` "the awake timer redirects to a writer live at read start and answers Done before any quorum-fence round (PC-D37 live redirect)" binds `awake_standing`'s Live arm, `woken`'s Redirect → Done arm and `awake_basis` acting on the settled standing before any round. Mutants: Live proving a fence, a redirect answering NotYet, and a settled standing dropped. |
-| The awake timer recovers a live member's writer only over a certified quorum fence of its own segment and retries an unknown round. | Rebound, not weakened: the quorum-fence round is now reached only from a standing neither live nor settled absent (`AwakeStanding::ProveFence`), with the same certificate, segment and exact-revision checks. Renamed "recovers a writer neither live nor settled absent". | `tenure-fences.json`; the four existing mutants are unchanged. |
-| The awake timer fences another node's writer only on its settled exact absence and retries an unresolved one. | Preserved, rebound to `AwakeStanding::Act` and `woken`. | The Unknown mutant now reevaluates instead of proving a fence. |
+| Live | Ask the writer without a quorum round. | The writer is asked to settle the hold lease. A redirected wake returns `NotYet`. |
+| Settled absent | Wake with the original absence evidence. | Trace the nomination and pass that evidence to `WakeBasis::Absent`. |
+| Unresolved | Request a quorum fence. | Only a certificate for the bound segment permits recovery over the exact predecessor. An unknown round leaves the due to retry. |
 
 ## Redundant shell retirement
 

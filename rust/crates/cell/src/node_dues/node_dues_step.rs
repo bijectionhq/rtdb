@@ -8,6 +8,37 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Exact advertisement read for the writer bound to the open head.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum WriterRead<A> {
+    Live,
+    Absent(A),
+    Unknown,
+}
+
+/// Only a settled absence supplies evidence for a wake.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum AwakeStanding<A> {
+    Ask,
+    Wake(A),
+    ProveFence,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Ask) <==> (read is Live),
+        (out is ProveFence) <==> (read is Unknown),
+        (read is Absent) ==> out == AwakeStanding::Wake(read->Absent_0),
+))]
+pub(super) fn awake_dispatch<A>(read: WriterRead<A>) -> AwakeStanding<A> {
+    match read {
+        WriterRead::Live => AwakeStanding::Ask,
+        WriterRead::Absent(absence) => AwakeStanding::Wake(absence),
+        WriterRead::Unknown => AwakeStanding::ProveFence,
+    }
+}
+
 /// Tag of a `Standing` variant for `NodeDueExecutor::classify_head`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
