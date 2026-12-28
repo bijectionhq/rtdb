@@ -1,6 +1,7 @@
 {
   "summary": "Login headers, flat join chains, spatial arguments, query CPU windows, read-token widths and seed-tree partitioning.",
   "caller_sources": [
+    "rust/crates/grpc/src/admission.rs",
     "rust/crates/grpc/src/login.rs",
     "rust/crates/query-operators/src/join_storage.rs",
     "rust/crates/query-operators/src/vectorized_join.rs",
@@ -17,6 +18,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::login_step::credential_scheme": "rust/crates/grpc/src/login_step.rs",
+    "proof::login_step::bearer_route": "rust/crates/grpc/src/login_step.rs",
     "proof::vectorized_join_step::hash_chain": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
     "proof::login_step::header_count": "rust/crates/grpc/src/login_step.rs",
     "proof::login_step::has_identity": "rust/crates/grpc/src/login_step.rs",
@@ -84,6 +87,57 @@
     "proof::laws::cached_objects_have_a_bucket": "verification/verus/w20_c18_steps/laws.rs"
   },
   "controls": {
+    "grpc_bearer_cannot_skip_listener": {
+      "defect": "Claims a permitted transport can check a bearer without an issuer.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c18_steps/laws.rs",
+          "find": "is Check <==> issuer is Some,",
+          "replace": "is Check <==> issuer is None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c18_steps/laws.rs",
+          "function": "bearer_cannot_skip_listener",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grpc_credential_scheme": {
+      "defect": "Treats an unrecognized scheme as a bearer token.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "find": "None => Scheme::Unsupported,",
+          "replace": "None => Scheme::Bearer,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "function": "credential_scheme",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grpc_bearer_route": {
+      "defect": "Reports a missing issuer instead of preserving the transport refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "find": "return BearerRoute::Refused(error);",
+          "replace": "return BearerRoute::MissingIssuer;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "function": "bearer_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "envelope_full_turn": {
       "defect": "Collapse a full turn when both endpoints have the same direction.",
       "mutate": [

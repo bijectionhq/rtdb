@@ -4,6 +4,8 @@
 #[path = "login_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod login_step;
+pub(super) use login_step::{BearerRoute, bearer_route};
+use login_step::{Pair, Scheme};
 
 use std::{future::Future, net::{IpAddr, Ipv6Addr, SocketAddr}, sync::Arc};
 
@@ -59,17 +61,20 @@ impl<'a> Credentials<'a> {
             Some((scheme, value)) => (scheme, value.trim()),
             None => (trimmed, ""),
         };
-        match login_step::pair_scheme(scheme.eq_ignore_ascii_case("basic"), scheme.eq_ignore_ascii_case("client")) {
-            Some(login_step::Pair::Basic) => {
+        match login_step::credential_scheme(
+            scheme.eq_ignore_ascii_case("basic"), scheme.eq_ignore_ascii_case("client"),
+            scheme.eq_ignore_ascii_case("bearer"), encoded.len(),
+        ) {
+            Scheme::Pair(Pair::Basic) => {
                 let (user, secret) = decode_pair(encoded, "Basic")?;
                 Ok(Self::Basic { raw, user, secret })
             }
-            Some(login_step::Pair::Client) => {
+            Scheme::Pair(Pair::Client) => {
                 let (id, secret) = decode_pair(encoded, "Client")?;
                 Ok(Self::Client { raw, id, secret })
             }
-            None if login_step::accept_bearer(scheme.eq_ignore_ascii_case("bearer"), encoded.len()) => Ok(Self::Bearer(encoded)),
-            None => Err(unauthenticated("unsupported authorization scheme")),
+            Scheme::Bearer => Ok(Self::Bearer(encoded)),
+            Scheme::Unsupported => Err(unauthenticated("unsupported authorization scheme")),
         }
     }
 
@@ -232,6 +237,18 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn a_bearer_needs_a_token_and_a_permitted_transport_before_issuer_selection() {
+        assert!(Credentials::from_header("Bearer    ").is_err());
+        assert!(Credentials::from_header("Unknown token").is_err());
+        assert_eq!(Credentials::from_header("  bEaReR token ").unwrap().bearer(), Some("token"));
+        for issuer in [None, Some(7)] {
+            assert!(matches!(bearer_route(Err(3), issuer), BearerRoute::Refused(3)));
+        }
+        assert!(matches!(bearer_route::<u8, u8>(Ok(()), None), BearerRoute::MissingIssuer));
+        assert!(matches!(bearer_route::<u8, u8>(Ok(()), Some(7)), BearerRoute::Check(7)));
+    }
 
     #[test]
     fn verifiable_credentials_keep_their_raw_header() {

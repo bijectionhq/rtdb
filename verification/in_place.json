@@ -55019,6 +55019,8 @@
         "rtdb_grpc::egress::egress_step::unread": "rust/crates/grpc/src/egress_step.rs",
         "rtdb_grpc::egress::egress_step::waits_for_client": "rust/crates/grpc/src/egress_step.rs",
         "rtdb_grpc::login::login_step::accept_bearer": "rust/crates/grpc/src/login_step.rs",
+        "rtdb_grpc::login::login_step::bearer_route": "rust/crates/grpc/src/login_step.rs",
+        "rtdb_grpc::login::login_step::credential_scheme": "rust/crates/grpc/src/login_step.rs",
         "rtdb_grpc::login::login_step::has_identity": "rust/crates/grpc/src/login_step.rs",
         "rtdb_grpc::login::login_step::header_count": "rust/crates/grpc/src/login_step.rs",
         "rtdb_grpc::login::login_step::pair_scheme": "rust/crates/grpc/src/login_step.rs",
@@ -55095,11 +55097,23 @@
           "find": "else { (size, completed) }",
           "replace": "else { (size, false) }"
         },
+        "grpc_bearer_route": {
+          "function": "rtdb_grpc::login::login_step::bearer_route",
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "find": "return BearerRoute::Refused(error);",
+          "replace": "return BearerRoute::MissingIssuer;"
+        },
         "grpc_charge_for": {
           "function": "rtdb_grpc::request_body::request_body_step::charge_for",
           "file": "rust/crates/grpc/src/request_body_step.rs",
           "find": "if was_large == large => Charge::Settle(held)",
           "replace": "if was_large != large => Charge::Settle(held)"
+        },
+        "grpc_credential_scheme": {
+          "function": "rtdb_grpc::login::login_step::credential_scheme",
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "find": "None => Scheme::Unsupported,",
+          "replace": "None => Scheme::Bearer,"
         },
         "grpc_cross_pool_path_refused": {
           "function": "rtdb_grpc::router::router_step::cross_pool_path_refused",

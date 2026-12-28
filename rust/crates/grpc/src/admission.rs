@@ -395,12 +395,11 @@ impl AdmissionLayer {
         let inner = &self.0;
         let peer = origin.remote.map(|address| address.ip().to_string());
         match &credentials {
-            Credentials::Bearer(token) => {
-                origin.listener.require_secret_transport().map_err(login::auth_error)?;
-                inner.bearers.as_ref()
-                .ok_or_else(|| login::unauthenticated("No database issuer configured"))?
-                    .admit(token.as_bytes(), inner.wall.now()).await.map_err(login::auth_error)
-            }
+            Credentials::Bearer(token) => match login::bearer_route(origin.listener.require_secret_transport(), inner.bearers.as_ref()) {
+                login::BearerRoute::Refused(error) => Err(login::auth_error(error)),
+                login::BearerRoute::MissingIssuer => Err(login::unauthenticated("No database issuer configured")),
+                login::BearerRoute::Check(issuer) => issuer.admit(token.as_bytes(), inner.wall.now()).await.map_err(login::auth_error),
+            },
             Credentials::None => inner.authenticator.admit_certificate(origin.proof).map_err(login::auth_error),
             _ => login::configured(&inner.authenticator, origin.listener, &credentials, peer.as_deref(), "gRPC").await,
         }

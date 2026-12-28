@@ -19867,7 +19867,7 @@ rust/crates/grpc/src/admission.rs	full	shell	encodes the concurrent-call limit a
 rust/crates/grpc/src/admission.rs	header_space	shell	folds header_bytes over the headers
 rust/crates/grpc/src/admission.rs	identified	shell	takes and drops the pending permit and memory reservation under their shared lock
 rust/crates/grpc/src/admission.rs	initial_place	shell	binds seat and watch_refused to the listener memory scopes, semaphore and capacity check
-rust/crates/grpc/src/admission.rs	log_in	shell	dispatches to bearer admission over secret transport, certificate admission or configured login
+rust/crates/grpc/src/admission.rs	log_in	shell	Passes the transport result and issuer to bearer_route, checks the token only on Check and delegates other logins to certificate or configured admission.
 rust/crates/grpc/src/admission.rs	memory_refused	shell	names the refusal of the watch scope where is_watch says so
 rust/crates/grpc/src/admission.rs	nameless	shell	tries the public semaphore and reports its connection overload
 rust/crates/grpc/src/admission.rs	nameless_place	shell	takes a place of the public calls where is_stranger says so
@@ -19912,7 +19912,7 @@ rust/crates/grpc/src/login.rs	basic_login	shell	invokes the selected trust or pa
 rust/crates/grpc/src/login.rs	bearer	shell	borrows the bearer token if present
 rust/crates/grpc/src/login.rs	configured	shell	passes the listener outcome to configured admission
 rust/crates/grpc/src/login.rs	decode_pair	shell	decodes base64 and UTF-8, splits once and checks has_identity before wrapping the secrets
-rust/crates/grpc/src/login.rs	from_header	shell	trims the wire fields and decodes the pair or bearer selected by login_step
+rust/crates/grpc/src/login.rs	from_header	shell	Splits the header and decodes the pair or borrows the token selected by credential_scheme.
 rust/crates/grpc/src/login.rs	outcome	shell	dispatches to listener trust, basic_login or client credentials and refuses unknown bearer sessions
 rust/crates/grpc/src/login.rs	parse	shell	validates header text and delegates scheme selection to from_header
 rust/crates/grpc/src/login.rs	raw	shell	borrows the original header of either verifiable credential

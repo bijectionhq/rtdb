@@ -5,11 +5,10 @@ use vstd::prelude::*;
 
 verus! {
 
-proof fn bearer_cannot_skip_listener(chain: bool, bytes: usize)
-    requires login_step::token(true, bytes),
+proof fn bearer_cannot_skip_listener<T, E>(issuer: Option<T>, refusal: E)
     ensures
-        login_step::paired(false, false) is None,
-        !login_step::without_rule(chain, login_step::token(true, bytes)),
+        login_step::bearer_decision(Err(refusal), issuer) == login_step::BearerRoute::Refused(refusal),
+        login_step::bearer_decision::<T, E>(Ok(()), issuer) is Check <==> issuer is Some,
 {
 }
 
