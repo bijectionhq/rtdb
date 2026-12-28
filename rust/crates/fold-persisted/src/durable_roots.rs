@@ -62,6 +62,7 @@ mod durable_roots_w40_step;
 #[path = "durable_roots_w50_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod durable_roots_w50_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 
 pub use fetch::{ParentRoots, StoredRoots};
