@@ -70,6 +70,7 @@ theorem link_same_group (previous : Option Nat) (incoming : Nat) :
 #print axioms FeedPage.Assembly.resume_owed
 #print axioms FeedPage.Assembly.transition_after_resume
 #print axioms FeedPage.Assembly.stopped_prefix
+#print axioms FeedPage.Assembly.stopped_transition
 
 theorem link_open_window (after through head count : Nat) :
     open_window after through head count ↔ FeedPage.Assembly.openWindow after through head count := by

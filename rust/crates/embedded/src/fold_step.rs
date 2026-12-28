@@ -105,6 +105,22 @@ pub(crate) fn continues_group(prior: Option<u64>, at: u64) -> bool {
     prior == Some(at)
 }
 
+/// Where the page ends if the next selected delivery does not fit.
+pub(crate) enum GroupBoundary { Empty, Complete(u64), Partial }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Empty) <==> (previous is None),
+    (out is Partial) <==> same_group(previous, incoming),
+    out matches GroupBoundary::Complete(last) ==> previous == Some(last) && last != incoming,
+))]
+pub(crate) fn group_boundary(previous: Option<u64>, incoming: u64) -> GroupBoundary {
+    match previous {
+        None => GroupBoundary::Empty,
+        Some(_) if continues_group(previous, incoming) => GroupBoundary::Partial,
+        Some(last) => GroupBoundary::Complete(last),
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (same && visible && !masked && resume_skip(at, start, ordinal) == 0)))]
 pub(crate) fn transition_allowed(same: bool, visible: bool, masked: bool, at: u64, start: u64, ordinal: u64) -> bool {
     same && visible && !masked && (ordinal == 0 || at != start)

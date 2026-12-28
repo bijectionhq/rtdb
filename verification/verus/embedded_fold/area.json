@@ -30,6 +30,7 @@
     "proof::fold_step::is_genesis": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::successor": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::continues_group": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::group_boundary": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::transition_allowed": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::project_touch": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::named_touch": "rust/crates/embedded/src/fold_step.rs",
@@ -263,6 +264,23 @@
         {
           "file": "rust/crates/embedded/src/fold_step.rs",
           "function": "continues_group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_group_boundary": {
+      "defect": "Releases a commit even though the next delivery belongs to it.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "Some(_) if continues_group(previous, incoming) => GroupBoundary::Partial",
+          "replace": "Some(_) if continues_group(previous, incoming) => GroupBoundary::Complete(incoming)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "group_boundary",
           "category": "postcondition not satisfied"
         }
       ]

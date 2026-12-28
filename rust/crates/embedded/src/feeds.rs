@@ -1,6 +1,6 @@
 //! Convert the core change stream to native receipts at the embedded API boundary.
 use std::{collections::BTreeMap, num::NonZeroU64};
-use crate::fold_step;
+use crate::fold_step::{self, GroupBoundary};
 
 use rtdb_adapter_feeds::{
     feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, MissedRestores,
@@ -136,9 +136,10 @@ impl PageBuilder<'_> {
 
     fn push(&mut self, touch: &AdapterTouch, receipt: ChangeReceipt, selected: Selected) -> Result<bool> {
         let Selected { change, replaced } = selected;
-        let new_group = !fold_step::continues_group(self.groups.last().map(|last| last.at.0), touch.at);
+        let boundary = fold_step::group_boundary(self.groups.last().map(|last| last.at.0), touch.at);
+        let new_group = !matches!(boundary, GroupBoundary::Partial);
         if !self.budget.reserve(self.groups.len() + usize::from(new_group), change_bytes(&change)) {
-            self.stop_before(new_group)?;
+            self.stop_before(boundary)?;
             return Ok(false);
         }
         if new_group { self.groups.push(ChangeGroup { at: Version(touch.at), events: vec![] }); }
@@ -152,15 +153,17 @@ impl PageBuilder<'_> {
         Ok(true)
     }
 
-    fn stop_before(&mut self, new_group: bool) -> Result<()> {
-        let last = self.groups.last_mut().ok_or_else(|| Anomaly::overloaded(
-            rtdb_value::error::Overload::ChangeFeedBytes, "A change exceeds the native page byte limit",
-        ))?;
-        self.next = if new_group {
-            ChangeCursor::Commit(last.at)
-        } else {
-            for event in &mut last.events { event.transition = None; }
-            last.events.last().ok_or_else(invalid)?.receipt.cursor()
+    fn stop_before(&mut self, boundary: GroupBoundary) -> Result<()> {
+        self.next = match boundary {
+            GroupBoundary::Empty => return Err(Anomaly::overloaded(
+                rtdb_value::error::Overload::ChangeFeedBytes, "A change exceeds the native page byte limit",
+            )),
+            GroupBoundary::Complete(last) => ChangeCursor::Commit(Version(last)),
+            GroupBoundary::Partial => {
+                let last = self.groups.last_mut().ok_or_else(invalid)?;
+                for event in &mut last.events { event.transition = None; }
+                last.events.last().ok_or_else(invalid)?.receipt.cursor()
+            }
         };
         Ok(())
     }
@@ -168,7 +171,14 @@ impl PageBuilder<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::fold_step;
+    use super::{GroupBoundary, fold_step};
+
+    #[test]
+    fn a_full_page_can_release_only_a_completed_group() {
+        assert!(matches!(fold_step::group_boundary(None, 5), GroupBoundary::Empty));
+        assert!(matches!(fold_step::group_boundary(Some(5), 5), GroupBoundary::Partial));
+        assert!(matches!(fold_step::group_boundary(Some(5), 9), GroupBoundary::Complete(5)));
+    }
 
     #[test]
     fn a_partial_commit_restarts_the_scan_without_reissuing_transitions() {

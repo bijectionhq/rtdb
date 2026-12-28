@@ -212,6 +212,13 @@ theorem stopped_prefix (last incoming : Nat) :
     toldThrough last (decide (last = incoming)) last ↔ ¬ sameGroup (some last) incoming := by
   simp [toldThrough, needsDrain, sameGroup]
 
+/-- At an embedded page boundary, the first omitted delivery can start a fresh transition
+exactly when the previous page completed its last commit. -/
+theorem stopped_transition (last incoming ordinal : Nat) (positive : ordinal ≠ 0) :
+    toldThrough last (decide (last = incoming)) last ↔ resumeSkip incoming last ordinal = 0 := by
+  rw [stopped_prefix, transition_after_resume]
+  simp [sameGroup, positive, eq_comm]
+
 /-- Test the worst remaining event at each version. At the current
 version it can still lie beyond the cursor exactly for a partial group. -/
 theorem told_iff_no_delivery_owed (position observed : Nat) (inside : Bool) :
