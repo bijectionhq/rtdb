@@ -2311,7 +2311,7 @@ The table says what is registered. A run record says what passed.
 | [`w43_a01_steps`](../verus/w43_a01_steps/area.json) | 11 | 5 | `rust/crates/fold-persisted/src/catalog/pages/section_sizes_w43_step.rs`, `rust/crates/fold-persisted/src/persisted/timeseries_store/revisions_w43_step.rs`, `rust/crates/typed-memory/src/memory/purge_w43_step.rs` |
 | [`w43_a02_steps`](../verus/w43_a02_steps/area.json) | 16 | 12 | `rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs` |
 | [`w43_a03_steps`](../verus/w43_a03_steps/area.json) | 11 | 6 | `rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs`, `rust/crates/typed-engine/src/read/read_w43_step.rs` |
-| [`w43_a04_steps`](../verus/w43_a04_steps/area.json) | 6 | 3 | `rust/crates/cell-registers/src/standing/standing_w43_step.rs`, `rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs` |
+| [`w43_a04_steps`](../verus/w43_a04_steps/area.json) | 12 | 9 | `rust/crates/cell-registers/src/standing/standing_w43_step.rs`, `rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs` |
 | [`w43_a05_steps`](../verus/w43_a05_steps/area.json) | 6 | 6 | `rust/crates/value/src/extension.rs`, `rust/crates/value/src/extension_w43_step.rs` |
 | [`w43_a06_steps`](../verus/w43_a06_steps/area.json) | 7 | 3 | `rust/crates/typed-memory/src/memory/feeds/feeds_w43_step.rs` |
 | [`w43_a08_steps`](../verus/w43_a08_steps/area.json) | 4 | 2 | `rust/crates/pool-feed/src/pool_feed_w43_step.rs`, `rust/crates/recovery-proof/src/cell/cell_w43_step.rs` |

@@ -81,6 +81,99 @@ pub(super) fn single_record(s: Shape) -> bool {
     )
 }
 
+/// The wire decoder supplies the checked power-of-two rounding of the item count.
+/// Small nonempty vectors start with four slots.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as int == {
+        let slots = if count == 0 { 0int } else if count <= 4 { 4int }
+            else { match rounded { Some(n) => n as int, None => usize::MAX as int } };
+        if slots * width > usize::MAX { usize::MAX as int } else { slots * width }
+    },
+))]
+pub(super) fn vector_charge(count: usize, rounded: Option<usize>, width: usize) -> usize {
+    let slots = if count == 0 { 0 } else if count <= 4 { 4 } else {
+        match rounded { Some(n) => n, None => usize::MAX }
+    };
+    slots.saturating_mul(width)
+}
+
+/// A push into spare capacity must not replace the scratch reservation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> before < after,
+    out matches Some(extra) ==> extra > 0 && before + extra == after,
+))]
+pub(super) fn additional_bytes(before: usize, after: usize) -> Option<usize> {
+    if after > before { Some(after - before) } else { None }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Payload {
+    Table,
+    Series,
+    Event,
+    Marks,
+    Time,
+    Other,
+}
+
+/// Length-delimited fields that expand a repeated top-level manifest field.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Table <==> tag == 1,
+    out is Series <==> tag == 2,
+    out is Event <==> tag == 9,
+    out is Marks <==> tag == 11,
+    out is Time <==> tag == 12,
+    out is Other <==> tag != 1 && tag != 2 && tag != 9 && tag != 11 && tag != 12,
+))]
+pub(super) fn payload(tag: u32) -> Payload {
+    match tag {
+        1 => Payload::Table,
+        2 => Payload::Series,
+        9 => Payload::Event,
+        11 => Payload::Marks,
+        12 => Payload::Time,
+        _ => Payload::Other,
+    }
+}
+
+/// A second block in a SeriesEntry must be refused before allocation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> seen && tag == 5,
+    out matches Some(next) ==> next == (seen || tag == 5),
+))]
+pub(super) fn observe_block(seen: bool, tag: u32) -> Option<bool> {
+    if tag != 5 { Some(seen) } else if seen { None } else { Some(true) }
+}
+
+/// A stored block needs the series and block entries both during assembly and in the index.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 as int == if 2 * (series + block) > usize::MAX { usize::MAX as int } else { 2 * (series + block) },
+    out.1 as int == if series + block > usize::MAX { usize::MAX as int } else { series + block },
+))]
+pub(super) fn block_allocation(series: usize, block: usize) -> (usize, usize) {
+    let width = series.saturating_add(block);
+    (width.saturating_mul(2), width)
+}
+
+/// The index keeps the payload and vector growth.
+/// Only the current record needs a second encoding and the decoder's four slots.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match entry {
+        None => out == (raw, raw),
+        Some((growth, width)) => {
+            &&& out.0 as int == if raw + growth > usize::MAX { usize::MAX as int } else { raw + growth }
+            &&& out.1 as int == if raw + 4 * width > usize::MAX { usize::MAX as int } else { raw + 4 * width }
+        },
+    },
+))]
+pub(super) fn record_charge(raw: usize, entry: Option<(usize, usize)>) -> (usize, usize) {
+    match entry {
+        None => (raw, raw),
+        Some((growth, width)) => (raw.saturating_add(growth), raw.saturating_add(width.saturating_mul(4))),
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::{Header, HeaderEdit, Shape, header_edit, single_record};

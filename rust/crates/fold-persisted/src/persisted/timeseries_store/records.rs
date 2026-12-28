@@ -6,7 +6,10 @@ use sha2::{Digest as _, Sha256};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod records_w43_step;
-use records_w43_step::{Header, HeaderEdit, Shape, header_edit, single_record};
+use records_w43_step::{
+    Header, HeaderEdit, Payload, Shape, additional_bytes, block_allocation, header_edit, observe_block,
+    payload, record_charge, single_record, vector_charge,
+};
 
 type Digest = [u8; 32];
 
@@ -164,18 +167,20 @@ fn fields(mut raw: &[u8], mut visit: impl FnMut(u32, &[u8]) -> Result<()>) -> Re
 /// Prost pushes one element at a time. Include the spare slots of the
 /// growing vector, including its initial allocation for short lists.
 pub(super) fn repeated_bytes<T>(count: usize) -> usize {
-    if count == 0 { return 0; }
-    count.max(4).checked_next_power_of_two().unwrap_or(usize::MAX).saturating_mul(size_of::<T>())
+    vector_charge(count, count.checked_next_power_of_two(), size_of::<T>())
+}
+
+fn growth<T>(count: usize) -> Option<usize> {
+    additional_bytes(repeated_bytes::<T>(count), repeated_bytes::<T>(count + 1))
 }
 
 /// Follow a schema path, counting across every occurrence of an enclosing
 /// message because prost can merge several occurrences into the same field.
 fn repeated<T>(raw: &[u8], path: &[u32], count: &mut usize, budget: &mut DecodeBudget<'_>) -> Result<()> {
     let Some((&wanted, rest)) = path.split_first() else {
-        let before = repeated_bytes::<T>(*count);
+        let extra = growth::<T>(*count);
         *count += 1;
-        let after = repeated_bytes::<T>(*count);
-        if after > before { budget.charge(after - before, 0)?; }
+        if let Some(bytes) = extra { budget.charge(bytes, 0)?; }
         return Ok(());
     };
     fields(raw, |tag, bytes| {
@@ -184,46 +189,44 @@ fn repeated<T>(raw: &[u8], path: &[u32], count: &mut usize, budget: &mut DecodeB
     })
 }
 
-/// An address carries at most one top-level entry and one block. Bound
-/// those before prost runs and admit every growing list inside the entry.
+fn entry_size<T>(entries: &[T]) -> (usize, usize) {
+    (growth::<T>(entries.len()).unwrap_or(0), size_of::<T>())
+}
+
+fn block_size(bytes: &[u8]) -> Result<(usize, usize)> {
+    let mut seen = false;
+    fields(bytes, |tag, _| {
+        seen = observe_block(seen, tag).ok_or_else(|| invalid("Expected one series block per catalog record"))?;
+        Ok(())
+    })?;
+    Ok(block_allocation(size_of::<manifest_wire::SeriesEntry>(), size_of::<manifest_wire::BlockEntry>()))
+}
+
+/// An address carries at most one top-level entry and one block.
+/// Bound those before prost runs and admit every growing list inside the entry.
 fn admit_record(records: &SeriesRecords, raw: &[u8], budget: &mut DecodeBudget<'_>) -> Result<()> {
-    fn growth<T>(entries: &[T]) -> usize {
-        repeated_bytes::<T>(entries.len() + 1) - repeated_bytes::<T>(entries.len())
-    }
     let mut entry = None;
     fields(raw, |tag, bytes| {
-        let sizes = match tag {
-            1 => (growth(&records.tables), size_of::<manifest_wire::TableName>()),
-            2 => {
-                let mut block = false;
-                fields(bytes, |tag, _| {
-                    if tag == 5 && std::mem::replace(&mut block, true) {
-                        return Err(invalid("Expected one series block per catalog record"));
-                    }
-                    Ok(())
-                })?;
-                let width = size_of::<manifest_wire::SeriesEntry>() + size_of::<manifest_wire::BlockEntry>();
-                (2 * width, width)
-            }
-            9 => {
+        let sizes = match payload(tag) {
+            Payload::Table => entry_size(&records.tables),
+            Payload::Series => block_size(bytes)?,
+            Payload::Event => {
                 // FeedEdit.edit -> InstantSeriesEdit.put -> Sample.units.
                 repeated::<Vec<u8>>(bytes, &[3, 4, 4], &mut 0, budget)?;
-                (growth(&records.events), size_of::<manifest_wire::FeedEdit>())
+                entry_size(&records.events)
             }
-            11 => {
+            Payload::Marks => {
                 repeated::<manifest_wire::EraseSpan>(bytes, &[4], &mut 0, budget)?;
-                (growth(&records.marks), size_of::<manifest_wire::ErasedTable>())
+                entry_size(&records.marks)
             }
-            12 => (growth(&records.times), size_of::<manifest_wire::EditTime>()),
-            _ => return Ok(()),
+            Payload::Time => entry_size(&records.times),
+            Payload::Other => return Ok(()),
         };
         if entry.replace(sizes).is_some() { return Err(invalid("Multiple series catalog entries")); }
         Ok(())
     })?;
-    // Payload fields move into the index. The single-entry protobuf vectors
-    // and canonical encoding only coexist with the current input record.
-    let (growth, width) = entry.unwrap_or_default();
-    budget.charge(raw.len().saturating_add(growth), raw.len().saturating_add(4 * width))
+    let (resident, scratch) = record_charge(raw.len(), entry);
+    budget.charge(resident, scratch)
 }
 
 fn decode_record(raw: &[u8]) -> Result<proto::InstantSeriesManifest> {
@@ -319,6 +322,25 @@ pub(super) fn encode_marks(table: &TableRef, marks: &EraseMarks) -> manifest_wir
 mod tests {
     use super::*;
     use rtdb_budget::{errors::MEMORY_BUDGET_EXCEEDED, memory::MemoryBudget};
+
+    #[test]
+    fn vector_charges_follow_allocations_and_cap_overflow() {
+        assert_eq!(repeated_bytes::<u64>(0), 0);
+        assert_eq!(growth::<u64>(0), Some(32));
+        assert_eq!(growth::<u64>(3), None);
+        assert_eq!(growth::<u64>(4), Some(32));
+        assert_eq!(growth::<u64>(8), Some(64));
+        assert_eq!(repeated_bytes::<u64>(usize::MAX), usize::MAX);
+        assert_eq!(record_charge(9, Some((64, 8))), (73, 41));
+        assert_eq!(record_charge(9, None), (9, 9));
+    }
+
+    #[test]
+    fn only_a_second_block_field_is_a_duplicate() {
+        assert_eq!(observe_block(false, 5), Some(true));
+        assert_eq!(observe_block(true, 4), Some(true));
+        assert_eq!(observe_block(true, 5), None);
+    }
 
     fn refused_before_decode(message: proto::InstantSeriesManifest) {
         let mut raw = message.encode_to_vec();

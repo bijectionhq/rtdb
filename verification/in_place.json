@@ -37213,6 +37213,12 @@
         "rtdb_fold_persisted::persisted::timeseries_store::budget::budget_w43_step::route_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::owed_end::ends_with": "rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::owed_end::settled": "rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::record_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::block_allocation": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::observe_block": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::payload": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::additional_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::vector_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::header_edit": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::single_record": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::revisions::revisions_w43_step::retire": "rust/crates/fold-persisted/src/persisted/timeseries_store/revisions_w43_step.rs",
@@ -37519,6 +37525,48 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "fold_series_record_charge": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::record_charge",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+          "find": "raw.saturating_add(width.saturating_mul(4))",
+          "replace": "raw.saturating_add(width.saturating_mul(3))",
+          "defect": "Reserves only three slots for the temporary record."
+        },
+        "fold_series_block_allocation": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::block_allocation",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+          "find": "(width.saturating_mul(2), width)",
+          "replace": "(width, width)",
+          "defect": "Omits the assembled copy of a series block."
+        },
+        "fold_series_observe_block": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::observe_block",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+          "find": "if tag != 5 { Some(seen) }",
+          "replace": "if tag != 5 { Some(false) }",
+          "defect": "Forgets a previous block after an intervening field."
+        },
+        "fold_series_payload": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::payload",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+          "find": "11 => Payload::Marks",
+          "replace": "11 => Payload::Time",
+          "defect": "Prices erase spans as edit times."
+        },
+        "fold_series_additional_bytes": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::additional_bytes",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+          "find": "if after > before { Some(after - before) }",
+          "replace": "if after >= before { Some(after - before) }",
+          "defect": "Replaces scratch even when no new slots are allocated."
+        },
+        "fold_series_vector_charge": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::vector_charge",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+          "find": "else if count <= 4 { 4 }",
+          "replace": "else if count <= 4 { 2 }",
+          "defect": "Undercharges the initial four slots."
+        },
         "fold_series_release_charge": {
           "function": "rtdb_fold_persisted::persisted::timeseries_store::store_step::release_charge",
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
