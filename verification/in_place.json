@@ -100510,7 +100510,7 @@
         "rtdb_tx::transact::refusal_label::declared": "rust/crates/tx/src/transact/refusal_label.rs",
         "rtdb_tx::transact::refusal_label::lookup": "rust/crates/tx/src/transact/refusal_label.rs",
         "rtdb_tx::transact::refusal_label::needs_details": "rust/crates/tx/src/transact/refusal_label.rs",
-        "rtdb_tx::transact::refusal_label::select": "rust/crates/tx/src/transact/refusal_label.rs",
+        "rtdb_tx::transact::refusal_label::canonical_tag": "rust/crates/tx/src/transact/refusal_label.rs",
         "rtdb_tx::transact::row_shown::shown": "rust/crates/tx/src/transact/row_shown.rs",
         "rtdb_tx::transact::row_step::RowStep::after": "rust/crates/tx/src/transact/row_step.rs",
         "rtdb_tx::transact::row_step::RowStep::at": "rust/crates/tx/src/transact/row_step.rs",

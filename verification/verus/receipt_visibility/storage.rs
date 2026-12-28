@@ -144,7 +144,7 @@ fn recorded_refusal(
     origin: recorded::Origin<'_>, fields: Fields, table: &[(i32, Code)],
     code: &Code, fallback: Option<i32>, consistent: bool, unknown: bool, details: Vec<u8>,
 ) {
-    let Some(tag) = refusal_label::select(table, code, fallback, consistent, unknown, None) else {
+    let Some(tag) = refusal_label::canonical_tag(table, code, fallback, consistent, unknown, None) else {
         assert(!consistent || unknown ||
             forall|t: i32| !#[trigger] refusal_label::declares(table@, *code, fallback, t));
         return;
@@ -170,7 +170,7 @@ fn recorded_refusal(
                 assert(one_code(*declared, *code));
                 refusal_label::one_label(table@, *code, *declared, fallback, tag);
             }
-            let checked = refusal_label::select(table, declared, fallback, consistent, unknown, Some(read));
+            let checked = refusal_label::canonical_tag(table, declared, fallback, consistent, unknown, Some(read));
             assert(checked == Some(tag));
         }
         None => {

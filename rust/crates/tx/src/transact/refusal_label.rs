@@ -159,7 +159,7 @@ fn declared(table: &[(i32, Code)], code: &Code) -> Option<i32> {
         forall|tag: i32| consistent && !unknown && #[trigger] declares(table@, *code, fallback, tag) &&
             (received is None || received == Some(tag)) ==> out == Some(tag),
 ))]
-pub(super) fn select(
+pub(super) fn canonical_tag(
     table: &[(i32, Code)], code: &Code, fallback: Option<i32>, consistent: bool, unknown: bool,
     received: Option<i32>,
 ) -> Option<i32> {

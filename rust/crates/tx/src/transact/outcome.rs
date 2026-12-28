@@ -367,7 +367,7 @@ fn refusal_code(error: &Anomaly, received: Option<i32>) -> Option<i32> {
         error.is_caller_error(), error.code.name == error.code.public_name(),
         proto::RecordedRefusalCode::ErasedUnit as i32, proto::RecordedRefusalCode::Kind as i32,
     );
-    refusal_label::select(
+    refusal_label::canonical_tag(
         REFUSAL_CODES, &error.code, fallback, error.code.kind == error.kind, error.prior_use_unknown(), received,
     )
 }

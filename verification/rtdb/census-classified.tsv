@@ -34935,11 +34935,11 @@ rust/crates/tx/src/transact/outcome.rs	count_group_message	shell	encodes one mes
 rust/crates/tx/src/transact/outcome.rs	count_group_of	shell	decodes one message and refuses it by a typed anomaly
 rust/crates/tx/src/transact/outcome.rs	decision	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	decode	shell	decodes one message and refuses it by a typed anomaly
-rust/crates/tx/src/transact/outcome.rs	decode_refusal	shell	decodes one message and refuses it by a typed anomaly
+rust/crates/tx/src/transact/outcome.rs	decode_refusal	shell	Decodes the wire tag and details, checks the declared detail before restoring its code, then asks refusal_code to validate the received tag.
 rust/crates/tx/src/transact/outcome.rs	effect	shell	encodes the row effects and hands any other to erase_kind
 rust/crates/tx/src/transact/outcome.rs	effect_of	shell	decodes the row effects and hands any other kind to erase_effect_of
 rust/crates/tx/src/transact/outcome.rs	encode	shell	encodes one message of the record family
-rust/crates/tx/src/transact/outcome.rs	encode_refusal	shell	encodes one message of the record family
+rust/crates/tx/src/transact/outcome.rs	encode_refusal	shell	Obtains a definite tag from refusal_code and serializes the anomaly as its details.
 rust/crates/tx/src/transact/outcome.rs	encode_tx	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	ended_labels_of	shell	wire fields refused as outcome_step says
 rust/crates/tx/src/transact/outcome.rs	erase_effect_of	shell	decodes the erase effects and hands any other kind to bound_effect_of
@@ -34953,13 +34953,13 @@ rust/crates/tx/src/transact/outcome.rs	kept_event	shell	encodes one message of t
 rust/crates/tx/src/transact/outcome.rs	kept_event_of	shell	decodes one message and refuses it by a typed anomaly
 rust/crates/tx/src/transact/outcome.rs	opens_again	shell	compares a value with its own round trip through the codec
 rust/crates/tx/src/transact/outcome.rs	outcome_of	shell	decodes one message and refuses it by a typed anomaly
-rust/crates/tx/src/transact/outcome.rs	receipt_of	shell	decodes one message and refuses it by a typed anomaly
+rust/crates/tx/src/transact/outcome.rs	receipt_of	shell	Splits the recorded origin and answer, reconstructs the cut and evidence, and calls check_adapter_receipt before returning the original receipt.
 rust/crates/tx/src/transact/outcome.rs	receipt_units_of	shell	decodes one message and refuses it by a typed anomaly
-rust/crates/tx/src/transact/outcome.rs	receipt_writer	shell	encodes one message of the record family
+rust/crates/tx/src/transact/outcome.rs	receipt_writer	shell	Binds the origin, decision, erasure and requested adapter evidence to one answer_writer::Writer for both length and encoding.
 rust/crates/tx/src/transact/outcome.rs	record_fields	shell	Requires the recorded request, checks minted units and projects the optional owner metadata and counted lists into TransactionRecord.
 rust/crates/tx/src/transact/outcome.rs	record_for_entry	shell	Encodes the batch without the separate owner sections and installs the fingerprint and the length-checked receipt.
 rust/crates/tx/src/transact/outcome.rs	record_plain_refusal	shell	encodes one message of the record family
-rust/crates/tx/src/transact/outcome.rs	refusal_code	shell	Passes the payload and kind comparisons to fallback_code before refusal_label::select checks the declared and received codes.
+rust/crates/tx/src/transact/outcome.rs	refusal_code	shell	Passes the payload and kind comparisons to fallback_code before refusal_label::canonical_tag checks the declared and received codes.
 rust/crates/tx/src/transact/outcome.rs	refuse_extensions	shell	wire fields refused as outcome_step says
 rust/crates/tx/src/transact/outcome.rs	trust_message	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	trust_of	shell	decodes one message and refuses it by a typed anomaly

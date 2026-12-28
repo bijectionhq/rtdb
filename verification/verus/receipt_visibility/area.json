@@ -217,7 +217,7 @@
     "proof::answer::open_decision": "rust/crates/tx/src/transact/answer.rs",
     "proof::refusal_label::lookup": "rust/crates/tx/src/transact/refusal_label.rs",
     "proof::refusal_label::declared": "rust/crates/tx/src/transact/refusal_label.rs",
-    "proof::refusal_label::select": "rust/crates/tx/src/transact/refusal_label.rs",
+    "proof::refusal_label::canonical_tag": "rust/crates/tx/src/transact/refusal_label.rs",
     "proof::refusal_label::canonical": "rust/crates/tx/src/transact/refusal_label.rs",
     "proof::refusal_label::needs_details": "rust/crates/tx/src/transact/refusal_label.rs",
     "proof::storage::recorded_refusal": "verification/verus/receipt_visibility/storage.rs",
@@ -2705,7 +2705,7 @@
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/refusal_label.rs",
-          "function": "select",
+          "function": "canonical_tag",
           "category": "postcondition not satisfied"
         }
       ]
@@ -2722,7 +2722,7 @@
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/refusal_label.rs",
-          "function": "select",
+          "function": "canonical_tag",
           "category": "postcondition not satisfied"
         }
       ]
@@ -2739,7 +2739,7 @@
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/refusal_label.rs",
-          "function": "select",
+          "function": "canonical_tag",
           "category": "postcondition not satisfied"
         }
       ]
@@ -2756,7 +2756,7 @@
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/refusal_label.rs",
-          "function": "select",
+          "function": "canonical_tag",
           "category": "postcondition not satisfied"
         }
       ]
@@ -2773,7 +2773,7 @@
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/refusal_label.rs",
-          "function": "select",
+          "function": "canonical_tag",
           "category": "postcondition not satisfied"
         }
       ]
@@ -2834,7 +2834,7 @@
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/refusal_label.rs",
-          "function": "select",
+          "function": "canonical_tag",
           "category": "postcondition not satisfied"
         }
       ]

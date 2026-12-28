@@ -1631,10 +1631,6 @@
       "model": "IdentityAndMembershipConcurrency",
       "test": "rust/crates/trust/src/trust_roots/signer_watch.rs::a_register_read_past_the_deadline_cannot_publish_roots"
     },
-    "rust/crates/tx/src/transact/outcome.rs::refusal_code": {
-      "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/tx/src/transact/outcome.rs::every_declared_receipted_refusal_preserves_its_code_and_context"
-    },
     "rust/crates/typed-memory/src/memory/source.rs::select_samples": {
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/typed-memory/src/memory/tests.rs::indexed_history_matches_scanned_windows_across_overwrites_and_gaps"
