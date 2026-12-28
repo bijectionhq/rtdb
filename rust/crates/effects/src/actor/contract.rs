@@ -54,10 +54,8 @@ verus! {
     pub trait Schedule<M, E, C: Law<M, E>> {
         fn next(&mut self, running: Ghost<Multiset<E>>) -> (out: (M, Ghost<Option<E>>))
             ensures
-                match out.1@ {
-                    None => C::arrives(out.0),
-                    Some(done) => running@.count(done) > 0 && C::answers(done, out.0),
-                };
+                out.1@ is None ==> C::arrives(out.0),
+                out.1@ matches Some(done) ==> running@.count(done) > 0 && C::answers(done, out.0);
     }
 
     /// The loop of `drive`, for any core, any schedule and any number of turns.
