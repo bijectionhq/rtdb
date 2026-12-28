@@ -186,7 +186,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
 
     let call = |db: Db| {
         let mut request = with_chain(PoolEnvelopeRequest {}, &chain);
-        target_database(&mut request, DatabaseTarget { database: rtdb_value::coord::DatabaseId::from(db.0), told: None });
+        target_database(&mut request, DatabaseTarget { database: rtdb_storage_encoding::coord::DatabaseId::from(db.0), told: None });
         request
     };
     assert_eq!(client.pool_envelope(with_chain(PoolEnvelopeRequest {}, &chain)).await.unwrap_err().code(), tonic::Code::PermissionDenied);

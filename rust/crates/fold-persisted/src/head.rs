@@ -4,9 +4,10 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_format::trie::TrieConfig;
 use rtdb_typed_model::bound;
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis, position::{TransactionKey, TxId}},
+    rtdb_storage_encoding::{coord::Version, coord::Cut as Basis, position::{TransactionKey, TxId}},
+    rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp},
     rtdb_keys::lineage::LineageKeys,
-    rtdb_value::object::ObjectRef, rtdb_value::coord::SpaceId,
+    rtdb_storage_encoding::object::ObjectRef, rtdb_storage_encoding::coord::SpaceId,
 };
 
 use rtdb_catalog::{CatalogTrie, TrieCatalog};
@@ -18,7 +19,7 @@ use crate::live::LiveIndex;
 use crate::live::coverage::{Coverage, Extent, decide, table_leaving};
 use crate::persisted::{AppliedBasis, BasisHead};
 use rtdb_catalog::TableCatalog;
-use rtdb_value::coord::{DatabaseId, TimedCut as Cut};
+use rtdb_storage_encoding::coord::{DatabaseId, TimedCut as Cut};
 use crate::{history::DbHead, meta::HeadLimits};
 use crate::history::Restore;
 
@@ -374,7 +375,7 @@ impl HeadState {
     /// This head with `placements`, the placement classes a global record of home's stream declared, in its table
     /// catalog ([`Snapshot::with_declared_placements`]); its cut is unchanged (SHARD-v1 V6, §7).
     pub fn with_declared_placements(
-        &self, placements: &std::collections::BTreeMap<rtdb_value::id::TableRef, rtdb_value::id::PlacementClass>,
+        &self, placements: &std::collections::BTreeMap<rtdb_value::id::TableRef, rtdb_storage_encoding::id::PlacementClass>,
     ) -> rtdb_value::error::Result<Self> {
         Ok(self.clone().with_snapshot(self.snapshot().with_declared_placements(placements)?))
     }
@@ -586,7 +587,7 @@ impl HeadState {
         Ok(named)
     }
 
-    pub async fn read_census_snapshot(&self, digest: rtdb_value::hash::Digest) -> Result<crate::census::CensusFold> {
+    pub async fn read_census_snapshot(&self, digest: rtdb_storage_encoding::hash::Digest) -> Result<crate::census::CensusFold> {
         let database = uuid::Uuid::from_bytes(self.cut().basis.database_id());
         self.catalog().read_census_snapshot(database, digest).await
     }
@@ -697,7 +698,7 @@ impl HeadState {
     }
 
     /// Each table that one commit dropped and defined again, by its census id, with the position of that commit.
-    fn redefined_generations(&self) -> impl Iterator<Item = (rtdb_value::id::Iid, u64)> + '_ {
+    fn redefined_generations(&self) -> impl Iterator<Item = (rtdb_storage_encoding::id::Iid, u64)> + '_ {
         let keys = self.snapshot().lineage_keys();
         self.meta.definitions().redefined_as_dropped()
             .map(move |(table, generation)| (crate::census::table_id(keys, table), generation))
@@ -808,7 +809,7 @@ impl HeadState {
 
     fn fold_tail_metadata(
         tail: &[Arc<crate::live::LiveTable>],
-        seed: rtdb_value::id::StatsSeed,
+        seed: rtdb_storage_encoding::id::StatsSeed,
     ) -> Result<(rtdb_catalog::TableMeta, bool)> {
         let mut delta = rtdb_catalog::TableMeta::default();
         let mut erased = false;
@@ -1027,7 +1028,7 @@ impl HeadState {
 
     /// Only an extension on the same restore line can supply a held reader's missing erase admissions.
     pub fn erases_since(
-        &self, held: rtdb_value::coord::Cut, restore: Option<Version>,
+        &self, held: rtdb_storage_encoding::coord::Cut, restore: Option<Version>,
     ) -> Result<Vec<(u64, Timestamp)>> {
         self.meta.require_applied(held)?;
         if self.meta.last_restore_marker() != restore {
@@ -1047,7 +1048,7 @@ impl HeadState {
 }
 
 impl rtdb_fold_core::erasure::EraseBasis for HeadState {
-    fn erase_head(&self) -> (rtdb_value::coord::Cut, Option<rtdb_value::coord::Version>) {
+    fn erase_head(&self) -> (rtdb_storage_encoding::coord::Cut, Option<rtdb_storage_encoding::coord::Version>) {
         (self.cut().basis, self.meta.last_restore_marker())
     }
     fn erase_masks(&self) -> Arc<rtdb_fold_core::erasure::LineageErasures> { crate::read::masks(self) }
@@ -1149,8 +1150,9 @@ mod tests {
     use rtdb_catalog::{PublishRecord, proto::publication};
     use rtdb_format::table_keys::TrieKey;
     use {
-        rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value, coord::Version},
-        rtdb_value::object::{ObjectName, ObjectRef}, rtdb_catalog::publish::Publication,
+        rtdb_storage_encoding::coord::Version,
+        rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value},
+        rtdb_storage_encoding::object::{ObjectName, ObjectRef}, rtdb_catalog::publish::Publication,
     };
 
     use super::*;
@@ -1160,7 +1162,7 @@ mod tests {
     /// Publishes `bytes` as the unit `key`, sealed, and answers what was stored.
     async fn put_unit(store: &Arc<UnitStore>, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes) -> rtdb_unit_store::StoredUnit {
         let name = rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap();
-        store.put_unit(&name, &rtdb_value::page_layout::FIXED, bytes).await.unwrap()
+        store.put_unit(&name, &rtdb_storage_encoding::page_layout::FIXED, bytes).await.unwrap()
     }
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
@@ -1186,7 +1188,7 @@ mod tests {
     /// The `Publish` of `table`'s level-0 file `seq` holding the rows of `(0, hi]`.
     fn flush(table: TableRef, hi: u64, seq: u64) -> CatalogEvent {
         let (output, descriptor) = file(hi, seq);
-        let publication = Publication { table_oid: registry().entry(&table).unwrap().oid, base: rtdb_value::coord::Lsn(0), inputs: vec![], tail: Some((Version(0), Version(hi))), outputs: vec![output],
+        let publication = Publication { table_oid: registry().entry(&table).unwrap().oid, base: rtdb_storage_encoding::coord::Lsn(0), inputs: vec![], tail: Some((Version(0), Version(hi))), outputs: vec![output],
             absorbs_erase: None, horizon: None };
         CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![descriptor]).unwrap())
     }
@@ -1478,7 +1480,7 @@ mod tests {
     #[test]
     fn captured_source_masks_use_the_common_prefix_and_rebind_at_reflection() {
         use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LineageErasures, Slot};
-        use rtdb_value::id::Iid;
+        use rtdb_storage_encoding::id::Iid;
 
         let store = rtdb_unit_store::memory::writer();
         let (root, parent, child) = ([1; 16], [2; 16], [3; 16]);
@@ -1588,7 +1590,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_cold_run_is_refused_like_a_hot_file() {
-        let space = rtdb_value::coord::SpaceId([3; 32]);
+        let space = rtdb_storage_encoding::coord::SpaceId([3; 32]);
         let file = file(2, 10).1;
         let run = rtdb_catalog::ColdRunEntry {
             source: Some(rtdb_catalog::ColdSource {
@@ -1640,7 +1642,7 @@ mod tests {
         for sized in [true, false] {
             let (output, mut descriptor) = file(1, 10);
             if !sized { descriptor.data.as_mut().unwrap().length = None; }
-            let publication = Publication { table_oid: registry().entry(&docs()).unwrap().oid, base: rtdb_value::coord::Lsn(0), inputs: vec![],
+            let publication = Publication { table_oid: registry().entry(&docs()).unwrap().oid, base: rtdb_storage_encoding::coord::Lsn(0), inputs: vec![],
                 tail: Some((Version(0), Version(1))), outputs: vec![output], absorbs_erase: None, horizon: None };
             let event = CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![descriptor]).unwrap());
             let folded = head.step(Version(3), &event).unwrap();
@@ -1655,11 +1657,11 @@ mod tests {
 
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let (_, both) = flushed_head(&store);
-        let before = both.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest(rtdb_value::coord::Lsn(0)).unwrap();
+        let before = both.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest(rtdb_storage_encoding::coord::Lsn(0)).unwrap();
         let event = flush(docs(), 2, 10);
         let verdict = both.apply_catalog_event(Version(5), &event).await.unwrap();
         assert!(matches!(verdict, CatalogApplyOutcome::Unchanged(CatalogRefusal(crate::catalog::BoundedCatalogDecision::Table(Decision::AlreadyApplied)))));
-        assert_eq!(both.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest(rtdb_value::coord::Lsn(0)).unwrap(), before);
+        assert_eq!(both.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest(rtdb_storage_encoding::coord::Lsn(0)).unwrap(), before);
         assert_eq!(both.catalog().at(), Version(4));
         assert_eq!(both.snapshot().trie_entries(&docs()).unwrap().len(), 1);
     }
@@ -1668,7 +1670,7 @@ mod tests {
     async fn event_residency_preserves_the_cut_and_outlives_cache_eviction() {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let (_, both) = flushed_head(&store);
-        let delta = both.catalog().with_head_image_with(&both.meta, &crate::BaseHead, &crate::catalog::roots::base_inventory()).unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(empty(&store).catalog(), rtdb_value::coord::Lsn(4)).unwrap();
+        let delta = both.catalog().with_head_image_with(&both.meta, &crate::BaseHead, &crate::catalog::roots::base_inventory()).unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(empty(&store).catalog(), rtdb_storage_encoding::coord::Lsn(4)).unwrap();
         for (key, bytes) in delta.objects().unwrap() { put_unit(&store, &key, bytes).await; }
 
         let cache = PageCache::funding_reads_from(MemoryBudget::new(1), MemoryBudget::new(1 << 22));
@@ -1702,11 +1704,11 @@ mod tests {
     async fn an_installed_table_enters_the_scan_view_once_made_resident() {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let (_, both) = flushed_head(&store);
-        let bare = both.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(empty(&store).catalog(), rtdb_value::coord::Lsn(4)).unwrap();
+        let bare = both.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(empty(&store).catalog(), rtdb_storage_encoding::coord::Lsn(4)).unwrap();
         for (key, bytes) in bare.objects().unwrap() { put_unit(&store, &key, bytes).await; }
         assert!(HeadState::install(bare.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)), LiveIndex::new(None, TrieConfig::default()), rtdb_keys::memory::lineage_keys()).await.is_err(),
             "an image without fold metadata cannot be resumed");
-        let delta = both.catalog().with_head_image_with(&both.meta, &crate::BaseHead, &crate::catalog::roots::base_inventory()).unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(empty(&store).catalog(), rtdb_value::coord::Lsn(4)).unwrap();
+        let delta = both.catalog().with_head_image_with(&both.meta, &crate::BaseHead, &crate::catalog::roots::base_inventory()).unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(empty(&store).catalog(), rtdb_storage_encoding::coord::Lsn(4)).unwrap();
         for (key, bytes) in delta.objects().unwrap() { put_unit(&store, &key, bytes).await; }
 
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
@@ -1730,7 +1732,7 @@ mod tests {
         database_id[..16].fill(0);
         database_id[22] = 0x41;
         database_id[24] = 0x81;
-        ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes(database_id), seq }
+        ObjectName { space: rtdb_storage_encoding::object::ObjectSpace::from_bytes(database_id), seq }
     }
 
     /// The file `flush(docs(), 3, 10)` publishes.
@@ -1763,7 +1765,7 @@ mod tests {
         metadata.write_leaf(&page).unwrap();
         let bytes = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap().0.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let (data, meta) = (allocated(20), allocated(21));
-        let key = rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(meta).unwrap()).unwrap();
+        let key = rtdb_blob::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(meta).unwrap()).unwrap();
         let length = bytes.len() as u64;
         let digest = put_unit(store, &key, bytes.into()).await.sha256;
         let output = ObjectRef { name: data, digest: [20; 32] };
@@ -1773,7 +1775,7 @@ mod tests {
             trie_key: Some(TrieKey::l0(Version(20)).unwrap().to_string()),
             ..Default::default()
         };
-        let publication = Publication { table_oid: registry().entry(&docs()).unwrap().oid, base: rtdb_value::coord::Lsn(4), inputs: vec![flushed_docs()], tail: None,
+        let publication = Publication { table_oid: registry().entry(&docs()).unwrap().oid, base: rtdb_storage_encoding::coord::Lsn(4), inputs: vec![flushed_docs()], tail: None,
             outputs: vec![output], absorbs_erase: Some(Version(5)), horizon: None };
         (CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![descriptor]).unwrap()), key)
     }
@@ -1783,7 +1785,7 @@ mod tests {
     }
 
     fn estimate(sketches: &BTreeMap<String, Vec<u8>>, column: &str) -> f64 {
-        rtdb_value::hll::Hll::from_bytes(sketches[column].clone()).unwrap().estimate().round()
+        rtdb_storage_encoding::hll::Hll::from_bytes(sketches[column].clone()).unwrap().estimate().round()
     }
 
     #[tokio::test]
@@ -1814,8 +1816,8 @@ mod tests {
         };
         assert!(!sketches(&applied).is_empty());
         assert_eq!(sketches(&replayed), sketches(&applied));
-        assert_eq!(replayed.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest(rtdb_value::coord::Lsn(0)).unwrap(),
-            applied.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest(rtdb_value::coord::Lsn(0)).unwrap());
+        assert_eq!(replayed.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest(rtdb_storage_encoding::coord::Lsn(0)).unwrap(),
+            applied.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest(rtdb_storage_encoding::coord::Lsn(0)).unwrap());
 
         media.retire(&key).await.unwrap();
         replayed.make_event_resident(&rewrite).await

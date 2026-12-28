@@ -8,7 +8,8 @@ use logkeeper_contract::Replication;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
 use {
-    rtdb_value::{codec::{image, read_image}, coord::Version, error::Result, timestamp::Timestamp}, rtdb_domain::{lapse, retry_identity::RECEIPT_RETENTION},
+    rtdb_storage_encoding::coord::Version,
+    rtdb_value::{codec::{image, read_image}, error::Result, timestamp::Timestamp}, rtdb_domain::{lapse, retry_identity::RECEIPT_RETENTION},
     rtdb_log::{seal_pack, sealed_frame::{FrameProof, Lsn, SealedFrame, SealedFrames, find_home_frame}, writer_seal::WriterSeal},
     rtdb_keys::names::UnitSeal,
     rtdb_blob::key::ObjectKey,
@@ -196,11 +197,11 @@ impl<'a> Archive<'a> {
         let header = seal_pack::Header::decode(prefix, bytes.len() as u64, range.first, range.last)?;
         let name = rtdb_unit_store::unit_name::UnitName::new(self.key(range)?)?;
         let mut length = bytes.len() as u64;
-        let stored = match sealing.put_unit(&name, &rtdb_value::page_layout::FIXED, bytes.clone()).await {
+        let stored = match sealing.put_unit(&name, &rtdb_storage_encoding::page_layout::FIXED, bytes.clone()).await {
             Err(rtdb_blob::error::Error::ConflictingObject(_)) => {
                 let kept = self.kept_pack(sealing, range, &bytes).await?;
                 length = kept.len() as u64;
-                sealing.put_unit(&name, &rtdb_value::page_layout::FIXED, kept).await?
+                sealing.put_unit(&name, &rtdb_storage_encoding::page_layout::FIXED, kept).await?
             }
             stored => stored?,
         };
@@ -260,7 +261,7 @@ impl<'a> Archive<'a> {
             passed = pack.range.last;
         }
         // An upload that no manifest entry names yet lies past the last pack before a gap. It may hold a live retry's evidence.
-        Ok(EvidenceBound { before: floor.min(Lsn(rtdb_value::counter::next_or_last(passed.0))), until: None })
+        Ok(EvidenceBound { before: floor.min(Lsn(rtdb_storage_encoding::counter::next_or_last(passed.0))), until: None })
     }
 
     /// The commit time of the last timed frame in the pack of `range`. A decision is always timed, and times never fall
@@ -423,7 +424,7 @@ impl<'a> Archive<'a> {
         let mut ranges = ranges.into_iter();
         seals.into_iter().map(|seal| {
             let (first, last) = bounds(&seal)?;
-            let frames = ranges.by_ref().take(rtdb_value::stretch::Stretch::new(first.0, last.0).ok_or_else(seal_pack::malformed)?.len() as usize).map(|slot| {
+            let frames = ranges.by_ref().take(rtdb_storage_encoding::stretch::Stretch::new(first.0, last.0).ok_or_else(seal_pack::malformed)?.len() as usize).map(|slot| {
                 let range = slot.range();
                 let bytes = openings.get((range.start - start) as usize..(range.end - start) as usize)
                     .ok_or_else(seal_pack::malformed)?;

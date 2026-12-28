@@ -15,6 +15,7 @@ rtdb-sql-syntax = { workspace = true, optional = true }
 rtdb-budget.workspace = true
 rtdb-domain.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
+rtdb-storage-encoding.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 # `database_open_ephemeral` runs a database in the memory of this process.
 rtdb-engine = { workspace = true, optional = true }

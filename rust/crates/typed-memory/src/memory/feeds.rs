@@ -8,7 +8,7 @@ use rtdb_typed_model::{
     interest::Selection,
 };
 use rtdb_typed_model::changes::{assembly::{Refused, Work}, whole::WholeWindow};
-use {rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
+use {rtdb_storage_encoding::coord::{TimedCut, Version}, rtdb_value::{error::Anomaly, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 
 use super::{FeedSpan, MemoryDatabase, RegisteredWitness, WitnessVerdict};
 

@@ -3,7 +3,7 @@
 //! Admission to replay and settlement of a failed refresh.
 
 use rtdb_tx::replay::{SegmentOpening, SegmentStart};
-use rtdb_value::coord::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

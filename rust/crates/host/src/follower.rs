@@ -102,7 +102,7 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for FollowerAdapter {
     }
 
     async fn recheck_certified_read(
-        &self, name: &str, database: rtdb_value::coord::DatabaseId, principal: &rtdb_auth::Principal,
+        &self, name: &str, database: rtdb_storage_encoding::coord::DatabaseId, principal: &rtdb_auth::Principal,
     ) -> Result<()> {
         let reads = self.reads.get()
             .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The follower is starting"))?;

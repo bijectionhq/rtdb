@@ -18,7 +18,7 @@ use crate::transact::left_counts::LeftCounts;
 /// erase reaches) the next round reads.
 fn add_guard_rows_keys(
     lineage_keys: &rtdb_keys::lineage::LineageKeys,
-    class: &dyn Fn(&TableRef) -> rtdb_value::id::PlacementClass,
+    class: &dyn Fn(&TableRef) -> rtdb_storage_encoding::id::PlacementClass,
     request: &super::super::AdapterSubmission,
     guard: &adapter::Guard,
     predicate: &Predicate,
@@ -43,7 +43,7 @@ fn add_guard_rows_keys(
 
 fn add_guard_read_keys(
     lineage_keys: &rtdb_keys::lineage::LineageKeys,
-    class: &dyn Fn(&TableRef) -> rtdb_value::id::PlacementClass,
+    class: &dyn Fn(&TableRef) -> rtdb_storage_encoding::id::PlacementClass,
     request: &super::super::AdapterSubmission,
     guard: &adapter::Guard,
     meta: &rtdb_fold_persisted::history::DbHead,
@@ -60,7 +60,7 @@ fn add_guard_read_keys(
 }
 
 pub(in crate::transact) fn read_keys(
-    lineage_keys: &rtdb_keys::lineage::LineageKeys, class: &dyn Fn(&TableRef) -> rtdb_value::id::PlacementClass, request: &super::super::AdapterSubmission,
+    lineage_keys: &rtdb_keys::lineage::LineageKeys, class: &dyn Fn(&TableRef) -> rtdb_storage_encoding::id::PlacementClass, request: &super::super::AdapterSubmission,
     meta: &rtdb_fold_persisted::history::DbHead, keys: &mut BTreeSet<ReadKey>,
 ) {
     let submit = &request.submit;
@@ -574,7 +574,7 @@ pub(super) fn read_bound_rows(
 /// Whether an erase at or before the view's head closed `unit`: an erase ledger of the fork family names it, a shard's
 /// ledger holds it, or its marker row holds a version.
 pub(in crate::transact) fn erased_unit(view: &View<'_>, unit: &[u8]) -> Result<bool> {
-    let digest = rtdb_value::key_id::KeyId::of(unit).0;
+    let digest = rtdb_storage_encoding::key_id::KeyId::of(unit).0;
     let in_family = view.head.snapshot().closes_one([digest]);
     closed_unit(in_family, || {
         let events = view.reads.events(&erased_units::marker_table(), &erased_units::marker_id(unit))?;

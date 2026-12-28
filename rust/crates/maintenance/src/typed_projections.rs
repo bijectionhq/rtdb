@@ -15,7 +15,8 @@ use rtdb_index::{
 use rtdb_tx::typed::derive::{RoutedDerivation, TypedDerivation, registry_definitions};
 use rtdb_typed_model::{index_projection::{maintained_keys, router_target, section_keys}, model::{Defined, TableName}};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod typed_projections_step;
@@ -122,7 +123,7 @@ impl TypedProjections {
     }
 
     async fn retiring_identities(
-        head: &HeadState, table: &TableRef, retired: &BTreeSet<rtdb_value::object::ObjectName>,
+        head: &HeadState, table: &TableRef, retired: &BTreeSet<rtdb_storage_encoding::object::ObjectName>,
     ) -> Result<BTreeSet<[u8; 32]>> {
         if retired.is_empty() { return Ok(BTreeSet::new()); }
         let tries = head.catalog().tries(table).await?;
@@ -130,7 +131,7 @@ impl TypedProjections {
             .filter_map(|(identity, name)| retired.contains(&name).then_some(identity)).collect())
     }
 
-    fn retired_publication_files(record: &rtdb_catalog::PublishRecord) -> BTreeSet<rtdb_value::object::ObjectName> {
+    fn retired_publication_files(record: &rtdb_catalog::PublishRecord) -> BTreeSet<rtdb_storage_encoding::object::ObjectName> {
         use rtdb_catalog::Retirement;
         record.retirements().iter().filter_map(|retirement| match retirement {
             Retirement::File(name) => Some(*name),
@@ -163,7 +164,7 @@ impl TypedProjections {
     }
 
     async fn read_maintained_registry_and_routers(
-        head: &HeadState, storage: &Arc<BufferPool>, cut: rtdb_value::coord::TimedCut, table: Option<&TableRef>,
+        head: &HeadState, storage: &Arc<BufferPool>, cut: rtdb_storage_encoding::coord::TimedCut, table: Option<&TableRef>,
     ) -> Result<(BTreeMap<TableName, Defined>, Vec<CommittedRouter>)> {
         let registry = typed_definition::definitions();
         let router_tables = [router_generations_table(), router_models_table()];
@@ -193,7 +194,7 @@ impl TypedProjections {
     }
 
     fn router_section_key(
-        head: &HeadState, cut: rtdb_value::coord::TimedCut, lease_time: Timestamp,
+        head: &HeadState, cut: rtdb_storage_encoding::coord::TimedCut, lease_time: Timestamp,
         definitions: &BTreeMap<TableName, Defined>, router: &CommittedRouter,
     ) -> Result<Option<SectionKey>> {
         let scope = &router.generation.id().scope;
@@ -205,7 +206,7 @@ impl TypedProjections {
     }
 
     fn collect_maintained_section_keys(
-        head: &HeadState, cut: rtdb_value::coord::TimedCut, lease_time: Timestamp,
+        head: &HeadState, cut: rtdb_storage_encoding::coord::TimedCut, lease_time: Timestamp,
         definitions: &BTreeMap<TableName, Defined>, routers: &[CommittedRouter], sql: &SqlDerivation,
         table: Option<&TableRef>,
     ) -> Result<Vec<SectionKey>> {
@@ -225,7 +226,7 @@ impl TypedProjections {
     }
 
     async fn maintained_for(
-        &self, head: &HeadState, storage: &Arc<BufferPool>, cut: rtdb_value::coord::TimedCut,
+        &self, head: &HeadState, storage: &Arc<BufferPool>, cut: rtdb_storage_encoding::coord::TimedCut,
         lease_time: Timestamp, table: Option<&TableRef>,
     ) -> Result<Maintained> {
         let (definitions, routers) = Self::read_maintained_registry_and_routers(head, storage, cut, table).await?;
@@ -271,7 +272,7 @@ mod tests {
     #[test]
     fn maintenance_stage_time_uses_the_folded_witness_and_the_ordered_successor() -> Result<()> {
         use rtdb_fold_persisted::history::DbHead;
-        use rtdb_value::coord::{Cut, TimedCut};
+        use rtdb_storage_encoding::coord::{Cut, TimedCut};
 
         let db = [1; 16];
         let head = DbHead::genesis(db).advance(TimedCut { basis: Cut::new(db, 1), system_time: Timestamp(98) })?;

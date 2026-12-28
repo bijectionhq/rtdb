@@ -8,8 +8,8 @@ use std::{ops::{Bound, RangeBounds, RangeInclusive}, sync::Arc};
 
 use prost::Message;
 use rtdb_history::change_positions::HashRangeIndex;
-use rtdb_value::{ coord::{Cut, Version}, error::Result, id::{Iid, TableRef}, schema::{Schema, SchemaId},
-};
+use rtdb_storage_encoding::{coord::{Cut, Version}, id::Iid, schema::{Schema, SchemaId}};
+use rtdb_value::{error::Result, id::TableRef};
 use rtdb_domain::{
     cell::KeyHashRange,
 };

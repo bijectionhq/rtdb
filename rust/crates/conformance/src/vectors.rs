@@ -8,7 +8,7 @@ use rtdb_typed_model::{
     query::{Group, Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
     submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, EraseUnits, AtomicAdd, Guard, HistoryWindow, Instant, Mutation, PutRow, Refusal, Term, UniqueCondition, WindowSide},
 };
-use {rtdb_domain::scope::ScopeTagColumn, rtdb_value::{place::{Selector, row_key}, timestamp::Timestamp}};
+use {rtdb_domain::scope::ScopeTagColumn, rtdb_storage_encoding::row_key::row_key, rtdb_value::timestamp::Timestamp};
 
 use crate::{
     Batch, Change, Check, Coverage, Database, EventKind, Evidence, Expected, InterestTarget, Operation, ReadAnswer, Stage, Timeline, Vector,
@@ -1214,7 +1214,7 @@ impl Fixture {
                     operation: Operation::Evidence(Evidence::CountContributors {
                         query, at: "observed", columns: BTreeSet::from(["body".into()]),
                         after: Some(rtdb_typed_model::count_contributors::Position {
-                            key: rtdb_value::place::row_key(HERE, &[1]), valid_from: ValidTime::ALWAYS.from, delivered: 1,
+                            key: rtdb_storage_encoding::row_key::row_key(HERE, &[1]), valid_from: ValidTime::ALWAYS.from, delivered: 1,
                         }),
                     }),
                     expected: Expected::CountContributors { count: 2, rows: vec![Row {

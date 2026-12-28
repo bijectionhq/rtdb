@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::algebra::fold::{self, a_part_of_a_sum_fits, sum};
+use rtdb_storage_encoding::algebra::fold::{self, a_part_of_a_sum_fits, sum};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::btree::*};
 

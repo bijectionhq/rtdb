@@ -16,12 +16,13 @@ use rtdb_domain::region_answer::RegionServed;
 use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_tx::publication::{Part, PartKey, PublicationId, StoredPartBody};
 use rtdb_typed_model::submit::HistoryWindow;
-use rtdb_value::coord::TerminalCut;
+use rtdb_storage_encoding::coord::TerminalCut;
 use rtdb_fold_persisted::obligations::Disposition;
 use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use {
     rtdb_typed_model::submit::{AdapterHandoff, AdapterWriter},
-    rtdb_value::{coord::{TimedCut as Cut, Version, WriterEpoch}, timestamp::Timestamp},
+    rtdb_storage_encoding::coord::{TimedCut as Cut, Version, WriterEpoch},
+    rtdb_value::timestamp::Timestamp,
 };
 
 use super::*;
@@ -48,7 +49,7 @@ pub(super) enum WriterControl {
     Leased(LeasedRead),
     TxStatus { key: rtdb_domain::retry_identity::RetryIdentity, reply: Reply<Receipt> },
     TxStatusAt {
-        key: rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx_contract::receipt::ReceiptMatch, reply: Reply<Receipt>,
+        key: rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_storage_encoding::id::Place, wanted: rtdb_tx_contract::receipt::ReceiptMatch, reply: Reply<Receipt>,
     },
         TxStatusScoped { key: rtdb_domain::retry_identity::RetryIdentity, labels: ScopeGrant, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
     AppliedHead(Reply<HeadState>),
@@ -61,7 +62,7 @@ pub(super) enum WriterControl {
     ReplayedHead(Reply<(Version, HeadState)>),
     AssignFollower { owner: Arc<()>, reply: Reply<super::super::FollowerSeed> },
     EraseInflight {
-        held: rtdb_value::coord::Cut, restore: Option<Version>,
+        held: rtdb_storage_encoding::coord::Cut, restore: Option<Version>,
         reply: Reply<(Arc<DbHead>, Option<Timestamp>, Option<rtdb_log::KeeperTime>)>,
     },
     KeeperTime(Reply<rtdb_log::KeeperTime>),
@@ -72,7 +73,7 @@ pub(super) enum WriterControl {
     AdapterCutEvidence { position: u64, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
     ReadCutOpening { position: u64, parked: Option<Box<DatabaseLog>>, reply: Reply<Option<crate::cut_evidence::CutOpening>> },
     PositionHolder { position: u64, reply: Reply<crate::cut_evidence::PositionHolder> },
-    BirthsFrom { issuer: rtdb_value::coord::DatabaseId, reply: Reply<Option<Vec<rtdb_log::sealed_frame::SealedBirth>>> },
+    BirthsFrom { issuer: rtdb_storage_encoding::coord::DatabaseId, reply: Reply<Option<Vec<rtdb_log::sealed_frame::SealedBirth>>> },
     RequireScopeInPool { writer_epoch: u64, pool: Option<String>, reply: Reply<()> },
     HoldFeed { name: String, after: u64, until: Timestamp, class: PinClass, terms: rtdb_history::history_pin::PinTerms, reply: Reply<Cut> },
     UpdateCursorPin { name: String, command: CursorPinCommand, reply: Reply<CursorPinGrant> },
@@ -373,7 +374,7 @@ impl WriterControl {
     }
 
     async fn exec_erase_inflight(
-        db: &mut WriterCore, held: rtdb_value::coord::Cut, restore: Option<Version>,
+        db: &mut WriterCore, held: rtdb_storage_encoding::coord::Cut, restore: Option<Version>,
     ) -> Result<(Arc<DbHead>, Option<Timestamp>, Option<rtdb_log::KeeperTime>)> {
         db.refresh_for_delivery().await?;
         let head = db.applied_head()?;
@@ -910,7 +911,7 @@ impl WriterHandle {
     }
 
     pub async fn anchored_receipt(
-        &self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx_contract::receipt::ReceiptMatch,
+        &self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_storage_encoding::id::Place, wanted: rtdb_tx_contract::receipt::ReceiptMatch,
     ) -> Result<Receipt> {
         let key = key.clone();
         self.call_control(|reply| WriterControl::TxStatusAt { key, namespace, anchor, wanted, reply }).await
@@ -1003,7 +1004,7 @@ impl WriterHandle {
     }
 
     pub async fn erase_inflight(
-        &self, held: rtdb_value::coord::Cut, restore: Option<Version>,
+        &self, held: rtdb_storage_encoding::coord::Cut, restore: Option<Version>,
     ) -> Result<(Arc<DbHead>, Option<Timestamp>, Option<rtdb_log::KeeperTime>)> {
         self.call_control(|reply| WriterControl::EraseInflight { held, restore, reply }).await
     }
@@ -1059,7 +1060,7 @@ impl WriterHandle {
     }
 
     /// The signed births that lead from this database to its ancestor `issuer`, the nearest first. `None` where one is gone.
-    pub async fn births_from(&self, issuer: rtdb_value::coord::DatabaseId) -> Result<Option<Vec<rtdb_log::sealed_frame::SealedBirth>>> {
+    pub async fn births_from(&self, issuer: rtdb_storage_encoding::coord::DatabaseId) -> Result<Option<Vec<rtdb_log::sealed_frame::SealedBirth>>> {
         self.call_control(|reply| WriterControl::BirthsFrom { issuer, reply }).await
     }
 

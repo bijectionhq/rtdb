@@ -25,7 +25,7 @@ use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_unit_store::lineage::{fork_fence::HoldRuling, unconfirmed_holds::{HoldRelease, SeenHolds, UnconfirmedHolds}};
 use rtdb_log::lost_end::LostEnd;
 use rtdb_unit_store::publication::ending::{self, EndMark};
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

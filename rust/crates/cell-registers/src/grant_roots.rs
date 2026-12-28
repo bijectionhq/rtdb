@@ -11,10 +11,8 @@ use rtdb_trust::{
     admin::{Genesis, Held, RootRegisterWrite, SignerRegisterWrite, Successor, TrustRootAdmin},
     capability::{PoolRoots, PoolSignerSlot, RootRegisterRead, RootSet, RootStream, SignerCustody},
 };
-use rtdb_value::{
-    error::{Anomaly, Result},
-    hash::Digest,
-};
+use rtdb_storage_encoding::hash::Digest;
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::{
     names::{CellName, PoolName},
 };

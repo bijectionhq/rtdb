@@ -8,7 +8,7 @@ use total_step as step;
 use std::collections::BTreeSet;
 
 use arrow_buffer::i256;
-use rtdb_value::index_key::KeyRange;
+use rtdb_storage_encoding::index_key::KeyRange;
 use {rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
 
 use crate::derive::{entry_row, sliced_entry_key};

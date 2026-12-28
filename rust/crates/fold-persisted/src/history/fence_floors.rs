@@ -7,11 +7,8 @@ use rtdb_typed_model::fence::{
     issued::{issued_form, issued_of, IssuedForm}, FenceAuthority, FenceId, FenceIncarnation, FenceIssuer, FenceKey,
     FenceLineage, FenceNamespace, FenceRegister, FenceSpan, FenceUpper, FenceValue, LineageStamp,
 };
-use rtdb_value::{
-    coord::{DatabaseId, Version},
-    error::Result,
-    schema::{Schema, SchemaId},
-};
+use rtdb_storage_encoding::{coord::{DatabaseId, Version}, schema::{Schema, SchemaId}};
+use rtdb_value::error::Result;
 
 use super::{folded_fields::{issuer_numbers, IssuerNumbers}, snapshots::{invalid, listed, malformed, SNAPSHOT}};
 use rtdb_tx_contract::fold::fence_floors as wire;
@@ -284,7 +281,7 @@ impl super::DbHead {
     pub fn fence_incarnation(&self) -> FenceIncarnation {
         FenceIncarnation {
             database: DatabaseId(self.index.cut.basis.database_id()),
-            marker: rtdb_value::coord::Version(self.newest_incarnation()),
+            marker: rtdb_storage_encoding::coord::Version(self.newest_incarnation()),
         }
     }
 

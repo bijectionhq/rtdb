@@ -15,7 +15,8 @@ use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unrea
 use rtdb_reclaim::{FamilyReaders, MarkCloseAdmission, OwedFacts, OwedVerdict, owed_verdict};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, ordered_hex::hex_bytes, outcome::Turn};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes, outcome::Turn};
 use uuid::Uuid;
 
 use super::{

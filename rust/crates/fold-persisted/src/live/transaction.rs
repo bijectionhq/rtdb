@@ -1,7 +1,7 @@
 use rtdb_value::ordered::{OrderedSet, StructFields};
 
 #[cfg(test)]
-use rtdb_value::id::IidReader;
+use rtdb_storage_encoding::id::IidReader;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -15,7 +15,8 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_format::batch::{EventBatch, owned_event_batch};
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PLACEMENT_IMMUTABLE, PLACEMENT_LOCALITY, Place, PlacementClass, RowIids, TableIids, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, position::TransactionKey, value::Value},
+    rtdb_storage_encoding::{id::{Iid, PLACEMENT_IMMUTABLE, PLACEMENT_LOCALITY, Place, PlacementClass, RowIids, TableIids}, time::{EventHeader, EventOp, EventPosition, RowVersion}, position::TransactionKey},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, time::Interval, logical::LogicalType, timestamp::Timestamp, value::Value},
 };
 
 use rtdb_value::byte_sum::ByteSum;

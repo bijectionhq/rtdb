@@ -1,6 +1,6 @@
 use rtdb_typed_memory::memory::MemoryDatabase;
 use rtdb_typed_model::{model::{TableDef, TableName}, submit::{Evidence, Mutation, Submit}};
-use {rtdb_value::{coord::{DatabaseId, LogId}, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
+use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::DecisionScope};
 
 #[test]
 fn embedded_replays_a_typed_submit_receipt_at_its_original_cut() {

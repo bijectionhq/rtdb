@@ -220,7 +220,7 @@ fn turn_expiries(state: &mut State, gone: Vec<(i64, TableName, Vec<u8>)>, put: V
         if bucket.is_empty() { state.expiries_by_table.remove(&table); }
     }
     for (expires, table, key) in put {
-        rtdb_value::place::split_key(&key).ok_or_else(invalid)?;
+        rtdb_storage_encoding::row_key::split_key(&key).ok_or_else(invalid)?;
         state.expiries_by_table.entry(table.clone()).or_default().insert((expires, key.clone()));
         state.expiries.insert((expires, table, key));
     }
@@ -480,7 +480,7 @@ fn decode_row(
     input: &mut &[u8], table: &mut Table, cut: u64, closed: &BTreeSet<KeyId>,
 ) -> Result<(Vec<u8>, Option<EventList>, EventList)> {
     let (key, purged, gone, changed, added): (Vec<u8>, bool, Vec<usize>, usize, usize) = snapshot_read!(input);
-    rtdb_value::place::split_key(&key).ok_or_else(invalid)?;
+    rtdb_storage_encoding::row_key::split_key(&key).ok_or_else(invalid)?;
     let prior = table.rows.get(&key).cloned();
     let mut events = prior.clone().unwrap_or_default();
     if !cut_w40_step::slots_stand(&gone, events.len()) { return Err(invalid()); }

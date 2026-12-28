@@ -8,7 +8,7 @@
 //! nothing above a position has no row there. Link area `receipt_evidence` binds [`owes_none`] to Lean
 //! `RTDB.System.Multi.SuccessionTokens.owesNone`.
 
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

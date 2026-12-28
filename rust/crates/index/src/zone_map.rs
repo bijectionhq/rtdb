@@ -1,6 +1,6 @@
 //! Compact, erasure-safe per-section place/label bitset and valid-time zone maps for index pruning.
 //!
-//! A section marks its places by `rtdb_value::zone_label`, as the zone map of a data page does, so one reader scope mask
+//! A section marks its places by `rtdb_storage_encoding::zone_label`, as the zone map of a data page does, so one reader scope mask
 //! prunes both.
 
 #[path = "zone_map_step.rs"]
@@ -8,7 +8,7 @@
 mod zone_map_step;
 use zone_map_step as step;
 
-use rtdb_value::{index_key::split_ordered_place, zone_label::label_bit};
+use rtdb_storage_encoding::{index_key::split_ordered_component, zone_label::label_bit};
 
 use crate::section::{SignedEntry, ValidSlice};
 
@@ -23,7 +23,7 @@ impl SectionZoneMap {
         entries.iter().fold(Self::empty(), |map, entry| {
             let same_place = last_place.is_some_and(|(prefix, _)| entry.key.starts_with(prefix));
             last_place = step::reuse(last_place, same_place).or_else(|| {
-                let (place, rest) = split_ordered_place(&entry.key).filter(|(place, _)| step::placed(place.len()))?;
+                let (place, rest) = split_ordered_component(&entry.key).filter(|(place, _)| step::placed(place.len()))?;
                 Some((entry.key.strip_suffix(rest)?, label_bit(zone_map_salt, &place)))
             });
             let slice = entry.temporal_bounds().map(|(slice, _)| step::interval(slice.from, slice.to));
@@ -41,7 +41,7 @@ impl SectionZoneMap {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::index_key::ordered_place;
+    use rtdb_storage_encoding::index_key::ordered_component;
 
     use crate::{
         projection::VersionId,
@@ -52,8 +52,8 @@ mod tests {
 
     fn temporal_entry(place: &[u8], valid: ValidSlice, id: u8) -> SignedEntry {
         let version = VersionId { iid: [id; 16], system_from: 10, version: 1, ordinal: 0 };
-        let mut key = ordered_place(place);
-        key.extend_from_slice(&ordered_place(&[id]));
+        let mut key = ordered_component(place);
+        key.extend_from_slice(&ordered_component(&[id]));
         version.encode(&mut key);
         valid.append(&mut key);
         SignedEntry {

@@ -13,7 +13,8 @@ use rtdb_embedded::EmbeddedDatabase;
 use rtdb_typed_model::{
     submit::{ColumnarSubmitBatch, EraseUnits, Mutation, Submit},
 };
-use rtdb_value::{coord::LogId, error::{public, BusyKind, Kind}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::LogId;
+use rtdb_value::{error::{public, BusyKind, Kind}, timestamp::Timestamp};
 use crate::{errors, fault::{Answer, Fault, Status}, handles::Reply, wire::{self, receipt::Outcome}};
 use super::{Durable, malformed, ready};
 

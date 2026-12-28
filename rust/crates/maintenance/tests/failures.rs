@@ -7,7 +7,7 @@ use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::build_event_batc
 use rtdb_ipc::write_file;
 use rtdb_catalog::{PublishRecord, proto::publication};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_value::object::{PhysicalObjectName, published_object_key};
+use rtdb_storage_encoding::object::{PhysicalObjectName, published_object_key};
 use rtdb_fold_persisted::{PartitionState, PartitionValue};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};
 use rtdb_catalog::CatalogEvent;
@@ -19,8 +19,9 @@ use rtdb_unit_store::{StoredUnit, unit_name::UnitName, unit_store::{PlaintextTie
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory}, id::{Iid, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value, coord::Version},
-    rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_catalog::publish::Publication,
+    rtdb_storage_encoding::{id::Iid, coord::Version},
+    rtdb_value::{error::{Anomaly, AnomalyCategory}, id::TableRef, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value},
+    rtdb_storage_encoding::object::{ObjectName, ObjectRef}, rtdb_storage_encoding::coord::SpaceId, rtdb_catalog::publish::Publication,
 };
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -44,7 +45,7 @@ fn stored_unit(name: ObjectName, stored: StoredUnit) -> publication::PhysicalObj
 fn flushed_catalog(store: &Arc<UnitStore>, tables: TableCatalog, file: publication::File) -> BoundedCatalog {
     let table_oid = tables.entry(&TableRef::new("public", "foo")).unwrap().oid;
     let catalog = BoundedCatalog::empty(SpaceId([1; 32]), tables, store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
-    let flush = Publication { table_oid, base: rtdb_value::coord::Lsn(1), inputs: Vec::new(),
+    let flush = Publication { table_oid, base: rtdb_storage_encoding::coord::Lsn(1), inputs: Vec::new(),
         tail: Some((Version(0), Version(1))), outputs: vec![ObjectRef::try_from(&file).unwrap()],
         absorbs_erase: None, horizon: None };
     let record = PublishRecord::fixture(&flush, vec![file]).unwrap();
@@ -173,7 +174,7 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
         let catalog = flushed_catalog(&objects, tables.clone(), file);
         let state = Arc::new(PartitionState::new(PartitionValue::loaded(TrieCatalog::default(), tables, None, TrieConfig::default(), rtdb_keys::memory::lineage_keys())));
         let memory = MemoryBudget::new(64 << 20);
-        let executor = Arc::new(SegmentCompactor::new(rtdb_value::coord::DatabaseId([1; 16]), objects, state, memory.clone(),
+        let executor = Arc::new(SegmentCompactor::new(rtdb_storage_encoding::coord::DatabaseId([1; 16]), objects, state, memory.clone(),
             MergeConfig::new(temporary.path().into()), rtdb_effects::system::monotonic()).unwrap());
         let job = available_jobs(&catalog).await.unwrap().pop().unwrap();
         let error = executor.execute(&job, &CancellationToken::new()).await.unwrap_err();

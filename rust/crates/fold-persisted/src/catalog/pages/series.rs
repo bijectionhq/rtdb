@@ -285,7 +285,7 @@ impl SeriesPages {
     pub(super) async fn localized(&self, root: &mut RootImage, budget: &Arc<MemoryBudget>) -> Result<Self> {
         let mut next = self.clone();
         for (&id, old) in self.entries.iter() {
-            if old.pages.iter().all(|page| page.name.space == rtdb_value::object::ObjectSpace::from(root.database_id)) { continue; }
+            if old.pages.iter().all(|page| page.name.space == rtdb_storage_encoding::object::ObjectSpace::from(root.database_id)) { continue; }
             let bytes = self.buffer(id, old.length, budget).await?;
             let mut segment = old.clone();
             for page in Arc::make_mut(&mut segment.pages) {

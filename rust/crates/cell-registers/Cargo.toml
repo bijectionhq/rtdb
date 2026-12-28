@@ -26,6 +26,7 @@ verus = ["logkeeper-proto/verus", "logkeeper-law/verus",
     "rtdb-served/verus",
     "rtdb-store/verus",
     "rtdb-trust/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 
@@ -56,6 +57,7 @@ rtdb-pool-feed.workspace = true
 rtdb-served.workspace = true
 rtdb-store.workspace = true
 rtdb-trust.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 serde_json.workspace = true

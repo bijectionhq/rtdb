@@ -14,9 +14,8 @@ use rtdb_typed_model::{
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
 
 use bincode::Options;
-use rtdb_value::{
-    coord::{TimedCut, Version}, error::{IncorrectKind, Kind, Result}, hash::Digest, id::TableRef, timestamp::Timestamp,
-};
+use rtdb_storage_encoding::{coord::{TimedCut, Version}, hash::Digest};
+use rtdb_value::{error::{IncorrectKind, Kind, Result}, id::TableRef, timestamp::Timestamp};
 use rtdb_domain::scope::{RowAccess, ScopeFilter};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -406,7 +405,7 @@ impl RecordedAnswer {
             if scope.for_table(source.visibility_column(table).is_some()) == RowAccess::Hidden { continue; }
             let typed = TableName::new(&table.schema, &table.table).ok_or_else(AnswerReadToken::invalid)?;
             let defined = definitions.get(&typed).ok_or_else(AnswerReadToken::invalid)?;
-            let sections = source.sections(&membership.section, &rtdb_value::index_key::KeyRanges::from(&membership.range), &[], budget).await?;
+            let sections = source.sections(&membership.section, &rtdb_storage_encoding::index_key::KeyRanges::from(&membership.range), &[], budget).await?;
             let read = sections.read();
             let keys = Self::collect_membership_keys(membership, &read, self.witness.cut().system_time, budget)?;
             let rows = source.row_units(defined, keys.iter().map(|key| rtdb_typed_model::seek::row_point(key)).collect(), budget).await?;
@@ -478,7 +477,7 @@ impl RecordedAnswer {
         let ranges = families.iter().map(|family| rtdb_typed_model::seek::prefix_entries(family)).collect();
         let keys = source.keys(KeyIndex::Places, &predicate.table, ranges, None, budget).await?;
         let mut places = listed.clone();
-        places.extend(keys.into_iter().filter_map(|key| rtdb_value::index_key::split_ordered_place_cow(&key)
+        places.extend(keys.into_iter().filter_map(|key| rtdb_storage_encoding::index_key::split_ordered_component_cow(&key)
             .filter(|(place, _)| predicate.admits_place(place))
             .map(|(place, _)| place.into_owned())));
         Ok(places)
@@ -926,7 +925,7 @@ fn section_position(cursor: &rtdb_typed_model::query::SectionCursor) -> &Section
 fn through_cursor<R>(query: &Query, answer: &Answer<R>) -> Option<Query> {
     let Answer::Rows { resume: Some(cursor), .. } = answer else { return None; };
     let (key, start) = primary_position(cursor)?;
-    let (place, id) = rtdb_value::place::split_key(key)?;
+    let (place, id) = rtdb_storage_encoding::row_key::split_key(key)?;
     let places = query.predicate.closed_places()?;
     if !ids_tell_how_far(places.len(), places.contains(&place), start) { return None; }
     let descending = matches!(&query.shape, Shape::Rows { order, .. } if order.first().is_some_and(|key| key.descending));
@@ -1012,7 +1011,7 @@ fn value_digest(value: &AnswerValue<'_>) -> Result<Digest> {
 mod tests {
     use super::*;
     use rtdb_typed_model::recorded_answer::{AnswerErasure, RowEvidence};
-    use rtdb_value::coord::Cut;
+    use rtdb_storage_encoding::coord::Cut;
 
     #[test]
     fn a_recorded_answer_opens_only_under_its_original_address_and_cut() {

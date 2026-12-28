@@ -23,7 +23,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 use imbl::OrdMap;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_value::object::ObjectName};
+use {rtdb_storage_encoding::coord::Version, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_storage_encoding::object::ObjectName};
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -364,7 +364,7 @@ struct PublicationBody {
 
 /// Only the immutable pages needed by a pending publication survive the worker's snapshot.
 pub struct PublicationPages {
-    database: rtdb_value::coord::SpaceId,
+    database: rtdb_storage_encoding::coord::SpaceId,
     entry: Option<rtdb_format::catalog::entry::TableEntry>,
     body: Option<PublicationBody>,
     absorbed: Option<Arc<super::AbsorbedSketches>>,

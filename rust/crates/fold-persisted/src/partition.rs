@@ -9,7 +9,8 @@ use std::sync::Arc;
 use parking_lot::RwLock;
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::{TransactionKey, TxId}},
+    rtdb_storage_encoding::position::{TransactionKey, TxId},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
     rtdb_keys::lineage::LineageKeys,
 };
 
@@ -246,11 +247,11 @@ mod tests {
         let mut fold = crate::catalog::FoldImage::default();
         fold.fold_publish(Timestamp(1_000), std::time::Duration::from_micros(500), None);
         let catalog = BoundedCatalog::empty(
-            rtdb_value::coord::SpaceId([7; 32]), state.value().table_catalog().as_ref().clone(), store.clone(),
+            rtdb_storage_encoding::coord::SpaceId([7; 32]), state.value().table_catalog().as_ref().clone(), store.clone(),
             rtdb_keys::memory::lineage_keys().object_names().clone(), crate::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
         ).with_fold(fold);
         let meta = DbHead::genesis([7; 16])
-            .advance(rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([7; 16], 1), system_time: Timestamp(1_000) }).unwrap();
+            .advance(rtdb_storage_encoding::coord::TimedCut { basis: rtdb_storage_encoding::coord::Cut::new([7; 16], 1), system_time: Timestamp(1_000) }).unwrap();
         state.install_head(Arc::new(catalog), Arc::new(meta), Arc::clone(state.value().trie_catalog()));
         let read = state.read(state.snapshot()).unwrap();
         assert_eq!(read.clone().with_system_time_cap(Some(Timestamp(499))).unwrap_err().code.name, rtdb_value::error::HISTORY_WINDOW,
@@ -415,7 +416,7 @@ fn column_types_are_joined_again_under_another_table_catalog() {
     use rtdb_value::ordered::StructFields;
 
     let state = crate::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
-    let key = TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: Timestamp(10) };
+    let key = TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(0), system_time: Timestamp(10) };
     let mut transaction = crate::live::TransactionBuffer::new(state.value().snapshot(), key, rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
     let table = TableRef::new("public", "docs");
     transaction.put(table.clone(), StructFields::from([("_id".into(), rtdb_value::value::Value::I64(1)), ("v".into(), rtdb_value::value::Value::I64(2))]), rtdb_value::time::Interval::default()).unwrap();

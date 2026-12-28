@@ -11,7 +11,7 @@
 
 use rtdb_log::ends::{FreshEnd, SettledEnd};
 use rtdb_tx::replay::Replayed;
-use rtdb_value::coord::{DatabaseId, WriterEpoch};
+use rtdb_storage_encoding::coord::{DatabaseId, WriterEpoch};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

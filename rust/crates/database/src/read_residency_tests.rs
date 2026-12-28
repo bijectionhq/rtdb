@@ -5,7 +5,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_catalog::{PublishRecord, proto::publication};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_value::page_layout::FIXED;
+use rtdb_storage_encoding::page_layout::FIXED;
 use rtdb_catalog::CatalogEvent;
 use rtdb_fold_persisted::catalog::PageCache;
 use rtdb_fold_persisted::head::HeadState;
@@ -18,8 +18,9 @@ use rtdb_adapter_feeds::read_capture::CapturedHead;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, coord::Version, position::{TransactionKey, TxId}, value::Value},
-    rtdb_value::object::{ObjectName, ObjectRef, PhysicalObjectName}, rtdb_value::coord::SpaceId, rtdb_catalog::publish::Publication,
+    rtdb_storage_encoding::{coord::Version, position::{TransactionKey, TxId}},
+    rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value},
+    rtdb_storage_encoding::object::{ObjectName, ObjectRef, PhysicalObjectName}, rtdb_storage_encoding::coord::SpaceId, rtdb_catalog::publish::Publication,
 };
 
 fn docs() -> TableRef { TableRef::new("public", "docs") }
@@ -55,7 +56,7 @@ fn flush(table: TableRef, hi: u64, seq: u64) -> CatalogEvent {
         trie_key: Some(TrieKey::l0(Version(hi)).unwrap().to_string()),
         ..Default::default()
     };
-    let publication = Publication { table_oid: registry().entry(&table).unwrap().oid, base: rtdb_value::coord::Lsn(0), inputs: vec![], tail: Some((Version(0), Version(hi))), outputs: vec![output],
+    let publication = Publication { table_oid: registry().entry(&table).unwrap().oid, base: rtdb_storage_encoding::coord::Lsn(0), inputs: vec![], tail: Some((Version(0), Version(hi))), outputs: vec![output],
         absorbs_erase: None, horizon: None };
     CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![descriptor]).unwrap())
 }
@@ -71,7 +72,7 @@ async fn installed_head() -> HeadState {
     let flushed = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_keys::memory::lineage_keys()).unwrap()
         .step(Version(3), &flush(docs(), 2, 10)).unwrap()
         .step(Version(4), &flush(other(), 2, 11)).unwrap();
-    let delta = flushed.catalog().with_head_image_with(&flushed.meta, &rtdb_fold_persisted::BaseHead, &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(empty.catalog(), rtdb_value::coord::Lsn(4)).unwrap();
+    let delta = flushed.catalog().with_head_image_with(&flushed.meta, &rtdb_fold_persisted::BaseHead, &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(empty.catalog(), rtdb_storage_encoding::coord::Lsn(4)).unwrap();
     for (key, bytes) in delta.objects().unwrap() {
         store.put_unit(&rtdb_unit_store::unit_name::UnitName::new(key).unwrap(), &FIXED, bytes).await.unwrap();
     }

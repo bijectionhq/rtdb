@@ -273,7 +273,7 @@ impl Service {
     }
     pub(crate) fn assign_slice_uris(
         &self,
-        database_id: rtdb_value::coord::DatabaseId,
+        database_id: rtdb_storage_encoding::coord::DatabaseId,
         slice_count: u32,
     ) -> Vec<String> {
         self.0.analytical_router.assign_slice_uris(database_id, slice_count)

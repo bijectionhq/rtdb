@@ -3,7 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::id::Place;
+use rtdb_storage_encoding::id::Place;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

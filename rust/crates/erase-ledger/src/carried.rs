@@ -33,7 +33,8 @@ const FAMILY: RegisterFamily = RegisterFamily::new(
 
 use rtdb_store::{register::{RegisterStore, unsettled}, value_envelope::{decode_value, encode_value}};
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{coord::Version, error::{Anomaly, Code, Result}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::{error::{Anomaly, Code, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;

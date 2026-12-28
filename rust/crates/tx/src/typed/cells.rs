@@ -16,8 +16,8 @@ use rtdb_columnar::{FundedColumn, copy_funded_column_refs, to_field};
 use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
 use rtdb_schema_vocab::SystemColumn;
 use rtdb_index::derive::{Edit, Timeline};
+use rtdb_storage_encoding::coord::Cut as Basis;
 use rtdb_value::{
-    coord::Cut as Basis,
     error::Result,
     list_value::ListValue,
     ordered::StructFields,
@@ -216,7 +216,7 @@ pub fn untold_columns(defined: &Defined, mut aside: BTreeSet<String>) -> BTreeSe
 pub fn erased_row(
     defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<Stored>, untold: &BTreeSet<String>,
 ) -> Result<Row> {
-    let place = rtdb_value::place::split_key(key).map(|(place, _)| place);
+    let place = rtdb_storage_encoding::row_key::split_key(key).map(|(place, _)| place);
     if !cells_step::takes_key_place(untold.contains(KEY_PREFIX), place.is_some()) { return row(defined, key, valid, cells); }
     placed_row(defined, key, valid, place.as_deref(), cells, None, |_| Ok(()))
 }
@@ -243,7 +243,7 @@ fn read_row(
     value: impl Fn(&str, &ColumnType) -> Result<Value>,
 ) -> Result<Row> {
     let def = &defined.def;
-    let (keyed, id) = rtdb_value::place::split_key(key).ok_or_else(|| invalid(format!("A row of {} has no place in its key", def.table)))?;
+    let (keyed, id) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(|| invalid(format!("A row of {} has no place in its key", def.table)))?;
     if !cells_step::names_place(place, &keyed) {
         return Err(invalid(format!("A row of {} has no place, or another than its key's", def.table)));
     }
@@ -400,7 +400,7 @@ mod tests {
         };
         let stored = cells(&row).unwrap();
         let valid = interval(&def(), row.valid).unwrap();
-        let key = rtdb_value::place::row_key(&row.place, &row.id);
+        let key = rtdb_storage_encoding::row_key::row_key(&row.place, &row.id);
         assert_eq!(self::row(&Defined::fresh(def()), &key, valid, &stored).unwrap(), row);
     }
 
@@ -419,7 +419,7 @@ mod tests {
     fn direct_typed_event_round_trips_match_the_durable_cells() {
         use arrow_array::Array;
         use rtdb_format::batch::{EventBatch, build_event_batch, funded_put_batch};
-        use rtdb_value::id::Iid;
+        use rtdb_storage_encoding::id::Iid;
 
         let mut defined = backfilled();
         defined.def.columns.push(ColumnDef {
@@ -488,7 +488,7 @@ mod tests {
             assert_eq!(direct, expected);
             assert_eq!((&direct.place, &direct.units, direct.expires, direct.valid), (&row.place, &row.units, row.expires, row.valid));
             assert_eq!(direct.columns.get("count"), (index == 0).then_some(&Value::Int64(7)));
-            assert_eq!(event_row(&defined, &event, &rtdb_value::place::row_key(b"other", &row.id)).unwrap_err().code,
+            assert_eq!(event_row(&defined, &event, &rtdb_storage_encoding::row_key::row_key(b"other", &row.id)).unwrap_err().code,
                 crate::errors::STORED_ROW);
         }
     }
@@ -558,7 +558,7 @@ mod tests {
     }
 
     fn read(defined: &Defined, stored: &StructFields<Stored>) -> BTreeMap<String, Value> {
-        let key = rtdb_value::place::row_key(b"p", b"k");
+        let key = rtdb_storage_encoding::row_key::row_key(b"p", b"k");
         self::row(defined, &key, interval(&defined.def, ValidTime { from: 10, to: None }).unwrap(), stored).unwrap().columns
     }
 
@@ -568,7 +568,7 @@ mod tests {
         use rtdb_typed_model::workspace::checked_field_bytes;
         use rtdb_budget::admission::Admission;
         let mut defined = backfilled();
-        let key = rtdb_value::place::row_key(b"p", b"k");
+        let key = rtdb_storage_encoding::row_key::row_key(b"p", b"k");
         let selected = BTreeSet::from(["owner".to_owned(), "count".to_owned()]);
         let prior = written_at(4, BTreeMap::from([("owner".into(), Value::Id(b"seller".to_vec()))]));
         let expected = checked_field_bytes("count", &Value::Int64(7)).unwrap();
@@ -623,19 +623,19 @@ mod tests {
 
     #[test]
     fn a_table_without_valid_time_shows_its_newest_version_or_no_row() {
-        use rtdb_value::time::EventPosition;
+        use rtdb_storage_encoding::time::EventPosition;
         let mut defined = backfilled();
         defined.def.valid_mode = (false).into();
         let version = |at: i64, valid: Interval, count: Option<i64>| StoredEvent {
-            origin: None, entity_key: None, iid: rtdb_value::id::Iid::MIN, commit_position: 0, recency: None,
-            position: Some(EventPosition { transaction: rtdb_value::position::TxId(at), ordinal: 0 }), system_from: Timestamp(at), valid_time: valid,
+            origin: None, entity_key: None, iid: rtdb_storage_encoding::id::Iid::MIN, commit_position: 0, recency: None,
+            position: Some(EventPosition { transaction: rtdb_storage_encoding::position::TxId(at), ordinal: 0 }), system_from: Timestamp(at), valid_time: valid,
             operation: count.map_or(StoredOperation::DELETE, |count| {
                 StoredOperation::Put(written_at(9, BTreeMap::from([("count".to_owned(), Value::Int64(count))])))
             }),
         };
         let since = |at: i64| Interval::from_micros(at, i64::MAX).unwrap();
         let shown = |newest_first: &[StoredEvent]| {
-            let key = rtdb_value::place::row_key(b"p", b"k");
+            let key = rtdb_storage_encoding::row_key::row_key(b"p", b"k");
             visible_rows(&defined, &key, newest_first.iter()).unwrap().into_iter()
                 .map(|row| (row.valid, row.columns["count"].clone())).collect::<Vec<_>>()
         };

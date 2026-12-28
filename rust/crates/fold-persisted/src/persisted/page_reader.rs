@@ -28,7 +28,8 @@ use rtdb_format::table_keys::TableSlug;
 pub use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::{cache::{BufferPool, CacheLease}, decoded_page::{CachedEventPage, ResidentKeyedMetadata, ResidentMembershipBlock, ResidentPage, ResidentPointDirectory}, damaged::StoredKind, unit_store::UnitStore};
 
-use rtdb_value::{error::{Anomaly, Result}, time::EventOp, id::Iid, timestamp::Timestamp};
+use rtdb_storage_encoding::{time::EventOp, id::Iid};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use rtdb_catalog::CatalogTrie;
 use rtdb_format::{metadata::iid_path::path_too_long, page_walk::{self, IndexOps, Kind as NodeKind}};
@@ -1985,7 +1986,7 @@ fn held_version_matches(
     }
 }
 
-fn row_hidden_by_cap(cap: Option<rtdb_catalog::ForkCap>, header: &rtdb_value::time::EventHeader) -> bool {
+fn row_hidden_by_cap(cap: Option<rtdb_catalog::ForkCap>, header: &rtdb_storage_encoding::time::EventHeader) -> bool {
     let Some(cap) = cap else { return false; };
     let version = header.version().transaction_version().0;
     let (from, to) = (header.valid_time.lower().0, header.valid_time.upper().0);
@@ -2101,7 +2102,7 @@ struct NewerOfRow(Option<(Iid, Timestamp, bool)>);
 impl NewerOfRow {
     /// Whether a merge may leave the next row of the page out, because it shows at no time, a newer row has its system time, or
     /// a newer row erased its id.
-    fn may_take(&mut self, next: &rtdb_value::time::EventHeader) -> bool {
+    fn may_take(&mut self, next: &rtdb_storage_encoding::time::EventHeader) -> bool {
         let (same_iid, prev_erased, prev_same_time) = match self.0 {
             Some((iid, at, erased)) if iid == next.iid => (true, erased, at == next.system_from),
             _ => (false, false, false),
@@ -2114,7 +2115,7 @@ impl NewerOfRow {
 #[doc(hidden)]
 pub async fn first_refused_row(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &TableSlug, trie: &CatalogTrie, table: &rtdb_value::id::TableRef,
-    erased: &rtdb_fold_core::erasure::LineageErasures, indexed: bool, dropped_below: Option<rtdb_value::coord::Version>,
+    erased: &rtdb_fold_core::erasure::LineageErasures, indexed: bool, dropped_below: Option<rtdb_storage_encoding::coord::Version>,
 ) -> Result<Option<(usize, Iid, Option<String>)>> {
     let routed = route_pages(storage, memory, || Ok(()), slug, trie, |_, _| true).await?;
     let columns: Vec<_> = rtdb_domain::typed_tables::unit_columns(table).iter().map(|column| (*column).to_owned()).collect();
@@ -2133,7 +2134,7 @@ pub async fn first_refused_row(
 fn first_refused_in_page(
     page: usize, events: &EventBatch, memory: &Arc<MemoryBudget>, trie: &CatalogTrie,
     table: &rtdb_value::id::TableRef, erased: &rtdb_fold_core::erasure::LineageErasures,
-    indexed: bool, dropped_below: Option<rtdb_value::coord::Version>,
+    indexed: bool, dropped_below: Option<rtdb_storage_encoding::coord::Version>,
 ) -> Result<Option<(usize, Iid, Option<String>)>> {
     use rtdb_format::event::EncodedEvent as _;
     let _rows = memory.reserve(events.len().saturating_mul(size_of::<rtdb_format::event::PageEvent>()))?;
@@ -2153,7 +2154,7 @@ fn first_refused_in_page(
 #[allow(clippy::too_many_arguments)]
 fn skip_refused_event(
     trie: &CatalogTrie, table: &rtdb_value::id::TableRef, erased: &rtdb_fold_core::erasure::LineageErasures,
-    indexed: bool, dropped_below: Option<rtdb_value::coord::Version>, newer: &mut NewerOfRow,
+    indexed: bool, dropped_below: Option<rtdb_storage_encoding::coord::Version>, newer: &mut NewerOfRow,
     event: &rtdb_format::event::PageEvent, memory: &Arc<MemoryBudget>,
 ) -> Result<bool> {
     use rtdb_format::event::EncodedEvent;
@@ -2452,7 +2453,7 @@ impl KeyedTrie {
         if self.pages.iter().all(|page| page.times.may_show_at(cut)) { return Ok(()); }
         let bytes = self.pages.iter().filter(|page| page.times.may_show_at(cut)).map(KeyedPage::memory_bytes).sum();
         self._shown = Some(memory.reserve(bytes)?);
-        self.pages = rtdb_value::rows::gather(self.pages.len(),
+        self.pages = rtdb_storage_encoding::rows::gather(self.pages.len(),
             |at| self.pages.get(at).filter(|page| page.times.may_show_at(cut)).cloned()).into();
         Ok(())
     }
@@ -2845,7 +2846,8 @@ pub(in crate::persisted) mod zone_map_tests {
 
     #[test]
     fn a_merge_may_leave_out_a_row_behind_a_newer_one_of_its_time() {
-        use rtdb_value::time::{EventHeader, Interval};
+        use rtdb_storage_encoding::time::EventHeader;
+        use rtdb_value::time::Interval;
         let row = |id: u8, at: i64, op: EventOp| EventHeader {
             position: None, commit_position: 0, iid: Iid([id; 16]), system_from: Timestamp(at), valid_time: Interval::ALL, op,
         };
@@ -2869,16 +2871,10 @@ pub(in crate::persisted) mod zone_map_tests {
             zone_map::{ClosedUnitsFilter, ValidTimeRange, ZoneMapFilter, derive_zone_map_salt},
         };
         use rtdb_ipc::write_file;
-        use rtdb_value::zone_label::{label_bit, label_mask};
+        use rtdb_storage_encoding::zone_label::{label_bit, label_mask};
         use rtdb_unit_store::unit_name::UnitName;
-        use rtdb_value::{
-            id::StatsSeed,
-            object::PhysicalObjectName,
-            ordered::StructFields,
-            time::Interval,
-            key_id::KeyId,
-            value::Value,
-        };
+        use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName, key_id::KeyId};
+        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
 
         let store_backend = rtdb_unit_store::memory::writer();
         let storage = Arc::new(BufferPool::new(store_backend, 8 << 20, rtdb_effects::system::monotonic()));
@@ -2963,7 +2959,7 @@ pub(in crate::persisted) mod zone_map_tests {
                         version: None,
                         sealed: sealed_under(stored_meta.sealed.map(|s| (s.seal, s.pages))),
                     }),
-                    trie_key: Some(TrieKey::l0(rtdb_value::coord::Version(1)).unwrap().to_string()),
+                    trie_key: Some(TrieKey::l0(rtdb_storage_encoding::coord::Version(1)).unwrap().to_string()),
                     ..Default::default()
                 };
                 CatalogTrie::published(&desc).unwrap()
@@ -3268,7 +3264,7 @@ pub(in crate::persisted) mod zone_map_tests {
         use rtdb_catalog::{proto::publication, sealed_under};
         use rtdb_format::{ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, table_keys::TrieKey};
         use rtdb_unit_store::unit_name::UnitName;
-        use rtdb_value::{id::StatsSeed, object::PhysicalObjectName};
+        use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName};
 
         let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
         let leaf = meta_builder.write_leaf(batch).unwrap();
@@ -3301,7 +3297,7 @@ pub(in crate::persisted) mod zone_map_tests {
                 version: None,
                 sealed: sealed_under(stored_meta.sealed.map(|s| (s.seal, s.pages))),
             }),
-            trie_key: Some(TrieKey::l0(rtdb_value::coord::Version(1)).unwrap().to_string()),
+            trie_key: Some(TrieKey::l0(rtdb_storage_encoding::coord::Version(1)).unwrap().to_string()),
             ..Default::default()
         }).unwrap();
         (trie, stored_data)
@@ -3520,13 +3516,8 @@ pub(in crate::persisted) mod zone_map_tests {
         };
         use rtdb_ipc::write_file;
         use rtdb_unit_store::{memory::MemoryUnits, unit_name::UnitName};
-        use rtdb_value::{
-            id::StatsSeed,
-            object::PhysicalObjectName,
-            ordered::StructFields,
-            time::Interval,
-            value::Value,
-        };
+        use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName};
+        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
 
         const NUM_PAGES: usize = 16;
         const PAGE_DELAY: Duration = Duration::from_millis(10);
@@ -3605,7 +3596,7 @@ pub(in crate::persisted) mod zone_map_tests {
                 version: None,
                 sealed: sealed_under(stored_meta.sealed.map(|s| (s.seal, s.pages))),
             }),
-            trie_key: Some(TrieKey::l0(rtdb_value::coord::Version(1)).unwrap().to_string()),
+            trie_key: Some(TrieKey::l0(rtdb_storage_encoding::coord::Version(1)).unwrap().to_string()),
             ..Default::default()
         }).unwrap();
 
@@ -3755,15 +3746,8 @@ pub(in crate::persisted) mod zone_map_tests {
         };
         use rtdb_ipc::write_file;
         use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};
-        use rtdb_value::{
-            coord::Version,
-            id::{Iid, StatsSeed},
-            object::PhysicalObjectName,
-            ordered::StructFields,
-            time::Interval,
-            timestamp::Timestamp,
-            value::Value,
-        };
+        use rtdb_storage_encoding::{coord::Version, id::{Iid, StatsSeed}, object::PhysicalObjectName};
+        use rtdb_value::{ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value};
 
         const NUM_PAGES: usize = 16;
         const ROWS_PER_PAGE: usize = 32;
@@ -3831,7 +3815,7 @@ pub(in crate::persisted) mod zone_map_tests {
         let data_unit = UnitName::new(ObjectKey::new(data_name.to_string()).unwrap()).unwrap();
         let meta_unit = UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap();
         let stored_data = pool.object_store().put_unit(&data_unit, &ARROW_FILE, data_bytes.into()).await.unwrap();
-        let stored_meta = pool.object_store().put_unit(&meta_unit, &rtdb_value::page_layout::FIXED, meta_bytes.into()).await.unwrap();
+        let stored_meta = pool.object_store().put_unit(&meta_unit, &rtdb_storage_encoding::page_layout::FIXED, meta_bytes.into()).await.unwrap();
 
         let trie = CatalogTrie::published(&publication::File {
             data: Some(publication::PhysicalObject {
@@ -3942,12 +3926,10 @@ pub(in crate::persisted) mod zone_map_tests {
             table_keys::TrieKey,
         };
         use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_storage_encoding::{coord::Version, id::StatsSeed, object::PhysicalObjectName};
         use rtdb_value::{
             calendar::CivilDate,
-            coord::Version,
-            id::StatsSeed,
             logical::{LogicalType, ScalarType},
-            object::PhysicalObjectName,
             ordered::StructFields,
             time::Interval,
             value::Value,
@@ -4006,7 +3988,7 @@ pub(in crate::persisted) mod zone_map_tests {
         let data_unit = UnitName::new(ObjectKey::new(data_name.to_string()).unwrap()).unwrap();
         let meta_unit = UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap();
         let stored_data = pool.object_store().put_unit(&data_unit, &PARQUET_FILE, parquet_bytes.into()).await.unwrap();
-        let stored_meta = pool.object_store().put_unit(&meta_unit, &rtdb_value::page_layout::FIXED, meta_bytes.into()).await.unwrap();
+        let stored_meta = pool.object_store().put_unit(&meta_unit, &rtdb_storage_encoding::page_layout::FIXED, meta_bytes.into()).await.unwrap();
 
         let trie_key = TrieKey::new(2, Some(CivilDate::from_epoch_day(10).unwrap()), vec![], Version(5)).unwrap();
         let descriptor = publication::File {
@@ -4148,12 +4130,12 @@ pub(in crate::persisted) mod zone_map_tests {
     #[tokio::test]
     async fn a_stored_arrow_file_whose_footer_does_not_decode_is_a_corrupt_object() {
         use rtdb_unit_store::unit_name::UnitName;
-        use rtdb_value::object::PhysicalObjectName;
+        use rtdb_storage_encoding::object::PhysicalObjectName;
         let (pool, memory, _) = sealed_parquet_fixture().await;
         let bytes = [b"ARROW1\0\0".as_slice(), &[0xff; 8], &8i32.to_le_bytes(), b"ARROW1"].concat();
         let name: PhysicalObjectName = "~objects/00000000000040008000000000000031/01".parse().unwrap();
         let key = ObjectKey::new(name.to_string()).unwrap();
-        pool.object_store().put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, bytes.into()).await.unwrap();
+        pool.object_store().put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, bytes.into()).await.unwrap();
         let refused = PageReader::new(&pool, key.clone()).open(&memory).await.err().unwrap();
         assert_eq!(refused.code, crate::errors::CORRUPT_DATA_FILE.code());
         assert_eq!(refused.context.get("key"), Some(&key.to_string().into()));

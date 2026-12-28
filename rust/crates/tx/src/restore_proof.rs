@@ -2,7 +2,8 @@ use rtdb_fold_persisted::history::DbHead;
 use rtdb_frame_evidence::frame_facts::FrameFacts;
 use rtdb_history::lineage::restore::{ExactRestoreCut, RestoreCutProof};
 use rtdb_log::{physical::Replication, sealed_frame::{FrameProof, SealedBirth, SealedFrame}, writer_seal::WriterSeal};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::error::{Anomaly, Result};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod basis;
@@ -76,7 +77,7 @@ fn a_fork_restore_proof_matches_the_folded_version_above_the_birth_lsn() {
 
     let parent = [1; 16];
     let meta = DbHead::genesis([2; 16])
-        .with_edge(ForkEdge { predecessor: database_id(Uuid::from_bytes(parent)), through: rtdb_value::coord::Lsn(7), frontier: Version(47), evidence: [0; 32] })
+        .with_edge(ForkEdge { predecessor: database_id(Uuid::from_bytes(parent)), through: rtdb_storage_encoding::coord::Lsn(7), frontier: Version(47), evidence: [0; 32] })
         .with_ancestors(parent, 47, &DbHead::genesis(parent));
     let proof = RestoreCutProof::ForkBirth(Vec::new());
 

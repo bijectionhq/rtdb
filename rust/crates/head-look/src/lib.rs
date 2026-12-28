@@ -25,7 +25,8 @@ use rtdb_log::log_address;
 use rtdb_log::refusal::{HeadRefusal, Ruling};
 use rtdb_log::sealed_frame::SealedBirth;
 use rtdb_frame_evidence::unborn::UnbornFenceReceipt;
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use look_step::{BirthDecode, BirthKind, BirthResolution, EndKindTag, HeadState, ReportKindTag};

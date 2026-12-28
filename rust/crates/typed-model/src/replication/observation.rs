@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use bincode::Options;
 use rtdb_history::archive::{Digest, Refusal, RowKey, Relation, SourceTip};
-use {rtdb_value::{coord::TimedCut, key_id::KeyId}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
+use {rtdb_storage_encoding::{coord::TimedCut, key_id::KeyId}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use crate::{
@@ -707,7 +707,8 @@ mod tests {
     use super::*;
     #[test]
     fn a_prefix_keeps_its_admitting_head_and_cannot_skip_a_quiet_turn() {
-        use rtdb_value::{coord::Cut, timestamp::Timestamp};
+        use rtdb_storage_encoding::coord::Cut;
+        use rtdb_value::timestamp::Timestamp;
         let database = [7; 16];
         let prior = SourceTip {
             writer: [1; 32], database, incarnation: Some([2; 16]), ancestry: [3; 32],
@@ -748,7 +749,8 @@ mod tests {
 
     #[test]
     fn closure_pages_bind_the_exact_request_and_admitted_revision() {
-        use rtdb_value::{coord::Cut, timestamp::Timestamp};
+        use rtdb_storage_encoding::coord::Cut;
+        use rtdb_value::timestamp::Timestamp;
         let database = [7; 16];
         let tip = SourceTip {
             writer: [1; 32], database, incarnation: Some([2; 16]), ancestry: [3; 32],

@@ -18,7 +18,8 @@ use rtdb_index::{router::CommittedRouter, section::{IndexDelta, SectionKey}};
 use rtdb_log::segment_log::{RecordRoom, record_excess};
 use rtdb_text_epochs::epochs::SourceDeltas;
 use rtdb_typed_model::model::TableName;
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, schema::Framed};
+use rtdb_storage_encoding::schema::Framed;
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 
 use crate::{
     index_derive::{self, UncountedRows}, record_effect::Effect, typed::derive::{self as typed_derive, RowHistories, TextPublication},
@@ -294,12 +295,10 @@ mod tests {
         index_projection::index_targets,
         model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value},
     };
+    use rtdb_storage_encoding::{coord::{Cut, SpaceId, TimedCut}, id::Iid, position::{TransactionKey, TxId}, schema::Schema};
     use rtdb_value::{
-        coord::{Cut, SpaceId, TimedCut},
-        id::{Iid, TableRef},
+        id::TableRef,
         ordered::StructFields,
-        position::{TransactionKey, TxId},
-        schema::Schema,
         time::Interval,
         timestamp::Timestamp,
         value::Value as Stored,

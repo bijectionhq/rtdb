@@ -10,7 +10,7 @@ use uuid::Uuid;
 /// One stamped activation per table, reconstructed at the captured cut.
 pub async fn standing_index_stages(
     head: &rtdb_fold_persisted::HeadState, buffers: &std::sync::Arc<rtdb_unit_store::cache::BufferPool>,
-    memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>, cut: rtdb_value::coord::TimedCut,
+    memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>, cut: rtdb_storage_encoding::coord::TimedCut,
 ) -> Result<Vec<rtdb_domain::typed_tables::IndexActivation>> {
     let registry = rtdb_tx::typed::cells::definitions();
     let catalog = head.catalog().tables().any(|table| *table == registry);

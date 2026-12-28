@@ -1044,7 +1044,8 @@ mod tests {
     use super::*;
     use rtdb_columnar::{copy_array, to_field};
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_value::{time::{EventHeader, EventOp, Interval}, id::Iid, logical::{ListKind, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
+    use rtdb_storage_encoding::{time::{EventHeader, EventOp}, id::Iid};
+    use rtdb_value::{time::Interval, logical::{ListKind, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
     use crate::{event::{StoredEvent, StoredOperation}, batch::{copy_encoded_batch_with_recency, copy_compaction_batch, copy_event_batch_with_recency}};
     use rtdb_ipc::write_stream;
 

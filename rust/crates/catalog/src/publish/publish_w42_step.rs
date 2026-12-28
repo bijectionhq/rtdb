@@ -3,7 +3,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_fold_core::publish::Verdict;
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -1,11 +1,9 @@
 #![allow(unexpected_cfgs)]
 
 use prost::Message;
-use rtdb_value::schema::{Schema, SchemaId};
-use rtdb_value::{
-    coord::{DatabaseId, Lsn, Version},
-    error::{Anomaly, Result},
-};
+use rtdb_storage_encoding::schema::{Schema, SchemaId};
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn, Version};
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

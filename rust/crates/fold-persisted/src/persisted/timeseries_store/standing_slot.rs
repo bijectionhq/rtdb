@@ -7,7 +7,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{algebra::cut, coord::Version};
+use rtdb_storage_encoding::{algebra::cut, coord::Version};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

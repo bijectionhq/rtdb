@@ -24,6 +24,7 @@ verus = ["logkeeper-primitives/verus", "bijection-object-store/verus",
     "rtdb-effects/verus",
     "rtdb-reclaim/verus",
     "rtdb-seal/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
     "rtdb-budget/verus",
 ]
@@ -45,6 +46,7 @@ rtdb-domain.workspace = true
 serde.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-seal.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 bytes.workspace = true
 keyhome.workspace = true

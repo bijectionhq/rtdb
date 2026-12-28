@@ -4,7 +4,8 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_log::scoped_head::RecordedCut;
-use rtdb_value::{coord::Version, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::timestamp::Timestamp;
 #[cfg(all(verus_keep_ghost, fold_area))]
 use vstd::prelude::*;
 

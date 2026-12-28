@@ -9,7 +9,8 @@
 #[cfg(all(verus_keep_ghost, told_messages))]
 use vstd::prelude::*;
 
-use rtdb_value::{coord::{Lsn, Version}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{Lsn, Version};
+use rtdb_value::timestamp::Timestamp;
 
 use crate::named::{DroppedBelow, RetryFloor};
 use crate::proto::{publication::{ColdEraseSettlement, ColdReplacement, ColdRunBackfill, ColdSuccessor, PlannedMark}, Publication};

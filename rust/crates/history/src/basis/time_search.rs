@@ -7,7 +7,8 @@
 #![allow(unexpected_cfgs)]
 #![allow(clippy::manual_map)] // The proof takes no closure.
 
-use rtdb_value::{coord::Version, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::timestamp::Timestamp;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

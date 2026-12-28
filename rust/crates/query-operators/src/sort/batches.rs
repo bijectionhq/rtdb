@@ -9,12 +9,11 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, Schema, SortExpr};
 use rtdb_columnar::{gather::{GatherCustody, gather_rows}, picks::{self, Pick}};
 use {rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, crate::{ScalarColumn, ScalarKey}};
+use rtdb_storage_encoding::{algebra::heap, id::Iid, order::OrderBound};
 use rtdb_value::{
-    algebra::heap,
     error::Result,
-    id::Iid,
     logical::{LogicalType, ScalarType},
-    order::{Direction, OrderBound, OrderKey, OwnedOrderKey},
+    order::{Direction, OrderKey, OwnedOrderKey},
     value::Value,
     zone::ZoneId,
 };

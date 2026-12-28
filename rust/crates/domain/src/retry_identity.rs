@@ -168,7 +168,7 @@ impl RetryIdentity {
     }
 
     /// The key of the receipt that `principal`'s request under this key leaves, in the class and under the horizon of this one.
-    pub fn receipt(&self, domain: &[u8], principal: &rtdb_value::hash::Digest) -> Result<Self> {
+    pub fn receipt(&self, domain: &[u8], principal: &rtdb_storage_encoding::hash::Digest) -> Result<Self> {
         receipt::derived(self, domain, principal).map_err(invalid)
     }
 

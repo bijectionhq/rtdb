@@ -11,10 +11,13 @@ use rtdb_plan::index_read::{
     IndexAnswer, IndexReader, PartitionReadContext, ReadCharge, SideIndexPlugin,
 };
 use rtdb_index::section::SignedEntry;
+use rtdb_storage_encoding::{
+    id::Iid,
+    index_key::{Comparison, KeyRange, compared_range, intersection, ordered_component, prefix_range},
+};
 use rtdb_value::{
     error::{Anomaly, Result},
-    id::{Iid, TableRef},
-    index_key::{Comparison, KeyRange, compared_range, intersection, ordered_place, prefix_range},
+    id::TableRef,
     order::{Direction, OrderKey},
     truth::Relation,
     value::Value,
@@ -223,7 +226,7 @@ fn ordered_bound(op: Comparison, column: &Expr, other: &Expr) -> Option<OrderedB
 
 /// The stored keys at one place whose leading value answers every comparison.
 fn section_range(place: &[u8], comparisons: &[(Comparison, Atom)]) -> KeyRange {
-    let place = ordered_place(place);
+    let place = ordered_component(place);
     comparisons.iter().map(|(op, atom)| compared_range(&place, *op, atom.borrowed().scalar()))
         .reduce(intersection).unwrap_or_else(|| prefix_range(place.clone()))
 }
@@ -307,12 +310,8 @@ mod tests {
     fn signed_ordered_ranges_bound_the_leading_atom_and_keep_all_matching_iids() {
         use rtdb_format::event::{StoredEvent, StoredOperation};
         use rtdb_index::section::{EraseMask, IndexRead, Section};
-        use rtdb_value::{
-            ordered::StructFields,
-            position::TxId,
-            time::{EventPosition, Interval, TemporalBounds},
-            timestamp::Timestamp,
-        };
+        use rtdb_storage_encoding::{position::TxId, time::EventPosition};
+        use rtdb_value::{ordered::StructFields, time::{Interval, TemporalBounds}, timestamp::Timestamp};
 
         let declaration = IndexDeclaration {
             table: TableRef::new("public", "scores"),
@@ -339,7 +338,7 @@ mod tests {
             recency: None,
         };
         let events = [put(1, 21), put(2, 22), put(3, 21), put(4, i64::MAX as u64)];
-        let mut delta = rtdb_fold_persisted::index::sql::write_entries(&targets, &wrote(&events, &[]), &rtdb_value::id::PlacementClass::Home).unwrap();
+        let mut delta = rtdb_fold_persisted::index::sql::write_entries(&targets, &wrote(&events, &[]), &rtdb_storage_encoding::id::PlacementClass::Home).unwrap();
         let sections = [Section::new(delta.remove(&targets[0].key).unwrap())];
         let mask = EraseMask::default();
         let read = IndexRead::new(&sections, 1, &mask);
@@ -368,7 +367,7 @@ mod tests {
         };
         let changes = [later(1, 23), later(5, 21)];
         let mut next = rtdb_fold_persisted::index::sql::write_entries(
-            &targets, &wrote(&changes, &events[..1]), &rtdb_value::id::PlacementClass::Home,
+            &targets, &wrote(&changes, &events[..1]), &rtdb_storage_encoding::id::PlacementClass::Home,
         ).unwrap();
         let [base] = sections;
         let history = [base, Section::new(next.remove(&targets[0].key).unwrap())];
@@ -407,7 +406,7 @@ mod tests {
 
         let posting = |iid, system_from, score| {
             let version = VersionId { iid: [iid; 16], system_from, version: 0, ordinal: 1 };
-            let mut key = ordered_place(b"");
+            let mut key = ordered_component(b"");
             KeyCodec::encode_atom(Atom::Integer(score).borrowed(), &mut key);
             version.encode(&mut key);
             ValidSlice { from: 0, to: 50 }.append(&mut key);
@@ -432,7 +431,7 @@ mod tests {
     fn a_predicate_reads_exactly_the_values_that_answer_it() {
         let within = |range: &KeyRange, key: &[u8]| key >= range.0.as_slice() && key < range.1.as_slice();
         let stored = |atom: &Atom| {
-            let mut key = ordered_place(b"");
+            let mut key = ordered_component(b"");
             KeyCodec::encode_atom(atom.borrowed(), &mut key);
             [key.as_slice(), &[0xFF; 24]].concat()
         };
@@ -470,7 +469,7 @@ mod tests {
 
         let posting = |iid, atom: Atom| {
             let version = VersionId { iid: [iid; 16], system_from: 10, version: 0, ordinal: 1 };
-            let mut key = ordered_place(b"");
+            let mut key = ordered_component(b"");
             KeyCodec::encode_atom(atom.borrowed(), &mut key);
             version.encode(&mut key);
             ValidSlice { from: 0, to: 50 }.append(&mut key);
@@ -555,7 +554,7 @@ mod tests {
                             Comparison::Eq => order.is_eq(), Comparison::Lt => order.is_lt(), Comparison::LtEq => order.is_le(),
                             Comparison::Gt => order.is_gt(), Comparison::GtEq => order.is_ge(),
                         };
-                        let mut key = ordered_place(b"");
+                        let mut key = ordered_component(b"");
                         KeyCodec::encode_atom(Atom::Day(day).borrowed(), &mut key);
                         key.extend([0xFF; 24]);
                         let within = key >= range.0 && key < range.1;

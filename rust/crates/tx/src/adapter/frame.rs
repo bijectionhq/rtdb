@@ -1,5 +1,5 @@
 use prost::Message as _;
-use rtdb_value::{coord::{LogCut, LogId, Version}, hash::Digest};
+use rtdb_storage_encoding::{coord::{LogCut, LogId, Version}, hash::Digest};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use rtdb_typed_model::judge::BatchOutcome;
@@ -515,7 +515,7 @@ mod tests {
     #[test]
     fn a_checked_receipt_allows_controls_and_preserves_local_predecessor_time() {
         use crate::model::RecordOrder;
-        use rtdb_value::coord::{Cut, DatabaseId, TimedCut};
+        use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut};
 
         let db = [7; 16];
         let wire = proto::SubmitFrame {

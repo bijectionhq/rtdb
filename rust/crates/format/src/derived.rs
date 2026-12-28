@@ -185,7 +185,7 @@ mod tests {
     #[test]
     fn derived_record_covers_only_matching_format_and_owner_view() {
         let owner = crate::table_keys::ArtefactOwner::Trie(
-            crate::table_keys::TrieKey::l0(rtdb_value::coord::Version(1)).unwrap(),
+            crate::table_keys::TrieKey::l0(rtdb_storage_encoding::coord::Version(1)).unwrap(),
         );
         let format = FormatGeneration::new(2).unwrap();
         let build_a = BuildId::from_bytes([1; 16]);

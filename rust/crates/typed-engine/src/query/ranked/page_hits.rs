@@ -9,7 +9,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::algebra::cut;
+use rtdb_storage_encoding::algebra::cut;
 
 #[cfg(verus_keep_ghost)]
 use crate::read::first_rows::{Before, before_of, compares, follows, ranks, tells_later, total_later, total_later_tells};

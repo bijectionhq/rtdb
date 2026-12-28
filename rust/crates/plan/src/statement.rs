@@ -48,7 +48,7 @@ pub enum Ddl {
     CreateTable {
         table: QualifiedTable, columns: Vec<(String, LogicalType)>, primary_key: Vec<String>,
         #[serde(default)]
-        placement: rtdb_value::id::PlacementClass,
+        placement: rtdb_storage_encoding::id::PlacementClass,
     },
     /// `history` is false when the index covers only the current side (fts.allium: SearchIndexDefinition).
     CreateSearchIndex {

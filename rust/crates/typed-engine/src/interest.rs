@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bincode::Options;
 use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence};
-use {rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, hash::Digest, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
+use {rtdb_storage_encoding::{coord::TimedCut, hash::Digest}, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 use sha2::{Digest as _, Sha256};
 
 use crate::read::{self, SectionSource};
@@ -208,7 +208,7 @@ impl WitnessInterest {
 
 #[test]
 fn registry_frontier_requires_both_bounds_on_the_same_database_line() {
-    use rtdb_value::coord::Cut;
+    use rtdb_storage_encoding::coord::Cut;
 
     let cut = |id, position| TimedCut { basis: Cut::new([id; 16], position), system_time: Timestamp(10) };
     let mut window = IndexedChangeWindow {

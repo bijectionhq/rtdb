@@ -11,8 +11,8 @@ use async_stream::try_stream;
 use futures::{poll, stream};
 use prost::Message;
 use rtdb_typed_model::submit as tx;
-use rtdb_value::coord::LogId;
-use rtdb_value::coord::WriterEpoch;
+use rtdb_storage_encoding::coord::LogId;
+use rtdb_storage_encoding::coord::WriterEpoch;
 use tokio::sync::Semaphore;
 
 use super::*;
@@ -934,7 +934,8 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence};
         use rtdb_typed_model::{filter::{ValidSelect, WitnessSelection}, model::TableName};
         use rtdb_typed_engine::interest::WitnessInterest;
-        use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+        use rtdb_storage_encoding::coord::{Cut, TimedCut};
+        use rtdb_value::timestamp::Timestamp;
 
         if self.witness_invalidated_at.is_none() {
             return Err(proto::Reason::InvalidReadWitness(Default::default()));
@@ -2118,7 +2119,7 @@ async fn a_page_leaves_only_at_the_cut_that_its_read_asks() {
 
     let head = |position| proto::SpeculativeReadHeader {
         generation: Some(rtdb_adapter_api::typed::speculative_generation_to_wire(
-            rtdb_value::coord::SpeculativeGeneration { incarnation: [7; 16], generation: 4 },
+            rtdb_storage_encoding::coord::SpeculativeGeneration { incarnation: [7; 16], generation: 4 },
         )),
         position,
     };
@@ -3336,7 +3337,7 @@ fn a_submit_erases_only_when_nonempty_and_every_mutation_erases() {
     let delete = || proto::Mutation {
 
         op: Some(proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
-            table: Some(items()), primary_key: rtdb_value::place::row_key(b"public", b"a").into(),
+            table: Some(items()), primary_key: rtdb_storage_encoding::row_key::row_key(b"public", b"a").into(),
         }), scope_keys: Vec::new() })),
     };
     let asks = |mutations: Vec<proto::Mutation>| {
@@ -3507,7 +3508,8 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     use crate::verbs::SubmitSession;
     use crate::protocol::{DecodedSubmit, SubmitAnswer, WriterBinding, receipt_submit};
     use rtdb_typed_model::submit::{AdapterReceipt, Evidence, Refusal as TypedRefusal, WindowSide};
-    use rtdb_value::{coord::{Cut as Basis, DatabaseId, LogId, WriterEpoch}, error::Anomaly, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::{Cut as Basis, DatabaseId, LogId, WriterEpoch};
+    use rtdb_value::{error::Anomaly, timestamp::Timestamp};
     use crate::protocol::{
         decode_status_refusal, status_from_anomaly,
         proto::{Empty, Reason, refusal::{self, Effect}},
@@ -3559,7 +3561,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
         cut: Some(proto::Cut { database_id: request.database_id.clone(), position: Some(6), time_micros: None }), ..Default::default()
     };
     let outcome = receipt_submit(database, &receipt(Evidence::Unrecorded(TypedRefusal::RetryUnverifiable {
-        position: rtdb_value::coord::Version(6),
+        position: rtdb_storage_encoding::coord::Version(6),
     }))).map_err(WriteRefused::open);
     let decoded = DecodedSubmit::decode(&request, 128, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
     let answer = SubmitSession::new(writer).submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.unwrap();
@@ -3587,7 +3589,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
 #[test]
 fn a_submit_carries_the_incarnation_that_its_caller_observed() {
     use rtdb_typed_model::fence::FenceIncarnation;
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     let database = DatabaseId([6; 16]);
     let submit = tx::Submit {

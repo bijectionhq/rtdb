@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use {rtdb_keys::database_keys::DatabaseKeys, crate::{TokenKey, WrappedTokenKeys}};
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::passthrough::Passthrough;
-use {rtdb_value::{error::{Anomaly, Result}}, rtdb_value::coord::SpaceId, rtdb_keys::names::KeyName};
+use {rtdb_value::{error::{Anomaly, Result}}, rtdb_storage_encoding::coord::SpaceId, rtdb_keys::names::KeyName};
 
 #[path = "token_keys_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

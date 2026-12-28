@@ -7,7 +7,8 @@ use rtdb_log::DatabaseLog;
 use logkeeper_proto::{Head, Versioned};
 use rtdb_history::succession::Succession;
 use rtdb_store::register::Pool;
-use rtdb_value::{coord::DatabaseId, error::Result};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::error::Result;
 
 pub(super) async fn arm(
     registers: &DueStore, databases: &dyn WriterDatabases, log: &DatabaseLog, head: &Versioned<Head>, succession: Succession,

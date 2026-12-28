@@ -49,7 +49,8 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
     use rtdb_cell::{head_access::{AdmittedDatabase, IdleBeacon, RemoteIdleBeacon, SealedChangesReader}, peer::Dialer, pool_reads::HomeRoute};
     use rtdb_cell_membership::{dispatch::DispatchBudget, membership::HomeWriter};
     use rtdb_frame_evidence::certificate::{Selection, SingleLogTimeWitness};
-    use rtdb_value::{coord::{DatabaseId, Version}, id::TableRef};
+    use rtdb_storage_encoding::coord::{DatabaseId, Version};
+    use rtdb_value::id::TableRef;
     use rtdb_domain::{cell::CellRange};
 
     let cell = Cell::new();
@@ -103,7 +104,8 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
     use rtdb_cell::{peer, pool_reads::HomeRoute};
     use rtdb_identity::{NodeIdentity, PeerPolicy};
     use rtdb_net::{NetStream, TcpNetwork, dial_name};
-    use rtdb_value::{coord::DatabaseId, error::Result};
+    use rtdb_storage_encoding::coord::DatabaseId;
+    use rtdb_value::error::Result;
 
     const ALPN: &str = "rtdb-idle-owner/1";
     let cell = Cell::new();
@@ -279,7 +281,7 @@ async fn a_parked_database_wakes_on_another_node_with_every_write() {
     assert!(first.agent().residency().held_databases().is_empty(), "the parking node no longer writes it");
 
     let (Verdict::Accept { scope }, Some(_wake_use)) = second.agent().residency().wake(
-        rtdb_value::coord::DatabaseId::from(db.0), rtdb_cell::agent::residency::WakeKind::Demand,
+        rtdb_storage_encoding::coord::DatabaseId::from(db.0), rtdb_cell::agent::residency::WakeKind::Demand,
     ).await.unwrap() else { panic!("expected a wake") };
     assert_eq!(scope.r#ref.database_id, db);
     assert_eq!(scope.r#ref.writer_epoch, second.head_version(db).await.unwrap().1.0);
@@ -352,7 +354,7 @@ async fn a_fork_at_a_past_cut_equals_its_parent_there_and_never_sees_its_later_w
 
     let (child, _) = node.fork_as_of(parent, "child", at).await.unwrap();
     let _ = node.fork(parent, "child-at", Some(before)).await.unwrap();
-    assert_eq!(node.seats().cut_time(parent, rtdb_value::coord::Version(before)).await.unwrap(), Some(before_micros), "a fork at a position answers the parent's recorded time there");
+    assert_eq!(node.seats().cut_time(parent, rtdb_storage_encoding::coord::Version(before)).await.unwrap(), Some(before_micros), "a fork at a position answers the parent's recorded time there");
     node.put(parent, &[(3, "after the fork")]).await.unwrap();
 
     let forked = node.session(child).await.unwrap();
@@ -403,7 +405,7 @@ async fn a_parked_parents_cut_time_is_its_batch_time_there() {
     let (kept, kept_micros) = node.put_recorded(parent, &[(1, "kept")]).await.unwrap();
     node.checkpoint(parent).await.unwrap();
     assert!(matches!(head(&node, parent).await, Head::Sealed { .. }), "parked");
-    assert_eq!(node.seats().cut_time(parent, rtdb_value::coord::Version(kept)).await.unwrap(), Some(kept_micros));
+    assert_eq!(node.seats().cut_time(parent, rtdb_storage_encoding::coord::Version(kept)).await.unwrap(), Some(kept_micros));
     node.kill().await;
 }
 
@@ -458,7 +460,7 @@ async fn a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_na
     assert_eq!(late.code, rtdb_log::errors::HEAD_MOVED);
     let receipt = node.restore(db, to.position, None).await.unwrap().unwrap();
     let marker = receipt.restored.unwrap();
-    assert_eq!(marker.mark.cap, rtdb_value::coord::Version(to.position));
+    assert_eq!(marker.mark.cap, rtdb_storage_encoding::coord::Version(to.position));
     assert_eq!(node.serving_scope(db).await.unwrap(), receipt.successor);
     let signed = rtdb_log::sealed_frame::SealedRestore::decode(&marker.sealed_restore, &rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap();
     let sealed = rtdb_log::writer_seal::WriterSeal::decode(&marker.marker.sealed).unwrap();
@@ -486,7 +488,7 @@ async fn a_moved_fork_child_rewinds_to_its_reported_inherited_floor() {
 async fn rewind_fork_floor(move_pools: bool) {
     use rtdb_cell::head_evidence::ConfirmedKind;
     use rtdb_cell::floor_evidence::FloorEvidence;
-    use rtdb_value::coord::TerminalCut;
+    use rtdb_storage_encoding::coord::TerminalCut;
     use rtdb_history::lineage::restore::RestoreCutProof;
 
     let cell = Cell::new();
@@ -527,7 +529,7 @@ async fn rewind_fork_floor(move_pools: bool) {
     let retry = Some([19; 32]);
     let receipt = serving.restore(child, to.position, retry).await.unwrap().unwrap();
     let restored = receipt.restored.as_ref().unwrap();
-    assert_eq!(restored.mark.cap, rtdb_value::coord::Version(position));
+    assert_eq!(restored.mark.cap, rtdb_storage_encoding::coord::Version(position));
     assert_eq!(restored.proof, RestoreCutProof::ForkBirth(birth.encode().unwrap()));
     let signed = rtdb_log::sealed_frame::SealedRestore::decode(&restored.sealed_restore, &rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap();
     assert_eq!(exact_seal(Some(restored.marker.sealed.clone()), signed.marker_position().0).last, signed.marker_position());
@@ -699,7 +701,7 @@ async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
     let LifecycleOutcome::Lost { successor, end_position: position, .. } = node.declare_lost(db, "orders", Db(uuid::Uuid::new_v4()), evidence).await.unwrap() else {
         panic!("the declaration made no successor")
     };
-    let time_micros = node.seats().cut_time(db, rtdb_value::coord::Version(position)).await.unwrap();
+    let time_micros = node.seats().cut_time(db, rtdb_storage_encoding::coord::Version(position)).await.unwrap();
     assert!((kept..lost_at).contains(&position), "the checkpoint's cut, {position}, holds {kept} and not {lost_at}");
     assert_eq!(time_micros, Some(kept_micros), "the last batch at or below the cut is the kept write");
     let record = node.registers().control_records().loss_record(&rtdb_store::register::Cell::new(support::CELL), db).await.unwrap().unwrap();
@@ -931,14 +933,14 @@ async fn a_loss_successor_opens_at_the_surviving_cut_with_evidence() {
     };
     let LifecycleOutcome::Lost { successor, end_position: surviving, .. } = node.declare_lost(lost, "orders", Db(uuid::Uuid::new_v4()), evidence).await.unwrap()
         else { panic!("the declaration makes a successor") };
-    let time = node.seats().cut_time(lost, rtdb_value::coord::Version(surviving)).await.unwrap();
+    let time = node.seats().cut_time(lost, rtdb_storage_encoding::coord::Version(surviving)).await.unwrap();
 
     node.session(successor).await.unwrap();
     let scope = node.serving_scope(successor).await.unwrap().r#ref;
     for written in [false, true] {
         if written { node.put(successor, &[(3, "after the loss")]).await.unwrap(); }
         let read = node.adapter_read_at(successor, scope.writer_epoch, surviving, AdapterReadEvidence::Exact).await.unwrap();
-        let cut = pages::timed_cut_to_wire(rtdb_value::coord::DatabaseId::from(successor.0), read.cut).unwrap();
+        let cut = pages::timed_cut_to_wire(rtdb_storage_encoding::coord::DatabaseId::from(successor.0), read.cut).unwrap();
         assert_eq!((cut.position, cut.time_micros), (Some(surviving), time));
         assert!(read.frame.is_none() && read.exact_seal.is_none(), "no frame of this log is at the cut");
         let evidence = pages::birth_cut_evidence(read.birth.as_deref().expect("the signed birth")).unwrap();
@@ -979,7 +981,7 @@ async fn a_moved_loss_successor_rewinds_to_its_reported_inherited_floor() {
 async fn rewind_loss_floor(move_pools: bool) {
     use rtdb_cell::head_evidence::ConfirmedKind;
     use rtdb_cell::floor_evidence::FloorEvidence;
-    use rtdb_value::coord::TerminalCut;
+    use rtdb_storage_encoding::coord::TerminalCut;
     use rtdb_history::lineage::restore::RestoreCutProof;
 
     let cell = Cell::new();
@@ -1001,7 +1003,7 @@ async fn rewind_loss_floor(move_pools: bool) {
     };
     let LifecycleOutcome::Lost { successor, end_position: surviving_pos, .. } = node.declare_lost(lost, "orders", Db(uuid::Uuid::new_v4()), evidence).await.unwrap()
         else { panic!("the declaration makes a successor"); };
-    let surviving_time = node.seats().cut_time(lost, rtdb_value::coord::Version(surviving_pos)).await.unwrap();
+    let surviving_time = node.seats().cut_time(lost, rtdb_storage_encoding::coord::Version(surviving_pos)).await.unwrap();
     node.put(successor, &[(1, "changed by successor"), (3, "inserted by successor")]).await.unwrap();
     let destination = if move_pools {
         let destination = cell.start_node_in(OTHER_POOL).await.unwrap();
@@ -1032,7 +1034,7 @@ async fn rewind_loss_floor(move_pools: bool) {
     assert_eq!(error.code.name, rtdb_value::error::CUT_RETIRED);
     let receipt = serving.restore(successor, to.position, None).await.unwrap().unwrap();
     let restored = receipt.restored.unwrap();
-    assert_eq!(restored.mark.cap, rtdb_value::coord::Version(surviving_pos));
+    assert_eq!(restored.mark.cap, rtdb_storage_encoding::coord::Version(surviving_pos));
     assert_eq!(restored.proof, RestoreCutProof::DeclaredLoss);
     assert_eq!(serving.session(successor).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "durable")]));
     if let Some(destination) = destination { destination.kill().await; }
@@ -1616,7 +1618,7 @@ async fn a_pool_move_creates_the_destination_with_the_committed_floor() {
         else { panic!("Heads reports the raised floor"); };
     assert_eq!(reported, floor);
     assert_eq!(boundary.position(), Lsn(position));
-    assert_eq!(boundary.cut().version(), rtdb_value::coord::Version(position));
+    assert_eq!(boundary.cut().version(), rtdb_storage_encoding::coord::Version(position));
     assert_eq!(boundary.frame().position().unwrap(), boundary.position());
     assert_eq!(boundary.frame().home_version(&rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap(), boundary.cut().version());
     first.kill().await;
@@ -1647,7 +1649,7 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
 
     let started = std::time::Instant::now();
     let mut phases = Vec::new();
-    first.agent().mover().move_to(rtdb_value::coord::DatabaseId::from(db.0), &second.identity().node().to_string()).await.unwrap();
+    first.agent().mover().move_to(rtdb_storage_encoding::coord::DatabaseId::from(db.0), &second.identity().node().to_string()).await.unwrap();
     phases.push(("handoff", started.elapsed()));
     let fenced = g1.members.iter().filter(|member| cell.keepers().state(member.keeper, s1).is_some_and(|state| state.is_fenced())).count();
     assert!(fenced >= 2, "a quorum fenced S1 ({fenced} of 3)");
@@ -1767,7 +1769,7 @@ async fn a_move_asked_of_a_node_that_holds_no_writer_is_refused_and_moves_nothin
     holder.put(db, &[(1, "stays")]).await.unwrap();
     let before = holder.head_version(db).await.unwrap().1;
 
-    let moved = other.agent().mover().move_to(rtdb_value::coord::DatabaseId::from(db.0), &holder.identity().node().to_string()).await;
+    let moved = other.agent().mover().move_to(rtdb_storage_encoding::coord::DatabaseId::from(db.0), &holder.identity().node().to_string()).await;
     let refused = moved.unwrap_err();
     assert_eq!(refused.code, rtdb_cell_registers::errors::MOVE_TO);
     assert_eq!(refused.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
@@ -1785,7 +1787,7 @@ async fn an_explicit_handoff_to_the_source_node_reseats_through_the_pinned_frame
     let log = node.log().database(db.0);
     let original = log.observe_head().await.unwrap();
 
-    node.agent().mover().move_to(rtdb_value::coord::DatabaseId::from(db.0), &node.identity().node().to_string()).await.unwrap();
+    node.agent().mover().move_to(rtdb_storage_encoding::coord::DatabaseId::from(db.0), &node.identity().node().to_string()).await.unwrap();
     let successor = log.observe_head().await.unwrap();
     assert!(successor.writer_epoch > original.writer_epoch);
     assert_ne!(successor.head.value.segment().unwrap().id, original.head.value.segment().unwrap().id);
@@ -1805,7 +1807,7 @@ async fn an_explicit_handoff_to_the_source_node_reseats_through_the_pinned_frame
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wake_never_accepts_over_a_held_seat_of_an_earlier_tenure_of_its_node() {
     use rtdb_cell::agent::residency::WakeKind;
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default() }).await.unwrap();
@@ -1858,7 +1860,7 @@ async fn a_delayed_handoff_cannot_seat_over_an_annex_revision() {
 
     let expected = HeadVersion(handed.version);
     let error = second.agent().residency().seal_handoff(
-        rtdb_value::coord::DatabaseId::from(db.0), expected, handed.last_writer,
+        rtdb_storage_encoding::coord::DatabaseId::from(db.0), expected, handed.last_writer,
     ).await.err().unwrap();
     assert!(error.has_detail(public::HEAD_MOVED));
     assert!(matches!(log.seal_hot_at(expected).await,
@@ -2433,7 +2435,7 @@ async fn a_session_reads_on_across_a_fenced_self_seal() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wake_dropped_after_its_seat_still_serves() {
     use rtdb_cell::agent::residency::WakeKind;
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -2561,9 +2563,9 @@ async fn a_restore_in_place_ends_a_sessions_placement() {
     node.put(db, &[(2, "undone")]).await.unwrap();
     let session = node.session(db).await.unwrap();
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "before"), (2, "undone")]));
-    let to = rtdb_value::coord::TerminalCut { position, time_micros: Some(time_micros) };
+    let to = rtdb_storage_encoding::coord::TerminalCut { position, time_micros: Some(time_micros) };
     let receipt = node.restore(db, to.position, None).await.unwrap().unwrap();
-    assert_eq!(receipt.restored.unwrap().mark.cap, rtdb_value::coord::Version(to.position));
+    assert_eq!(receipt.restored.unwrap().mark.cap, rtdb_storage_encoding::coord::Version(to.position));
     assert_eq!(written(&node, db).await, docs(&[(1, "before")]));
     placement_ended(&session, "the restore is a new placement").await;
     node.kill().await;
@@ -2908,7 +2910,7 @@ async fn a_write_an_expired_segment_refuses_is_definite_and_rolls_without_the_wr
 #[tokio::test(flavor = "multi_thread")]
 async fn the_writer_identity_alone_cannot_fence_its_live_segment() {
     use rtdb_cell::agent::residency::WakeKind;
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default() }).await.unwrap();
@@ -2980,7 +2982,7 @@ async fn the_writer_identity_alone_cannot_fence_its_live_segment() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_fenced_after_send_by_a_successor_after_silence_is_unknown_and_its_keyed_retry_applies_once() {
     use rtdb_cell::agent::residency::WakeKind;
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default() }).await.unwrap();
@@ -3498,7 +3500,7 @@ async fn freeze(node: &Node, db: Db, retry: u8) -> (u64, rtdb_cell_registers::st
 async fn an_order_at_another_cut_or_suspension_tells_its_caller_what_stands() {
     use rtdb_adapter_api::{v1::tables::Reason, status::reason_for_anomaly};
     use rtdb_cell_registers::standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty};
-    use rtdb_value::coord::TerminalCut;
+    use rtdb_storage_encoding::coord::TerminalCut;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -3605,7 +3607,7 @@ async fn a_fork_of_a_dropped_parent_is_frozen_resumed_and_dropped_by_its_writer(
 async fn a_drop_decided_before_a_resume_ends_nothing_that_was_committed_after_it() {
     use rtdb_cell::agent::residency::WakeKind;
     use rtdb_cell_registers::{records::DropCoverage, standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty}};
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -3920,7 +3922,7 @@ async fn every_segment_key_wraps_a_data_key_of_its_own() {
 fn kept_seal(kept: Option<rtdb_cell_registers::standing::KeptSeal>, at: u64) -> logkeeper_contract::BatchSeal {
     let kept = kept.expect("a kept seal and its frame");
     let frame = kept.opened(rtdb_log::physical::Replication::Standard).unwrap();
-    assert_eq!(frame.home_version(&rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap(), rtdb_value::coord::Version(at), "the frame at the cut");
+    assert_eq!(frame.home_version(&rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap(), rtdb_storage_encoding::coord::Version(at), "the frame at the cut");
     frame.verify().unwrap();
     exact_seal(Some(kept.seal), frame.position().unwrap().0)
 }
@@ -3938,13 +3940,13 @@ async fn seal_terminal(
     node: &Node,
     db: Db,
     successor: Db,
-    expected: rtdb_value::coord::TerminalCut,
+    expected: rtdb_storage_encoding::coord::TerminalCut,
     retain_for: u64,
 ) -> rtdb_value::error::Result<LifecycleOutcome> {
     let evidence = TerminalSealEvidenceRecord {
         database: db,
         successor: successor.0,
-        cut_version: rtdb_value::coord::Version(expected.position),
+        cut_version: rtdb_storage_encoding::coord::Version(expected.position),
         cut_time_micros: expected.time_micros,
         capture_digest: [5; 32],
         sealed_batch: None,
@@ -3986,7 +3988,7 @@ async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact
 // 2. Seal it in favour of the fork, which took over no counter: refused by name, and the database stands.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_terminal_seal_is_refused_while_the_database_owes_an_owner_counter() {
-    use rtdb_value::coord::TerminalCut;
+    use rtdb_storage_encoding::coord::TerminalCut;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -4064,7 +4066,7 @@ async fn a_drop_reports_the_owed_counters_where_nobody_can_settle_them_or_its_or
 // A terminal seal's exact seal (SEALREC-v1), parked and awake.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at_its_final_cut() {
-    use rtdb_value::coord::TerminalCut;
+    use rtdb_storage_encoding::coord::TerminalCut;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -4113,7 +4115,7 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
 async fn a_fork_that_no_writer_opened_ends_at_the_head_that_the_refused_order_was_told() {
     use rtdb_cell::lifecycle::acts::{BirthAdmission, BirthPlan};
     use rtdb_cell_registers::records::NamedRecord;
-    use rtdb_value::coord::TerminalCut;
+    use rtdb_storage_encoding::coord::TerminalCut;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -4174,7 +4176,7 @@ async fn a_terminal_seal_after_pool_adoption_accepts_the_restore_cap_reported_by
 
 async fn seal_at_restore_marker(move_to_another_pool: bool) {
     use rtdb_cell::head_evidence::ConfirmedKind;
-    use rtdb_value::coord::TerminalCut;
+    use rtdb_storage_encoding::coord::TerminalCut;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -4285,11 +4287,11 @@ async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
             columns: [("value".to_owned(), Term::Value(Value::Binary(vec![id])))].into(),
         },
     };
-    async fn submit(writer: &DatabaseHandle, retry: u8, ops: Vec<Mutation>) -> rtdb_value::coord::Cut {
+    async fn submit(writer: &DatabaseHandle, retry: u8, ops: Vec<Mutation>) -> rtdb_storage_encoding::coord::Cut {
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         writer.adapter_submit(epoch, [7; 32], Submit {
             fence_lineage: None, blinding: None,
-            database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
+            database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, within: None,
         }, None, DecisionScope::unrestricted()).await.unwrap().0.basis
     }
@@ -4357,7 +4359,7 @@ async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
 async fn a_maintenance_pass_tells_the_feeds_of_an_awake_fork_of_its_parents_erase() {
     use rtdb_cell::maintenance::due_runner::FireOutcome;
     use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeOrder, Changes};
-    use rtdb_value::coord::Cut;
+    use rtdb_storage_encoding::coord::Cut;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -4398,7 +4400,8 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
     use rtdb_typed_model::{
         model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Evidence, Mutation, PutRow, Submit, Term},
     };
-    use rtdb_value::{coord::{DatabaseId, LogId}, error::Kind};
+    use rtdb_storage_encoding::coord::{DatabaseId, LogId};
+    use rtdb_value::error::Kind;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();

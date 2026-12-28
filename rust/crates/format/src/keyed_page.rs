@@ -2,7 +2,8 @@
 
 //! The bounds of one data page, as the metadata of its file records them.
 
-use rtdb_value::{id::Iid, timestamp::Timestamp};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::timestamp::Timestamp;
 
 use crate::page_times::PageTimes;
 

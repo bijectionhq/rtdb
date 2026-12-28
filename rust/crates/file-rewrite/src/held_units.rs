@@ -10,7 +10,8 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::RecordedUnits;
 use rtdb_format::batch::EventBatch;
-use rtdb_value::{id::TableRef, key_id::KeyId};
+use rtdb_storage_encoding::key_id::KeyId;
+use rtdb_value::id::TableRef;
 
 use crate::findings::{EvidenceRewrite, MissedUnits};
 

@@ -8,7 +8,8 @@
 //! nothing by itself. `rtdb_client::evidence::EvidenceVerifier` reads one under the trust anchors of a cell and gives the
 //! conclusion, which is a type whose name begins with `Verified`.
 use rtdb_frame_evidence::writer_evidence::CommitEvidence;
-use rtdb_value::{coord::{DatabaseId, Version}, hash::Digest, timestamp::Timestamp};
+use rtdb_storage_encoding::{coord::{DatabaseId, Version}, hash::Digest};
+use rtdb_value::timestamp::Timestamp;
 
 /// What a read asks to have verified of its cut.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

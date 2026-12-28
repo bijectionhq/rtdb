@@ -13,7 +13,7 @@ verify = true
 # Deterministic sweeps only: it stands behind the simulation guard of `test-support`, and so turns that on.
 dst-fast-crypto = ["test-support"]
 test-support = ["rtdb-buggify/deterministic"]
-verus = ["rtdb-value/verus"]
+verus = ["rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
 bijection-effects.workspace = true
@@ -21,6 +21,7 @@ p256 = { version = "=0.14.0", default-features = false, features = ["alloc", "ar
 rtdb-buggify.workspace = true
 aes-siv = "0.7"
 aws-lc-rs = "=1.19.0"
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 sha2.workspace = true

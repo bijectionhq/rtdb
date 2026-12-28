@@ -10,14 +10,14 @@ use rtdb_adapter_api::evidence::retired_wire::{Walked, check_request_fields};
 use rtdb_adapter_api::carried::{self, FeedForm, SealedForm};
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
 use rtdb_adapter_api::told::field::present;
-use rtdb_value::reach::{Reach, limit_of};
+use rtdb_storage_encoding::reach::{Reach, limit_of};
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_grpc::request_body::DecodeMemory;
 use rtdb_index::read_token::{READ_ENVELOPE_BYTES, SectionCursorToken, TokenPayload};
 use rtdb_typed_model::changes::ChangeLimits;
 use rtdb_typed_engine::read::AnswerWitness;
-use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
+use rtdb_storage_encoding::coord::{DatabaseId, Version, WriterEpoch};
 use tonic::Status;
 
 use rtdb_adapter_server::codec::RequestCodec;
@@ -1068,7 +1068,8 @@ mod tests {
     #[test]
     fn live_read_exact_cut_mismatch_returns_a_definite_ranked_continuation_refusal() {
         use rtdb_typed_model::{model::F64, query::{RankedCursor, RankedPosition}};
-        use rtdb_value::{coord::Cut, error::{ConflictKind, Kind}};
+        use rtdb_storage_encoding::coord::Cut;
+        use rtdb_value::error::{ConflictKind, Kind};
 
         let cursor = typed_wire::ranked_cursor_to_wire(&RankedCursor {
             cut: Cut::new([6; 16], 12),
@@ -1264,7 +1265,7 @@ mod tests {
     fn a_read_admits_an_issued_section_cursor_above_the_query_budget() {
         use rtdb_read_token::TokenSealer;
         use rtdb_typed_model::query::{SectionCursor, SectionPosition};
-        use rtdb_value::coord::Cut;
+        use rtdb_storage_encoding::coord::Cut;
 
         let database = [2; 16];
         let position = SectionCursor {

@@ -9,7 +9,7 @@ use rtdb_typed_model::{
 };
 use rtdb_typed_engine::read::AnswerWitness;
 use rtdb_embedded::reference::{Model, Watch, PinTrace};
-use {rtdb_value::{coord::{TimedCut, Version}, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, table_versions::{ObservedVersions, VersionExpectation, VersionRefusal}}};
+use {rtdb_storage_encoding::coord::{TimedCut, Version}, rtdb_value::timestamp::Timestamp, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, table_versions::{ObservedVersions, VersionExpectation, VersionRefusal}}};
 
 struct Embedded(Model);
 
@@ -251,7 +251,8 @@ fn an_at_least_read_never_answers_a_cut_that_a_restore_undid() {
 fn rejected_placements_leave_the_same_fence_after_replay_and_reopen() {
     use rtdb_fold_persisted::{history::DbHead, sections::{HistoryPin, HistoryPinRejected, HistoryPinReleased}};
     use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinSettling, PinTerms, SettlesOn, feed_pin_name};
-    use rtdb_value::{coord::DatabaseId, error::PIN_CONFLICT, schema::Framed};
+    use rtdb_storage_encoding::{coord::DatabaseId, schema::Framed};
+    use rtdb_value::error::PIN_CONFLICT;
 
     let id = [1; 16];
     let key = [9; 32];

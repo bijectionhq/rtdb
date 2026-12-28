@@ -9,7 +9,7 @@ use bytes::Bytes;
 use imbl::OrdMap;
 use parking_lot::Mutex;
 use rtdb_blob::key::ObjectKey;
-use {rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, lru::Lru}, rtdb_value::object::ObjectRef, rtdb_keys::lineage::ObjectNameKey, rtdb_value::error::Result};
+use {rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, lru::Lru}, rtdb_storage_encoding::object::ObjectRef, rtdb_keys::lineage::ObjectNameKey, rtdb_value::error::Result};
 
 use crate::HeadExtension;
 
@@ -70,7 +70,7 @@ impl PageStore {
         if body.counts != slot.scalars.counts {
             return Err(corrupt("A table's leaves disagree with the counts on its top page"));
         }
-        weight = read_step::indexed_weight(weight, body.objects.len(), size_of::<(rtdb_value::object::ObjectName, usize)>());
+        weight = read_step::indexed_weight(weight, body.objects.len(), size_of::<(rtdb_storage_encoding::object::ObjectName, usize)>());
         cache.insert_table(self.cache_key(slot.page), &body, weight);
         Ok(body)
     }

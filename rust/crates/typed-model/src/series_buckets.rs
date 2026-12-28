@@ -31,7 +31,7 @@ use crate::series_axis::{Cut, NoCut};
 use crate::series_frames::Sample;
 use rtdb_value::decimal_float::decimal_i128_to_f64;
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
-use rtdb_value::exact_sum::{DecimalSum, EXACT_TEXT_BYTES, ExactSum, LinearSum};
+use rtdb_storage_encoding::exact_sum::{DecimalSum, EXACT_TEXT_BYTES, ExactSum, LinearSum};
 use rtdb_value::order::{DecimalCoeff, Direction, OrderKey, TotalF64};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -58,7 +58,7 @@ pub enum SeriesMeasure {
     Sum(String),
     /// The exact sum of each number's square, each square rounded once to a double. Null without any.
     SumSquares(String),
-    /// The exact sum of the field's numbers, unrounded, as [`rtdb_value::exact_sum::ExactSum::text`]. Null without any.
+    /// The exact sum of the field's numbers, unrounded, as [`rtdb_storage_encoding::exact_sum::ExactSum::text`]. Null without any.
     /// It composes, and no sum leaves its range.
     ExactSum(String),
     /// The exact sum of the same rounded squares as [`Self::SumSquares`], unrounded, as the same text.

@@ -119,7 +119,7 @@ pub enum CollectionKey {
     ErasesClosed { database: Uuid },
     HeldAnswerFloor { database: Uuid },
     Claim { database: Uuid, claimant: Claimant, ring: Option<KeyringId>, object: ObjectKey },
-    StagedPayload { database: Uuid, address: rtdb_value::object::PhysicalObjectName },
+    StagedPayload { database: Uuid, address: rtdb_storage_encoding::object::PhysicalObjectName },
     Tombstone { database: Uuid, version: Uuid },
     DisposalReady { database: Uuid },
     DisposalSettled { database: Uuid },
@@ -1494,14 +1494,14 @@ impl<'a> CollectionRecords<'a> {
     pub async fn claim_log_tail_with_ring(
         &self, database: Uuid, position: Lsn, ring: Option<KeyringId>, objects: &[ObjectKey],
     ) -> Result<()> {
-        self.claim_projected_log_tail(database, position, rtdb_value::coord::Version(0), ring, objects).await
+        self.claim_projected_log_tail(database, position, rtdb_storage_encoding::coord::Version(0), ring, objects).await
     }
 
     /// Records `objects` as claimed by a committed log-tail record at `position` whose content reflects
     /// `projected` (e.g. a committed census snapshot): clean for erases at or below `projected`, and automatically
     /// collectable in live writer epochs once a published root covers `position`.
     pub async fn claim_projected_log_tail(
-        &self, database: Uuid, position: Lsn, projected: rtdb_value::coord::Version, ring: Option<KeyringId>, objects: &[ObjectKey],
+        &self, database: Uuid, position: Lsn, projected: rtdb_storage_encoding::coord::Version, ring: Option<KeyringId>, objects: &[ObjectKey],
     ) -> Result<()> {
         for object in objects {
             self.claim(database, Claimant::LogTail { position: position.0, projected }, ring, object.clone()).await?;
@@ -1522,7 +1522,7 @@ impl<'a> CollectionRecords<'a> {
     /// Replaces the claims that [`Self::claim_log_tail_with_ring`] wrote before the record at `position` committed by claims
     /// that name its version. Each object's new claim is durable before the old one goes, so none is ever without one.
     pub async fn commit_log_tail(
-        &self, database: Uuid, position: Lsn, projected: rtdb_value::coord::Version, ring: Option<KeyringId>, objects: &[ObjectKey],
+        &self, database: Uuid, position: Lsn, projected: rtdb_storage_encoding::coord::Version, ring: Option<KeyringId>, objects: &[ObjectKey],
     ) -> Result<()> {
         // Version 0 is the name of the claim to replace.
         if !key_step::should_commit_log_tail(projected.0) { return Ok(()); }
@@ -1537,7 +1537,7 @@ impl<'a> CollectionRecords<'a> {
     ) -> Result<()> {
         for object in objects {
             let claimed = CollectionKey::Claim {
-                database, claimant: Claimant::LogTail { position: position.0, projected: rtdb_value::coord::Version(0) }, ring, object: object.clone(),
+                database, claimant: Claimant::LogTail { position: position.0, projected: rtdb_storage_encoding::coord::Version(0) }, ring, object: object.clone(),
             }.encode()?;
             delete_missing_ok(self.store, &claimed).await?;
         }
@@ -1912,7 +1912,7 @@ fn malformed_disposal() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::coord::{Version, WriterEpoch};
+    use rtdb_storage_encoding::coord::{Version, WriterEpoch};
     use std::sync::Arc;
     use super::*;
 
@@ -2072,7 +2072,7 @@ mod tests {
     #[tokio::test]
     async fn terminal_root_removal_punctures_staged_custody_after_the_tombstone() {
         use rtdb_keys::keyrings::{Leaf, PublicationKeys};
-        use rtdb_value::{object::PhysicalObjectName, key_id::{ProtectedUnits, KeyId}};
+        use rtdb_storage_encoding::{object::PhysicalObjectName, key_id::{ProtectedUnits, KeyId}};
 
         let store = rtdb_unit_store::memory::units();
         let db = Uuid::from_u128(1);
@@ -3036,10 +3036,10 @@ mod tests {
         };
         for ring in [ring, other] { records.claim_log_tail_with_ring(db, Lsn(11), Some(ring), pages).await.unwrap(); }
 
-        records.commit_log_tail(db, Lsn(11), rtdb_value::coord::Version(0), Some(ring), pages).await.unwrap();
+        records.commit_log_tail(db, Lsn(11), rtdb_storage_encoding::coord::Version(0), Some(ring), pages).await.unwrap();
         assert_eq!(held().await.len(), 2, "without a version there is nothing to put in the claim's place");
         for _ in 0..2 {
-            records.commit_log_tail(db, Lsn(11), rtdb_value::coord::Version(9), Some(ring), pages).await.unwrap();
+            records.commit_log_tail(db, Lsn(11), rtdb_storage_encoding::coord::Version(9), Some(ring), pages).await.unwrap();
             let claims = held().await;
             assert_eq!(claims.len(), 2);
             assert!(claims.contains(&(Claimant::LogTail { position: 11, projected: Version(9) }, Some(ring))));

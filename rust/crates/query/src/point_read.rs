@@ -18,11 +18,8 @@ use rtdb_plan::{Scan, Schema};
 use rtdb_plan::IidScope;
 use rtdb_query_scan::{PointPages, PointRead as PointEventRead, PointSettling, resolution_order};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{
-    error::Result,
-    id::Iid,
-    time::{EventHeader, EventOrigin, RowVersion, TemporalBounds},
-};
+use rtdb_storage_encoding::{id::Iid, time::{EventHeader, EventOrigin, RowVersion}};
+use rtdb_value::{error::Result, time::TemporalBounds};
 use tokio_util::sync::CancellationToken;
 
 use crate::DatabaseSnapshot;
@@ -255,7 +252,8 @@ mod tests {
 
     #[test]
     fn located_point_preserves_breakpoints_and_witness_without_a_ceiling_allocation() {
-        use rtdb_value::{coord::Version, time::{EventOp, Interval}, timestamp::Timestamp};
+        use rtdb_storage_encoding::{coord::Version, time::EventOp};
+        use rtdb_value::{time::Interval, timestamp::Timestamp};
 
         let iid = Iid([1; 16]);
         let trie = TrieKey::l0(Version(0)).unwrap();

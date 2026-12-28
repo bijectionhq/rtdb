@@ -5,9 +5,9 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use bincode::Options;
 use crate::{footprint::{Effect, Footprint, Matcher, Use}, touch::Part};
 use rtdb_index::section::{ContributorDigest, IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice, WideSummary};
-use rtdb_value::index_key::{KeyRange, KeySpan, OrderedField, intersection, ordered_place, prefix_range, skip_ordered_field, split_ordered_field, split_ordered_place};
+use rtdb_storage_encoding::index_key::{KeyRange, KeySpan, OrderedField, intersection, ordered_component, prefix_range, skip_ordered_field, split_ordered_field, split_ordered_component};
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
-use {rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
+use {rtdb_storage_encoding::coord::{TimedCut, Version}, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use rtdb_index::total::{Overflow, TotalFrame};
@@ -233,7 +233,7 @@ impl MembershipRange {
 
 /// Reads the destination from an ordered membership tuple, whose column is resolved against its index declaration.
 pub fn ordered_member_value(key: &[u8], column: usize) -> Option<Vec<u8>> {
-    let (_, mut rest) = split_ordered_place(key)?;
+    let (_, mut rest) = split_ordered_component(key)?;
     for _ in 0..column { rest = skip_ordered_field(rest)?; }
     let (OrderedField::Binary(member) | OrderedField::Id(member), _) = split_ordered_field(rest)? else { return None; };
     witness_step::ordered_member_len_valid(member.len()).then_some(member)
@@ -319,7 +319,7 @@ impl<A: Clone> DerivedFootprint<A> {
     fn collect_table_places(&self, table: &TableRef, places: &mut BTreeSet<Vec<u8>>, unknown: &mut bool) {
         self.visit_ranges(|section, (lo, _)| {
             if section.table != *table { return; }
-            match split_ordered_place(lo) {
+            match split_ordered_component(lo) {
                 Some((place, _)) => { places.insert(place); }
                 None => *unknown = true,
             }
@@ -333,7 +333,7 @@ impl<A: Clone> DerivedFootprint<A> {
         for projection in &self.projections {
             match projection.sections.as_ref() {
                 Sections::OrderedRanges(_) | Sections::ExactVector(_) | Sections::Summary(..) => places.extend(
-                    projection.keys.ranges().filter_map(|(lo, _)| split_ordered_place(lo).map(|(place, _)| place)),
+                    projection.keys.ranges().filter_map(|(lo, _)| split_ordered_component(lo).map(|(place, _)| place)),
                 ),
                 Sections::Rows { places: rows, .. } => places.extend(rows.iter().cloned()),
                 Sections::Partitioned(partitions) => places.extend(partitions.values().flatten().cloned()),
@@ -363,7 +363,7 @@ impl<A: Clone> DerivedFootprint<A> {
         }], total_time: None, selection_live_at: None }
     }
 
-    pub fn ranges(section: SectionKey, ranges: Vec<rtdb_value::index_key::KeyRange>) -> Self {
+    pub fn ranges(section: SectionKey, ranges: Vec<rtdb_storage_encoding::index_key::KeyRange>) -> Self {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::OrderedRanges(section)), keys: Arc::new(Footprint::keys(ranges)),
             epochs: Arc::default(), live_at: None,
@@ -371,7 +371,7 @@ impl<A: Clone> DerivedFootprint<A> {
     }
 
     /// Ranges of an exact vector read that never consults a learned router or calibration.
-    pub fn exact_vector_ranges(section: SectionKey, ranges: Vec<rtdb_value::index_key::KeyRange>) -> Self {
+    pub fn exact_vector_ranges(section: SectionKey, ranges: Vec<rtdb_storage_encoding::index_key::KeyRange>) -> Self {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::ExactVector(section)), keys: Arc::new(Footprint::keys(ranges)),
             epochs: Arc::default(), live_at: None,
@@ -456,8 +456,8 @@ impl<A: Clone> DerivedFootprint<A> {
         entry: &SignedEntry,
         kept_at: &mut impl FnMut(&SectionKey, &[u8], Timestamp, u64) -> Option<u64>,
     ) -> Option<KeptCount> {
-        let (place, _) = split_ordered_place(&entry.key)?;
-        let key = ordered_place(&place);
+        let (place, _) = split_ordered_component(&entry.key)?;
+        let key = ordered_component(&place);
         if entry.time >= valid_until || !keys.contains_candidate(&key)
             || !observed.insert((place.clone(), entry.time, entry.at))
         {
@@ -485,7 +485,7 @@ impl<A: Clone> DerivedFootprint<A> {
 
     pub fn summary_places(&self) -> impl Iterator<Item = Vec<u8>> {
         self.summary_projection().into_iter().flat_map(|(_, keys)| keys.ranges())
-            .filter_map(|(lo, _)| split_ordered_place(lo).map(|(place, _)| place))
+            .filter_map(|(lo, _)| split_ordered_component(lo).map(|(place, _)| place))
     }
 
     /// This footprint recording the label epochs a read summed, per section and place (SHARD-v2 ix-guard, R26). A read
@@ -572,8 +572,8 @@ impl<A: Clone> DerivedFootprint<A> {
         let mut ranges = keys.ranges().peekable();
         if ranges.peek().is_none() { visit(section, None); }
         for (lo, hi) in ranges {
-            let place = split_ordered_place(lo).and_then(|(place, _)| {
-                let (_, end) = prefix_range(ordered_place(&place));
+            let place = split_ordered_component(lo).and_then(|(place, _)| {
+                let (_, end) = prefix_range(ordered_component(&place));
                 witness_step::watch_place_range_bounded(!hi.is_empty(), *hi <= end).then_some(place)
             });
             visit(section, place.as_deref());
@@ -587,7 +587,7 @@ impl<A: Clone> DerivedFootprint<A> {
     ) {
         for (section, places) in partitions {
             for place in places {
-                let range = prefix_range(ordered_place(place));
+                let range = prefix_range(ordered_component(place));
                 for held in keys.ranges_in(&range) {
                     let shared = intersection(held.clone(), range.clone());
                     if KeySpan::of(&shared).is_open() { visit(section, &shared); }
@@ -629,7 +629,7 @@ impl<A: Clone> DerivedFootprint<A> {
 
     /// What each part of the footprint holds of `place`.
     pub fn parts_at(&self, place: &[u8]) -> Vec<Part> {
-        let range = prefix_range(ordered_place(place));
+        let range = prefix_range(ordered_component(place));
         self.projections.iter().map(|part| match part.sections.as_ref() {
             Sections::OrderedRanges(_) | Sections::ExactVector(_) | Sections::Summary(..) => {
                 Part::Entries(part.keys.ranges_in(&range).next().is_some())
@@ -680,7 +680,7 @@ pub struct KeptCount {
 
 impl KeptCount {
     pub fn new(place: &[u8], at: Timestamp, rows: u64) -> Self {
-        Self { key: ordered_place(place), at, rows }
+        Self { key: ordered_component(place), at, rows }
     }
 }
 
@@ -835,7 +835,7 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
     ) -> Effect {
         let entries = places.iter().filter_map(|(key, places)| Some((key, places, writes.get(key)?)))
             .flat_map(|(key, places, entries)| entries.iter().filter(move |entry| {
-                split_ordered_place(&entry.key).is_some_and(|(place, _)| places.contains(&place))
+                split_ordered_component(&entry.key).is_some_and(|(place, _)| places.contains(&place))
             }).map(move |entry| (key, entry)))
             .filter_map(|(key, entry)| admitted(key, entry).then_some(entry));
         matcher.commit(entries, 0)
@@ -886,7 +886,7 @@ mod tests {
     #[test]
     fn answer_dependency_keeps_the_summary_ranges_without_the_summary_values() {
         let section = SectionKey { table: TableRef::new("app", "data"), identity: [8; 32], generation: 3 };
-        let interval = prefix_range(ordered_place(b"data"));
+        let interval = prefix_range(ordered_component(b"data"));
         let clock = TotalTime { frame: TotalFrame { live_at: Timestamp(13), moving_valid_time: false }, recheck_at: Some(Timestamp(42)) };
         let original = DerivedFootprint::summary(section.clone(), vec![interval.clone()], b"private input".to_vec())
             .with_total_time(clock);
@@ -907,7 +907,7 @@ mod tests {
         let registry = SectionKey { table: TableRef::new("app", "registry"), ..data.clone() };
         let membership = MembershipRange {
             section: registry,
-            range: prefix_range(ordered_place(b"registry")),
+            range: prefix_range(ordered_component(b"registry")),
             place: b"registry".to_vec(),
             family: b"scope".to_vec(),
             arity: 1,
@@ -916,8 +916,8 @@ mod tests {
         };
         let held = DerivedFootprint::<()>::rows(BTreeSet::from([b"scope\0one".to_vec()]), None)
             .combine(DerivedFootprint::ranges(data, vec![
-                prefix_range(ordered_place(b"scope\0one")),
-                prefix_range(ordered_place(b"exact")),
+                prefix_range(ordered_component(b"scope\0one")),
+                prefix_range(ordered_component(b"exact")),
             ]))
             .with_membership(membership.clone());
         assert_eq!(held.membership_destinations().unwrap(), BTreeSet::from([b"exact".to_vec(), b"scope\0one".to_vec()]));
@@ -931,7 +931,7 @@ mod tests {
         let data = SectionKey { table: table.clone(), identity: [8; 32], generation: 3 };
         let membership = MembershipRange {
             section: SectionKey { table: TableRef::new("app", "registry"), ..data.clone() },
-            range: prefix_range(ordered_place(b"registry")),
+            range: prefix_range(ordered_component(b"registry")),
             place: b"registry".to_vec(),
             family: b"scope".to_vec(),
             arity: 1,
@@ -940,7 +940,7 @@ mod tests {
         };
         let granted = BTreeSet::from([b"scope\0one".to_vec()]);
         let ranges = |range| DerivedFootprint::<()>::ranges(data.clone(), vec![range]);
-        let range = prefix_range(ordered_place(b"scope\0one"));
+        let range = prefix_range(ordered_component(b"scope\0one"));
 
         assert_eq!(ranges(range.clone()).read_places(&table), ReadPlaces::Selected);
         assert_eq!(ranges(range).with_membership(membership.clone()).read_places(&table), ReadPlaces::Captured(granted.clone()));
@@ -951,9 +951,9 @@ mod tests {
 
     #[test]
     fn projected_keys_match_arbitrary_binary_prefixes() {
-        use rtdb_value::index_key::{FieldValue, ordered_field};
+        use rtdb_storage_encoding::index_key::{FieldValue, ordered_field};
 
-        let mut key = ordered_place(b"registry");
+        let mut key = ordered_component(b"registry");
         let value = b"abc\0d\xff";
         assert!(ordered_field(&FieldValue::Binary(value), &mut key));
         for prefix in [b"".as_slice(), b"a", b"abc\0d", value] {
@@ -965,11 +965,11 @@ mod tests {
     #[test]
     fn membership_owner_discovery_uses_the_pinned_cut_valid_window_and_range() {
         use rtdb_index::section::{EraseMask, Section};
-        use rtdb_value::index_key::{FieldValue, ordered_field};
+        use rtdb_storage_encoding::index_key::{FieldValue, ordered_field};
 
         let place = b"registry";
         let bound = |rank| {
-            let mut key = ordered_place(place);
+            let mut key = ordered_component(place);
             assert!(ordered_field(&FieldValue::Int64(rank), &mut key));
             key
         };
@@ -977,7 +977,7 @@ mod tests {
             let mut key = bound(rank);
             assert!(ordered_field(&FieldValue::Binary(member), &mut key));
             assert!(ordered_field(&FieldValue::Bool(true), &mut key));
-            key.extend(ordered_place(&[b'g', at]));
+            key.extend(ordered_component(&[b'g', at]));
             let version = VersionId { iid: [at; 16], system_from: i64::from(at), version: 0, ordinal: 0 };
             version.encode(&mut key);
             valid.append(&mut key);
@@ -1005,7 +1005,7 @@ mod tests {
         let read = IndexRead::new(&sections, 6, &mask);
         assert_eq!(membership.members_at(&read, Timestamp(6)).collect::<Vec<_>>(), vec![b"family\0admitted".to_vec()]);
         assert_eq!(membership.registry_keys_at(&read, Timestamp(6)).collect::<Vec<_>>(),
-            vec![rtdb_value::place::row_key(place, b"g\x01")]);
+            vec![rtdb_storage_encoding::row_key::row_key(place, b"g\x01")]);
     }
 
     #[test]
@@ -1026,8 +1026,8 @@ mod tests {
     #[test]
     fn a_total_witness_compares_net_value_and_contributors() {
         let sum = 10_i128;
-        let mut key = ordered_place(b"place");
-        key.extend_from_slice(&ordered_place(b"row"));
+        let mut key = ordered_component(b"place");
+        key.extend_from_slice(&ordered_component(b"row"));
         let asserted = SignedEntry {
             key, version: VersionId { iid: [1; 16], system_from: 1, version: 1, ordinal: 0 },
             at: 1, time: 1, sign: Sign::Plus, payload: vec![], summary: Summary { rows: 1, length: 0, sums: vec![sum] },
@@ -1048,7 +1048,7 @@ mod tests {
     #[test]
     fn a_kept_count_joins_its_retractions_once_and_only_in_the_admitted_window() {
         let section = SectionKey { table: TableRef::new("app", "events"), identity: [1; 32], generation: 1 };
-        let key = ordered_place(b"selected");
+        let key = ordered_component(b"selected");
         let footprint = DerivedFootprint::summary(section.clone(), vec![prefix_range(key.clone())],
             TotalWitness::new(&WideSummary::zero(0), Overflow::Refuse, ContributorDigest::default()));
         let minus = |ordinal| SignedEntry {
@@ -1072,9 +1072,9 @@ mod tests {
     fn a_kept_count_can_cross_a_moving_window_without_a_source_row() {
         let section = SectionKey { table: TableRef::new("app", "events"), identity: [1; 32], generation: 1 };
         let held = TotalWitness::new(&WideSummary::zero(0), Overflow::Refuse, ContributorDigest::default());
-        let footprint = DerivedFootprint::summary(section, vec![prefix_range(ordered_place(b"selected"))], held)
+        let footprint = DerivedFootprint::summary(section, vec![prefix_range(ordered_component(b"selected"))], held)
             .with_total_time(TotalTime { frame: TotalFrame { live_at: Timestamp(10), moving_valid_time: true }, recheck_at: None });
-        let cut = TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
+        let cut = TimedCut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
         let mut clock = footprint.summary_clock(cut, ValidSlice { from: 4, to: 5 }, [], [
             KeptCount::new(b"other", Timestamp(5), 1),
             KeptCount::new(b"selected", Timestamp(7), u64::MAX),
@@ -1098,10 +1098,10 @@ mod tests {
         let keep = b"keep".to_vec();
         let footprint = DerivedFootprint::<TotalWitness>::new(
             BTreeMap::from([(key.clone(), BTreeSet::from([keep.clone()]))]),
-            Footprint::keys(vec![prefix_range(ordered_place(&keep))]),
+            Footprint::keys(vec![prefix_range(ordered_component(&keep))]),
         );
         let signed = |place: &[u8]| SignedEntry {
-            key: ordered_place(place), version: VersionId { iid: [1; 16], system_from: 1, version: 0, ordinal: 0 },
+            key: ordered_component(place), version: VersionId { iid: [1; 16], system_from: 1, version: 0, ordinal: 0 },
             at: 2, time: 2, sign: Sign::Minus, payload: vec![], summary: Summary::default(),
         };
         let misses = BTreeMap::from([(key.clone(), vec![signed(b"other")]), (replaced, vec![signed(&keep)])]);
@@ -1123,7 +1123,7 @@ mod tests {
         let selected = epoch.select(Version(8), 0, Some([None]), &[], 1).unwrap().unwrap().epochs;
         let footprint = DerivedFootprint::<TotalWitness>::new(
             BTreeMap::from([(section.clone(), BTreeSet::from([b"hit".to_vec(), b"quiet".to_vec()]))]),
-            Footprint::keys(vec![prefix_range(ordered_place(b"hit"))]),
+            Footprint::keys(vec![prefix_range(ordered_component(b"hit"))]),
         ).with_text_epochs(BTreeMap::from([((section.clone(), b"quiet".to_vec()), selected)]));
         assert!(footprint.router_sections().next().is_none());
         let mut posted = BTreeSet::new();
@@ -1140,7 +1140,7 @@ mod tests {
 
         let section = SectionKey { table: TableRef::new("app", "docs"), identity: [1; 32], generation: 1 };
         let place = b"home".to_vec();
-        let term = [ordered_place(&place), b"/posting/fox/".to_vec()].concat();
+        let term = [ordered_component(&place), b"/posting/fox/".to_vec()].concat();
         let epoch = PlaceEpochs::from_corpora(Version(8), None, BTreeMap::from([(None, CorpusDelta::default())])).unwrap();
         let selected = epoch.select(Version(8), 0, Some([None]), &[], 1).unwrap().unwrap().epochs;
         let footprint = DerivedFootprint::<TotalWitness>::new(
@@ -1148,7 +1148,7 @@ mod tests {
             Footprint::keys(vec![prefix_range(term.clone())]),
         ).with_text_epochs(BTreeMap::from([((section.clone(), place.clone()), selected.clone())]));
         let writes = |suffix: &[u8]| BTreeMap::from([(section.clone(), vec![SignedEntry {
-            key: [ordered_place(&place), suffix.to_vec()].concat(),
+            key: [ordered_component(&place), suffix.to_vec()].concat(),
             version: VersionId { iid: [1; 16], system_from: 9, version: 0, ordinal: 0 },
             at: 9, time: 9, sign: Sign::Plus, payload: vec![], summary: Summary::default(),
         }])]);
@@ -1172,12 +1172,12 @@ mod tests {
     fn a_fused_witness_keeps_each_projections_own_ranges() {
         let text = SectionKey { table: TableRef::new("app", "docs"), identity: [1; 32], generation: 1 };
         let vector = SectionKey { identity: [2; 32], ..text.clone() };
-        let text_range = prefix_range(ordered_place(b"text-place"));
-        let vector_range = prefix_range(ordered_place(b"vector-place"));
+        let text_range = prefix_range(ordered_component(b"text-place"));
+        let vector_range = prefix_range(ordered_component(b"vector-place"));
         let footprint = DerivedFootprint::<TotalWitness>::ranges(text.clone(), vec![text_range])
             .combine(DerivedFootprint::<TotalWitness>::ranges(vector.clone(), vec![vector_range]));
         let entry = |place: &[u8]| SignedEntry {
-            key: ordered_place(place), version: VersionId { iid: [1; 16], system_from: 1, version: 0, ordinal: 0 },
+            key: ordered_component(place), version: VersionId { iid: [1; 16], system_from: 1, version: 0, ordinal: 0 },
             at: 2, time: 2, sign: Sign::Plus, payload: vec![], summary: Summary::default(),
         };
         let crossed = BTreeMap::from([(text.clone(), vec![entry(b"vector-place")]), (vector.clone(), vec![entry(b"text-place")])]);
@@ -1191,7 +1191,7 @@ mod tests {
 
     #[test]
     fn a_witness_is_bounded_and_checks_the_read_scope_and_incarnation() {
-        use {rtdb_value::coord::Cut, rtdb_domain::scope::ScopeGrant};
+        use {rtdb_storage_encoding::coord::Cut, rtdb_domain::scope::ScopeGrant};
         let scope = |read, write| ScopeFilter::scoped(ScopeGrant {
             read: BTreeSet::from([vec![read]]), write: BTreeSet::from([vec![write]]),
         });
@@ -1199,7 +1199,7 @@ mod tests {
         let section = SectionKey { table: table.clone(), identity: [3; 32], generation: 7 };
         let cut = TimedCut { basis: Cut::new([1; 16], 42), system_time: Timestamp(45) };
         let make = |place: Vec<u8>| {
-            let range = prefix_range(ordered_place(&place));
+            let range = prefix_range(ordered_component(&place));
             let selection = place;
             WitnessEvidence::new(cut, 41, &scope(9, 8), selection, DerivedFootprint::<TotalWitness>::ranges(section.clone(), vec![range]), Timestamp(50))
         };
@@ -1221,10 +1221,10 @@ mod tests {
 
     #[test]
     fn a_wide_total_witness_can_keep_its_exact_ranges_in_the_compact_seal() {
-        use rtdb_value::coord::Cut;
+        use rtdb_storage_encoding::coord::Cut;
 
         let section = SectionKey { table: TableRef::new("app", "events"), identity: [1; 32], generation: 1 };
-        let ranges = (0..440).map(|member| prefix_range(ordered_place(format!("member{member:04}").as_bytes()))).collect();
+        let ranges = (0..440).map(|member| prefix_range(ordered_component(format!("member{member:04}").as_bytes()))).collect();
         let total = TotalWitness::new(&WideSummary::zero(0), Overflow::Refuse, ContributorDigest::default());
         let cut = TimedCut { basis: Cut::new([1; 16], 42), system_time: Timestamp(45) };
         let witness = WitnessEvidence::new(cut, 41, &ScopeFilter::Unrestricted, (),
@@ -1237,11 +1237,11 @@ mod tests {
 
     #[test]
     fn an_oversized_witness_seals_an_intermediate_cover_with_the_same_scope() {
-        use rtdb_value::coord::Cut;
+        use rtdb_storage_encoding::coord::Cut;
 
         let selection = BTreeSet::from([b"home".to_vec()]);
         let section = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 7 };
-        let key = |number: u16| [ordered_place(b"home"), vec![b'x'; 84], number.to_be_bytes().to_vec()].concat();
+        let key = |number: u16| [ordered_component(b"home"), vec![b'x'; 84], number.to_be_bytes().to_vec()].concat();
         let ranges: Vec<_> = (0..120).map(|number| prefix_range(key(number * 4))).collect();
         let cut = TimedCut { basis: Cut::new([1; 16], 42), system_time: Timestamp(45) };
         let witness = WitnessEvidence::new(cut, 41, &ScopeFilter::Unrestricted, selection.clone(),
@@ -1276,17 +1276,17 @@ mod tests {
         assert_eq!(footprint.parts_at(b"left"), [Part::Entries(true)]);
         assert_eq!(footprint.parts_at(b"unseen"), [Part::Entries(false)]);
         assert_eq!(routes, BTreeMap::from([
-            (left, prefix_range(ordered_place(b"left"))),
-            (right, prefix_range(ordered_place(b"right"))),
+            (left, prefix_range(ordered_component(b"left"))),
+            (right, prefix_range(ordered_component(b"right"))),
         ]));
     }
 
     #[test]
     fn exact_vector_ranges_match_data_writes_and_omit_router_sections() {
-        use rtdb_value::coord::Cut;
+        use rtdb_storage_encoding::coord::Cut;
 
         let section = SectionKey { table: TableRef::new("app", "vectors"), identity: [5; 32], generation: 2 };
-        let range = prefix_range(ordered_place(b"home"));
+        let range = prefix_range(ordered_component(b"home"));
         let exact = DerivedFootprint::<TotalWitness>::exact_vector_ranges(section.clone(), vec![range.clone()]);
         let routed = DerivedFootprint::<TotalWitness>::ranges(section.clone(), vec![range.clone()]);
 
@@ -1305,7 +1305,7 @@ mod tests {
 
         let mut writes = IndexDelta::default();
         let entry = SignedEntry {
-            key: [ordered_place(b"home"), b"k".to_vec()].concat(),
+            key: [ordered_component(b"home"), b"k".to_vec()].concat(),
             sign: Sign::Plus, at: 11, time: 21, payload: Vec::new(),
             version: VersionId { iid: [1; 16], system_from: 21, version: 11, ordinal: 0 },
             summary: Summary { rows: 1, length: 0, sums: Vec::new() },

@@ -36,7 +36,7 @@ use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, TableDef, TableName, ValidMode, Value as CellValue},
 };
 use rtdb_unit_store::unit_store::PlaintextTier;
-use {rtdb_domain::scope::{ScopeFilter, ScopeTagColumn, WriteLabels}, rtdb_value::key_id::KeyId};
+use {rtdb_domain::scope::{ScopeFilter, ScopeTagColumn, WriteLabels}, rtdb_storage_encoding::key_id::KeyId};
 
 use super::*;
 use crate::test_support::cell::RegionCopies;
@@ -309,7 +309,7 @@ impl World {
         let cell = &self.cell;
         let records = rtdb_erasure::settlement::ErasureRecords::new(cell.store.as_ref(), "test", DATABASE, cell.storage.masking_marks());
         let committed = records.committed(position).await.unwrap().unwrap();
-        let erased = rtdb_value::coord::Cut::new(DATABASE.into_bytes(), position);
+        let erased = rtdb_storage_encoding::coord::Cut::new(DATABASE.into_bytes(), position);
         let judged = records.debts(&committed).await.unwrap();
         let state = records.state(erased, &committed, |_| 0).await.unwrap();
         records.archive_settled(position, &committed, judged, state, async { Ok(()) }).await.unwrap();
@@ -338,7 +338,7 @@ impl World {
         let (keys, marking) = writer.options.units.publication(tag);
         let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
         let models: BTreeSet<_> = subjects.reach(&rtdb_index::generation::router_models_table()).unwrap().into_keys().collect();
-        let retired = crate::WriterHandle::new(writer).retire_erased_routers(rtdb_value::coord::Version(position), models).await.unwrap();
+        let retired = crate::WriterHandle::new(writer).retire_erased_routers(rtdb_storage_encoding::coord::Version(position), models).await.unwrap();
         let progress = EraseProgressRecords::new(marking.as_ref(), "test");
         for retirement in retired {
             let at_micros = cell.time.load(Ordering::SeqCst);
@@ -778,7 +778,7 @@ async fn an_index_section_that_was_not_repaired_is_found() {
     let epoch = writer.authority().unwrap().epoch;
     let (keys, sealing) = writer.options.units.publication(UploadTag::writer(world.cell.store.clone(), DATABASE, epoch));
     let object = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/{:016x}", Uuid::from_u128(7).simple(), 1)).unwrap();
-    sealing.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_value::page_layout::FIXED, Bytes::from(section)).await.unwrap();
+    sealing.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, Bytes::from(section)).await.unwrap();
     keys.publish().await.unwrap();
     let found = Box::pin(world.found(&needles)).await;
     for name in ["row.key", "row.value"] {

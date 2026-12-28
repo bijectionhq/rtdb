@@ -7,9 +7,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::index_key::{ordered_instant, split_instant};
+use crate::signed_word::{ordered_instant, split_instant};
 #[cfg(verus_keep_ghost)]
-use crate::{big_endian, index_key::signed_spec};
+use crate::{big_endian, signed_word::signed_spec};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

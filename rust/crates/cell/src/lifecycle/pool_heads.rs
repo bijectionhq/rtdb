@@ -45,8 +45,8 @@ use rtdb_log::terminal_register::{TerminalCause, TerminalDecision as RecordedTer
 use rtdb_log::unborn::{RetireUnborn, RetireUnbornOutcome};
 use rtdb_log::{DatabaseLog, EvidenceKind, PoolLog, log_address, log_error, no_head};
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_value::counter::{follows, next_u64};
-use rtdb_value::coord::{DatabaseId, TerminalCut, Version};
+use rtdb_storage_encoding::counter::{follows, next_u64};
+use rtdb_storage_encoding::coord::{DatabaseId, TerminalCut, Version};
 use rtdb_value::error::{Anomaly, HEAD_MOVED, Result};
 
 use super::{OwnWrite, own_write, acts::{DropEvidence, SealOutcome, Unsealed}};
@@ -184,7 +184,7 @@ pub(super) enum PreparedTerminal {
         segment: rtdb_log::lost_end::LostSegment,
         /// The version that the position of `survivor` has. Clients name versions, and the log counts positions
         /// ([`rtdb_log::DatabaseLog::loss_line`]).
-        start_version: rtdb_value::coord::Version,
+        start_version: rtdb_storage_encoding::coord::Version,
         /// Where the successor was born to start. The End alone does not show it when it has no root.
         survivor: rtdb_log::lost_end::Survivor,
         /// What is lost of the segment before the lost one, when it is given up as well.
@@ -1739,7 +1739,7 @@ mod tests {
 
     fn suspended() -> Standing {
         let id = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec(), began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
-        let cut = SuspensionCut { head_position: 9, cut_version: rtdb_value::coord::Version(9), head_version: 5, time_micros: None, frame_digest: None };
+        let cut = SuspensionCut { head_position: 9, cut_version: rtdb_storage_encoding::coord::Version(9), head_version: 5, time_micros: None, frame_digest: None };
         Standing::default()
             .step(rtdb_cell_registers::standing::StandingEvent::BeginSuspend { identity: id.clone(), cut })
             .and_then(|suspending| suspending.step(rtdb_cell_registers::standing::StandingEvent::CompleteSuspend { identity: id, cut, fence_sealed: None }))
@@ -2257,7 +2257,7 @@ mod tests {
 
             crate::test_support::hosted_cell::lose_erase_entry(&registers, "test", db.0, 5).await;
             assert!(heads.ends_from_hot(db, hot.version(), &order(hot.writer_epoch, None), ledgers).await.unwrap());
-            for (epoch, fence) in [(hot.writer_epoch + 1, None), (hot.writer_epoch, Some(rtdb_value::coord::Version(0)))] {
+            for (epoch, fence) in [(hot.writer_epoch + 1, None), (hot.writer_epoch, Some(rtdb_storage_encoding::coord::Version(0)))] {
                 let stale = heads.drop_selected(db, hot.version(), order(epoch, fence), ledgers).await.unwrap_err();
                 assert_eq!(stale.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
                 assert_eq!(stale.context["writer-epoch"], hot.writer_epoch);
@@ -2393,7 +2393,7 @@ mod tests {
             *store.armed.lock().unwrap() = None;
             if suspended {
                 let cold = log.head().await.unwrap();
-                let cut = SuspensionCut { head_position: 0, cut_version: rtdb_value::coord::Version(0), head_version: cold.version.0, time_micros: None, frame_digest: None };
+                let cut = SuspensionCut { head_position: 0, cut_version: rtdb_storage_encoding::coord::Version(0), head_version: cold.version.0, time_micros: None, frame_digest: None };
                 let standing = Standing::default().suspend_at(SuspensionId {
                     database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec(),
                     began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner"),
@@ -2555,7 +2555,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_drop_ends_the_base_under_a_restore_with_an_unreadable_receipt_or_a_stamp_without_keepers() {
         use rtdb_unit_store::{memory::{WRITER_LINEAGE, units_of}, publication::UploadTag};
-        use rtdb_value::coord::WriterEpoch;
+        use rtdb_storage_encoding::coord::WriterEpoch;
         #[derive(Clone, Copy, Debug, PartialEq)]
         enum Case { Whole, Damaged, KeyDestroyed, AbsentAfterPark, Stamp }
 
@@ -2675,7 +2675,7 @@ mod tests {
     async fn a_lost_erase_entry_leaves_the_order_to_the_suspension_that_stands() {
         let (store, db, log, cold, _) = delayed_end().await;
         *store.armed.lock().unwrap() = None;
-        let cut = SuspensionCut { head_position: 0, cut_version: rtdb_value::coord::Version(0), head_version: cold.0, time_micros: None, frame_digest: None };
+        let cut = SuspensionCut { head_position: 0, cut_version: rtdb_storage_encoding::coord::Version(0), head_version: cold.0, time_micros: None, frame_digest: None };
         let suspended = Standing::default()
             .suspend_at(SuspensionId { database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec(), began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") }, cut, None).unwrap();
         log.compare_control_annex(log.head().await.unwrap(), suspended.encode().unwrap()).await.unwrap();
@@ -3126,7 +3126,7 @@ mod tests {
         let db = Db(uuid::Uuid::from_u128(21));
         let log = world.log(1).database(db.0);
         let born = log.create(Bytes::new()).await.unwrap();
-        let cut = SuspensionCut { head_position: 0, cut_version: rtdb_value::coord::Version(0), head_version: born.version.0, time_micros: None, frame_digest: None };
+        let cut = SuspensionCut { head_position: 0, cut_version: rtdb_storage_encoding::coord::Version(0), head_version: born.version.0, time_micros: None, frame_digest: None };
         let suspended = Standing::default()
             .suspend_at(SuspensionId { database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec(), began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") }, cut, None).unwrap();
         log.compare_control_annex(born, suspended.encode().unwrap()).await.unwrap();

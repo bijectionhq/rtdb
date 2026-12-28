@@ -25,7 +25,7 @@ fn needs_the_row_gone(cell: &Cell, writer: &WriterCore, retry: u8) -> adapter::S
 }
 
 fn mirrored(writer: &WriterCore) -> bool {
-    writer.exact_mirror().probe(rtdb_value::coord::Cut::new(writer.database_id(), 0)).is_some()
+    writer.exact_mirror().probe(rtdb_storage_encoding::coord::Cut::new(writer.database_id(), 0)).is_some()
 }
 
 #[tokio::test(start_paused = true)]

@@ -10,7 +10,7 @@ mod judgment_w50_step;
 use rtdb_typed_engine::client_write::{self, Admitted};
 use rtdb_fold_persisted::history::{FenceEdits, FoldedFences};
 use super::super::{AdapterSubmission, FenceGate};
-use rtdb_value::coord::HOME_OWNER;
+use rtdb_storage_encoding::coord::HOME_OWNER;
 use super::super::decide::author::Author;
 use super::{*, closing_step::{is_leg_live, runs_from}};
 
@@ -44,7 +44,7 @@ pub(in crate::transact) struct AdapterResolve<'a> {
     pub(in crate::transact) now: Timestamp,
     pub(in crate::transact) canonical_request: CanonicalRequest,
     pub(in crate::transact) legal_erasure_bound: std::time::Duration,
-    pub(in crate::transact) counter_epoch: Option<rtdb_value::coord::WriterEpoch>,
+    pub(in crate::transact) counter_epoch: Option<rtdb_storage_encoding::coord::WriterEpoch>,
     pub(in crate::transact) answer_replays: Option<&'a super::super::answer_replay::AnswerReplays>,
     pub(in crate::transact) committed_fence_head: Option<&'a rtdb_fold_persisted::history::DbHead>,
 }
@@ -426,7 +426,7 @@ fn finish_writes(
     if let Some(edits) = fence_edits {
         decided.metadata = decided.metadata.with_fence_edits(edits);
     }
-    let digests = closed.iter().map(|unit| rtdb_value::key_id::KeyId::of(unit).0).collect();
+    let digests = closed.iter().map(|unit| rtdb_storage_encoding::key_id::KeyId::of(unit).0).collect();
     decided.effects.extend(super::super::decide::router::erase_models(view, &super::super::decide::router::ErasedSamples::Units(&digests), Version(position))?);
     // The judge left rows of the closed units to later records of this database. Each version is a mask and a boundary
     // in the ledger's readers, and each part of the erase a few more.

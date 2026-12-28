@@ -18,7 +18,7 @@ use rtdb_cell_registers::records::Pool;
 use rtdb_history::continuation::Continuation;
 use crate::protocol::decode::cell::{DecodedFeedPosition, DecodedHeadsRequest, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, DecodedWriterContinuation, HeadQuery};
 use crate::protocol::decode::data::{TotalsQuery, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_value::timestamp::Timestamp;
 

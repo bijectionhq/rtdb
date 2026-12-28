@@ -2,7 +2,8 @@ use rtdb_budget::admission::Admission;
 use rtdb_value::timestamp::Timestamp;
 use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::Arc};
 
-use rtdb_value::{coord::{TimedCut as Cut, Version}, error::{Anomaly, Result}, index_key::KeyRange};
+use rtdb_storage_encoding::{coord::{TimedCut as Cut, Version}, index_key::KeyRange};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::{
     cell::CellRange,
 };
@@ -131,7 +132,7 @@ pub struct DescribedStage {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StageFailure {
     /// No build takes `row`, so the stage cannot become complete while the row stands.
-    Final { code: String, row: rtdb_value::id::Iid },
+    Final { code: String, row: rtdb_storage_encoding::id::Iid },
     /// The build is tried again. `code` says why it waits.
     Waits { code: String },
 }

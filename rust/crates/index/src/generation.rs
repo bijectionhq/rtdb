@@ -4,7 +4,8 @@
 //! position, the writer and backfill derive its sections, and the define that names it activates it only when
 //! [`super::lifecycle::SectionCoverage::complete`] admits the coverage at its decision cut.
 
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}};
+use rtdb_storage_encoding::{coord::Version, id::Iid};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 

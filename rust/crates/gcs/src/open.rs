@@ -7,7 +7,7 @@ use rtdb_blob::{
     provider::{Driver, Provider, Storage, versions::VersionDriver},
 };
 use rtdb_outbound::{HttpClient, Infrastructure};
-use rtdb_value::position::ObjectNamespace;
+use rtdb_storage_encoding::position::ObjectNamespace;
 use url::Url;
 use zeroize::Zeroizing;
 

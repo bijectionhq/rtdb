@@ -6,7 +6,8 @@ use std::cmp::Ordering;
 
 #[cfg(verus_keep_ghost)]
 use rtdb_value::lex;
-use rtdb_value::{algebra::cut, lex_native};
+use rtdb_storage_encoding::algebra::cut;
+use rtdb_value::lex_native;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

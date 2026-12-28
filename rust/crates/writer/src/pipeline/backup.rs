@@ -12,12 +12,8 @@ use rtdb_history::history_pin::{
 };
 use rtdb_log::{Witnessed, log_error, no_writer, restorable_floor::RestorableFloor};
 use rtdb_reclaim::history::admits_hold;
-use rtdb_value::{
-    coord::{Cut as Basis, Version},
-    error::{Anomaly, IncorrectKind, Kind, Remedy, Result},
-    schema::Framed,
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::{coord::{Cut as Basis, Version}, schema::Framed};
+use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Remedy, Result}, timestamp::Timestamp};
 
 use rtdb_fold_persisted::persisted::history::basis_retired;
 
@@ -221,7 +217,7 @@ impl Forks<'_> {
 
     /// Admits the family of a rejected pin where `meta` does not have it yet, and tells whether that took a record.
     async fn admit_rejections(&mut self, meta: &rtdb_fold_persisted::history::DbHead, epoch: AppendAuthority) -> Result<bool> {
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
         let family = rtdb_fold_persisted::sections::HistoryPinRejected::NAME;
@@ -366,7 +362,7 @@ impl Forks<'_> {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
             if !self.database.applied_head()?.meta.pin_closed(name, None) {
-                let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinReleased {
+                let section = rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinReleased {
                     name: name.to_owned(),
                 })?;
                 self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
@@ -392,7 +388,7 @@ impl Forks<'_> {
             }
             let placed = meta.arms_placements(transaction_key);
             let writer_epoch = self.database.authority()?;
-            let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinRequestRefused {
+            let section = rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinRequestRefused {
                 request: rtdb_history::history_pin::settling_key(transaction_key),
             })?;
             self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
@@ -419,7 +415,7 @@ impl Forks<'_> {
     /// successor released the pin or restored past it.
     pub async fn pin_feed(
         &mut self, name: &str, after: u64, until: Timestamp, class: PinClass, terms: rtdb_history::history_pin::PinTerms,
-    ) -> Result<rtdb_value::coord::TimedCut> {
+    ) -> Result<rtdb_storage_encoding::coord::TimedCut> {
         self.database.refresh().await?;
         self.database.authority()?;
         // A late placement contributes its own end even if its cursor has already retired.
@@ -457,10 +453,10 @@ impl Forks<'_> {
     }
 
     /// The cut of the record that first set `held`.
-    async fn held_cut(&self, held: &HistoryPinState) -> Result<rtdb_value::coord::TimedCut> {
+    async fn held_cut(&self, held: &HistoryPinState) -> Result<rtdb_storage_encoding::coord::TimedCut> {
         let at = held.at.ok_or_else(|| Anomaly::from_code(crate::errors::PIN_POSITION, "A logged pin carries its record's position"))?;
-        let system_time = rtdb_fold_persisted::persisted::batch_time(&self.database.applied_head()?, &self.database.buffers, rtdb_value::coord::Version(at)).await?;
-        Ok(rtdb_value::coord::TimedCut { basis: Basis::new(self.database.database_id(), at), system_time })
+        let system_time = rtdb_fold_persisted::persisted::batch_time(&self.database.applied_head()?, &self.database.buffers, rtdb_storage_encoding::coord::Version(at)).await?;
+        Ok(rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(self.database.database_id(), at), system_time })
     }
 }
 
@@ -468,8 +464,8 @@ impl Placed<'_> {
     /// The record of the pin until `expires`. A renewal names the record that first set it.
     fn section(&self, expires: Timestamp, original_at: Option<u64>) -> Result<Framed> {
         Framed::encode(&HistoryPin {
-            name: self.name.to_owned(), time: self.time.0, expires: expires.0, after: self.after.map(rtdb_value::coord::Version),
-            original_at: original_at.map(rtdb_value::coord::Version),
+            name: self.name.to_owned(), time: self.time.0, expires: expires.0, after: self.after.map(rtdb_storage_encoding::coord::Version),
+            original_at: original_at.map(rtdb_storage_encoding::coord::Version),
             cursor_started: None,
             class: self.class,
             settling: self.terms.settling,

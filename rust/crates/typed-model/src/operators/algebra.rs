@@ -659,7 +659,7 @@ pub fn compose_order_limit(
     if algebra_step::pages_approximately(spec.paged, input.approximation.is_recall_bounded()) {
         return Err(CompositionRefusal::ApproximateNotAllowed);
     }
-    let logical_limit = rtdb_value::tighter_limit::tighter_limit(input.bounds.logical_limit, spec.limit);
+    let logical_limit = rtdb_storage_encoding::tighter_limit::tighter_limit(input.bounds.logical_limit, spec.limit);
     let approximation = limited(input, spec.limit.is_some(), spec.paged);
     let continuation = reordered(input.continuation, spec.tie_broken);
     Ok(Properties {

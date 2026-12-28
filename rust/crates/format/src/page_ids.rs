@@ -7,7 +7,7 @@
 
 #[cfg(verus_keep_ghost)]
 use rtdb_value::lex;
-use rtdb_value::{algebra::cut, id::Iid};
+use rtdb_storage_encoding::{algebra::cut, id::Iid};
 
 #[cfg(verus_keep_ghost)]
 use crate::{iid_block::selected, iid_bounds::between};

@@ -3,7 +3,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replay_w50_step;
 
-use rtdb_value::{coord::HOME_OWNER, id::{Iid, PlacementClass}};
+use rtdb_storage_encoding::{coord::HOME_OWNER, id::{Iid, PlacementClass}};
 use rtdb_domain::retry_identity::same_slot;
 use super::*;
 use super::licence::{Asks, By, Change, Occasion, Ruling, licensed, names, ruling};
@@ -49,7 +49,7 @@ fn removals_of(ops: &[adapter::Mutation]) -> Removals<'_> {
     let mut removals = Removals::new();
     for op in ops {
         if let adapter::Mutation::Delete { table, place, id, .. } | adapter::Mutation::Retract { table, place, id, .. } = op {
-            removals.entry((table, rtdb_value::place::row_key(place, id))).or_default().push(op);
+            removals.entry((table, rtdb_storage_encoding::row_key::row_key(place, id))).or_default().push(op);
         }
     }
     removals
@@ -1101,7 +1101,7 @@ mod tests {
     fn a_change_that_no_operation_names_is_refused_before_its_append_and_reported_after() {
         let table = TableName::new("app", "stock").unwrap();
         let other = TableName::new("app", "orders").unwrap();
-        let key = |id: &[u8]| rtdb_value::place::row_key(b"place", id);
+        let key = |id: &[u8]| rtdb_storage_encoding::row_key::row_key(b"place", id);
         let none = BTreeSet::new();
         let erase = || Mutation::Erase(adapter::EraseUnits {
             units: [b"unit".to_vec()].into(), permit: [7; 32], requested_at: None,
@@ -1148,7 +1148,7 @@ mod tests {
     #[test]
     fn sweep_cannot_omit_or_duplicate_the_ends_of_a_deleted_row() {
         let table = TableName::new("app", "stock").unwrap();
-        let key = rtdb_value::place::row_key(b"place", b"id");
+        let key = rtdb_storage_encoding::row_key::row_key(b"place", b"id");
         let page = [1, 2].map(|expires| adapter::ExpiryEntry { table: table.clone(), key: key.clone(), expires });
         let delete = adapter::Write::Delete {
             table: table.clone(), key: key.clone(), valid: adapter::DeleteValidTime::All, units: BTreeSet::new(),

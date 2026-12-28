@@ -52,15 +52,13 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvidence};
-use rtdb_value::{
-    coord::{DatabaseId, LogCut, LogId, SpeculativeGeneration, TimedCut, Version}, error::Result as AnomalyResult,
-    hash::Digest, id::TableRef, timestamp::Timestamp,
-};
+use rtdb_storage_encoding::{coord::{DatabaseId, LogCut, LogId, SpeculativeGeneration, TimedCut, Version}, hash::Digest};
+use rtdb_value::{error::Result as AnomalyResult, id::TableRef, timestamp::Timestamp};
 use rtdb_domain::{retry_identity::RetryIdentity, scope::ScopeFilter};
 
 use rtdb_index::lifecycle::SectionCoverage;
 use crate::{filter::{MembershipOperand, Predicate, WitnessSelection}, model::{Defined, Row, TableDef, TableName, Value as TypedValue}, summary_witness::SummaryWitness};
-use rtdb_value::place::row_key;
+use rtdb_storage_encoding::row_key::row_key;
 use crate::erase::row_ends::{Ending, VersionName, ends_taken};
 
 /// The published speculative generation and position of a new typed decision.
@@ -88,7 +86,7 @@ pub struct SubmitWorkReport {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AdapterHandoff {
     pub epoch: u64,
-    pub cut: rtdb_value::coord::TimedCut,
+    pub cut: rtdb_storage_encoding::coord::TimedCut,
     /// The head register's version this writer's seat stands at: the version the successor's seal expects.
     pub version: u64,
     /// The departing writer's key, the `writer` of the `Hot` head the successor's seal replaces.
@@ -108,7 +106,7 @@ pub struct SubmitGrant {
 
 /// The applied cut and adapter outcome from a submission.
 pub struct AdapterReceipt {
-    pub basis: rtdb_value::coord::Cut,
+    pub basis: rtdb_storage_encoding::coord::Cut,
     pub system_time: Timestamp,
     pub adapter: Option<Evidence>,
     /// The common guard judged in an unrecorded caller conflict.
@@ -804,7 +802,7 @@ impl Submit {
     pub fn sweep_entries(&self) -> Option<&[ExpiryEntry]> {
         let [Mutation::SweepExpired(entries)] = self.ops.as_slice() else { return None };
         let header_ok = self.is_alone() && page::is_filled(entries.len(), SWEEP_PAGE_SIZE);
-        let valid_keys = entries.iter().all(|entry| rtdb_value::place::split_key(&entry.key).is_some_and(|(place, id)| {
+        let valid_keys = entries.iter().all(|entry| rtdb_storage_encoding::row_key::split_key(&entry.key).is_some_and(|(place, id)| {
             submit_step::valid_sweep_key_parts(place.len(), id.len(), crate::model::MAX_KEY_BYTES)
         }));
         let ok = submit_step::admits_canonical_page(
@@ -1433,7 +1431,7 @@ mod tests {
     fn owner_parts_of_an_indexed_guard_union_their_destinations_once() {
         use crate::filter::{Filter, KeySource, KeyInputs, ValidSelect};
 
-        let cut = TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 3), system_time: Timestamp(30) };
+        let cut = TimedCut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 3), system_time: Timestamp(30) };
         let guard = |destinations: &[&[u8]]| Predicate {
             table: TableName { schema: "public".into(), name: "notes".into() },
             partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,

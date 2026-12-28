@@ -1,0 +1,117 @@
+#![allow(unexpected_cfgs)]
+
+use crate::coord::Version;
+use rtdb_value::timestamp::Timestamp;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+pub struct TxId(pub i64);
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+pub struct TransactionKey { pub tx_id: TxId, pub system_time: Timestamp }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The batches of one log, oldest first. Each joined it by [`TransactionKey::advances`], so versions rise along it and
+/// times do not fall.
+pub open spec fn rises(line: Seq<TransactionKey>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < line.len() ==>
+        (#[trigger] line[i]).tx_id.0 < (#[trigger] line[j]).tx_id.0 && line[i].system_time.0 <= line[j].system_time.0
+}
+
+} // verus!
+
+/// The live-index basis is either empty or the complete signed key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left == right)))]
+pub fn same_tx_basis(left: Option<TransactionKey>, right: Option<TransactionKey>) -> bool {
+    match (left, right) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a.tx_id.0 == b.tx_id.0 && a.system_time.0 == b.system_time.0,
+        _ => false,
+    }
+}
+
+impl Version {
+    /// Transaction ids have a signed representation. The largest positive
+    /// id is addressable, and its successor has no transaction id.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if self.0 <= i64::MAX { Some(TxId(self.0 as i64)) } else { None },
+    ))]
+    pub fn tx_id(self) -> Option<TxId> {
+        if self.0 > i64::MAX as u64 { return None; }
+        Some(TxId(self.0 as i64))
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if self.0 <= i64::MAX {
+            Some(TransactionKey { tx_id: TxId(self.0 as i64), system_time })
+        } else { None },
+    ))]
+    pub fn transaction_key(self, system_time: Timestamp) -> Option<TransactionKey> {
+        Some(TransactionKey { tx_id: self.tx_id()?, system_time })
+    }
+}
+
+impl TransactionKey {
+    /// A signed position before the log has no database version.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if self.tx_id.0 < 0 { None } else { Some(Version(self.tx_id.0 as u64)) },
+    ))]
+    pub fn version(self) -> Option<Version> {
+        if self.tx_id.0 < 0 { return None; }
+        Some(Version(self.tx_id.0 as u64))
+    }
+
+    /// A later log position may share its predecessor's system time.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == match predecessor {
+            None => true,
+            Some(p) => p.tx_id.0 < self.tx_id.0 && p.system_time.0 <= self.system_time.0,
+        },
+    ))]
+    pub fn advances(self, predecessor: Option<Self>) -> bool {
+        match predecessor {
+            None => true,
+            Some(previous) => previous.tx_id.0 < self.tx_id.0 && previous.system_time.0 <= self.system_time.0,
+        }
+    }
+
+    /// Compare keys already authenticated in the same history and partition.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (self == through ||
+            (self.tx_id.0 < through.tx_id.0 && self.system_time.0 <= through.system_time.0)),
+    ))]
+    pub fn at_or_before(self, through: Self) -> bool {
+        (self.tx_id.0 == through.tx_id.0 && self.system_time.0 == through.system_time.0)
+            || through.advances(Some(self))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signed_keys_round_trip_only_on_the_shared_range() {
+        for time in [Timestamp(i64::MIN), Timestamp(0), Timestamp(i64::MAX)] {
+            for id in [0, 1, i64::MAX] {
+                let key = TransactionKey { tx_id: TxId(id), system_time: time };
+                let version = Version(id as u64);
+                assert_eq!(version.transaction_key(time), Some(key));
+                assert_eq!(key.version(), Some(version));
+            }
+            for version in [Version(i64::MAX as u64 + 1), Version(u64::MAX)] {
+                assert_eq!(version.transaction_key(time), None);
+            }
+            for id in [i64::MIN, -1] {
+                assert_eq!(TransactionKey { tx_id: TxId(id), system_time: time }.version(), None);
+            }
+        }
+    }
+}

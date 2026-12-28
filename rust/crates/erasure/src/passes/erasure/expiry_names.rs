@@ -87,7 +87,7 @@ impl Collector {
             let mut ends = Vec::new();
             for (key, _) in keys.into_iter().filter(|(_, shown)| *shown) {
                 let (place, at, id) = seek::split_expires_key(&key).ok_or_else(|| corrupt(format!("{index} holds a malformed key")))?;
-                let row = rtdb_value::place::row_key(&place, id);
+                let row = rtdb_storage_encoding::row_key::row_key(&place, id);
                 if expiry_step::may_reach(erased.map(|erased| erased.names(&table, &row))) { ends.push((row, at)); }
             }
             if self.has_ended_row(member, head, &buffers, &table, &ends, |_, _| Some(true)).await? { return Ok(true); }

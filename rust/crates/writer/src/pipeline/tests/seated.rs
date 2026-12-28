@@ -288,7 +288,7 @@ async fn segment(handle: &DatabaseLog) -> SegmentRef {
 
 /// A record that sets `writer`'s history window.
 fn window_entry(writer: &WriterCore, micros: u64) -> rtdb_log::segment_log::Entry<Record> {
-    let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros }).unwrap();
+    let section = rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros }).unwrap();
     rtdb_log::segment_log::Entry {
         epoch: writer.db_log.seat().expect("a seated writer").epoch,
         record: Record::Beacon,
@@ -363,7 +363,7 @@ async fn cold_park_archives_exact_evidence_before_the_head_is_sealed() {
 fn suspended_at(fence: u64) -> crate::SeatGrant {
     crate::SeatGrant::from_admission(crate::WriterAdmission::Suspended {
         scope: rtdb_log::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: 1 },
-        fence: Some(rtdb_value::coord::SuspensionFence { at: rtdb_value::coord::Lsn(fence), version: rtdb_value::coord::Version(fence), time_micros: None }),
+        fence: Some(rtdb_storage_encoding::coord::SuspensionFence { at: rtdb_storage_encoding::coord::Lsn(fence), version: rtdb_storage_encoding::coord::Version(fence), time_micros: None }),
         retired_through: 0,
     })
 }
@@ -506,7 +506,7 @@ async fn awake_gc_keeps_restore_history_until_the_floor_raise_succeeds() {
     let kept = || read_kept_cut(&cell, old);
     assert!(kept().await.unwrap().is_some());
     let epoch = writer.authority().unwrap();
-    let release = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinReleased { name: "nightly".into() }).unwrap();
+    let release = rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinReleased { name: "nightly".into() }).unwrap();
     writer.writes().append_sections(epoch, rtdb_history::Entry::new(vec![release]).unwrap()).await.unwrap();
     let before = log.head().await.unwrap();
     assert!(matches!(before.value, Head::Open { .. }));
@@ -593,7 +593,7 @@ async fn every_published_root_records_the_restorable_floor_in_force_at_its_publi
 #[tokio::test]
 async fn restorable_floor_survives_a_crash_before_gc_and_can_be_restored_after_gc() {
     use rtdb_log::restorable_floor::RestorableFloor;
-    use rtdb_value::coord::TerminalCut;
+    use rtdb_storage_encoding::coord::TerminalCut;
     use rtdb_history::lineage::restore::RestoreScopeChange;
 
     let cell = Cell::new();
@@ -754,7 +754,7 @@ async fn a_stale_active_stand_falls_back_to_the_archive_after_failover_drops_the
     tampered.frame.opening.record_leaf[0] ^= 1;
     assert!(tampered.verify().is_err());
     assert!(tampered.require_home_cut(
-        rtdb_value::coord::Cut::new(DATABASE.into_bytes(), position),
+        rtdb_storage_encoding::coord::Cut::new(DATABASE.into_bytes(), position),
         at,
         first.db_log.facts(),
     ).is_err());
@@ -959,7 +959,7 @@ async fn a_successor_opens_over_a_deferred_parked_segment_whose_seal_the_registe
     let epoch = woken.authority().unwrap();
     woken.seat.admission.suspension = crate::WriterAdmission::Suspended {
         scope: rtdb_log::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch.epoch.0 },
-        fence: Some(rtdb_value::coord::SuspensionFence { at: rtdb_value::coord::Lsn(0), version: rtdb_value::coord::Version(0), time_micros: None }),
+        fence: Some(rtdb_storage_encoding::coord::SuspensionFence { at: rtdb_storage_encoding::coord::Lsn(0), version: rtdb_storage_encoding::coord::Version(0), time_micros: None }),
         retired_through: 0,
     };
     woken.flush_writer().flush().await.unwrap().expect("a newer root while drops are held");
@@ -1282,7 +1282,7 @@ async fn a_park_sealed_on_a_chain_other_than_the_recovered_one_is_refused() {
 #[tokio::test]
 async fn stamped_head_restore_appends_one_beacon_and_replays_its_receipt() {
     use rtdb_history::lineage::restore::RestoreScopeChange;
-    use rtdb_value::coord::{TerminalCut, Version};
+    use rtdb_storage_encoding::coord::{TerminalCut, Version};
 
     let cell = Cell::new();
     let handle = cell.logs.scoped_log(1, DATABASE);
@@ -1335,7 +1335,7 @@ async fn stamped_head_restore_appends_one_beacon_and_replays_its_receipt() {
         let mut attempt = RestoreAttempt::new(&private, Some(&claim), working);
         attempt.reserve(at).await.unwrap();
         let skipping = rtdb_log::segment_log::Entry {
-            epoch: rtdb_value::coord::WriterEpoch(scope.successor_epoch), record: rtdb_format::log_record::ContinuingRecord::Beacon,
+            epoch: rtdb_storage_encoding::coord::WriterEpoch(scope.successor_epoch), record: rtdb_format::log_record::ContinuingRecord::Beacon,
             sections: rtdb_history::Entry::default(), witnessed: Vec::new(), fork: None, coordinates: Default::default(),
         };
         let folded = reader.forks().fold_restore_record(Lsn(at.0 + 1), (skipping, 0), ([0; 32], [0; 32])).await;
@@ -1406,7 +1406,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
         predecessor_epoch: predecessor.version.0, successor_epoch: predecessor.version.0 + 1,
         pool: handle.db.pool.name.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
-    let to = rtdb_value::coord::TerminalCut { position: cap, time_micros: Some(first.system_time.0) };
+    let to = rtdb_storage_encoding::coord::TerminalCut { position: cap, time_micros: Some(first.system_time.0) };
     let (sealed, recorded) = restorer.forks().restore_cold_cut(&handle, to, predecessor.version, scope.clone(), None, None).await.unwrap();
     let recorded = recorded.unwrap();
     let at = Lsn(predecessor.value.recorded().0 + 1);
@@ -1431,7 +1431,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     assert_eq!(sealed_restore.opening, restore_opening);
     let entry = restorer.db_log.decode(at, &opened).unwrap();
     let rtdb_history::lineage::Restored { scope_change: Some(bound), position, .. } = entry.sections
-        .section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME)
+        .section(<rtdb_history::lineage::Restored as rtdb_storage_encoding::schema::Schema>::NAME)
         .expect("a scoped restore section")
         .decode()
         .unwrap()
@@ -1488,7 +1488,7 @@ async fn a_root_cut_right_after_a_restore_names_the_restores_own_packet() {
         predecessor_epoch: base.version.0, successor_epoch: base.version.0 + 1,
         pool: handle.db.pool.name.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
-    let to = rtdb_value::coord::TerminalCut { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
+    let to = rtdb_storage_encoding::coord::TerminalCut { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
     let (restored, recorded) = restorer.forks().restore_cold_cut(&handle, to, base.version, scope, None, None).await.unwrap();
     let at = restored.value.recorded();
     assert_eq!(recorded.unwrap().restore.at, at.0);
@@ -1534,7 +1534,7 @@ async fn a_restore_below_the_newest_covered_root_is_refused_with_the_parked_head
         predecessor_epoch: base.version.0, successor_epoch: base.version.0 + 1,
         pool: handle.db.pool.name.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
-    let to = rtdb_value::coord::TerminalCut { position: first.basis.position(), time_micros: Some(first.system_time.0) };
+    let to = rtdb_storage_encoding::coord::TerminalCut { position: first.basis.position(), time_micros: Some(first.system_time.0) };
     let refused = restorer.forks().restore_cold_cut(&handle, to, base.version, scope, None, None).await.unwrap_err();
     assert_eq!(refused.code, rtdb_reclaim_ledger::errors::ROOT_REGRESSED);
     assert_eq!(handle.head().await.unwrap(), base);
@@ -1556,8 +1556,8 @@ async fn a_root_with_no_batch_at_or_below_its_cut_reads_no_recorded_time() {
 
     let mut reader = cell.storage.reader_state(DATABASE).await.unwrap();
     reader.forks().load_newest_root().await.unwrap();
-    assert_eq!(reader.fork_history().restore_cap_time(rtdb_value::coord::Version(through)).await.unwrap(), None);
-    assert_eq!(reader.fork_history().restore_cap_time(rtdb_value::coord::Version(0)).await.unwrap(), None);
+    assert_eq!(reader.fork_history().restore_cap_time(rtdb_storage_encoding::coord::Version(through)).await.unwrap(), None);
+    assert_eq!(reader.fork_history().restore_cap_time(rtdb_storage_encoding::coord::Version(0)).await.unwrap(), None);
 
     let parked = handle.head().await.unwrap();
     let mut writer = wake(&cell, &handle, parked).await;
@@ -1642,10 +1642,10 @@ async fn a_restore_below_the_fork_childs_inherited_cut_is_retired() {
         pool: child.db.pool.name.as_str().into(), cell: child.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
     let mut restorer = cell.storage.reader_state(CHILD).await.unwrap();
-    let below = rtdb_value::coord::TerminalCut { position: position - 1, time_micros: None };
+    let below = rtdb_storage_encoding::coord::TerminalCut { position: position - 1, time_micros: None };
     let refused = restorer.forks().restore_cold_cut(&child, below, born.version, scope.clone(), None, None).await.unwrap_err();
     assert_eq!(refused.code.name, rtdb_value::error::CUT_RETIRED);
-    let floor = rtdb_value::coord::TerminalCut { position, time_micros: None };
+    let floor = rtdb_storage_encoding::coord::TerminalCut { position, time_micros: None };
     assert_eq!(restorer.forks().restore_cold_cut(&child, floor, born.version, scope, None, None).await.unwrap(), (born.clone(), None));
     assert_eq!(child.head().await.unwrap(), born);
 }
@@ -3111,7 +3111,7 @@ async fn an_exact_restore_cut_below_the_history_floor_is_retired() {
         predecessor_epoch: parked.version.0, successor_epoch: parked.version.0 + 1,
         pool: handle.db.pool.name.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
-    let target = rtdb_value::coord::TerminalCut {
+    let target = rtdb_storage_encoding::coord::TerminalCut {
         position: first.basis.position(), time_micros: Some(first.system_time.0),
     };
     let mut restorer = cell.storage.reader_state(DATABASE).await.unwrap();
@@ -4077,7 +4077,7 @@ async fn a_log_whose_drop_stopped_between_two_records_opens_from_its_newest_root
 async fn drop_stopped_between_two_records(covered: bool) {
     use rtdb_domain::principal_revocation::{PrincipalRevocations, TerminalPrincipalRevocation};
     use rtdb_fold_persisted::history::PrincipalRevocationCheckpoint;
-    use rtdb_value::schema::Schema;
+    use rtdb_storage_encoding::schema::Schema;
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -4184,7 +4184,7 @@ async fn records_after_a_cuts_tip_replay_once_onto_its_root_after_failover() {
         assert_eq!(head.meta.definition_at(&super::table(), head.cut().system_time).and_then(|definition| definition.ttl_micros),
             Some(1_000_000));
     }
-    assert_eq!(super::base_checkpoint(&reopened.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap(), super::base_checkpoint(&third.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap(),
+    assert_eq!(super::base_checkpoint(&reopened.head()).fold_digest(rtdb_storage_encoding::coord::Lsn(0)).unwrap(), super::base_checkpoint(&third.head()).fold_digest(rtdb_storage_encoding::coord::Lsn(0)).unwrap(),
         "a writer opened from the cut's root folds what the one that published it did");
 }
 
@@ -4518,7 +4518,7 @@ async fn a_fork_read_by_the_writers_own_recovery_or_roll_is_recorded_before_it_a
 }
 
 /// A shard's delete of a row of `public.docs`, keyed `key`, anchored at `anchor`.
-fn shard_delete(key: &[u8], anchor: rtdb_value::id::Place) -> rtdb_tx::transact::GuardedWrite {
+fn shard_delete(key: &[u8], anchor: rtdb_storage_encoding::id::Place) -> rtdb_tx::transact::GuardedWrite {
     use rtdb_value::id::{EntityId, TableRef};
     rtdb_tx::transact::GuardedWrite {
         // An idempotency key holds 16 to 64 bytes: a fixed prefix keeps the tests' short names distinct and valid.
@@ -4529,7 +4529,7 @@ fn shard_delete(key: &[u8], anchor: rtdb_value::id::Place) -> rtdb_tx::transact:
 }
 
 /// `put(key, id, text)` anchored at `anchor`, so a database of shards routes it to the shard that owns `anchor`.
-fn placed_put(key: u8, id: i64, text: &str, anchor: rtdb_value::id::Place) -> rtdb_tx::transact::GuardedWrite {
+fn placed_put(key: u8, id: i64, text: &str, anchor: rtdb_storage_encoding::id::Place) -> rtdb_tx::transact::GuardedWrite {
     rtdb_tx::transact::GuardedWrite { anchor, ..put(key, id, text) }
 }
 
@@ -5090,8 +5090,8 @@ fn first_cut(writer: &WriterCore, segment: &SegmentRef) -> Option<rtdb_fold_pers
 }
 
 /// The boundary end `segment`'s genesis continues, as a flush cut names it.
-fn boundary_of(segment: &SegmentRef) -> rtdb_value::coord::Lsn {
-    rtdb_value::coord::Lsn(segment.genesis.predecessor_end().0)
+fn boundary_of(segment: &SegmentRef) -> rtdb_storage_encoding::coord::Lsn {
+    rtdb_storage_encoding::coord::Lsn(segment.genesis.predecessor_end().0)
 }
 
 #[tokio::test]
@@ -5139,7 +5139,7 @@ async fn a_takeover_flushes_only_the_sibling_above_the_interrupted_publication()
     use rtdb_tx::replay::{BoundaryError, SegmentOpening, SegmentStart};
     let opening = SegmentStart::of(&segment.genesis);
     let at = boundary_of(&segment);
-    let earlier = rtdb_value::coord::Lsn(end.0 - 1);
+    let earlier = rtdb_storage_encoding::coord::Lsn(end.0 - 1);
     assert!(opening.opening(earlier).is_none());
     assert!(matches!(opening.opening(at), Some(SegmentOpening::Boundary(stop)) if stop == at));
     let live = third.state().transactions.head().live();
@@ -5205,7 +5205,7 @@ async fn a_failover_opens_its_segment_with_a_boundary_cut_whose_empty_root_retir
 #[tokio::test]
 async fn a_boundary_root_holds_a_table_no_flush_ever_wrote() {
     use rtdb_typed_model::{model::{ColumnDef, ColumnType, TableDef, TableName}, submit::{Mutation, Submit}};
-    use rtdb_value::coord::{DatabaseId, LogId};
+    use rtdb_storage_encoding::coord::{DatabaseId, LogId};
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -6112,7 +6112,7 @@ async fn an_erase_acknowledged_while_a_boundary_root_is_derived_is_not_published
     assert!(!tries.files().is_empty());
     for file in tries.files() {
         for name in file.descriptor.object_names() {
-            let key = rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap();
+            let key = rtdb_blob::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name).unwrap()).unwrap();
             let bytes = cell.domain.read_object(&key, ObjectRead::Whole).await.unwrap();
             assert!(!super::holds_subject(&bytes), "the published root names {key:?}, which holds the erased row");
         }
@@ -6377,7 +6377,7 @@ async fn a_roll_after_an_unpublished_checkpoint_preserves_its_page_names_and_ret
     let empty = rtdb_fold_persisted::catalog::roots::empty(DATABASE, writer.catalogs());
     let publication = writer.flush_read().publications().unwrap().publication();
     rtdb_fold_persisted::catalog::roots::write_root(
-        &catalog, empty.catalog(), rtdb_value::coord::Lsn(cut.through()), &publication.store,
+        &catalog, empty.catalog(), rtdb_storage_encoding::coord::Lsn(cut.through()), &publication.store,
     ).await.unwrap();
     publication.keys.publish().await.unwrap();
     log.lose_member(old.id);
@@ -6802,7 +6802,7 @@ async fn a_suspended_writer_gives_up_no_segment_that_it_has_not_read() {
     let epoch = second.authority().unwrap();
     second.seat.admission.suspension = crate::WriterAdmission::Suspended {
         scope: rtdb_log::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch.epoch.0 },
-        fence: Some(rtdb_value::coord::SuspensionFence { at: rtdb_value::coord::Lsn(0), version: rtdb_value::coord::Version(0), time_micros: None }),
+        fence: Some(rtdb_storage_encoding::coord::SuspensionFence { at: rtdb_storage_encoding::coord::Lsn(0), version: rtdb_storage_encoding::coord::Version(0), time_micros: None }),
         retired_through: 0,
     };
     second.flush_writer().flush().await.unwrap().expect("a covering root while the fence holds the log");
@@ -7096,7 +7096,7 @@ async fn an_exact_retry_returns_the_whole_reply_after_its_segment_is_dropped_and
     let mut writer = wake(&cell, &handle, cold).await;
     let request = adapter::Submit {
         fence_lineage: None, blinding: None,
-        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
+        database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap(),
         guards: vec![],
         ops: vec![adapter::Mutation::Define(adapter_definition()), adapter_put(b"subject", b"kept", &[])],
@@ -7136,7 +7136,7 @@ async fn an_exact_retry_below_a_raised_floor_keeps_its_evidence_until_its_horizo
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let database_id = rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes();
     let request = |retry: u8, ops| adapter::Submit {
         fence_lineage: None, blinding: None, database_id,
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(),
@@ -7387,7 +7387,7 @@ async fn a_parked_restore_that_landed_is_refused_when_the_same_order_is_sent_aga
 #[tokio::test]
 async fn a_later_act_ends_or_finishes_the_restore_another_caller_left() {
     use rtdb_history::lineage::restore::RestoreScopeChange;
-    use rtdb_value::coord::TerminalCut;
+    use rtdb_storage_encoding::coord::TerminalCut;
 
     for stopped in [Stopped::Nowhere, Stopped::AfterItsClaim, Stopped::AfterItsReservation] {
         let cell = Cell::new();

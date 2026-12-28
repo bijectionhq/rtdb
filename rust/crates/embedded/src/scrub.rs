@@ -4,7 +4,7 @@
 //! removal receipts and interrupted retirement can only touch the copy.
 use std::{fs, io, path::Path};
 
-use rtdb_value::coord::TimedCut;
+use rtdb_storage_encoding::coord::TimedCut;
 
 use crate::{EmbeddedConfig, EmbeddedDatabase, HostProjection, Linked, Registered, RegisteredOpening, Standalone, WhenAbsent};
 

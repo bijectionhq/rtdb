@@ -11,7 +11,8 @@
 //! ([`HeadState::check_cold_archive`]), so it hides nothing whatever its coordinates.
 
 use rtdb_history::{Entry, lineage::ForkMaterialized};
-use rtdb_value::{coord::Version, error::Result, schema::Framed};
+use rtdb_storage_encoding::{coord::Version, schema::Framed};
+use rtdb_value::error::Result;
 
 use crate::HeadState;
 

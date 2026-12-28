@@ -1,6 +1,7 @@
 use std::ops::ControlFlow;
 
-use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp};
+use rtdb_storage_encoding::{time::EventHeader, id::Iid};
+use rtdb_value::{error::{Anomaly, Result}, time::{Interval, TemporalBounds}, timestamp::Timestamp};
 
 use super::cell_step::{Cell, Met, hides_older, shown_slice};
 

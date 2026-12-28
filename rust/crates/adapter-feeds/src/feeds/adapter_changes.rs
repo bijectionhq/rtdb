@@ -23,7 +23,7 @@ use rtdb_fold_persisted::persisted::{FeedWindow, PageRows, feed_iid_bounds, feed
 use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead, NamedLine}, sections::{KeyedRowAddress, RowAddress, RowAddresses, RowSlot}};
 use super::{clear_history::{Entry, Leaves, is_clear}, cursor_expired, definitions::add_schema_touches, events::{Access, EventPosition, Marker, admits_reader}, line_point::LinePoint, noted_erases::{NotedErase, all_named, note}, opening::{Cursor, Opening, floor_of, last_passed, shows}, page_span, page_start::PageStart, range_change::{Removed, RowErase, SeriesEdit, puts_range_again, requested, tells_series}, row_change::{Ended, LedgerErase, RowErases, RowVersion, Stored, Told, within_time}, row_commit::RowCommit};
 use rtdb_domain::cell::KeyHashRange;
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 use rtdb_typed_model::{
     changes::{BeforeImages, CHANGE_WINDOW, Keep, KeyedSelection, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, change_before_images, erase_notice, erase_reader, read_erased, Reader, Remains, FeedEnd, WhyEnded, feed_end, keep},
     interest::IndexedSelection, model::ValidTime,
@@ -39,7 +39,7 @@ use crate::retained_batches::{FeedHistory, recorded_position};
 use crate::ordered_reads::{EraseLine, RangeErasures, SeenRangeErase};
 use rtdb_fold_core::erasure::Slot;
 use rtdb_fold_persisted::persisted::{FeedRanges, timeseries_store::{Displaced, DisplacedSamples, Revisions}};
-use rtdb_value::id::RowIids;
+use rtdb_storage_encoding::id::RowIids;
 use rtdb_typed_model::instant::{Edit, Op, Sample};
 use crate::read_files::{DatabaseFiles, ReadBudget};
 use super::adapter_changes_step as step;
@@ -48,7 +48,7 @@ use adapter_changes_w33_step as erase_step;
 use adapter_changes_w40_step as owner_step;
 use super::window_events::oldest_first;
 use {
-    rtdb_domain::scope::{ScopeFilter, RowAccess}, rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, ordered::StructFields, place::{place_key_range, places_of_ranges, row_key, split_key}, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
+    rtdb_domain::scope::{ScopeFilter, RowAccess}, rtdb_storage_encoding::{id::Iid, row_key::{row_prefix_range, row_prefixes, row_key, split_key}, coord::Cut as Basis}, rtdb_value::{error::{Anomaly, Result}, id::TableRef, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value},
 };
 
 #[path = "change_policy.rs"]
@@ -237,7 +237,7 @@ pub struct KeyedOwnerReceipt {
 /// The ordinary feed bounds on the certified version line, including an optional partial commit end.
 pub struct KeyedOwnerWindow {
     pub after_time: Timestamp,
-    pub through: rtdb_value::coord::TimedCut,
+    pub through: rtdb_storage_encoding::coord::TimedCut,
     pub frontier: Option<EventPosition>,
 }
 
@@ -259,7 +259,7 @@ async fn trim_keyed_window_through<Fut: Future<Output = Result<Timestamp>> + Sen
     window: &mut KeyedOwnerWindow, through: WriterChangeCursor, time_at: &(impl Fn(u64) -> Fut + Sync),
 ) -> Result<()> {
     if through.version() < window.through.basis.version() {
-        window.through = rtdb_value::coord::TimedCut {
+        window.through = rtdb_storage_encoding::coord::TimedCut {
             basis: Basis::new(window.through.basis.database_id(), through.version().0),
             system_time: time_at(through.version().0).await?,
         };
@@ -335,7 +335,7 @@ async fn check_unsigned_erases<Fut: Future<Output = Result<Timestamp>> + Send>(
     after: WriterChangeCursor, through: WriterChangeCursor, mut scratch: ReadBudget,
     time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::history::DbHead,
 ) -> Result<()> {
-    let Some((lo, hi)) = place_key_range(place) else { return Ok(()); };
+    let Some((lo, hi)) = row_prefix_range(place) else { return Ok(()); };
     let (table, scope, index) = (&request.table, &request.scope, order.index());
     let row_iids = head.fold().snapshot().row_iids(table)?;
     let erasures = RangeErasures::new(head, order, table, request.start().first())?;
@@ -412,7 +412,7 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
     time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::history::DbHead,
 ) -> Result<(Vec<AdapterTouch>, Vec<Marker>)> {
     let (table, current, through) = (&request.table, head.cut(), window.through.basis.position());
-    let from = rtdb_value::coord::TimedCut {
+    let from = rtdb_storage_encoding::coord::TimedCut {
         basis: Basis::new(current.basis.database_id(), request.after), system_time: window.after_time,
     };
     head.check_erasure_pending(from, std::slice::from_ref(table)).await?;
@@ -559,9 +559,9 @@ pub(crate) struct HostedFeed<'a> {
 
 /// Which log tells the feed. A single head tells its own, at its applied cut.
 enum FeedSource<'a> {
-    Head(rtdb_value::coord::TimedCut),
+    Head(rtdb_storage_encoding::coord::TimedCut),
     /// The receipts that the head signed for one place and range of keys.
-    Keyed(rtdb_value::coord::TimedCut, &'a KeyedSelection),
+    Keyed(rtdb_storage_encoding::coord::TimedCut, &'a KeyedSelection),
     Owner(OwnerFeed<'a>),
 }
 
@@ -651,7 +651,7 @@ impl HostedFeed<'_> {
     }
 
     async fn keyed_page(
-        &self, current: rtdb_value::coord::TimedCut, keyed: &KeyedSelection, ReadWindow { after_time, through }: ReadWindow,
+        &self, current: rtdb_storage_encoding::coord::TimedCut, keyed: &KeyedSelection, ReadWindow { after_time, through }: ReadWindow,
     ) -> Result<TouchPage> {
         let Self { home: head, storage, request, .. } = *self;
         let time = |position| self.time(position);
@@ -662,7 +662,7 @@ impl HostedFeed<'_> {
         let digest = head.fold().snapshot().lineage_keys().change_place(&request.table, keyed.place());
         let window = KeyedOwnerWindow {
             after_time,
-            through: rtdb_value::coord::TimedCut { basis: Basis::new(current.basis.database_id(), through), system_time: through_time },
+            through: rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(current.basis.database_id(), through), system_time: through_time },
             frontier: None,
         };
         let mut budget = storage.read_budget()?;
@@ -727,7 +727,7 @@ pub async fn read_adapter_changes_from_floor(
 #[allow(clippy::too_many_arguments)]
 async fn read_keyed_page_with_closings<Fut: Future<Output = Result<Timestamp>> + Send>(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest,
-    current: rtdb_value::coord::TimedCut, window: KeyedOwnerWindow, place: &[u8], digest: Iid,
+    current: rtdb_storage_encoding::coord::TimedCut, window: KeyedOwnerWindow, place: &[u8], digest: Iid,
     range: KeyHashRange, stands: WriterChangeCursor,
     budget: &mut ReadBudget, time: &(impl Fn(u64) -> Fut + Sync),
     order: &rtdb_fold_persisted::history::DbHead,
@@ -838,7 +838,7 @@ impl RegistryHistory for SealedRegistryHistory<'_> {
     async fn capture(&mut self, position: u64) -> Result<RegistrySnapshot> {
         let current = self.head.cut();
         let system_time = batch_time_at(self.head, self.storage, current, position).await?;
-        let cut = rtdb_value::coord::TimedCut { basis: Basis::new(current.basis.database_id(), position), system_time };
+        let cut = rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(current.basis.database_id(), position), system_time };
         super::adapter_read::capture_indexed_registry(self.head, self.storage, cut, self.scope, self.selections, &mut self.budget).await
     }
 }
@@ -992,7 +992,7 @@ impl Nomination {
         head: &CapturedHead, order: &CapturedHead, request: &AdapterChangesRequest, through: u64, budget: &ReadBudget,
     ) -> Result<Option<Self>> {
         let table = &request.table;
-        let Some(places) = places_of_ranges(&request.ranges) else { return Ok(None); };
+        let Some(places) = row_prefixes(&request.ranges) else { return Ok(None); };
         let (meta, first) = (&head.fold().meta, request.start().first());
         let eligible = step::nomination_signed_eligible(
             head.cut().basis == order.cut().basis, meta.placed(),
@@ -1017,7 +1017,7 @@ impl Nomination {
     }
 
     fn pinned_iids_for_place(
-        request: &AdapterChangesRequest, row_iids: &rtdb_value::id::RowIids,
+        request: &AdapterChangesRequest, row_iids: &rtdb_storage_encoding::id::RowIids,
         place: &[u8], scratch: &mut ReadBudget,
     ) -> Result<Option<BTreeSet<Iid>>> {
         let Some(PlaceRows::Named(ids)) = request.pinned_rows.get(place) else { return Ok(None); };
@@ -1032,7 +1032,7 @@ impl Nomination {
 
     #[allow(clippy::too_many_arguments)]
     fn collect_place_receipts(
-        head: &CapturedHead, request: &AdapterChangesRequest, row_iids: &rtdb_value::id::RowIids,
+        head: &CapturedHead, request: &AdapterChangesRequest, row_iids: &rtdb_storage_encoding::id::RowIids,
         place: &[u8], start: Bound<(Version, [u8; 32])>, through: u64, wanted: Option<usize>,
         scratch: &mut ReadBudget, receipts: &mut BTreeMap<EventPosition, Iid>, asked: &mut BTreeSet<Iid>,
     ) -> Result<()> {
@@ -1251,7 +1251,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::HeadState,
     cells: Option<rtdb_domain::cell::CellRange>,
 ) -> Result<Vec<AdapterTouch>> {
-    let from = rtdb_value::coord::TimedCut {
+    let from = rtdb_storage_encoding::coord::TimedCut {
         basis: Basis::new(head.cut().basis.database_id(), after), system_time: after_time,
     };
     head.check_erasure_pending(from, std::slice::from_ref(&request.table)).await?;
@@ -1594,7 +1594,7 @@ impl TouchWindow<'_> {
         displaced: &mut DisplacedSamples<'_>, budget: &mut ReadBudget,
     ) -> Result<bool> {
         let masks = self.head.fold().snapshot().lineage_erasures();
-        let closed = |unit: &rtdb_value::key_id::KeyId| masks.closes_in_memory(&unit.0);
+        let closed = |unit: &rtdb_storage_encoding::key_id::KeyId| masks.closes_in_memory(&unit.0);
         let kind = match &edit.op {
             Op::Put(sample) => SeriesEdit::Put { erased: sample.is_erased(closed) },
             Op::Point(_) | Op::Span { .. } => SeriesEdit::Removal { lost_key: edit.lost_key(marked) },
@@ -1624,7 +1624,7 @@ type StagedPuts<'a> = BTreeMap<(&'a Vec<u8>, &'a Vec<u8>), Vec<(u64, &'a Sample)
 
 fn removed_samples(
     marked: bool, before: Displaced, puts: &[(u64, &Sample)], ordinal: u64, edit: &Edit,
-    closed: impl Fn(&rtdb_value::key_id::KeyId) -> bool,
+    closed: impl Fn(&rtdb_storage_encoding::key_id::KeyId) -> bool,
 ) -> Removed {
     let staged = |erased| puts.iter().any(|(at, sample)| {
         *at < ordinal && edit.op.covers(sample.at_micros) && sample.is_erased(&closed) == erased
@@ -2109,7 +2109,7 @@ fn put_again(head: &CapturedHead, table: &TableRef, scope: &ScopeFilter, time: T
 }
 
 fn redaction_disclosed(access: RowAccess<'_>) -> bool {
-    use rtdb_value::time::EventOp;
+    use rtdb_storage_encoding::time::EventOp;
     rtdb_fold_persisted::erasure::project_read_op(EventOp::Redacted, access) == EventOp::Redacted
 }
 
@@ -2119,9 +2119,9 @@ struct ChangeWindow { window: ReadWindow, through_time: Timestamp }
 pub fn applied_position(head: &CapturedHead) -> u64 { change_policy::applied(head.fold().ordering_position(), head.cut().basis.position()) }
 
 /// The head of the version line and its time, which after a restore is that of the cut it went back to.
-async fn applied_cut(head: &CapturedHead, storage: &DatabaseFiles) -> Result<rtdb_value::coord::TimedCut> {
+async fn applied_cut(head: &CapturedHead, storage: &DatabaseFiles) -> Result<rtdb_storage_encoding::coord::TimedCut> {
     let position = applied_position(head);
-    Ok(rtdb_value::coord::TimedCut {
+    Ok(rtdb_storage_encoding::coord::TimedCut {
         basis: Basis::new(head.cut().basis.database_id(), position),
         system_time: crate::retained_batches::batch_clock(storage.recorded_time(head, position).await, Timestamp::MIN)?,
     })
@@ -2287,7 +2287,7 @@ async fn interval_erases(
         }
     };
     let scratch = storage.read_budget()?;
-    let from = rtdb_value::coord::TimedCut { basis: Basis::new(head.cut().basis.database_id(), cap), system_time: Timestamp::MIN };
+    let from = rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(head.cut().basis.database_id(), cap), system_time: Timestamp::MIN };
     for (table, ranges, scope) in requests {
         head.check_erasure_pending(from, std::slice::from_ref(table)).await?;
         if order.meta.instant_series().is_instant_series_table(table) {
@@ -2440,7 +2440,7 @@ fn readable_address(head: &CapturedHead, table: &TableRef, key: &[u8], time: Tim
     match (scope, scope.for_table(visibility.is_some())) {
         (ScopeFilter::Scoped { .. }, access) => {
             visibility.is_some_and(|visibility| visibility.column == "_key_prefix")
-                && rtdb_value::place::split_key(key).is_some_and(|(place, _)| access.admits(Some(&place)))
+                && rtdb_storage_encoding::row_key::split_key(key).is_some_and(|(place, _)| access.admits(Some(&place)))
         }
         (_, access) => access == RowAccess::All,
     }
@@ -2448,7 +2448,7 @@ fn readable_address(head: &CapturedHead, table: &TableRef, key: &[u8], time: Tim
 
 /// Whether the keys of `[lo, hi)` all lie in one place, which `lo` names.
 fn within_one_place(lo: &[u8], hi: Option<&[u8]>) -> bool {
-    split_key(lo).and_then(|(place, _)| place_key_range(&place)).is_some_and(|(start, end)| {
+    split_key(lo).and_then(|(place, _)| row_prefix_range(&place)).is_some_and(|(start, end)| {
         requested(&start, end.as_deref()).covers(requested(lo, hi))
     })
 }
@@ -2586,7 +2586,7 @@ async fn floor_drops_a_version(
 }
 
 async fn batch_time_at(
-    head: &CapturedHead, storage: &DatabaseFiles, current: rtdb_value::coord::TimedCut, position: u64,
+    head: &CapturedHead, storage: &DatabaseFiles, current: rtdb_storage_encoding::coord::TimedCut, position: u64,
 ) -> Result<Timestamp> {
     match step::batch_time_source(position, current.basis.position(), head.cut().basis.position(), head.fold().ordering_position()) {
         step::BatchTimeSource::GenesisMin => Ok(Timestamp::MIN),
@@ -2704,7 +2704,8 @@ async fn position_at(
 mod tests {
     use super::*;
     use rtdb_keys::lineage::LineageKeys;
-    use rtdb_value::{id::{EntityId, KEY_PREFIX_COLUMN, PlacementClass, RowIids}, place::row_key};
+    use rtdb_storage_encoding::{id::{KEY_PREFIX_COLUMN, PlacementClass, RowIids}, row_key::row_key};
+    use rtdb_value::id::EntityId;
 
     #[test]
     fn retained_images_charge_only_selected_payloads_before_copying() {
@@ -2757,7 +2758,7 @@ mod tests {
     async fn overlapping_ranges_share_one_edit_but_preserve_each_erase_repair() {
         use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
-        use rtdb_value::position::{TransactionKey, TxId};
+        use rtdb_storage_encoding::position::{TransactionKey, TxId};
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
@@ -2793,7 +2794,7 @@ mod tests {
             }
             rows.apply(&batch.stage().unwrap()).unwrap();
         }
-        let cut = rtdb_value::coord::TimedCut { basis: Basis::new(database, 3), system_time: Timestamp(30) };
+        let cut = rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(database, 3), system_time: Timestamp(30) };
         let head = CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
             .with_meta(Arc::new(base.state().meta.advance(cut).unwrap())).with_lineage_erasures(Arc::new(masks)));
         let request = AdapterChangesRequest {
@@ -2820,7 +2821,7 @@ mod tests {
     async fn a_commit_that_writes_a_row_twice_gives_both_writes_in_its_order() {
         use rtdb_fold_core::erasure::LineageErasures;
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
-        use rtdb_value::position::{TransactionKey, TxId};
+        use rtdb_storage_encoding::position::{TransactionKey, TxId};
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
@@ -2838,7 +2839,7 @@ mod tests {
             ]), Interval::ALL).unwrap();
         }
         rows.apply(&batch.stage().unwrap()).unwrap();
-        let cut = rtdb_value::coord::TimedCut { basis: Basis::new(database, 1), system_time: Timestamp(20) };
+        let cut = rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(database, 1), system_time: Timestamp(20) };
         let head = CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
             .with_meta(Arc::new(base.state().meta.advance(cut).unwrap())).with_lineage_erasures(Arc::new(LineageErasures::default())));
         let request = AdapterChangesRequest {
@@ -2869,7 +2870,7 @@ mod tests {
     async fn an_erase_puts_every_surviving_slice_of_a_row_again() {
         use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LineageErasures};
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
-        use rtdb_value::position::{TransactionKey, TxId};
+        use rtdb_storage_encoding::position::{TransactionKey, TxId};
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
@@ -2909,7 +2910,7 @@ mod tests {
         for (erased, end, receipts) in [(unnamed, None, 4), (exact, Some([key.as_slice(), &[0]].concat()), 2)] {
             let mut masks = LineageErasures::default();
             masks.record_boundaries(database, &erased);
-            let cut = rtdb_value::coord::TimedCut { basis: Basis::new(database, 4), system_time: Timestamp(30) };
+            let cut = rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(database, 4), system_time: Timestamp(30) };
             let head = CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
                 .with_meta(Arc::new(base.state().meta.advance(cut).unwrap())).with_lineage_erasures(Arc::new(masks)));
             let request = AdapterChangesRequest {
@@ -2936,7 +2937,7 @@ mod tests {
     async fn an_erase_that_names_its_rows_later_tells_a_reader_once_at_its_own_version() {
         use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LineageErasures};
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer, meta::BranchTable};
-        use {rtdb_domain::scope::{ScopeGrant, ScopeTagColumn}, rtdb_value::position::{TransactionKey, TxId}};
+        use {rtdb_domain::scope::{ScopeGrant, ScopeTagColumn}, rtdb_storage_encoding::position::{TransactionKey, TxId}};
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
@@ -2965,7 +2966,7 @@ mod tests {
         let mut done = naming.clone();
         done.resolve(database, 2, Version(4));
         let head = |at, masks: &LineageErasures, visibility: Option<ScopeTagColumn>| {
-            let cut = |at| rtdb_value::coord::TimedCut { basis: Basis::new(database, at), system_time: Timestamp(30) };
+            let cut = |at| rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(database, at), system_time: Timestamp(30) };
             let meta = base.state().meta.advance(cut(1)).unwrap()
                 .define(products.clone(), BranchTable { visibility, ..BranchTable::default() }, Timestamp::MIN).unwrap();
             CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
@@ -3059,7 +3060,7 @@ mod tests {
         let (table, time) = (TableRef::new("app", "inventory"), Timestamp(20));
         let mut meta = base.fold().meta.as_ref().clone();
         for (version, visibility) in [(1, Some(ScopeTagColumn { column: "hold".into() })), (2, None)] {
-            let cut = rtdb_value::coord::TimedCut { basis: Basis::new([1; 16], version), system_time: time };
+            let cut = rtdb_storage_encoding::coord::TimedCut { basis: Basis::new([1; 16], version), system_time: time };
             meta = meta.advance(cut)?.define(table.clone(), BranchTable { visibility, ..BranchTable::default() }, Timestamp::MIN)?;
         }
         let head = CapturedHead::from(base.fold().clone().with_meta(Arc::new(meta)));
@@ -3081,7 +3082,7 @@ mod tests {
     async fn a_declaration_judges_the_images_that_its_commit_replaces_at_a_clock_tie() -> Result<()> {
         use rtdb_fold_core::erasure::LineageErasures;
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer, meta::BranchTable};
-        use {rtdb_domain::scope::{ScopeGrant, ScopeTagColumn}, rtdb_value::{position::{TransactionKey, TxId}, key_id::KeyId}};
+        use {rtdb_domain::scope::{ScopeGrant, ScopeTagColumn}, rtdb_storage_encoding::{position::{TransactionKey, TxId}, key_id::KeyId}};
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
@@ -3096,7 +3097,7 @@ mod tests {
             let mut batch = TransactionBuffer::new(rows.snapshot(), tx, rtdb_budget::memory::MemoryBudget::new(8 << 20))?;
             batch.declare_placement(table.clone(), PlacementClass::PartitionBy { column: KEY_PREFIX_COLUMN.into() })?;
             let basis = Basis::new(database, version as u64);
-            let cut = rtdb_value::coord::TimedCut { basis, system_time: Timestamp(20) };
+            let cut = rtdb_storage_encoding::coord::TimedCut { basis, system_time: Timestamp(20) };
             let column = if version == 1 { "old_label" } else { "new_label" };
             meta = meta.advance(cut)?.define(table.clone(), BranchTable {
                 visibility: Some(ScopeTagColumn { column: column.into() }), ..BranchTable::default()
@@ -3119,7 +3120,7 @@ mod tests {
         let key = row_key(b"a", b"lamp");
         let mut request = AdapterChangesRequest {
             columns: Some(["score".into()].into()), table: table.clone(),
-            ranges: vec![place_key_range(b"a").unwrap(), (key.clone(), Some([key.as_slice(), &[0]].concat()))],
+            ranges: vec![row_prefix_range(b"a").unwrap(), (key.clone(), Some([key.as_slice(), &[0]].concat()))],
             after: 1, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(2),
             scope: ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![1]]), ..ScopeGrant::default() }),
         };
@@ -3169,7 +3170,7 @@ mod tests {
     async fn a_keyed_owner_projects_only_routed_receipts_with_ordinary_before_images() {
         use rtdb_budget::memory::MemoryBudget;
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
-        use rtdb_value::position::{TransactionKey, TxId};
+        use rtdb_storage_encoding::position::{TransactionKey, TxId};
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
@@ -3202,7 +3203,7 @@ mod tests {
         let deleted = route(3, b'a', true);
         assert_eq!(first.iid, second.iid);
         let position = deleted.position;
-        let through = rtdb_value::coord::TimedCut { basis: Basis::new(database, 3), system_time: Timestamp(30) };
+        let through = rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(database, 3), system_time: Timestamp(30) };
         let head = CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
             .with_meta(Arc::new(base.state().meta.advance(through).unwrap())));
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
@@ -3235,7 +3236,7 @@ mod tests {
     async fn a_page_of_a_row_with_a_long_history_reads_its_own_commit_and_the_image_before() {
         use rtdb_budget::memory::MemoryBudget;
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
-        use rtdb_value::position::{TransactionKey, TxId};
+        use rtdb_storage_encoding::position::{TransactionKey, TxId};
 
         const VERSIONS: i64 = 20_000;
         let database = [1; 16];
@@ -3257,7 +3258,7 @@ mod tests {
             });
             rows.apply(&batch.stage().unwrap()).unwrap();
         }
-        let newest = rtdb_value::coord::TimedCut { basis: Basis::new(database, VERSIONS as u64), system_time: Timestamp(VERSIONS * 10) };
+        let newest = rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(database, VERSIONS as u64), system_time: Timestamp(VERSIONS * 10) };
         let head = CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
             .with_meta(Arc::new(base.state().meta.advance(newest).unwrap())));
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
@@ -3270,7 +3271,7 @@ mod tests {
                 columns: Some(["value".into()].into()), table: table.clone(), ranges: Vec::new(), after: version as u64 - 1, after_event: None,
                 pinned_rows: Default::default(), scan_events: Some(1), through: Some(version as u64), scope: ScopeFilter::Unrestricted,
             };
-            let through = rtdb_value::coord::TimedCut { basis: Basis::new(database, version as u64), system_time: Timestamp(version * 10) };
+            let through = rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(database, version as u64), system_time: Timestamp(version * 10) };
             let (touches, markers) = read_keyed_owner_touches(&head, &storage, &request, &mut ReadBudget::new(256 << 10).unwrap(),
                 KeyedOwnerWindow { after_time: Timestamp((version - 1) * 10), through, frontier: Some(position) }, [receipt],
                 &|at| async move { Ok(Timestamp(at as i64 * 10)) }, &head.fold().meta,
@@ -3285,7 +3286,7 @@ mod tests {
 
     fn labelled_head(database: [u8; 16]) -> CapturedHead {
         let base = CapturedHead::empty_in_memory(database);
-        let cut = rtdb_value::coord::TimedCut { basis: Basis::new(database, 1), system_time: Timestamp(1) };
+        let cut = rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(database, 1), system_time: Timestamp(1) };
         let definition = rtdb_fold_persisted::meta::BranchTable {
             visibility: Some(rtdb_domain::scope::ScopeTagColumn { column: "label".into() }),
             ..Default::default()
@@ -3297,7 +3298,7 @@ mod tests {
     #[tokio::test]
     async fn a_delete_never_replaces_a_masked_predecessor_with_an_earlier_row() {
         use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
-        use {rtdb_domain::scope::ScopeGrant, rtdb_value::{position::TxId, time::EventPosition as RowPosition}};
+        use {rtdb_domain::scope::ScopeGrant, rtdb_storage_encoding::{position::TxId, time::EventPosition as RowPosition}};
 
         let head = labelled_head([1; 16]);
         let table = TableRef::new("app", "jobs");
@@ -3373,7 +3374,7 @@ mod tests {
     #[tokio::test]
     async fn a_masked_delete_names_its_row_to_a_whole_table_reader_and_to_a_reader_of_the_image_it_ended() {
         use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
-        use {rtdb_domain::scope::ScopeGrant, rtdb_value::{position::TxId, time::EventPosition as RowPosition}};
+        use {rtdb_domain::scope::ScopeGrant, rtdb_storage_encoding::{position::TxId, time::EventPosition as RowPosition}};
 
         let head = labelled_head([1; 16]);
         let table = TableRef::new("app", "jobs");
@@ -3425,7 +3426,7 @@ mod tests {
     #[tokio::test]
     async fn a_commit_after_the_erase_replaces_no_erased_image() {
         use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LineageErasures};
-        use rtdb_value::{position::TxId, time::EventPosition as RowPosition};
+        use rtdb_storage_encoding::{position::TxId, time::EventPosition as RowPosition};
 
         let database = [1; 16];
         let head = labelled_head(database);
@@ -3487,7 +3488,7 @@ mod tests {
     #[tokio::test]
     async fn a_put_says_nothing_of_images_that_an_erase_after_the_page_can_have_taken() {
         use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LineageErasures};
-        use rtdb_value::{position::TxId, time::EventPosition as RowPosition};
+        use rtdb_storage_encoding::{position::TxId, time::EventPosition as RowPosition};
 
         let database = [1; 16];
         let table = TableRef::new("app", "jobs");
@@ -3544,7 +3545,7 @@ mod tests {
         use rtdb_budget::memory::MemoryBudget;
         use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LineageErasures};
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
-        use {rtdb_domain::scope::ScopeGrant, rtdb_value::{position::{TransactionKey, TxId}, time::EventPosition as RowPosition}};
+        use {rtdb_domain::scope::ScopeGrant, rtdb_storage_encoding::{position::{TransactionKey, TxId}, time::EventPosition as RowPosition}};
 
         let database = [1; 16];
         let table = TableRef::new("app", "jobs");
@@ -3580,7 +3581,7 @@ mod tests {
                 let labels = if version == 4 { labels.iter().map(|label| rtdb_fold_persisted::persisted::batch_label(&rtdb_keys::memory::lineage_keys(), label)).collect() } else { Vec::new() };
                 rows.apply(&batch.stage().unwrap().with_labels(labels)).unwrap();
             }
-            let through = rtdb_value::coord::TimedCut { basis: Basis::new(database, 4), system_time: Timestamp(60) };
+            let through = rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(database, 4), system_time: Timestamp(60) };
             let state = base.state().clone().with_snapshot(rows.snapshot())
                 .with_meta(Arc::new(base.state().meta.advance(through).unwrap()));
             CapturedHead::from(CapturedHead::from(state).fold().with_lineage_erasures(Arc::clone(&masks)))
@@ -3626,7 +3627,7 @@ mod tests {
     #[tokio::test]
     async fn a_removal_over_a_masked_and_a_readable_slice_names_its_row_to_the_reader_of_the_readable_one() {
         use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
-        use {rtdb_domain::scope::ScopeGrant, rtdb_value::{position::TxId, time::EventPosition as RowPosition}};
+        use {rtdb_domain::scope::ScopeGrant, rtdb_storage_encoding::{position::TxId, time::EventPosition as RowPosition}};
 
         let head = labelled_head([1; 16]);
         let table = TableRef::new("app", "jobs");
@@ -3677,7 +3678,7 @@ mod tests {
 
     /// `meta` once its writer signs row addresses.
     fn signing(meta: &rtdb_fold_persisted::history::DbHead) -> rtdb_fold_persisted::history::DbHead {
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
         let admission = rtdb_history::admission::SchemaAdmitted::from_single(RowAddresses::NAME, RowAddresses::ID);
         meta.admit_schemas(admission, &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap()
     }
@@ -3690,14 +3691,14 @@ mod tests {
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
-        let cut = |at| rtdb_value::coord::TimedCut { basis: Basis::new(database, at), system_time: Timestamp(at as i64 * 10) };
+        let cut = |at| rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(database, at), system_time: Timestamp(at as i64 * 10) };
         let meta = signing(&base.state().meta.advance(cut(4)).unwrap()).advance(cut(5)).unwrap();
         let head = CapturedHead::from(base.state().clone().with_meta(Arc::new(meta)));
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
             1 << 20, rtdb_effects::system::monotonic(),
         )));
         let request = |after| AdapterChangesRequest {
-            columns: None, table: TableRef::new("app", "jobs"), ranges: vec![rtdb_value::place::place_key_range(b"site").unwrap()],
+            columns: None, table: TableRef::new("app", "jobs"), ranges: vec![rtdb_storage_encoding::row_key::row_prefix_range(b"site").unwrap()],
             after, after_event: None, pinned_rows: Default::default(), scan_events: Some(1), through: Some(5),
             scope: ScopeFilter::Unrestricted,
         };
@@ -3733,7 +3734,7 @@ mod tests {
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
-        let cut = |at| rtdb_value::coord::TimedCut { basis: Basis::new(database, at), system_time: Timestamp(at as i64 * 10) };
+        let cut = |at| rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(database, at), system_time: Timestamp(at as i64 * 10) };
         let meta = signing(&base.state().meta.advance(cut(4)).unwrap()).advance(cut(8)).unwrap();
         let mut masks = LineageErasures::default();
         masks.issue_family(database, 6, Timestamp(900), [[7; 32]]);
@@ -3745,7 +3746,7 @@ mod tests {
         for (start, end) in [(0, 1 << 31), (1 << 31, 1 << 32)] {
             for (after, through, told) in [(5, 5, 0), (5, 6, 1), (5, 8, 1), (6, 8, 0)] {
                 let request = AdapterChangesRequest {
-                    columns: None, table: TableRef::new("app", "jobs"), ranges: vec![rtdb_value::place::place_key_range(b"site").unwrap()],
+                    columns: None, table: TableRef::new("app", "jobs"), ranges: vec![rtdb_storage_encoding::row_key::row_prefix_range(b"site").unwrap()],
                     after, after_event: None, pinned_rows: Default::default(), scan_events: Some(1), through: Some(through),
                     scope: ScopeFilter::Unrestricted,
                 };
@@ -3765,7 +3766,7 @@ mod tests {
 
         let (issuer, child) = ([1; 16], [2; 16]);
         let table = TableRef::new("app", "jobs");
-        let cut = |at| rtdb_value::coord::TimedCut { basis: Basis::new(child, at), system_time: Timestamp(at as i64 * 10) };
+        let cut = |at| rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(child, at), system_time: Timestamp(at as i64 * 10) };
         let mut ledger = LineageErasures::default();
         ledger.record_boundaries(issuer, &ErasedSubjects {
             version: 5, t_e: Timestamp(30),
@@ -3812,7 +3813,7 @@ mod tests {
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
         let table = TableRef::new("app", "jobs");
-        let cut = |at| rtdb_value::coord::TimedCut {
+        let cut = |at| rtdb_storage_encoding::coord::TimedCut {
             basis: Basis::new(database, at), system_time: Timestamp(at as i64 * 10),
         };
         let place = Iid([5; 16]);
@@ -3871,7 +3872,7 @@ mod tests {
         )));
         let table = TableRef::new("app", "jobs");
         let at = Version(1);
-        let cut = rtdb_value::coord::TimedCut { basis: Basis::new(database, at.0), system_time: Timestamp(10) };
+        let cut = rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(database, at.0), system_time: Timestamp(10) };
         let head = CapturedHead::from(base.state().clone().with_meta(Arc::new(base.state().meta.advance(cut).unwrap())));
         let iid = Iid([7; 16]);
         let ledger = change_event_key(&table, ChangeEventOrder::Ledger, &[&iid.0]);
@@ -3892,7 +3893,7 @@ mod tests {
     async fn a_changes_floor_keeps_the_first_retained_version_at_a_tie() {
         use rtdb_budget::memory::MemoryBudget;
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
-        use rtdb_value::position::{TransactionKey, TxId};
+        use rtdb_storage_encoding::position::{TransactionKey, TxId};
 
         let base = CapturedHead::empty_in_memory([1; 16]);
         let rows = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
@@ -3904,7 +3905,7 @@ mod tests {
         }
         let head = base.state().clone().with_snapshot(rows.snapshot())
             .with_catalog(Arc::new(base.state().catalog().with_floor_raised(Timestamp(20))))
-            .with_meta(Arc::new(base.state().meta.advance(rtdb_value::coord::TimedCut {
+            .with_meta(Arc::new(base.state().meta.advance(rtdb_storage_encoding::coord::TimedCut {
                 basis: Basis::new([1; 16], 4), system_time: Timestamp(30),
             }).unwrap()));
         let head = CapturedHead::from(head);
@@ -3925,7 +3926,7 @@ mod tests {
         use rtdb_budget::memory::MemoryBudget;
         use rtdb_fold_core::erasure::LineageErasures;
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
-        use rtdb_value::position::{TransactionKey, TxId};
+        use rtdb_storage_encoding::position::{TransactionKey, TxId};
 
         let base = CapturedHead::empty_in_memory([1; 16]);
         let rows = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
@@ -3938,7 +3939,7 @@ mod tests {
         let mut masks = LineageErasures::default();
         masks.retire_through([1; 16], 3);
         let head = CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
-            .with_meta(Arc::new(base.state().meta.advance(rtdb_value::coord::TimedCut {
+            .with_meta(Arc::new(base.state().meta.advance(rtdb_storage_encoding::coord::TimedCut {
                 basis: Basis::new([1; 16], 4), system_time: Timestamp(40),
             }).unwrap())).with_lineage_erasures(Arc::new(masks)));
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
@@ -3959,7 +3960,7 @@ mod tests {
     async fn the_first_cursor_expires_exactly_when_the_time_floor_passed_a_version() {
         use rtdb_budget::memory::MemoryBudget;
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
-        use rtdb_value::position::{TransactionKey, TxId};
+        use rtdb_storage_encoding::position::{TransactionKey, TxId};
 
         let base = CapturedHead::empty_in_memory([1; 16]);
         let rows = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
@@ -3976,7 +3977,7 @@ mod tests {
         for (floor_time, expired) in [(-5, None), (10, None), (11, Some(3)), (20, Some(3)), (29, Some(4)), (40, Some(4))] {
             let head = CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
                 .with_catalog(Arc::new(base.state().catalog().with_floor_raised(Timestamp(floor_time))))
-                .with_meta(Arc::new(base.state().meta.advance(rtdb_value::coord::TimedCut {
+                .with_meta(Arc::new(base.state().meta.advance(rtdb_storage_encoding::coord::TimedCut {
                     basis: Basis::new([1; 16], 4), system_time: Timestamp(30),
                 }).unwrap())));
             // A fork and an import record no position floor of their own.
@@ -4012,7 +4013,7 @@ mod tests {
     async fn a_changes_floor_inside_an_undone_interval_reports_the_restore_marker() {
         use rtdb_budget::memory::MemoryBudget;
         use rtdb_fold_persisted::{PartitionState, history::Restore, live::TransactionBuffer};
-        use rtdb_value::{coord::TimedCut, position::{TransactionKey, TxId}};
+        use rtdb_storage_encoding::{coord::TimedCut, position::{TransactionKey, TxId}};
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
@@ -4095,7 +4096,7 @@ mod tests {
 
     #[test]
     fn a_positioned_erase_repairs_the_range_at_its_own_version() {
-        use rtdb_value::{position::TxId, time::EventPosition as RowPosition};
+        use rtdb_storage_encoding::{position::TxId, time::EventPosition as RowPosition};
 
         let time = Timestamp(50);
         let row = |version| StoredEvent {
@@ -4111,7 +4112,7 @@ mod tests {
 
     #[test]
     fn a_scoped_feed_finds_a_prior_put_at_the_same_commit_time() {
-        use {rtdb_domain::scope::ScopeGrant, rtdb_value::{ordered::StructFields, position::TxId, time::EventPosition as RowPosition}};
+        use {rtdb_domain::scope::ScopeGrant, rtdb_storage_encoding::{position::TxId, time::EventPosition as RowPosition}, rtdb_value::ordered::StructFields};
 
         let head = labelled_head([1; 16]);
         let table = TableRef::new("app", "jobs");
@@ -4223,7 +4224,7 @@ mod tests {
     #[test]
     fn an_unnamed_iid_from_another_place_cannot_erase_the_selected_place() {
         let rows = placed_rows();
-        let (lo, hi) = place_key_range(b"a").unwrap();
+        let (lo, hi) = row_prefix_range(b"a").unwrap();
         let a = iid_at(&rows, b"a", b"row");
         let b = iid_at(&rows, b"b", b"row");
         let bounds = feed_iid_bounds(&rows, &lo, hi.as_deref());
@@ -4245,7 +4246,7 @@ mod tests {
     #[test]
     fn an_unplaced_table_iid_leaves_place_membership_unresolved() {
         let rows = row_iids(PlacementClass::Home);
-        let (lo, hi) = place_key_range(b"a").unwrap();
+        let (lo, hi) = row_prefix_range(b"a").unwrap();
         assert_eq!(feed_iid_bounds(&rows, &lo, hi.as_deref()), Iid::MIN..=Iid::MAX);
     }
 

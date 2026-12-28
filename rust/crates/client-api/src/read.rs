@@ -5,7 +5,7 @@ use rtdb_typed_model::{
     model::TableDef, query::{join_read::{JoinAnswer, JoinQuery}, Answer, Query}, read::AdapterRow,
     recorded_answer::AnswerObservation,
 };
-use {rtdb_value::coord::Version, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
+use {rtdb_storage_encoding::coord::Version, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
 
 use crate::{VerifiedCut, Verify};
 

@@ -19,7 +19,7 @@
 //! answers none, and its job is stopped before the first end.
 
 use async_trait::async_trait;
-use rtdb_value::schema::Schema;
+use rtdb_storage_encoding::schema::Schema;
 use rtdb_value::stated::Stated;
 use rtdb_catalog::{PlannedRoot, PublishRecord};
 use rtdb_index::section::SectionKey;
@@ -131,7 +131,7 @@ impl JobRoot {
     /// The root as a change of a cold archive names it.
     pub fn planned(&self) -> PlannedRoot {
         PlannedRoot {
-            digest: self.digest, through: rtdb_value::coord::Lsn(self.through), frontier: rtdb_value::coord::Version(self.frontier()),
+            digest: self.digest, through: rtdb_storage_encoding::coord::Lsn(self.through), frontier: rtdb_storage_encoding::coord::Version(self.frontier()),
         }
     }
 
@@ -151,9 +151,9 @@ impl JobRoot {
     }
 
     /// The top page of the database at the job's physical position.
-    pub fn top_page(&self, db_id: uuid::Uuid) -> rtdb_value::object::ObjectName {
+    pub fn top_page(&self, db_id: uuid::Uuid) -> rtdb_storage_encoding::object::ObjectName {
         rtdb_catalog::page_names::root_name(
-            rtdb_catalog::page_names::database_id(db_id), rtdb_value::coord::Lsn(self.through),
+            rtdb_catalog::page_names::database_id(db_id), rtdb_storage_encoding::coord::Lsn(self.through),
         )
     }
 }
@@ -268,7 +268,7 @@ impl JobRequest {
 
     /// This request for `job`, planned around the refused files `held`.
     fn around(mut self, held: &crate::job::HeldFiles, job: &CompactionJob) -> Result<Self> {
-        let keys = |names: &std::collections::BTreeSet<_>| names.iter().map(|name| rtdb_value::object::published_object_key(*name)).collect::<Result<_>>();
+        let keys = |names: &std::collections::BTreeSet<_>| names.iter().map(|name| rtdb_storage_encoding::object::published_object_key(*name)).collect::<Result<_>>();
         self.held = HeldKeys {
             withheld: keys(&held.withheld)?, due: keys(&held.due)?, apart: held.apart.contains(self.job.table()),
             warm: keys(&held.warm)?,
@@ -647,7 +647,7 @@ use std::sync::Mutex;
 
         let db = uuid::Uuid::from_bytes([5; 16]);
         let home = JobRoot::covering(9, 9, [2; 32], Timestamp::MIN, 1);
-        assert_eq!(home.top_page(db), root_name(database_id(db), rtdb_value::coord::Lsn(9)));
+        assert_eq!(home.top_page(db), root_name(database_id(db), rtdb_storage_encoding::coord::Lsn(9)));
         let mut wire = serde_json::to_value(home).unwrap();
         assert!(wire.get("owner").is_none());
         assert_eq!(serde_json::from_value::<JobRoot>(wire.clone()).unwrap(), home);
@@ -757,7 +757,7 @@ use std::sync::Mutex;
     async fn a_connection_carries_each_request_to_the_builder_and_each_outcome_back() {
         use rtdb_value::error::{IncorrectKind, Kind};
 
-        let record = rtdb_catalog::derived_publication(1, rtdb_value::coord::Version(9), Vec::new()).unwrap();
+        let record = rtdb_catalog::derived_publication(1, rtdb_storage_encoding::coord::Version(9), Vec::new()).unwrap();
         let refused = Kind::Incorrect(IncorrectKind::Invalid).code();
         let builder = Scripted(
             Mutex::new(vec![Ok(Some(record.clone())), Ok(None), Err(Anomaly::from_code(refused.clone(), "refused"))]),
@@ -784,7 +784,7 @@ use std::sync::Mutex;
 
     #[tokio::test]
     async fn a_reply_that_cannot_be_used_is_a_refusal_of_every_file_of_its_rewrite() {
-        let name = |sequence| rtdb_value::object::PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x4000_8000_0000_0000_0001), sequence }.history_name();
+        let name = |sequence| rtdb_storage_encoding::object::PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x4000_8000_0000_0000_0001), sequence }.history_name();
         let file = |sequence, read| crate::UnaccountedFile::new(name(sequence), &"l00-rc-b07".parse().unwrap(), Some(5), read).unwrap();
         let mut rewrite = request("output");
         rewrite.held.taken = vec![file(1, None), file(2, None)];
@@ -849,7 +849,7 @@ use std::sync::Mutex;
     #[test]
     fn a_worker_publishes_no_tail_of_the_log() {
         use rtdb_catalog::publish::Publication;
-        use rtdb_value::coord::{Lsn, Version};
+        use rtdb_storage_encoding::coord::{Lsn, Version};
         let record = |tail| PublishRecord::fixture(&Publication {
             table_oid: 1, base: Lsn(9), inputs: Vec::new(), tail, outputs: Vec::new(),
             absorbs_erase: None, horizon: None,
@@ -894,7 +894,8 @@ use std::sync::Mutex;
     async fn a_cold_offload_request_and_reply_round_trip_over_the_job_connection() {
         use rtdb_catalog::{ColdManifest, ColdRunEntry, proto::publication};
         use rtdb_format::table_keys::TrieKey;
-        use rtdb_value::{calendar::CivilDate, coord::{Lsn, Version}, object::PhysicalObjectName};
+        use rtdb_storage_encoding::{coord::{Lsn, Version}, object::PhysicalObjectName};
+        use rtdb_value::calendar::CivilDate;
 
         let table = TableRef::new("public", "docs");
         let cold_req = JobRequest::cold_offload(

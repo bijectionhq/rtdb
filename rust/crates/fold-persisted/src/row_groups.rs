@@ -149,8 +149,13 @@ fn rows_of(batch: &RecordBatch) -> Result<[u8; 32]> {
 mod tests {
     use rtdb_fold_core::erasure::Slot;
     use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, parquet::write_parquet_pages};
+    use rtdb_storage_encoding::{id::Iid, time::EventOp};
     use rtdb_value::{
-        id::Iid, logical::{LogicalType, ScalarType}, ordered::StructFields, time::{EventOp, Interval}, timestamp::Timestamp, value::Value,
+        logical::{LogicalType, ScalarType},
+        ordered::StructFields,
+        time::Interval,
+        timestamp::Timestamp,
+        value::Value,
     };
 
     use super::*;

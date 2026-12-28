@@ -1,7 +1,7 @@
 //! Database identity on a shared cell ingress connection.
 
 use prost::Message;
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 use tonic::{Request, Status, metadata::{MetadataMap, MetadataValue}};
 
 use crate::{gateway::v1, pool_rule::{self, SoleHeaderFault}};

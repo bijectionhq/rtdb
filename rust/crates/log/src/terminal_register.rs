@@ -13,7 +13,8 @@ use terminal_register_step as step;
 use logkeeper_proto::{Head, Versioned};
 use rtdb_register_schema::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
 use rtdb_store::register::{Cell, Db, Pool, RegisterStore, RemovableRegister, Tagged};
-use rtdb_value::{coord::TerminalCut, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::TerminalCut;
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::{ended::{HeadEnd, ReadEnd}, terminal_memo::TerminalMemo};

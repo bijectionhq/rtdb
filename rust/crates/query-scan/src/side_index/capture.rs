@@ -13,7 +13,8 @@ use rtdb_fold_persisted::{
 use rtdb_schema_vocab::index_declaration::IndexDeclaration;
 use rtdb_index::{router::CommittedRouter, section::{IndexRead, SectionKey}};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{coord::Version, error::Result, id::TableRef, index_key::KeyRange, timestamp::Timestamp};
+use rtdb_storage_encoding::{coord::Version, index_key::KeyRange};
+use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
 
 struct ScanCharge(Admission);
 
@@ -68,7 +69,7 @@ impl SectionCapture for PartitionCapture<'_> {
         let routers = match self.partition.cut().timed() {
             None => Vec::new(),
             Some(cut) => {
-                let cut = rtdb_value::coord::TimedCut { basis: read.cut().basis, ..cut };
+                let cut = rtdb_storage_encoding::coord::TimedCut { basis: read.cut().basis, ..cut };
                 rtdb_fold_persisted::router_rows::committed_vector_routers(read.head(), self.storage, cut, &mut admission).await?
             }
         };

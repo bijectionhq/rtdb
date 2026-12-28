@@ -20,7 +20,7 @@ pub const INVALID_TABLE_CATALOG: Code =
 pub const INVALID_TRIE_CATALOG: Code =
     Code::new("rtdb.index/invalid-trie-catalog", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PLACEMENT_IMMUTABLE: Code =
-    Code::new(rtdb_value::id::PLACEMENT_IMMUTABLE, Kind::Incorrect(IncorrectKind::Invalid));
+    Code::new(rtdb_storage_encoding::id::PLACEMENT_IMMUTABLE, Kind::Incorrect(IncorrectKind::Invalid));
 pub const READ_ADMISSION: Code = Code::new("rtdb.index/read-admission", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TRIE_OBJECT_KEY: Code = Code::new("rtdb.index/trie-object-key", Kind::Fault(FaultKind::Internal));
 /// A file's unit-fingerprint set is not in its wire form (SHARD-v2 §5.1 K11).

@@ -105,6 +105,7 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+rtdb-storage-encoding.workspace = true
 rtdb-store = { workspace = true, features = ["test-support"] }
 logkeeper-testkit.workspace = true
 aws-smithy-runtime-api = { version = "1", features = ["client"] }

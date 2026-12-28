@@ -10,7 +10,8 @@ use rtdb_tx::log_entry::RecordLog;
 use rtdb_fold_core::ancestry::Ancestor;
 use rtdb_fold_persisted::history::evidence::{archived_birth, archived_frame, segment_frame};
 use rtdb_unit_store::birth_records::replaced_regions;
-use rtdb_value::{error::{Anomaly, Result}, span_walk::SpanWalk};
+use rtdb_storage_encoding::span_walk::SpanWalk;
+use rtdb_value::error::{Anomaly, Result};
 use pack_walk::{First, SealWalk, Through, pack_end};
 use rtdb_effects::plan::{drive, lent};
 use std::convert::Infallible;
@@ -18,7 +19,7 @@ use uuid::Uuid;
 
 use super::writer::WriteView;
 use rtdb_unit_store::{publication::UploadTag, unit_store::LineageStore};
-use rtdb_value::coord::{Cut, DatabaseId, Version, WriterEpoch};
+use rtdb_storage_encoding::coord::{Cut, DatabaseId, Version, WriterEpoch};
 use std::sync::Arc;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

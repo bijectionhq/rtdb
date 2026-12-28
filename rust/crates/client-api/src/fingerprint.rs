@@ -1,6 +1,6 @@
 //! A diagnostic build label. Admission and compatibility still use negotiated capabilities.
 use std::sync::LazyLock;
-use rtdb_value::hash::ValueHash;
+use rtdb_storage_encoding::hash::ValueHash;
 
 /// Advance when storage semantics change independently of the wire schemas and dependency pins.
 pub const STORAGE_CONTRACT_VERSION: &str = concat!("rtdb-storage/1/", env!("CARGO_PKG_VERSION"));

@@ -8,7 +8,8 @@ use rtdb_typed_model::{
         ReadFootprint, Shape,
     },
 };
-use rtdb_value::{coord::{Cut, TimedCut}, error::{Anomaly, Result}};
+use rtdb_storage_encoding::coord::{Cut, TimedCut};
+use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_budget::admission::Admission;
 use super::{

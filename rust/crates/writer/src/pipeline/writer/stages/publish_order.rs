@@ -15,7 +15,7 @@ use super::{FullEvidence, PackSpan, RolledEvidence, packs_due};
 use crate::acknowledged::Settled;
 use rtdb_log::physical::Lsn;
 use rtdb_log::seat::PacketsHeldNow;
-use rtdb_value::coord::WriterEpoch;
+use rtdb_storage_encoding::coord::WriterEpoch;
 #[cfg(verus_keep_ghost)]
 use super::obligations;
 #[cfg(verus_keep_ghost)]
@@ -302,7 +302,7 @@ impl Released {
 
     /// The database whose log took the group.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.group().owner()))]
-    pub(crate) fn database(&self) -> rtdb_value::coord::DatabaseId { self.group.database() }
+    pub(crate) fn database(&self) -> rtdb_storage_encoding::coord::DatabaseId { self.group.database() }
 
     /// Whether `position` is one of the released group's own entries.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -324,7 +324,7 @@ impl Released {
 #[test]
 fn a_kept_group_is_confirmed_only_by_its_own_databases_ownership() {
     use crate::acknowledged::{Cut, Frame, bind};
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
     let group = |database| {
         let cut = Cut { database: DatabaseId([database; 16]), epoch: WriterEpoch(5), through: Lsn(11), offset: 0 };
         let frame = Frame::new((Lsn(11), WriterEpoch(5)), &[0], [1; 32], [2; 32]);

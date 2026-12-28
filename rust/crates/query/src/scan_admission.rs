@@ -11,7 +11,8 @@ pub use rtdb_budget::traffic_lane::{
 use bijection_effects::Tick;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{Scan, access::{IdentityParameters, TableKeys}};
-use rtdb_value::{error::{Anomaly, Result}, id::Iid, value::Value};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::{error::{Anomaly, Result}, value::Value};
 
 use crate::{CatalogSnapshot, QueryContext};
 

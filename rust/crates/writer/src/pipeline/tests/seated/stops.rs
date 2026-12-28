@@ -256,7 +256,7 @@ impl World {
     async fn restore(&mut self) -> Stopped {
         let base = self.handle.head().await.unwrap();
         let kept = &self.receipts[1];
-        let to = rtdb_value::coord::TerminalCut { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
+        let to = rtdb_storage_encoding::coord::TerminalCut { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
         let scope = rtdb_history::lineage::restore::RestoreScopeChange {
             database: DATABASE.into_bytes(), retry_digest: [7; 32], 
             predecessor_epoch: base.version.0, successor_epoch: base.version.0 + 1,

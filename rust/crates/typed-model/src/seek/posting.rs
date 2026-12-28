@@ -3,13 +3,13 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{index_key::ordered_bytes, place::split_key};
+use rtdb_storage_encoding::{index_key::ordered_bytes, row_key::split_key};
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::{index_key::ordered_spec, place::row_key_spec};
+use rtdb_storage_encoding::{index_key::ordered_spec, row_key::row_key_spec};
 
 /// One index entry a batch writes. Every entry names the `place` of the row it indexes: where its table is placed
 /// (SHARD-v2), the entry lies at that place, as the row does.

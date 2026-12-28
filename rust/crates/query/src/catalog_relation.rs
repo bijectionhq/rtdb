@@ -1162,8 +1162,8 @@ fn column_bindings<'a>(
 type CatalogField<'a> = (&'a str, &'a LogicalType);
 
 fn ordinal_order(left: &str, right: &str) -> std::cmp::Ordering {
-    rtdb_value::id::reserved_column(right)
-        .cmp(&rtdb_value::id::reserved_column(&left))
+    rtdb_storage_encoding::id::reserved_column(right)
+        .cmp(&rtdb_storage_encoding::id::reserved_column(&left))
         .then_with(|| catalog_name_order(left, right))
 }
 
@@ -1175,7 +1175,7 @@ fn column_order<'a>(
         binding
             .columns
             .keys()
-            .filter(|name| rtdb_value::id::reserved_column(&name) == system)
+            .filter(|name| rtdb_storage_encoding::id::reserved_column(&name) == system)
             .is_sorted_by(|left, right| !catalog_name_order(left, right).is_gt())
     }) {
         return Ok(None);
@@ -1205,7 +1205,7 @@ fn exposed_column(name: &str, stored: bool) -> bool {
 fn explicit_columns(binding: &TableBinding) -> impl Iterator<Item = CatalogField<'_>> {
     let by_prefix = |system| {
         binding.columns.iter()
-            .filter(move |(name, _)| rtdb_value::id::reserved_column(&name) == system)
+            .filter(move |(name, _)| rtdb_storage_encoding::id::reserved_column(&name) == system)
             .map(|(name, ty)| (name.as_str(), ty))
     };
     by_prefix(true).chain(by_prefix(false))
@@ -1543,7 +1543,8 @@ mod tests {
         };
         use rtdb_schema_vocab::index_declaration::{IndexDeclaration, IndexSpec, KindId};
         use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider};
-        use rtdb_value::{coord::{Cut, SpaceId, TimedCut}, timestamp::Timestamp};
+        use rtdb_storage_encoding::coord::{Cut, SpaceId, TimedCut};
+        use rtdb_value::timestamp::Timestamp;
 
         struct SpecCodec;
         impl IndexSpec for SpecCodec {

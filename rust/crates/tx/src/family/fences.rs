@@ -3,7 +3,8 @@ use std::num::NonZeroU64;
 use rtdb_typed_model::fence::{
     FenceClaim, FenceId, FenceIncarnation, FenceKey, FenceNamespace, FenceRefusal, FenceState, FenceValue,
 };
-use rtdb_value::{coord::Version, error::Result};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::error::Result;
 
 use rtdb_tx_contract::proto;
 use super::{array, family_step, invalid, required};

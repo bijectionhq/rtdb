@@ -19,7 +19,7 @@ use rtdb_typed_model::{
     read::{arrow_read_schema_with_system_from, ARROW_SYSTEM_FROM}, submit::{EraseUnits, Mutation, Refusal, Term},
     view::{DistinctValue, ViewContent, ViewDef, ViewKind},
 };
-use {rtdb_value::{coord::{DatabaseId, Version}, error::Kind, timestamp::Timestamp}, rtdb_domain::{retry_identity::RetryIdentity, scope::ScopeFilter, table_versions::{VersionExpectation, VersionMismatch}}};
+use {rtdb_storage_encoding::coord::{DatabaseId, Version}, rtdb_value::{error::Kind, timestamp::Timestamp}, rtdb_domain::{retry_identity::RetryIdentity, scope::ScopeFilter, table_versions::{VersionExpectation, VersionMismatch}}};
 
 mod common;
 use common::*;
@@ -435,7 +435,7 @@ fn opening_returns_the_client_contract_and_lookup_leaves_an_unused_key_free() {
     let database: EmbeddedDatabase = EmbeddedDatabase::open(&path, KEY).unwrap();
     client(&database);
     let mut write = request(1, vec![define(), put(1, "kept")]);
-    write.database_id = rtdb_value::coord::LogId::of(database.id()).bytes();
+    write.database_id = rtdb_storage_encoding::coord::LogId::of(database.id()).bytes();
     assert_eq!(database.lookup(&write).unwrap(), None);
     let decision = wait(database.submit(&write)).unwrap();
     assert!(matches!(decision, Decision::Applied(_)));

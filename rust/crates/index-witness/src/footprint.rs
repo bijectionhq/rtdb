@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rtdb_text::score::stability::{TextStability, TextStatistics};
-use rtdb_value::index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place};
+use rtdb_storage_encoding::index_key::{KeyRange, ordered_component, prefix_range, split_ordered_component};
 use serde::{Deserialize, Serialize};
 
 use crate::{cover::encloses, reach::candidates, spans::Spans, written::{Measure, Written}};
@@ -84,8 +84,8 @@ impl Footprint {
 
 /// The range of the place that holds the whole of `range`.
 fn containing_place(range: &KeyRange) -> Option<KeyRange> {
-    let (place, _) = split_ordered_place(&range.0)?;
-    let place = prefix_range(ordered_place(&place));
+    let (place, _) = split_ordered_component(&range.0)?;
+    let place = prefix_range(ordered_component(&place));
     footprint_step::holding_place(encloses(&place, range), place)
 }
 
@@ -163,7 +163,7 @@ mod tests {
     use super::*;
     use rtdb_text::score::stability::TextCandidate;
     use rtdb_index::{projection::VersionId, section::Summary};
-    use rtdb_value::index_key::prefix_range;
+    use rtdb_storage_encoding::index_key::prefix_range;
 
     fn entry(key: &[u8], sign: Sign, length: i64) -> SignedEntry {
         SignedEntry {

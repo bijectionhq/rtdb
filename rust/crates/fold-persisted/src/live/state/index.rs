@@ -334,7 +334,7 @@ impl LiveIndex {
     /// The live rows of `table` that a publication through `hi` moves into its file: those of every segment that ends at
     /// or below `hi`, which a flush cut froze, so writer and follower find the same ones. A segment can begin below the
     /// table's last file, where a cut froze it again with the tables that had none. The rows in that file left it.
-    pub fn tail_tables(&self, table: &TableRef, hi: rtdb_value::position::TxId) -> Vec<Arc<LiveTable>> {
+    pub fn tail_tables(&self, table: &TableRef, hi: rtdb_storage_encoding::position::TxId) -> Vec<Arc<LiveTable>> {
         self.segments().filter(|segment| cut_step::ended_by(segment.ids(), hi.0))
             .filter_map(|segment| segment.tables.get(table).cloned())
             .filter(|table| index_step::segment_holds_rows(table.row_count()))
@@ -356,7 +356,7 @@ impl LiveIndex {
     }
 
     /// Declarations in absorbed segments that carry no rows for the table.
-    pub(crate) fn schema_only_through(&self, through: rtdb_value::position::TxId)
+    pub(crate) fn schema_only_through(&self, through: rtdb_storage_encoding::position::TxId)
         -> impl Iterator<Item = (&TableRef, &StructFields<LogicalType>)> {
         self.segments()
             .filter(move |segment| cut_step::ended_by(segment.ids(), through.0))

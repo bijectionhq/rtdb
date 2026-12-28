@@ -13,9 +13,9 @@ use rtdb_format::event::StoredEvent;
 use rtdb_format::batch::EventBatch;
 use rtdb_unit_store::cache::BufferPool;
 use {
-    rtdb_domain::scope::{ScopeGrant, ScopeFilter}, rtdb_value::{id::{Iid, TableRef}, error::Result, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_domain::scope::{ScopeGrant, ScopeFilter}, rtdb_storage_encoding::{id::Iid, coord::Cut as Basis}, rtdb_value::{id::TableRef, error::Result, timestamp::Timestamp},
     rtdb_budget::memory::MemoryBudget,
-    rtdb_value::coord::TimedCut as Cut,
+    rtdb_storage_encoding::coord::TimedCut as Cut,
     rtdb_format::table_keys::TableSlug,
 };
 use tokio_util::sync::CancellationToken;
@@ -263,11 +263,11 @@ impl DatabaseFiles {
     }
 
     pub async fn batch_time(&self, head: &CapturedHead, position: u64) -> Result<Timestamp> {
-        persisted::batch_time(head.fold(), &self.0, rtdb_value::coord::Version(position)).await
+        persisted::batch_time(head.fold(), &self.0, rtdb_storage_encoding::coord::Version(position)).await
     }
 
     pub async fn recorded_time(&self, head: &CapturedHead, position: u64) -> Result<Option<Timestamp>> {
-        persisted::surviving_data_time(head.fold(), &self.0, rtdb_value::coord::Version(position)).await
+        persisted::surviving_data_time(head.fold(), &self.0, rtdb_storage_encoding::coord::Version(position)).await
     }
 
     pub(crate) async fn first_surviving_version_at_or_after(&self, head: &CapturedHead, time: Timestamp) -> Result<Option<u64>> {
@@ -352,7 +352,7 @@ mod tests {
         use rtdb_fold_core::erasure::LineageErasures;
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer, meta::BranchTable};
         use rtdb_format::event::StoredOperation;
-        use {rtdb_domain::scope::ScopeTagColumn, rtdb_value::{ordered::StructFields, position::{TransactionKey, TxId}, time::Interval, key_id::KeyId, value::Value}};
+        use {rtdb_domain::scope::ScopeTagColumn, rtdb_storage_encoding::{position::{TransactionKey, TxId}, key_id::KeyId}, rtdb_value::{ordered::StructFields, time::Interval, value::Value}};
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);

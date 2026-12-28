@@ -8,7 +8,8 @@ use bijection_effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_trust::{authorization::{Authorized, DatabaseTarget}, trust_roots::DatabaseSession};
 use rtdb_auth::RightSet;
 use rtdb_typed_model::{changes::KeyedSelection, interest::{IndexedSelection, Selection as Rows}};
-use rtdb_value::{coord::Version, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::timestamp::Timestamp;
 
 use crate::protocol::lapse_step::micros_until_lapse;
 use crate::protocol::{

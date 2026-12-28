@@ -10,7 +10,7 @@ use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, TableDef, TableName, Value}, query::{Answer, Projection, Query, Shape},
     submit::{Mutation, PutRow, Submit, Term},
 };
-use {rtdb_value::coord::{LogId, Version}, rtdb_domain::retry_identity::RetryIdentity};
+use {rtdb_storage_encoding::coord::{LogId, Version}, rtdb_domain::retry_identity::RetryIdentity};
 
 const KEY_PREFIX: &[u8] = b"one";
 

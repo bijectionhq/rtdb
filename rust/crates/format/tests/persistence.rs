@@ -7,7 +7,8 @@ use rtdb_format::{columns, event::{StoredEvent, StoredOperation}, batch::{EventB
 use rtdb_format::table_keys::*;
 use rtdb_value::ordered_hex::parse_lex_hex;
 use rtdb_format::trie::proto as pb;
-use rtdb_value::{coord::Version, time::{EventOp, Interval}, id::Iid, logical::{ListKind, LogicalType, RunEndWidth, ScalarType}, ordered_hex::lex_hex, timestamp::Timestamp, value::Value};
+use rtdb_storage_encoding::{coord::Version, time::EventOp, id::Iid};
+use rtdb_value::{time::Interval, logical::{ListKind, LogicalType, RunEndWidth, ScalarType}, ordered_hex::lex_hex, timestamp::Timestamp, value::Value};
 
 #[test]
 fn lexicographic_hex_preserves_numeric_order_and_width_boundaries() {

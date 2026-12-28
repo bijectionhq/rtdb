@@ -22,6 +22,7 @@ verus = [
     "rtdb-schema-vocab/verus",
     "rtdb-session/verus",
     "rtdb-tx-contract/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
     "rtdb-wire/verus",
 ]
@@ -40,6 +41,7 @@ rtdb-schema-vocab.workspace = true
 rtdb-session.workspace = true
 rtdb-tx-contract.workspace = true
 rtdb-domain.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-wire = { workspace = true, features = ["grpc"] }
 rtdb-grpc.workspace = true

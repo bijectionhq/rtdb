@@ -27,7 +27,8 @@ use super::pair_page::{PairPage, StalePosition};
 use crate::operators::planning::{run_workspace, JoinMatches};
 use crate::workspace::{checked_fields_bytes, with_scratch};
 use rtdb_budget::admission::Admission;
-use rtdb_value::{error::{Anomaly, Result}, exact_sum::LinearSum};
+use rtdb_storage_encoding::exact_sum::LinearSum;
+use rtdb_value::error::{Anomaly, Result};
 use std::{collections::{BTreeMap, BTreeSet}, ops::Range};
 
 /// Admitted slots per side and pairs per page in one invocation.

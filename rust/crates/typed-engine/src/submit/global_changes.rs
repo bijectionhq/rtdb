@@ -4,7 +4,7 @@ use rtdb_value::error::public;
 use rtdb_typed_model::fence::FenceIncarnation;
 use std::collections::BTreeSet;
 
-use {rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, ForbiddenKind, Kind, Result}}, rtdb_domain::scope::ScopeFilter};
+use {rtdb_storage_encoding::coord::Version, rtdb_value::error::{Anomaly, ConflictKind, ForbiddenKind, Kind, Result}, rtdb_domain::scope::ScopeFilter};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -97,7 +97,7 @@ fn changes_after<Versions: IntoIterator<Item = Version>>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     #[test]
     fn named_global_pages_keep_home_groups_whole_and_refuse_old_incarnations() {

@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use {rtdb_value::{coord::Version, timestamp::Timestamp}, rtdb_domain::cut_selection::{CutSelection, select_cut}};
+use {rtdb_storage_encoding::coord::Version, rtdb_value::timestamp::Timestamp, rtdb_domain::cut_selection::{CutSelection, select_cut}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

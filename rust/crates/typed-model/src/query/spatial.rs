@@ -10,9 +10,8 @@ use rtdb_geometry::{
     wkb::decode_with_work,
 };
 use rtdb_index::section::SignedEntry;
-use rtdb_value::{
-    error::{Anomaly, IncorrectKind, Kind, LimitKind, Result as ReadResult}, index_key::split_ordered_place,
-};
+use rtdb_storage_encoding::index_key::split_ordered_component;
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result as ReadResult};
 
 use rtdb_index::{
     derive::sliced_entry_key,
@@ -234,9 +233,9 @@ pub fn posting_meeting(payload: &[u8], leaf: u64, leaves: &[LeafRange], prior: &
 /// An entry's place, leaf cell and row id.
 pub fn split(entry: &SignedEntry) -> ReadResult<(Vec<u8>, u64, Vec<u8>)> {
     let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A spatial section has an invalid entry");
-    let (place, rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place).ok_or_else(corrupt)?;
+    let (place, rest) = sliced_entry_key(&entry.key).and_then(split_ordered_component).ok_or_else(corrupt)?;
     let (leaf, rest) = rest.split_first_chunk::<8>().ok_or_else(corrupt)?;
-    let (id, rest) = split_ordered_place(rest).ok_or_else(corrupt)?;
+    let (id, rest) = split_ordered_component(rest).ok_or_else(corrupt)?;
     if !spatial_step::split_entry_id_valid(id.is_empty(), rest.is_empty()) { return Err(corrupt()); }
     Ok((place, u64::from_be_bytes(*leaf), id))
 }

@@ -5,7 +5,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_log::physical::Lsn;
-use rtdb_value::coord::{DatabaseId, WriterEpoch};
+use rtdb_storage_encoding::coord::{DatabaseId, WriterEpoch};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

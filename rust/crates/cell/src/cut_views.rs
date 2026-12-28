@@ -20,7 +20,7 @@ use rtdb_database::{DatabaseHandle, ScopeFilter as ViewScope, read_progress::Inf
 use rtdb_adapter_feeds::{read::ReadAdmission, read_capture::StatelessAnalyticalReader};
 use rtdb_log::PoolLog;
 use rtdb_store::register::Pool;
-use {rtdb_value::{coord::{DatabaseId, TimedCut}, error::{Anomaly, Result}}, rtdb_domain::scope::ScopeFilter};
+use {rtdb_storage_encoding::coord::{DatabaseId, TimedCut}, rtdb_value::error::{Anomaly, Result}, rtdb_domain::scope::ScopeFilter};
 use rtdb_writer::{DatabaseOpener, WriterHandle};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -63,7 +63,7 @@ impl CutView {
     pub fn admission(&self) -> &ReadAdmission { &self.admission }
 
     async fn head_for_basis(
-        &self, basis: Option<rtdb_value::coord::Cut>,
+        &self, basis: Option<rtdb_storage_encoding::coord::Cut>,
     ) -> Result<(rtdb_adapter_feeds::read_capture::UnopenedHead, rtdb_history::attachment::read_selector::ReadSelector)> {
         let handle = self.handle();
         // Retired before ahead: a cut below the floor in force refuses `cut-retired` even when it is also above the
@@ -190,7 +190,7 @@ impl CutViews {
     pub async fn open_at_basis(
         &self,
         db_id: DatabaseId,
-        basis: Option<rtdb_value::coord::Cut>,
+        basis: Option<rtdb_storage_encoding::coord::Cut>,
         reader_scope: ScopeFilter,
     ) -> Result<BasisRead> {
         basis.map_or(Ok(()), |cut| rtdb_fold_persisted::history::require_database(db_id.0, cut))?;
@@ -376,7 +376,7 @@ mod tests {
         assert_eq!(refused.code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
         assert!(erased.basis.position() > latest_read.cut().basis.position());
 
-        let foreign_cut = rtdb_value::coord::Cut::new([0xff; 16], committed.basis.position());
+        let foreign_cut = rtdb_storage_encoding::coord::Cut::new([0xff; 16], committed.basis.position());
         let foreign_err = views
             .open_at_basis(db_id, Some(foreign_cut), ScopeFilter::Unrestricted)
             .await

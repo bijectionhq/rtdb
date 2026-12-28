@@ -10,7 +10,8 @@ use prost::Message;
 use rtdb_adapter_api::typed;
 use rtdb_client_api::{CursorEnd, InterestSource, InterestStream, Notice};
 use rtdb_typed_model::interest::Selection;
-use rtdb_value::{coord::Version, error::Anomaly};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::error::Anomaly;
 use tokio::sync::{Mutex as Turn, Notify};
 
 use crate::{Effects, retry::Sends, window::STANDING};

@@ -8,7 +8,8 @@ use rtdb_database::delivery::cleared::Cleared;
 use rtdb_adapter_feeds::{read_capture::{CapturedHead, UnopenedHead}, read_files::DatabaseFiles};
 use rtdb_frame_evidence::certificate::{SealedFrame, Selection, SingleLogTimeWitness, VerifiedOwnerPage};
 use rtdb_log::restorable_floor::RestorableFloor;
-use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::{error::Result, timestamp::Timestamp};
 use rtdb_domain::{cell::CellRange, placement::PoolId};
 use rtdb_writer::{
     DatabaseOpener,

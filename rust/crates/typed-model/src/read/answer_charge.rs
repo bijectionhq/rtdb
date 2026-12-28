@@ -53,7 +53,7 @@ impl AnswerCharge {
             for index in 0..batch.num_rows() {
                 if !self.fits() { return Ok(()); }
                 let fields = Self::arrow_fields(def, batch, index)?;
-                let (prefix, suffix) = rtdb_value::place::split_key(ids.value(index)).ok_or("invalid Arrow row key")?;
+                let (prefix, suffix) = rtdb_storage_encoding::row_key::split_key(ids.value(index)).ok_or("invalid Arrow row key")?;
                 let held = Row::image_bytes(suffix.len(), prefix.len(), &row_units(units, index)?, fields);
                 self.hold(query::hit_page_bytes(held));
             }

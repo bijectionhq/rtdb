@@ -16,7 +16,8 @@ mod purpose;
 
 use std::collections::BTreeMap;
 
-use rtdb_value::{coord::{HOME_OWNER, Lsn}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{HOME_OWNER, Lsn};
+use rtdb_value::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

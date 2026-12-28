@@ -7,7 +7,7 @@ use rtdb_fold_persisted::history::DbHead;
 use rtdb_catalog::ForkCap;
 use rtdb_store::ExpectedObject;
 use rtdb_format::trie::{FileClass, FileMeta};
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_value::object::{ObjectName, ObjectRef}};
+use {rtdb_storage_encoding::coord::Version, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_storage_encoding::object::{ObjectName, ObjectRef}};
 
 use rtdb_fold_core::erasure::LineageErasures;
 
@@ -1166,7 +1166,7 @@ pub(crate) mod tests {
 
     /// A level-1 file admitted at position 1.
     pub(crate) fn input(seq: u64, class: FileClass, cap: Option<ForkCap>) -> CompactionInput {
-        use rtdb_value::object::PhysicalObjectName;
+        use rtdb_storage_encoding::object::PhysicalObjectName;
 
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
         let name = PhysicalObjectName { sequence: seq, ..producer }.history_name();
@@ -1265,7 +1265,7 @@ pub(crate) mod tests {
     async fn quiet_receipt_files_are_planned_once_witnessed_lo_reaches_earliest_horizon_and_never_loop_on_perpetual_files() {
         use rtdb_catalog::{CatalogEvent, TableCatalog, publish::Publication};
         use rtdb_fold_persisted::catalog::PageCache;
-        use rtdb_value::{coord::SpaceId, object::PhysicalObjectName};
+        use rtdb_storage_encoding::{coord::SpaceId, object::PhysicalObjectName};
 
         let table = rtdb_fold_core::temporal::time_map::receipts_table();
         let make_file = |seq: u64, earliest_retry_horizon: Option<i64>| {
@@ -1299,7 +1299,7 @@ pub(crate) mod tests {
                 for (index, file) in files.into_iter().enumerate() {
                     let flushed = Version(index as u64);
                     let publication = Publication {
-                        table_oid: oid, base: rtdb_value::coord::Lsn(flushed.0), inputs: Vec::new(),
+                        table_oid: oid, base: rtdb_storage_encoding::coord::Lsn(flushed.0), inputs: Vec::new(),
                         tail: Some((flushed, Version(flushed.0 + 1))), outputs: vec![ObjectRef::try_from(&file).unwrap()],
                         absorbs_erase: None, horizon: None,
                     };
@@ -1308,7 +1308,7 @@ pub(crate) mod tests {
                     version += 1;
                     if erase_after_first && index == 0 {
                         let (taints, _owed) = rtdb_catalog::Taint::erased(
-                            Version(version), Timestamp(1), vec![(table.clone(), rtdb_value::id::Iid([1; 16]), 0)],
+                            Version(version), Timestamp(1), vec![(table.clone(), rtdb_storage_encoding::id::Iid([1; 16]), 0)],
                         );
                         for event in &taints {
                             catalog = catalog.step(Version(version), event).unwrap();
@@ -1378,7 +1378,8 @@ pub(crate) mod tests {
         use rtdb_catalog::{CatalogEvent, TableCatalog, publish::Publication};
         use rtdb_fold_persisted::catalog::PageCache;
         use rtdb_format::run_index::RunIndexRef;
-        use rtdb_value::{calendar::CivilDate, coord::SpaceId, object::PhysicalObjectName};
+        use rtdb_storage_encoding::{coord::SpaceId, object::PhysicalObjectName};
+        use rtdb_value::calendar::CivilDate;
 
         const DAY: i64 = 86_400_000_000;
         let table = TableRef::new("public", "events");
@@ -1420,7 +1421,7 @@ pub(crate) mod tests {
         for (index, file) in files.into_iter().enumerate() {
             let flushed = Version(index as u64);
             let publication = Publication {
-                table_oid: oid, base: rtdb_value::coord::Lsn(flushed.0), inputs: Vec::new(),
+                table_oid: oid, base: rtdb_storage_encoding::coord::Lsn(flushed.0), inputs: Vec::new(),
                 tail: Some((flushed, Version(flushed.0 + 1))), outputs: vec![ObjectRef::try_from(&file).unwrap()],
                 absorbs_erase: None, horizon: None,
             };

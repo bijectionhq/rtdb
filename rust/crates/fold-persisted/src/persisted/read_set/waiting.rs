@@ -2,20 +2,21 @@
 
 //! The keys that a walk over primary keys has found and not given out. The Verus area is `primary_walk`.
 //!
-//! They stand in one list, whose last key is the next that the walk meets ([`rtdb_value::near_list`]). It holds at most the
+//! They stand in one list, whose last key is the next that the walk meets ([`rtdb_storage_encoding::near_list`]). It holds at most the
 //! keys that the pages read so far named and the walk could not settle, each once, which the read's memory pays for, and
 //! after a spent window twice `SPENT_WINDOW_KEYS`. The keys of a page and the live keys of a turn join together. So a page costs
 //! at most one move over the list, beside its own decoding, and a turn moves only the keys before the last live one that it
 //! took, which are settled and so no more than its room, or tie with one.
 
 use rtdb_format::key_bound::{precedes, settles};
-use rtdb_value::{lex_native, near_list};
+use rtdb_storage_encoding::near_list;
+use rtdb_value::lex_native;
 use std::cmp::Ordering;
 
 #[cfg(verus_keep_ghost)]
 use rtdb_format::key_bound::trails;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{lex, near_list::{come_from, held, is_near, orders, Ahead}};
+use {rtdb_storage_encoding::near_list::{come_from, held, is_near, orders, Ahead}, rtdb_value::lex};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

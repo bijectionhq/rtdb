@@ -18,7 +18,7 @@ use rtdb_typed_model::{
     submit::{Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term}, summary_witness::SummaryWitness,
 };
 use rtdb_unit_store::unit_store::UnitStore;
-use {rtdb_value::{coord::{TimedCut, Version}, timestamp::Timestamp, error::Result}, rtdb_domain::{table_versions::{ObservedVersions, TableExpectation, VersionExpectation, VersionRefusal}, scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
+use {rtdb_storage_encoding::coord::{TimedCut, Version}, rtdb_value::{timestamp::Timestamp, error::Result}, rtdb_domain::{table_versions::{ObservedVersions, TableExpectation, VersionExpectation, VersionRefusal}, scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerInterpreters, OpenerParts, PoolPorts, WriterHandle};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -402,11 +402,12 @@ impl<R: Reference> InMemoryHostedHarness<R> {
 
     /// The next page of the hosted feed after `after`, as the adapter turns it into changes for its client.
     async fn hosted_changes(&self, defined: &Definitions, after: u64, scope: &ScopeFilter) -> Followed {
-        use rtdb_value::{ordered::StructFields, place::{place_key_range, split_key}, time::Interval, value::Value as Cell};
+        use rtdb_storage_encoding::row_key::{row_prefix_range, split_key};
+        use rtdb_value::{ordered::StructFields, time::Interval, value::Value as Cell};
 
         let selection = followed_place();
         let request = AdapterChangesRequest {
-            columns: None, table: table().table_ref(), ranges: vec![place_key_range(KEY_PREFIX).unwrap()], pinned_rows: BTreeMap::new(),
+            columns: None, table: table().table_ref(), ranges: vec![row_prefix_range(KEY_PREFIX).unwrap()], pinned_rows: BTreeMap::new(),
             after, after_event: None, scan_events: None, through: None, scope: scope.clone(),
         };
         let (through, touches, times) = match self.hosted.adapter_changes(request, &CancellationToken::new()).await.unwrap() {
@@ -462,7 +463,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         let now = Timestamp(i64::from(self.serial) * 1_000_000);
         for position in self.embedded.cut().basis.position() + 1..=through {
             let system_time = now.max(self.embedded.cut().system_time);
-            self.embedded.control(TimedCut { basis: rtdb_value::coord::Cut::new(*ID.as_bytes(), position), system_time });
+            self.embedded.control(TimedCut { basis: rtdb_storage_encoding::coord::Cut::new(*ID.as_bytes(), position), system_time });
         }
     }
 
@@ -904,7 +905,7 @@ pub fn primary_pages_and_invalid_cursors<R: Reference>() {
             if reverse { expected.reverse(); }
             assert_eq!(ids, expected);
             for bad in [
-                Value::Id(vec![1]), Value::Binary(vec![]), Value::Binary(rtdb_value::place::row_key(b"outside", &[1])),
+                Value::Id(vec![1]), Value::Binary(vec![]), Value::Binary(rtdb_storage_encoding::row_key::row_key(b"outside", &[1])),
             ] {
                 let query = scan(2, Some(Keyset(vec![bad])), reverse);
                 assert_eq!(pair.page(query, None, false).await.unwrap_err().code, rtdb_typed_model::errors::INVALID_PREDICATE);
@@ -1060,7 +1061,7 @@ pub fn a_table_defined_again_in_the_commit_of_its_drop_shows_no_old_row<R: Refer
                     let shown = expected.iter().filter(|(shown, _)| *shown == id).copied().collect::<Vec<_>>();
                     let Answer::Rows { rows, .. } = pair.page(point(id), Some(cut), false).await.unwrap() else { panic!("rows") };
                     assert_eq!(ids(&rows), shown, "row {id} at {cut}");
-                    let lo = rtdb_value::place::row_key(KEY_PREFIX, &whole(id));
+                    let lo = rtdb_storage_encoding::row_key::row_key(KEY_PREFIX, &whole(id));
                     let hi = [lo.as_slice(), &[0]].concat();
                     let mut budget = rtdb_adapter_feeds::read_files::ReadBudget::new(1 << 20).unwrap();
                     let histories = pair.hosted.files().range_histories(

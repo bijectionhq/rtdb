@@ -41,12 +41,8 @@ use rtdb_domain::{
     names::CellName,
     tenant::{AccountIncarnation, KeyGrant, KeyGrants, ExtendedRights, PrincipalIdentity, DatabaseAudience},
 };
-use rtdb_value::{
-    coord::{Cut, Lsn, TimedCut},
-    counter::follows,
-    error::Result,
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::{coord::{Cut, Lsn, TimedCut}, counter::follows};
+use rtdb_value::{error::Result, timestamp::Timestamp};
 use rtdb_history::lineage::{Audience, AudienceSeed, BirthStatement, BirthTerms};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;

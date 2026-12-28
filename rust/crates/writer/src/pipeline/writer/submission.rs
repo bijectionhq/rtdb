@@ -1291,7 +1291,7 @@ fn collect_receipt_positions(pipeline: &SpeculativeHead, queued: &[Work]) -> Vec
 
 fn rebase_untouched_receipt(
     work: &mut Work,
-    durable_cut: rtdb_value::coord::TimedCut,
+    durable_cut: rtdb_storage_encoding::coord::TimedCut,
     untouched: bool,
     generation: SpeculativeGeneration,
     examined: Examined,
@@ -1318,7 +1318,7 @@ fn rebase_untouched_receipt(
 fn indexed_advance_one(
     pipeline: &SpeculativeHead,
     work: &mut Work,
-    durable_cut: rtdb_value::coord::TimedCut,
+    durable_cut: rtdb_storage_encoding::coord::TimedCut,
     generation: SpeculativeGeneration,
     examined: Examined,
 ) -> bool {
@@ -1359,7 +1359,7 @@ fn scan_receipt_range(
     durable_pos: u64,
     generation: SpeculativeGeneration,
     receipts_table: &rtdb_value::id::TableRef,
-) -> Option<(Examined, std::collections::BTreeMap<rtdb_value::id::Iid, u64>)> {
+) -> Option<(Examined, std::collections::BTreeMap<rtdb_storage_encoding::id::Iid, u64>)> {
     let (written, staged) = pipeline.staged_since(SnapshotMark { generation, position: min_pos })?;
     let mut unsafe_pos = 0u64;
     let mut receipt_pos = std::collections::BTreeMap::new();
@@ -1380,7 +1380,7 @@ fn scan_receipt_range(
 fn scan_receipt_summary(
     pipeline: &SpeculativeHead,
     positions: Vec<u64>,
-) -> Option<(Examined, std::collections::BTreeMap<rtdb_value::id::Iid, u64>)> {
+) -> Option<(Examined, std::collections::BTreeMap<rtdb_storage_encoding::id::Iid, u64>)> {
     let durable_pos = pipeline.durable().cut().basis.position();
     let generation = pipeline.generation();
     let receipts_table = rtdb_fold_core::temporal::time_map::receipts_table();
@@ -1390,7 +1390,7 @@ fn scan_receipt_summary(
 fn record_receipt_headers(
     ledger: &rtdb_fold_persisted::live::TableWrite,
     pos: u64,
-    receipt_pos: &mut std::collections::BTreeMap<rtdb_value::id::Iid, u64>,
+    receipt_pos: &mut std::collections::BTreeMap<rtdb_storage_encoding::id::Iid, u64>,
     unsafe_pos: &mut u64,
 ) {
     match ledger.batch() {
@@ -1406,7 +1406,7 @@ fn record_receipt_headers(
 fn try_summary_receipt_advance(
     pipeline: &SpeculativeHead,
     work: &mut Work,
-    summary: &(Examined, std::collections::BTreeMap<rtdb_value::id::Iid, u64>),
+    summary: &(Examined, std::collections::BTreeMap<rtdb_storage_encoding::id::Iid, u64>),
 ) -> bool {
     let (examined, receipt_pos) = summary;
     let durable_cut = pipeline.durable().cut();
@@ -1420,7 +1420,7 @@ fn try_summary_receipt_advance(
 fn advance_single_receipt(
     pipeline: &SpeculativeHead,
     work: &mut Work,
-    summary: Option<&(Examined, std::collections::BTreeMap<rtdb_value::id::Iid, u64>)>,
+    summary: Option<&(Examined, std::collections::BTreeMap<rtdb_storage_encoding::id::Iid, u64>)>,
 ) {
     if let Some(summary) = summary && try_summary_receipt_advance(pipeline, work, summary) {
         return;

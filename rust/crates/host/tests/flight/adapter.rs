@@ -18,7 +18,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
 use rtdb_flight_sql::{FlightPorts, FlightTransport};
 use rtdb_frame_evidence::frame_facts::AlignedFacts;
 use rtdb_wire::admin::v1 as admin;
-use rtdb_value::coord::{DatabaseId, WriterEpoch};
+use rtdb_storage_encoding::coord::{DatabaseId, WriterEpoch};
 use tonic::{Code, Request, Status, transport::Channel};
 
 use super::{Client, Running, support::{FlightServer, Grpc}};
@@ -536,7 +536,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     use rtdb_store::register::{Cell as CellId, Db, Pool};
     use rtdb_trust::trust_roots::TrustRootFreshness;
     use rtdb_typed_model::{model::{TableDef, TableName}, submit::{Mutation, PutRow, Submit}};
-    use rtdb_value::{coord::LogId};
+    use rtdb_storage_encoding::{coord::LogId};
     use rtdb_domain::{cell::CellRange};
 
     struct OwnerLogs(CellLogs);
@@ -631,7 +631,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
             until: Some(proto::changes_open::Until::of(Some(ceiling.version))),
             owner_scope: Some(proto::OwnerScope {
                 table: Some(table.clone()), cells: Some(proto::CellWindow { start: Some(window.start), end: window.end }),
-                owner_hint: Some(rtdb_value::coord::HOME_OWNER),
+                owner_hint: Some(rtdb_storage_encoding::coord::HOME_OWNER),
             }), ..Default::default()
         }),
         Command::RegisterAuthority(proto::RegisterAuthority { handle: Some(1), credential: Some(proto::InterestAuthority::default()) }),
@@ -654,7 +654,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     assert!(matches!(authority.outcome, Some(Outcome::AuthorityRegistered(_))));
     assert!(matches!(registered.outcome, Some(Outcome::Registered(_))));
     let Some(Outcome::Page(page)) = page.outcome else { panic!("expected an owner page") };
-    let verified = verify_owner_change_page(&page, database.0, opening.version, &selection, rtdb_value::coord::HOME_OWNER, &mut state).unwrap();
+    let verified = verify_owner_change_page(&page, database.0, opening.version, &selection, rtdb_storage_encoding::coord::HOME_OWNER, &mut state).unwrap();
     assert_eq!(verified.version, ceiling.version);
     assert_eq!(verified.owner_page.unwrap().time, Some(receipt.system_time));
     assert_eq!(page.groups[0].events[0].id.as_ref(), b"one");
@@ -1185,7 +1185,7 @@ mod pool_desk {
                 LifecycleAct::Suspend { identity, .. } => Ok(LifecycleOutcome::Suspended {
                     identity,
                     cut: rtdb_cell_registers::standing::SuspensionCut {
-                        head_position: 0, head_version: 2, cut_version: rtdb_value::coord::Version(0), time_micros: None, frame_digest: None,
+                        head_position: 0, head_version: 2, cut_version: rtdb_storage_encoding::coord::Version(0), time_micros: None, frame_digest: None,
                     },
                     sealed: None,
                 }),
@@ -1196,7 +1196,7 @@ mod pool_desk {
         async fn read(&self, _: &Pool, read: LifecycleRead, _budget: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
             match read {
                 LifecycleRead::Basis { .. } => Ok(LifecycleReadAnswer::Head(Some(rtdb_cell::lifecycle::desk::HeadView {
-                    version: 1, position: rtdb_value::coord::Lsn(0), time_micros: None, writer_epoch: 1, standing: Default::default(),
+                    version: 1, position: rtdb_storage_encoding::coord::Lsn(0), time_micros: None, writer_epoch: 1, standing: Default::default(),
                 }))),
                 LifecycleRead::ForkTime { .. } => Ok(LifecycleReadAnswer::ForkTime {
                     lo_micros: 1_000,
@@ -1286,7 +1286,7 @@ mod pool_desk {
     fn created_birth(database: uuid::Uuid) -> Vec<u8> {
         use {logkeeper_contract::{BatchSeal, ClusterId, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId, Signer, Zone, chain_base, plain_root}, logkeeper_proto::{Predecessor, SegmentGenesis}};
         use rtdb_history::lineage::Birth;
-        use rtdb_value::coord::WriterEpoch;
+        use rtdb_storage_encoding::coord::WriterEpoch;
         use rtdb_frame_evidence::frame_header::{FrameHeader, FrameOpening};
         use rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
         let signer = Signer::from_seed(&[7; 32]);
@@ -1676,7 +1676,8 @@ use rtdb_adapter_services::data::service::DataRoutes;
     use rtdb_session::serving::Attachment;
     use crate::fixtures::hosted_cell::HostedCell;
     use rtdb_typed_model::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
-    use rtdb_value::{coord::DatabaseId, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::DatabaseId;
+    use rtdb_value::timestamp::Timestamp;
     use uuid::Uuid;
 
     use super::super::Running;
@@ -1977,8 +1978,8 @@ use rtdb_adapter_services::data::service::DataRoutes;
         let submit_reply::Outcome::Applied(applied) = send(&mut client, first.clone()).await else { panic!("the put is recorded") };
 
         // The row is present, so the guard fails and the second arm is the one that would run.
-        let entries = (0u8..4).map(|kind| [rtdb_value::key_id::RECEIPT_DEPENDENCY, &[kind]].concat())
-            .chain([rtdb_fold_core::erasure::dependency::withheld(), rtdb_value::key_id::RECEIPT_DEPENDENCY.to_vec()]);
+        let entries = (0u8..4).map(|kind| [rtdb_storage_encoding::key_id::RECEIPT_DEPENDENCY, &[kind]].concat())
+            .chain([rtdb_fold_core::erasure::dependency::withheld(), rtdb_storage_encoding::key_id::RECEIPT_DEPENDENCY.to_vec()]);
         for (index, entry) in entries.enumerate() {
             let retry = 10 + 3 * u8::try_from(index).unwrap();
             let request = erase(retry, &[KEPT_UNIT, &entry]);
@@ -2076,10 +2077,10 @@ use rtdb_adapter_services::data::service::DataRoutes;
             proto::Refusal { error: Some(rtdb_wire::error::v1::Error { kind: 14, .. }), .. }
         )));
         unsigned(status(&mut client, &erasure).await);
-        let sibling = Bytes::copy_from_slice(&rtdb_typed_model::submit::erasure_id(rtdb_value::coord::Version(erased_at), 1));
+        let sibling = Bytes::copy_from_slice(&rtdb_typed_model::submit::erasure_id(rtdb_storage_encoding::coord::Version(erased_at), 1));
         assert!(matches!(status(&mut client, &sibling).await,
             erase_status_reply::Outcome::Refusal(proto::Refusal { error: Some(rtdb_wire::error::v1::Error { kind: 1, .. }), .. })));
-        let no_erase = Bytes::copy_from_slice(&rtdb_typed_model::submit::erasure_id(rtdb_value::coord::Version(written), 0));
+        let no_erase = Bytes::copy_from_slice(&rtdb_typed_model::submit::erasure_id(rtdb_storage_encoding::coord::Version(written), 0));
         match status(&mut client, &no_erase).await {
             erase_status_reply::Outcome::Refusal(proto::Refusal { error: Some(rtdb_wire::error::v1::Error { kind: 1, .. }), .. }) => {}
             other => panic!("a batch whose ledger records no erase has no erase status: {other:?}"),
@@ -2114,7 +2115,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         use rtdb_erasure::progress::EraseProgressRecords;
         use rtdb_keys::{keyrings::{KeyringRegions, UnitKeyrings}, memory::ManualLeaseClock};
         use rtdb_typed_model::purge::ErasureState;
-        use rtdb_value::coord::Cut;
+        use rtdb_storage_encoding::coord::Cut;
 
         struct LaggingRecovery {
             bucket: keyhome::MemoryKeyBucket,
@@ -2278,7 +2279,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         assert_eq!(reply.database_id.as_ref(), FORK.as_bytes(), "the reply is the fork's");
         assert!(matches!(reply.outcome, Some(erase_status_reply::Outcome::Refusal(proto::Refusal { error: Some(rtdb_wire::error::v1::Error { kind: 14, .. }), .. }))));
 
-        let none = ask(Bytes::copy_from_slice(&rtdb_typed_model::submit::erasure_id(rtdb_value::coord::Version(written), 0))).await;
+        let none = ask(Bytes::copy_from_slice(&rtdb_typed_model::submit::erasure_id(rtdb_storage_encoding::coord::Version(written), 0))).await;
         assert!(!matches!(none.outcome, Some(erase_status_reply::Outcome::Certificate(_))));
         running.stop().await;
     }
@@ -2295,7 +2296,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
             let binding = rtdb_adapter_services::protocol::WriterBinding {
                 database: DatabaseId(*DATABASE.as_bytes()),
                 db_log: bound.db_log,
-                epoch: rtdb_value::coord::WriterEpoch(bound.epoch),
+                epoch: rtdb_storage_encoding::coord::WriterEpoch(bound.epoch),
             };
             let request = define_and_put(1, &[row(b"a", ERASED_UNIT), row(b"b", KEPT_UNIT)]);
             let lowered = rtdb_adapter_services::protocol::lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
@@ -2327,7 +2328,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         // An erase beside a write is a write: refused whole while suspended, and nothing of it reaches the writer.
         let mut mixed = erase(10, &[ERASED_UNIT]);
         mixed.mutations.push(proto::Mutation { op: Some(proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
-            table: Some(table()), primary_key: rtdb_value::place::row_key(KEY_PREFIX, b"b").into(),
+            table: Some(table()), primary_key: rtdb_storage_encoding::row_key::row_key(KEY_PREFIX, b"b").into(),
         }), scope_keys: Vec::new() })) });
         match send(&mut client, mixed).await {
             submit_reply::Outcome::Refusal(refusal) => {

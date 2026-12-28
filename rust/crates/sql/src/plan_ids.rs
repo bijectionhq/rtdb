@@ -42,13 +42,13 @@ impl PlanIds {
     }
 
     pub(crate) fn allocate_symbol(&mut self) -> Result<u64> {
-        self.next_symbol = rtdb_value::counter::next_u64(self.next_symbol, || error("SQL symbol counter overflow"))?;
+        self.next_symbol = rtdb_storage_encoding::counter::next_u64(self.next_symbol, || error("SQL symbol counter overflow"))?;
         Ok(self.next_symbol)
     }
 
     pub(crate) fn internal_parameter(&mut self) -> Result<usize> {
         let index = self.next_parameter;
-        self.next_parameter = rtdb_value::counter::next_usize(index, || error("Parameter identifier space is exhausted"))?;
+        self.next_parameter = rtdb_storage_encoding::counter::next_usize(index, || error("Parameter identifier space is exhausted"))?;
         Ok(index)
     }
 

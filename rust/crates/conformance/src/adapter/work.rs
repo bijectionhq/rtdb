@@ -7,7 +7,7 @@ use rtdb_typed_model::{
     },
     submit::{Guard, Mutation, PutRow, Submit, Term},
 };
-use rtdb_value::coord::{DatabaseId, LogId};
+use rtdb_storage_encoding::coord::{DatabaseId, LogId};
 
 use super::{Adapter, Result, rules, submit::SubmitTerminal, typed, wire};
 use crate::{Batch, checks};

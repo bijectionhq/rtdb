@@ -12,7 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_erase_ledger::{erase_ledger, purge_archive::GaveUp};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_typed_model::purge::{DurableSettlement, MemberDischarge, MissingLine};
-use rtdb_value::{coord::{DatabaseId, Version}, error::Result, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{DatabaseId, Version};
+use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{CommittedErase, ErasureRecords, MemberPurge, durable_settlement, lost_regions::LostRegions};
 use crate::{progress::{EraseEvidence, EraseProgressRecords}, receipt::Owed};
@@ -155,7 +156,7 @@ impl ErasureRecords<'_> {
             stays @ (GaveUp::Published | GaveUp::OwedSince) => return Ok(Some(stays)),
         }
         marks.unproven().record(self.issuer, basis.position(), &rtdb_erase_ledger::unproven::UnprovenErase {
-            erased: rtdb_value::coord::TimedCut { basis, system_time: entry.t_e },
+            erased: rtdb_storage_encoding::coord::TimedCut { basis, system_time: entry.t_e },
             requested_at: entry.requested_at,
             target: rtdb_history::erasure_time::purge_target(entry.t_e).unwrap_or(entry.erase_by),
             erase_by: entry.erase_by,

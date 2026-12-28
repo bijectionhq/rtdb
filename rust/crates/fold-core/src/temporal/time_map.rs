@@ -1,7 +1,9 @@
 //! Batch times and receipts as system tables: `rtdb$batches` maps a log position to its batch's system time,
 //! `rtdb$receipts` holds one row per retry receipt. Neither is held whole in memory.
 
-use rtdb_value::{id::{EntityId, Iid, Place, RECEIPTS_TABLE, TableRef}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, ordered::StructFields, timestamp::Timestamp};
+use rtdb_storage_encoding::id::{Iid, Place};
+use rtdb_storage_encoding::id::RECEIPTS_TABLE;
+use rtdb_value::{id::{EntityId, TableRef}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, ordered::StructFields, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
 pub use super::table_class::SCHEMA;
@@ -17,7 +19,7 @@ pub const RECEIPT_KEY: &str = "key";
 pub const RECEIPT_BODY: &str = "receipt";
 /// A receipt's erasure attachment: what it depends on ([`crate::erasure::dependency`]), under the same column name an application row's units take,
 /// so the lineage's family mask redacts it like any attached row (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers).
-pub const RECEIPT_UNITS: &str = rtdb_value::key_id::UNITS;
+pub const RECEIPT_UNITS: &str = rtdb_storage_encoding::key_id::UNITS;
 /// The write admission the receipt's decision committed with its application events, when it committed any. The row holds
 /// it so every receipt answer, its admission disclosure included, is read from the durable summary alone; an erase that
 /// redacts the row's body removes it with the body.

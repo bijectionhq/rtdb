@@ -3,7 +3,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_fold_core::erasure::{EventMask, Slot};
-use rtdb_value::time::EventOp;
+use rtdb_storage_encoding::time::EventOp;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

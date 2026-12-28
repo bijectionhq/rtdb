@@ -10,7 +10,8 @@ use rtdb_tx::{record_effect::Effect, request::RequestKind, transact::ResolvedTra
 use rtdb_typed_model::{
     bound::{self, BOUND_PLACE, GENERATION_PREFIX}, model::TableName, submit::{Evidence, LedgerRow, SWEEP_PAGE_SIZE},
 };
-use rtdb_value::{coord::HOME_OWNER, error::{Anomaly, Result}};
+use rtdb_storage_encoding::coord::HOME_OWNER;
+use rtdb_value::error::{Anomaly, Result};
 
 use super::{Role, WriterCore, expiry::CLOCK_RETRY};
 

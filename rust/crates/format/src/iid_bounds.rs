@@ -8,7 +8,7 @@
 
 #[cfg(verus_keep_ghost)]
 use rtdb_value::lex;
-use rtdb_value::id::Iid;
+use rtdb_storage_encoding::id::Iid;
 
 #[cfg(verus_keep_ghost)]
 use crate::trie::partition_step::{digit, iid_digit};

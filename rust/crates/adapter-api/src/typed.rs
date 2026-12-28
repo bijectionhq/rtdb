@@ -19,8 +19,8 @@ use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, Row, TableDef, TableName, ValidTime, Value},
     query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, SpatialRelation, Staged, FuseComponent, FuseRank, JoinRight, MAX_FUSE_COMPONENTS, VectorServed},
 };
-use {rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, id::Iid}, rtdb_domain::scope::ScopeTagColumn};
-use rtdb_value::reach::limit_of;
+use {rtdb_storage_encoding::{coord::{Cut, Version}, id::Iid}, rtdb_value::error::{ConflictKind, Kind}, rtdb_domain::scope::ScopeTagColumn};
+use rtdb_storage_encoding::reach::limit_of;
 use rtdb_wire::status::Status;
 
 use crate::{
@@ -75,7 +75,7 @@ pub use answer::{
 pub use encode::{filter_to_wire, guard_to_wire, predicate_to_wire, query_to_wire, selection_to_wire};
 pub use join::{join, join_answer, join_answer_to_wire, join_to_wire};
 pub use submit::{incarnation, submit_for_incarnation, retry_key_from_wire, retry_key_to_wire, submit_to_wire};
-pub use rtdb_value::coord::SpeculativeGeneration;
+pub use rtdb_storage_encoding::coord::SpeculativeGeneration;
 
 /// The cut selected by a typed Data Read.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1244,7 +1244,7 @@ pub fn ranked_cursor(cursor: &proto::RankedCursor) -> Result<RankedCursor, Statu
             score: F64(score),
             cell,
             key,
-            version: rtdb_value::coord::Version(cursor.version
+            version: rtdb_storage_encoding::coord::Version(cursor.version
                 .ok_or_else(|| invalid("a ranked cursor must name its row version"))?),
             ordinal,
             valid_from,
@@ -1688,7 +1688,7 @@ mod tests {
             position: RankedPosition {
                 table: None,
                 score: F64(0.75), cell: 5, key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() },
-                version: rtdb_value::coord::Version(20), ordinal: 7, valid_from: -10,
+                version: rtdb_storage_encoding::coord::Version(20), ordinal: 7, valid_from: -10,
             },
         };
         let after = ranked_cursor_to_wire(&cursor);

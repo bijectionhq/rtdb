@@ -1390,7 +1390,7 @@ mod tests {
 
     #[test]
     fn float_sums_follow_the_exact_rule_under_cancellation_and_retraction() {
-        use rtdb_value::exact_sum::ExactSum;
+        use rtdb_storage_encoding::exact_sum::ExactSum;
         use crate::model::F64;
 
         for order in [[1e16, 1.0, -1e16], [-1e16, 1e16, 1.0], [1.0, -1e16, 1e16]] {

@@ -3,7 +3,8 @@ use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{EncodedEvent, PageEvent};
 use rtdb_fold_core::temporal::AdmittedPolygonCalculator;
-use rtdb_value::{time::Interval, id::Iid, error::Result, timestamp::Timestamp};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::{time::Interval, error::Result, timestamp::Timestamp};
 
 use super::{fate_step::CellsSeen, row_fate::Found, same_time_step::{PartsSeen, part_stays}};
 use crate::merge::row_bytes;

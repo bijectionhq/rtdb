@@ -6,7 +6,7 @@ use bytes::Bytes;
 use prost::Message as _;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_typed_model::{query::Query, read::TypedAnswer};
-use rtdb_value::coord::TimedCut;
+use rtdb_storage_encoding::coord::TimedCut;
 use rtdb_wire::status::Status;
 
 use super::{FootprintWitness, invalid, proto, query, sealed_answer_to_wire};
@@ -147,7 +147,7 @@ mod tests {
             count_contributors: None, row_system_from: None,
         };
         let cut = TimedCut {
-            basis: rtdb_value::coord::Cut::new([7; 16], 0),
+            basis: rtdb_storage_encoding::coord::Cut::new([7; 16], 0),
             system_time: rtdb_value::timestamp::Timestamp(0),
         };
         let bytes = page.reply(cut, &[answer], &[None]).unwrap();

@@ -9,7 +9,7 @@ use super::park_run::{self, Act, Told, Unfinished};
 use rtdb_effects::plan::drive;
 use rtdb_reclaim::kernel_step::{SuspendWriter, suspend_writer_step};
 use rtdb_log::sealed_frame::SealedFrame;
-use rtdb_value::counter::next_u64;
+use rtdb_storage_encoding::counter::next_u64;
 use rtdb_value::error::Retry;
 
 use crate::lifecycle::{OwnWrite, pool_heads::only_ends};
@@ -279,7 +279,7 @@ impl Seats {
         let Parked { head, cut: CutRoot { ready, parked }, .. } = sealed;
         let suspends = matches!(&ready.purpose, ParkPurpose::Suspend { .. });
         if arms_pass(suspends, matches!(&ready.purpose, ParkPurpose::Erase { .. })) { self.arm_suspended_pass(db).await; }
-        let through = rtdb_value::coord::Lsn(head.value.recorded().0);
+        let through = rtdb_storage_encoding::coord::Lsn(head.value.recorded().0);
         self.report_due(db, ReportPosition::sealed(head.version.0, through), &parked.due).await
     }
 

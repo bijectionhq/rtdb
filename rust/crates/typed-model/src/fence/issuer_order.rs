@@ -194,7 +194,7 @@ pub(super) fn admits(asked: Asked) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     use super::*;
 

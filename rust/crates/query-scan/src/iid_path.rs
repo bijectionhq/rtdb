@@ -1,6 +1,7 @@
 use rtdb_catalog::CatalogTrie;
 use rtdb_format::{metadata::iid_path::path_range, page_ids::within_both};
-use rtdb_value::{id::Iid, error::Result};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::error::Result;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod iid_path_step;

@@ -78,7 +78,7 @@ fn a_full_snapshot_holds_nothing_erased_except_the_keys_that_keep_the_erase_pend
 
     let id = erase(&mut db, 4);
     let (full, materialized) = (db.export_full_snapshot_bytes().unwrap(), db.export_snapshot_bytes().unwrap());
-    let key = rtdb_value::place::row_key(b"one", &[1]);
+    let key = rtdb_storage_encoding::row_key::row_key(b"one", &[1]);
     let holds_key = |bytes: &[u8]| bytes.windows(key.len()).any(|window| window == key);
     for bytes in [&full, &materialized] { assert_eq!(found(bytes), [KEPT]); }
     assert!(holds_key(&full), "without the key the erase could settle");

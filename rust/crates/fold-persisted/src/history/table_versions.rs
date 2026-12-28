@@ -19,12 +19,8 @@ use table_versions_w41_step::{Stored, stored};
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use prost::Message;
-use rtdb_value::{
-    coord::Version,
-    error::{Anomaly, Result},
-    id::TableRef,
-    schema::{Schema, SchemaId},
-};
+use rtdb_storage_encoding::{coord::Version, schema::{Schema, SchemaId}};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 
 pub use rtdb_domain::table_versions::{ObservedVersions, TableExpectation, TableVersions, VersionChange, VersionExpectation, VersionMask, VersionMismatch, VersionRefusal};
 
@@ -250,7 +246,7 @@ impl Schema for TableVersionHistory {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::schema::Framed;
+    use rtdb_storage_encoding::schema::Framed;
 
     use super::*;
 

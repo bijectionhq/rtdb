@@ -14,7 +14,7 @@ mod ledger_step;
 use std::{sync::Arc, time::Duration};
 
 use rtdb_fold_persisted::head::HeadState;
-use {rtdb_value::{coord::Cut, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::{scope::ScopeGrant, retry_identity::{RetryIdentity, RetryWindow}}};
+use {rtdb_storage_encoding::coord::Cut, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::{scope::ScopeGrant, retry_identity::{RetryIdentity, RetryWindow}}};
 
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_domain::retry_key::{DEFAULT_MAX_RETRY_WINDOW, key_expired, key_window_too_long};
@@ -121,7 +121,8 @@ pub fn admit_key(
 mod tests {
     use super::*;
     use rtdb_tx_contract::transaction_api::settlement::Outcome;
-    use rtdb_value::{coord::Cut as Basis, error::AnomalyCategory};
+    use rtdb_storage_encoding::coord::Cut as Basis;
+    use rtdb_value::error::AnomalyCategory;
 
     fn sample_receipt(key: RetryIdentity) -> Receipt {
         Receipt {

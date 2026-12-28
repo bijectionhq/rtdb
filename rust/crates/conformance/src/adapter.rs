@@ -21,10 +21,8 @@ use rtdb_adapter_api::{
 };
 use rtdb_typed_model::filter::byte_match::same_bytes;
 use rtdb_typed_model::{interest::{ChangeProjection, Selection}, model::{Defined, TableName}, query::{Answer, Query}};
-use rtdb_value::{
-    coord::DatabaseId,
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::timestamp::Timestamp;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Status, metadata::AsciiMetadataValue, transport::Channel};
 use uuid::Uuid;
@@ -235,7 +233,7 @@ impl Adapter {
     fn change(&self, event: typed::changes::InterestChange, at: u64, registration: Option<&Selection>) -> Result<Change> {
         if !rules::registered_interest(event.interest) { return Err("unexpected changes interest".into()); }
         let matched = match rules::transition_for(registration, event.transition.is_some()) {
-            rules::Transition::Check(selection) => event.check_transition(selection, rtdb_value::coord::Cut::new(self.target.id, at))?
+            rules::Transition::Check(selection) => event.check_transition(selection, rtdb_storage_encoding::coord::Cut::new(self.target.id, at))?
                 .map(|value| value.matched),
             rules::Transition::Absent => None,
             rules::Transition::Reject => return Err("unexpected change transition".into()),

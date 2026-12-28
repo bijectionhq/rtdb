@@ -4,12 +4,13 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod series_admission_step;
 
+use rtdb_storage_encoding::MAX_ANSWER_ROWS;
 use series_admission_step as series;
 use std::collections::BTreeSet;
 use crate::{
     filter::{Filter, Keyset, Predicate, ValidSelect},
     instant::{Edit, sample_end},
-    model::{MAX_ANSWER_ROWS, MAX_KEY_BYTES, Value},
+    model::{MAX_KEY_BYTES, Value},
     read::series::selects_address,
 };
 use super::{effective_limit, query_step, row_admission_step as step};

@@ -3,7 +3,8 @@
 use std::collections::BTreeSet;
 use std::fmt::Debug;
 
-use rtdb_value::{error::Result, schema::Schema};
+use rtdb_storage_encoding::schema::Schema;
+use rtdb_value::error::Result;
 
 use super::{DbHead, HeadCut, Retention};
 use crate::meta::Map;

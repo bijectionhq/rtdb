@@ -14,7 +14,7 @@ use std::io::SeekFrom;
 
 use pages_step::Fault;
 use parquet::file::metadata::{ColumnChunkMetaData, ParquetMetaData, ParquetMetaDataReader, RowGroupMetaData};
-use rtdb_value::page_layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek, invalid};
+use rtdb_storage_encoding::page_layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek, invalid};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{PARQUET_MAGIC, tail::footer_place};

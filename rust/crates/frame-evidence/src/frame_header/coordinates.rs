@@ -6,7 +6,8 @@
 #![allow(unexpected_cfgs)]
 
 use logkeeper_contract::Lsn;
-use rtdb_value::{coord::Version, error::Result};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::error::Result;
 
 use super::version_line;
 

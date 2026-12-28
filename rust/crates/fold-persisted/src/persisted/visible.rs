@@ -9,8 +9,9 @@
 use std::borrow::Borrow;
 
 use rtdb_format::event::StoredEvent;
-use rtdb_value::coord::Version;
-use rtdb_value::time::{EventHeader, EventOp, Interval};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_storage_encoding::time::{EventHeader, EventOp};
+use rtdb_value::time::Interval;
 use rtdb_value::timestamp::Timestamp;
 
 mod believed;
@@ -217,7 +218,7 @@ fn valid_time(valid: Interval) -> rtdb_typed_model::model::ValidTime {
 mod tests {
     use std::borrow::Cow;
     use rtdb_format::event::StoredOperation;
-    use rtdb_value::{id::Iid, position::TxId, time::EventPosition};
+    use rtdb_storage_encoding::{id::Iid, position::TxId, time::EventPosition};
 
     use super::*;
 

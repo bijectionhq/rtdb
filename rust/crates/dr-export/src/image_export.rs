@@ -24,13 +24,8 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_erase_ledger::carried::WholeRows;
 use rtdb_log::{DatabaseLog, segment_log::{ScanError, SegmentLog}};
 use rtdb_unit_store::unit_name::UnitName;
-use rtdb_value::{
-    coord::{Cut, Lsn as RootLsn, TimedCut, Version, WriterEpoch},
-    error::{Anomaly, Result},
-    object::ObjectRef,
-    schema::Schema,
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::{coord::{Cut, Lsn as RootLsn, TimedCut, Version, WriterEpoch}, object::ObjectRef, schema::Schema};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -276,7 +271,7 @@ impl<'a, S: ReplaySource> Exporter<'a, S> {
         futures::pin_mut!(files);
         while let Some(descriptor) = files.next().await {
             for name in descriptor?.object_names() {
-                keys.insert(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?);
+                keys.insert(ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name)?)?);
             }
         }
         self.read_units(keys).await
@@ -328,7 +323,7 @@ fn collect_publications(
         }
         let record = section.decode::<CatalogPublish>()?.0;
         for name in record.object_names() {
-            published.files.insert(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?);
+            published.files.insert(ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name)?)?);
         }
         if let Some(summary) = record.installed_manifest() {
             published.manifests.insert(summary.manifest_key.clone(), summary.clone());

@@ -1,0 +1,32 @@
+[package]
+name = "rtdb-storage-encoding"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.verus]
+verify = true
+
+[features]
+default = []
+arrow = ["rtdb-value/arrow"]
+verus = ["logkeeper-primitives/verus", "rtdb-value/verus"]
+
+[dependencies]
+ciborium.workspace = true
+imbl.workspace = true
+libm = "=0.2.16"
+logkeeper-primitives.workspace = true
+num-bigint.workspace = true
+rtdb-value.workspace = true
+serde.workspace = true
+sha2.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -12,7 +12,7 @@ use purge_w31_step as report_step;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::coord::{DatabaseId, TimedCut as Cut};
+use rtdb_storage_encoding::coord::{DatabaseId, TimedCut as Cut};
 use rtdb_history::settle::{join_line, record_at};
 use rtdb_value::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -530,7 +530,7 @@ pub fn destroyed_log_line(
 
 /// Reconstructible while the selector still exists. Detailed retirement versions remain in the audit commitment.
 pub fn router_line(
-    erased: Cut, audit: [u8; 32], settled: Option<Timestamp>, models: impl Iterator<Item = rtdb_value::id::Iid>,
+    erased: Cut, audit: [u8; 32], settled: Option<Timestamp>, models: impl Iterator<Item = rtdb_storage_encoding::id::Iid>,
 ) -> SurfaceLine {
     let mut hash = Sha256::new();
     hash.update(b"rtdb.purge.index-routers.v2");
@@ -775,7 +775,7 @@ mod tests {
         frames_destroyed_at: Option<Timestamp>, images_retired_at: Option<Timestamp>,
     ) -> PurgeFacts<'a> {
         PurgeFacts {
-            erased: Cut { basis: rtdb_value::coord::Cut::new([1; 16], 7), system_time: Timestamp(10) },
+            erased: Cut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 7), system_time: Timestamp(10) },
             databases: vec![DatabaseId([1; 16]), DatabaseId([2; 16])], backups: 0, pages: 0, derived: 0, sections: 0,
             settled: Some(Timestamp(80)), audited: none, routers, routers_at: None, kept_totals: BTreeSet::new(),
             durable: Some(DurablePurge {

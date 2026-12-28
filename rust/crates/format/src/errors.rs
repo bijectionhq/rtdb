@@ -244,7 +244,7 @@ mod tests {
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         assert_eq!(PageDirectory::decode("AAAA", |bytes| memory.reserve(bytes)).err().unwrap().code.detail, Some(damage));
         assert_eq!(PageZoneMap::decode_all(&mut &[0xff; PAGE_ZONE_MAP_LEN][..], 1).unwrap_err().code.detail, Some(damage));
-        assert_eq!(rtdb_value::hll::Hll::from_bytes(vec![0; 3]).unwrap_err().code.detail, Some(damage));
+        assert_eq!(rtdb_storage_encoding::hll::Hll::from_bytes(vec![0; 3]).unwrap_err().code.detail, Some(damage));
         assert_eq!(crate::bloom::BloomFilter::from_bytes(&[1, 2, 3]).unwrap_err().code.detail, Some(damage));
         assert_eq!(crate::trie::Bloom::from_bytes(&[1, 2, 3]).unwrap_err().code.detail, Some(damage));
         assert_eq!(crate::segment_bitmap::UnitSegmentBitmap::decode_from(&mut &[1][..]).unwrap_err().code.detail, Some(damage));

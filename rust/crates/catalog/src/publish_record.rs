@@ -1,6 +1,6 @@
 use prost::Message;
 use rtdb_format::{IID_PREFIX_BYTES, IidPrefixRange, trie::{FileClass, FileMeta}};
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::hash::Digest};
+use {rtdb_storage_encoding::coord::{Lsn, Version}, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::object::{ObjectName, ObjectRef}, rtdb_storage_encoding::hash::Digest};
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_keys::names::{LineageId, UnitSeal};
 use rtdb_unit_store::recovery_point::{Reached, Recorded};
@@ -26,14 +26,14 @@ pub fn sealed_under(seal: Option<(UnitSeal, u32)>) -> Option<publication::Sealed
 }
 
 impl publication::File {
-    pub fn cold_compartment(&self) -> Result<Option<rtdb_value::key_id::KeyId>> {
+    pub fn cold_compartment(&self) -> Result<Option<rtdb_storage_encoding::key_id::KeyId>> {
         use rtdb_keys::compartment::{cold_object_scope, compartment_keyring_id};
         let Some(raw) = &self.cold_unit else { return Ok(None) };
-        let unit = rtdb_value::key_id::KeyId(raw.as_slice().try_into()
+        let unit = rtdb_storage_encoding::key_id::KeyId(raw.as_slice().try_into()
             .map_err(|_| invalid_publication("Invalid cold unit digest"))?);
         let data = self.data.as_ref().ok_or_else(|| missing("compartment data"))?;
         let seal = data.sealed.as_ref().and_then(|sealed| sealed.seal()).ok_or_else(|| missing("compartment seal"))?;
-        let key = rtdb_value::object::published_object_key(data.checked_name("compartment data")?)?;
+        let key = rtdb_storage_encoding::object::published_object_key(data.checked_name("compartment data")?)?;
         let expected = compartment_keyring_id(seal.lineage, cold_object_scope(unit, &key));
         let metadata = self.metadata.as_ref().and_then(|object| object.sealed.as_ref()).and_then(|s| s.seal())
             .ok_or_else(|| missing("compartment metadata seal"))?;
@@ -244,7 +244,7 @@ impl From<ObjectName> for publication::ObjectName {
 #[cfg(test)]
 #[test]
 fn an_object_name_keeps_its_protobuf_storage_bytes() {
-    let name = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([0x42; 32]), seq: 42 };
+    let name = ObjectName { space: rtdb_storage_encoding::object::ObjectSpace::from_bytes([0x42; 32]), seq: 42 };
     let encoded = prost::Message::encode_to_vec(&publication::ObjectName::from(name));
     let golden = [0x0a, 0x20].into_iter().chain([0x42; 32]).chain([0x10, 0x2a]).collect::<Vec<_>>();
     assert_eq!(encoded, golden);
@@ -257,7 +257,7 @@ impl TryFrom<publication::ObjectName> for ObjectName {
 
     fn try_from(wire: publication::ObjectName) -> Result<Self> {
         Ok(Self {
-            space: rtdb_value::object::ObjectSpace::from_bytes(digest(wire.database_id, "object name database id")?),
+            space: rtdb_storage_encoding::object::ObjectSpace::from_bytes(digest(wire.database_id, "object name database id")?),
             seq: wire.sequence.ok_or_else(|| missing("object name sequence"))?,
         })
     }
@@ -719,7 +719,7 @@ impl ColdReplacement {
     }
 
     fn check_retirement_shape(manifest: &crate::ColdManifest, summary: &crate::ColdManifestSummary, p: &Publication) -> Result<()> {
-        let inputs = p.inputs.iter().copied().map(rtdb_value::object::published_object_key)
+        let inputs = p.inputs.iter().copied().map(rtdb_storage_encoding::object::published_object_key)
             .collect::<Result<std::collections::BTreeSet<_>>>()?;
         let keys_match = manifest.entries.iter().map(|run| run.data_key.as_str().to_owned()).collect::<std::collections::BTreeSet<_>>() == inputs;
         let erases_consistent = manifest.entries.iter().all(|run| run.erase_settled_through == summary.erase_settled_through
@@ -1363,7 +1363,7 @@ fn has_data_fields(p: &Publication) -> bool {
 
 fn publication_object_key(field: &Option<String>, what: &str) -> Result<rtdb_blob::key::ObjectKey> {
     let key = rtdb_blob::key::ObjectKey::new(field.clone().ok_or_else(|| missing(what))?)?;
-    key.as_str().parse::<rtdb_value::object::PhysicalObjectName>()
+    key.as_str().parse::<rtdb_storage_encoding::object::PhysicalObjectName>()
         .map_err(|_| invalid_publication("A cold manifest must name a publication object"))?;
     Ok(key)
 }
@@ -1424,7 +1424,7 @@ impl TryFrom<&proto::Publication> for Publication {
 
 fn physical_key(object: &publication::PhysicalObject) -> Result<rtdb_blob::key::ObjectKey> {
     let name = object.name.clone().ok_or_else(|| missing("physical dependency name"))?;
-    Ok(rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name.try_into()?)?)?)
+    Ok(rtdb_blob::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name.try_into()?)?)?)
 }
 
 fn digest(bytes: Option<Vec<u8>>, field: &str) -> Result<Digest> {
@@ -1447,7 +1447,7 @@ fn invalid_descriptor(error: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::id::Iid;
+    use rtdb_storage_encoding::id::Iid;
 
     #[test]
     fn a_cold_erase_settlement_waits_for_every_line_and_is_dated_by_the_latest() {
@@ -1511,7 +1511,7 @@ mod tests {
         );
     }
 
-    fn name(seq: u64) -> ObjectName { ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([3; 32]), seq } }
+    fn name(seq: u64) -> ObjectName { ObjectName { space: rtdb_storage_encoding::object::ObjectSpace::from_bytes([3; 32]), seq } }
 
     fn descriptor(seq: u64, key: TrieKey) -> publication::File {
         publication::File {
@@ -1528,7 +1528,7 @@ mod tests {
 
     #[test]
     fn a_file_with_an_unnamed_object_is_refused_rather_than_named_in_part() {
-        let whole = descriptor(7, TrieKey::l0(rtdb_value::coord::Version(4)).unwrap());
+        let whole = descriptor(7, TrieKey::l0(rtdb_storage_encoding::coord::Version(4)).unwrap());
         assert_eq!(whole.object_names().collect::<Vec<_>>(), [name(7), name(107)]);
         let mut unnamed = whole.clone();
         unnamed.metadata.as_mut().unwrap().name = None;
@@ -1544,8 +1544,8 @@ mod tests {
     fn outputs() -> Vec<publication::File> {
         let recency = rtdb_value::calendar::CivilDate::from_epoch_day(19_000).unwrap();
         vec![
-            descriptor(7, TrieKey::new(1, None, vec![], rtdb_value::coord::Version(4)).unwrap()),
-            descriptor(8, TrieKey::new(2, Some(recency), vec![3, 0], rtdb_value::coord::Version(4)).unwrap()),
+            descriptor(7, TrieKey::new(1, None, vec![], rtdb_storage_encoding::coord::Version(4)).unwrap()),
+            descriptor(8, TrieKey::new(2, Some(recency), vec![3, 0], rtdb_storage_encoding::coord::Version(4)).unwrap()),
         ]
     }
 
@@ -1608,7 +1608,7 @@ mod tests {
             summary: Some(publication::Summary {
                 metadata: Some(rtdb_format::trie::proto::TrieMetadata { row_count: Some(rows), ..Default::default() }), ..Default::default()
             }),
-            ..descriptor(seq, TrieKey::new(1, None, vec![], rtdb_value::coord::Version(4)).unwrap())
+            ..descriptor(seq, TrieKey::new(1, None, vec![], rtdb_storage_encoding::coord::Version(4)).unwrap())
         }
     }
 
@@ -1787,7 +1787,7 @@ mod tests {
         assert_eq!(decoded.derivations()[0].trie(), name(7));
         assert_eq!(decoded.derivations()[0].artefacts()[0].0, name(40));
 
-        let mut with_file = descriptor(7, TrieKey::l0(rtdb_value::coord::Version(1)).unwrap());
+        let mut with_file = descriptor(7, TrieKey::l0(rtdb_storage_encoding::coord::Version(1)).unwrap());
         with_file.artefacts.push(derived_file(40));
         assert_eq!(with_file.object_names().collect::<Vec<_>>(), vec![name(7), name(107), name(40)]);
     }

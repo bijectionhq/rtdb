@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use {rtdb_value::{coord::{Cut as Basis, TimedCut as Cut}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
+use {rtdb_storage_encoding::coord::{Cut as Basis, TimedCut as Cut}, rtdb_value::timestamp::Timestamp, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_typed_model::submit::Evidence;
 use crate::transaction_api::settlement::Outcome;
 #[cfg(verus_keep_ghost)]

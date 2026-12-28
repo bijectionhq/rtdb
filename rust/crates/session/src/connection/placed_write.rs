@@ -92,7 +92,7 @@ impl PlacedWrite {
             claim_reads: Arc::clone(batch.claim_reads()),
         };
         Ok(QueryBasis {
-            snapshot: rtdb_value::position::TimeBasis::default(), current_time: key.system_time.into(),
+            snapshot: rtdb_storage_encoding::position::TimeBasis::default(), current_time: key.system_time.into(),
             capture: Some(QueryCapture::Transaction(Arc::new(capture))),
             resume_token: None, await_floor: floor.and_then(|floor| floor.basis_for(&database.database_id())),
             snapshot_time: None, timezone, search_path,
@@ -148,8 +148,8 @@ pub(crate) async fn recorded_commit(
 ) -> Result<rtdb_tx_contract::receipt::Receipt> {
     let fingerprint = intent_fingerprint(operations, &fingerprinted(options.clone()), &database.memory)?;
     let writer = database.serving().write();
-    writer.require_recorded(key, namespace, rtdb_value::id::Place::Home, fingerprint, cancellation).await?;
-    let receipt = writer.tx_status_at(key, namespace, rtdb_value::id::Place::Home, cancellation).await?;
+    writer.require_recorded(key, namespace, rtdb_storage_encoding::id::Place::Home, fingerprint, cancellation).await?;
+    let receipt = writer.tx_status_at(key, namespace, rtdb_storage_encoding::id::Place::Home, cancellation).await?;
     crate::key_births::own_receipt(receipt, database.database_id())
 }
 

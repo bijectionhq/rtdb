@@ -4,7 +4,8 @@ use std::{collections::BTreeSet, future::pending, sync::Arc, time::Duration};
 use bijection_effects::{Monotonic, Tick};
 use futures::{FutureExt, future::select_all};
 use rtdb_client_api::CursorEnd;
-use rtdb_value::{coord::Version, error::Anomaly};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::error::Anomaly;
 
 use super::{Followed, FollowedPage, Follower};
 

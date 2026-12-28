@@ -222,7 +222,7 @@ fn admission_key(object: &ObjectKey) -> StorageResult<ObjectKey> {
 
 /// A pass tells a settled register by its listed size, which includes this tag, and does not read it. A later version whose
 /// tag has the same length must give no other state a body of one byte.
-const ADMISSION_REGISTER: &[u8] = rtdb_value::format_tag::named(b"rtdb/object-admission/v1\0");
+const ADMISSION_REGISTER: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/object-admission/v1\0");
 
 /// How many registers a pass reads at once.
 const ADMISSION_READS: usize = 16;
@@ -253,7 +253,7 @@ impl Admission {
 
     async fn read(store: &UnitStore, key: &ObjectKey) -> StorageResult<Option<(Self, Tag)>> {
         let Some((bytes, tag)) = store.get_tagged(key).await? else { return Ok(None); };
-        let bytes = rtdb_value::format_tag::body(ADMISSION_REGISTER, &bytes).ok_or_else(|| Error::ConflictingObject(key.to_string()))?;
+        let bytes = rtdb_storage_encoding::format_tag::body(ADMISSION_REGISTER, &bytes).ok_or_else(|| Error::ConflictingObject(key.to_string()))?;
         let state = Self::restore(bytes, |raw| std::str::from_utf8(raw).ok().map(str::to_owned))
             .ok_or_else(|| Error::ConflictingObject(key.to_string()))?;
         Ok(Some((state, tag)))
@@ -574,7 +574,7 @@ mod tests {
         ] {
             let register = home.join(&object).unwrap();
             let database = uuid::Uuid::nil();
-            let claimant = Claimant::LogTail { position: 1, projected: rtdb_value::coord::Version(0) };
+            let claimant = Claimant::LogTail { position: 1, projected: rtdb_storage_encoding::coord::Version(0) };
             let claim = ClaimName::encode(database, claimant, None, &object).unwrap();
             let name = ClaimName { database, claimant, ring: None, object: object.clone() };
             assert!(name.publish(&store).await.is_err());

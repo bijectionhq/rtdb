@@ -9,7 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_reclaim_ledger::{collection::CollectionRecords, held_answers::HeldAnswers};
 use rtdb_typed_model::recorded_answer::{is_recorded_body, recorded_erasure, AnswerErasure};
-use rtdb_value::{coord::TimedCut, error::Result, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::TimedCut;
+use rtdb_value::{error::Result, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::{plan::{Erased, Member, SourceCuts}, walks::Joins};
@@ -78,12 +79,12 @@ impl Collector {
                 .purge_matching(self.storage.store(), self.storage.object_retirement(), |address, body| {
                     retirement::retire(imaged, is_recorded_body(body), || {
                         let (cut, erasure) = readable_evidence(database, address.position, body)?;
-                        Some(source_cuts.bind(rtdb_value::coord::SpaceId::catalog(cut.basis.database)).map(|source| {
+                        Some(source_cuts.bind(rtdb_storage_encoding::coord::SpaceId::catalog(cut.basis.database)).map(|source| {
                             let subjects = source.subjects(erased.subjects);
                             erasure.intersects(
                                 |unit| erased.closed_units.contains(&unit.0),
                                 |table, version| subjects.slot(
-                                    table, rtdb_value::id::Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal,
+                                    table, rtdb_storage_encoding::id::Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal,
                                 ).is_some(),
                             )
                         }))

@@ -1,6 +1,6 @@
 //! cargo run --locked --release -p rtdb-format --example batch_probe
 use rtdb_format::matching_iid_rows;
-use rtdb_value::id::Iid;
+use rtdb_storage_encoding::id::Iid;
 use std::{hint::black_box, time::Instant};
 
 fn scalar(keys: &[[u8; 16]], probes: &[Iid]) -> Vec<(usize, usize)> {

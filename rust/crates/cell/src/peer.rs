@@ -81,7 +81,7 @@ struct AdapterOpen {
 }
 
 use rtdb_store::register::{Db, Pool};
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 
 /// Parses a catalog name back into a database id.
 pub fn parse_db_id(text: &str) -> Result<DatabaseId> {
@@ -804,7 +804,7 @@ mod tests {
     fn receipt_birth_binding_is_only_a_live_pool_to_control_request() {
         use rtdb_cell_registers::records::ReceiptBirth;
         use rtdb_domain::{names::CellName, tenant::PrincipalIdentity};
-        use rtdb_value::id::Place;
+        use rtdb_storage_encoding::id::Place;
 
         let account = KeyCaller::Account(PrincipalIdentity::Local {
             realm: CellName::try_from("cell-a".to_owned()).unwrap(), subject: "ada".into(),

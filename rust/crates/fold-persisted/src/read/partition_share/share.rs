@@ -5,7 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::id::{Iid, PlacementClass};
+use rtdb_storage_encoding::id::{Iid, PlacementClass};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

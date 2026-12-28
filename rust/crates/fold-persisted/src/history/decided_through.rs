@@ -6,7 +6,8 @@
 //! such a parent from one that a client wrote to when the log behind the cut is gone.
 
 use rtdb_history::SectionFamily;
-use rtdb_value::{coord::Version, error::Result, schema::{Schema, SchemaId}};
+use rtdb_storage_encoding::{coord::Version, schema::{Schema, SchemaId}};
+use rtdb_value::error::Result;
 
 use super::{IndexHead, snapshots::{invalid, unread}};
 use crate::schemas::{DECIDED_THROUGH_ID, DECIDED_THROUGH_NAME};
@@ -45,7 +46,8 @@ impl IndexHead {
 #[cfg(test)]
 mod tests {
     use rtdb_history::Entry;
-    use rtdb_value::{coord::{Cut, TimedCut}, schema::Framed, timestamp::Timestamp};
+    use rtdb_storage_encoding::{coord::{Cut, TimedCut}, schema::Framed};
+    use rtdb_value::timestamp::Timestamp;
 
     use super::*;
     use crate::{catalog::roots::base_inventory, history::DbHead, sections::{HistoryPinReleased, HistoryWindow}};

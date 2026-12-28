@@ -3,7 +3,8 @@ use std::collections::VecDeque;
 use super::*;
 use crate::maintenance::due_kind::FAILING_AFTER;
 use crate::maintenance::due_queue::RefusedDatabases;
-use rtdb_value::{coord::Lsn, id::TableRef};
+use rtdb_storage_encoding::coord::Lsn;
+use rtdb_value::id::TableRef;
 
 struct MockExecutor {
     head: Mutex<HeadFireState>,

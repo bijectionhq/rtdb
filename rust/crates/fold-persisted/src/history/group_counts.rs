@@ -176,11 +176,11 @@ pub fn keeps_group_counts(previous: Option<&BranchTable>, next: &BranchTable, co
 mod tests {
     use std::collections::BTreeMap;
 
-    use rtdb_value::coord::Cut as Basis;
+    use rtdb_storage_encoding::coord::Cut as Basis;
 
     use super::*;
     use crate::{history::DbHead, meta::GroupedCount};
-    use rtdb_value::coord::TimedCut as Cut;
+    use rtdb_storage_encoding::coord::TimedCut as Cut;
 
     const DATABASE_ID: [u8; 16] = [3; 16];
 

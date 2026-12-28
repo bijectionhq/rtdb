@@ -12,7 +12,8 @@ use std::{
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_value::{position::PhysicalObjectVersion, timestamp::Timestamp};
+use rtdb_storage_encoding::position::PhysicalObjectVersion;
+use rtdb_value::timestamp::Timestamp;
 
 use crate::{
     error::Result,

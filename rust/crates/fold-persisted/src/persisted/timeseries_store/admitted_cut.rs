@@ -11,7 +11,7 @@
 use super::SlotEnd;
 #[cfg(verus_keep_ghost)]
 use rtdb_domain::cut_selection::cut_retired_spec;
-use {rtdb_value::coord::Version, rtdb_domain::cut_selection::cut_retired};
+use {rtdb_storage_encoding::coord::Version, rtdb_domain::cut_selection::cut_retired};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -10,9 +10,10 @@ use rtdb_index::{activation_step, generation::{RouterGeneration, RouterGeneratio
 use rtdb_fold_persisted::{HeadState, erasure::masked_router_sections, index::{Repair, SectionDerivation, declarations_at, derive::version_of, repaired_sections_at, section_coverage, sql::SqlDerivation, visit_sections}, persisted::{ReadKey, first_surviving_version_at_or_after, prefetch}};
 use rtdb_catalog::Admission;
 use rtdb_format::{event::{StoredEvent, StoredOperation}, vector_index_spec::{VECTOR_KIND, routing_components}};
-use rtdb_value::index_key::split_ordered_place;
+use rtdb_storage_encoding::index_key::split_ordered_component;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp, value::Value as StoredValue};
+use rtdb_storage_encoding::{coord::{Cut, TimedCut, Version}, id::Iid};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, value::Value as StoredValue};
 use sha2::{Digest, Sha256};
 
 use super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions}, routers::{RouterCalibrationCommit, RouterChange, RouterCommit, RouterSample, RouterTraining}};
@@ -20,7 +21,7 @@ use rtdb_fold_persisted::router_rows::{committed_routers, decode_generation, rou
 use rtdb_index::generation::{router_generations_table, router_models_table};
 use rtdb_index::{router::{invalid_record as invalid_router_record, CommittedRouter, MAX_CALIBRATION_SAMPLE, RouterCalibration}, derive::sliced_entry_key};
 use rtdb_typed_model::{filter::ValidSelect, index_projection::section_keys, model::{Defined, UNITS, Value}};
-use {rtdb_value::key_id::KeyId, crate::record_effect::whole_table};
+use {rtdb_storage_encoding::key_id::KeyId, crate::record_effect::whole_table};
 
 use rtdb_index::{projection::{Kind, SQL_VECTOR_EXCEPTIONS, vector_flat_range}, router::FLAT_POPULATION, section::{EraseMask, IndexRead, Section, SectionKey, ValidSlice}};
 #[path = "router_maintenance_step.rs"]
@@ -122,7 +123,7 @@ impl RouterPlaces {
 #[derive(Default)]
 pub struct RouterProgress {
     /// The restore under which it was read. Another one can undo a calibration, and the models are then read again.
-    restored: Option<rtdb_value::coord::Version>,
+    restored: Option<rtdb_storage_encoding::coord::Version>,
     /// Whether each generation still serves its place.
     read: BTreeMap<RouterGenerationId, bool>,
 }
@@ -192,7 +193,7 @@ impl VectorIndexes {
 /// The generation and projection whose exact cohort the owner will hold at activation.
 pub struct CalibrationTarget {
     router: CommittedRouter,
-    activated_at: rtdb_value::coord::Version,
+    activated_at: rtdb_storage_encoding::coord::Version,
     source: CalibrationSource,
     column: String,
 }
@@ -259,7 +260,7 @@ fn sql_vectors<'a>(head: &HeadState) -> Result<Vec<VectorProjection<'a>>> {
 }
 
 impl CalibrationTarget {
-    pub fn activation(&self) -> rtdb_value::coord::Version {
+    pub fn activation(&self) -> rtdb_storage_encoding::coord::Version {
         self.activated_at
     }
 
@@ -608,7 +609,7 @@ async fn lifecycles(head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<Me
 /// The place of an entry of the flat section, which a training groups by. SQL nulls and residual values share that section and
 /// have no training coordinates.
 fn training_place(key: &[u8]) -> Result<Option<Vec<u8>>> {
-    let (place, body) = sliced_entry_key(key).and_then(split_ordered_place).ok_or_else(invalid_router_record)?;
+    let (place, body) = sliced_entry_key(key).and_then(split_ordered_component).ok_or_else(invalid_router_record)?;
     let generation = body.first_chunk::<8>().copied().map(u64::from_be_bytes).ok_or_else(invalid_router_record)?;
     match step::entry_kind(generation, SQL_VECTOR_EXCEPTIONS) {
         EntryKind::Vector => Ok(Some(place)),
@@ -618,7 +619,7 @@ fn training_place(key: &[u8]) -> Result<Option<Vec<u8>>> {
 }
 
 fn activation_retired(
-    head: &HeadState, router: &CommittedRouter, at: rtdb_value::coord::Version,
+    head: &HeadState, router: &CommittedRouter, at: rtdb_storage_encoding::coord::Version,
 ) -> bool {
     step::activation_lost(router.lifecycle_time.0, head.catalog().fold().read_floor().0, at.0, head.meta.floor_version().0)
 }
@@ -699,7 +700,7 @@ impl SampleImage<'_> {
             }
             Self::Sql => {
                 let components = stored.get(column).and_then(routing_components).ok_or_else(invalid_router_record)?;
-                let units = rtdb_value::key_id::attached(stored.get(UNITS), |unit| KeyId::of(unit).0)
+                let units = rtdb_storage_encoding::key_id::attached(stored.get(UNITS), |unit| KeyId::of(unit).0)
                     .ok_or_else(invalid_router_record)?.into_iter().collect();
                 Ok((components, units))
             }

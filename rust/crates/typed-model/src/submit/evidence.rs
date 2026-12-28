@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::hash::Digest;
+use rtdb_storage_encoding::hash::Digest;
 use crate::submit::{AddResult, Head, Refusal};
 
 /// What a transaction receipt says of an adapter submission beyond its cut.

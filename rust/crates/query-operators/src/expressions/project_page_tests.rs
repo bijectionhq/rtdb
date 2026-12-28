@@ -47,7 +47,8 @@ fn invalid_pattern() -> Expr {
 
 #[tokio::test]
 async fn pending_filter_rows_hide_the_suffix_and_projection_forgets_its_iid() {
-    use rtdb_value::{id::Iid, order::{Direction, OrderBound, OrderKey}};
+    use rtdb_storage_encoding::{id::Iid, order::OrderBound};
+    use rtdb_value::order::{Direction, OrderKey};
 
     struct Suffix(OrderBound);
     #[async_trait]

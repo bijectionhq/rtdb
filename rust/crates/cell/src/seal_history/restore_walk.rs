@@ -10,7 +10,7 @@ use rtdb_history::basis::{RestoreBoundary, RestoreStep};
 use rtdb_frame_evidence::frame_header::RestoredControlFields;
 #[cfg(verus_keep_ghost)]
 use rtdb_frame_evidence::frame_header::restored::{caps, decided, extend, linked, remains};
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

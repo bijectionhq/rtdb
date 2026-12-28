@@ -2,12 +2,13 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_erasure::settlement::{CommittedErase, ErasureRecords, KeptErase, RetiredErase};
 use rtdb_log::sealed_frame::SealedFrame;
-use {rtdb_value::hash::Digest, rtdb_domain::scope::DecisionScope};
+use {rtdb_storage_encoding::hash::Digest, rtdb_domain::scope::DecisionScope};
 use rtdb_tx_contract::adapter::AdapterSubmitOptions;
 use rtdb_tx_contract::receipt::Receipt;
 
 use {
-    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::TimedCut as Cut},
+    rtdb_storage_encoding::coord::TimedCut as Cut,
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
     rtdb_typed_model::submit::{AdapterHandoff, AdapterReceipt, AdapterWriter, Submit},
     rtdb_log::writer_seal::WriterSeal,
 };
@@ -66,7 +67,7 @@ impl DatabaseHandle {
     /// issuer can have ended, so nobody else answers. `None` where nothing that is kept speaks for the erase, or where the
     /// ancestry can not be proved to whoever asked: an answer in another database's name needs that proof.
     pub(crate) async fn inherited_erase(
-        &self, issuer: rtdb_value::coord::DatabaseId, position: u64, ordinal: Option<u32>,
+        &self, issuer: rtdb_storage_encoding::coord::DatabaseId, position: u64, ordinal: Option<u32>,
     ) -> Result<Option<InheritedErase>> {
         let site = self.writes.erase_site().await?;
         let records = ErasureRecords::new(&site.store, &site.domain, issuer.uuid(), site.masking_marks());
@@ -76,7 +77,7 @@ impl DatabaseHandle {
 
     /// What `records`, those of `issuer`, still say of its erase at `position`.
     async fn kept_state(
-        site: &rtdb_writer::EraseSite, records: &ErasureRecords<'_>, issuer: rtdb_value::coord::DatabaseId, position: u64,
+        site: &rtdb_writer::EraseSite, records: &ErasureRecords<'_>, issuer: rtdb_storage_encoding::coord::DatabaseId, position: u64,
         ordinal: Option<u32>,
     ) -> Result<Option<rtdb_typed_model::purge::ErasureState>> {
         match records.kept(position).await? {
@@ -93,9 +94,9 @@ impl DatabaseHandle {
     /// The state of the erase that `issuer` has an entry for at `position`. The entry can go between two reads. What is left
     /// then speaks for the erase.
     async fn entry_state(
-        site: &rtdb_writer::EraseSite, records: &ErasureRecords<'_>, issuer: rtdb_value::coord::DatabaseId, position: u64,
+        site: &rtdb_writer::EraseSite, records: &ErasureRecords<'_>, issuer: rtdb_storage_encoding::coord::DatabaseId, position: u64,
     ) -> Result<Option<rtdb_typed_model::purge::ErasureState>> {
-        let erased = rtdb_value::coord::Cut::new(issuer.0, position);
+        let erased = rtdb_storage_encoding::coord::Cut::new(issuer.0, position);
         // No pin of this head is one that the issuer took.
         let error = match Self::live_erase_status(site, records, erased, |_| 0).await {
             Ok(state) => return Ok(Some(state)),
@@ -216,7 +217,7 @@ impl DatabaseHandle {
     /// A position that this database inherited belongs to an erase of an ancestor. The state then names that one as the issuer.
     /// Where nothing kept speaks for the erase, the refusal is `ERASE_ISSUED_BY_ANCESTOR`. It never says that no erase was recorded.
     pub async fn erase_status(
-        &self, erased: rtdb_value::coord::Cut, head: &rtdb_adapter_feeds::read_capture::UnopenedHead,
+        &self, erased: rtdb_storage_encoding::coord::Cut, head: &rtdb_adapter_feeds::read_capture::UnopenedHead,
     ) -> Result<rtdb_typed_model::purge::ErasureState> {
         let site = self.writes.erase_site().await?;
         let records = erasure_records(&site);
@@ -251,10 +252,10 @@ impl DatabaseHandle {
 
     /// The state of the erase at `erased` from the records of its issuer, which is the database of `site` or an ancestor of it.
     async fn live_erase_status(
-        site: &rtdb_writer::EraseSite, records: &ErasureRecords<'_>, erased: rtdb_value::coord::Cut,
+        site: &rtdb_writer::EraseSite, records: &ErasureRecords<'_>, erased: rtdb_storage_encoding::coord::Cut,
         backups: impl FnOnce(Timestamp) -> u64,
     ) -> Result<rtdb_typed_model::purge::ErasureState> {
-        let issuer = rtdb_value::coord::DatabaseId(erased.database_id()).uuid();
+        let issuer = rtdb_storage_encoding::coord::DatabaseId(erased.database_id()).uuid();
         let committed = records.committed(erased.position()).await?.ok_or_else(||
             Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is published at this position"))?;
         let dues = site.erase_dues();

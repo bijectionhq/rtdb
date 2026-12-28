@@ -13,7 +13,7 @@ use rtdb_fold_persisted::said_limits::{key_bound, key_bound_message, valid_at, v
 #[cfg(all(verus_keep_ghost, tx_area))]
 use rtdb_fold_persisted::said_limits::{bound_says as key_says, time_says};
 use rtdb_typed_model::submit::Instant;
-use rtdb_value::reach::{reach, Reach};
+use rtdb_storage_encoding::reach::{reach, Reach};
 
 #[cfg(all(verus_keep_ghost, tx_area))]
 use crate::contract as rtdb_tx_contract;
@@ -88,7 +88,7 @@ fn bound(wire: Option<RetractBound>) -> Option<Reach<Instant>> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures rtdb_value::reach::says(bound_says(Some(out)), limit)))]
+#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures rtdb_storage_encoding::reach::says(bound_says(Some(out)), limit)))]
 pub(crate) fn bound_message(limit: Option<Instant>) -> RetractBound {
     RetractBound {
         kind: Some(match reach(limit) {

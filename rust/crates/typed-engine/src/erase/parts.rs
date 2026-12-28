@@ -113,7 +113,7 @@ mod tests {
 
     fn erase(id: &[u8], versions: usize) -> Write {
         let versions = (0..versions).map(|at| VersionAt { system_from: Timestamp(at as i64), version: at as u64, ordinal: 0 }).collect();
-        Write::Erase { table: docs(), key: rtdb_value::place::row_key(b"p", id), permit: [7; 32], units: [b"gone".to_vec()].into(), versions, ends_visible: true, expiries: BTreeSet::new() }
+        Write::Erase { table: docs(), key: rtdb_storage_encoding::row_key::row_key(b"p", id), permit: [7; 32], units: [b"gone".to_vec()].into(), versions, ends_visible: true, expiries: BTreeSet::new() }
     }
 
     fn put(id: &[u8]) -> Write {
@@ -125,7 +125,7 @@ mod tests {
     #[test]
     fn a_batch_leaves_rows_to_later_records_only_past_the_budget() {
         let whole = vec![put(b"kept"), erase(b"a", 2), erase(b"b", 1)];
-        let (none, a) = (|_: &TableName, _: &[u8]| 0, rtdb_value::place::row_key(b"p", b"a"));
+        let (none, a) = (|_: &TableName, _: &[u8]| 0, rtdb_storage_encoding::row_key::row_key(b"p", b"a"));
         let size: u64 = whole.iter().map(bytes).sum();
         let mut writes = whole.clone();
         assert_eq!(leave(&mut writes, [], size, none), None);
@@ -146,7 +146,7 @@ mod tests {
         assert_eq!(writes, [put(b"first"), erase(b"again", 1), put(b"again"), put(b"last")]);
         assert_eq!(starts, [0, 1, 2, 3, 4]);
         assert!(names_only_changed(&writes));
-        assert!(left.contains(&docs().table_ref(), &rtdb_value::place::row_key(b"p", b"a")));
-        assert!(!left.contains(&docs().table_ref(), &rtdb_value::place::row_key(b"p", b"again")));
+        assert!(left.contains(&docs().table_ref(), &rtdb_storage_encoding::row_key::row_key(b"p", b"a")));
+        assert!(!left.contains(&docs().table_ref(), &rtdb_storage_encoding::row_key::row_key(b"p", b"again")));
     }
 }

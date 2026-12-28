@@ -20,7 +20,7 @@ use std::sync::Arc;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_registers::standing::errors::STANDING_STATE;
 use rtdb_store::register::{Db, Pool};
-use rtdb_value::coord::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_value::error::{Anomaly, Result};
 use super::{ActDispatch, LifecycleActs, PostSealRecord, TerminalSeal};
 use rtdb_fold_persisted::obligations::Disposition;

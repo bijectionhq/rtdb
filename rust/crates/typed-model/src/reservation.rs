@@ -13,7 +13,8 @@ use bincode::Options;
 use rtdb_index::section::{IndexDelta, SectionKey, Sign, SignedEntry};
 use rtdb_index_witness::{footprint::{Effect, Use}, touch::{Asked, touches}, witness::DerivedFootprint};
 use serde::{Deserialize, Serialize};
-use rtdb_value::{codec::{CanonicalCodec, image}, hash::Digest, id::TableRef, index_key::{KeyRange, KeySpan, prefix_range}, timestamp::Timestamp};
+use rtdb_storage_encoding::{hash::Digest, index_key::{KeyRange, KeySpan, prefix_range}};
+use rtdb_value::{codec::{CanonicalCodec, image}, id::TableRef, timestamp::Timestamp};
 
 use crate::{filter::Predicate, model::TableName, submit::TableChanges, summary_witness::SummaryWitness};
 
@@ -246,7 +247,7 @@ mod tests {
             id: vec![1], place: b"a".to_vec(), valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
             columns: [("shape".into(), Value::Geometry(vec![0]))].into(),
         };
-        let change = TableChanges { images: vec![(rtdb_value::coord::Version(1), row)], ..Default::default() };
+        let change = TableChanges { images: vec![(rtdb_storage_encoding::coord::Version(1), row)], ..Default::default() };
         let changes = BTreeMap::from([(predicate.table.clone(), change)]);
         for held in [
             Footprint::Predicate(predicate.clone()),
@@ -278,17 +279,17 @@ mod tests {
     #[test]
     fn a_reservation_ignores_the_withdrawal_of_a_posting_expired_when_its_guard_read() {
         use rtdb_index::projection::VersionId;
-        use rtdb_value::index_key::ordered_place;
+        use rtdb_storage_encoding::index_key::ordered_component;
 
         let predicate = footprint(b"a").predicate().clone();
         let section = SectionKey { table: predicate.table.table_ref(), identity: [3; 32], generation: 1 };
-        let ranges = || DerivedFootprint::ranges(section.clone(), vec![prefix_range(ordered_place(b"a"))]);
+        let ranges = || DerivedFootprint::ranges(section.clone(), vec![prefix_range(ordered_component(b"a"))]);
         let check = |dependency| Check { rivals: vec![Rival {
             sequence: 1, lapse: Timestamp(10), footprint: vec![Footprint::Signed { predicate: predicate.clone(), dependency }],
         }], ..Check::default() };
         let sweep = |expires: i64| {
             let version = VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: 0 };
-            let mut key = ordered_place(b"a");
+            let mut key = ordered_component(b"a");
             version.encode(&mut key);
             key.extend(i64::MIN.to_be_bytes());
             key.extend(i64::MAX.to_be_bytes());
@@ -335,7 +336,7 @@ mod tests {
     fn a_commit_that_changes_a_footprint_of_any_shape_changes_it_widened() {
         use rtdb_index::projection::VersionId;
         use rtdb_index_witness::witness::MembershipRange;
-        use rtdb_value::{coord::Version, index_key::{FieldValue, ordered_field, ordered_place}};
+        use rtdb_storage_encoding::{coord::Version, index_key::{FieldValue, ordered_field, ordered_component}};
 
         let items = footprint(b"a").predicate().clone();
         let registry = TableRef::new("app", "registry");
@@ -346,13 +347,13 @@ mod tests {
             payload: Vec::new(), summary: rtdb_index::section::Summary { rows: 1, ..Default::default() },
         };
         let member = || {
-            let mut key = ordered_place(b"registry");
+            let mut key = ordered_component(b"registry");
             assert!(ordered_field(&FieldValue::Binary(b"team\0ada"), &mut key));
             key
         };
-        let range = || vec![prefix_range(ordered_place(b"a"))];
+        let range = || vec![prefix_range(ordered_component(b"a"))];
         let membership = || MembershipRange {
-            section: members.clone(), range: prefix_range(ordered_place(b"registry")), place: b"registry".to_vec(),
+            section: members.clone(), range: prefix_range(ordered_component(b"registry")), place: b"registry".to_vec(),
             family: b"team".to_vec(), arity: 1, member_column: 0, valid: None,
         };
         let changed_whole = |table: &TableRef| BTreeMap::from([(TableName::new(&table.schema, &table.table).unwrap(),
@@ -361,12 +362,12 @@ mod tests {
         let registered = || DerivedFootprint::rows(BTreeSet::new(), None).with_membership(membership());
         type Commit = (BTreeMap<TableName, TableChanges>, IndexDelta);
         let shapes: Vec<(&str, DerivedFootprint<SummaryWitness>, Commit)> = vec![
-            ("ranges", DerivedFootprint::ranges(own.clone(), range()), posted(&own, ordered_place(b"a"))),
-            ("exact vector", DerivedFootprint::exact_vector_ranges(own.clone(), range()), posted(&own, ordered_place(b"a"))),
+            ("ranges", DerivedFootprint::ranges(own.clone(), range()), posted(&own, ordered_component(b"a"))),
+            ("exact vector", DerivedFootprint::exact_vector_ranges(own.clone(), range()), posted(&own, ordered_component(b"a"))),
             ("summary", DerivedFootprint::summary(own.clone(), range(), SummaryWitness::Count { covered: None, count: 0, contributors: Default::default() }),
-                posted(&own, ordered_place(b"a"))),
+                posted(&own, ordered_component(b"a"))),
             ("places", DerivedFootprint::new([(own.clone(), [b"a".to_vec()].into())].into(),
-                rtdb_index_witness::footprint::Footprint::keys(range())), posted(&own, ordered_place(b"a"))),
+                rtdb_index_witness::footprint::Footprint::keys(range())), posted(&own, ordered_component(b"a"))),
             ("registry entry", registered(), posted(&members, member())),
             ("registry table", registered(), (changed_whole(&registry), IndexDelta::new())),
             ("rows", DerivedFootprint::rows([b"a".to_vec()].into(), None), (changed_whole(&own.table), IndexDelta::new())),
@@ -380,7 +381,7 @@ mod tests {
             let wide = Footprint::widened(&held);
             assert!(changed(&held, &commit), "{shape}: the commit changes the original");
             assert!(changed(&wide, &commit), "{shape}: the commit changes the widened one");
-            assert!(!changed(&wide, &posted(&away, ordered_place(b"a"))), "{shape}: another table is free");
+            assert!(!changed(&wide, &posted(&away, ordered_component(b"a"))), "{shape}: another table is free");
         }
     }
 

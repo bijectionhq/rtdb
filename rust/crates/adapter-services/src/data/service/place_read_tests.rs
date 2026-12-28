@@ -23,7 +23,8 @@ use rtdb_typed_model::{
     submit::{Mutation, PutRow, Submit, Term},
 };
 use rtdb_domain::scope::ScopeGrant;
-use rtdb_value::{coord::LogId, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::LogId;
+use rtdb_value::timestamp::Timestamp;
 use tokio_util::sync::CancellationToken;
 use tonic::body::Body;
 use tower::Service;

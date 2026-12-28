@@ -201,12 +201,8 @@ mod tests {
     use rtdb_format::table_keys::TrieKey;
     use rtdb_reclaim::BirthReference;
 
-    use rtdb_value::{
-        calendar::CivilDate,
-        id::TableRef,
-        coord::{Cut as Basis, Lsn, SpaceId, TimedCut, Version},
-        timestamp::Timestamp,
-    };
+    use rtdb_storage_encoding::coord::{Cut as Basis, Lsn, SpaceId, TimedCut, Version};
+    use rtdb_value::{calendar::CivilDate, id::TableRef, timestamp::Timestamp};
 
     use super::*;
 

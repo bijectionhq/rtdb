@@ -9,7 +9,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
 
 use rtdb_unit_store::{lineage, lineage::lineage};
 use rtdb_catalog::proto::publication;
-use rtdb_value::object::published_object_key;
+use rtdb_storage_encoding::object::published_object_key;
 use rtdb_catalog::CatalogTrie;
 use rtdb_catalog::page_names::database_id;
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, CatalogFile, TableTries}, history::DbHead, persisted::HeldVersions};
@@ -18,12 +18,13 @@ use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold_core::{erasure::{EraseMark, ErasedSubjects, dependency}, temporal::time_map::receipts_table};
 use rtdb_index::generation::{router_models_table, router_section_identity};
 use rtdb_domain::typed_tables::untyped_may_write;
-use rtdb_value::key_id::KeyId;
+use rtdb_storage_encoding::key_id::KeyId;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::{Lsn, SpaceId, Version}},
-    rtdb_value::object::ObjectName,
+    rtdb_storage_encoding::coord::{Lsn, SpaceId, Version},
+    rtdb_value::{error::{Anomaly, Result}, id::TableRef},
+    rtdb_storage_encoding::object::ObjectName,
 };
 #[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
@@ -49,7 +50,7 @@ mod search_step;
 pub(super) struct Member {
     pub(super) database: Uuid,
     /// The newest root, which `catalog` installs.
-    root: rtdb_value::object::ObjectRef,
+    root: rtdb_storage_encoding::object::ObjectRef,
     pub(super) catalog: Arc<BoundedCatalog>,
     /// The through of the root `catalog` installs, which coverage is recorded against.
     pub(super) through: Lsn,
@@ -320,7 +321,7 @@ impl Erased<'_> {
             let posting = rtdb_domain::typed_tables::is_units(table);
             let rows = rtdb_typed_model::model::TableName::new(&table.schema, &table.table).is_some();
             // A restore undoes no receipt, and each is searched in every root anyway.
-            if !plan_w34_step::is_searched(rtdb_value::id::survives_restore(table), posting, rows) { continue; }
+            if !plan_w34_step::is_searched(rtdb_storage_encoding::id::survives_restore(table), posting, rows) { continue; }
             let shown_from = plan_w34_step::shown_from(posting, head.shown_now(table));
             if !restored && shown_from == 0 { continue; }
             let tries = catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?;
@@ -597,7 +598,7 @@ fn keys_among<'a>(
 
 /// The catalog root that `image` of `database` opens, the position that it reaches in the log of `database`, and the ancestor whose catalog a birth root
 /// names. An empty database opens none.
-fn opened_by(database: Uuid, image: ColdRoot) -> Option<(rtdb_value::object::ObjectRef, Lsn, Option<Uuid>)> {
+fn opened_by(database: Uuid, image: ColdRoot) -> Option<(rtdb_storage_encoding::object::ObjectRef, Lsn, Option<Uuid>)> {
     use plan_w34_step::{BornOn, continues_owner};
     match image {
         ColdRoot::Root(root) => Some((root_ref(database, root.root_publish.through, root.root_publish.root), root.root_publish.through, None)),
@@ -848,7 +849,7 @@ pub(super) fn keep_below(found: &mut HeldVersions, below: u64) {
 
 /// Extend the ledger's selection for this file view alone.
 pub(super) fn held_subjects(
-    subjects: &ErasedSubjects, table: &TableRef, versions: &BTreeMap<rtdb_value::id::Iid, BTreeSet<rtdb_fold_core::erasure::EraseMark>>,
+    subjects: &ErasedSubjects, table: &TableRef, versions: &BTreeMap<rtdb_storage_encoding::id::Iid, BTreeSet<rtdb_fold_core::erasure::EraseMark>>,
 ) -> ErasedSubjects {
     let mut table_versions = subjects.versions_of(table).cloned().unwrap_or_default();
     for (iid, versions) in versions {
@@ -1262,7 +1263,7 @@ async fn reach_tables(catalog: &BoundedCatalog, tables: &[TableRef], reached: &m
 #[cfg(test)]
 mod tests {
     use rtdb_format::trie::proto::{ArtefactRecord, TemporalMetadata, TrieMetadata};
-    use {rtdb_value::id::Iid, rtdb_value::object::ObjectName};
+    use {rtdb_storage_encoding::id::Iid, rtdb_storage_encoding::object::ObjectName};
 
     use super::*;
 
@@ -1495,7 +1496,7 @@ mod tests {
 
     fn object_name(seq: u64) -> ObjectName {
         ObjectName {
-            space: rtdb_value::object::ObjectSpace::producer(Uuid::from_u128(0x00000000_0000_4000_8000_000000000001)),
+            space: rtdb_storage_encoding::object::ObjectSpace::producer(Uuid::from_u128(0x00000000_0000_4000_8000_000000000001)),
             seq,
         }
     }

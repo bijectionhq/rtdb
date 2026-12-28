@@ -6,7 +6,7 @@ use rtdb_typed_model::{
     model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
     submit::{EraseUnits, HistoryWindow, Instant, Mutation, PutRow, Submit, Term, UniqueCondition},
 };
-use {rtdb_value::{coord::{DatabaseId, LogId}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
+use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_value::timestamp::Timestamp, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_wire::status::Status;
 
 use crate::{carried, status::field_refused};
@@ -232,7 +232,7 @@ fn units_to_wire(units: &BTreeSet<Vec<u8>>) -> Vec<Bytes> {
 fn row_id(table: &TableName, place: &[u8], id: &[u8]) -> proto::RowId {
     proto::RowId {
         table: Some(table_to_wire(table)),
-        primary_key: rtdb_value::place::row_key(place, id).into(),
+        primary_key: rtdb_storage_encoding::row_key::row_key(place, id).into(),
     }
 }
 

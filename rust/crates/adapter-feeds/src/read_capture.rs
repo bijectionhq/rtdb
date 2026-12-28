@@ -16,7 +16,7 @@ use crate::read_capture_step::{
     needs_left_rows_reload, needs_residency_load, pin_precedes_time,
     residency_within_budget,
 };
-use {rtdb_domain::cut_selection::FloorHeld, rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, ordered::StructFields, id::TableRef, coord::{Cut as Basis, TimedCut as Cut, Version}}};
+use {rtdb_domain::cut_selection::FloorHeld, rtdb_storage_encoding::coord::{Cut as Basis, TimedCut as Cut, Version}, rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, ordered::StructFields, id::TableRef}};
 
 /// A held head from which statements load their tables at the selected cut.
 #[derive(Clone, Debug)]
@@ -147,7 +147,7 @@ impl UnopenedHead {
 }
 
 impl EraseBasis for UnopenedHead {
-    fn erase_head(&self) -> (rtdb_value::coord::Cut, Option<rtdb_value::coord::Version>) { self.0.erase_head() }
+    fn erase_head(&self) -> (rtdb_storage_encoding::coord::Cut, Option<rtdb_storage_encoding::coord::Version>) { self.0.erase_head() }
 
     fn erase_masks(&self) -> Arc<rtdb_fold_core::erasure::LineageErasures> { self.0.erase_masks() }
 }
@@ -253,9 +253,9 @@ impl CapturedHead {
 
     /// How `table`'s rows are keyed, which places a read's predicates bound it to; a table this head cannot key is
     /// home's, so a read of it is routed to home.
-    pub fn row_iids(&self, table: &TableRef) -> rtdb_value::id::RowIids {
+    pub fn row_iids(&self, table: &TableRef) -> rtdb_storage_encoding::id::RowIids {
         self.0.snapshot().row_iids(table).unwrap_or_else(|_| {
-            rtdb_value::id::RowIids::new(self.0.snapshot().iids(table), rtdb_value::id::PlacementClass::Home)
+            rtdb_storage_encoding::id::RowIids::new(self.0.snapshot().iids(table), rtdb_storage_encoding::id::PlacementClass::Home)
         })
     }
 
@@ -310,7 +310,7 @@ fn empty_fold(database: [u8; 16], store: &Arc<UnitStore>) -> HeadState {
     let mut raw = [0u8; 32];
     raw[..16].copy_from_slice(&database);
     HeadState::empty(
-        rtdb_value::coord::SpaceId(raw),
+        rtdb_storage_encoding::coord::SpaceId(raw),
         rtdb_fold_persisted::history::DbHead::genesis(database),
         store,
         rtdb_fold_persisted::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
@@ -320,7 +320,7 @@ fn empty_fold(database: [u8; 16], store: &Arc<UnitStore>) -> HeadState {
 }
 
 impl EraseBasis for CapturedHead {
-    fn erase_head(&self) -> (rtdb_value::coord::Cut, Option<rtdb_value::coord::Version>) {
+    fn erase_head(&self) -> (rtdb_storage_encoding::coord::Cut, Option<rtdb_storage_encoding::coord::Version>) {
         self.0.erase_head()
     }
 
@@ -350,7 +350,7 @@ impl DatabaseRead {
         DatabaseCapture::from_read(self.0, Arc::clone(storage.engine_files()))
     }
 
-    pub fn tx_basis(&self) -> Option<rtdb_value::position::TransactionKey> {
+    pub fn tx_basis(&self) -> Option<rtdb_storage_encoding::position::TransactionKey> {
         self.0.tx_basis()
     }
 
@@ -373,7 +373,7 @@ impl DatabaseRead {
 }
 
 impl EraseBasis for DatabaseRead {
-    fn erase_head(&self) -> (rtdb_value::coord::Cut, Option<rtdb_value::coord::Version>) {
+    fn erase_head(&self) -> (rtdb_storage_encoding::coord::Cut, Option<rtdb_storage_encoding::coord::Version>) {
         self.0.erase_head()
     }
 
@@ -580,7 +580,7 @@ impl StatelessAnalyticalReader {
     /// Reads point histories under this reader's pinned cut, isolated analytical memory budget, and scope.
     pub async fn point_histories(
         &self,
-        entities: impl IntoIterator<Item = (TableRef, rtdb_value::id::Iid)>,
+        entities: impl IntoIterator<Item = (TableRef, rtdb_storage_encoding::id::Iid)>,
     ) -> Result<super::read_files::PointHistories> {
         self.storage
             .point_histories(&self.head, self.cut, entities, self.memory.limit_bytes() as u64, &self.reader_scope)
@@ -627,7 +627,7 @@ mod tests {
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer, meta::BranchTable};
         use rtdb_format::event::StoredOperation;
         use rtdb_unit_store::cache::BufferPool;
-        use {rtdb_domain::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn}, rtdb_value::{ordered::StructFields, position::{TransactionKey, TxId}, time::Interval, timestamp::Timestamp, key_id::KeyId, value::Value}};
+        use {rtdb_domain::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn}, rtdb_storage_encoding::{position::{TransactionKey, TxId}, key_id::KeyId}, rtdb_value::{ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value}};
 
         let database = [9u8; 16];
         let base = CapturedHead::empty_in_memory(database);
@@ -751,7 +751,7 @@ impl AdapterWitnessHead {
 
     pub fn incarnation(&self) -> u64 { self.head.incarnation_at(self.cut.basis.position()) }
 
-    pub fn check_answer_erasure(&self, erasure: &rtdb_typed_model::recorded_answer::AnswerErasure, at: rtdb_value::coord::Version) -> Result<()> {
+    pub fn check_answer_erasure(&self, erasure: &rtdb_typed_model::recorded_answer::AnswerErasure, at: rtdb_storage_encoding::coord::Version) -> Result<()> {
         self.head.fold().check_answer_erasure(erasure, at)
     }
 }

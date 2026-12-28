@@ -11,7 +11,8 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_blob::{Observed, ReadSince};
-use rtdb_value::{coord::DatabaseId, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::timestamp::Timestamp;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -96,7 +97,7 @@ pub enum FamilyKept {
 /// Authority to destroy the lineage key of one family, after its last member here ended.
 ///
 /// ```compile_fail,E0451
-/// use rtdb_value::coord::DatabaseId;
+/// use rtdb_storage_encoding::coord::DatabaseId;
 /// let condemned = rtdb_reclaim::CondemnedFamily { founder: DatabaseId([1; 16]), last: DatabaseId([1; 16]) };
 /// ```
 ///

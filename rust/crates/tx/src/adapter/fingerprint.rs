@@ -7,7 +7,7 @@ use fingerprint_step as step;
 
 use prost::Message;
 use rtdb_typed_model::submit::{Commitments, Part, PartBlinding, Refusal, Submit};
-use {rtdb_value::{error::Result as Checked, hash::Digest}, rtdb_domain::retry_identity::RetryIdentity};
+use {rtdb_storage_encoding::hash::Digest, rtdb_value::error::Result as Checked, rtdb_domain::retry_identity::RetryIdentity};
 use sha2::{Digest as _, Sha256};
 
 use rtdb_tx_contract::proto;

@@ -5,7 +5,7 @@
 //! `verification/verus/reclaim_kernel_step` mounts this file.
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 
 use crate::kernel_step::{Disposal, DisposalFacts, disposal_step};
 #[cfg(verus_keep_ghost)]
@@ -14,7 +14,7 @@ use {crate::kernel_step::disposal_of, vstd::prelude::*};
 /// Authority to destroy one disposed database's entire generation series.
 ///
 /// ```compile_fail,E0451
-/// let condemned = rtdb_reclaim::CondemnedSeries { database: rtdb_value::coord::DatabaseId([1; 16]) };
+/// let condemned = rtdb_reclaim::CondemnedSeries { database: rtdb_storage_encoding::coord::DatabaseId([1; 16]) };
 /// ```
 ///
 /// ```compile_fail,E0382
@@ -53,7 +53,7 @@ impl CondemnedSeries {
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl CondemnedSeries {
-    pub fn space(&self) -> rtdb_value::coord::SpaceId {
-        rtdb_value::coord::SpaceId::catalog(self.database)
+    pub fn space(&self) -> rtdb_storage_encoding::coord::SpaceId {
+        rtdb_storage_encoding::coord::SpaceId::catalog(self.database)
     }
 }

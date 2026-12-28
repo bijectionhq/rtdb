@@ -5,7 +5,8 @@
 
 use rtdb_blob::key::ObjectKey;
 use rtdb_keys::lineage::ObjectNameKey;
-use rtdb_value::{coord::{Lsn, SpaceId}, error::{Anomaly, Result}, object::{ObjectName, ObjectRef}};
+use rtdb_storage_encoding::{coord::{Lsn, SpaceId}, object::{ObjectName, ObjectRef}};
+use rtdb_value::error::{Anomaly, Result};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -60,7 +61,7 @@ pub fn root_name(database_id: SpaceId, through: Lsn) -> ObjectName {
 
 /// The database id a database's catalog pages are named under.
 pub fn database_id(database: uuid::Uuid) -> SpaceId {
-    rtdb_value::coord::SpaceId::catalog(database.into())
+    rtdb_storage_encoding::coord::SpaceId::catalog(database.into())
 }
 
 /// The top page address and digest recorded for a database root.

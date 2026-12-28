@@ -14,7 +14,7 @@ use vstd::prelude::*;
 
 use rtdb_log::physical::Lsn;
 use rtdb_log::{ends::FreshEnd, seat::{HeadOwnedNow, NoneOwedNow}};
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 
 use super::{fresh::ReadThrough, seat::ServesNow};
 

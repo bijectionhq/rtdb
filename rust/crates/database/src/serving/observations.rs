@@ -12,7 +12,7 @@ use rtdb_typed_model::{
     replication::{observation::{Capture, Captured, ClosureBasis, HostedCapture, Request}, Frontier},
 };
 use rtdb_typed_engine::read::ReadReport;
-use {rtdb_value::{coord::TimedCut as Cut, error::{Anomaly, BusyKind, ForbiddenKind, IncorrectKind, Kind, Result}}, rtdb_domain::scope::ScopeFilter};
+use {rtdb_storage_encoding::coord::TimedCut as Cut, rtdb_value::error::{Anomaly, BusyKind, ForbiddenKind, IncorrectKind, Kind, Result}, rtdb_domain::scope::ScopeFilter};
 use sha2::{Digest as _, Sha256};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

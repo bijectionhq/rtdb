@@ -9,10 +9,10 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_value::hll::Hll;
+use rtdb_storage_encoding::hll::Hll;
 use rtdb_typed_model::model::{ID, IndexKind, KEY_PREFIX, Row, TableDef, TableName, Value};
 use rtdb_typed_model::operators::planning::{RelationStats, RelationStatsProbe, SnapshotStatsSource};
-use {rtdb_domain::scope::{ScopeFilter, RowAccess, ScopeTagColumn}, rtdb_value::key_id::KeyId};
+use {rtdb_domain::scope::{ScopeFilter, RowAccess, ScopeTagColumn}, rtdb_storage_encoding::key_id::KeyId};
 use sha2::{Digest as _, Sha256};
 
 use super::{EventList, EventOperation, Result, State, Table};

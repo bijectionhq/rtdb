@@ -11,15 +11,16 @@
 
 use std::cmp::Ordering;
 
-use rtdb_value::{algebra::cut, lex_native::compare};
+use rtdb_storage_encoding::algebra::cut;
+use rtdb_value::lex_native::compare;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{algebra::join::join, lex::{before, order, transitive}};
+use {rtdb_storage_encoding::algebra::join::join, rtdb_value::lex::{before, order, transitive}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::tag_marks::{Tag, joined, tag_mark};
+use rtdb_storage_encoding::tag_marks::{Tag, joined, tag_mark};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::tag_marks::{mark, unions};
+use rtdb_storage_encoding::tag_marks::{mark, unions};
 
 /// The most tags that a slot can name.
 #[cfg_attr(verus_keep_ghost, verus_verify)]

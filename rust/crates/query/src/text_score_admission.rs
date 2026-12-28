@@ -15,7 +15,7 @@ use rtdb_text::{
 };
 use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId}, section::{IndexRead, ScanDirection, SectionKey, SignedEntry}};
 use rtdb_text_epochs::{epochs, text_corpus_admission_error};
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, index_key::{ordered_bytes, ordered_place, prefix_range, split_ordered_place}, time::TemporalBounds, value::Value}, rtdb_domain::scope::RowAccess};
+use {rtdb_storage_encoding::index_key::{ordered_bytes, ordered_component, prefix_range, split_ordered_component}, rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::TemporalBounds, value::Value}, rtdb_domain::scope::RowAccess};
 
 use crate::{execution::Execution, scan_admission::ScanAdmission, text_scores::{TextBindings, TextStatisticsFootprint, requires_index}};
 
@@ -198,7 +198,7 @@ async fn bind(
     let hidden = access == RowAccess::Hidden && visibility.filters_table(true);
     let corpus_error = |error| text_corpus_admission_error(access, error);
 
-    let range = prefix_range(ordered_place(b""));
+    let range = prefix_range(ordered_component(b""));
     let mut sources = Vec::new();
     // Epoch availability can change with an out-of-scope write. The exact corpus has no epoch dependency.
     let mut epoch_eligible = access == RowAccess::All
@@ -267,9 +267,9 @@ async fn bind(
                 let section = source.read(table)?;
                 for entry in corpus_entries(&section, source, TEXT_TERM, None) {
                     context.check_cancelled()?;
-                    let (_, key) = split_ordered_place(&entry.key).ok_or_else(|| section_missing(table))?;
+                    let (_, key) = split_ordered_component(&entry.key).ok_or_else(|| section_missing(table))?;
                     let key = key.strip_prefix(&[TEXT_TERM]).ok_or_else(|| section_missing(table))?;
-                    let (term, _) = split_ordered_place(key).ok_or_else(|| section_missing(table))?;
+                    let (term, _) = split_ordered_component(key).ok_or_else(|| section_missing(table))?;
                     let term = String::from_utf8(term).map_err(|_| section_missing(table))?;
                     if score_step::joins_query(query.pattern_match(&term), terms.contains(&term)) {
                         allocation.extend(score_step::entry_bytes(term.len())).map_err(corpus_error)?;
@@ -400,7 +400,7 @@ fn corpus_entries<'read, 'section>(
 fn place_entries<'read, 'section>(
     section: &'read IndexRead<'section>, source: &'read CorpusSource<'_>, place: &[u8], kind: u8, term: Option<&str>,
 ) -> impl Iterator<Item = &'section SignedEntry> + use<'read, 'section> {
-    let mut prefix = ordered_place(place);
+    let mut prefix = ordered_component(place);
     prefix.push(kind);
     if let Some(term) = term { ordered_bytes(term.as_bytes(), &mut prefix); }
     let now = source.owner.cut().recorded_time.unwrap_or(source.bounds.system_time.lower()).0;

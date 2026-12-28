@@ -4,7 +4,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::receipt::Receipt;
-use {rtdb_value::{coord::{TimedCut, Version}, position::{TransactionKey, same_tx_basis}}, rtdb_domain::retry_identity::{RetryIdentity, same_slot}};
+use {rtdb_storage_encoding::{coord::{TimedCut, Version}, position::{TransactionKey, same_tx_basis}}, rtdb_domain::retry_identity::{RetryIdentity, same_slot}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -96,7 +96,8 @@ impl TxKey {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::{coord::Cut, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::Cut;
+    use rtdb_value::timestamp::Timestamp;
 
     #[test]
     fn staged_cut_distinguishes_overflow_from_a_different_receipt() {

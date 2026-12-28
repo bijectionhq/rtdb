@@ -9,7 +9,8 @@
 //! Verus area `shown_fragments`.
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{time::{EventOp, Interval, TemporalBounds}, timestamp::Timestamp, valid_coverage::ValidCoverage};
+use rtdb_storage_encoding::{time::EventOp, valid_coverage::ValidCoverage};
+use rtdb_value::{time::{Interval, TemporalBounds}, timestamp::Timestamp};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

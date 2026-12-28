@@ -100,7 +100,7 @@ pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOp
     let last = seals.last().ok_or_else(malformed)?.last;
     logkeeper_proto::Cause::refuse_other(replication, &genesis.members).map_err(crate::log_error)?;
     let count = stated(seals.len())?;
-    let frames = rtdb_value::stretch::Stretch::new(first.0, last.0).ok_or_else(malformed)?.len();
+    let frames = rtdb_storage_encoding::stretch::Stretch::new(first.0, last.0).ok_or_else(malformed)?.len();
     if !seal_pack_step::pack_admitted(frames, openings.len(), MAX_RECORDS, first.0, genesis.base.0)
         || !genesis.well_formed_with_replication(replication)
     {
@@ -235,7 +235,7 @@ pub fn malformed() -> Anomaly {
 pub(crate) mod tests {
     use {logkeeper_contract::{KeeperId, LOG_FORMAT, Member, NodeId, Signer, Zone, chain_base, plain_root}, logkeeper_proto::Predecessor};
     use rtdb_history::lineage::Birth;
-    use rtdb_value::coord::{DatabaseId, WriterEpoch};
+    use rtdb_storage_encoding::coord::{DatabaseId, WriterEpoch};
 
     use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, hiding_digest, record_leaf};
 

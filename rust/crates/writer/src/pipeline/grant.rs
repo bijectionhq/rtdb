@@ -13,7 +13,7 @@
 use rtdb_log::ScopeRef;
 use rtdb_domain::placement::DbRef;
 use rtdb_store::{register::Db};
-use rtdb_value::coord::SuspensionFence;
+use rtdb_storage_encoding::coord::SuspensionFence;
 use rtdb_value::error::{Anomaly, HeldScope, Result};
 use rtdb_tx::request::RequestKind;
 
@@ -164,7 +164,7 @@ mod tests {
     fn seat_grant_preserves_suspended_scope_and_fence_across_admission_conversion() {
         let db = Db(uuid::Uuid::from_u128(7));
         let scope = ScopeRef { database_id: db, writer_epoch: 3 };
-        let fence = Some(SuspensionFence { at: rtdb_value::coord::Lsn(42), version: rtdb_value::coord::Version(142), time_micros: Some(99) });
+        let fence = Some(SuspensionFence { at: rtdb_storage_encoding::coord::Lsn(42), version: rtdb_storage_encoding::coord::Version(142), time_micros: Some(99) });
         let admission = WriterAdmission::Suspended { scope, fence, retired_through: 2 };
         let grant = SeatGrant::from_admission(admission);
         assert_eq!(grant.to_admission(db, 9), admission);

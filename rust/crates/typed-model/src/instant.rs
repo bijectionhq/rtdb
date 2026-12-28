@@ -98,7 +98,7 @@ impl Edit {
     }
 
     /// The address that the change feed names the edited series by, in the form of a row key.
-    pub fn row_key(&self) -> Vec<u8> { rtdb_value::place::row_key(&self.place, &self.series_id) }
+    pub fn row_key(&self) -> Vec<u8> { rtdb_storage_encoding::row_key::row_key(&self.place, &self.series_id) }
 
     /// What an erase leaves of an edit of `table` that no sample needs: it says that its commit edited a series of the table.
     pub fn erased(table: TableName) -> Self {

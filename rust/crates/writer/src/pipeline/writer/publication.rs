@@ -7,7 +7,7 @@ use rtdb_fold_persisted::history::{StagingDisposition, StagingPageReader, Stagin
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_effects::plan::{Outcome, drive, lent};
-use {rtdb_value::{error::{IncorrectKind, PublicationMoveCause, Result}, object::PhysicalObjectName}};
+use {rtdb_storage_encoding::object::PhysicalObjectName, rtdb_value::error::{IncorrectKind, PublicationMoveCause, Result}};
 use uuid::Uuid;
 
 use rtdb_writer_index::publication::{balance::permits, directory::{Directory, ReleaseSlot, release_refusal}};
@@ -647,7 +647,7 @@ impl WriterCore {
         if !publication_flow_step::publication_key_len_valid(id.key.as_bytes().len()) {
             return Err(Anomaly::from_code(rtdb_domain::errors::INVALID_IDEMPOTENCY_KEY, "A publication key must contain 16 to 64 bytes"));
         }
-        let head_log = rtdb_value::coord::LogId::of(self.applied_head()?.cut().basis.database);
+        let head_log = rtdb_storage_encoding::coord::LogId::of(self.applied_head()?.cut().basis.database);
         if !publication_flow_step::publication_database_matches(id.database == admission.writer.db_log, id.database == head_log) {
             return Err(Anomaly::from_code(public::PUBLICATION_WRONG_DATABASE.code(),
                 "The publication belongs to another database"));

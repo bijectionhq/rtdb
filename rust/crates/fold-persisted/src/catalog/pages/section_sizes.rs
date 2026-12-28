@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use rtdb_history::Section;
-use rtdb_value::schema::Schema;
+use rtdb_storage_encoding::schema::Schema;
 
 use crate::history::{
     Definitions, Erasure, GlobalGenerations, IndexHead, InstantSeriesManifest, OwnerCounterSnapshot, RowAddressHistory, TextEpochs,

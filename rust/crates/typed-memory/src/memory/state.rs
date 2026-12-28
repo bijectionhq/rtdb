@@ -27,7 +27,7 @@ type ShownTables = BTreeMap<TableName, Option<(rtdb_typed_model::model::TableDef
 
 impl State {
     pub(super) fn keep_surviving(&mut self, head: &State) {
-        use rtdb_value::id::survives_restore;
+        use rtdb_storage_encoding::id::survives_restore;
 
         for (name, table) in head.tables.iter().filter(|(name, _)| survives_restore(&name.table_ref())) {
             self.tables.insert(name.clone(), Arc::clone(table));
@@ -443,7 +443,7 @@ impl State {
         iid.update(&key);
         let version = VersionId { iid: iid.finalize()[..16].try_into().expect("iid width"), system_from: time, version: at, ordinal: ordinal as u64 };
         let changed = changes.entry(table.clone()).or_default();
-        let (place, id) = rtdb_value::place::split_key(&key).expect("a judged key names its place and id");
+        let (place, id) = rtdb_storage_encoding::row_key::split_key(&key).expect("a judged key names its place and id");
         let prior = storage.rows.get(&key).map(|history| storage.feed_before(history, valid, erased));
         let (before, masks_image) = state_step::before_image(prior, Vec::new());
         let (action, units) = match &operation {

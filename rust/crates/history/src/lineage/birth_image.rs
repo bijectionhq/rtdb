@@ -6,8 +6,8 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut, WriterEpoch};
 use rtdb_value::{
-    coord::{Cut, DatabaseId, TimedCut, WriterEpoch},
     error::Result,
     proto_field::{
         FieldError, end, has, put_bytes, put_number, put_signed, take_bytes, take_fixed, take_number, take_signed,

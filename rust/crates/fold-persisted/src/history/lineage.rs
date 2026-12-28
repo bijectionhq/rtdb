@@ -6,7 +6,7 @@
 mod lineage_step;
 
 use rtdb_history::basis::{RestoreLink, UndoneSpan};
-use {rtdb_value::coord::Version, rtdb_catalog::publish::ForkEdge, rtdb_keys::names::LineageId};
+use {rtdb_storage_encoding::coord::Version, rtdb_catalog::publish::ForkEdge, rtdb_keys::names::LineageId};
 
 use rtdb_history::lineage::fork_pins::ForkPins;
 

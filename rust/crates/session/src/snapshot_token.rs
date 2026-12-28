@@ -17,11 +17,8 @@ use base64::Engine as _;
 use bijection_effects::Entropy;
 use rtdb_history::attachment::read_selector::{ReadPoint, ReadSelector};
 use rtdb_query::CommittedCapture;
-use rtdb_value::{
-    coord::Cut as Basis,
-    error::{Anomaly, Code, IncorrectKind, Kind, Result},
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::coord::Cut as Basis;
+use rtdb_value::{error::{Anomaly, Code, IncorrectKind, Kind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
@@ -60,7 +57,7 @@ impl SnapshotToken {
         ReadSelector {
             floor: session_floor,
             point: ReadPoint::Exact(self.cut()),
-            cap: rtdb_value::tighter_limit::tighter_limit(self.cap, statement_cap),
+            cap: rtdb_storage_encoding::tighter_limit::tighter_limit(self.cap, statement_cap),
         }
     }
 }
@@ -143,14 +140,8 @@ mod tests {
     use rtdb_adapter_feeds::read_capture::CapturedHead;
     use rtdb_query::MemoryDatabase;
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_value::{
-        coord::TimedCut,
-        id::TableRef,
-        ordered::StructFields,
-        position::{TransactionKey, TxId},
-        time::Interval,
-        value::Value,
-    };
+    use rtdb_storage_encoding::{coord::TimedCut, position::{TransactionKey, TxId}};
+    use rtdb_value::{id::TableRef, ordered::StructFields, time::Interval, value::Value};
     use std::sync::Arc;
 
     fn keyring() -> SessionStateKeyring {

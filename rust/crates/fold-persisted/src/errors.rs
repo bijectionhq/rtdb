@@ -97,7 +97,7 @@ pub const PLACEMENT_INVALID: Code = Code::new("rtdb.shard/placement-invalid", Ki
 /// older home epoch than the newest tenure. A writer fault: the follower refuses the frame and alarms.
 pub const FOLD_MISMATCH: Code = Code::new("rtdb.shard/fold-mismatch", Kind::Fault(FaultKind::Internal));
 pub const PLACEMENT_LOCALITY: Code =
-    Code::new(rtdb_value::id::PLACEMENT_LOCALITY, Kind::Incorrect(IncorrectKind::Invalid));
+    Code::new(rtdb_storage_encoding::id::PLACEMENT_LOCALITY, Kind::Incorrect(IncorrectKind::Invalid));
 pub const PUBLISH_BEFORE_RESTORE: Code =
     Code::new("rtdb/publish-before-restore", Kind::Incorrect(IncorrectKind::Invalid));
 pub const QUERY_BASIS: Code = Code::new("rtdb/query-basis", Kind::Unsupported(UnsupportedKind::Unsupported));

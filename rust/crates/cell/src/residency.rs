@@ -20,7 +20,7 @@ use std::sync::{Arc, Weak};
 use parking_lot::Mutex;
 use rtdb_database::attached::LocalAttachments;
 use rtdb_maintenance::jobs::JobRoot;
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 use tokio::{sync::Notify, time::Instant};
 
 use crate::maintenance::due_runner::Deadlines;

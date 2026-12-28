@@ -67,7 +67,7 @@ fn view(certificate: &CellCertificate) -> CellRecoveryView {
         live_buckets: vec![LiveBucket {
             bucket: bucket(),
             window: Window { width_micros: NonZeroU64::new(10).unwrap(), window_micros: NonZeroU64::new(30).unwrap() },
-            restorable_floor: rtdb_value::coord::Version(0),
+            restorable_floor: rtdb_storage_encoding::coord::Version(0),
         }],
         writer: WriterGeneration::Retired(ReaderGrant { fence: fence(certificate, 12), expires_at: Timestamp(30) }),
     }
@@ -158,8 +158,8 @@ impl ReplacementHistory for History {
         unreachable!("no installer test states a region destroyed")
     }
 
-    async fn admit(&self, source: rtdb_value::coord::TimedCut, proof: &DeclaredLossBirth) -> Result<()> {
-        assert_eq!(source.basis, rtdb_value::coord::Cut::new(SOURCE.into_bytes(), 11));
+    async fn admit(&self, source: rtdb_storage_encoding::coord::TimedCut, proof: &DeclaredLossBirth) -> Result<()> {
+        assert_eq!(source.basis, rtdb_storage_encoding::coord::Cut::new(SOURCE.into_bytes(), 11));
         assert_eq!(source.system_time, Timestamp(14));
         self.admitted.lock().push((proof.binding.replacement_database, proof.clone()));
         Ok(())
@@ -249,7 +249,7 @@ async fn replaying_the_same_birth_returns_the_recorded_receipt_without_a_second_
     assert!(installer.installed(&intent).await.unwrap().is_none());
     let first = installer.install(&intent, &cut).await.unwrap();
     let point = ForkPoint {
-        cut: rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(SOURCE.into_bytes(), 11), system_time: Timestamp(14) },
+        cut: rtdb_storage_encoding::coord::TimedCut { basis: rtdb_storage_encoding::coord::Cut::new(SOURCE.into_bytes(), 11), system_time: Timestamp(14) },
     };
     let genesis = |root| rtdb_history::lineage::ForkedBirth::imported(REPLACEMENT.into(), SOURCE.into(), point, root, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
     let records = &installer.imports.records;

@@ -5,7 +5,7 @@
 mod spans_step;
 use spans_step as step;
 
-use rtdb_value::index_key::KeyRange;
+use rtdb_storage_encoding::index_key::KeyRange;
 use serde::{Deserialize, Serialize};
 
 use crate::{cover::{contains, is_separated, merged, paired, sharing}, written::{Measure, Written, meets, totalled}};
@@ -95,7 +95,7 @@ mod tests {
             let spans = read(&ranges);
             assert!(is_separated(&spans.0));
             for key in ["", "a", "b", "bb", "c", "d", "e"].map(str::as_bytes) {
-                let held = ranges.iter().any(|range| rtdb_value::index_key::KeySpan::of(range).holds(key));
+                let held = ranges.iter().any(|range| rtdb_storage_encoding::index_key::KeySpan::of(range).holds(key));
                 assert_eq!(spans.contains(key), held, "{key:?} in {ranges:?}");
             }
         }

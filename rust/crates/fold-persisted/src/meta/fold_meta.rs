@@ -7,8 +7,9 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 pub(crate) type Map<K, V> = imbl::OrdMap<K, V>;
 
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, ordered::StructFields, order_time::OrderTime, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis},
-    rtdb_catalog::publish::ForkEdge, rtdb_value::coord::EraseBy, rtdb_keys::names::LineageId,
+    rtdb_storage_encoding::{id::Iid, order_time::OrderTime, coord::Version, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, ordered::StructFields, timestamp::Timestamp, value::Value},
+    rtdb_catalog::publish::ForkEdge, rtdb_storage_encoding::coord::EraseBy, rtdb_keys::names::LineageId,
 };
 use rtdb_fold_core::ancestry::Ancestor;
 use serde::{Deserialize, Serialize};
@@ -25,7 +26,7 @@ use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
 use crate::scoped_hold::{HoldFloor, ScopedHold, ScopedHoldCommand};
 #[cfg(test)]
 use crate::scoped_hold::{ExpiresAt, HoldRequest, PublicationAddress, PublicationRow, WrittenAt};
-use rtdb_value::coord::TimedCut as Cut;
+use rtdb_storage_encoding::coord::TimedCut as Cut;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexDefinition {
@@ -719,15 +720,15 @@ impl DbHead {
 
     pub fn receipt_undone(&self, position: u64) -> bool { self.index.lineage.receipt_undone(position) }
 
-    pub fn last_undo(&self) -> Option<rtdb_value::coord::Version> {
-        self.index.lineage.last_undo().map(rtdb_value::coord::Version)
+    pub fn last_undo(&self) -> Option<rtdb_storage_encoding::coord::Version> {
+        self.index.lineage.last_undo().map(rtdb_storage_encoding::coord::Version)
     }
 
     pub fn undid_versions(&self) -> bool {
         self.index.lineage.undid_versions()
     }
 
-    pub fn may_hold_undone(&self, first: rtdb_value::coord::Version, through: rtdb_value::coord::Version) -> bool {
+    pub fn may_hold_undone(&self, first: rtdb_storage_encoding::coord::Version, through: rtdb_storage_encoding::coord::Version) -> bool {
         self.index.lineage.may_hold_undone(first.0, through.0)
     }
 
@@ -815,12 +816,12 @@ impl DbHead {
 
     /// The typed registry describes the schema at the system cut. Its rows start at the
     /// defining commit, even for tables whose data describes an earlier valid period.
-    /// A restore caps no file of a table that survives it ([`rtdb_value::id::survives_restore`]): a receipt it undid stays
+    /// A restore caps no file of a table that survives it ([`rtdb_storage_encoding::id::survives_restore`]): a receipt it undid stays
     /// as the evidence that its key was used ([`Self::receipt_undone`]), and a copy under a retention hold stays readable until
     /// the hold is released. A fork's cap keeps each of these rows at or below its cut whole, whatever its valid time
     /// ([`ForkCap::surviving`]). Reads and merges both take a file's cap from here, so a rewrite keeps the row too.
     pub fn inherited_file_cap(&self, table: &TableRef, capped_at: Version) -> Option<ForkCap> {
-        let mut cap = self.index.lineage.file_cap(rtdb_value::id::survives_restore(table), capped_at)?;
+        let mut cap = self.index.lineage.file_cap(rtdb_storage_encoding::id::survives_restore(table), capped_at)?;
         if cap.valid_time.is_some() && table == &crate::typed_definition::definitions() {
             cap.valid_time = None;
         }
@@ -854,7 +855,7 @@ impl DbHead {
     pub fn defined_at(&self, table: &TableRef) -> Option<Basis> { self.index.defined_at(table) }
 
     /// The version of the first definition of `table` after `after`, a drop included.
-    pub fn defined_after(&self, table: &TableRef, after: rtdb_value::coord::Version) -> Option<rtdb_value::coord::Version> {
+    pub fn defined_after(&self, table: &TableRef, after: rtdb_storage_encoding::coord::Version) -> Option<rtdb_storage_encoding::coord::Version> {
         let own = self.head().basis.database_id();
         self.index.definitions.tables.get(table)?.iter()
             .find(|defined| fold_meta_step::definition_strictly_after(defined.basis.database_id() == own, defined.basis.position(), after.0))
@@ -862,7 +863,7 @@ impl DbHead {
     }
 
     /// An ordered definition edit can interrupt a retained projection without changing the table generation.
-    pub fn definition_changed_between(&self, table: &TableRef, after: rtdb_value::coord::Version, through: Basis) -> bool {
+    pub fn definition_changed_between(&self, table: &TableRef, after: rtdb_storage_encoding::coord::Version, through: Basis) -> bool {
         self.index.definitions.tables.get(table).is_some_and(|history| history.iter().rev().any(|defined| {
             fold_meta_step::definition_in_window(
                 defined.basis.database_id() == through.database_id(),
@@ -882,20 +883,20 @@ impl DbHead {
     }
 
     /// Definition at an explicit version, including at a shard's own head when it has folded later global metadata.
-    pub fn definition_at_version(&self, table: &TableRef, version: rtdb_value::coord::Version) -> Option<&BranchTable> {
+    pub fn definition_at_version(&self, table: &TableRef, version: rtdb_storage_encoding::coord::Version) -> Option<&BranchTable> {
         self.index.definitions.definition(table, Basis::new(self.head().basis.database_id(), version.0))
     }
 
     /// The first version whose rows a read of `table` at `version` shows: that of its newest drop, 0 without one, and no version
     /// while the name is dropped. A restore or a fork takes the definitions of its cut, so a drop after that cut hides nothing.
-    pub fn shown_from(&self, table: &TableRef, version: rtdb_value::coord::Version) -> u64 {
+    pub fn shown_from(&self, table: &TableRef, version: rtdb_storage_encoding::coord::Version) -> u64 {
         self.index.definitions.shown_from(table, Basis::new(self.head().basis.database_id(), version.0))
     }
 
     /// [`DbHead::shown_from`] at the head: every stored row of `table` below it belongs to an earlier table of the name.
     pub fn shown_now(&self, table: &TableRef) -> u64 { self.shown_from(table, self.head().basis.version()) }
 
-    pub fn tables_at_version(&self, version: rtdb_value::coord::Version) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
+    pub fn tables_at_version(&self, version: rtdb_storage_encoding::coord::Version) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
         self.index.definitions.tables(Basis::new(self.head().basis.database_id(), version.0))
     }
 
@@ -927,7 +928,7 @@ impl DbHead {
     pub fn dropped_tables(&self) -> impl Iterator<Item = &TableRef> { self.index.definitions.dropped_tables() }
 
     /// The version below which no read at or after `horizon` shows a row of `table`, because a drop hides them all.
-    pub fn dead_below(&self, table: &TableRef, horizon: Timestamp) -> Option<rtdb_value::coord::Version> {
+    pub fn dead_below(&self, table: &TableRef, horizon: Timestamp) -> Option<rtdb_storage_encoding::coord::Version> {
         self.index.definitions.dead_below(table, horizon)
     }
 
@@ -957,7 +958,7 @@ impl DbHead {
     pub fn raised_floor(&self) -> Option<crate::history::RaisedFloor> { self.index.retention.raised }
 
     /// The version below which this head keeps no history, zero before the first raise.
-    pub fn floor_version(&self) -> rtdb_value::coord::Version { self.index.retention.floor_version() }
+    pub fn floor_version(&self) -> rtdb_storage_encoding::coord::Version { self.index.retention.floor_version() }
 
     /// How far this database's answers were decided by anything but its own expiry sweeps
     /// ([`crate::history::IndexHead::decided_through`]).
@@ -1010,7 +1011,7 @@ pub(crate) fn require_limits(limits: &HeadLimits, definitions: &Definitions, ret
             use rtdb_history::history_pin::{PinClass, PinOccupancy};
             // Every record's own class was judged on admission; this is the register's backstop per class.
             let held = PinOccupancy::after_settlement(retention.pins.values());
-            match [PinClass::Read, PinClass::Durable, PinClass::System].into_iter().find(|class| !rtdb_value::budget::count_admits(0, held.of_class(*class), limits.pins.of(*class))) {
+            match [PinClass::Read, PinClass::Durable, PinClass::System].into_iter().find(|class| !rtdb_storage_encoding::budget::count_admits(0, held.of_class(*class), limits.pins.of(*class))) {
                 Some(class) => Err(rtdb_history::history_pin::class_refusal(class)),
                 None => Ok(()),
             }
@@ -1067,7 +1068,7 @@ mod tests {
         let admission = meta.admitted_schemas().admissions(&inventory).unwrap().unwrap();
         let admitted = meta.admit_schemas(admission, &inventory).unwrap();
         assert!(admitted.admitted_schemas().admissions(&inventory).unwrap().is_none());
-        let unknown = SchemaAdmitted::from_single("rtdb.test.Unknown", rtdb_value::schema::SchemaId([9; 32]));
+        let unknown = SchemaAdmitted::from_single("rtdb.test.Unknown", rtdb_storage_encoding::schema::SchemaId([9; 32]));
         assert!(admitted.admit_schemas(unknown, &inventory).unwrap_err().is(&rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::BehindSchema)));
     }
 
@@ -1092,7 +1093,7 @@ mod tests {
         let meta = DbHead::genesis([1; 16]).advance(cut(1))?.define(table.clone(), BranchTable::default(), Timestamp::MIN)?
             .advance(cut(2))?.define(table.clone(), dropped.clone(), Timestamp::MIN)?
             .advance(cut(3))?.define(table.clone(), BranchTable { dropped: false, ..dropped }, Timestamp::MIN)?;
-        let shown = [0, 1, 2, 3].map(|at| meta.shown_from(&table, rtdb_value::coord::Version(at)));
+        let shown = [0, 1, 2, 3].map(|at| meta.shown_from(&table, rtdb_storage_encoding::coord::Version(at)));
         assert_eq!(shown, [0, 0, u64::MAX, 2]);
         assert_eq!(meta.shown_now(&table), 2);
         Ok(())
@@ -1285,7 +1286,7 @@ mod tests {
 
     /// The snapshot sections a root image keeps on its top page: every one but those that carry names.
     fn valueless_snapshots(meta: &DbHead) -> Vec<u8> {
-        use rtdb_value::schema::Schema as _;
+        use rtdb_storage_encoding::schema::Schema as _;
         let sections = meta.snapshots().unwrap().sections().iter()
             .filter(|section| !IndexHead::is_named_snapshot(section.family())).cloned().collect();
         rtdb_history::Entry::new(sections).unwrap().encode().unwrap()
@@ -1377,7 +1378,7 @@ mod tests {
         assert_eq!(decoded.applied_erase_mask(ancestor), Some(7));
         assert_eq!(decoded.erase_on_history(ancestor, 3), Some(Version(10)));
 
-        let erasure = <Erasure as rtdb_value::schema::Schema>::NAME;
+        let erasure = <Erasure as rtdb_storage_encoding::schema::Schema>::NAME;
         let snapshots = meta.snapshots().unwrap();
         let without = rtdb_history::Entry::new(snapshots.sections().iter().filter(|section| section.family() != erasure).cloned().collect()).unwrap();
         assert!(DbHead::restore(&without, &crate::catalog::roots::base_inventory()).is_err(), "a missing erasure snapshot must be refused");
@@ -1385,7 +1386,8 @@ mod tests {
 
     #[test]
     fn advance_at_ends_due_rows_at_a_standing_commit_time_and_refuses_moment_regression() -> Result<()> {
-        use rtdb_value::{id::Iid, time::Interval};
+        use rtdb_storage_encoding::id::Iid;
+        use rtdb_value::time::Interval;
 
         let mut meta = DbHead::genesis([1; 16]).advance_at(
             Cut { basis: Basis::new([1; 16], 1), system_time: Timestamp(10) },

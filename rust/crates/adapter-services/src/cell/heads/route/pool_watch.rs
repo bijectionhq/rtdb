@@ -660,7 +660,7 @@ fn observed_head(change: &FeedChange) -> HeadProjection {
             version: HeadVersion(change.head_version),
             annex: Bytes::new(),
         },
-        rtdb_value::coord::WriterEpoch(change.head_version),
+        rtdb_storage_encoding::coord::WriterEpoch(change.head_version),
         HeadVersion(change.head_version),
         Default::default(),
     )
@@ -797,7 +797,7 @@ pub(super) fn cursor_head(
     let version = HeadVersion(last.version);
     let head = HeadProjection::from_parts(
         Versioned { value, version, owner: log_address::group_id(&db.pool), annex: Bytes::new() },
-        rtdb_value::coord::WriterEpoch(coordinates.writer_epoch),
+        rtdb_storage_encoding::coord::WriterEpoch(coordinates.writer_epoch),
         version,
         Default::default(),
     );

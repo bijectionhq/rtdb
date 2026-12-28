@@ -89,6 +89,7 @@ verus = ["logkeeper-primitives/verus", "logkeeper-law/verus", "bijection-object-
     "rtdb-tx-contract/verus",
     "rtdb-typed-model?/verus",
     "rtdb-unit-store/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
     "rtdb-wire/verus",
     "rtdb-writer/verus",
@@ -122,6 +123,7 @@ rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-columnar.workspace = true
 rtdb-format.workspace = true
 rtdb-history.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true

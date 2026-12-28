@@ -110,7 +110,7 @@ fn ranked() -> RankedCursor {
             score: F64(0.5),
             cell: 6,
             key: rtdb_typed_model::model::PrimaryKey { prefix: b"place".to_vec(), suffix: b"id".to_vec() },
-            version: rtdb_value::coord::Version(7),
+            version: rtdb_storage_encoding::coord::Version(7),
             ordinal: 8,
             valid_from: -10,
         },
@@ -341,12 +341,12 @@ fn codec_round_trips_every_typed_query_shape() {
         Shape::UnitRows {
             project: project.clone(),
             limit: 3,
-            after: Some(Keyset(vec![Value::Binary(rtdb_value::place::row_key(b"place", b"row"))])),
+            after: Some(Keyset(vec![Value::Binary(rtdb_storage_encoding::row_key::row_key(b"place", b"row"))])),
         },
         Shape::PrimaryRows {
             project: project.clone(),
             limit: 3,
-            after: Some(Keyset(vec![Value::Binary(rtdb_value::place::row_key(b"place", b"row")), Value::Timestamp(-9)])),
+            after: Some(Keyset(vec![Value::Binary(rtdb_storage_encoding::row_key::row_key(b"place", b"row")), Value::Timestamp(-9)])),
             include_system_from: true,
         },
         Shape::Count,
@@ -355,7 +355,7 @@ fn codec_round_trips_every_typed_query_shape() {
         Shape::CountContributors(rtdb_typed_model::count_contributors::Request {
             handle: vec![1], answer_recipe: vec![2], columns: BTreeSet::from(["name".into()]),
             after: Some(rtdb_typed_model::count_contributors::Position {
-                key: rtdb_value::place::row_key(b"place", b"row"), valid_from: -9, delivered: 128,
+                key: rtdb_storage_encoding::row_key::row_key(b"place", b"row"), valid_from: -9, delivered: 128,
             }),
         }),
         Shape::Aggregate {
@@ -735,7 +735,7 @@ fn a_held_count_contributor_page_round_trips_its_projection_and_occurrence() {
         count_contributors: Some(Page {
             contributors: vec![projected],
             next: Some(rtdb_typed_model::count_contributors::Position {
-                key: rtdb_value::place::row_key(b"place", b"one"), valid_from: 4, delivered: 1,
+                key: rtdb_storage_encoding::row_key::row_key(b"place", b"one"), valid_from: 4, delivered: 1,
             }),
             charge: 184,
         }),
@@ -1290,7 +1290,7 @@ fn remaining_answer_payloads_stream_and_preserve_legacy_compat() {
                 },
             ],
             next: Some(rtdb_typed_model::count_contributors::Position {
-                key: rtdb_value::place::row_key(b"p2", b"c2"), valid_from: ValidTime::ALWAYS.from, delivered: 2,
+                key: rtdb_storage_encoding::row_key::row_key(b"p2", b"c2"), valid_from: ValidTime::ALWAYS.from, delivered: 2,
             }),
             charge: 263,
         }),

@@ -1,8 +1,8 @@
 //! Typed answers from the adapter protocol's transport-free ports.
 
 use futures::stream::BoxStream;
-use rtdb_value::coord::LogId;
-use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
+use rtdb_storage_encoding::coord::LogId;
+use rtdb_storage_encoding::coord::{DatabaseId, Version, WriterEpoch};
 
 use crate::protocol::proto;
 

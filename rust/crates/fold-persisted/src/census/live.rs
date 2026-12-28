@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use prost::Message;
-use rtdb_value::schema::{Schema, SchemaId};
+use rtdb_storage_encoding::schema::{Schema, SchemaId};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{Aggregate, CensusFold, CensusSummary, summary::{self, Missing}, register::{aggregate_from_proto, aggregate_to_proto, invalid}};

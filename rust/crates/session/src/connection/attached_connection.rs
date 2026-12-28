@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, future::Future, sync::{Arc, Weak}, time::Durati
 use base64::Engine as _;
 use rtdb_history::attachment::placement::AttachmentGeneration;
 use rtdb_wire::basis::{decode_tx_basis, encode_tx_basis};
-use rtdb_value::coord::{Cut as Basis, DatabaseId};
+use rtdb_storage_encoding::coord::{Cut as Basis, DatabaseId};
 use crate::txn::unasked_step::unasked;
 use crate::portable::{ReadFloor, floor_step::{FloorNamed, Named, await_token_db_visibility, floor_named}};
 use crate::statement::SessionWrites;
@@ -12,7 +12,8 @@ use rtdb_sql::RowUse;
 use rtdb_tx_contract::values::{ArrowDocumentWrite, TxOp};
 use rtdb_tx_contract::transaction_api::submission::SubmitOptions;
 use rtdb_tx_contract::transaction_result::{SubmittedTx, TransactionResult};
-use rtdb_value::{error::{Anomaly, Result, WriteEnd}, position::{TimeBasis, TxBasis}, timestamp::Timestamp};
+use rtdb_storage_encoding::position::{TimeBasis, TxBasis};
+use rtdb_value::{error::{Anomaly, Result, WriteEnd}, timestamp::Timestamp};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_database::held_read::HeldRead;
 use rtdb_history::attachment::read_selector::ReadSelector;
@@ -401,7 +402,7 @@ impl Node {
         let database = self.writable_database(database, placement).map_err(|error| key.unasked(error))?;
         let (ledger_key, namespace) = (key.ledger_key(), principal.receipt_namespace().into_bytes());
         let writer = database.serving().write();
-        let own = || writer.tx_status_at(&ledger_key, namespace, rtdb_value::id::Place::Home, cancellation);
+        let own = || writer.tx_status_at(&ledger_key, namespace, rtdb_storage_encoding::id::Place::Home, cancellation);
         let elsewhere = match self.key_births() {
             Some(births) => {
                 let origin = births.resolve(principal, &ledger_key, database.database_id(), None).await.map_err(|error| key.unasked(error))?;

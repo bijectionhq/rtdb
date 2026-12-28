@@ -1,7 +1,7 @@
 use super::*;
 use super::fixtures::{EmittedRelation, TestExecution, TestOptions};
 use crate::{ScalarAccumulator, ScalarState, SumFactory};
-use rtdb_value::exact_sum::Total;
+use rtdb_storage_encoding::exact_sum::Total;
 use crate::grouped::variance_inputs;
 use crate::reduction::NumericCell;
 use std::{collections::{BTreeMap, VecDeque}, sync::atomic::{AtomicUsize, Ordering}};
@@ -1715,7 +1715,7 @@ fn decimal_average_reads_the_annotated_scale_before_rounding_to_double() {
     states.ensure(1).unwrap();
     let output = LogicalType::Scalar(ScalarType::F64);
     let factory = SumFactory::new(&input, &output).unwrap();
-    let pressure = memory.reserve(memory.available_bytes() - 4096 - size_of::<rtdb_value::exact_sum::ExactSum>()).unwrap();
+    let pressure = memory.reserve(memory.available_bytes() - 4096 - size_of::<rtdb_storage_encoding::exact_sum::ExactSum>()).unwrap();
     states.sum_page(rows, GroupMapping::Global(2), |_| true, Some(0), &factory, &execution.context).unwrap();
     drop(pressure);
     states.count_page(rows, GroupMapping::Global(2), |_| true, Some(0), &execution.context).unwrap();
@@ -1749,7 +1749,7 @@ fn decimal_sum_to_f32_rounds_once_at_the_logical_scale() {
         states.ensure(2).unwrap();
         let output = LogicalType::Scalar(ScalarType::F32);
         let factory = SumFactory::new(&input, &output).unwrap();
-        let pressure = memory.reserve(memory.available_bytes() - 4096 - size_of::<rtdb_value::exact_sum::ExactSum>()).unwrap();
+        let pressure = memory.reserve(memory.available_bytes() - 4096 - size_of::<rtdb_storage_encoding::exact_sum::ExactSum>()).unwrap();
         states.sum_page(rows, GroupMapping::Grouped(&[0, 0, 1]), |_| true, Some(0), &factory, &execution.context).unwrap();
         drop(pressure);
         let ScalarState::Linear(sum, _) = &states.values[0].accumulator else { panic!("Expected a linear sum"); };

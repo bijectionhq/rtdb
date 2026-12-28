@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 
 use crate::seen::Seen;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::index_key::ordered_spec;
+use rtdb_storage_encoding::index_key::ordered_spec;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::{byte_order_keys::{byte_strings_are_ordered, byte_strings_compare_lexicographically, two_byte_strings}, comparison::same};
 #[cfg(verus_keep_ghost)]
@@ -208,7 +208,7 @@ mod tests {
     fn prefix_charges_each_escape_and_leaves_the_terminator_to_row() {
         for place in [b"".as_slice(), b"plain", b"\0", b"\0a\0\0\xff\0"] {
             let id = b"\0id";
-            let key = rtdb_value::place::row_key(place, id);
+            let key = rtdb_storage_encoding::row_key::row_key(place, id);
             assert_eq!(prefix(place) + 2 + id.len(), key.len());
             assert_eq!(row(prefix(place), id.len(), 0, false, 0), key.len() + 16);
         }

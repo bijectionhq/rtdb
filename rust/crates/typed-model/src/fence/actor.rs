@@ -7,7 +7,7 @@
 
 use std::cmp::Ordering;
 
-use rtdb_value::hash::Digest;
+use rtdb_storage_encoding::hash::Digest;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]

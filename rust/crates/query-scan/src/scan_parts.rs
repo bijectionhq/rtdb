@@ -189,7 +189,7 @@ impl<W: ScanEvaluator> ScanParts<W> {
     }
 
     /// The bound dominating every row not yet emitted by this scan (`None` for `Union`).
-    pub fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
+    pub fn remaining(&self) -> Option<rtdb_storage_encoding::order::OrderBound> {
         step::ordered(self).and_then(|merge| merge.remaining())
     }
 

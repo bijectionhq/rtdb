@@ -8,11 +8,12 @@ mod definition_step;
 
 use std::sync::Arc;
 
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::{Cut as Basis, Version}};
+use rtdb_storage_encoding::coord::{Cut as Basis, Version};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
-use rtdb_value::coord::TimedCut as Cut;
+use rtdb_storage_encoding::coord::TimedCut as Cut;
 
-use rtdb_value::keyed::change_one;
+use rtdb_storage_encoding::keyed::change_one;
 use definition_step::Since;
 use line::Asked;
 use crate::meta::{BranchTable, Carried, CountRange, Defined, GroupedCount, IndexDefinition, Map};
@@ -177,10 +178,10 @@ impl Definitions {
     pub(crate) fn define(&mut self, table: TableRef, definition: BranchTable, head: Cut, floor: Timestamp, limit: usize) -> Result<()> {
         change_one(&mut self.tables, &table, |held: Option<&Arc<Vec<Defined>>>| {
             let mut history = held.map_or_else(Vec::new, |held| held.to_vec());
-            if !rtdb_value::budget::count_admits_one(history.len(), limit) {
+            if !rtdb_storage_encoding::budget::count_admits_one(history.len(), limit) {
                 evict_superseded(&mut history, floor);
             }
-            if !rtdb_value::budget::count_admits_one(history.len(), limit) {
+            if !rtdb_storage_encoding::budget::count_admits_one(history.len(), limit) {
                 return Err(Anomaly::from_code(crate::errors::DEFINITION_HISTORY_FULL,
                     "Every definition the table's history holds can still be read at or after its history floor")
                     .with_context("table", table.to_string().into()));

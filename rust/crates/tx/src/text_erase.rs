@@ -6,7 +6,8 @@ use rtdb_fold_core::erasure::EraseMark;
 use rtdb_fold_persisted::{head::HeadState, live::{StagedWrite, row_iid, sql_place, sql_place_key}, sections::TextEraseSources};
 use rtdb_index::projection::VersionId;
 use rtdb_text_epochs::epochs::SourceErase;
-use rtdb_value::{coord::TimedCut, error::Result, id::{EntityId, Iid, PlacementClass, TableRef}, timestamp::Timestamp};
+use rtdb_storage_encoding::{coord::TimedCut, id::{Iid, PlacementClass}};
+use rtdb_value::{error::Result, id::{EntityId, TableRef}, timestamp::Timestamp};
 
 use crate::{errors::invalid_record, record_effect::Effect};
 
@@ -17,7 +18,7 @@ use text_erase_step as step;
 
 /// The typed storage key an erase addresses, when its effect names a logical place.
 pub(crate) fn erased_epoch_place(effect: &Effect) -> Option<(&TableRef, Vec<u8>)> {
-    use rtdb_value::place::split_key;
+    use rtdb_storage_encoding::row_key::split_key;
 
     let (table, id) = match effect {
         Effect::Erase { table, id } | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, .. } => (table, id),

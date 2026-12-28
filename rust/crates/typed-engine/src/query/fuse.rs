@@ -90,7 +90,8 @@ mod tests {
     use super::*;
     use rtdb_typed_model::{model::Value, query::{FuseComponent, FuseRank}};
     use crate::query::RankQuery;
-    use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::{Cut, TimedCut};
+    use rtdb_value::timestamp::Timestamp;
 
     /// A fusion over whole windows, which no page bound cuts.
     trait FuseWindows {

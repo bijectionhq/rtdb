@@ -12,9 +12,9 @@ mod number_sum_step;
 use crate::{maintained::{decimal_sum::DecimalGroup, Refusal}, model::MAX_DECIMAL_PRECISION};
 use number_sum_step as step;
 
-use rtdb_value::exact_sum::{ExactSum, LinearSum};
+use rtdb_storage_encoding::exact_sum::{ExactSum, LinearSum};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::exact_sum::{Tally, a_state_counts_its_rows};
+use rtdb_storage_encoding::exact_sum::{Tally, a_state_counts_its_rows};
 #[cfg(verus_keep_ghost)]
 use vstd::{layout::size_of, prelude::*};
 

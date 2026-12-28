@@ -6,7 +6,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{algebra::cut, timestamp::Timestamp};
+use rtdb_storage_encoding::algebra::cut;
+use rtdb_value::timestamp::Timestamp;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

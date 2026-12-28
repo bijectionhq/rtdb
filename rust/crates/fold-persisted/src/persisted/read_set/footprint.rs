@@ -129,7 +129,7 @@ impl ReadFootprint {
     /// Whether the write may have changed which rows of `table` a key range `[lo, hi)` holds, or any of `held`.
     pub(super) fn meets_range(&self, table: &TableRef, lo: &[u8], hi: &[u8], held: &[(Vec<u8>, Vec<StoredEvent>)]) -> bool {
         self.meets(table, |touch| {
-            let named = touch.names_key_in(rtdb_value::index_key::KeySpan::new(lo, hi))
+            let named = touch.names_key_in(rtdb_storage_encoding::index_key::KeySpan::new(lo, hi))
                 || held.iter().any(|(_, events)| events.iter().any(|event| touch.names(&event.iid)));
             touch.reach(named).keys()
         })
@@ -327,7 +327,7 @@ impl ForwardEvents {
                 let event = batch.view().read_event_with_put_columns(row, None)?;
                 if let Some(event) = masked_stored_event(erasures, table, event) {
                     match &mut held {
-                        Self::Points(points) => rtdb_value::rows::push_under(points, event.iid, event),
+                        Self::Points(points) => rtdb_storage_encoding::rows::push_under(points, event.iid, event),
                         Self::Shared(all) => all.push(event),
                     }
                 }
@@ -340,7 +340,7 @@ impl ForwardEvents {
     fn of(&self, iid: Iid) -> Vec<StoredEvent> {
         match self {
             Self::Points(points) => points.get(&iid).cloned().unwrap_or_default(),
-            Self::Shared(all) => rtdb_value::rows::gather(all.len(), |at| all.get(at).filter(|event| event.iid == iid).cloned()),
+            Self::Shared(all) => rtdb_storage_encoding::rows::gather(all.len(), |at| all.get(at).filter(|event| event.iid == iid).cloned()),
         }
     }
 }
@@ -383,7 +383,7 @@ impl ReadSet {
     /// Returns true iff this read set carries at most the single receipt `(anchor, namespace, key)`.
     pub fn receipts_match_only(
         &self,
-        anchor: rtdb_value::id::Place,
+        anchor: rtdb_storage_encoding::id::Place,
         namespace: Option<[u8; 32]>,
         key: &[u8],
     ) -> bool {
@@ -399,7 +399,7 @@ impl ReadSet {
         snapshot: u64,
         index: &FootprintIndex,
         written: I,
-        anchor: rtdb_value::id::Place,
+        anchor: rtdb_storage_encoding::id::Place,
         namespace: Option<[u8; 32]>,
         key: &[u8],
     ) -> Option<bool>
@@ -522,7 +522,7 @@ impl ReadSet {
     /// when no intervening write touched its row. Returns `true` iff the receipt exists and remains absent.
     pub fn advance_untouched_receipt(
         &mut self,
-        anchor: rtdb_value::id::Place,
+        anchor: rtdb_storage_encoding::id::Place,
         namespace: Option<[u8; 32]>,
         key: &[u8],
         at: Cut,
@@ -619,7 +619,7 @@ impl ReadSet {
     }
 
     fn forward_receipt(
-        &mut self, key: slot::Slot<rtdb_value::id::Place>, events: &WrittenEvents, at: Cut, charge: &mut Charge<'_>,
+        &mut self, key: slot::Slot<rtdb_storage_encoding::id::Place>, events: &WrittenEvents, at: Cut, charge: &mut Charge<'_>,
     ) -> Result<bool> {
         let (Some(Some(ForwardEvents::Shared(written))), Some(receipt)) =
             (events.get(&receipts_table()), self.receipts.get_mut(&key))
@@ -712,7 +712,7 @@ fn entering_key(event: &StoredEvent, table: &TableRef, lo: &[u8], hi: &[u8], ran
         return seek.nominee(table, id, event.iid)?.map(|(key, _)| EntityId::from_handle_bytes(&key).map(id_bytes)).transpose();
     }
     let key = index_key(id);
-    let inside = key.map(|key| rtdb_value::index_key::KeySpan::new(lo, hi).holds(key));
+    let inside = key.map(|key| rtdb_storage_encoding::index_key::KeySpan::new(lo, hi).holds(key));
     match step::entering(inside, lo.len(), hi.len()) {
         Entering::Keyed => Ok(key.map(|key| key.to_vec())),
         Entering::Unkeyed => Ok(Some(event.iid.0.to_vec())),
@@ -781,9 +781,9 @@ pub(super) fn bring_forward_range(
 #[test]
 fn staged_event_selection_unions_points_and_receipts_and_widens_for_seeks() {
     let table = receipts_table();
-    let anchor = rtdb_value::id::Place::Home;
+    let anchor = rtdb_storage_encoding::id::Place::Home;
     let key = b"retry".to_vec();
-    let mut reads = ReadSet::new(Cut { basis: rtdb_value::coord::Cut::new([1; 16], 4), system_time: Timestamp(4) });
+    let mut reads = ReadSet::new(Cut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 4), system_time: Timestamp(4) });
     reads.receipts.insert((anchor, None, key.clone()), ReceiptRead { iid: Iid([1; 16]), events: vec![], at: Timestamp(4) });
     let mut touched = BTreeSet::from([
         ReadKey::Receipt { anchor, namespace: None, key },

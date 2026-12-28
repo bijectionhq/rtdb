@@ -44,7 +44,7 @@ pub(crate) fn refuse_unknown_headers(metadata: &tonic::metadata::MetadataMap) ->
 pub trait AnalyticalEndpointRouter: std::fmt::Debug + Send + Sync {
     /// Returns the endpoint URIs assigned to `slice_count` parallel tickets for `database_id`.
     /// Returning an empty `Vec` selects single-node local redemption on the coordinator.
-    fn assign_slice_uris(&self, database_id: rtdb_value::coord::DatabaseId, slice_count: u32) -> Vec<String>;
+    fn assign_slice_uris(&self, database_id: rtdb_storage_encoding::coord::DatabaseId, slice_count: u32) -> Vec<String>;
 
     /// Number of currently eligible live analytical reader endpoints (`0` if none).
     fn eligible_count(&self) -> usize;
@@ -63,7 +63,7 @@ impl StaticAnalyticalRouter {
 }
 
 impl AnalyticalEndpointRouter for StaticAnalyticalRouter {
-    fn assign_slice_uris(&self, _database_id: rtdb_value::coord::DatabaseId, slice_count: u32) -> Vec<String> {
+    fn assign_slice_uris(&self, _database_id: rtdb_storage_encoding::coord::DatabaseId, slice_count: u32) -> Vec<String> {
         self.endpoints.iter().cycle().take(slice_count as usize).cloned().collect()
     }
 
@@ -227,7 +227,7 @@ mod tests {
 
     #[test]
     fn static_analytical_router_assigns_uris_round_robin_and_handles_empty() {
-        let db = rtdb_value::coord::DatabaseId([0x42; 16]);
+        let db = rtdb_storage_encoding::coord::DatabaseId([0x42; 16]);
         let empty = StaticAnalyticalRouter::default();
         assert_eq!(empty.eligible_count(), 0);
         assert!(empty.assign_slice_uris(db, 3).is_empty());

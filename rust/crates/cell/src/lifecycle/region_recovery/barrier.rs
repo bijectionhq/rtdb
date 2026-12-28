@@ -374,7 +374,7 @@ mod tests {
         use rtdb_domain::storage_domain::StorageDomain;
         use rtdb_recovery_proof::{Window, cell::{LiveBucket, WriterGeneration}};
         use rtdb_dr_recovery::family_head::recovery::buckets::BucketSchedule;
-        use rtdb_value::coord::Version;
+        use rtdb_storage_encoding::coord::Version;
         use uuid::Uuid;
 
         let window = Window { width_micros: NonZeroU64::new(10).unwrap(), window_micros: NonZeroU64::new(40).unwrap() };

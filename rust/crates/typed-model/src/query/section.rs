@@ -5,7 +5,8 @@ mod section_step;
 use bincode::Options;
 use rtdb_index::section::SectionKey;
 use rtdb_index::read_token::{SectionCursorToken, TokenPayload};
-use rtdb_value::{coord::Cut, error::Result};
+use rtdb_storage_encoding::coord::Cut;
+use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
 use super::Query;

@@ -7,12 +7,9 @@
 mod edits_step;
 
 use prost::Message;
-use rtdb_value::schema::{Schema, SchemaId};
-use rtdb_value::{
-    error::Result,
-    id::{EntityId, Iid, TableRef},
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::schema::{Schema, SchemaId};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::{error::Result, id::{EntityId, TableRef}, timestamp::Timestamp};
 
 use crate::{
     meta::BranchTable,
@@ -196,7 +193,7 @@ impl Schema for ScopedHoldEdit {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::coord::Cut as Basis;
+    use rtdb_storage_encoding::coord::Cut as Basis;
 
     use super::*;
 

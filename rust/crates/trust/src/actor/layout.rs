@@ -6,15 +6,13 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_domain::tenant::layout::{Identity, put_identity};
-use rtdb_value::{framing::Framing, hash::Digest, hashing::Hashing};
+use rtdb_storage_encoding::{hash::Digest, hashing::Hashing};
+use rtdb_value::framing::Framing;
 
 #[cfg(all(verus_keep_ghost, reply_inputs_model))]
 use rtdb_domain::tenant::layout::identity_bytes;
 #[cfg(all(verus_keep_ghost, reply_inputs_model))]
-use rtdb_value::{
-    framing::{all, count_layout, each, each_push, framed_layout, joined_layout, many_layout, tagged_layout},
-    hashing::sha256,
-};
+use {rtdb_storage_encoding::hashing::sha256, rtdb_value::framing::{all, count_layout, each, each_push, framed_layout, joined_layout, many_layout, tagged_layout}};
 #[cfg(all(verus_keep_ghost, reply_inputs_model))]
 use vstd::prelude::*;
 

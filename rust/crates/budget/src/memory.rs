@@ -49,7 +49,7 @@ pub use need::{end_of_read, end_of_write, out_of_reach};
 /// Finite byte admission shared across retained allocation leases.
 /// Child scopes track their own retained/peak bytes while charging every ancestor.
 ///
-/// Each budget is a Logkeeper `Budget.slots limit_bytes` over bytes, admitting by [`rtdb_value::budget::count_admits`] alone; a child scope is
+/// Each budget is a Logkeeper `Budget.slots limit_bytes` over bytes, admitting by [`rtdb_storage_encoding::budget::count_admits`] alone; a child scope is
 /// a quota inside its parent's installed total, and a reservation is admitted only when every level on its chain admits
 /// it. A child's limit never exceeds its parent's (`scope_with_limit`), so children whose limits sum within the parent's
 /// are never refused by the parent while within their own (`Budget.quotas_compose`); otherwise the parent is the backstop.
@@ -284,7 +284,7 @@ impl MemoryBudget {
         let mut count = 1usize;
         let mut budget = self;
         while let Some(parent) = budget.parent() {
-            count = rtdb_value::counter::next_usize(count, || Anomaly::from_code(crate::errors::RTDB_ALLOCATION_OVERFLOW, "Reservation ancestor count exceeds range"))?;
+            count = rtdb_storage_encoding::counter::next_usize(count, || Anomaly::from_code(crate::errors::RTDB_ALLOCATION_OVERFLOW, "Reservation ancestor count exceeds range"))?;
             budget = parent;
         }
         Ok(count)
@@ -679,7 +679,7 @@ fn a_chain_that_is_too_long_says_so_by_name() {
 #[test]
 fn the_longest_chain_of_today_fits_twice() {
     let node = MemoryBudget::new(1 << 20);
-    let database = crate::fair::FairMemoryPool::new(node.scope()).tenant_budget(rtdb_value::coord::DatabaseId::from_log_number(1));
+    let database = crate::fair::FairMemoryPool::new(node.scope()).tenant_budget(rtdb_storage_encoding::coord::DatabaseId::from_log_number(1));
     let cursor = database.scope().scope().scope_of_read(usize::MAX).scope();
     let region = cursor.scope().prepay_reclaimable(1 << 19).unwrap();
     let scratch = region.scope_with_limit(1 << 18).scope().scope_with_limit(1 << 17);

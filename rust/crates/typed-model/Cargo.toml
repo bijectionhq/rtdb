@@ -20,6 +20,7 @@ verus = [
     "rtdb-index-witness/verus",
     "rtdb-index/verus",
     "rtdb-text/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 
@@ -37,6 +38,7 @@ rtdb-history.workspace = true
 rtdb-index-witness.workspace = true
 rtdb-index.workspace = true
 rtdb-text.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 serde_json.workspace = true

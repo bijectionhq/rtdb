@@ -75,7 +75,7 @@ pub trait PartnerNode: Send + Sync {
     /// An exact retry returns the first birth's facts; the born replacement serves nothing until Control admits it.
     async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth>;
 
-    async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: BirthTerms) -> Result<rtdb_cell_registers::records::ServingScope>;
+    async fn open_writer(&self, replacement: Uuid, source: rtdb_storage_encoding::coord::TimedCut, root: [u8; 32], terms: BirthTerms) -> Result<rtdb_cell_registers::records::ServingScope>;
 
     /// Record, for a loss the family of `database` was imported from, that the lost Cell's storage is destroyed. Returns
     /// the statement that stands.
@@ -170,7 +170,7 @@ impl From<FounderBound> for PartnerFounder {
 pub enum PartnerRequest {
     ReadCertificate(PartnerCertificateRequest),
     Bear(PartnerBirthRequest),
-    OpenWriter { replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: BirthTerms },
+    OpenWriter { replacement: Uuid, source: rtdb_storage_encoding::coord::TimedCut, root: [u8; 32], terms: BirthTerms },
     RecordDestroyed { database: Uuid, statement: SignedDestroyedRegion },
     /// Whether the id is spent.
     IsSpent { replacement: Uuid },
@@ -402,7 +402,7 @@ impl PartnerRecovery {
 
     async fn open_writer(
         node: &crate::agent::residency::NodeServing, replacement: Uuid,
-        source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: BirthTerms,
+        source: rtdb_storage_encoding::coord::TimedCut, root: [u8; 32], terms: BirthTerms,
     ) -> Result<PartnerAnswer> {
         let expected = rtdb_history::lineage::ForkedBirth::imported(
             replacement.into(), source.basis.database, ForkPoint { cut: source }, root, terms,

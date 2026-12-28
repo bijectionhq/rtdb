@@ -1566,7 +1566,8 @@ mod shared_plan_tests {
     use super::*;
     use rtdb_columnar::read_value;
     use rtdb_query::{CatalogSnapshot, MemoryDatabase, QueryOptions};
-    use rtdb_value::{time::Interval, ordered::StructFields, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}};
+    use rtdb_storage_encoding::position::{TransactionKey, TxId};
+    use rtdb_value::{time::Interval, ordered::StructFields, id::TableRef, timestamp::Timestamp};
     use std::collections::BTreeMap;
 
     fn put(state: &MemoryDatabase, tx: i64, schema: &str, value: Value, memory: &Arc<MemoryBudget>) {

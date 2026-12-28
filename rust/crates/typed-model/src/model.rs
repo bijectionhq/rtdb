@@ -10,7 +10,7 @@ use rtdb_index::{direction::Direction, projection::RouterScheme};
 
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}};
 
-use rtdb_value::place::row_key;
+use rtdb_storage_encoding::row_key::row_key;
 use serde::{Deserialize, Serialize};
 
 use rtdb_index::total::Overflow;
@@ -42,7 +42,7 @@ pub const MAX_COLUMNS: usize = 1024;
 
 /// A top-level field can start with an underscore outside the system namespace.
 pub fn declared_column(name: &str) -> bool {
-    declared_identifier(name) || (name.len() <= MAX_NAME_BYTES && !rtdb_value::id::reserved_column(name)
+    declared_identifier(name) || (name.len() <= MAX_NAME_BYTES && !rtdb_storage_encoding::id::reserved_column(name)
         && name.strip_prefix('_').is_some_and(declared_identifier))
 }
 /// The most indexes one table declares.
@@ -54,14 +54,13 @@ pub use model_step::MAX_KEY_BYTES;
 pub use model_step::MAX_ROW_UNITS;
 /// The most terms one filter holds, counting every node.
 pub const MAX_FILTER_TERMS: usize = 1024;
-pub use rtdb_value::MAX_ANSWER_ROWS;
 /// The most queries one read carries.
 pub const MAX_QUERIES: usize = 64;
 
 /// The system cells of a typed row.
-pub const KEY_PREFIX: &str = rtdb_value::id::KEY_PREFIX_COLUMN;
+pub const KEY_PREFIX: &str = rtdb_storage_encoding::id::KEY_PREFIX_COLUMN;
 pub use rtdb_domain::liveness::EXPIRES;
-pub use rtdb_value::key_id::UNITS;
+pub use rtdb_storage_encoding::key_id::UNITS;
 /// The column that holds the amount of a counter row.
 pub const COUNT: &str = "n";
 pub const VALID_FROM: &str = "_valid_from";
@@ -981,7 +980,7 @@ impl TableDef {
                 PrimaryPart::Suffix => &mut suffix,
                 PrimaryPart::Invalid => return Err(invalid()),
             };
-            if !rtdb_value::index_key::ordered_field(&value.field(), part) { return Err(invalid()); }
+            if !rtdb_storage_encoding::index_key::ordered_field(&value.field(), part) { return Err(invalid()); }
         }
         let suffix = model_step::primary_suffix_step(suffix);
         if !model_step::row_key_sizes_valid(suffix.len(), prefix.len()) {
@@ -1088,7 +1087,7 @@ impl PrimaryKey {
 
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         if bytes.len() > MAX_KEY_BYTES * 3 + 2 { return None; }
-        let (prefix, suffix) = rtdb_value::place::split_key(bytes)?;
+        let (prefix, suffix) = rtdb_storage_encoding::row_key::split_key(bytes)?;
         if !model_step::row_key_sizes_valid(suffix.len(), prefix.len()) { return None; }
         Some(Self { prefix, suffix: suffix.to_vec() })
     }

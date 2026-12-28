@@ -315,14 +315,14 @@ struct WaveCandidate {
 struct ParallelJob {
     append: Box<rtdb_tx::transact::RebindableAppend>,
     frame: Frame,
-    predecessor: rtdb_value::coord::TimedCut,
-    tx_basis: Option<rtdb_value::position::TransactionKey>,
+    predecessor: rtdb_storage_encoding::coord::TimedCut,
+    tx_basis: Option<rtdb_storage_encoding::position::TransactionKey>,
 }
 
 struct WaveBasis {
     writer_epoch: AppendAuthority,
     stream: FrameCoordinates,
-    durable_cut: rtdb_value::coord::TimedCut,
+    durable_cut: rtdb_storage_encoding::coord::TimedCut,
     generation: SpeculativeGeneration,
 }
 
@@ -330,7 +330,7 @@ struct WaveWindow {
     basis: WaveBasis,
     member_clock: MemberClock,
     reservation_now: Timestamp,
-    initial_predecessor: rtdb_value::coord::TimedCut,
+    initial_predecessor: rtdb_storage_encoding::coord::TimedCut,
     room: usize,
     base_features: &'static [&'static str],
 }
@@ -1100,7 +1100,7 @@ impl Writes<'_> {
                 predecessor: pred,
                 tx_basis,
             });
-            pred = rtdb_value::coord::TimedCut {
+            pred = rtdb_storage_encoding::coord::TimedCut {
                 basis: Basis::new(db_id, grant.version.0),
                 system_time: key.system_time,
             };
@@ -2602,7 +2602,7 @@ pub(super) mod tests {
     ) -> rtdb_typed_model::submit::Submit {
         rtdb_typed_model::submit::Submit {
             fence_lineage: None, blinding: None,
-            database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database_id)).bytes(),
+            database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(database_id)).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
             guards: vec![],
             ops,
@@ -2946,7 +2946,7 @@ pub(super) mod tests {
             let id = format!("k-{seq}");
             let submit = rtdb_typed_model::submit::Submit {
                 fence_lineage: None, blinding: None,
-                database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(db_id)).bytes(),
+                database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(db_id)).bytes(),
                 retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(rk).unwrap(),
                 guards: vec![],
                 ops: vec![typed_put(b"p1", id.as_bytes(), b"val12345", seq as i64)],
@@ -2994,7 +2994,7 @@ pub(super) mod tests {
             assert_eq!(request.key, changed.key);
             assert!(!write.matches_request(db_id, &changed, None));
         }
-        assert!(writes[0].entry.sections.section(<rtdb_fold_persisted::sections::RowAddresses as rtdb_value::schema::Schema>::NAME).is_some());
+        assert!(writes[0].entry.sections.section(<rtdb_fold_persisted::sections::RowAddresses as rtdb_storage_encoding::schema::Schema>::NAME).is_some());
 
         let through = writes.last().unwrap().version;
         let stream = db.state().stream;

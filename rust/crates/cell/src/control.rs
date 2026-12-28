@@ -72,7 +72,7 @@ use rtdb_cell_registers::registers::Registers;
 use rtdb_cell_registers::timing::{ACT_TIMEOUT, ForkTimeWitness, TargetClockPolicy, ValidatedClockBounds};
 use rtdb_cell_membership::routing::{MembershipRouter, RouteControl};
 use rtdb_cell_registers::standing::Standing;
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 
 /// How far Control's clock may lie behind true time at least before the keeper time that a node states is disbelieved.
 const WITNESS_CLOCK_LAG: Duration = Duration::from_secs(60);

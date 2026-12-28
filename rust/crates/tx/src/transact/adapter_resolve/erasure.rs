@@ -11,7 +11,7 @@ mod erasure_w33_step;
 use super::{*, lowering::{EngineOp, TypedBatch, erase_posted, lower_onto, lowered}, part_room::{charge_versions, history_probe, may_limit_history, retire_numbered_posting, row_complete, rows_to_read, units_left, versions_that_fit}};
 use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, Told};
 use rtdb_typed_model::submit::RowEnds;
-use rtdb_value::key_id::KeyId;
+use rtdb_storage_encoding::key_id::KeyId;
 use crate::{transact::left_counts::LeftCounts, typed::derive::RowHistories};
 
 /// What the erases of one batch find: the versions that they name, and how many more a row has than `versions` holds.
@@ -34,7 +34,7 @@ pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, D
     let ranges: Vec<KeyRange> = units.iter().map(|unit| rtdb_typed_engine::seek::unit_entries(unit)).collect();
     let dropped = dropped_typed_tables(view, definitions);
     let named = carrying_keys(view, definitions, &dropped, &ranges)?;
-    let digests = std::sync::Arc::new(units.iter().map(|unit| rtdb_value::key_id::KeyId::of(unit).0).collect::<BTreeSet<_>>());
+    let digests = std::sync::Arc::new(units.iter().map(|unit| rtdb_storage_encoding::key_id::KeyId::of(unit).0).collect::<BTreeSet<_>>());
     let changed: BTreeSet<_> = submit.rows().into_iter()
         .chain(submit.removable().into_iter().filter_map(|(table, key)| Some((table, key?)))).collect();
     let part = history_probe(ERASE_PART_BYTES, VERSION_BYTES);
@@ -393,7 +393,7 @@ fn lower_erased(
         }
         ended.extend(erased.into_iter().map(|row| (table.clone(), row, lacks.clone())));
         for (projection, event) in expired {
-            let (place, _) = rtdb_value::place::split_key(&key).ok_or_else(invalid_record)?;
+            let (place, _) = rtdb_storage_encoding::row_key::split_key(&key).ok_or_else(invalid_record)?;
             folded.entry((table.clone(), place.to_vec(), projection)).or_default().insert(event);
         }
     }

@@ -17,7 +17,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use {
     rtdb_adapter_feeds::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows, FeedDefinition, MissedRestores},
 };
-use rtdb_value::coord::{DatabaseId, Version};
+use rtdb_storage_encoding::coord::{DatabaseId, Version};
 use rtdb_typed_model::changes::{
     ChangeAction, ChangeGroup, ChangeLimits, FeedEnd, KeyedSelection, LeftOut, Replaced, RowChange,
     WriterChangeCursor, group_limit, owed, retain_latest_rows,
@@ -256,7 +256,7 @@ async fn project_change_window<A>(
             // An erased edit of a series that lost its place has the empty key as well, and so has an erase before it names its rows.
             let any_place = touch.key.is_empty() && matches!(touch.change, AdapterChange::Erase { end: None } | AdapterChange::ErasedSample | AdapterChange::ErasedUnnamed);
             let (place, id) = if any_place || matches!(touch.change, AdapterChange::Schema) { (Vec::new(), &[][..]) } else {
-                rtdb_value::place::split_key(&touch.key).ok_or_else(incomplete)?
+                rtdb_storage_encoding::row_key::split_key(&touch.key).ok_or_else(incomplete)?
             };
             let place = place.as_slice();
             let into_row = |valid, cells, budget: &mut rtdb_adapter_feeds::read_files::ReadBudget| {
@@ -616,7 +616,7 @@ impl OpenedEnd {
 }
 
 /// The cut a typed read answered at, as its page names it: its time is absent at the empty prefix.
-pub fn timed_cut_to_wire(database: DatabaseId, cut: rtdb_value::coord::TimedCut) -> Outcome<proto::Cut> {
+pub fn timed_cut_to_wire(database: DatabaseId, cut: rtdb_storage_encoding::coord::TimedCut) -> Outcome<proto::Cut> {
     if cut.basis.database != database {
         return Err(Reason::IncompleteHistory(proto::Empty {}));
     }
@@ -631,9 +631,9 @@ pub fn read_cut(database: DatabaseId, read: &AdapterRows) -> Outcome<proto::Cut>
 /// Project an admitted row answer into caller-owned co-located storage.
 /// Columnar answers carry their rows separately and must stay on the Arrow path.
 pub fn aligned_read_page<'a>(
-    read: &'a AdapterRows, query: usize, column: &'a str, builder: &'a mut rtdb_value::aligned::AlignedFrameBuilder,
-) -> Result<rtdb_typed_engine::read::AlignedBinaryPage<'a>, rtdb_value::aligned::FrameError> {
-    use rtdb_value::aligned::FrameError;
+    read: &'a AdapterRows, query: usize, column: &'a str, builder: &'a mut rtdb_storage_encoding::aligned::AlignedFrameBuilder,
+) -> Result<rtdb_typed_engine::read::AlignedBinaryPage<'a>, rtdb_storage_encoding::aligned::FrameError> {
+    use rtdb_storage_encoding::aligned::FrameError;
     if read.columnar_answers.contains_key(&query) {
         return Err(FrameError::Projection);
     }
@@ -642,15 +642,15 @@ pub fn aligned_read_page<'a>(
 
 /// Visit a peer's immutable transport lease only after whole-frame admission.
 pub fn visit_aligned_page<'a>(
-    bytes: &'a [u8], visit: impl FnMut(rtdb_value::aligned::AlignedRowView<'a>),
-) -> Result<(), rtdb_value::aligned::FrameError> {
-    rtdb_value::aligned::AlignedFrameRef::parse(bytes)?.rows().for_each(visit);
+    bytes: &'a [u8], visit: impl FnMut(rtdb_storage_encoding::aligned::AlignedRowView<'a>),
+) -> Result<(), rtdb_storage_encoding::aligned::FrameError> {
+    rtdb_storage_encoding::aligned::AlignedFrameRef::parse(bytes)?.rows().for_each(visit);
     Ok(())
 }
 
 #[test]
 fn aligned_visit_rejects_a_truncated_last_row_before_delivery() {
-    use rtdb_value::aligned::{AlignedFrameBuilder, FrameRow};
+    use rtdb_storage_encoding::aligned::{AlignedFrameBuilder, FrameRow};
     let mut builder = AlignedFrameBuilder::default();
     let frame = builder.build([0, 1].into_iter().map(|epoch| FrameRow { key: b"k", value: b"v", label: b"p", epoch })).unwrap();
     let bytes = frame.as_bytes();
@@ -898,7 +898,7 @@ mod tests {
 
     #[test]
     fn wire_read_cannot_relabel_an_equal_position() {
-        use rtdb_value::coord::{Cut, TimedCut};
+        use rtdb_storage_encoding::coord::{Cut, TimedCut};
 
         let cut = TimedCut { basis: Cut::new([1; 16], 35), system_time: Timestamp(100) };
         let wire = timed_cut_to_wire(DatabaseId([1; 16]), cut).unwrap();
@@ -951,7 +951,7 @@ mod tests {
     }
 
     fn place_range(place: &[u8]) -> (Vec<u8>, Option<Vec<u8>>) {
-        let start = rtdb_value::place::row_key(place, &[]);
+        let start = rtdb_storage_encoding::row_key::row_key(place, &[]);
         let mut end = start.clone();
         *end.last_mut().unwrap() += 1;
         (start, Some(end))
@@ -1077,8 +1077,8 @@ mod tests {
     #[tokio::test]
     async fn hosted_changes_keep_the_storage_bounds_of_a_range_erase() {
         let place = b"a\xff";
-        let (start, end) = rtdb_value::place::place_key_range(place).unwrap();
-        let point = rtdb_value::place::row_key(place, b"id");
+        let (start, end) = rtdb_storage_encoding::row_key::row_prefix_range(place).unwrap();
+        let point = rtdb_storage_encoding::row_key::row_key(place, b"id");
         let point_end = [point.as_slice(), &[0u8]].concat();
         let erase = |ordinal, key, end| rtdb_adapter_feeds::feeds::AdapterTouch {
             origin: PutOrigin::Unstated, transition_cut: None,
@@ -1125,7 +1125,7 @@ mod tests {
             else { panic!("expected a page") };
         let events = &page.groups[0].events;
         assert_eq!(events.iter().map(|event| event.interest.unwrap()).collect::<Vec<_>>(), [1, 2]);
-        let every_key = proto::ByteRange { start: rtdb_value::place::row_key(b"", b"").into(), end: None };
+        let every_key = proto::ByteRange { start: rtdb_storage_encoding::row_key::row_key(b"", b"").into(), end: None };
         assert!(events.iter().all(|event| event.event == Some(proto::row_event::Event::ErasedRange(every_key.clone()))));
         typed_wire::changes::from_wire(&page, &BTreeMap::new(), |_| Some(&ChangeProjection::Full)).unwrap();
     }
@@ -1147,7 +1147,7 @@ mod tests {
                 origin: PutOrigin::Unstated, transition_cut: None,
                 at: 1,
                 event_key: [id; 32],
-                key: rtdb_value::place::row_key(b"home", &[id]),
+                key: rtdb_storage_encoding::row_key::row_key(b"home", &[id]),
                 change: AdapterChange::Delete,
                 before: Vec::new(),
                 visible: !denied,
@@ -1200,7 +1200,7 @@ mod tests {
             )]);
             let source = Recording(Mutex::default(), vec![rtdb_adapter_feeds::feeds::AdapterTouch {
                 origin: PutOrigin::Unstated, transition_cut: None,
-                at: 1, event_key: [1; 32], key: rtdb_value::place::row_key(b"home", b"one"),
+                at: 1, event_key: [1; 32], key: rtdb_storage_encoding::row_key::row_key(b"home", b"one"),
                 change: AdapterChange::Delete, before: vec![(Interval::ALL, cells)], visible, withheld: false, latest_erasure: None,
             }], Vec::new());
             let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
@@ -1216,8 +1216,8 @@ mod tests {
         let place = b"home";
         let id = b"one";
         let touch = |at, change, before| rtdb_adapter_feeds::feeds::AdapterTouch {
-            origin: PutOrigin::Unstated, transition_cut: Some(rtdb_value::coord::Cut::new([1; 16], at)),
-            at, event_key: [at as u8; 32], key: rtdb_value::place::row_key(place, id),
+            origin: PutOrigin::Unstated, transition_cut: Some(rtdb_storage_encoding::coord::Cut::new([1; 16], at)),
+            at, event_key: [at as u8; 32], key: rtdb_storage_encoding::row_key::row_key(place, id),
             change, before, visible: true, withheld: false, latest_erasure: None,
         };
         let cells = rtdb_value::ordered::StructFields::from([(
@@ -1281,10 +1281,10 @@ mod tests {
                 let mut after = cells.clone();
                 after.insert("title".into(), Stored::Utf8("desk".into()));
                 let touch = rtdb_adapter_feeds::feeds::AdapterTouch {
-                    at: 1, event_key: [7; 32], key: rtdb_value::place::row_key(b"home", b"id"),
+                    at: 1, event_key: [7; 32], key: rtdb_storage_encoding::row_key::row_key(b"home", b"id"),
                     change: AdapterChange::Put { cells: after, valid: Interval::ALL },
                     before: if self.masked { Vec::new() } else { vec![(Interval::ALL, cells)] },
-                    origin: PutOrigin::Written { masked: self.masked }, transition_cut: Some(rtdb_value::coord::Cut::new([1; 16], 1)), visible: true, withheld: false, latest_erasure: None,
+                    origin: PutOrigin::Written { masked: self.masked }, transition_cut: Some(rtdb_storage_encoding::coord::Cut::new([1; 16], 1)), visible: true, withheld: false, latest_erasure: None,
                 };
                 Recording(Mutex::default(), vec![touch], Vec::new()).touches(request).await
             }
@@ -1345,10 +1345,10 @@ mod tests {
         let tables = BTreeMap::from([(chosen.table.clone(), source.definition(&chosen.table, 0, false).await.unwrap().defined.unwrap())]);
         let decoded = typed_wire::changes::from_wire(&page, &tables, projection).unwrap();
         for event in &decoded[0].events {
-            let cut = rtdb_value::coord::Cut::new(database.0, 1);
+            let cut = rtdb_storage_encoding::coord::Cut::new(database.0, 1);
             let held = event.check_transition(interests.get(event.interest).unwrap(), cut).unwrap().unwrap();
             assert_eq!(held.matched, 1);
-            assert!(event.check_transition(&chosen, rtdb_value::coord::Cut::new([2; 16], 1)).is_err());
+            assert!(event.check_transition(&chosen, rtdb_storage_encoding::coord::Cut::new([2; 16], 1)).is_err());
         }
         let HostedChange::Row(change) = &decoded[0].events[2].change else { panic!("full image") };
         assert_eq!(change.before[0].columns["notes"], Value::Utf8("x".repeat(16384)));
@@ -1383,7 +1383,7 @@ mod tests {
         assert_ne!(first.before, [*projected_put]);
         swapped.groups[0].events[0].before = vec![*projected_put];
         let misrouted = typed_wire::changes::from_wire(&swapped, &tables, projection).unwrap();
-        assert!(misrouted[0].events[0].check_transition(&chosen, rtdb_value::coord::Cut::new(database.0, 1)).is_err());
+        assert!(misrouted[0].events[0].check_transition(&chosen, rtdb_storage_encoding::coord::Cut::new(database.0, 1)).is_err());
         swapped.groups[0].events[0].before.clear();
         assert!(typed_wire::changes::from_wire(&swapped, &tables, projection).is_err());
         let wrong = full.before.clone();
@@ -1548,7 +1548,7 @@ mod tests {
         interests.register_scoped(2, selection("items", &[b"idle"]), ScopeFilter::Unrestricted, None).unwrap();
         let touches = (1..=2).map(|key| rtdb_adapter_feeds::feeds::AdapterTouch {
             origin: PutOrigin::Unstated, transition_cut: None,
-            at: 9, event_key: [key; 32], key: rtdb_value::place::row_key(b"home", &[key]),
+            at: 9, event_key: [key; 32], key: rtdb_storage_encoding::row_key::row_key(b"home", &[key]),
             change: AdapterChange::Delete, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         }).collect();
         let source = Recording(Mutex::default(), touches, Vec::new());
@@ -1573,7 +1573,7 @@ mod tests {
 
         let touch = |key, change, visible| rtdb_adapter_feeds::feeds::AdapterTouch {
             origin: PutOrigin::Unstated, transition_cut: None,
-            at: 1, event_key: [key; 32], key: rtdb_value::place::row_key(b"home", &[key]), change,
+            at: 1, event_key: [key; 32], key: rtdb_storage_encoding::row_key::row_key(b"home", &[key]), change,
             before: Vec::new(), visible, withheld: false, latest_erasure: None,
         };
         let mut interests = InterestIndex::default();
@@ -1640,7 +1640,7 @@ mod tests {
         interests.register_scoped(3, selection("items", &[]), ScopeFilter::Unrestricted, None).unwrap();
         let named = Recording(Mutex::default(), vec![rtdb_adapter_feeds::feeds::AdapterTouch {
             origin: PutOrigin::Unstated, transition_cut: None,
-            at: 1, event_key: [5; 32], key: rtdb_value::place::row_key(b"home", b"gone"),
+            at: 1, event_key: [5; 32], key: rtdb_storage_encoding::row_key::row_key(b"home", b"gone"),
             change: AdapterChange::ErasedRemoval, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         }], Vec::new());
         let unnamed = Recording(Mutex::default(), Vec::new(), vec![rtdb_adapter_feeds::feeds::events::Marker {
@@ -1748,8 +1748,8 @@ mod tests {
         use rtdb_value::time::Interval;
 
         let put = |at, place: &[u8], id: &[u8]| AdapterTouch {
-            origin: PutOrigin::Unstated, transition_cut: Some(rtdb_value::coord::Cut::new([1; 16], at)),
-            at, event_key: [at as u8; 32], key: rtdb_value::place::row_key(place, id),
+            origin: PutOrigin::Unstated, transition_cut: Some(rtdb_storage_encoding::coord::Cut::new([1; 16], at)),
+            at, event_key: [at as u8; 32], key: rtdb_storage_encoding::row_key::row_key(place, id),
             change: AdapterChange::Put {
                 cells: rtdb_value::ordered::StructFields::from([(
                     rtdb_typed_model::model::KEY_PREFIX.to_owned(), rtdb_value::value::Value::Binary(place.to_vec()),

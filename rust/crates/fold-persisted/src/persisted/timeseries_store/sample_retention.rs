@@ -8,7 +8,8 @@ use sample_retention_step::Retention;
 use super::{AdmittedCut, InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, SlotEnd, held_by_the_head, invalid};
 use rtdb_format::timeseries::{RoaringBitmap, VersionedRetractions};
 use rtdb_typed_model::{changes::{EditSeen, EraseMarks}, instant::{Edit, Op, Sample}};
-use rtdb_value::{coord::Version, error::Result, key_id::KeyId};
+use rtdb_storage_encoding::{coord::Version, key_id::KeyId};
+use rtdb_value::error::Result;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "Verus proves that nothing here panics.")]
@@ -437,7 +438,8 @@ mod tests {
     use super::{InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, Sample, KeyId, Version};
     use crate::{history::DbHead, persisted::timeseries_store::InstantSeriesDelta};
     use rtdb_typed_model::{instant::{Edit, Op}, model::TableName};
-    use rtdb_value::{coord::{Cut, TimedCut}, error::Result, schema::Schema, timestamp::Timestamp};
+    use rtdb_storage_encoding::{coord::{Cut, TimedCut}, schema::Schema};
+    use rtdb_value::{error::Result, timestamp::Timestamp};
 
     fn put(at: i64, byte: u8) -> Edit {
         let label = vec![byte];
@@ -514,7 +516,7 @@ mod tests {
             filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose,
             workspace::Workspace,
         };
-        use {rtdb_value::coord::DatabaseId, rtdb_domain::scope::RowAccess};
+        use {rtdb_storage_encoding::coord::DatabaseId, rtdb_domain::scope::RowAccess};
 
         let first = put(20, 1);
         let key = InstantSeriesKey::new(first.table.table_ref(), first.place.clone(), first.series_id.clone());

@@ -84,7 +84,7 @@ impl PartnerNode for PeerPartnerNode {
         }
     }
 
-    async fn open_writer(&self, replacement: uuid::Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: rtdb_history::lineage::BirthTerms) -> Result<rtdb_cell_registers::records::ServingScope> {
+    async fn open_writer(&self, replacement: uuid::Uuid, source: rtdb_storage_encoding::coord::TimedCut, root: [u8; 32], terms: rtdb_history::lineage::BirthTerms) -> Result<rtdb_cell_registers::records::ServingScope> {
         let reply = self.ask(PartnerRequest::OpenWriter { replacement, source, root, terms }).await?;
         step::opened(reply).ok_or_else(another_answer)
     }

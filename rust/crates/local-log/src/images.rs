@@ -12,7 +12,8 @@ use bytes::Bytes;
 use logkeeper_contract::{Checkpoint, Digest32, root_digest};
 use logkeeper_local::{PayloadError, PayloadId, SealedPayload};
 use rtdb_frame_evidence::decision_log::Tip;
-use rtdb_value::{coord::Version, ordered_hex::hex_bytes};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::ordered_hex::hex_bytes;
 use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
 

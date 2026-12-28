@@ -38,10 +38,10 @@ use rtdb_log::physical::{
 };
 use rtdb_log::DatabaseLog;
 use rtdb_store::register::{Cell, Db};
-use rtdb_value::coord::{TerminalCut, Version};
+use rtdb_storage_encoding::coord::{TerminalCut, Version};
 
 use super::{AppendAuthority, fork::{ForkHistory, Forks}, writer::record_sections::RecordSections};
-use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{Entry as SegmentEntry, next}};
+use {rtdb_storage_encoding::coord::WriterEpoch, rtdb_log::segment_log::{Entry as SegmentEntry, next}};
 use rtdb_log::scoped_head::{HeadObservation, RecordedCut, RestoreDebt, restore_debt};
 use rtdb_reclaim_ledger::collection::ParkAdmission;
 use super::cut_evidence::{HomeFrameLookup, archive_range};
@@ -827,17 +827,17 @@ impl Forks<'_> {
     ) -> Result<rtdb_history::Entry> {
         let (position, at_version) = (restore.position, Version(restore.at));
         let restored_section = rtdb_history::lineage::Restored {
-            cap: restore.cap.0, position: Version(position), at: rtdb_value::coord::Lsn(restore.through), root: restore.root, scope_change: None,
+            cap: restore.cap.0, position: Version(position), at: rtdb_storage_encoding::coord::Lsn(restore.through), root: restore.root, scope_change: None,
             marker_commit_micros: time.0,
             previous_marker: restore.previous_marker.map(Version),
         };
         let census_section = rtdb_fold_persisted::sections::CensusSnapshot::base(stored_census.digest);
         let mut sections = vec![
-            rtdb_value::schema::Framed::encode(&restored_section)?,
-            rtdb_value::schema::Framed::encode(&census_section)?,
+            rtdb_storage_encoding::schema::Framed::encode(&restored_section)?,
+            rtdb_storage_encoding::schema::Framed::encode(&census_section)?,
         ];
         if let Some(edit) = self.database.prepare_restore_staging_release(writer_epoch, at_lsn, at_version.0, position, time).await? {
-            sections.push(rtdb_value::schema::Framed::encode(&edit)?);
+            sections.push(rtdb_storage_encoding::schema::Framed::encode(&edit)?);
         }
         rtdb_history::Entry::new(sections)
     }
@@ -1056,7 +1056,7 @@ impl Forks<'_> {
     ) -> Result<(TerminalCut, Option<u64>)> {
         use rtdb_fold_persisted::history::custody_edep::EdepHeadRestore;
         use rtdb_history::lineage::Restored as RestoredSection;
-        use rtdb_value::schema::Schema as _;
+        use rtdb_storage_encoding::schema::Schema as _;
 
         self.open_restore_base(log, base).await?;
         let at = next(base.value.recorded())?;
@@ -1503,7 +1503,7 @@ impl Forks<'_> {
         let expected_previous = self.database.require_prefix()?.transactions.head().meta.last_restore_marker();
         let decoded = self.database.db_log.decode_charged(placed.at, accepted)?;
         let DecodedEntry { ref entry, masking, .. } = decoded;
-        let Some(restored_section) = entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME) else {
+        let Some(restored_section) = entry.sections.section(<rtdb_history::lineage::Restored as rtdb_storage_encoding::schema::Schema>::NAME) else {
             return Err(invalid_restore());
         };
         let rtdb_history::lineage::Restored { position, at: through, root, scope_change: Some(bound), previous_marker, .. } = restored_section.decode()? else {
@@ -1528,7 +1528,7 @@ impl Forks<'_> {
         custody_edep: Option<u64>,
     ) -> Result<(rtdb_history::Entry, super::StoredCensus)> {
         use rtdb_fold_persisted::history::custody_edep::CustodyEdep;
-        use rtdb_value::schema::Framed;
+        use rtdb_storage_encoding::schema::Framed;
 
         let time = restore.marker_commit.ok_or_else(invalid_restore)?;
         let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
@@ -1665,7 +1665,7 @@ impl Forks<'_> {
         if !matches!(first, rtdb_tx::log_entry::GenesisAppend::Forked { .. }) { return Ok((sections, None)); }
         let mut qualified = sections.sections().to_vec();
         if let Some(admission) = self.database.durable_transactions()?.head().meta.inherited_birth_admission()? {
-            qualified.push(rtdb_value::schema::Framed::encode(&admission)?);
+            qualified.push(rtdb_storage_encoding::schema::Framed::encode(&admission)?);
         }
         let stored_census = self.database.persist_birth_census(epoch, at).await?;
         qualified.extend(stored_census.as_ref().map(|birth| birth.section.clone()));
@@ -1741,8 +1741,8 @@ impl Forks<'_> {
         } = timers(Succession::Restore);
         let options = &self.database.options;
         let Some(reporter) = options.due_reporter.as_ref() else { return Ok(()) };
-        let cut = rtdb_value::coord::TimedCut {
-            basis: rtdb_value::coord::Cut::new(options.database.into_bytes(), position.0), system_time: cap,
+        let cut = rtdb_storage_encoding::coord::TimedCut {
+            basis: rtdb_storage_encoding::coord::Cut::new(options.database.into_bytes(), position.0), system_time: cap,
         };
         let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
         if first_expiry && let Some(expiry) = self.database.expiry_page_at(&head, cut, i64::MAX, None).await?.first() {
@@ -2127,7 +2127,7 @@ impl GivenUpRestore {
     /// Whether `bytes` is this word for `retry`. Any receipt of a restore is not.
     fn names(bytes: &[u8], database: Uuid, retry: [u8; 32]) -> Result<bool> {
         let Some(input) = bytes.strip_prefix(GIVEN_UP_FORMAT) else { return Ok(false) };
-        let word: Self = rtdb_value::cbor_record::decode(input).map_err(|_| invalid_restore())?;
+        let word: Self = rtdb_storage_encoding::cbor_record::decode(input).map_err(|_| invalid_restore())?;
         if !plan_step::receipt_identity_matches(word.database == *database.as_bytes(), word.retry == retry) { return Err(invalid_restore()); }
         Ok(true)
     }
@@ -2293,7 +2293,7 @@ impl RecordedHeadRestore {
 
     fn decode(bytes: &[u8], database: Uuid, retry: [u8; 32]) -> Result<Option<Self>> {
         let Some(input) = bytes.strip_prefix(STAMPED_HEAD_FORMAT) else { return Ok(None) };
-        let receipt: Self = rtdb_value::cbor_record::decode(input).map_err(|_| invalid_restore())?;
+        let receipt: Self = rtdb_storage_encoding::cbor_record::decode(input).map_err(|_| invalid_restore())?;
         if !plan_step::receipt_identity_matches(receipt.database == *database.as_bytes(), receipt.retry == retry) {
             return Err(invalid_restore());
         }
@@ -2357,7 +2357,7 @@ impl RecordedRestore {
         replication: rtdb_log::physical::Replication,
     ) -> Result<Self> {
         let bytes = bytes.strip_prefix(RESTORE_RECEIPT_FORMAT).ok_or_else(invalid_restore)?;
-        let recorded: Self = rtdb_value::cbor_record::decode(bytes).map_err(|_| invalid_restore())?;
+        let recorded: Self = rtdb_storage_encoding::cbor_record::decode(bytes).map_err(|_| invalid_restore())?;
         let scope = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
         let seal = WriterSeal::decode(&recorded.marker.sealed).ok_or_else(invalid_restore)?;
         let sealed_restore = rtdb_log::sealed_frame::SealedRestore::decode_with_replication(&recorded.sealed_restore, facts, replication).map_err(restore_proof_error)?;
@@ -2440,7 +2440,7 @@ fn require_kept_basis(floor: u64, position: u64) -> Result<()> {
 }
 
 fn successor_epoch(version: HeadVersion) -> Result<u64> {
-    rtdb_value::counter::next_u64(version.0, invalid_restore)
+    rtdb_storage_encoding::counter::next_u64(version.0, invalid_restore)
 }
 
 fn assign_restore_commit(previous: Option<Timestamp>, observed: Timestamp) -> Result<Timestamp> {
@@ -2473,7 +2473,7 @@ fn parked_restore_cut(parked: Lsn, opening: &RestoredRecordOpening, frame_digest
 #[test]
 fn a_parked_restore_uses_the_signed_marker_lsn_and_cap_time_on_an_offset_stream() {
     use rtdb_frame_evidence::frame_header::RestoredControlFields;
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     let mut opening = RestoredRecordOpening {
         fields: RestoredControlFields {
@@ -2739,7 +2739,7 @@ impl ForkHistory<'_> {
             CutEvidence::BirthMissing => return Err(missing_restore_evidence()),
             CutEvidence::Frame => {
                 let view = self.database.write_view();
-                let cut = rtdb_value::coord::Cut::new(log.database().into_bytes(), target.0);
+                let cut = rtdb_storage_encoding::coord::Cut::new(log.database().into_bytes(), target.0);
                 let evidence = view.original_home_frame(cut, view.cut_lsn(target)?, HomeFrameLookup::Parked(log), None).await?
                     .ok_or_else(|| Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The committed restore cut's seal is pending"))?;
                 Some(RestoreCutProof::Exact(ExactRestoreCut {

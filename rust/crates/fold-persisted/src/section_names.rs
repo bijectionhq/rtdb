@@ -1,7 +1,7 @@
 //! Each section type carries the name of its family. Checked at compile time, for every family.
 
 use rtdb_history::SectionFamily;
-use rtdb_value::schema::Schema;
+use rtdb_storage_encoding::schema::Schema;
 
 macro_rules! carried_by {
     ($($family:ident => $section:ty,)+) => {

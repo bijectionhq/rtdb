@@ -23,6 +23,7 @@ verus = ["logkeeper-primitives/verus", "logkeeper-law/verus", "bijection-object-
     "rtdb-keys/verus",
     "rtdb-recovery-proof/verus",
     "rtdb-seal/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 
@@ -45,6 +46,7 @@ rtdb-history.workspace = true
 rtdb-keys.workspace = true
 rtdb-recovery-proof.workspace = true
 rtdb-seal.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 serde_json.workspace = true

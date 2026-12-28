@@ -5,8 +5,9 @@ use rtdb_typed_model::{
     query::{Answer, Nearness, RankedPageMeta, ReadFootprint, Staged, VectorServed},
 };
 use rtdb_index::{projection::{vector_cell_prefix, vector_flat_range}, section::{SignedEntry, ValidSlice}};
-use rtdb_value::{index_key::{prefix_range, split_ordered_place}, place::row_key};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}};
+use rtdb_storage_encoding::{index_key::{prefix_range, split_ordered_component}, row_key::row_key};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_budget::admission::Admission;
 use rtdb_index::{derive::sliced_entry_key, projection::VersionId, ranked_sections::RankedSectionSource};
@@ -124,9 +125,9 @@ impl<'q> VectorCandidates<'q> {
     fn candidate(&self, entry: &SignedEntry) -> Result<Option<VectorCandidate>> {
         let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A vector section has an invalid entry");
         let (_, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt)?;
-        let (place, rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place).ok_or_else(corrupt)?;
+        let (place, rest) = sliced_entry_key(&entry.key).and_then(split_ordered_component).ok_or_else(corrupt)?;
         let depth = *rest.get(8).ok_or_else(corrupt)?;
-        let (id, rest) = rest.get(vector_step::id_start(depth)..).and_then(split_ordered_place).ok_or_else(corrupt)?;
+        let (id, rest) = rest.get(vector_step::id_start(depth)..).and_then(split_ordered_component).ok_or_else(corrupt)?;
         if !vector_step::entry_named(id.len(), rest.len()) { return Err(corrupt()); }
         let key = row_key(&place, &id);
         let covered = vector_step::covered_end(entry.payload.len(), self.code_bytes)

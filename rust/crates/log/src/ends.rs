@@ -5,7 +5,7 @@
 //! the digest of its genesis, which names the database. Both ends also name it outright: a round and a settlement are
 //! compared with each other across a roll, and with a prefix, which has no segment.
 
-use rtdb_value::coord::{DatabaseId, WriterEpoch};
+use rtdb_storage_encoding::coord::{DatabaseId, WriterEpoch};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

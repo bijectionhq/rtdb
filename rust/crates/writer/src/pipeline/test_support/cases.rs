@@ -31,12 +31,12 @@ macro_rules! writer_case_helpers {
         }
 
         /// How many `docs` rows `writer`'s head reads as of `cut`.
-        pub(super) async fn visible_docs_at(writer: &WriterCore, cut: rtdb_value::coord::TimedCut) -> u64 {
+        pub(super) async fn visible_docs_at(writer: &WriterCore, cut: rtdb_storage_encoding::coord::TimedCut) -> u64 {
             present_at(writer, cut, "text").await
         }
 
         /// How many `docs` rows `writer`'s head reads as of `cut` with `column` present.
-        pub(super) async fn present_at(writer: &WriterCore, cut: rtdb_value::coord::TimedCut, column: &str) -> u64 {
+        pub(super) async fn present_at(writer: &WriterCore, cut: rtdb_storage_encoding::coord::TimedCut, column: &str) -> u64 {
             use rtdb_catalog::{Limits, UnpublishedBudget};
             use rtdb_fold_persisted::persisted::{CountRange, ReadKey};
             let head = writer.head();
@@ -173,7 +173,7 @@ macro_rules! writer_case_helpers {
 
         /// The storage key of the adapter row `id` at [`ADAPTER_PLACE`]: its entity id in the typed table's storage.
         pub(super) fn adapter_key(id: &[u8]) -> Vec<u8> {
-            rtdb_value::place::row_key(ADAPTER_PLACE, id)
+            rtdb_storage_encoding::row_key::row_key(ADAPTER_PLACE, id)
         }
 
         /// A put of the adapter row `id` holding `value`, carrying `units`.
@@ -204,7 +204,7 @@ macro_rules! writer_case_helpers {
             let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
             let submit = adapter::Submit {
                 fence_lineage: None, blinding: None,
-                database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
+                database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
                 guards: vec![],
                 ops: vec![adapter::Mutation::Define(adapter_definition()), adapter_put(key, b"kept", &[])],
@@ -273,7 +273,7 @@ macro_rules! typed_submission_fixture {
         fn submission_with_current_clocks(writer: &WriterCore, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Mutation>) -> adapter::Submit {
             adapter::Submit {
                 fence_lineage: ops.iter().any(|op| matches!(op, adapter::Mutation::Fence(_))).then(fence_lineage), blinding: None,
-                database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
+                database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
                 guards,
                 ops,
@@ -380,7 +380,7 @@ macro_rules! suspended_writer_fixture {
                 1,
                 crate::SeatGrant::from_admission(WriterAdmission::Suspended {
                     scope: rtdb_log::ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },
-                    fence: Some(rtdb_value::coord::SuspensionFence { at: rtdb_value::coord::Lsn(fence), version: rtdb_value::coord::Version(fence), time_micros: None }),
+                    fence: Some(rtdb_storage_encoding::coord::SuspensionFence { at: rtdb_storage_encoding::coord::Lsn(fence), version: rtdb_storage_encoding::coord::Version(fence), time_micros: None }),
                     retired_through: 0,
                 }),
             ).await;

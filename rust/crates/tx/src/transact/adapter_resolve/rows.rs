@@ -15,7 +15,8 @@ use rtdb_typed_engine::judge::row_history::{self, changed_slices, Kind, Masks, S
 
 use super::{basis_held, counted_erase::{self, RowErase}, predecessor_step::{EditAt, edit_at}, whole_change::whole_change, *};
 use crate::typed::derive::RowHistories;
-use rtdb_value::{id::Iid, walks};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::walks;
 
 /// The events of one entity of `table`, newest first, as the lineage's erase ledgers leave them: without the versions
 /// an erase of their entity hides or that were written before the table's current generation, and with each version an
@@ -131,7 +132,7 @@ pub(super) fn family_members(view: &View<'_>, table: &TableName, selection: &Pla
 }
 
 fn family_place(key: &[u8]) -> Result<Vec<u8>> {
-    rows_step::family_member(split_ordered_place(key).map(|(place, rest)| (place, rest.len()))).ok_or_else(invalid_record)
+    rows_step::family_member(split_ordered_component(key).map(|(place, rest)| (place, rest.len()))).ok_or_else(invalid_record)
 }
 
 #[test]
@@ -200,7 +201,7 @@ fn unit_keys(view: &View<'_>, defined: &Defined, predicate: &Predicate, unit: &[
     let mut keys = BTreeSet::new();
     for (entry, _) in seeks(view, &Index::Units.of(&defined.def.table), [index::digest_entries(unit)])?.into_iter().flatten() {
         let key = index::unit_row(entry).ok_or_else(invalid_record)?;
-        let (place, _) = rtdb_value::place::split_key(&key).ok_or_else(invalid_record)?;
+        let (place, _) = rtdb_storage_encoding::row_key::split_key(&key).ok_or_else(invalid_record)?;
         if predicate.admits_place(&place) { keys.insert(key); }
     }
     Ok(keys)
@@ -209,7 +210,7 @@ fn unit_keys(view: &View<'_>, defined: &Defined, predicate: &Predicate, unit: &[
 pub(super) fn expiry_address(key: &[u8]) -> Result<Vec<u8>> {
     let (place, _, id) = index::split_expires_key(key).ok_or_else(invalid_record)?;
     if !rows_step::row_address_valid(place.len(), id.len()) { return Err(invalid_record()); }
-    Ok(rtdb_value::place::row_key(&place, id))
+    Ok(rtdb_storage_encoding::row_key::row_key(&place, id))
 }
 
 /// The storage keys of the rows the change index names at a predicate's places after `since`, or at every place.
@@ -246,13 +247,13 @@ fn change_address(key: &[u8], through: u64) -> Result<(u64, Vec<u8>)> {
     {
         return Err(invalid_record());
     }
-    Ok((position, rtdb_value::place::row_key(&place, id)))
+    Ok((position, rtdb_storage_encoding::row_key::row_key(&place, id)))
 }
 
 #[test]
 fn change_lookup_requires_a_committed_coordinate_and_complete_place() {
     let key = index::changes_key(b"p\0x", 7, b"id");
-    assert_eq!(change_address(&key, 7).unwrap(), (7, rtdb_value::place::row_key(b"p\0x", b"id")));
+    assert_eq!(change_address(&key, 7).unwrap(), (7, rtdb_storage_encoding::row_key::row_key(b"p\0x", b"id")));
     assert!(change_address(&key, 6).is_err());
     assert!(change_address(&key[..key.len() - 3], 7).is_err());
     assert!(change_address(&index::changes_key(b"p", 0, b"id"), 7).is_err());
@@ -461,10 +462,10 @@ fn rows_that_expired(
 
 #[test]
 fn a_clock_tie_needs_a_position_and_never_borrows_the_head() {
-    use rtdb_value::{position::TxId, time::EventPosition};
+    use rtdb_storage_encoding::{position::TxId, time::EventPosition};
     let basis = Cut { basis: Basis::new([1; 16], 4), system_time: Timestamp(10) };
     let mut event = StoredEvent {
-        position: None, origin: None, entity_key: None, iid: rtdb_value::id::Iid([1; 16]),
+        position: None, origin: None, entity_key: None, iid: rtdb_storage_encoding::id::Iid([1; 16]),
         system_from: basis.system_time, commit_position: 0, valid_time: rtdb_value::time::Interval::ALL,
         operation: StoredOperation::DELETE, recency: None,
     };

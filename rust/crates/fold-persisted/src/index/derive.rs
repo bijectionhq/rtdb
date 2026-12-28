@@ -11,7 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::event::{EncodedEvent, StoredEvent};
 use rtdb_index::{derive::{Asserted, IndexTarget, ProjectableImage, claim::{Claim, claims}}, projection::VersionId, section::{IndexDelta, Section}};
-use rtdb_value::{error::{Anomaly, Result}, id::Iid, time::{EventOp, Interval, RowVersion}, timestamp::Timestamp};
+use rtdb_storage_encoding::{id::Iid, time::{EventOp, RowVersion}};
+use rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp};
 
 pub fn version_of(event: &StoredEvent) -> VersionId {
     let row = event.header().version();

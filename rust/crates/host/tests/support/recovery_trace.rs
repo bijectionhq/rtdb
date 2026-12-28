@@ -8,7 +8,7 @@
 
 use std::{fmt::Write as _, future::Future, path::PathBuf, sync::Mutex};
 
-use rtdb_value::position::TxId;
+use rtdb_storage_encoding::position::TxId;
 
 #[derive(Default)]
 pub struct RecoveryTrace {

@@ -2,7 +2,7 @@
 use rtdb_typed_model::{
     changes::{ChangeAction, ChangeGroup, LastRestore, Replaced, RowChange}, interest::Selection, model::TableName,
 };
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Follow {

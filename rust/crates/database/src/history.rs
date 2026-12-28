@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
 use rtdb_reclaim::{Refusal, check_history_floor};
-use rtdb_value::{coord::HistoryFloor, id::TableRef, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::HistoryFloor;
+use rtdb_value::{id::TableRef, timestamp::Timestamp};
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum ReadFloorRefusal {

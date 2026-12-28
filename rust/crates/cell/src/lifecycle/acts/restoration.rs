@@ -6,7 +6,7 @@ mod restoration_step;
 use restoration_step as step;
 
 use rtdb_store::register::Db;
-use rtdb_value::coord::{Lsn, Version};
+use rtdb_storage_encoding::coord::{Lsn, Version};
 use rtdb_value::error::{Anomaly, Remedy, Result};
 use super::*;
 use rtdb_fold_persisted::obligations::Disposition;

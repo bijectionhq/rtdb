@@ -10,13 +10,14 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["logkeeper-law/verus", "rtdb-domain/verus", "rtdb-value/verus"]
+verus = ["logkeeper-law/verus", "rtdb-domain/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-domain.workspace = true
 imbl.workspace = true
 logkeeper-law.workspace = true
 prost.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 serde_json.workspace = true

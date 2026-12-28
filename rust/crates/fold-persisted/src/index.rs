@@ -30,10 +30,11 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_schema_vocab::index_declaration::IndexDeclaration;
 use rtdb_index::{projection::VersionId, section::{EraseMask, IndexRead, ScanDirection, Section, SectionKey, Sign, SignedEntry, front::{RangeFront, Reading}}};
-use rtdb_value::index_key::{KeyRange, KeyRanges};
+use rtdb_storage_encoding::index_key::{KeyRange, KeyRanges};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::decoded_page::ResidentSection;
-use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::unit_store::UnitStore;
 
@@ -51,7 +52,7 @@ pub use rtdb_index::section::HeadSection;
 
 /// A resolved cut may be older than the held log, including a control-only position.
 /// Neither the returned postings nor an owner's lease establish the historical domain.
-pub fn require_read_owner(head: &HeadState, basis: rtdb_value::coord::Cut) -> Result<()> {
+pub fn require_read_owner(head: &HeadState, basis: rtdb_storage_encoding::coord::Cut) -> Result<()> {
     crate::read::partition_share::require_single_log_meta(&head.meta)?;
     if basis.database_id() != head.cut().basis.database_id() {
         return Err(Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The section cut belongs to another database"));
@@ -138,7 +139,7 @@ pub struct Maintained {
 /// The SQL side-index declarations of every table of `meta` as they stood at `version` (SHARD-v2 ix-cut): the
 /// table definitions in force then, whatever a later definition changed or dropped. Typed and SQL declarations are
 /// resolved together at one cut ([`Maintained`]); there is no second resolution.
-pub fn declarations_at(meta: &crate::history::DbHead, version: rtdb_value::coord::Version) -> Vec<IndexDeclaration> {
+pub fn declarations_at(meta: &crate::history::DbHead, version: rtdb_storage_encoding::coord::Version) -> Vec<IndexDeclaration> {
     meta.tables_at_version(version).flat_map(|(_, table)| table.side_indexes.values().cloned()).collect()
 }
 
@@ -1106,7 +1107,7 @@ async fn scan_file_unit_mask(
     let Some(entry) = snapshot.table_entry(table) else { return Ok(()); };
     let cancellation = CancellationToken::new();
     for trie in files.iter() {
-        if !trie.may_contain_units(table, erased.closed_units().map(rtdb_value::key_id::KeyId))? { continue; }
+        if !trie.may_contain_units(table, erased.closed_units().map(rtdb_storage_encoding::key_id::KeyId))? { continue; }
         crate::persisted::trie_events_in(storage, budget, &cancellation, &entry.slug, trie, selected, Some(columns), |event| {
             if trie.hides(&event.header()) { Ok(()) } else { observe(event) }
         }).await?;
@@ -1179,13 +1180,13 @@ pub fn derive_section_runs<'a>(
 #[cfg(test)]
 mod tests {
     use rtdb_index::section::Summary;
-    use rtdb_value::index_key::prefix_range;
+    use rtdb_storage_encoding::index_key::prefix_range;
 
     use super::*;
 
     #[test]
     fn the_read_domain_precedes_even_an_empty_selection() {
-        use rtdb_value::coord::{Cut, SpaceId, Version};
+        use rtdb_storage_encoding::coord::{Cut, SpaceId, Version};
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let head = HeadState::empty(
             SpaceId([3; 32]), crate::history::DbHead::genesis([1; 16]), &store,
@@ -1204,7 +1205,7 @@ mod tests {
     #[test]
     fn only_a_recorded_earlier_row_position_can_exclude_a_file_without_sections() {
         use rtdb_catalog::proto::publication;
-        use rtdb_value::object::PhysicalObjectName;
+        use rtdb_storage_encoding::object::PhysicalObjectName;
 
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
         let object = |sequence| Some(publication::PhysicalObject {
@@ -1231,7 +1232,8 @@ mod tests {
     fn offloaded_runs_are_covered_exactly_where_their_manifest_records_the_key() {
         use rtdb_blob::key::ObjectKey;
         use rtdb_catalog::{ColdArchiveRoot, ColdManifestSummary, TableCatalog, TrieCatalog};
-        use rtdb_value::{coord::Version, timestamp::Timestamp};
+        use rtdb_storage_encoding::coord::Version;
+        use rtdb_value::timestamp::Timestamp;
 
         let table = TableRef::new("public", "docs");
         let summary = |name: &str, through: u64, sections: Vec<([u8; 32], u64)>| ColdManifestSummary {
@@ -1366,7 +1368,8 @@ mod tests {
     async fn a_unit_mask_excludes_both_signs_of_only_the_matching_version() {
         use crate::live::{IndexBatch, LiveIndex, LiveTable, TableWrite};
         use rtdb_format::{event::StoredOperation, trie::TrieConfig};
-        use rtdb_value::{ordered::StructFields, position::{TransactionKey, TxId}, time::Interval, key_id::KeyId, value::Value};
+        use rtdb_storage_encoding::{position::{TransactionKey, TxId}, key_id::KeyId};
+        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
 
         let memory = MemoryBudget::new(1 << 24);
         let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
@@ -1426,7 +1429,7 @@ mod tests {
         assert_eq!(IndexRead::new(&sections, 3, &mask).scan(&prefix_range(b"b".to_vec())).len(), 1);
     }
 
-    fn place_key(place: &[u8], suffix: &[u8]) -> Vec<u8> { [rtdb_value::index_key::ordered_place(place), suffix.to_vec()].concat() }
+    fn place_key(place: &[u8], suffix: &[u8]) -> Vec<u8> { [rtdb_storage_encoding::index_key::ordered_component(place), suffix.to_vec()].concat() }
 
     fn held(entries: Vec<SignedEntry>) -> IndexSections {
         let node = MemoryBudget::new(1 << 20);
@@ -1461,7 +1464,7 @@ mod tests {
         use rtdb_blob::{key::ObjectKey, object::ExpectedObject};
         use rtdb_catalog::PublishedObject;
         use rtdb_unit_store::unit_name::UnitName;
-        use rtdb_value::object::PhysicalObjectName;
+        use rtdb_storage_encoding::object::PhysicalObjectName;
 
         let memory = MemoryBudget::new(16 << 20);
         let store = rtdb_unit_store::memory::writer();
@@ -1477,7 +1480,7 @@ mod tests {
         let sec_name = PhysicalObjectName { sequence: 1, ..producer };
         let sec_key = ObjectKey::new(sec_name.to_string()).unwrap();
         let stored = store
-            .put_unit(&UnitName::new(sec_key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, encoded.into())
+            .put_unit(&UnitName::new(sec_key.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, encoded.into())
             .await
             .unwrap();
         let object = PublishedObject {
@@ -1534,7 +1537,7 @@ mod tests {
         use rtdb_blob::{key::ObjectKey, object::ExpectedObject};
         use rtdb_catalog::PublishedObject;
         use rtdb_unit_store::unit_name::UnitName;
-        use rtdb_value::object::PhysicalObjectName;
+        use rtdb_storage_encoding::object::PhysicalObjectName;
 
         let store = rtdb_unit_store::memory::writer();
         let key = SectionKey { table: TableRef::new("app", "orders"), identity: [0x56; 32], generation: 1 };
@@ -1550,14 +1553,14 @@ mod tests {
         let name = PhysicalObjectName { sequence: 1, ..producer };
         let object_key = ObjectKey::new(name.to_string()).unwrap();
         let stored = store
-            .put_unit(&UnitName::new(object_key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, encoded.into())
+            .put_unit(&UnitName::new(object_key.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, encoded.into())
             .await
             .unwrap();
         let object = PublishedObject {
             name: name.history_name(), key: object_key.clone(), view: None,
             expected: Some(ExpectedObject { sha256: stored.sha256, length: Some(stored.length) }),
         };
-        let range = prefix_range(rtdb_value::index_key::ordered_place(b"us"));
+        let range = prefix_range(rtdb_storage_encoding::index_key::ordered_component(b"us"));
         let selected = whole.within(&range);
         let range = KeyRanges::from(&range);
         let several = KeyRanges::of(&[
@@ -1620,7 +1623,7 @@ mod tests {
         use rtdb_blob::{key::ObjectKey, object::ExpectedObject};
         use rtdb_catalog::PublishedObject;
         use rtdb_unit_store::unit_name::UnitName;
-        use rtdb_value::object::PhysicalObjectName;
+        use rtdb_storage_encoding::object::PhysicalObjectName;
 
         let store = rtdb_unit_store::memory::writer();
         let key = SectionKey { table: TableRef::new("app", "orders"), identity: [0x56; 32], generation: 1 };
@@ -1637,7 +1640,7 @@ mod tests {
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000044/00".parse().unwrap();
         let name = PhysicalObjectName { sequence: 1, ..producer };
         let object_key = ObjectKey::new(name.to_string()).unwrap();
-        let stored = store.put_unit(&UnitName::new(object_key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, whole.encode().into()).await.unwrap();
+        let stored = store.put_unit(&UnitName::new(object_key.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, whole.encode().into()).await.unwrap();
         assert!(stored.length > 4 << 20);
         let object = PublishedObject {
             name: name.history_name(), key: object_key, view: None,
@@ -1671,12 +1674,12 @@ mod tests {
     async fn stored_run(store: &UnitStore, producer: &str, section: &Section) -> PublishedObject {
         use rtdb_blob::{key::ObjectKey, object::ExpectedObject};
         use rtdb_unit_store::unit_name::UnitName;
-        use rtdb_value::object::PhysicalObjectName;
+        use rtdb_storage_encoding::object::PhysicalObjectName;
 
         let producer: PhysicalObjectName = producer.parse().unwrap();
         let name = PhysicalObjectName { sequence: 1, ..producer };
         let key = ObjectKey::new(name.to_string()).unwrap();
-        let stored = store.put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, section.encode().into()).await.unwrap();
+        let stored = store.put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, section.encode().into()).await.unwrap();
         assert!(stored.length > 4 << 20, "the run is read by pages");
         PublishedObject {
             name: name.history_name(), key, view: None,
@@ -1689,7 +1692,7 @@ mod tests {
     #[tokio::test]
     async fn the_fronts_of_a_run_show_the_keys_of_its_range_under_every_fork() {
         use rtdb_index::{derive::ordered_keys, section::ValidSlice};
-        use rtdb_value::index_key::successor;
+        use rtdb_storage_encoding::index_key::successor;
 
         const COMMITS: u64 = 400;
         let mut state = 11u64;
@@ -1789,7 +1792,7 @@ mod tests {
         let whole = Section::new(hot.chain(later).collect());
         let object = stored_run(&store, "~objects/00000000000040008000000000000045/00", &whole).await;
 
-        let ranges = [prefix_range(rtdb_value::index_key::ordered_place(b"home"))];
+        let ranges = [prefix_range(rtdb_storage_encoding::index_key::ordered_component(b"home"))];
         let storage = BufferPool::new(Arc::clone(&store), 8 << 20, rtdb_effects::system::monotonic());
         let memory = MemoryBudget::new(12 << 20);
         for (direction, cut) in [(ScanDirection::Forward, WRITES), (ScanDirection::Forward, 1_000), (ScanDirection::Reverse, WRITES)] {

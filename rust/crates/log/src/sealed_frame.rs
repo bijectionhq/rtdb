@@ -15,7 +15,7 @@ use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 use rtdb_domain::placement::DbRef;
 use rtdb_value::byte_reader::Reader;
-use rtdb_value::coord::{Cut, DatabaseId, Version, WriterEpoch};
+use rtdb_storage_encoding::coord::{Cut, DatabaseId, Version, WriterEpoch};
 
 use {rtdb_value::error::Result, rtdb_frame_evidence::frame_header::{FrameOpening, RestoredRecordOpening}, crate::{log_address, seal_pack::malformed, search_window::{Round, Window}, writer_seal::WriterSeal}};
 
@@ -540,8 +540,8 @@ pub(crate) mod tests {
         let salt_r = restore_open_salt(&record_salt);
         let fields = RestoredControlFields {
             marker_position: Lsn(2),
-            marker_version: rtdb_value::coord::Version(2),
-            cap_position: rtdb_value::coord::Version(1),
+            marker_version: rtdb_storage_encoding::coord::Version(2),
+            cap_position: rtdb_storage_encoding::coord::Version(1),
             cap_time_micros: Some(400),
             previous_marker: None,
             restore_time_micros: Some(900),

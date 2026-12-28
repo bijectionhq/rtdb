@@ -16,7 +16,8 @@ use rtdb_tx::transact::{FenceAdmission, FenceEnrollment, FenceGate, GuardedWrite
 use rtdb_typed_model::{
     fence::{FenceIncarnation, FenceIssuer, FenceNamespace, FenceWrite, LineageStamp}, submit::{Mutation, Submit},
 };
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -190,7 +191,7 @@ impl super::WriterCore {
     }
 
     pub(super) async fn order_fence_enrollment(&mut self, observed: EnrollmentObservation) -> Result<()> {
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         if self.fence_enrollment_basis().as_ref() != Some(&observed.basis) {
             return Ok(());

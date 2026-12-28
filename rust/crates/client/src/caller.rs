@@ -5,7 +5,8 @@
 use std::collections::BTreeMap;
 
 use rtdb_trust::rights as trust;
-use rtdb_value::{coord::DatabaseId, error::Anomaly};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::error::Anomaly;
 use rtdb_wire::session::v1::{self as wire, effective_capabilities};
 
 use crate::answers::malformed;

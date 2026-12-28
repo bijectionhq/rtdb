@@ -11,7 +11,8 @@ use rtdb_value::big_endian as word;
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 use rtdb_history::basis::{RestoreBoundary, RestoreStep, reverse};
-use rtdb_value::{coord::Version, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::timestamp::Timestamp;
 
 /// The control fields of a `Record::Restored` frame opened through `FrameHeader.restore_digest`.
 /// `restore_time_micros` is the R127 commit instant assigned to the marker by the writer.

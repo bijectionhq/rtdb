@@ -10,9 +10,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::algebra::cut;
+use rtdb_storage_encoding::algebra::cut;
 #[cfg(all(verus_keep_ghost, fold_area))]
-use rtdb_value::algebra::fold;
+use rtdb_storage_encoding::algebra::fold;
 
 use super::install::laid;
 #[cfg(all(verus_keep_ghost, fold_area))]

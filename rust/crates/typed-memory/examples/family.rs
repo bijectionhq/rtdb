@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use rtdb_typed_model::submit::{Evidence, Mutation, Submit};
 use rtdb_typed_memory::memory::{LocalClock, MemoryDatabase, SubmitOrder, family::{Families, ForkChild}};
-use {rtdb_value::{coord::{DatabaseId, LogId}, error::Anomaly, timestamp::Timestamp}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
+use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_value::{error::Anomaly, timestamp::Timestamp}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
 
 fn main() -> Result<(), Anomaly> {
     let (root, prior, next) = ([1; 16], [2; 16], [3; 16]);

@@ -5,7 +5,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use prost::Message;
 use rtdb_format::log_record::reservation::{ReservationEvent, ReservationRecord};
 use rtdb_history::{Entry, Section};
-use rtdb_value::{error::{Anomaly, Result, public::CAPACITY_EXCEEDED}, schema::{Framed, Schema, SchemaId}, timestamp::Timestamp};
+use rtdb_storage_encoding::schema::{Framed, Schema, SchemaId};
+use rtdb_value::{error::{Anomaly, Result, public::CAPACITY_EXCEEDED}, timestamp::Timestamp};
 
 use crate::proto;
 use grants::{Book, Edit};
@@ -300,7 +301,7 @@ impl ReservationRegister {
 
     pub(super) fn refuse_retired_snapshot(snapshots: &Entry) -> Result<()> {
         if let Some(retired) = snapshots.section("rtdb.fold.ShardPlacementSnapshot") {
-            return Err(rtdb_value::schema::behind_schema(retired.family(), retired.schema()));
+            return Err(rtdb_storage_encoding::schema::behind_schema(retired.family(), retired.schema()));
         }
         Ok(())
     }

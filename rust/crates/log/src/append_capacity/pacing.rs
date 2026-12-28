@@ -10,7 +10,7 @@ use crate::append_capacity_step::{clamp_ticks, timed_sample};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::budget::count_admits_one;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-use rtdb_value::budget::count_admits_one;
+use rtdb_storage_encoding::budget::count_admits_one;
 #[cfg(verus_keep_ghost)]
 use vstd::{arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound}, prelude::*};
 

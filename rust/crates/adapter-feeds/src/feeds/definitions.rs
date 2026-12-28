@@ -17,7 +17,7 @@ use rtdb_typed_model::{
     changes::{PutOrigin, WriterChangeCursor}, model::{Defined, TableName},
 };
 use rtdb_typed_engine::read::unknown_table;
-use {rtdb_value::{coord::Version, error::Result, id::{EntityId, TableRef}}, rtdb_domain::scope::ScopeFilter};
+use {rtdb_storage_encoding::coord::Version, rtdb_value::{error::Result, id::{EntityId, TableRef}}, rtdb_domain::scope::ScopeFilter};
 
 use super::{adapter_changes::{AdapterChange, AdapterChangesRequest, AdapterTouch, charge_touch}, page_span, page_start::PageStart};
 use crate::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}, retained_batches::recorded_position};

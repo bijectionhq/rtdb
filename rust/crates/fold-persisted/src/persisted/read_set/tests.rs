@@ -7,7 +7,7 @@ use super::*;
 #[test]
 fn a_row_with_an_unread_cell_is_refused_to_all_but_an_erase() {
     let table = TableRef::new("public", "docs");
-    let cut = Cut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: Timestamp(1) };
+    let cut = Cut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 1), system_time: Timestamp(1) };
     let mut reads = ReadSet::new(cut);
     for (iid, unread) in [(1, vec!["during".to_owned()]), (2, Vec::new())] {
         let events = vec![put(iid, 1, (0, 9), StructFields::from([("_id".into(), Value::I64(1))]))];
@@ -104,7 +104,7 @@ fn settlement_waits_for_both_live_and_page_ties_in_each_direction() {
 async fn a_bounded_live_unit_seek_nominates_only_the_requested_prefix_in_each_direction() {
     use crate::live::{IndexBatch, LiveIndex, StagedWrite, TableWrite};
     use rtdb_format::trie::TrieConfig;
-    use rtdb_value::position::{TransactionKey, TxId};
+    use rtdb_storage_encoding::position::{TransactionKey, TxId};
 
     let memory = MemoryBudget::new(1 << 24);
     let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
@@ -146,12 +146,12 @@ async fn a_bounded_live_unit_seek_nominates_only_the_requested_prefix_in_each_di
     assert_eq!(seen.work.versions, wanted.get() as u64);
     assert_eq!(seen.work.pages, 0);
     // One more key than the window may read.
-    allowance.live_rows = rtdb_value::budget::Budget::new(0);
+    allowance.live_rows = rtdb_storage_encoding::budget::Budget::new(0);
     allowance.read(1);
     let ended = reader.seek(&table, &[bounded], &|_| true, SeekVersions::Visible, Some(&mut allowance), &mut |_| Ok(())).await.unwrap();
     assert!(ended.entries[0].is_empty() && !ended.exhausted, "the window gave its keys and ends");
     let mut allowance = RowWindowAllowance::new(wanted);
-    allowance.live_rows = rtdb_value::budget::Budget::new(0);
+    allowance.live_rows = rtdb_storage_encoding::budget::Budget::new(0);
     let first = reader.seek(&table, &[bounded], &|_| true, SeekVersions::Visible, Some(&mut allowance), &mut |_| Ok(())).await.unwrap();
     assert!(!first.entries[0].is_empty() && !first.exhausted, "a window without an allowance still names a key to go on from");
 }
@@ -160,7 +160,7 @@ async fn a_bounded_live_unit_seek_nominates_only_the_requested_prefix_in_each_di
 async fn a_columnar_seek_keeps_hidden_put_coverage_without_a_document() {
     use crate::live::{IndexBatch, LiveIndex, StagedWrite, TableWrite};
     use rtdb_format::trie::TrieConfig;
-    use rtdb_value::position::{TransactionKey, TxId};
+    use rtdb_storage_encoding::position::{TransactionKey, TxId};
 
     let memory = MemoryBudget::new(1 << 24);
     let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
@@ -330,7 +330,7 @@ fn a_write_to_the_table_touches_its_coverage_read() {
 }
 
 fn read_at(position: u64) -> ReadSet {
-    ReadSet::new(Cut { basis: rtdb_value::coord::Cut::new([1; 16], position), system_time: Timestamp(position as i64) })
+    ReadSet::new(Cut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], position), system_time: Timestamp(position as i64) })
 }
 
 #[test]
@@ -372,7 +372,7 @@ fn a_read_set_is_touched_only_where_a_later_write_meets_its_keys() {
 
     let mut timed = read_at(4);
     timed.counts.insert((other.clone(), CountRange::Present { columns: vec!["v".into()], valid_at: None }), 3);
-    timed.receipts.insert((rtdb_value::id::Place::Home, None, b"retry".to_vec()),
+    timed.receipts.insert((rtdb_storage_encoding::id::Place::Home, None, b"retry".to_vec()),
         ReceiptRead { iid: Iid::MIN, events: Vec::new(), at: Timestamp(4) });
     assert_eq!(timed.touched(4, &[&elsewhere]).len(), 2, "a count and a receipt read at the cut's time move with any write");
     assert!(timed.touched(4, &[]).is_empty());
@@ -434,12 +434,12 @@ fn read_rounds_retain_the_tightest_bound_and_every_charge() {
 #[test]
 fn an_unfetched_receipt_requests_the_exact_place_namespace_and_key_even_next_to_an_empty_slot() {
     let mut reads = read_at(4);
-    let anchor = rtdb_value::id::Place::At([0; 4]);
+    let anchor = rtdb_storage_encoding::id::Place::At([0; 4]);
     let namespace = Some([0; 32]);
     let key = b"retry";
     let missing = ReadKey::Receipt { anchor, namespace, key: key.to_vec() };
     for (place, owner, bytes) in [
-        (rtdb_value::id::Place::Home, namespace, key.to_vec()),
+        (rtdb_storage_encoding::id::Place::Home, namespace, key.to_vec()),
         (anchor, None, key.to_vec()),
         (anchor, namespace, b"retry2".to_vec()),
     ] {
@@ -458,7 +458,7 @@ fn a_receipt_is_resolved_at_the_new_cut_even_without_another_write_of_its_key() 
     let mut admission = Admission::read(&budget).unwrap();
     let mut reads = read_at(4);
     let row = put(1, 1, (0, 5), StructFields::from([("receipt".into(), Value::I64(1))]));
-    let anchor = rtdb_value::id::Place::Home;
+    let anchor = rtdb_storage_encoding::id::Place::Home;
     let key = b"retry";
     reads.receipts.insert((anchor, None, key.to_vec()), ReceiptRead { iid: row.iid, events: vec![row], at: Timestamp(4) });
     let at = read_at(5).cut();
@@ -482,10 +482,10 @@ fn receipt_order_at_a_tied_unpositioned_time_is_independent_of_the_source_order(
 
 #[test]
 fn a_redacted_receipt_occupies_its_key_and_shows_no_body() {
-    let anchor = rtdb_value::id::Place::Home;
+    let anchor = rtdb_storage_encoding::id::Place::Home;
     let key = b"retry";
     let mut row = put(1, 1, (0, i64::MAX), StructFields::from([("receipt".into(), Value::I64(1))]));
-    row.position = Some(rtdb_value::time::EventPosition { transaction: rtdb_value::position::TxId(7), ordinal: 0 });
+    row.position = Some(rtdb_storage_encoding::time::EventPosition { transaction: rtdb_storage_encoding::position::TxId(7), ordinal: 0 });
     let redacted = StoredEvent { operation: StoredOperation::Redacted, ..row.clone() };
     let older = StoredEvent { system_from: Timestamp(0), position: None, ..row.clone() };
     let mut reads = read_at(9);
@@ -657,7 +657,7 @@ fn an_unlisted_fold_depends_on_its_table_and_a_bare_row_on_its_own() {
 #[test]
 fn footprint_index_matches_the_touched_keys_and_tracks_disjointness() {
     use crate::live::{IndexBatch, StagedWrite, TableWrite};
-    use rtdb_value::position::{TransactionKey, TxId};
+    use rtdb_storage_encoding::position::{TransactionKey, TxId};
 
     let memory = MemoryBudget::new(8 << 20);
     let table = TableRef::new("app", "items");
@@ -697,15 +697,15 @@ fn footprint_index_matches_the_touched_keys_and_tracks_disjointness() {
     let mut disjoint = read_at(1);
     disjoint.points.insert((table.clone(), Iid([99; 16])), Vec::new());
     disjoint.receipts.insert(
-        (rtdb_value::id::Place::Home, None, b"k-fresh".to_vec()),
+        (rtdb_storage_encoding::id::Place::Home, None, b"k-fresh".to_vec()),
         ReceiptRead { iid: Iid([199; 16]), events: Vec::new(), at: Timestamp(10) },
     );
     assert_eq!(
-        disjoint.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-fresh"),
+        disjoint.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_storage_encoding::id::Place::Home, None, b"k-fresh"),
         linear(&disjoint),
     );
     assert_eq!(
-        disjoint.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-fresh"),
+        disjoint.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_storage_encoding::id::Place::Home, None, b"k-fresh"),
         Some(true),
     );
     assert!(index.reads_disjoint_after(&disjoint, 1, Some(Iid([199; 16]))));
@@ -715,11 +715,11 @@ fn footprint_index_matches_the_touched_keys_and_tracks_disjointness() {
     let mut conflict = read_at(1);
     conflict.points.insert((table.clone(), Iid([20; 16])), Vec::new());
     assert_eq!(
-        conflict.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-conflict"),
+        conflict.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_storage_encoding::id::Place::Home, None, b"k-conflict"),
         linear(&conflict),
     );
     assert_eq!(
-        conflict.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-conflict"),
+        conflict.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_storage_encoding::id::Place::Home, None, b"k-conflict"),
         None,
     );
     assert!(!index.reads_disjoint_after(&conflict, 1, None));
@@ -728,7 +728,7 @@ fn footprint_index_matches_the_touched_keys_and_tracks_disjointness() {
     let mut ledger = read_at(1);
     ledger.points.insert((receipts.clone(), Iid([102; 16])), Vec::new());
     assert_eq!(
-        ledger.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-ledger"),
+        ledger.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_storage_encoding::id::Place::Home, None, b"k-ledger"),
         linear(&ledger),
     );
     assert!(!index.reads_disjoint_after(&ledger, 1, None));
@@ -743,7 +743,8 @@ fn footprint_index_matches_the_touched_keys_and_tracks_disjointness() {
 mod row_pages {
     use rtdb_catalog::ForkCap;
     use rtdb_format::table_keys::TrieKey;
-    use rtdb_value::{calendar::CivilDate, coord::Version, position::TxId, time::{EventPosition, Interval}};
+    use rtdb_storage_encoding::{coord::Version, position::TxId, time::EventPosition};
+    use rtdb_value::{calendar::CivilDate, time::Interval};
 
     use super::super::{believed::tests::{Store, current}, *};
 
@@ -793,7 +794,7 @@ mod row_pages {
         let seek = KeySeek { range: &range, reverse, wanted: Some(wanted) };
         let shows = |events: &[StoredEvent]| events.first().is_some_and(|event| matches!(event.operation, StoredOperation::Put(_)));
         let mut allowance = RowWindowAllowance::new(std::num::NonZeroUsize::new(wanted).unwrap());
-        allowance.persisted_rows = rtdb_value::budget::Budget::new(persisted);
+        allowance.persisted_rows = rtdb_storage_encoding::budget::Budget::new(persisted);
         let mut found = reader.seek(table, &[seek], &shows, SeekVersions::Visible, Some(&mut allowance), &mut |_| Ok(())).await.unwrap();
         let entries = found.entries.remove(0);
         let bytes = |id: &EntityId| match id { EntityId::Binary(bytes) => bytes.clone(), _ => panic!("a binary key") };

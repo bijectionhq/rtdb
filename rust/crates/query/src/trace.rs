@@ -133,7 +133,7 @@ impl rtdb_columnar::BatchCursor for TracedBatches {
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> {
         self.input().skip_complete_pages(rows)
     }
-    fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
+    fn remaining(&self) -> Option<rtdb_storage_encoding::order::OrderBound> {
         self.input.as_ref().and_then(|input| input.remaining())
     }
 }

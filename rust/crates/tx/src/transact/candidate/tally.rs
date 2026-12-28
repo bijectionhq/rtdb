@@ -190,7 +190,7 @@ impl Candidate<'_> {
         Ok(())
     }
 
-    fn index_rows(&self, table: &TableRef, definition: &BranchTable) -> Result<Vec<(rtdb_value::id::Iid, Vec<(Interval, u64)>)>> {
+    fn index_rows(&self, table: &TableRef, definition: &BranchTable) -> Result<Vec<(rtdb_storage_encoding::id::Iid, Vec<(Interval, u64)>)>> {
         let now = self.cut.system_time;
         let span = Interval::new(now, Timestamp::MAX)?;
         let mut rows = Vec::new();
@@ -359,7 +359,7 @@ mod tests {
 
     #[test]
     fn ordered_capacity_requires_clearance_of_the_declared_domain() {
-        use {rtdb_value::rtdb_domain::scope::ScopeFilter};
+        use rtdb_domain::scope::ScopeFilter;
         let low = ScopeFilter::scoped(ScopeGrant {
             read: [b"low".to_vec()].into(), write: [b"low".to_vec()].into(),
         }).for_decision();

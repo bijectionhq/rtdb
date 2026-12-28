@@ -50,19 +50,19 @@ pub struct TableWrite {
     pub(super) declared_columns: StructFields<LogicalType>,
     pub(super) batch: Option<Arc<IndexBatch>>,
     /// The placement class this write declares for its table (SHARD-v1 §7); `Home` declares none.
-    pub(super) placement: rtdb_value::id::PlacementClass,
+    pub(super) placement: rtdb_storage_encoding::id::PlacementClass,
 }
 impl TableWrite {
     pub fn new(column_types: StructFields<LogicalType>, batch: Option<Arc<IndexBatch>>) -> Self {
         let column_types = match &batch { Some(batch) => declare_column_types(batch.put_types(), &column_types), None => column_types };
-        Self { column_types, declared_columns: StructFields::new(), batch, placement: rtdb_value::id::PlacementClass::Home }
+        Self { column_types, declared_columns: StructFields::new(), batch, placement: rtdb_storage_encoding::id::PlacementClass::Home }
     }
     /// This write declaring its table placed by `placement`, which registering it folds into the table catalog.
-    pub fn with_placement(mut self, placement: rtdb_value::id::PlacementClass) -> Self {
+    pub fn with_placement(mut self, placement: rtdb_storage_encoding::id::PlacementClass) -> Self {
         self.placement = placement;
         self
     }
-    pub fn placement(&self) -> &rtdb_value::id::PlacementClass { &self.placement }
+    pub fn placement(&self) -> &rtdb_storage_encoding::id::PlacementClass { &self.placement }
     pub fn with_declarations(mut self, declared_columns: StructFields<LogicalType>) -> Self {
         if !declared_columns.is_empty() { self.column_types = declare_column_types(&self.column_types, &declared_columns); }
         self.declared_columns = declared_columns;
@@ -104,7 +104,7 @@ pub struct SqlTable {
     pub primary_key: Vec<String>,
     pub table: TableRef,
     pub columns: StructFields<LogicalType>,
-    pub placement: rtdb_value::id::PlacementClass,
+    pub placement: rtdb_storage_encoding::id::PlacementClass,
     pub after: usize,
 }
 
@@ -447,7 +447,7 @@ impl StagedWrite {
             if batch.is_empty() { continue; }
             let last = first.checked_add(batch.len() as u64).ok_or_else(|| invalid("Event ordinal overflow"))?;
             if !batch.view().has_origin_column() {
-                let origins = (first..last).map(|ordinal| Some(rtdb_value::time::EventOrigin::at(commit, ordinal, block)));
+                let origins = (first..last).map(|ordinal| Some(rtdb_storage_encoding::time::EventOrigin::at(commit, ordinal, block)));
                 let resolved = rtdb_format::batch::append_origins(batch.funded(), origins, memory)?;
                 let resolved = IndexBatch::from_funded_rows_of(resolved, std::iter::once(batch.as_ref()), memory)?;
                 table.batch = Some(resolved);

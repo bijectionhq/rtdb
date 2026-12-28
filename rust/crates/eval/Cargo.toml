@@ -15,6 +15,7 @@ verus = [
     "rtdb-columnar/verus",
     "rtdb-lang/verus",
     "rtdb-plan/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 
@@ -30,6 +31,7 @@ rtdb-budget.workspace = true
 rtdb-columnar.workspace = true
 rtdb-lang.workspace = true
 rtdb-plan.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 stacker.workspace = true
 

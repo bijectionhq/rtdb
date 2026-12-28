@@ -14,7 +14,8 @@ use {logkeeper_primitives::{KEY_WATCH, L_KEY}, logkeeper_contract::SegmentId};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::WriterPeer};
 use rtdb_observe::Incident;
 use rtdb_store::register::Db;
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, Code, Result}};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::error::{Anomaly, Code, Result};
 use tokio_util::sync::CancellationToken;
 
 use super::{mover::{Mover, TAKEOVER_WITHIN}, wait_step};

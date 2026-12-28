@@ -4,7 +4,7 @@ use bytes::Bytes;
 use logkeeper_proto::{Head, Cause};
 use rtdb_log::{DatabaseLog, log_error, scoped_head::HeadObservation};
 use rtdb_store::register::{Db, Pool};
-use rtdb_value::counter::follows;
+use rtdb_storage_encoding::counter::follows;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

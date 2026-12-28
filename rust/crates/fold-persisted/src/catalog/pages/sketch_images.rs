@@ -7,7 +7,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use bytes::Bytes;
 use imbl::OrdMap;
 use rtdb_blob::key::ObjectKey;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace}};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_storage_encoding::object::{ObjectName, ObjectRef, ObjectSpace}};
 use serde::{Deserialize, Serialize};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -286,7 +286,7 @@ async fn read_sketch_page(store: &PageStore, page: PageRef) -> Result<(SketchIma
 
 impl crate::sketch::SketchCatalog for BoundedCatalog {
     fn reached_sketch(
-        &self, table: &TableRef, issuer: rtdb_value::coord::SpaceId, position: rtdb_value::coord::Version, t_e: Timestamp,
+        &self, table: &TableRef, issuer: rtdb_storage_encoding::coord::SpaceId, position: rtdb_storage_encoding::coord::Version, t_e: Timestamp,
     ) -> Result<Option<ObjectKey>> {
         let Some(oid) = self.table_catalog().entry(table).map(|entry| entry.oid) else { return Ok(None); };
         let own = self.database_id() == issuer;
@@ -316,7 +316,7 @@ impl BoundedCatalog {
     /// `undone` marks the newest restore and `earlier` the tables whose name an earlier table had, and those whose sketch
     /// page this replica cannot read, which it could not encode the next change of.
     pub fn sketch_drops(
-        &self, erased: &rtdb_fold_core::erasure::LineageErasures, undone: Option<rtdb_value::coord::Version>,
+        &self, erased: &rtdb_fold_core::erasure::LineageErasures, undone: Option<rtdb_storage_encoding::coord::Version>,
         earlier: impl Fn(&TableRef) -> bool,
     ) -> Vec<rtdb_format::catalog::entry::DroppedSketches> {
         let named = self.schema.sketch_drops(|table| erased.inherited_t_e(table)).iter().map(|drop| (drop.oid, drop.through)).collect();

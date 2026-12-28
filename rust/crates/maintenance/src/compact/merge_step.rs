@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::time::EventOp;
+use rtdb_storage_encoding::time::EventOp;
 use super::{cohort_step as cohort, resolution_step as resolution, visit_step as visit};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

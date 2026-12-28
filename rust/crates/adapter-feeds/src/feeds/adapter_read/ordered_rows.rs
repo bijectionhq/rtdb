@@ -17,7 +17,7 @@ use rtdb_typed_model::{
     query::{Answer, Projection, ReadFootprint, SectionCursor, SectionPosition, Shape, effective_limit},
     recorded_answer::{AnswerErasure, RowEvidence},
 };
-use rtdb_value::zone_label::label_mask;
+use rtdb_storage_encoding::zone_label::label_mask;
 use std::time::Instant;
 
 type Hit<'a> = Candidate<'a, &'a SignedEntry>;

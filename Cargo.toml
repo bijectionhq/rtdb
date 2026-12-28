@@ -107,6 +107,7 @@ default-members = [
     "rust/crates/sql-ident",
     "rust/crates/sql-indexes",
     "rust/crates/sql-syntax",
+    "rust/crates/storage-encoding",
     "rust/crates/store",
     "rust/crates/store-fs",
     "rust/crates/telemetry",
@@ -161,6 +162,7 @@ rtdb-fold-core = { path = "rust/crates/fold-core" }
 rtdb-fold-persisted = { path = "rust/crates/fold-persisted" }
 rtdb-domain = { path = "rust/crates/domain" }
 rtdb-scalar = { path = "rust/crates/scalar" }
+rtdb-storage-encoding = { path = "rust/crates/storage-encoding" }
 rtdb-value = { path = "rust/crates/value" }
 rtdb-client = { path = "rust/crates/client" }
 rtdb-client-api = { path = "rust/crates/client-api" }

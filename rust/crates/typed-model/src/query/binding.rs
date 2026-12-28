@@ -11,10 +11,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::coord::Cut;
+use rtdb_storage_encoding::coord::Cut;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::place::row_key_spec;
-use rtdb_value::place::split_key;
+use rtdb_storage_encoding::row_key::row_key_spec;
+use rtdb_storage_encoding::row_key::split_key;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -219,7 +219,7 @@ proof fn one_key_names_one_row(place: Seq<u8>, id: Seq<u8>, other: Seq<u8>, name
     requires row_key_spec(place, id) == row_key_spec(other, named),
     ensures place == other, id == named,
 {
-    rtdb_value::place::one_row(place, id, other, named);
+    rtdb_storage_encoding::row_key::one_row(place, id, other, named);
 }
 }
 
@@ -245,10 +245,10 @@ mod tests {
 
     #[test]
     fn a_key_names_a_row_only_within_the_length_of_a_key() {
-        let key = rtdb_value::place::row_key(b"p", b"id");
+        let key = rtdb_storage_encoding::row_key::row_key(b"p", b"id");
         assert_eq!(row_named(&key, 4), Some((b"p".to_vec(), b"id".as_slice())));
         assert_eq!(row_named(&key, 1), None);
-        assert_eq!(row_named(&rtdb_value::place::row_key(b"p", b""), 4), None);
+        assert_eq!(row_named(&rtdb_storage_encoding::row_key::row_key(b"p", b""), 4), None);
         assert_eq!(row_named(b"\0", 4), None);
     }
 }

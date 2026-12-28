@@ -32,7 +32,8 @@ impl ShownRows {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{id::Iid, position::TxId, time::{EventHeader, EventOp, EventPosition, Interval}};
+    use rtdb_storage_encoding::{id::Iid, position::TxId, time::{EventHeader, EventOp, EventPosition}};
+    use rtdb_value::time::Interval;
 
     use super::*;
 

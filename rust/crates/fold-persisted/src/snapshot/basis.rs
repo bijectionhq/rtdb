@@ -1,4 +1,4 @@
-use rtdb_value::coord::TimedCut as Cut;
+use rtdb_storage_encoding::coord::TimedCut as Cut;
 use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
 
 use crate::snapshot::Snapshot;

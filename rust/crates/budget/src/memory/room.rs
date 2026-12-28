@@ -1,12 +1,12 @@
 //! How many entries of a container its reservation pays for.
 //!
 //! A [`Room`] says it before the entries come: [`Room::make`] claims by the bound of the container's kind
-//! (`rtdb_value::container_bytes`) and counts the entries as paid only when the claim was admitted. The containers of
+//! (`rtdb_storage_encoding::container_bytes`) and counts the entries as paid only when the claim was admitted. The containers of
 //! `crate::paid` insert only within their room, so what they hold is at most what is paid for.
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::container_bytes::{self, Claim};
+use rtdb_storage_encoding::container_bytes::{self, Claim};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

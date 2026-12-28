@@ -222,7 +222,7 @@ pub struct PreparedWitness(Arc<Stamp>);
 /// it with its own epoch or clock after the waiting room closes.
 #[derive(Debug)]
 pub(crate) struct Stamp {
-    epoch: rtdb_value::coord::WriterEpoch,
+    epoch: rtdb_storage_encoding::coord::WriterEpoch,
     source: Weak<dyn bijection_effects::Monotonic>,
     opening: crate::seat::Opening,
     round: VerifiedClockRound,
@@ -231,7 +231,7 @@ pub(crate) struct Stamp {
 /// A finite set of single-use intervals. Membership closes before sending the challenge.
 pub struct PreparedCohort {
     sample: Arc<Stamp>,
-    members: rtdb_value::budget::Fuel,
+    members: rtdb_storage_encoding::budget::Fuel,
 }
 
 impl Iterator for PreparedCohort {
@@ -309,7 +309,7 @@ impl crate::segment_log::SeatedLog {
     pub async fn prepare_cohort(&self, members: std::num::NonZeroUsize) -> Result<PreparedCohort> {
         let stand = self.stand();
         let round = self.stamp_round(&stand, members.get()).await?;
-        Ok(PreparedCohort { sample: round, members: rtdb_value::budget::Fuel::new(members.get() as u64) })
+        Ok(PreparedCohort { sample: round, members: rtdb_storage_encoding::budget::Fuel::new(members.get() as u64) })
     }
 
     /// Collect evidence without changing the ordered clock on a preparation task.
@@ -878,7 +878,7 @@ mod tests {
     async fn prepared_witness_consume_strengthens_under_stricter_policy_and_rejects_fenced_or_withdrawn_seat() {
         use {logkeeper_proto::{Birth, Heads, Next, Sealed}, logkeeper_contract::NodeId};
         use logkeeper_testkit::MemoryLog;
-        use rtdb_value::coord::WriterEpoch;
+        use rtdb_storage_encoding::coord::WriterEpoch;
 
         let world = MemoryLog::world(Duration::from_millis(100));
         world.lock().unwrap().set_time(100_000_000);

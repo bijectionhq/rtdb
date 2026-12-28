@@ -14,7 +14,8 @@ use rtdb_columnar::{BatchCursor, ColumnBatch};
 use rtdb_query_operators::{Predicates, expressions::BatchFilter, join_filters::Pushdowns};
 use rtdb_plan::CandidateIids;
 use rtdb_query_scan::{BoundMerge, JoinFilterBuild, JoinFilterObservation, OrderedHeadSource, PartitionRead, PartitionScan, ScanFragment, ScanFragmenter, ScanObservation, ScanPart, ScanParts, basis::bounds_at};
-use rtdb_value::{error::Result, id::Iid, order::{Direction, OrderBound, OrderKey}, time::TemporalBounds};
+use rtdb_storage_encoding::{id::Iid, order::OrderBound};
+use rtdb_value::{error::Result, order::{Direction, OrderKey}, time::TemporalBounds};
 
 use rtdb_plan::index_read::{IndexAnswer, IndexPopulation, IndexReader, OrderedStep, OrderedSteps, PartitionReadContext};
 use rtdb_query_scan::side_index::PartitionCapture;

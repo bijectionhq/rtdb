@@ -15,7 +15,8 @@ pub use state::{FailedBy, FailedTxn, QueryBasis, ReadTxn, SessionState, TxnState
 use std::sync::Arc;
 
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, position::TransactionKey, value::Value};
+use rtdb_storage_encoding::position::TransactionKey;
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::{QueryCapture, node_runtime::Database, statement_settings::token_step::{Asks, Stands, at_admission}};
@@ -132,7 +133,7 @@ fn select_snapshot(
         Stands::Refused => return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN,
             "A SQL snapshot token cannot replace a read-write transaction's capture")),
     }
-    basis.snapshot_time = rtdb_value::tighter_limit::tighter_limit(basis.snapshot_time, selected.snapshot_time);
+    basis.snapshot_time = rtdb_storage_encoding::tighter_limit::tighter_limit(basis.snapshot_time, selected.snapshot_time);
     Ok(())
 }
 

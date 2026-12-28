@@ -6,7 +6,8 @@ use crate::unread_cell::{judged_row, told, whole_row};
 use crate::persisted::{page_choice::Rows, page_fetch::halves, row_at_cut::{Answer, Place, answer, placed, within}};
 use rtdb_catalog::rebuild_account::{RebuildReason, RebuildScope};
 use rtdb_fold_core::erasure::{LineageErasures, Slot};
-use rtdb_value::{coord::Version, error::FaultKind};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::error::FaultKind;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod scan_step;
@@ -28,7 +29,7 @@ impl<'a> CountedTable<'a> {
         if !step::counts_table(crate::census::includes(table), definition.map(|definition| definition.dropped)) { return None; }
         let generation = definition.map_or(0, |definition| definition.generation);
         // No restore undoes a row of such a table, so a census at its cut counts every one that the head reads.
-        let last = if rtdb_value::id::survives_restore(table) { head.cut() } else { cut };
+        let last = if rtdb_storage_encoding::id::survives_restore(table) { head.cut() } else { cut };
         Some(Self { definition, generation, last })
     }
 }
@@ -272,10 +273,10 @@ pub async fn unmasked_row_keys(
 
 fn live_versions(
     reader: &Reader<'_>, table: &TableRef, scratch: &mut Arc<MemoryReservation>, held: &mut usize,
-) -> Result<std::collections::HashSet<rtdb_value::time::RowVersion>> {
+) -> Result<std::collections::HashSet<rtdb_storage_encoding::time::RowVersion>> {
     let mut live = std::collections::HashSet::new();
     // A set entry takes at most twice its key and its control byte.
-    let stride = 2 * (size_of::<rtdb_value::time::RowVersion>() + 1);
+    let stride = 2 * (size_of::<rtdb_storage_encoding::time::RowVersion>() + 1);
     for segment in reader.snapshot.iter_segments(table) {
         *held = step::live_charge(*held, segment.row_count() as usize, stride);
         grow(scratch, *held)?;
@@ -534,7 +535,7 @@ async fn row_histories(
         told(table, reader.visit_selected(table, selection, None, &mut |event| {
             held = step::grown(held, event_bytes(&event)?);
             grow(&mut charge, held)?;
-            rtdb_value::rows::push_under(&mut histories, event.iid, event);
+            rtdb_storage_encoding::rows::push_under(&mut histories, event.iid, event);
             Ok(())
         }).await)?;
     }

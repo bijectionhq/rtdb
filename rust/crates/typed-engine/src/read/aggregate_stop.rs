@@ -6,9 +6,10 @@
 
 use std::cmp::Ordering;
 
-use rtdb_value::{index_key::{intersection, prefix_range}, lex};
+use rtdb_storage_encoding::index_key::{intersection, prefix_range};
+use rtdb_value::lex;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::index_key::{below_successor, extends, extension_is_not_before, lies_in, successor_spec};
+use rtdb_storage_encoding::index_key::{below_successor, extends, extension_is_not_before, lies_in, successor_spec};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

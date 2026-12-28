@@ -11,7 +11,8 @@ use rtdb_log::physical::{
     Generation, HeadVersion, Lsn, Head, Predecessor, Cause, Unknown, UnknownCause, Versioned, WriteFailure,
 };
 use rtdb_log::{DatabaseLog, RootBasis, checked_head, log_anomaly, write_anomaly, seat::{RecoveryError, Seat}, segment_log::SeatedLog};
-use rtdb_value::{error::{Anomaly, Result}, coord::{Version, WriterEpoch}};
+use rtdb_storage_encoding::coord::{Version, WriterEpoch};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
@@ -376,7 +377,7 @@ impl WriterCore {
     pub(super) fn segment_opening(&self) -> Result<SegmentOpening> {
         let stand = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
         let head = self.seat.phase.prefix().ok_or_else(rtdb_log::no_writer)?.head;
-        SegmentStart::of(&stand.segment.genesis).opening(rtdb_value::coord::Lsn(head.0))
+        SegmentStart::of(&stand.segment.genesis).opening(rtdb_storage_encoding::coord::Lsn(head.0))
             .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_UNSETTLED, "The applied prefix does not reach the segment"))
     }
 
@@ -479,7 +480,7 @@ impl WriterCore {
         // A regional replacement succeeds its source's declared loss at the certified cut, in the source's
         // version space; an in-Cell successor of a replacement that never flushed succeeds that replacement.
         use rtdb_history::lineage::{ForkPoint, ForkedBirth};
-        use rtdb_value::coord::{Cut, TimedCut};
+        use rtdb_storage_encoding::coord::{Cut, TimedCut};
         let predecessor = imported.predecessor();
         let point = ForkPoint {
             cut: TimedCut {
@@ -1445,7 +1446,7 @@ async fn a_database_without_a_recovered_prefix_answers_no_head_instead_of_an_emp
 
     let refused = |error: Option<Anomaly>| assert_eq!(error.expect("a refusal").code.name, "rtdb/no-writer");
     refused(database.applied_head().err());
-    refused(database.pin_read(rtdb_value::coord::Version(0)).err());
+    refused(database.pin_read(rtdb_storage_encoding::coord::Version(0)).err());
     refused(database.history_floor().err());
     refused(database.history_window().err());
     refused(database.durable_transactions().err());

@@ -10,7 +10,7 @@
 use rtdb_log::{FreshCut, FreshProbe, PoolLog, log_error};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_trust::capability::{AccessTarget, Coverage, LabelCoverage};
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::DatabaseOpener;
 use std::sync::Arc;

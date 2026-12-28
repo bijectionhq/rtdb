@@ -2,11 +2,8 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_value::{
-    coord::{DatabaseId, Version},
-    error::{Anomaly, Kind, Result, UnavailableKind},
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::coord::{DatabaseId, Version};
+use rtdb_value::{error::{Anomaly, Kind, Result, UnavailableKind}, timestamp::Timestamp};
 use rtdb_writer::writer::IdleMark;
 
 use super::{IdleBeacon, head_access_step::{self, IdleReply}};

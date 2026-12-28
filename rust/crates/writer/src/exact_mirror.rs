@@ -11,7 +11,8 @@ use rtdb_log::physical::Lsn;
 use rtdb_erase_ledger::erase_ledger::{EraseLedger, ErasureReader, ExactMasking};
 use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 use rtdb_log::FreshProbe;
-use rtdb_value::{error::Result, coord::Cut as Basis};
+use rtdb_storage_encoding::coord::Cut as Basis;
+use rtdb_value::error::Result;
 
 use rtdb_fold_persisted::HeadState;
 

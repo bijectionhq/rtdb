@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use rtdb_history::basis::{BasisSelector, History, OpenedBasis, RestoreLink};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{Cut, TimedCut, Version};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use crate::HeadState;
 use super::{BasisHead, basis_head::{TrailingTime, trailing_time}};
@@ -157,7 +158,8 @@ mod tests {
     use super::*;
     use crate::{catalog::PageCache, history::{DbHead, Restore}, live::TransactionBuffer};
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_value::{coord::SpaceId, error::{CUT_RETIRED, CUT_UNDONE, HISTORY_WINDOW}, position::{TransactionKey, TxId}};
+    use rtdb_storage_encoding::{coord::SpaceId, position::{TransactionKey, TxId}};
+    use rtdb_value::error::{CUT_RETIRED, CUT_UNDONE, HISTORY_WINDOW};
 
     #[tokio::test]
     async fn indexed_floor_keeps_batch_gaps_and_ties_across_absorption() -> Result<()> {
@@ -272,7 +274,7 @@ mod tests {
     #[tokio::test]
     async fn a_child_refuses_a_version_that_a_restore_of_its_parent_undid() -> Result<()> {
         use rtdb_catalog::publish::ForkEdge;
-        use rtdb_value::coord::Lsn;
+        use rtdb_storage_encoding::coord::Lsn;
 
         let (parent, child) = ([9; 16], [8; 16]);
         let memory = MemoryBudget::new(1 << 20);

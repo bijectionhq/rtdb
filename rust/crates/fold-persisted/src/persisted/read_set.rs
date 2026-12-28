@@ -9,13 +9,13 @@ use crate::snapshot::ReadBasis;
 use super::visible::{self, HistoryEvent, VisibleHistory};
 pub use super::visible::ReceiptVersion;
 use rtdb_format::{batch::EventBatch, event::EventRef};
-use rtdb_value::time::{EventHeader, EventOp};
+use rtdb_storage_encoding::time::{EventHeader, EventOp};
 use rtdb_catalog::Admission;
-use rtdb_value::coord::TimedCut as Cut;
+use rtdb_storage_encoding::coord::TimedCut as Cut;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_fold_core::temporal::time_map::{self, TimeLookup, anchored_receipt_id, batch_iid, batch_pos, batches_table, receipts_table};
 use {
-    rtdb_domain::scope::ScopeGrant, rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, id::{EntityId, Iid, TableRef, TypedRange}, ordered::StructFields, timestamp::Timestamp, value::Value},
+    rtdb_domain::scope::ScopeGrant, rtdb_storage_encoding::id::Iid, rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, id::{EntityId, TableRef, TypedRange}, ordered::StructFields, timestamp::Timestamp, value::Value},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
 };
 use rtdb_fold_core::erasure::dependency::Dependencies;
@@ -98,7 +98,7 @@ pub struct ReadSet {
     counts: BTreeMap<(TableRef, CountRange), u64>,
     /// The rows each count counted ([`Self::dependencies`]).
     counted: BTreeMap<(TableRef, CountRange), Counted>,
-    receipts: BTreeMap<slot::Slot<rtdb_value::id::Place>, ReceiptRead>,
+    receipts: BTreeMap<slot::Slot<rtdb_storage_encoding::id::Place>, ReceiptRead>,
     batch_times: BTreeMap<u64, Option<Timestamp>>,
     coverages: BTreeMap<(TableRef, [u8; 32], u64), crate::index::SectionCoverage>,
     account: Account,
@@ -318,7 +318,7 @@ impl ReadSet {
     /// Only a fetched slot can report absence. An unfetched slot
     /// returns its exact prefetch key, reusing the lookup allocation.
     pub fn receipt(
-        &self, anchor: rtdb_value::id::Place, namespace: Option<&[u8; 32]>, key: &[u8],
+        &self, anchor: rtdb_storage_encoding::id::Place, namespace: Option<&[u8; 32]>, key: &[u8],
     ) -> std::result::Result<Option<ReceiptVersion<&StructFields<Value>>>, ReadKey> {
         let row = slot::probe(&self.receipts, anchor, namespace.copied(), key)
             .map_err(|(anchor, namespace, key)| ReadKey::Receipt { anchor, namespace, key })?;

@@ -20,7 +20,8 @@ use rtdb_session::node_runtime::NodeServices;
 use rtdb_tx_contract::values::TxOp;
 use rtdb_session::session::TxnState;
 use rtdb_session::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY};
-use rtdb_value::{error::{Kind, OutcomeEffect, Result}, position::{TxBasis, TxId}, timestamp::Timestamp};
+use rtdb_storage_encoding::position::{TxBasis, TxId};
+use rtdb_value::{error::{Kind, OutcomeEffect, Result}, timestamp::Timestamp};
 
 #[path = "support/placed.rs"]
 mod placed;
@@ -768,7 +769,7 @@ impl rtdb_session::key_births::KeyBirths for SlowBirths {
         panic!("a commit binds its key")
     }
 
-    async fn original_receipt(&self, _: &rtdb_auth::Principal, _: &rtdb_domain::retry_identity::RetryIdentity, _: rtdb_value::coord::DatabaseId) -> Result<rtdb_session::key_births::OriginalReceipt> {
+    async fn original_receipt(&self, _: &rtdb_auth::Principal, _: &rtdb_domain::retry_identity::RetryIdentity, _: rtdb_storage_encoding::coord::DatabaseId) -> Result<rtdb_session::key_births::OriginalReceipt> {
         panic!("no key is rebound")
     }
 }
@@ -1349,9 +1350,9 @@ async fn handoff_retains_the_floors_of_unattached_databases() {
     assert_ne!(unattached, local);
     let mut image = state.image().unwrap();
     let acknowledged = image.read_floor.basis_for(&local).unwrap();
-    let floor = rtdb_value::coord::Cut::new(unattached, 42);
+    let floor = rtdb_storage_encoding::coord::Cut::new(unattached, 42);
     image.read_floor = Default::default();
-    image.read_floor.advance(rtdb_value::coord::Cut::new(local, 0));
+    image.read_floor.advance(rtdb_storage_encoding::coord::Cut::new(local, 0));
     image.read_floor.advance(floor);
 
     state.restore(image).unwrap();

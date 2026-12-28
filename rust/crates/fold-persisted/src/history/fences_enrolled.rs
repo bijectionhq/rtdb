@@ -4,7 +4,8 @@ use std::{collections::BTreeMap, num::NonZeroU64};
 
 use prost::Message;
 use rtdb_typed_model::fence::{FenceIncarnation, FenceIssuer, FenceNamespace, FenceRegister};
-use rtdb_value::{coord::DatabaseId, error::Result, schema::{Schema, SchemaId}};
+use rtdb_storage_encoding::{coord::DatabaseId, schema::{Schema, SchemaId}};
+use rtdb_value::error::Result;
 
 use super::{
     fence_floors::{issuer_of, issuer_to_wire},
@@ -79,7 +80,7 @@ impl Schema for FencesEnrolled {
 mod tests {
     use super::*;
     use rtdb_typed_model::fence::FenceLineage;
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     #[test]
     fn fence_open_reenrollment_updates_only_the_matching_incarnation_and_lineage() -> Result<()> {

@@ -10,7 +10,7 @@ use rtdb_typed_model::{
     fence::FenceIncarnation, submit::{Guard, HistoryWindow, Mutation, Submit},
 };
 use rtdb_typed_engine::judge::stage_rights::UnitWrite;
-use {rtdb_value::{coord::LogId, hash::Digest, id::{KEY_PREFIX_COLUMN, PlacementClass, TableRef}, key_id::KeyId}, rtdb_domain::retry_identity::RetryIdentity};
+use {rtdb_storage_encoding::{coord::LogId, hash::Digest, id::{KEY_PREFIX_COLUMN, PlacementClass}, key_id::KeyId}, rtdb_value::id::TableRef, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_domain::{cell::{CellRange}};
 use rtdb_domain::cell::Cell;
 use rtdb_value::timestamp::Timestamp;
@@ -240,7 +240,7 @@ impl Part {
         let keys = snapshot.lineage_keys();
         for (table, key) in rtdb_typed_model::submit::row_addresses(ops) {
             let table = table.table_ref();
-            rtdb_value::place::split_key(&key).ok_or(PartError::InvalidEncoding)?;
+            rtdb_storage_encoding::row_key::split_key(&key).ok_or(PartError::InvalidEncoding)?;
             let cell = crate::typed::placer::cell_for_key(keys, class(&table), &table, &key);
             if !scope.contains(cell) {
                 return Err(PartError::CellMismatch);

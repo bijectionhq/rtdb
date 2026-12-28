@@ -28,7 +28,7 @@ use rtdb_blob::{
     error::{Error, Result},
     sha256,
 };
-use rtdb_value::page::{Page, PageSize};
+use rtdb_storage_encoding::page::{Page, PageSize};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -290,8 +290,8 @@ fn ended(root: &Path, what: String, apple_sync: AppleSync) -> Error {
 }
 
 /// The handles of a staged upload and of a fork upload.
-const STAGED_UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/fs-upload/v1\0");
-const FORK_UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/fs-fork-upload/v1\0");
+const STAGED_UPLOAD: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/fs-upload/v1\0");
+const FORK_UPLOAD: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/fs-fork-upload/v1\0");
 
 fn fork_stage_id(token: &ForkUploadToken, namespace: &NamespaceId) -> Result<Uuid> {
     token.verify_namespace(namespace)?;
@@ -408,7 +408,7 @@ impl Inventory<'_> {
             if is_hidden_inventory_name(
                 name.starts_with('.'),
                 key.is_none(),
-                name == rtdb_value::object::path::KEY_HOME_PREFIX,
+                name == rtdb_storage_encoding::object::path::KEY_HOME_PREFIX,
             ) {
                 continue;
             }

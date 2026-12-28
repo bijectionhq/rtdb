@@ -10,7 +10,8 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::{PrepareOptions};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{time::Interval, id::{Keyword, TableRef}, error::Result, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
+use rtdb_storage_encoding::position::{TransactionKey, TxId};
+use rtdb_value::{time::Interval, id::{Keyword, TableRef}, error::Result, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 fn id(number: u8) -> Value { let mut bytes = [0; 16]; bytes[15] = number; Value::Uuid(bytes) }

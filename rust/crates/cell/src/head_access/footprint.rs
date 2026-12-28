@@ -11,7 +11,7 @@ use rtdb_fold_persisted::{catalog, durable_roots::{self, ColdImage, ColdRoot, St
 use rtdb_blob::{error::Error as StoreError};
 use rtdb_store::ObjectRead;
 use rtdb_blob::key::ObjectKey;
-use rtdb_value::object::ObjectRef;
+use rtdb_storage_encoding::object::ObjectRef;
 
 use super::*;
 
@@ -81,7 +81,7 @@ impl FootprintInventory {
         while let Some(file) = files.next().await {
             let Ok(file) = file else { break; };
             for name in file.object_names() {
-                let key = ObjectKey::new(rtdb_value::object::published_object_key(name)?)?;
+                let key = ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name)?)?;
                 if !inventory.visit(self.0.units(), key, false).await { return Ok(()); }
             }
         }

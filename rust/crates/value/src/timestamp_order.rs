@@ -1,6 +1,6 @@
 //! The order of time stamps, as their numbers.
 //!
-//! A limit of time is taken with [`crate::tighter_limit::tighter_limit`], and caps, deadlines and floors are looked up in ordered
+//! A limit of time is taken with `tighter_limit`, and caps, deadlines and floors are looked up in ordered
 //! maps under a time. Both answer by this order, which is the one that the derived comparison had. The Verus area is `named_keys`.
 
 #![allow(unexpected_cfgs)]

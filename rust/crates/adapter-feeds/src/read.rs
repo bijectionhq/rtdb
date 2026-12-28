@@ -20,7 +20,7 @@ impl ReadAdmission {
     }
 
     pub async fn speculative(
-        writer: &WriterHandle, generation: rtdb_value::coord::SpeculativeGeneration,
+        writer: &WriterHandle, generation: rtdb_storage_encoding::coord::SpeculativeGeneration,
         position: u64, epoch: Option<u64>, pool: Option<&str>,
     ) -> Result<(Self, RegionServed)> {
         let (floor, masks, region) = writer.speculative_read_admission(generation, epoch, pool).await?;

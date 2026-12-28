@@ -257,7 +257,7 @@ impl DatabaseSnapshot {
     }
 
     /// The iids of `table` in this database, which every partition derives under the same lineage key.
-    pub fn iids(&self, table: &TableRef) -> Result<rtdb_value::id::TableIids> {
+    pub fn iids(&self, table: &TableRef) -> Result<rtdb_storage_encoding::id::TableIids> {
         self.snapshots().next()
             .ok_or_else(|| Anomaly::from_code(crate::errors::NO_PARTITION, "A database snapshot has no partition to derive iids under"))?
             .id_iids(table)
@@ -265,14 +265,14 @@ impl DatabaseSnapshot {
 
     /// How `table`'s rows are found from the `_id` and locality value a read binds (SHARD-v1 §7), which every partition
     /// derives under the same lineage key and placement class.
-    pub fn row_iids(&self, table: &TableRef) -> Result<rtdb_value::id::RowIids> {
+    pub fn row_iids(&self, table: &TableRef) -> Result<rtdb_storage_encoding::id::RowIids> {
         self.snapshots().next()
             .ok_or_else(|| Anomaly::from_code(crate::errors::NO_PARTITION, "A database snapshot has no partition to derive iids under"))?
             .row_iids(table)
     }
 
     /// The seeds this database's meta-file blooms are hashed under, which every partition shares with its lineage.
-    pub fn stats_seed(&self) -> Result<rtdb_value::id::StatsSeed> {
+    pub fn stats_seed(&self) -> Result<rtdb_storage_encoding::id::StatsSeed> {
         self.snapshots().next().map(Snapshot::stats_seed)
             .ok_or_else(|| Anomaly::from_code(crate::errors::NO_PARTITION, "A database snapshot has no partition to seed its statistics"))
     }

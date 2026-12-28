@@ -3,8 +3,8 @@
 use rtdb_value::error::public;
 use std::future::Future;
 
+use rtdb_storage_encoding::coord::{Cut, Version};
 use rtdb_value::{
-    coord::{Cut, Version},
     error::{Anomaly, CUT_RETIRED, Code, HISTORY_WINDOW, IncorrectKind, Kind, Result},
     timestamp::Timestamp,
 };

@@ -15,7 +15,7 @@ use rtdb_typed_model::{
     fence::{FenceId, FenceIncarnation, FenceNamespace, LineageStamp}, filter::WitnessSelection,
     summary_witness::SummaryWitness,
 };
-use {rtdb_value::{coord::{Cut as Basis, DatabaseId, TimedCut as Cut, Version as LogVersion}, error::{Anomaly, Result}, hash::Digest, id::{EntityId, TableRef}, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_domain::scope::ScopeTagColumn};
+use {rtdb_storage_encoding::{coord::{Cut as Basis, DatabaseId, TimedCut as Cut, Version as LogVersion}, hash::Digest}, rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_domain::scope::ScopeTagColumn};
 use sha2::{Digest as _, Sha256};
 
 use crate::errors::invalid_record;
@@ -98,7 +98,7 @@ impl Frame {
     }
 
     /// The time of a decision at `head` that must be granted one.
-    pub(crate) fn assigned_at(&self, head: rtdb_value::coord::TimedCut) -> Result<AssignedTime> {
+    pub(crate) fn assigned_at(&self, head: rtdb_storage_encoding::coord::TimedCut) -> Result<AssignedTime> {
         let grant = self.time.ok_or_else(crate::errors::invalid_record)?;
         Ok(GrantedTime::at_head(head, Timestamp::MIN, Some(grant))?)
     }
@@ -403,5 +403,5 @@ pub enum Declaration {
     /// Removes the table's ordered or side index of that name.
     DropIndex(String),
     /// Fixes the table's placement class (SHARD-v1 §7).
-    Place(rtdb_value::id::PlacementClass),
+    Place(rtdb_storage_encoding::id::PlacementClass),
 }

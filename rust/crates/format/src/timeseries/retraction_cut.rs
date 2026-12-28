@@ -17,7 +17,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::{algebra::cut, coord::Version};
+use rtdb_storage_encoding::{algebra::cut, coord::Version};
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -545,7 +545,7 @@ impl<T> Deltas<T> {
 #[cfg(test)]
 mod tests {
     use super::{Deltas, masked_at, seen_at};
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     #[test]
     fn the_seen_prefix_is_every_delta_at_or_before_the_cut() {

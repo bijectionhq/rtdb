@@ -1,7 +1,8 @@
 //! Durable events of a database's reservation book.
 
 use prost::Message;
-use rtdb_value::{error::Result, schema::{Schema, SchemaId}};
+use rtdb_storage_encoding::schema::{Schema, SchemaId};
+use rtdb_value::error::Result;
 
 use super::{invalid, wire::reservation as wire};
 

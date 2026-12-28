@@ -1959,7 +1959,7 @@ async fn typed_batches(world: &World) {
     use rtdb_tx::transact::batches::{ACTOR, Batch, Batches, FENCE, Feature, possible};
     use rtdb_index::projection::OtherBuild;
     use rtdb_typed_model::submit::{Evidence, Mutation, Submit};
-    use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
+    use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
 
     const QUARTER: i64 = 5_000;
     const ROWS: &str = "SELECT _id, amount, note FROM app.pairs FOR SYSTEM_TIME AS OF $1 FOR VALID_TIME ALL";
@@ -3326,7 +3326,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
             });
             clock.set(Arc::downgrade(&world)).unwrap();
             let db_id = world.placed.database_id(DB);
-            let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId::from(db_id)).bytes();
+            let database_id = rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId::from(db_id)).bytes();
             let mut retry_seq = 1u64;
             let mut next_retry = || {
                 retry_seq += 1;

@@ -40,11 +40,8 @@ use rtdb_dr_recovery::family_head::recovery::image::{CertifiedImage, ImageBindin
 use rtdb_log::segment_log::SegmentLog;
 use rtdb_tx::{log_entry::{DecodedEntry, RecordLog}, replay::Committed};
 use rtdb_unit_store::publication::UploadTag;
-use rtdb_value::{
-    coord::{Lsn as RootLsn, Version, WriterEpoch},
-    error::{Anomaly, IncorrectKind, Kind, Result},
-    schema::Schema as _,
-};
+use rtdb_storage_encoding::{coord::{Lsn as RootLsn, Version, WriterEpoch}, schema::Schema as _};
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 use rtdb_log::physical::Lsn;
 use rtdb_log::RootBasis;
 
@@ -184,7 +181,7 @@ impl WriterCore {
         let owed = image.birth_closures();
         let masks = Arc::new(rtdb_erase_ledger::erase_ledger::birth_masks(&owed)?);
         let head = head.with_catalog(catalog).with_meta(Arc::new(meta.clone())).admit_lineage_erasures(&masks);
-        let closed = masks.closed_units().map(rtdb_value::key_id::KeyId).collect();
+        let closed = masks.closed_units().map(rtdb_storage_encoding::key_id::KeyId).collect();
         let series = meta.instant_series().rewrite_excluding(&closed)?;
         let meta = meta.with_instant_series(series).materialized_through(version.0);
 
@@ -194,8 +191,8 @@ impl WriterCore {
         ));
         let tag = UploadTag::writer(Arc::clone(&self.store), replacement, WriterEpoch::GENESIS);
         let projection = Projection { buffers: &buffers, memory: &self.catalogs.memory, units: &self.options.units, tag: &tag };
-        let cut_in_replacement = rtdb_value::coord::TimedCut {
-            basis: rtdb_value::coord::Cut::new(*replacement.as_bytes(), version.0), system_time: cut.system_time,
+        let cut_in_replacement = rtdb_storage_encoding::coord::TimedCut {
+            basis: rtdb_storage_encoding::coord::Cut::new(*replacement.as_bytes(), version.0), system_time: cut.system_time,
         };
         let rebuilt = projection.rebuild(&head, version, cut_in_replacement).await?;
         let frontier = rebuilt.frontier();

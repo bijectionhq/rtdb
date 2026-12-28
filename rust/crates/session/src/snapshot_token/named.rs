@@ -5,7 +5,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::coord::Cut;
+use rtdb_storage_encoding::coord::Cut;
 
 #[cfg(verus_keep_ghost)]
 verus! {

@@ -24,11 +24,8 @@ use std::{cmp::Ordering, collections::VecDeque, sync::Arc};
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::ColumnBatch;
-use rtdb_value::{
-    error::Result,
-    order::{Direction, OrderBound},
-    truth::Order,
-};
+use rtdb_storage_encoding::order::OrderBound;
+use rtdb_value::{error::Result, order::Direction, truth::Order};
 
 use crate::{PartitionScan, ScanEvaluator, bound_tie::{Head, Turn, turn}, invalid};
 use bound_merge_step::{
@@ -157,7 +154,8 @@ fn bound_order(direction: Direction, left: &OrderBound, right: &OrderBound) -> O
 mod tests {
     use super::*;
     use rtdb_columnar::Column;
-    use rtdb_value::{id::Iid, order::OrderKey, value::Value};
+    use rtdb_storage_encoding::id::Iid;
+    use rtdb_value::{order::OrderKey, value::Value};
 
     struct StubHead {
         batches: VecDeque<(ColumnBatch, Option<OrderBound>)>,
@@ -220,7 +218,7 @@ mod tests {
             &self,
             _: &[rtdb_plan::Field],
             _: &rtdb_format::metadata::LeafStatistics<'_>,
-            _: rtdb_value::id::StatsSeed,
+            _: rtdb_storage_encoding::id::StatsSeed,
             _: &Arc<MemoryBudget>,
         ) -> Result<bool> {
             Ok(true)

@@ -20,7 +20,8 @@ use {logkeeper_proto::{
 }, logkeeper_contract::{BatchSeal, Checkpoint, Digest32, Generation, HeadVersion, EvidenceVerifier, Lsn, Record, SegmentId}, bijection_effects::LeaseClock};
 use rtdb_frame_evidence::writer_evidence::segment_genesis_digest;
 use rtdb_effects::plan::{MayStop, drive};
-use rtdb_value::{coord::DatabaseId, error::Anomaly};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::error::Anomaly;
 use tokio::{sync::{Notify, OwnedRwLockReadGuard, RwLock, RwLockWriteGuard}, time::Instant};
 
 use crate::{DatabaseLog, RootBasis, RootedCheckpoint, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ended::{HeadEnd, head_end}, ends::SettledEnd, held_votes::KeptVotes, log_address, lost_end::link::{Birth, Cut, Declared, Linked, Named, continues, cut_told, link}, roll_lead, segment_log::{Asked, Claimed, SealedFor, SealedGroup, Unfenced, holds_head, resends, unfenced}};
@@ -733,7 +734,7 @@ impl Seat {
     /// Reads the head with the stand fixed, so a reply from before an in-place roll cannot invalidate its successor, and
     /// verifies the exact active segment at the epoch this seat holds, where the register records epochs. A caller that
     /// acts at another epoch is refused.
-    pub async fn observe_head_at(&self, log: &DatabaseLog, epoch: u64) -> ReadResult<(rtdb_value::coord::WriterEpoch, bool)> {
+    pub async fn observe_head_at(&self, log: &DatabaseLog, epoch: u64) -> ReadResult<(rtdb_storage_encoding::coord::WriterEpoch, bool)> {
         let held = self.held_tenure(log, epoch).ok_or(Cause::Fenced)?;
         let _capability = self.held.read().await;
         let observed = log.observe_head().await?;
@@ -2385,7 +2386,7 @@ mod tests {
             });
             log.set_fixture_segments(stamps.clone());
             let writer = Arc::new(Seat::new(capability, Vec::new(), std::time::Instant::now));
-            (SeatedLog { log, writer, epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::default() }, stamps)
+            (SeatedLog { log, writer, epoch: rtdb_storage_encoding::coord::WriterEpoch(1), witnessed: Arc::default() }, stamps)
         }
 
         #[tokio::test]
@@ -2773,7 +2774,7 @@ mod tests {
             writer.append(base, record(), AppendKind::Other, Arc::clone(&log.verifier)).await.unwrap();
             let witnessed = Arc::new(crate::WitnessedTime::new());
             let segment = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard).seated(SeatedLog {
-                log, writer: Arc::new(writer), epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::clone(&witnessed),
+                log, writer: Arc::new(writer), epoch: rtdb_storage_encoding::coord::WriterEpoch(1), witnessed: Arc::clone(&witnessed),
             });
             let send = |offset: u64| segment.send(SealedRows::raw(vec![(Lsn(base.0 + offset), record().pop().unwrap())]), AppendKind::Submits);
             let Claim::Sent(first) = send(1).await.unwrap() else { panic!("first slot") };
@@ -2834,7 +2835,7 @@ mod tests {
             assert_eq!(capacity.pipeline_depth().get(), 2);
             assert!(capacity.in_flight_byte_budget() > split_bytes as u64);
             let segment = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard).seated(SeatedLog {
-                log, writer: Arc::new(writer), epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::default(),
+                log, writer: Arc::new(writer), epoch: rtdb_storage_encoding::coord::WriterEpoch(1), witnessed: Arc::default(),
             });
             let count = 2 * logkeeper_contract::MAX_APPEND_RECORDS as u64 + 1;
             let records = (1..=count).map(|i| (Lsn(base.0 + i), Record::new(stored.clone(), commitment))).collect();
@@ -3776,7 +3777,7 @@ mod tests {
         };
         let s1 = w1.segment().clone();
         let seat = Seat::new(w1, Vec::new(), std::time::Instant::now);
-        let obs1 = crate::scoped_head::HeadObservation::from_parts(hot1, rtdb_value::coord::WriterEpoch(2), HeadVersion(2), Default::default());
+        let obs1 = crate::scoped_head::HeadObservation::from_parts(hot1, rtdb_storage_encoding::coord::WriterEpoch(2), HeadVersion(2), Default::default());
         assert!(seat.matches_observed_head(&log_a, &obs1, 2).is_some());
         assert!(seat.owns_observed_head(&log_a, &obs1, 2).is_some());
 
@@ -3808,7 +3809,7 @@ mod tests {
         else {
             panic!("expected Hot A3");
         };
-        let obs_a3 = crate::scoped_head::HeadObservation::from_parts(hot_a3, rtdb_value::coord::WriterEpoch(5), HeadVersion(5), Default::default());
+        let obs_a3 = crate::scoped_head::HeadObservation::from_parts(hot_a3, rtdb_storage_encoding::coord::WriterEpoch(5), HeadVersion(5), Default::default());
         assert!(seat.owns_observed_head(&log_a, &obs_a3, 2).is_none(), "same-node A -> B -> A reincarnation rejected without scoped heads");
         assert!(seat.matches_observed_head(&log_a, &obs_a3, 2).is_none());
         let (_, owns) = seat.observe_head_at(&log_a, 2).await.unwrap();
@@ -4098,7 +4099,7 @@ mod tests {
         let writer = Arc::new(Seat::new(capability, Vec::new(), std::time::Instant::now));
         writer.bind_origin(&opening, 1).unwrap();
         let seat = crate::segment_log::SeatedLog {
-            log, writer, epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::default(),
+            log, writer, epoch: rtdb_storage_encoding::coord::WriterEpoch(1), witnessed: Arc::default(),
         };
         let stand = seat.stand();
         let pending = seat.send_group(SealedGroup::raw(&[(stand.segment.genesis.base, record().remove(0))]), AppendKind::Other)
@@ -4134,7 +4135,7 @@ mod tests {
         let writer = Seat::new(capability, Vec::new(), std::time::Instant::now)
             .with_cell_write_fence(Some(fence.clone()));
         let seat = crate::segment_log::SeatedLog {
-            log, writer: Arc::new(writer), epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::default(),
+            log, writer: Arc::new(writer), epoch: rtdb_storage_encoding::coord::WriterEpoch(1), witnessed: Arc::default(),
         };
         let old = seat.stand();
         let group = [(old.segment.genesis.base, record().remove(0))];
@@ -4183,7 +4184,7 @@ mod tests {
         };
         let seat = crate::segment_log::SeatedLog {
             log, writer: Arc::new(Seat::new(capability, Vec::new(), std::time::Instant::now)),
-            epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::new(crate::WitnessedTime::new()),
+            epoch: rtdb_storage_encoding::coord::WriterEpoch(1), witnessed: Arc::new(crate::WitnessedTime::new()),
         };
         let old = seat.stand();
         let at = old.segment.genesis.base;
@@ -4246,7 +4247,7 @@ mod tests {
         };
         let seat = crate::segment_log::SeatedLog {
             log, writer: Arc::new(Seat::new(capability, Vec::new(), std::time::Instant::now)),
-            epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::default(),
+            epoch: rtdb_storage_encoding::coord::WriterEpoch(1), witnessed: Arc::default(),
         };
         (seat, faults)
     }
@@ -4478,7 +4479,7 @@ mod tests {
         let log = database_log(&world, handle, capability.segment().log_ref());
         let seat = crate::segment_log::SeatedLog {
             log, writer: Arc::new(Seat::new(capability, Vec::new(), std::time::Instant::now)),
-            epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::default(),
+            epoch: rtdb_storage_encoding::coord::WriterEpoch(1), witnessed: Arc::default(),
         };
         let stand = seat.stand();
         let mut queued = Vec::new();
@@ -4586,7 +4587,7 @@ mod tests {
         let log = database_log(&world, handle, capability.segment().log_ref());
         let seat = crate::segment_log::SeatedLog {
             log, writer: Arc::new(Seat::new(capability, Vec::new(), std::time::Instant::now).with_segment_registration()),
-            epoch: rtdb_value::coord::WriterEpoch(7), witnessed: Arc::default(),
+            epoch: rtdb_storage_encoding::coord::WriterEpoch(7), witnessed: Arc::default(),
         };
         let stand = seat.stand();
         let entered = Arc::new(tokio::sync::Notify::new());
@@ -4827,7 +4828,7 @@ mod tests {
         };
         let seat = Arc::new(Seat::new(capability, Vec::new(), std::time::Instant::now));
         let seated = SeatedLog {
-            log: log.clone(), writer: Arc::clone(&seat), epoch: rtdb_value::coord::WriterEpoch(1),
+            log: log.clone(), writer: Arc::clone(&seat), epoch: rtdb_storage_encoding::coord::WriterEpoch(1),
             witnessed: Arc::new(crate::WitnessedTime::new()),
         };
         let s1 = seat.segment();

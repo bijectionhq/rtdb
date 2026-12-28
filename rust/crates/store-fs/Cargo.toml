@@ -16,6 +16,7 @@ verus = []
 rtdb-buggify.workspace = true
 rtdb-blob.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 async-trait.workspace = true
 logkeeper-durable.workspace = true

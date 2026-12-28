@@ -6,7 +6,7 @@
 use vstd::prelude::*;
 
 use rtdb_log::seat::HeadOwnedNow;
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 
 /// What the round found: the database awake with its log through `target`, or parked at its root through `through`.
 #[derive(Clone, Copy)]

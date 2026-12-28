@@ -19,13 +19,8 @@ use rtdb_format::{
     },
 };
 use rtdb_history::basis::UndoneSpan;
-use rtdb_value::{
-    coord::{TimedCut, Version},
-    error::{Anomaly, Result},
-    id::TableRef,
-    schema::{Schema, SchemaId},
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::{coord::{TimedCut, Version}, schema::{Schema, SchemaId}};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 use crate::{
     history::{folded_fields::{series_span, span_message, SpanFields}, snapshots::SNAPSHOT},
@@ -820,7 +815,7 @@ impl InstantSeriesManifest {
     pub fn select_samples(
         &self, query: &rtdb_typed_model::query::Query, at: Version, time: Timestamp,
         access: rtdb_domain::scope::RowAccess<'_>, visibility: Option<&str>,
-        closed: impl Fn(&rtdb_value::key_id::KeyId) -> bool, budget: &mut impl rtdb_budget::admission::Admission,
+        closed: impl Fn(&rtdb_storage_encoding::key_id::KeyId) -> bool, budget: &mut impl rtdb_budget::admission::Admission,
         purpose: rtdb_typed_model::read::series::Purpose,
     ) -> Result<rtdb_typed_model::read::series::Selection> {
         rtdb_typed_model::read::series::resident(self.read_samples(query, at, time, access, visibility, closed, budget, purpose))
@@ -829,7 +824,7 @@ impl InstantSeriesManifest {
     pub async fn read_samples(
         &self, query: &rtdb_typed_model::query::Query, at: Version, time: Timestamp,
         access: rtdb_domain::scope::RowAccess<'_>, visibility: Option<&str>,
-        closed: impl Fn(&rtdb_value::key_id::KeyId) -> bool, budget: &mut impl rtdb_budget::admission::Admission,
+        closed: impl Fn(&rtdb_storage_encoding::key_id::KeyId) -> bool, budget: &mut impl rtdb_budget::admission::Admission,
         purpose: rtdb_typed_model::read::series::Purpose,
     ) -> Result<rtdb_typed_model::read::series::Selection> {
         let at = self.check_retained_version(at)?;
@@ -1565,7 +1560,7 @@ impl PersistedTimeSeriesBlock {
         let zone_map_salt = derive_zone_map_salt(&block_id);
         // A mixed page with unbound rows must never acquire an all-rows-bound certificate.
         let units = if samples.iter().any(|row| row.units.is_empty()) { Vec::new() } else {
-            samples.iter().flat_map(|row| &row.units).map(|unit| rtdb_value::key_id::KeyId::of(unit).0).collect()
+            samples.iter().flat_map(|row| &row.units).map(|unit| rtdb_storage_encoding::key_id::KeyId::of(unit).0).collect()
         };
         Self {
             block_id, created_at, encoded_bytes: bytes.len() as u64, row_count: samples.len(), bytes, zone_map_salt,

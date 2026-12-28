@@ -5,7 +5,7 @@
 
 use std::ops::Range;
 
-use rtdb_value::key_id::KeyId;
+use rtdb_storage_encoding::key_id::KeyId;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

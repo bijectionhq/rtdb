@@ -1,7 +1,7 @@
 use rtdb_log::physical::{Head, Versioned};
 use rtdb_fold_persisted::{durable_roots::{ColdRoot, RootRef, StoredRoots}, history::{DbHead, RaisedFloor}};
 use rtdb_log::{DatabaseLog, restorable_floor::RetainedHistory};
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 
 use super::*;
 
@@ -219,7 +219,7 @@ impl Reclamation<'_> {
             return Ok(true);
         }
         // The first position that somebody can still read, or could be asked for.
-        let settled_lsn = Lsn(rtdb_value::counter::next_or_last(records.log_retirement(db).await?.unreadable_through(now).0));
+        let settled_lsn = Lsn(rtdb_storage_encoding::counter::next_or_last(records.log_retirement(db).await?.unreadable_through(now).0));
         let Some(candidate) = certified_collection_version(
             Version(required), Version(history.collected_before), settled_lsn, archive_bound,
         ) else { return Ok(true); };

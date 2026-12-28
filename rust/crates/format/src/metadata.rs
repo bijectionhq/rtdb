@@ -18,7 +18,8 @@ use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
 use rtdb_columnar::{ArrowCell, copy_nullable_cells, copy_selected_cells};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{error::{Anomaly, Result}, id::StatsSeed, time::Interval, logical::{LogicalType, TimeUnit}, timestamp::Timestamp, value::Value};
+use rtdb_storage_encoding::id::StatsSeed;
+use rtdb_value::{error::{Anomaly, Result}, time::Interval, logical::{LogicalType, TimeUnit}, timestamp::Timestamp, value::Value};
 
 use crate::row_times::{merged, Extremes, RowTimes};
 use crate::{
@@ -490,7 +491,7 @@ fn sketch_scratch(page: &RecordBatch) -> Result<usize> {
     let DataType::Union(legs, _) = op.data_type() else { return Ok(0) };
     let Some((_, put)) = legs.iter().find(|(_, leg)| leg.name() == "put") else { return Ok(0) };
     let DataType::Struct(columns) = put.data_type() else { return Ok(0) };
-    let register_bytes = rtdb_value::hll::DEFAULT_REGISTER_COUNT * 4;
+    let register_bytes = rtdb_storage_encoding::hll::DEFAULT_REGISTER_COUNT * 4;
     columns.iter().try_fold(0usize, |bytes, column| {
         let entry = metadata_step::sketch_entry_bytes(column.name().len(), register_bytes)
             .ok_or_else(|| invalid("Page metadata reservation overflow"))?;
@@ -627,7 +628,7 @@ impl MetadataBuilder {
     ) -> Result<(usize, Arc<MemoryReservation>, Option<crate::trie::Summary>)> {
         let reservation = memory.reserve(page_metadata_reservation(batch, self.is_sketching())?)?;
         let summary = crate::batch::EventBatch::new(batch.clone())?.summary(|header| {
-            u64::try_from(header.position?.transaction.0).ok().map(rtdb_value::coord::Version)
+            u64::try_from(header.position?.transaction.0).ok().map(rtdb_storage_encoding::coord::Version)
         })?;
         let (index, reservation) = self.write_charged_leaf(batch, reservation)?;
         Ok((index, reservation, summary))
@@ -742,7 +743,7 @@ fn fold_sketches(sketches: &BTreeMap<String, Vec<u8>>, page: BTreeMap<String, Ve
     let mut folded = sketches.clone();
     for (name, sketch) in page {
         let joined = match folded.get(&name) {
-            Some(previous) => rtdb_value::hll::combine_hll_registers(previous, &sketch)?,
+            Some(previous) => rtdb_storage_encoding::hll::combine_hll_registers(previous, &sketch)?,
             None => sketch,
         };
         folded.insert(name, joined);
@@ -906,7 +907,7 @@ impl MetadataFile {
         let encoded: BTreeMap<String, String> = serde_json::from_str(encoded).map_err(|error| damaged(error.to_string()))?;
         encoded.into_iter().map(|(name, sketch)| {
             let bytes = STANDARD.decode(sketch).map_err(|error| damaged(error.to_string()))?;
-            Ok((name, rtdb_value::hll::Hll::from_bytes(bytes)?.into_bytes()))
+            Ok((name, rtdb_storage_encoding::hll::Hll::from_bytes(bytes)?.into_bytes()))
         }).collect::<Result<_>>().map(Some)
     }
 
@@ -1776,7 +1777,7 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly {
 mod metadata_wave_tests {
     use super::*;
     use crate::event::{StoredEvent, StoredOperation};
-    use rtdb_value::id::Iid;
+    use rtdb_storage_encoding::id::Iid;
 
     #[test]
     fn a_file_records_the_iid_prefixes_of_its_lowest_and_highest_rows_across_pages() {
@@ -1787,7 +1788,7 @@ mod metadata_wave_tests {
             }).collect();
             crate::batch::build_event_batch(&events, None, None).unwrap()
         };
-        let mut builder = MetadataBuilder::new(false, true, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]));
+        let mut builder = MetadataBuilder::new(false, true, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32]));
         assert_eq!(builder.iid_prefixes(), None);
         builder.write_leaf(&page(&[[5; 16], [7; 16]])).unwrap();
         builder.write_leaf(&page(&[[1; 16], [3; 16]])).unwrap();
@@ -1805,7 +1806,7 @@ mod metadata_wave_tests {
             crate::batch::build_event_batch(&events, None, None).unwrap()
         };
         let file = |children: fn(usize, usize) -> [Option<usize>; 4]| {
-            let mut builder = MetadataBuilder::new(false, true, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]));
+            let mut builder = MetadataBuilder::new(false, true, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32]));
             let low = builder.write_leaf(&page(&[[0x01; 16], [0x3f; 16]])).unwrap();
             let high = builder.write_leaf(&page(&[[0x40; 16]])).unwrap();
             builder.write_iid_branch(children(low, high)).unwrap();
@@ -1815,12 +1816,12 @@ mod metadata_wave_tests {
         assert!(file(|low, high| [Some(high), Some(low), None, None]).require_placed(&[]).is_err(), "two pages changed places");
         assert!(file(|low, _| [Some(low), None, None, None]).require_placed(&[]).is_err(), "a page is not in the tree");
         assert!(file(|low, high| [Some(low), Some(high), None, None]).require_placed(&[0]).is_err(), "a row is not in the partition");
-        MetadataBuilder::new(false, true, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32])).require_placed(&[]).unwrap();
+        MetadataBuilder::new(false, true, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32])).require_placed(&[]).unwrap();
     }
 
     #[test]
     fn metadata_page_summary_preserves_the_exact_position_range_or_leaves_it_unknown() {
-        use rtdb_value::{time::EventPosition, coord::Version, position::TxId};
+        use rtdb_storage_encoding::{time::EventPosition, coord::Version, position::TxId};
 
         let event = |iid, transaction: Option<i64>, operation| StoredEvent {
             position: transaction.map(|transaction| EventPosition { transaction: TxId(transaction), ordinal: 0 }),
@@ -1834,7 +1835,7 @@ mod metadata_wave_tests {
             recency: None,
         };
         let memory = MemoryBudget::new(1 << 20);
-        let mut builder = MetadataBuilder::new(false, false, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]));
+        let mut builder = MetadataBuilder::new(false, false, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32]));
         let positioned = crate::batch::build_event_batch(&[
             event(1, Some(4), StoredOperation::DELETE),
             event(2, Some(7), StoredOperation::Erase),
@@ -1902,7 +1903,7 @@ mod metadata_wave_tests {
             system_from: Timestamp(10), valid_time: Interval::ALL, operation: StoredOperation::DELETE, recency: Some(Timestamp(end)),
         };
         let page = |events: &[StoredEvent]| crate::batch::build_event_batch_with_recency(events, None, None, true).unwrap();
-        let mut file = MetadataBuilder::new(true, false, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]));
+        let mut file = MetadataBuilder::new(true, false, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32]));
         let early = file.write_leaf(&page(&[event(1, 40), event(2, 90)])).unwrap();
         let late = file.write_leaf(&page(&[event(0x81, 70)])).unwrap();
         let branch = file.write_iid_branch([Some(late), None, Some(early), None]).unwrap();
@@ -1916,7 +1917,7 @@ mod metadata_wave_tests {
     fn metadata_typed_legs_match_the_legacy_ipc_bytes() {
         for recency in [false, true] {
             for blooms in [false, true] {
-                let mut file = MetadataBuilder::new(recency, blooms, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]));
+                let mut file = MetadataBuilder::new(recency, blooms, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32]));
                 file.write_nil().unwrap();
                 let values = [
                     Value::F64(-0.0),

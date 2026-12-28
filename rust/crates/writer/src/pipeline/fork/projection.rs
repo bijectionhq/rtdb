@@ -16,7 +16,8 @@ use rtdb_fold_persisted::{
     persisted::{AccountedRows},
 };
 use rtdb_unit_store::{publication::UploadTag, unit_store::LineageStore};
-use rtdb_value::{coord::{DatabaseId, Lsn, TimedCut as Cut, Version}, error::{Anomaly, Result}, object::ObjectRef, timestamp::Timestamp};
+use rtdb_storage_encoding::{coord::{DatabaseId, Lsn, TimedCut as Cut, Version}, object::ObjectRef};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
 

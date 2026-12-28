@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 
 use rtdb_plan::{Scan, ScanPath};
-use rtdb_value::{id::Iid, time::TemporalBounds};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::time::TemporalBounds;
 
 use crate::{CatalogSnapshot, DatabaseSnapshot};
 use crate::scan_admission::ScanAdmission;

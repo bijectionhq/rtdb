@@ -10,9 +10,9 @@
 
 use std::collections::{BTreeMap, btree_map};
 
-use rtdb_value::{id::Iid, index_key::KeySpan};
+use rtdb_storage_encoding::{id::Iid, index_key::KeySpan};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::iid_order::iids_are_ordered;
+use rtdb_storage_encoding::iid_order::iids_are_ordered;
 #[cfg(verus_keep_ghost)]
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 

@@ -90,7 +90,7 @@ use rtdb_log::physical::{Lsn, SegmentId, Predecessor};
 use bijection_effects::Tick;
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_log::SegmentLogError;
-use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration, WriterEpoch};
+use rtdb_storage_encoding::coord::{DatabaseId, LogId, SpeculativeGeneration, WriterEpoch};
 use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_token_issuer::{VerifiedClaims, verify_claims_in};
 use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
@@ -107,7 +107,7 @@ use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_log::physical::Lsn as LogPosition;
 use {
-    rtdb_domain::scope::{DecisionScope, ScopeGrant}, rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, coord::{Version, Cut as Basis}},
+    rtdb_domain::scope::{DecisionScope, ScopeGrant}, rtdb_storage_encoding::coord::{Version, Cut as Basis}, rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp},
     rtdb_budget::memory::MemoryReservation,
     rtdb_domain::claim::evidence::ClaimVerifier,
 };
@@ -164,7 +164,7 @@ pub type Reply<T> = oneshot::Sender<Result<T>>;
 struct AnchoredReceipt<'a> {
     key: &'a rtdb_domain::retry_identity::RetryIdentity,
     namespace: Option<[u8; 32]>,
-    anchor: rtdb_value::id::Place,
+    anchor: rtdb_storage_encoding::id::Place,
     wanted: rtdb_tx_contract::receipt::ReceiptMatch,
 }
 
@@ -209,7 +209,7 @@ enum Submission {
         reply: Reply<Receipt>,
     },
     RetireRouters {
-        erased_at: Version, models: BTreeSet<rtdb_value::id::Iid>, reply: Reply<BTreeSet<RouterRetirement>>,
+        erased_at: Version, models: BTreeSet<rtdb_storage_encoding::id::Iid>, reply: Reply<BTreeSet<RouterRetirement>>,
     },
 }
 
@@ -1532,7 +1532,7 @@ impl WriterHandle {
 
     /// Commits and witnesses retirement for the erased models in this database.
     pub async fn retire_erased_routers(
-        &self, erased_at: Version, models: BTreeSet<rtdb_value::id::Iid>,
+        &self, erased_at: Version, models: BTreeSet<rtdb_storage_encoding::id::Iid>,
     ) -> Result<BTreeSet<RouterRetirement>> {
         self.request(|reply| Submission::RetireRouters { erased_at, models, reply }).await
     }
@@ -3176,7 +3176,7 @@ pub(super) enum DerivedClass {
 }
 
 /// The deadline of an erase, or the least time where it cannot be read, so that its rewrite is due now.
-fn deadline_or_now(erase: rtdb_value::coord::Version, deadline: Result<Timestamp>) -> Timestamp {
+fn deadline_or_now(erase: rtdb_storage_encoding::coord::Version, deadline: Result<Timestamp>) -> Timestamp {
     deadline.unwrap_or_else(|error| {
         tracing::error!(metric = "rtdb_erasure_deadline_unknown", erase = erase.0, code = %error.code.name,
             "An erasure rewrite's deadline is unknown; it is admitted as due now");
@@ -3190,7 +3190,7 @@ fn enrolled_at(pin: &rtdb_fold_persisted::sections::HistoryPin, version: Version
 impl DerivedClass {
     /// `rewrite` is what [`rtdb_maintenance::cap_rewrite`] answered for `record`.
     pub(super) fn of(
-        record: &PublishRecord, deadline_of: impl Fn(rtdb_value::coord::Version) -> Result<Timestamp>, rewrite: Option<CapRewrite>,
+        record: &PublishRecord, deadline_of: impl Fn(rtdb_storage_encoding::coord::Version) -> Result<Timestamp>, rewrite: Option<CapRewrite>,
     ) -> Self {
         let publication = record.publication();
         let erase = publication.absorbs_erase.filter(|_| !record.is_derived());
@@ -3310,7 +3310,7 @@ impl Reordering {
 fn reorder_caller_end(
     within: Option<rtdb_typed_model::submit::HistoryWindow>, grant: Option<rtdb_typed_model::submit::SubmitGrant>,
 ) -> Option<Timestamp> {
-    rtdb_value::tighter_limit::tighter_limit(within.and_then(|within| within.before()), grant.map(|grant| grant.expiry))
+    rtdb_storage_encoding::tighter_limit::tighter_limit(within.and_then(|within| within.before()), grant.map(|grant| grant.expiry))
 }
 
 fn reorder_park_end(
@@ -3484,9 +3484,9 @@ impl WriteView<'_> {
 
 /// The generation of each of `models` that has a lifecycle row in `stored`. `model_of` answers the model row of a generation.
 fn generations_of(
-    stored: &ReadSet, table: &TableRef, models: &BTreeSet<rtdb_value::id::Iid>,
-    model_of: impl Fn(&RouterGenerationId) -> Result<rtdb_value::id::Iid>,
-) -> Result<BTreeMap<rtdb_value::id::Iid, RouterGeneration>> {
+    stored: &ReadSet, table: &TableRef, models: &BTreeSet<rtdb_storage_encoding::id::Iid>,
+    model_of: impl Fn(&RouterGenerationId) -> Result<rtdb_storage_encoding::id::Iid>,
+) -> Result<BTreeMap<rtdb_storage_encoding::id::Iid, RouterGeneration>> {
     let mut found = BTreeMap::new();
     for (_, events) in stored.range(table, &[], &[])? {
         let Some(rtdb_format::event::StoredOperation::Put(cells)) = events.first().map(|event| &event.operation) else { continue };
@@ -3499,7 +3499,7 @@ fn generations_of(
 
 impl Writes<'_> {
     async fn retire_erased_routers(
-        &mut self, erased_at: Version, models: BTreeSet<rtdb_value::id::Iid>,
+        &mut self, erased_at: Version, models: BTreeSet<rtdb_storage_encoding::id::Iid>,
     ) -> Result<BTreeSet<RouterRetirement>> {
         self.database.refresh_for_write().await?;
         let authority = self.database.settled_prefix()?.authority;
@@ -3566,7 +3566,7 @@ impl Writes<'_> {
     /// Finishes the erase that this writer just applied. The erase stands whether that succeeds or not.
     async fn finish_applied_erase(&mut self) -> AfterApply<()> { Ok(self.database.erasure_work().finish_owed_erasure().await?) }
 
-    async fn require_router_purge(&self, erased_at: Version, model: rtdb_value::id::Iid) -> Result<()> {
+    async fn require_router_purge(&self, erased_at: Version, model: rtdb_storage_encoding::id::Iid) -> Result<()> {
         use rtdb_erase_ledger::erase_ledger;
         let database = self.database.options.database;
         let domain = &self.database.options.domain;
@@ -3737,7 +3737,7 @@ impl Writes<'_> {
     }
 
     pub(super) async fn anchored_receipt(
-        &mut self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx_contract::receipt::ReceiptMatch,
+        &mut self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_storage_encoding::id::Place, wanted: rtdb_tx_contract::receipt::ReceiptMatch,
     ) -> Result<Receipt> {
         self.base_anchored_receipt(AnchoredReceipt { key, namespace, anchor, wanted }).await
     }
@@ -3942,7 +3942,7 @@ impl Writes<'_> {
         let census = self.database.persist_birth_census(writer_epoch, at).await?;
         let mut sections = Vec::new();
         if let Some(admission) = inherited {
-            sections.push(rtdb_value::schema::Framed::encode(&admission)?);
+            sections.push(rtdb_storage_encoding::schema::Framed::encode(&admission)?);
         }
         if let Some(birth) = &census {
             sections.push(birth.section.clone());
@@ -3999,7 +3999,7 @@ impl Writes<'_> {
         }
         let at = self.database.seat.phase.writer().ok_or_else(no_writer)?.next;
         let version = self.database.require_prefix()?.stream.version(at)?;
-        let section = rtdb_value::schema::Framed::encode(&pin)?;
+        let section = rtdb_storage_encoding::schema::Framed::encode(&pin)?;
         meta.fold_control(&section, version.0)?;
         let sections = RecordSections::plain(rtdb_history::Entry::new(vec![section])?)?;
         let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
@@ -4026,14 +4026,14 @@ impl Writes<'_> {
             return Ok(());
         };
         let sections = rtdb_history::Entry::new(vec![
-            rtdb_value::schema::Framed::encode(&admission)?,
+            rtdb_storage_encoding::schema::Framed::encode(&admission)?,
         ])?;
         self.append_sections(writer_epoch, sections).await
     }
 
     pub(super) async fn admit_revocation_schemas(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         use rtdb_fold_persisted::history::PrincipalRevocationCheckpoint;
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         if self.database.options.principal_revocations.is_none() { return Ok(()); }
         let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
@@ -4155,7 +4155,7 @@ impl Writes<'_> {
 impl WriteView<'_> {
     /// The receipt recorded under `namespace`, or its proved absence, both under the evidence `current`.
     pub(crate) async fn original_receipt(
-        &self, current: &ReceiptsNow, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&ScopeGrant>,
+        &self, current: &ReceiptsNow, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_storage_encoding::id::Place, labels: Option<&ScopeGrant>,
     ) -> Result<Option<Receipt>> {
         let Some(receipt) = self.recorded_original(current, key, namespace, anchor).await? else { return Ok(None) };
         let scope = WriteAuthority { labels, receipt_namespace: namespace };
@@ -4166,7 +4166,7 @@ impl WriteView<'_> {
     /// when the surviving history holds none. A receipt this database cannot place on that history is refused.
     pub(crate) async fn inherited_receipt(
         &self, current: &ReceiptsNow, chain: &rtdb_log::lost_end::LossChain, key: &rtdb_domain::retry_identity::RetryIdentity,
-        namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&ScopeGrant>,
+        namespace: [u8; 32], anchor: rtdb_storage_encoding::id::Place, labels: Option<&ScopeGrant>,
     ) -> Result<Option<Receipt>> {
         let unplaced = |detail| Anomaly::from_code(
             rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable).code(), detail,
@@ -4188,7 +4188,7 @@ impl WriteView<'_> {
     }
 
     async fn recorded_original(
-        &self, current: &ReceiptsNow, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place,
+        &self, current: &ReceiptsNow, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_storage_encoding::id::Place,
     ) -> Result<Option<Receipt>> {
         let applied = self.database.applied_prefix()?;
         let (found, _) = self.durable_lookup(BTreeSet::new(), |state, set| state.original_receipt(set, key, namespace, anchor)).await?;
@@ -4418,7 +4418,7 @@ impl Anchor {
 /// The anchors of a frame at `version` that changes no rows: its dedicated turn edit and its control sections (fork pins
 /// and their release and materialization, history pins and their release, the history window).
 fn control_anchors(record: &Record, sections: &rtdb_history::Entry, version: u64) -> Vec<Anchor> {
-    use rtdb_value::schema::Schema;
+    use rtdb_storage_encoding::schema::Schema;
     let ordering = match record {
         Record::Reservation(record) => Some(Anchor::Reservation(record.clone())),
         _ => None,

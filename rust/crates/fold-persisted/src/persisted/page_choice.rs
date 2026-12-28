@@ -8,7 +8,8 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_format::{iid_native::before, intervals_meet, key_bound::byte_bounds_meet, page_ids, selection_meets};
-use rtdb_value::{id::Iid, timestamp::Timestamp};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::timestamp::Timestamp;
 
 use rtdb_format::page_times::PageTimes;
 

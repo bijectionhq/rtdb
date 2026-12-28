@@ -5,7 +5,7 @@
 
 use std::collections::VecDeque;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::algebra::fold::{a_part_of_a_sum_fits, sum, sum_from_the_front};
+use rtdb_storage_encoding::algebra::fold::{a_part_of_a_sum_fits, sum, sum_from_the_front};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -8,7 +8,8 @@ use rtdb_embedded::{
     DiskFaults, EmbeddedConfig, EmbeddedDatabase, FaultDisk, NodePorts, OpenError, SimDisk as _, Simulation, WhenAbsent,
 };
 use rtdb_domain::scope::ScopeFilter;
-use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Kind, UnavailableKind}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{DatabaseId, Version};
+use rtdb_value::{error::{Anomaly, Kind, UnavailableKind}, timestamp::Timestamp};
 use tokio::sync::watch;
 
 use crate::{

@@ -32,7 +32,7 @@ use rtdb_identity::{NodeIdentity, Standing, network_caps::{self, MemberDialer}};
 use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_identity::issuer_records::StorageBinding;
 use rtdb_store::register::{Cell, Db, NodeId as MemberNode, Pool};
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::{sync::watch::Receiver, time::Interval};
 use tokio_util::sync::CancellationToken;

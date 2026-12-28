@@ -2,7 +2,8 @@ use arrow_array::ArrayRef;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_query::{PreparedQuery, QueryCursor, QueryOptions};
 use rtdb_fold_persisted::read::over_bare_snapshot;
-use rtdb_value::{id::EntityId, position::{TransactionKey, TxId}};
+use rtdb_storage_encoding::position::{TransactionKey, TxId};
+use rtdb_value::id::EntityId;
 use rtdb_tx_contract::transaction_api::submission::SubmitOptions;
 use tokio_util::sync::CancellationToken;
 
@@ -34,7 +35,7 @@ fn buffered_argument_put_derives_iids_in_page_order_and_releases_input_pages() -
     };
     let table = TableRef::new("public", "items");
     let iids = rtdb_keys::memory::lineage_keys().table(&table);
-    let rows = RowIids::new(iids.clone(), rtdb_value::id::PlacementClass::Home);
+    let rows = RowIids::new(iids.clone(), rtdb_storage_encoding::id::PlacementClass::Home);
     let put = encode_argument_put(page(2, 20)?, vec![page(1, 30)?], &rows, Timestamp(10), &output)?
         .expect("scalar argument pages can be buffered");
     assert_eq!(input.used_bytes(), 0);
@@ -65,7 +66,7 @@ fn put_events(
 }
 
 /// The events a mutation's output writes when every cell is read through `read_value`, as each row once was.
-async fn events_read_row_by_row(mut cursor: QueryCursor, kind: MutationKind, iids: &rtdb_value::id::TableIids, system_time: Timestamp) -> Vec<StoredEvent> {
+async fn events_read_row_by_row(mut cursor: QueryCursor, kind: MutationKind, iids: &rtdb_storage_encoding::id::TableIids, system_time: Timestamp) -> Vec<StoredEvent> {
     let mut events = Vec::new();
     while let Some(batch) = cursor.next_batch().await.unwrap() {
         let (batch, schema) = (batch.as_record_batch(), batch.schema());
@@ -731,7 +732,7 @@ async fn a_mutation_read_a_column_at_a_time_writes_the_events_a_row_by_row_read_
             let append = |event| { actual.push(event); Ok(()) };
             match kind {
                 MutationKind::Put => {
-                    let rows = RowIids::new(iids.clone(), rtdb_value::id::PlacementClass::Home);
+                    let rows = RowIids::new(iids.clone(), rtdb_storage_encoding::id::PlacementClass::Home);
                     let page = with_put_iids_funded(&batch, &rows, &memory).unwrap();
                     put_events(page.as_record_batch(), system_time, append).unwrap();
                 }
@@ -748,7 +749,7 @@ async fn a_mutation_read_a_column_at_a_time_writes_the_events_a_row_by_row_read_
 /// value the put's document carries, the iid the writer keys it under. A home table keeps its 16-byte iid.
 #[tokio::test]
 async fn a_sql_put_to_a_placed_table_is_keyed_at_the_place_of_its_locality_value() -> Result<()> {
-    use rtdb_value::id::PlacementClass;
+    use rtdb_storage_encoding::id::PlacementClass;
 
     let memory = MemoryBudget::new(1 << 26);
     let resolve = ResolveContext {
@@ -768,7 +769,7 @@ async fn a_sql_put_to_a_placed_table_is_keyed_at_the_place_of_its_locality_value
     tx.sql().execute_sql("INSERT INTO orders (_id, customer) VALUES (1, 'acme')", None).await?;
     tx.sql().execute_sql("INSERT INTO notes (_id, customer) VALUES (1, 'acme')", None).await?;
     let refused = tx.sql().execute_sql("INSERT INTO orders (_id, total) VALUES (2, 5)", None).await.unwrap_err();
-    assert_eq!(refused.code.name, rtdb_value::id::PLACEMENT_LOCALITY, "a placed put names its locality value");
+    assert_eq!(refused.code.name, rtdb_storage_encoding::id::PLACEMENT_LOCALITY, "a placed put names its locality value");
 
     let keys = rtdb_keys::memory::lineage_keys();
     let placed = keys.table(&orders).at(keys.place_of(&class, &EntityId::String("acme".into())), &EntityId::Integer(1));
@@ -784,7 +785,7 @@ async fn a_sql_put_to_a_placed_table_is_keyed_at_the_place_of_its_locality_value
 /// deletes nothing.
 #[tokio::test]
 async fn an_update_moving_a_placed_row_deletes_it_at_its_old_place() -> Result<()> {
-    use rtdb_value::id::PlacementClass;
+    use rtdb_storage_encoding::id::PlacementClass;
 
     let memory = MemoryBudget::new(1 << 26);
     let resolve = ResolveContext {
@@ -848,7 +849,7 @@ async fn an_inserted_sum_with_a_null_leaves_no_addend_in_the_written_bytes() -> 
         panic!("an insert of a query writes its rows")
     };
     let mut cursor = PreparedQuery::new_in(input, &memory)?.execute_columns(context, vec![]).await?;
-    let rows = RowIids::new(tx.writes.buffer.iids(&copies), rtdb_value::id::PlacementClass::Home);
+    let rows = RowIids::new(tx.writes.buffer.iids(&copies), rtdb_storage_encoding::id::PlacementClass::Home);
     let mut pages = Vec::new();
     while let Some(batch) = cursor.next_batch().await? { pages.push(with_put_iids_funded(&batch, &rows, &memory)?); }
     drop(cursor);

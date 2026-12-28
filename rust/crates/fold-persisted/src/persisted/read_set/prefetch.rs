@@ -251,10 +251,10 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
         Ok(())
     }
 
-    async fn fetch_receipt(&mut self, anchor: rtdb_value::id::Place, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<()> {
+    async fn fetch_receipt(&mut self, anchor: rtdb_storage_encoding::id::Place, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<()> {
         let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
         let at = reader.cut;
-        charge.hold(slot::retained_bytes::<rtdb_value::id::Place, ReceiptRead>(key))?;
+        charge.hold(slot::retained_bytes::<rtdb_storage_encoding::id::Place, ReceiptRead>(key))?;
         let table = receipts_table();
         let iid = reader.snapshot.iids(&table).at(anchor, &anchored_receipt_id(anchor, namespace, key));
         let events = reader.events(&table, (iid, iid), &mut |event| charge.event(event)).await?;
@@ -322,7 +322,7 @@ pub(in crate::persisted) async fn batch_coordinate(
 mod tests {
     use super::{Arc, BufferPool, Cut, MemoryBudget, Reader, Timestamp, prefetch_step};
     use crate::{HeadState, catalog::PageCache, history::DbHead, persisted::ColdReadWindow};
-    use rtdb_value::coord::{Cut as Basis, SpaceId};
+    use rtdb_storage_encoding::coord::{Cut as Basis, SpaceId};
 
     #[test]
     fn a_reused_round_checks_its_own_basis_and_only_reuses_the_same_row() {

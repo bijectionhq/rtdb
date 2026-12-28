@@ -1,7 +1,8 @@
 //! A retired family identity for boundary refusal tests.
 
 use rtdb_history::admission::{SchemaAdmitted, SchemaInventory};
-use rtdb_value::{error::Result, schema::Schema};
+use rtdb_storage_encoding::schema::Schema;
+use rtdb_value::error::Result;
 
 use super::DbHead;
 
@@ -17,9 +18,9 @@ pub fn register_retired_family(inventory: &mut SchemaInventory) -> Result<()> {
 
 struct RetiredAdmission;
 
-impl rtdb_value::schema::Schema for RetiredAdmission {
+impl rtdb_storage_encoding::schema::Schema for RetiredAdmission {
     const NAME: &'static str = crate::catalog::RETIRED_RESTORE_CAUSE;
-    const ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId([0x83; 32]);
+    const ID: rtdb_storage_encoding::schema::SchemaId = rtdb_storage_encoding::schema::SchemaId([0x83; 32]);
 
     fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
 
@@ -27,7 +28,7 @@ impl rtdb_value::schema::Schema for RetiredAdmission {
         if bytes.is_empty() {
             Ok(Self)
         } else {
-            Err(rtdb_value::schema::behind_schema(Self::NAME, Self::ID))
+            Err(rtdb_storage_encoding::schema::behind_schema(Self::NAME, Self::ID))
         }
     }
 }

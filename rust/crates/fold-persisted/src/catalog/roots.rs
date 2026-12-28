@@ -14,15 +14,16 @@ use rtdb_catalog::CatalogEvent;
 use crate::head::HeadState;
 use crate::HeadExtension;
 use crate::live::LiveIndex;
-use rtdb_value::coord::TimedCut as Cut;
+use rtdb_storage_encoding::coord::TimedCut as Cut;
 use crate::history::{BirthRoot, DbHead, OwnerCounterSnapshot};
 use crate::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 use rtdb_unit_store::cache::BufferPool;
 use crate::persisted::{BasisHead, BasisRequest, open_basis};
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Kind, Result, UnsupportedKind}, timestamp::Timestamp, coord::{Lsn, Version, Cut as Basis}, position::TransactionKey},
-    rtdb_value::object::ObjectRef, rtdb_catalog::publish::{ForkEdge, RootPublish},
+    rtdb_storage_encoding::{coord::{Lsn, Version, Cut as Basis}, position::TransactionKey},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Kind, Result, UnsupportedKind}, timestamp::Timestamp},
+    rtdb_storage_encoding::object::ObjectRef, rtdb_catalog::publish::{ForkEdge, RootPublish},
 };
 use uuid::Uuid;
 
@@ -30,7 +31,7 @@ use rtdb_catalog::page_names::database_id;
 use crate::catalog::PageCache;
 use roots_step::{Imported, Owner, Request, Writing};
 use rtdb_catalog::Successors;
-use rtdb_value::page_layout::FIXED;
+use rtdb_storage_encoding::page_layout::FIXED;
 use rtdb_unit_store::unit_name::UnitName;
 
 /// Where replay reads the catalog root it opens from.
@@ -568,7 +569,7 @@ fn require_whole_reads(pages: impl IntoIterator<Item = usize>, limit: usize) -> 
 pub async fn write_root(
     catalog: &BoundedCatalog,
     since: &BoundedCatalog,
-    through: rtdb_value::coord::Lsn,
+    through: rtdb_storage_encoding::coord::Lsn,
     store: &Arc<UnitStore>,
 ) -> Result<(ObjectRef, BoundedCatalog)> {
     write_salted(&catalog.with_drawn_salt(store.keys().entropy().as_ref())?, since, through, store).await
@@ -623,7 +624,7 @@ fn is_spent_name(refusal: &Anomaly) -> bool {
 
 /// `None`, with nothing of the delta stored, where `published` is given and the delta ends in another root.
 async fn write_candidate(
-    catalog: &BoundedCatalog, since: &BoundedCatalog, through: Lsn, store: &UnitStore, published: Option<rtdb_value::hash::Digest>,
+    catalog: &BoundedCatalog, since: &BoundedCatalog, through: Lsn, store: &UnitStore, published: Option<rtdb_storage_encoding::hash::Digest>,
 ) -> Result<Option<(ObjectRef, BoundedCatalog)>> {
     let mut sealed = catalog.with_sealed_sketches(store).await?;
     sealed.prepare_series_delta(since).await?;
@@ -655,21 +656,21 @@ fn rootless() -> Anomaly { Anomaly::from_code(crate::errors::INVALID_FLUSH, "A c
 #[cfg(test)]
 mod tests {
     use crate::catalog::PageCache;
-    use rtdb_value::position::TxId;
-    use rtdb_value::coord::TimedCut as Cut;
+    use rtdb_storage_encoding::position::TxId;
+    use rtdb_storage_encoding::coord::TimedCut as Cut;
     use crate::meta::{BranchTable, HeadLimits};
-    use {rtdb_budget::memory::MemoryBudget, rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Cut as Basis}};
+    use {rtdb_budget::memory::MemoryBudget, rtdb_storage_encoding::coord::Cut as Basis, rtdb_value::{id::TableRef, timestamp::Timestamp}};
 
     use super::*;
 
     #[test]
     fn base_inventory_registers_the_build_schema_families() {
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
         let inventory = base_inventory();
         assert!(inventory.reads(rtdb_history::Entry::NAME, rtdb_history::Entry::ID));
         assert!(inventory.reads(rtdb_history::admission::SchemaAdmitted::NAME, rtdb_history::admission::SchemaAdmitted::ID));
         assert!(inventory.reads(rtdb_history::lineage::Birth::NAME, rtdb_history::lineage::Birth::ID));
-        assert!(!inventory.reads(crate::catalog::RETIRED_RESTORE_CAUSE, rtdb_value::schema::SchemaId([0x83; 32])));
+        assert!(!inventory.reads(crate::catalog::RETIRED_RESTORE_CAUSE, rtdb_storage_encoding::schema::SchemaId([0x83; 32])));
         let registered: std::collections::BTreeSet<_> =
             inventory.write_schemas().chain(inventory.lazy_write_schemas()).map(|(family, _)| family).collect();
         for family in crate::history::IndexHead::families() {
@@ -681,7 +682,7 @@ mod tests {
     fn an_empty_checkpoint_keeps_the_exact_eager_batch_admission() -> Result<()> {
         use crate::{BaseHead, history::PrincipalRevocationCheckpoint, sections::TxBatch};
         use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted};
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         let inventory = base_inventory();
         let current = AdmittedSchemas::default().admissions(&inventory)?.unwrap();
@@ -706,7 +707,8 @@ mod tests {
     #[test]
     fn table_versions_survive_a_checkpoint_and_restores_advance_every_one() -> Result<()> {
         use crate::{BaseHead, history::{Restore, TableVersionHistory, VersionMask}};
-        use rtdb_value::{coord::{Cut as Basis, TimedCut}, id::TableRef, schema::Schema, timestamp::Timestamp};
+        use rtdb_storage_encoding::{coord::{Cut as Basis, TimedCut}, schema::Schema};
+        use rtdb_value::{id::TableRef, timestamp::Timestamp};
 
         let inventory = base_inventory();
         let cut = |position: u64| TimedCut { basis: Basis::new([1; 16], position), system_time: Timestamp(position as i64 * 10) };
@@ -754,7 +756,7 @@ mod tests {
     #[test]
     fn retired_founder_revision_schema_is_refused() {
         use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted};
-        use rtdb_value::schema::SchemaId;
+        use rtdb_storage_encoding::schema::SchemaId;
 
         let family = "rtdb.fold.FounderRevisionFloor";
         let inventory = base_inventory();
@@ -771,7 +773,7 @@ mod tests {
         let head = empty(database, &catalogs);
         let base = catalogs.checkpoint(head.catalog(), &head.meta)?;
         let installed = head.catalog().with_head_image_with(&head.meta, &crate::BaseHead, &base_inventory())?;
-        assert_eq!(base.top_digest(rtdb_value::coord::Lsn(0))?, installed.top_digest(rtdb_value::coord::Lsn(0))?);
+        assert_eq!(base.top_digest(rtdb_storage_encoding::coord::Lsn(0))?, installed.top_digest(rtdb_storage_encoding::coord::Lsn(0))?);
 
         let placed = crate::history::test_admission::admit_retired_family(&head.meta)?;
         let kind = Kind::Unsupported(UnsupportedKind::BehindSchema);
@@ -835,7 +837,7 @@ mod tests {
     fn transaction_batch_admission_does_not_wait_for_placement() {
         use crate::sections::TxBatch;
         use rtdb_history::admission::AdmittedSchemas;
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         let inventory = base_inventory();
         let empty = AdmittedSchemas::default();
@@ -992,7 +994,8 @@ mod tests {
         use rtdb_blob::key::ObjectKey;
         use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table};
         use rtdb_format::{event::{StoredEvent, StoredOperation}, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, table_keys::TrieKey};
-        use rtdb_value::{logical::TimeUnit, object::PhysicalObjectName, ordered::StructFields, time::{EventPosition, Interval}, value::Value};
+        use rtdb_storage_encoding::{object::PhysicalObjectName, time::EventPosition};
+        use rtdb_value::{logical::TimeUnit, ordered::StructFields, time::Interval, value::Value};
 
         let catalogs = catalogs();
         let parent = parent_meta().advance(Cut { basis: Basis::new(*PARENT.as_bytes(), 3), system_time: Timestamp(200) }).unwrap();
@@ -1050,7 +1053,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_fork_child_keeps_its_parents_admitted_schemas_and_refuses_an_unreadable_schema() {
-        use rtdb_value::schema::{Schema, SchemaId};
+        use rtdb_storage_encoding::schema::{Schema, SchemaId};
         use rtdb_history::admission::{SchemaAdmitted, SchemaInventory};
 
         struct FutureFamily;
@@ -1298,7 +1301,7 @@ mod tests {
     #[tokio::test]
     async fn write_root_passes_pages_that_no_key_opens() {
         use rtdb_unit_store::{memory::WRITER_LINEAGE, publication::UploadTag};
-        use rtdb_value::coord::WriterEpoch;
+        use rtdb_storage_encoding::coord::WriterEpoch;
 
         let leaf = rtdb_blob::memory::MemoryBlobStore::content_tagged("unreadable-pages");
         let base = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings()).confined_to(WRITER_LINEAGE);
@@ -1330,7 +1333,7 @@ mod tests {
             publication::UploadTag,
             retirement::{ObjectRetirement, RetirementProbe},
         };
-        use rtdb_value::coord::WriterEpoch;
+        use rtdb_storage_encoding::coord::WriterEpoch;
 
         let leaf = MemoryBlobStore::content_tagged("rebased-root");
         let (_, deletion) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
@@ -1368,7 +1371,7 @@ mod tests {
         // A later preparation from the same base reserved a higher ordinal
         // without ever sending its bytes. The entire interval is unavailable.
         let reserved = image.next_page() + 17;
-        let key = rtdb_catalog::page_names::page_key(&rtdb_value::object::ObjectName {
+        let key = rtdb_catalog::page_names::page_key(&rtdb_storage_encoding::object::ObjectName {
             space: image.database_id().into(), seq: rtdb_catalog::page_names::readback::LEAF_PAGE_SEQ + reserved,
         }).unwrap();
         store.admit_object(&key).await.unwrap();

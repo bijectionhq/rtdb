@@ -545,10 +545,8 @@ mod tests {
     use rtdb_history::{
         lineage::{Birth, ForkOrigin, ForkPoint, ForkedBirth, LossStart},
     };
-    use rtdb_value::{
-        coord::{Cut, DatabaseId, TimedCut},
-        timestamp::Timestamp,
-    };
+    use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut};
+    use rtdb_value::timestamp::Timestamp;
 
     #[test]
     fn a_stale_read_keeps_the_installed_identity_and_exact_position() {

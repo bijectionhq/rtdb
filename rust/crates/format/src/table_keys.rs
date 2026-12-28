@@ -2,9 +2,9 @@
 
 use std::{fmt, str::FromStr};
 
+use rtdb_storage_encoding::coord::Version;
 use rtdb_value::{
     calendar::CivilDate,
-    coord::Version,
     error::{Anomaly, Result},
     ordered_hex::invalid_storage_key,
     timestamp::Timestamp,

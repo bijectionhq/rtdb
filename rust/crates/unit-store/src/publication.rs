@@ -25,7 +25,7 @@ use rtdb_blob::{
     sha256,
 };
 use rtdb_keys::{keyrings::{KeyringCommit, ObjectErasure}, names::KeyringId};
-use rtdb_value::coord::{Version, WriterEpoch};
+use rtdb_storage_encoding::coord::{Version, WriterEpoch};
 use uuid::Uuid;
 
 /// Opaque per-attempt identifier minted by pass D's erase pass (Pass L §3.2, Decision 27r).

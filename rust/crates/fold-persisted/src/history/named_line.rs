@@ -4,7 +4,7 @@
 mod named_step;
 
 use rtdb_typed_model::changes::{LeftOut, LossReason, LostHistory, WriterChangeCursor};
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 
 use super::DbHead;
 use named_step::{Line, Unnamed};

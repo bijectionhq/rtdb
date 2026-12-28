@@ -102,7 +102,7 @@ impl Reclamation<'_> {
     /// record was made after it. So content that was taken before that time lies below the root.
     async fn witnessed_through(&self, db: Uuid, at: u64, digest: [u8; 32]) -> Result<Option<u64>> {
         let catalog = BoundedCatalog::install(
-            root_ref(db, rtdb_value::coord::Lsn(at), digest), Arc::clone(self.storage.store()), self.storage.object_names(db).await?,
+            root_ref(db, rtdb_storage_encoding::coord::Lsn(at), digest), Arc::clone(self.storage.store()), self.storage.object_names(db).await?,
             crate::storage::page_cache(self.storage.options()), self.storage.head_codec(),
         ).await?;
         Ok(self.storage.open_head(&catalog)?.and_then(|head| head.witnessed_lo()).and_then(|time| unrooted_step::known_time(time.0)))

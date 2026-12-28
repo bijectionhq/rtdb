@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_value::key_id::KeyId;
+use rtdb_storage_encoding::key_id::KeyId;
 use rtdb_blob::key::ObjectKey;
 use rtdb_cow_tree::cow_page::{RootRef, Row};
 use rtdb_store::ObjectRead;
@@ -35,7 +35,7 @@ impl PageReader for StagingPageReader<'_> {
 
 impl StagingRoot {
     /// Current protected allocations, read from the authenticated directory without opening any staged body.
-    pub async fn protected_payloads(&self, pages: &dyn PageReader) -> Result<BTreeSet<rtdb_value::object::PhysicalObjectName>> {
+    pub async fn protected_payloads(&self, pages: &dyn PageReader) -> Result<BTreeSet<rtdb_storage_encoding::object::PhysicalObjectName>> {
         let mut held = BTreeSet::new();
         if let Some(directory) = self.directory() {
             let mut walk = ReachablePages::new(directory);

@@ -25,11 +25,8 @@ use rtdb_domain::names::{CellName, PoolName};
 use rtdb_identity::cell_authority::{CellAuthority, EvidenceVerifier as WriterVerifier};
 use rtdb_outbound::{ClientIdentity, TransportSecurity, TrustAnchors};
 use rtdb_trust::{capability::PoolSignerSlot, receipt_namespace::OwnerId};
-use rtdb_value::{
-    coord::{Cut, DatabaseId, TimedCut},
-    error::Anomaly,
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut};
+use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 
 use crate::answers::invalid;
 use evidence_w40_step::KeyStep;

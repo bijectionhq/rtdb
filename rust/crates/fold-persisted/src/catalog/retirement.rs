@@ -13,7 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_blob::key::ObjectKey;
 use rtdb_keys::{lineage::ObjectNameKey, names::UnitSeal};
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{error::Result, object::{ObjectName, ObjectRef, published_object_key}};
+use rtdb_storage_encoding::object::{ObjectName, ObjectRef, published_object_key};
+use rtdb_value::error::Result;
 
 use rtdb_catalog::page_names::root_key;
 use crate::catalog::BoundedCatalog;

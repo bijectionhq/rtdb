@@ -1,12 +1,12 @@
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
 use rtdb_value::error::public;
-use {rtdb_value::coord::TimedCut as Cut, rtdb_domain::scope::DecisionScope};
+use {rtdb_storage_encoding::coord::TimedCut as Cut, rtdb_domain::scope::DecisionScope};
 use rtdb_value::walks;
 use super::candidate_step::{self, LabelledPutGate, PlacementTransition, SingleScopeAction, VisibilityDeclareAction};
 use super::db_writer::{DbHead, Reads, Version, visible};
 use super::keyed_row::PlacedWrite;
-use rtdb_value::id::{Addressed, Keyed, PlacedBy};
+use rtdb_storage_encoding::id::{Addressed, Keyed, PlacedBy};
 use crate::record_effect::{Effect, KeptCount};
 use super::decide::author::{Author, ClearedArm};
 use super::state::{Rows, View, current_generation};
@@ -104,9 +104,9 @@ pub(super) struct Candidate<'a> {
     /// The groups to which this arm added a row at some instant. Their constraints judge it.
     raised: BTreeSet<rtdb_fold_persisted::history::CountedGroup>,
     /// Recomputed census secondary-index bytes for surviving pre-existing rows of reindexed tables.
-    census_indexes: BTreeMap<TableRef, Vec<(rtdb_value::id::Iid, Vec<(Interval, u64)>)>>,
+    census_indexes: BTreeMap<TableRef, Vec<(rtdb_storage_encoding::id::Iid, Vec<(Interval, u64)>)>>,
     /// The placement class each table this arm declared placed holds (SHARD-v1 §7).
-    placements: BTreeMap<TableRef, rtdb_value::id::PlacementClass>,
+    placements: BTreeMap<TableRef, rtdb_storage_encoding::id::PlacementClass>,
     /// The units this arm closes in a database that scopes its erases (SHARD-v2 §5.1 K1): the scoped `Xact` carries their
     /// closure to every participant, so no marker row is written, and every later put of this arm carrying one is refused.
     closing: BTreeSet<[u8; 32]>,
@@ -186,7 +186,7 @@ impl Rows for Candidate<'_> {
 /// it; or once an erase ledger of the database's fork family, as the decision's head read them, names it.
 impl rtdb_typed_engine::erase::ErasedUnits for Candidate<'_> {
     fn is_erased(&self, unit: &[u8]) -> Result<bool> {
-        let digest = rtdb_value::key_id::KeyId::of(unit).0;
+        let digest = rtdb_storage_encoding::key_id::KeyId::of(unit).0;
         // An erase by unit is issued at the family root and closes the unit for the whole family: a database forked
         // before it, or a restore-chain incarnation that rewound past its marker, holds no marker row and learns the
         // closure from the root's ledger entry, which every family member reads before it decides a write.
@@ -220,18 +220,18 @@ impl<'a> Candidate<'a> {
     }
 
     /// `table`'s placement class: the one this arm declared, else the head's.
-    fn placement(&self, table: &TableRef) -> rtdb_value::id::PlacementClass {
+    fn placement(&self, table: &TableRef) -> rtdb_storage_encoding::id::PlacementClass {
         self.placements.get(table).cloned().unwrap_or_else(|| self.view.head.snapshot().placement(table).clone())
     }
 
     /// Keys `id`'s row of a placed `table` at the place of its locality value, which `cells` holds for a put, so that
     /// every read and write of the row in this decision names that iid; a put after a delete at another place moves the
     /// row there ([`Reads::note_keyed`]). A row of a home table needs nothing.
-    /// Refuses [`rtdb_value::id::PLACEMENT_LOCALITY`] for a delete or erase by id alone of a table placed by another
+    /// Refuses [`rtdb_storage_encoding::id::PLACEMENT_LOCALITY`] for a delete or erase by id alone of a table placed by another
     /// column: its effect names the row by `_id`, from which staging cannot take the row's place.
     fn key_placed(&mut self, table: &TableRef, id: &EntityId, cells: Option<&StructFields<Value>>) -> Result<()> {
         let class = self.placement(table);
-        match rtdb_value::id::keyed(class.placed_by(), cells.is_some()) {
+        match rtdb_storage_encoding::id::keyed(class.placed_by(), cells.is_some()) {
             Keyed::Nothing => return Ok(()),
             Keyed::Refused => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,
                 format!("A delete or erase of {table} by _id alone names no locality value"))),
@@ -243,21 +243,21 @@ impl<'a> Candidate<'a> {
     }
 
     /// Where a delete or an erase of `id`'s row of `table` addresses it.
-    fn addressed(&self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Addressed<rtdb_value::id::Iid> {
+    fn addressed(&self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Addressed<rtdb_storage_encoding::id::Iid> {
         let class = self.placement(table);
         let by = class.placed_by();
-        if by != PlacedBy::Column { return rtdb_value::id::addressed(by, None, None); }
-        let iids = rtdb_value::id::RowIids::new(self.view.head.snapshot().lineage_keys().table(table), class);
+        if by != PlacedBy::Column { return rtdb_storage_encoding::id::addressed(by, None, None); }
+        let iids = rtdb_storage_encoding::id::RowIids::new(self.view.head.snapshot().lineage_keys().table(table), class);
         let named = locality.and_then(|locality| iids.of(id, Some(locality)));
-        rtdb_value::id::addressed(by, named, self.view.reads.placed_iid(table, id))
+        rtdb_storage_encoding::id::addressed(by, named, self.view.reads.placed_iid(table, id))
     }
 
     /// Keys the delete of `id`'s row of `table` (SHARD-v1 §7), and returns the iid its effect deletes a row of a table
     /// placed by another column at: the place of `locality`, the locality value its [`RowEffect::DeletePlaced`] names; without
     /// one, the iid an earlier write of this decision keyed the row at, and otherwise refused
-    /// [`rtdb_value::id::PLACEMENT_LOCALITY`]. A home table's row, and one of a table placed by id, are keyed as
+    /// [`rtdb_storage_encoding::id::PLACEMENT_LOCALITY`]. A home table's row, and one of a table placed by id, are keyed as
     /// [`Self::key_placed`] keys them, and deleted by `_id`.
-    fn key_placed_delete(&mut self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Result<Option<rtdb_value::id::Iid>> {
+    fn key_placed_delete(&mut self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Result<Option<rtdb_storage_encoding::id::Iid>> {
         match self.addressed(table, id, locality) {
             Addressed::ById => self.key_placed(table, id, None).map(|()| None),
             Addressed::At(iid) => {
@@ -271,7 +271,7 @@ impl<'a> Candidate<'a> {
 
     /// Keys the erase of `id`'s row of `table` (SHARD-v1 §7). A row of a table placed by another column is keyed at the
     /// place of `locality`, the locality value its [`RowEffect::ErasePlaced`] names; without one it is keyed only where an
-    /// earlier write of this decision keyed it, and otherwise refused [`rtdb_value::id::PLACEMENT_LOCALITY`]. A home
+    /// earlier write of this decision keyed it, and otherwise refused [`rtdb_storage_encoding::id::PLACEMENT_LOCALITY`]. A home
     /// table's row, and one of a table placed by id, are keyed as [`Self::key_placed`] keys them.
     fn key_placed_erase(&mut self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Result<()> {
         match self.addressed(table, id, locality) {
@@ -283,7 +283,7 @@ impl<'a> Candidate<'a> {
     }
 
     /// Fixes `table`'s placement class. The class it holds already changes nothing; any other change is refused
-    /// [`rtdb_value::id::PLACEMENT_IMMUTABLE`], as is placing a table that holds a definition or a row from before this
+    /// [`rtdb_storage_encoding::id::PLACEMENT_IMMUTABLE`], as is placing a table that holds a definition or a row from before this
     /// transaction, or one this transaction wrote first.
     fn check_place_vacant(&self, table: &TableRef) -> Result<()> {
         let immutable = |message: String| Anomaly::from_code(rtdb_catalog::errors::PLACEMENT_IMMUTABLE, message);
@@ -295,7 +295,7 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    fn place(&mut self, table: &TableRef, class: &rtdb_value::id::PlacementClass) -> Result<()> {
+    fn place(&mut self, table: &TableRef, class: &rtdb_storage_encoding::id::PlacementClass) -> Result<()> {
         let held = self.placement(table);
         let immutable = |message: String| Anomaly::from_code(rtdb_catalog::errors::PLACEMENT_IMMUTABLE, message);
         match candidate_step::placement_transition(held == *class, held.is_home(), class.is_home()) {
@@ -476,7 +476,7 @@ impl<'a> Candidate<'a> {
     }
 
     fn load_kept_visible_row(
-        &self, table: &TableRef, row_id: &EntityId, iid: rtdb_value::id::Iid, expires: bool,
+        &self, table: &TableRef, row_id: &EntityId, iid: rtdb_storage_encoding::id::Iid, expires: bool,
     ) -> Result<Option<(Version, Option<i64>)>> {
         let unread = self.view.reads.aside(table, iid, self.cut.system_time)?;
         if !unread.is_empty() {
@@ -491,7 +491,7 @@ impl<'a> Candidate<'a> {
     }
 
     fn erased_source_version(
-        &self, table: &TableRef, iid: rtdb_value::id::Iid, visible: &Version, stored: &StructFields<Value>,
+        &self, table: &TableRef, iid: rtdb_storage_encoding::id::Iid, visible: &Version, stored: &StructFields<Value>,
     ) -> Result<rtdb_index::projection::VersionId> {
         let forged = || super::db_writer::kept_event_forged("A kept transfer could not identify its erased predecessor");
         let events = self.view.reads.believed(table, iid, self.cut.system_time)?;
@@ -502,7 +502,7 @@ impl<'a> Candidate<'a> {
     }
 
     fn load_kept_target(
-        &self, table: &TableRef, row_id: &EntityId, iid: rtdb_value::id::Iid,
+        &self, table: &TableRef, row_id: &EntityId, iid: rtdb_storage_encoding::id::Iid,
     ) -> Result<Option<(rtdb_typed_model::model::Defined, Version, Option<i64>)>> {
         let Some(defined) = self.load_kept_definition(table)? else { return Ok(None); };
         let Some((visible, deadline)) = self.load_kept_visible_row(table, row_id, iid, defined.def.expires)? else { return Ok(None); };
@@ -520,7 +520,7 @@ impl<'a> Candidate<'a> {
 
     /// Derive the carry from the exact version the erase ends, using the table generation's committed coverage.
     fn kept_counts(
-        &self, table: &TableRef, row_id: &EntityId, iid: rtdb_value::id::Iid, versions: &[rtdb_fold_core::erasure::EraseMark],
+        &self, table: &TableRef, row_id: &EntityId, iid: rtdb_storage_encoding::id::Iid, versions: &[rtdb_fold_core::erasure::EraseMark],
     ) -> Result<BTreeSet<KeptCount>> {
         use rtdb_typed_model::index_projection;
 
@@ -548,7 +548,7 @@ impl<'a> Candidate<'a> {
         use rtdb_index::{derive::ProjectableImage, kept_total::KeptEvent};
         let forged = || super::db_writer::kept_event_forged("A kept transfer could not identify its erased predecessor");
         let EntityId::Binary(key) = row_id else { return Err(forged()); };
-        let (place, _) = rtdb_value::place::split_key(key).ok_or_else(forged)?;
+        let (place, _) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(forged)?;
         let stored = visible.cells.as_ref().ok_or_else(forged)?;
         let image = index_projection::Image { row: cells::row(defined, key, visible.valid, stored)?, version };
         let generation = self.meta.table(table).ok_or_else(forged)?.generation;
@@ -556,7 +556,7 @@ impl<'a> Candidate<'a> {
             let group = index_projection::kept_group(&defined, &projection, &image.project(added))?;
             let event = Some(KeptEvent {
                 database: self.cut.basis.database_id(), ended_at: self.cut.basis.position(),
-                owner: rtdb_value::coord::HOME_OWNER, table: table.clone(), generation,
+                owner: rtdb_storage_encoding::coord::HOME_OWNER, table: table.clone(), generation,
                 projection: section.identity, place: place.to_vec(), version, deadline,
             });
             Ok(KeptCount { index: index.to_owned(), projection: section.identity, event, group })
@@ -746,7 +746,7 @@ impl<'a> Candidate<'a> {
     /// Deletes `id`'s row of a table placed by another column over `valid` at `iid`, where this decision keyed it:
     /// [`Self::write`]'s delete, named by the iid staging cannot take from `_id` alone.
     fn delete_at(
-        &mut self, table: &TableRef, id: EntityId, iid: rtdb_value::id::Iid, valid: Interval, units: &BTreeSet<Vec<u8>>,
+        &mut self, table: &TableRef, id: EntityId, iid: rtdb_storage_encoding::id::Iid, valid: Interval, units: &BTreeSet<Vec<u8>>,
     ) -> Result<()> {
         self.remember(table, &id)?;
         self.own(table, &id).versions.push(LocalVersion { valid, put: None });
@@ -1434,7 +1434,7 @@ mod registration_tests {
         let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let meta = DbHead::genesis([1; 16]);
         HeadState::empty(
-            rtdb_value::coord::SpaceId([3; 32]), meta, &store,
+            rtdb_storage_encoding::coord::SpaceId([3; 32]), meta, &store,
             rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
             rtdb_keys::memory::lineage_keys(),
         )
@@ -1470,7 +1470,7 @@ mod registration_tests {
         assert!(ClearedArm::of(&put(vec![row(Value::Utf8("unit".into()))])).is_err(), "a cell that lists no units cannot be read back");
         let named = row(Value::list(vec![Value::Binary(b"unit/subject".to_vec())]));
         let effects = put(vec![named.clone()]);
-        let reserved = rtdb_value::key_id::require_application_column(rtdb_typed_model::model::UNITS).unwrap_err();
+        let reserved = rtdb_storage_encoding::key_id::require_application_column(rtdb_typed_model::model::UNITS).unwrap_err();
         let refused = ClearedArm::of(&effects).err().unwrap();
         assert_eq!(refused.code, reserved.code);
         assert!(refused.to_string().contains("delete it and put its content again through a typed submission"), "{refused}");
@@ -1519,7 +1519,7 @@ mod registration_tests {
         let view = View { head: &head, cut: head.cut(), reads: &reads };
         let mut candidate = Candidate::new(&view, head.cut(), None).unwrap();
         assert!(candidate.is_erased(&unit).is_err());
-        candidate.closing.insert(rtdb_value::key_id::KeyId::of(&unit).0);
+        candidate.closing.insert(rtdb_storage_encoding::key_id::KeyId::of(&unit).0);
         assert!(candidate.is_erased(&unit).unwrap());
     }
 
@@ -1574,7 +1574,7 @@ fn read_valid_from_keeps_complete_history_unless_the_decision_bounds_it() {
     use rtdb_tx_contract::valid_time::ValidTimeBound;
 
     let table = TableRef::new("public", "docs");
-    let cut = Cut { basis: rtdb_value::coord::Cut::new([1; 16], 10), system_time: Timestamp(1_000) };
+    let cut = Cut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 10), system_time: Timestamp(1_000) };
     let meta = DbHead::genesis([1; 16]).advance(cut).unwrap();
     let request = |guards, then: Effects| GuardedWrite {
         key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(),

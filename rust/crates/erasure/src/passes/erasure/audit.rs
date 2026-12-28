@@ -17,7 +17,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, CatalogFile, TableTries}, history::DbHead, persisted::UnreadRow};
 use sha2::{Digest, Sha256};
-use {rtdb_budget::memory::MemoryBudget, rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis, id::TableRef}, rtdb_reclaim::unit_evidence::{of_rows, settles}};
+use {rtdb_budget::memory::MemoryBudget, rtdb_storage_encoding::coord::Cut as Basis, rtdb_value::{error::{Anomaly, Result}, id::TableRef}, rtdb_reclaim::unit_evidence::{of_rows, settles}};
 use uuid::Uuid;
 
 use super::{
@@ -373,7 +373,7 @@ impl<'a> ContentAudit<'a> {
 /// Whether `section` holds an entry or a retraction of a version that `erased` names.
 fn names_subject(section: &rtdb_index::section::Section, table: &TableRef, erased: &ErasedSubjects) -> bool {
     section.entries().iter().any(|entry| {
-        erased.slot(table, rtdb_value::id::Iid(entry.version.iid), rtdb_value::timestamp::Timestamp(entry.version.system_from), entry.version.version, entry.version.ordinal).is_some()
+        erased.slot(table, rtdb_storage_encoding::id::Iid(entry.version.iid), rtdb_value::timestamp::Timestamp(entry.version.system_from), entry.version.version, entry.version.ordinal).is_some()
     })
 }
 
@@ -440,7 +440,7 @@ struct AuditFindings {
     files: BTreeSet<ObjectKey>,
     held: BTreeSet<ObjectKey>,
     bearing: BTreeSet<(TableRef, String)>,
-    replaced: BTreeSet<(ObjectKey, rtdb_value::object::ObjectName)>,
+    replaced: BTreeSet<(ObjectKey, rtdb_storage_encoding::object::ObjectName)>,
     leftover: BTreeSet<ObjectKey>,
     sectioned: BTreeSet<(TableRef, String)>,
     sketches: BTreeSet<ObjectKey>,

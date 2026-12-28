@@ -1,6 +1,7 @@
 use rtdb_catalog::{Decision, PublicationRequest, PublishRecord, account::Grants};
 use rtdb_fold_core::{erasure::LedgerMark, temporal::time_map::is_receipts_table};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use crate::{catalog::BoundedCatalog, history::DbHead};
 use super::publication_step::{Bounds, bounds, permits_drop, permits_reclaim};
 
@@ -83,8 +84,8 @@ fn check_bounds(
 mod tests {
     use super::*;
     use rtdb_catalog::publish::Publication;
-    use rtdb_value::object::ObjectName;
-    use rtdb_value::coord::Lsn;
+    use rtdb_storage_encoding::object::ObjectName;
+    use rtdb_storage_encoding::coord::Lsn;
 
     fn record(inputs: Vec<ObjectName>, horizon: Option<Timestamp>) -> PublishRecord {
         PublishRecord::fixture(&Publication {
@@ -95,7 +96,7 @@ mod tests {
 
     #[test]
     fn a_publication_cannot_pass_the_held_horizon_or_use_inputs_built_before_restore() {
-        let input = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([1; 32]), seq: 0 };
+        let input = ObjectName { space: rtdb_storage_encoding::object::ObjectSpace::from_bytes([1; 32]), seq: 0 };
         let rewrite = record(vec![input], Some(Timestamp(10)));
         assert_eq!(
             check_bounds(&rewrite, Timestamp(9), None, None).unwrap_err().code.name,
@@ -124,7 +125,7 @@ mod tests {
 
     #[test]
     fn a_receipt_is_reclaimed_only_below_the_time_the_writer_witnessed() {
-        let input = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([1; 32]), seq: 0 };
+        let input = ObjectName { space: rtdb_storage_encoding::object::ObjectSpace::from_bytes([1; 32]), seq: 0 };
         let mut wire = record(vec![input], None).wire().clone();
         wire.retry_floor = Some(20);
         let reclaimed = PublishRecord::try_from(wire).unwrap();

@@ -31,7 +31,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};
 use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_reclaim::{RetainedRootReplacement, RootObjectInfo, RootRankingInput, superseded_damaged, superseded_roots};
-use rtdb_value::coord::{Lsn, Version};
+use rtdb_storage_encoding::coord::{Lsn, Version};
 
 use super::*;
 use super::history_floor::{root_identity, root_serves_pruned_floor};

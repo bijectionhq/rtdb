@@ -12,9 +12,9 @@
 
 #[cfg(all(verus_keep_ghost, fold_area))]
 use super::relation::flat;
-use rtdb_value::keyed::Tables;
+use rtdb_storage_encoding::keyed::Tables;
 #[cfg(all(verus_keep_ghost, fold_area))]
-use rtdb_value::keyed::owned;
+use rtdb_storage_encoding::keyed::owned;
 #[cfg(all(verus_keep_ghost, fold_area))]
 use vstd::prelude::*;
 

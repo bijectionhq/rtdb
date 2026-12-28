@@ -9,7 +9,7 @@ use vstd::prelude::*;
 use std::collections::BTreeMap;
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-use rtdb_value::{coord::HistoryFloor, id::TableRef, timestamp::Timestamp};
+use {rtdb_storage_encoding::coord::HistoryFloor, rtdb_value::{id::TableRef, timestamp::Timestamp}};
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[path = "history_step.rs"]

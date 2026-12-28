@@ -444,7 +444,8 @@ fn interrupted() -> Anomaly {
 #[test]
 fn native_reply_failure_preserves_the_reason_and_leaves_prior_use_unknown() {
     use rtdb_tx_contract::transaction_api::NativeOutcome;
-    use rtdb_value::{coord::Cut as Basis, error::{OutcomeEffect, Retry}};
+    use rtdb_storage_encoding::coord::Cut as Basis;
+    use rtdb_value::error::{OutcomeEffect, Retry};
 
     let detached = Anomaly::gone("The original attachment moved");
     assert_eq!(detached.effect(), OutcomeEffect::NotApplied);

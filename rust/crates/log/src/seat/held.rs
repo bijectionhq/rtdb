@@ -3,7 +3,7 @@
 //! What a seat lends as evidence that it is current and still holds the packets of one append settled.
 
 use logkeeper_contract::Lsn;
-use rtdb_value::coord::{DatabaseId, WriterEpoch};
+use rtdb_storage_encoding::coord::{DatabaseId, WriterEpoch};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

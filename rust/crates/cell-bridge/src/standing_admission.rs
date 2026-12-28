@@ -4,7 +4,8 @@ use rtdb_cell_registers::standing::Standing;
 use rtdb_domain::placement::DbRef;
 use rtdb_log::ScopeRef;
 use rtdb_store::register::Db;
-use rtdb_value::{coord::{SuspensionFence, WriterEpoch}, error::Result};
+use rtdb_storage_encoding::coord::{SuspensionFence, WriterEpoch};
+use rtdb_value::error::Result;
 use rtdb_writer::WriterAdmission;
 
 /// The judgements of a [`Standing`] that need the grant of a writer.
@@ -44,7 +45,7 @@ mod tests {
     use rtdb_domain::placement::{PoolId, Scope};
     use rtdb_log::EvidenceDigest;
     use rtdb_store::register::{Cell, Pool};
-    use rtdb_value::coord::{Lsn, Version};
+    use rtdb_storage_encoding::coord::{Lsn, Version};
     use uuid::Uuid;
 
     use super::*;

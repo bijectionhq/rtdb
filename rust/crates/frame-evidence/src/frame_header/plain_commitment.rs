@@ -6,10 +6,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{domain_hash, hash::Digest, hashing::Hashing};
+use rtdb_storage_encoding::{domain_hash, hash::Digest, hashing::Hashing};
 
 #[cfg(all(verus_keep_ghost, reply_inputs_model))]
-use rtdb_value::{domain_hash::message_layout, hashing::sha256};
+use rtdb_storage_encoding::{domain_hash::message_layout, hashing::sha256};
 #[cfg(all(verus_keep_ghost, reply_inputs_model))]
 use vstd::prelude::*;
 

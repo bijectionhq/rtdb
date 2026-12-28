@@ -6,7 +6,8 @@ use rtdb_history::basis::{BasisSelector, History, OpenedBasis};
 use rtdb_unit_store::{lineage, birth_records};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, PublishedRoot};
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{coord::{Cut, Lsn as CatalogLsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{Cut, Lsn as CatalogLsn, Version};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::root_evidence::{LossPath, floor_above, is_kept};

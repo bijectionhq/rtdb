@@ -71,7 +71,7 @@ pub(super) fn expiring_keys(
         let admitted = ends_in(expires, after.0, through).then(|| predicate.admits_place(&place));
         let plan = step::entry_plan(admitted, place.len(), id.len());
         if let Some((place, id)) = step::take_address(plan, place, id).map_err(|()| invalid_record())? {
-            keys.insert(rtdb_value::place::row_key(&place, id));
+            keys.insert(rtdb_storage_encoding::row_key::row_key(&place, id));
         }
     }
     Ok(keys)

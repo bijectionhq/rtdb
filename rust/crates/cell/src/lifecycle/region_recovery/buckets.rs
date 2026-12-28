@@ -32,7 +32,8 @@ use rtdb_dr_recovery::family_head::recovery::{
 };
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_store::register::{Cell, Db};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 

@@ -384,7 +384,7 @@ impl DatabaseOpener {
             reservation_policy: self.ports.reservation_policy.clone(),
             fold_meta_limits: self.settings.fold_meta_limits,
             flush_max_age: self.settings.flush_max_age,
-            memory: self.fair_memory.tenant_budget(rtdb_value::coord::DatabaseId::from(db_id)),
+            memory: self.fair_memory.tenant_budget(rtdb_storage_encoding::coord::DatabaseId::from(db_id)),
             ledger_memory: Arc::clone(&self.settings.memory),
             buffer_budget: Arc::clone(self.buffers.budget()),
             units: self.units.clone().confined_to(rtdb_keys::names::LineageId(founder.into_bytes())),
@@ -719,14 +719,14 @@ impl ReceiptDirectory {
     /// Whether the log had ended when this directory was opened, so that it holds every receipt that there will ever be.
     pub fn ended(&self) -> bool { self.ended }
 
-    pub fn anchor(&self, anchor: Option<&rtdb_tx_contract::transaction_api::request::Anchor>) -> Result<rtdb_value::id::Place> {
-        let Some(anchor) = anchor else { return Ok(rtdb_value::id::Place::Home) };
+    pub fn anchor(&self, anchor: Option<&rtdb_tx_contract::transaction_api::request::Anchor>) -> Result<rtdb_storage_encoding::id::Place> {
+        let Some(anchor) = anchor else { return Ok(rtdb_storage_encoding::id::Place::Home) };
         let head = self.reader.applied_head()?;
-        Ok(rtdb_value::id::Place::At(head.snapshot().lineage_keys().place(&anchor.group, &anchor.locality)))
+        Ok(rtdb_storage_encoding::id::Place::At(head.snapshot().lineage_keys().place(&anchor.group, &anchor.locality)))
     }
 
     pub async fn lookup(
-        &self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place,
+        &self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_storage_encoding::id::Place,
         labels: Option<&rtdb_domain::scope::ScopeGrant>,
     ) -> Result<Option<rtdb_tx_contract::receipt::Receipt>> {
         if !opener_step::answers_receipts(self.reader.applied_head()?.meta.placed()) {
@@ -739,7 +739,7 @@ impl ReceiptDirectory {
     /// surviving history has no receipt for the key. It says nothing about the part that was lost.
     pub async fn inherited(
         &self, chain: &rtdb_log::lost_end::LossChain, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32],
-        anchor: rtdb_value::id::Place, labels: Option<&rtdb_domain::scope::ScopeGrant>,
+        anchor: rtdb_storage_encoding::id::Place, labels: Option<&rtdb_domain::scope::ScopeGrant>,
     ) -> Result<Option<rtdb_tx_contract::receipt::Receipt>> {
         if !opener_step::answers_receipts(self.reader.applied_head()?.meta.placed()) {
             return Err(rtdb_log::no_writer());

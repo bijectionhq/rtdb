@@ -8,7 +8,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use arrow_array::Array;
 use rtdb_query::QueryCursor;
 use rtdb_tx_contract::values::{ArrowDocumentWrite, TxOp};
-use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval}, id::{Iid, TableRef}, timestamp::Timestamp};
+use rtdb_storage_encoding::{time::{EventHeader, EventOp}, id::Iid};
+use rtdb_value::{error::{Anomaly, Result}, time::Interval, id::TableRef, timestamp::Timestamp};
 
 use super::{
     check_table, interval, mutation_encoding::{OutputColumn, mutation_column}, overflow,
@@ -175,7 +176,7 @@ pub(super) fn validate_document_operation(operation: &TxOp) -> Result<()> {
 
 fn validate_document_columns(table: &TableRef, columns: &[String], verb: &str, permitted: &[&str]) -> Result<()> {
     let forbidden: Vec<_> = columns.iter().map(String::as_str)
-        .filter(|name| step::forbidden(rtdb_value::id::reserved_column(&name), permitted.contains(name))).collect();
+        .filter(|name| step::forbidden(rtdb_storage_encoding::id::reserved_column(&name), permitted.contains(name))).collect();
     if forbidden.is_empty() { return Ok(()); }
     Err(Anomaly::from_code(crate::errors::FORBIDDEN_COLUMNS, format!("Cannot {verb} documents with columns: [{}]", forbidden.join(", ")))
         .with_context("table", table_ref_context(table))

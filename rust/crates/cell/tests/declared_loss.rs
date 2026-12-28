@@ -27,7 +27,7 @@ use rtdb_cell::residency::Residency;
 use rtdb_cell_registers::standing::{Standing, TerminalDecision};
 use bijection_effects::Monotonic;
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_value::coord::{TerminalCut, Version, WriterEpoch};
+use rtdb_storage_encoding::coord::{TerminalCut, Version, WriterEpoch};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 const NOT_FOUND: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/not-found", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
@@ -147,7 +147,7 @@ impl HeadAuthority for QuietHeads {
         self.standings.lock().insert(db, (1, 10, Standing::default()));
         Ok(Born { version: 1, lsn: 10, writer_epoch: 1, birth_bytes: Vec::new(), loss_cut: None })
     }
-    async fn verify_fork_log_cut(&self, _: Db, _: rtdb_value::coord::TerminalCut, _: &[u8]) -> Result<()> { Ok(()) }
+    async fn verify_fork_log_cut(&self, _: Db, _: rtdb_storage_encoding::coord::TerminalCut, _: &[u8]) -> Result<()> { Ok(()) }
 
     async fn fork_birth(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
     async fn fork_time(&self, _minimum: rtdb_cell_registers::timing::ValidatedClockBounds) -> Result<rtdb_cell_registers::timing::ForkTimeWitness> {

@@ -7,7 +7,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_typed_model::{changes::ChangeAction, model::TableName};
-use rtdb_value::coord::{DatabaseId, Version};
+use rtdb_storage_encoding::coord::{DatabaseId, Version};
 
 use super::{Entry, EventList, EventOperation, MemoryDatabase, MemoryReceipt, RetainedReceipt, State, Table, purge::Family, retention_step};
 
@@ -42,10 +42,10 @@ impl Table {
             self.version_keys.remove(&event.version);
             for digest in event.posted() { self.unit_keys.remove(&rtdb_typed_model::seek::posted_key(&digest, key)); }
         }
-        let Some((place, _)) = rtdb_value::place::split_key(key) else { return };
+        let Some((place, _)) = rtdb_storage_encoding::row_key::split_key(key) else { return };
         let range = rtdb_typed_model::operators::seek::place_rows(&place);
         let next = self.rows.range::<Vec<u8>, _>(&range.0..).next();
-        if next.is_none_or(|(held, _)| !rtdb_value::index_key::KeySpan::of(&range).reaches(held)) {
+        if next.is_none_or(|(held, _)| !rtdb_storage_encoding::index_key::KeySpan::of(&range).reaches(held)) {
             self.place_directory.remove(&rtdb_typed_model::seek::places_key(&place));
         }
     }
@@ -84,7 +84,7 @@ impl EndedRows {
         for event in entry.feed.iter() {
             if !matches!(event.change.action, ChangeAction::Delete | ChangeAction::Erased) { continue; }
             self.0.entry(event.change.table.clone()).or_default()
-                .insert(rtdb_value::place::row_key(&event.change.place, &event.change.id));
+                .insert(rtdb_storage_encoding::row_key::row_key(&event.change.place, &event.change.id));
         }
     }
 

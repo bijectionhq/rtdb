@@ -5,7 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::format_tag::body;
+use rtdb_storage_encoding::format_tag::body;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, btree_map::Entry as MapEntry};
 use std::sync::Arc;
 
 use prost::Message;
-use rtdb_value::schema::{Framed, Schema, SchemaId, behind_schema};
+use rtdb_storage_encoding::schema::{Framed, Schema, SchemaId, behind_schema};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{Register, Section, proto};

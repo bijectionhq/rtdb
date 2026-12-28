@@ -14,7 +14,7 @@ s3 = ["bijection-object-store/s3"]
 gcs = ["bijection-object-store/gcs"]
 azure = ["bijection-object-store/azure"]
 test-support = ["rtdb-effects/deterministic"]
-verus = ["logkeeper-primitives/verus", "bijection-object-store/verus", "bijection-effects/verus", "logkeeper-proto/verus", "rtdb-budget/verus", "rtdb-effects/verus", "rtdb-value/verus"]
+verus = ["logkeeper-primitives/verus", "bijection-object-store/verus", "bijection-effects/verus", "logkeeper-proto/verus", "rtdb-budget/verus", "rtdb-effects/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
 logkeeper-primitives.workspace = true
@@ -28,6 +28,7 @@ futures.workspace = true
 parking_lot.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 serde_json.workspace = true

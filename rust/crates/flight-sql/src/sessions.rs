@@ -57,7 +57,7 @@ pub(crate) enum SessionPlacement<D> {
     },
     Stateless {
         name: String,
-        database_id: rtdb_value::coord::DatabaseId,
+        database_id: rtdb_storage_encoding::coord::DatabaseId,
     },
 }
 
@@ -66,7 +66,7 @@ impl<D> SessionPlacement<D> {
         Self::Catalog { name, attachment: Arc::downgrade(database) }
     }
 
-    pub fn stateless(name: String, database_id: rtdb_value::coord::DatabaseId) -> Self {
+    pub fn stateless(name: String, database_id: rtdb_storage_encoding::coord::DatabaseId) -> Self {
         Self::Stateless { name, database_id }
     }
 
@@ -83,7 +83,7 @@ impl<D> SessionPlacement<D> {
         }
     }
 
-    pub fn stateless_database_id(&self) -> Option<rtdb_value::coord::DatabaseId> {
+    pub fn stateless_database_id(&self) -> Option<rtdb_storage_encoding::coord::DatabaseId> {
         match self {
             Self::Stateless { database_id, .. } => Some(*database_id),
             Self::Catalog { .. } => None,
@@ -172,7 +172,7 @@ impl FlightClientSession {
         self.stateless_database_id().is_some()
     }
 
-    pub fn stateless_database_id(&self) -> Option<rtdb_value::coord::DatabaseId> {
+    pub fn stateless_database_id(&self) -> Option<rtdb_storage_encoding::coord::DatabaseId> {
         self.placement.stateless_database_id()
     }
 

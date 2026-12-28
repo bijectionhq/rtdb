@@ -7,7 +7,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, MutexGuard}};
 use rtdb_history::{basis::RestoreLink, disposal::{Custody, LocalRefusal, Statement}};
 use rtdb_typed_engine::suspension::{Receipt, Standing};
 use super::register::{WriterRegister, WritePermit};
-use rtdb_value::{coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, error::Anomaly, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{DatabaseId, LogCut, LogId, TimedCut, Version};
+use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 
 use super::{Birth, FamilySet, FamilyWriters, Registered, Standalone, Id, ForkChild, LocalClock, MemoryDatabase,  Turn, invalid};
 use super::super::{family_step::{self, RestoreTarget, Settlement}, purge::Family};

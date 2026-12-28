@@ -402,7 +402,7 @@ mod tests {
             let attached = attach_claims(Arc::new(Relation::scan(scan.clone()).unwrap()), &[&provider], &declarations).unwrap();
             let RelationNode::Scan(planned) = attached.node() else { panic!() };
             assert_eq!(crate::ScanPath::planned(&planned.access), expected);
-            scan.access.restrict([rtdb_value::id::Iid([1; 16])].into());
+            scan.access.restrict([rtdb_storage_encoding::id::Iid([1; 16])].into());
         }
     }
 
@@ -501,7 +501,7 @@ mod tests {
         let RelationNode::Project { input: child, expressions } = input.node() else { panic!() };
         let RelationNode::Scan(scan) = child.node() else { panic!() };
         let mut points = scan.clone();
-        points.access = ScanAccess::from_points(Some([rtdb_value::id::Iid([1; 16])].into()));
+        points.access = ScanAccess::from_points(Some([rtdb_storage_encoding::id::Iid([1; 16])].into()));
         let keys = translate_order(order_by, expressions);
         let restricted = claim_scan(
             &Arc::new(Relation::scan(points.clone()).unwrap()), &points, &[&provider],

@@ -4,7 +4,7 @@ use crate::persisted::{first_ids::FirstIds, last_below::{LastBelow, Parts}, page
 use futures::stream::FuturesOrdered;
 use rtdb_catalog::rebuild_account::RebuildReason;
 use rtdb_format::{keyed_page::KeyedPage, metadata::iid_path::{path_contains, path_range}, page_ids};
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 use super::file_choice::{reaches, wanted_may_need};
 use std::ops::RangeInclusive;
 use super::live_runs::LiveKey;
@@ -163,7 +163,7 @@ impl<'a> Reader<'a> {
 
     /// A reader of every version `snapshot` holds, historical files included.
     pub(super) fn whole(snapshot: Snapshot, storage: &'a Arc<BufferPool>, memory: Arc<MemoryBudget>) -> Self {
-        let cut = Cut { basis: rtdb_value::coord::Cut::new([0; 16], u64::MAX), system_time: Timestamp::MAX };
+        let cut = Cut { basis: rtdb_storage_encoding::coord::Cut::new([0; 16], u64::MAX), system_time: Timestamp::MAX };
         Self {
             snapshot,
             storage,
@@ -1487,7 +1487,7 @@ impl<'a> Reader<'a> {
             use rtdb_index::section::{ScanDirection, ValidSlice};
 
             let key = SectionKey { table: table.clone(), identity: *identity, generation: *generation };
-            let range = rtdb_value::index_key::prefix_range(prefix.clone());
+            let range = rtdb_storage_encoding::index_key::prefix_range(prefix.clone());
             let sections = repaired_sections_at(&self.snapshot, self.storage, &key, &range, self.cut.basis.position(),
                 Repair { memory: &self.memory, derivation: &NoIndexes }).await?;
             let temporal = reader_step::count_slice(*valid_time, at.0).map(|(from, to)| (ValidSlice { from, to }, from));
@@ -2305,7 +2305,7 @@ fn feed_row_outside_intervals(selected: EventSelection<'_>, batch: &EventBatch, 
 
 fn match_range_key<'a>(table: &TableRef, (lo, hi): (&[u8], &[u8]), iid: &'a Iid, bytes: Option<&'a [u8]>) -> Result<Option<&'a [u8]>> {
     match bytes {
-        Some(key) if rtdb_value::index_key::KeySpan::new(lo, hi).holds(key) => Ok(Some(key)),
+        Some(key) if rtdb_storage_encoding::index_key::KeySpan::new(lo, hi).holds(key) => Ok(Some(key)),
         Some(_) => Ok(None),
         None if lo.is_empty() && hi.is_empty() => Ok(Some(&iid.0)),
         None => Err(unordered_id(table)),
@@ -2548,13 +2548,10 @@ mod batch_tests {
             zone_map::{ValidTimeRange, ZoneMapFilter, derive_zone_map_salt},
         };
         use rtdb_ipc::write_file;
-        use rtdb_value::zone_label::label_bit;
+        use rtdb_storage_encoding::zone_label::label_bit;
         use rtdb_unit_store::unit_name::UnitName;
-        use rtdb_value::{
-            id::StatsSeed,
-            object::PhysicalObjectName,
-            time::Interval,
-        };
+        use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName};
+        use rtdb_value::time::Interval;
 
         let store_backend = rtdb_unit_store::memory::writer();
         let storage = Arc::new(BufferPool::new(store_backend, 8 << 20, rtdb_effects::system::monotonic()));
@@ -2661,13 +2658,8 @@ mod batch_tests {
         };
         use rtdb_ipc::write_file;
         use rtdb_unit_store::unit_name::UnitName;
-        use rtdb_value::{
-            id::{EntityId, StatsSeed, TypedRange},
-            object::PhysicalObjectName,
-            position::TxId,
-            time::{EventPosition, Interval},
-            key_id::KeyId,
-        };
+        use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName, position::TxId, time::EventPosition, key_id::KeyId};
+        use rtdb_value::{id::{EntityId, TypedRange}, time::Interval};
 
         let store_backend = rtdb_unit_store::memory::writer();
         let storage = Arc::new(BufferPool::new(store_backend, 16 << 20, rtdb_effects::system::monotonic()));
@@ -2683,7 +2675,7 @@ mod batch_tests {
         ]);
 
         let make_row = |place: &[u8], id: &[u8], sys: i64, tx: i64, valid: (i64, i64), unit: &[u8], val: i64| {
-            let key = rtdb_value::place::row_key(place, id);
+            let key = rtdb_storage_encoding::row_key::row_key(place, id);
             let iid = lineage.table(&table).of(&EntityId::Binary(key.clone()));
             StoredEvent {
                 position: Some(EventPosition { transaction: TxId(tx), ordinal: 0 }),
@@ -2750,7 +2742,7 @@ mod batch_tests {
                 let data_unit = UnitName::new(ObjectKey::new(data_name.to_string()).unwrap()).unwrap();
                 let meta_unit = UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap();
                 let stored_data = storage.object_store().put_unit(&data_unit, &ARROW_FILE, data_bytes.into()).await.unwrap();
-                let stored_meta = storage.object_store().put_unit(&meta_unit, &rtdb_value::page_layout::FIXED, meta_bytes.into()).await.unwrap();
+                let stored_meta = storage.object_store().put_unit(&meta_unit, &rtdb_storage_encoding::page_layout::FIXED, meta_bytes.into()).await.unwrap();
 
                 CatalogTrie::published(&publication::File {
                     data: Some(publication::PhysicalObject {
@@ -2847,12 +2839,12 @@ mod batch_tests {
                 let mut out = BTreeMap::new();
                 for (id, events) in entries {
                     let EntityId::Binary(key) = id else { continue };
-                    let (place, _) = rtdb_value::place::split_key(&key).unwrap();
+                    let (place, _) = rtdb_storage_encoding::row_key::split_key(&key).unwrap();
                     if !chosen_places.is_empty() && !chosen_places.contains(&place) {
                         continue;
                     }
                     // The slices a read answers: what no newer version covers, with its whole extent.
-                    let mut covered = rtdb_value::valid_coverage::ValidCoverage::new();
+                    let mut covered = rtdb_storage_encoding::valid_coverage::ValidCoverage::new();
                     let mut matching = Vec::<(i64, i64, EventOp)>::new();
                     for ev in events {
                         let (lo, hi) = (ev.valid_time.lower().0, ev.valid_time.upper().0);
@@ -2909,12 +2901,8 @@ mod batch_tests {
         };
         use rtdb_ipc::write_file;
         use rtdb_unit_store::{memory::MemoryUnits, unit_name::UnitName};
-        use rtdb_value::{
-            id::{EntityId, StatsSeed, TypedRange},
-            object::PhysicalObjectName,
-            position::TxId,
-            time::{EventPosition, Interval},
-        };
+        use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName, position::TxId, time::EventPosition};
+        use rtdb_value::{id::{EntityId, TypedRange}, time::Interval};
 
         const NUM_PAGES: usize = 16;
         const PAGE_DELAY: Duration = Duration::from_millis(10);
@@ -2975,7 +2963,7 @@ mod batch_tests {
         let data_key = ObjectKey::new(data_name.to_string()).unwrap();
         let meta_key = ObjectKey::new(meta_name.to_string()).unwrap();
         let stored_data = units.writer().put_unit(&UnitName::new(data_key.clone()).unwrap(), &ARROW_FILE, data_bytes.into()).await.unwrap();
-        let stored_meta = units.writer().put_unit(&UnitName::new(meta_key).unwrap(), &rtdb_value::page_layout::FIXED, meta_bytes.into()).await.unwrap();
+        let stored_meta = units.writer().put_unit(&UnitName::new(meta_key).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, meta_bytes.into()).await.unwrap();
 
         let trie = CatalogTrie::published(&publication::File {
             data: Some(publication::PhysicalObject {
@@ -3164,14 +3152,15 @@ mod batch_tests {
         };
         use rtdb_ipc::write_file;
         use rtdb_unit_store::unit_name::UnitName;
-        use rtdb_value::{
-            id::{EntityId, StatsSeed, TypedRange},
+        use rtdb_storage_encoding::{
+            id::StatsSeed,
             index_key::successor,
             object::PhysicalObjectName,
-            place::row_key,
+            row_key::row_key,
             position::TxId,
-            time::{EventPosition, Interval},
+            time::EventPosition,
         };
+        use rtdb_value::{id::{EntityId, TypedRange}, time::Interval};
 
         let store_backend = rtdb_unit_store::memory::writer();
         let storage = Arc::new(BufferPool::new(store_backend, 32 << 20, rtdb_effects::system::monotonic()));
@@ -3260,7 +3249,7 @@ mod batch_tests {
             .unwrap();
         let stored_meta = storage
             .object_store()
-            .put_unit(&UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap(), &rtdb_value::page_layout::FIXED, meta_bytes.into())
+            .put_unit(&UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, meta_bytes.into())
             .await
             .unwrap();
         let trie = CatalogTrie::published(&publication::File {

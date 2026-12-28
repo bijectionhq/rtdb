@@ -11,7 +11,8 @@ use rtdb_client_api::RaisedFloor;
 use rtdb_typed_model::{
     changes::{ChangeGroup, LastRestore}, interest::ChangeProjection, model::TableName, submit::Submit,
 };
-use rtdb_value::{coord::{Cut, DatabaseId}, error::{Kind, UnavailableKind}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{Cut, DatabaseId};
+use rtdb_value::{error::{Kind, UnavailableKind}, timestamp::Timestamp};
 
 use super::*;
 use crate::test_clock::TestClock;

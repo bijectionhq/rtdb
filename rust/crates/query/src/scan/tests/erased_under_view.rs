@@ -9,12 +9,12 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, SetOperator, TemporalFilter};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
+use rtdb_storage_encoding::{id::Iid, position::{TransactionKey, TxId}};
 use rtdb_value::{
     error::Result,
-    id::{EntityId, Iid, TableRef},
+    id::{EntityId, TableRef},
     logical::LogicalType,
     ordered::StructFields,
-    position::{TransactionKey, TxId},
     time::Interval,
     timestamp::Timestamp,
     value::Value,

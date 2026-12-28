@@ -120,7 +120,7 @@ impl<'a> StoragePage<'a> {
     #[must_use]
     pub fn push(&mut self, place: &[u8], id: &[u8], from: i64) -> bool {
         if !selected(self.predicate, place, id) { return false; }
-        let key = rtdb_value::place::row_key(place, id);
+        let key = rtdb_storage_encoding::row_key::row_key(place, id);
         let bound = self.last.as_ref().map(|(key, start)| (key.as_slice(), Some(*start))).or(self.lower);
         let reverse = matches!(self.mode, Mode::Primary { reverse: true, .. });
         let advanced = bound.map(|bound| primary_cmp(reverse, &key, from, bound).is_gt());
@@ -164,7 +164,7 @@ mod tests {
     }
 
     fn key(place: &[u8], id: &[u8], from: Option<i64>) -> Keyset {
-        let mut key = Keyset(vec![Value::Binary(rtdb_value::place::row_key(place, id))]);
+        let mut key = Keyset(vec![Value::Binary(rtdb_storage_encoding::row_key::row_key(place, id))]);
         if let Some(from) = from { key.0.push(Value::Timestamp(from)); }
         key
     }

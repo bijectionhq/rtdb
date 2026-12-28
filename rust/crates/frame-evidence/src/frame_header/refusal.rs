@@ -3,7 +3,8 @@
 #![allow(unexpected_cfgs)]
 
 use logkeeper_contract::Lsn;
-use rtdb_value::{coord::Version, error::Anomaly};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::error::Anomaly;
 use super::coordinates::FrameCoordinates;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

@@ -15,8 +15,16 @@ use std::sync::Arc;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::live::{SqlIndexEdit, SqlTable, StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::RowSource;
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PlacementClass, TableRef}, logical::LogicalType, time::Interval,
-    ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_storage_encoding::id::{Iid, PlacementClass};
+use rtdb_value::{
+    error::{Anomaly, Result},
+    id::{EntityId, TableRef},
+    logical::LogicalType,
+    time::Interval,
+    ordered::StructFields,
+    timestamp::Timestamp,
+    value::Value,
+};
 use rtdb_tx_contract::valid_time::{ValidTime, ValidTimeBound};
 
 use rtdb_fold_persisted::meta::IndexDefinition;
@@ -258,7 +266,7 @@ mod tests {
     use super::*;
     use rtdb_fold_persisted::PartitionState;
     use rtdb_fold_persisted::live::TransactionBuffer;
-    use rtdb_value::position::{TransactionKey, TxId};
+    use rtdb_storage_encoding::position::{TransactionKey, TxId};
 
     fn buffer(system_time: Timestamp) -> TransactionBuffer<Snapshot> {
         let partition = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
@@ -308,7 +316,7 @@ mod tests {
     fn a_placed_declaration_precedes_the_schema_and_the_rows_it_keys() {
         let now = Timestamp(1_000);
         let orders = TableRef::new("public", "orders");
-        let class = rtdb_value::id::PlacementClass::PartitionBy { column: "customer".into() };
+        let class = rtdb_storage_encoding::id::PlacementClass::PartitionBy { column: "customer".into() };
         let mut buffer = buffer(now);
         buffer.declare_table(orders.clone(), ["_id".to_owned(), "customer".to_owned()]).unwrap();
         buffer.create_sql_table(&orders, &[("customer".into(), rtdb_value::logical::LogicalType::Nothing)], Vec::new(), class.clone()).unwrap();
@@ -333,7 +341,7 @@ mod tests {
         let now = Timestamp(1_000);
         let orders = TableRef::new("public", "orders");
         let keys = rtdb_keys::memory::lineage_keys();
-        let class = rtdb_value::id::PlacementClass::PartitionBy { column: "customer".into() };
+        let class = rtdb_storage_encoding::id::PlacementClass::PartitionBy { column: "customer".into() };
         let placed = keys.table(&orders).at(keys.place_of(&class, &EntityId::String("acme".into())), &EntityId::Integer(1));
         let mut buffer = buffer(now);
         buffer.append_to(&orders, rtdb_format::event::StoredEvent {
@@ -361,7 +369,7 @@ mod tests {
         let now = Timestamp(1_000);
         let orders = TableRef::new("public", "orders");
         let keys = rtdb_keys::memory::lineage_keys();
-        let class = rtdb_value::id::PlacementClass::PartitionBy { column: "customer".into() };
+        let class = rtdb_storage_encoding::id::PlacementClass::PartitionBy { column: "customer".into() };
         let placed = keys.table(&orders).at(keys.place_of(&class, &EntityId::String("acme".into())), &EntityId::Integer(1));
         let valid = Interval::new(Timestamp(10), Timestamp::MAX).unwrap();
         let mut buffer = buffer(now);

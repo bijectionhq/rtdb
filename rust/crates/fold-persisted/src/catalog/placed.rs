@@ -4,7 +4,7 @@ mod placed_step;
 
 pub use placed_step::selects_placed;
 pub(crate) use placed_step::RETIRED_RESTORE_CAUSE;
-use rtdb_value::schema::SchemaId;
+use rtdb_storage_encoding::schema::SchemaId;
 
 use crate::history::DbHead;
 
@@ -24,7 +24,7 @@ impl DbHead {
 mod tests {
     use super::*;
     use crate::history::ReservationSnapshot;
-    use rtdb_value::schema::Schema;
+    use rtdb_storage_encoding::schema::Schema;
 
     #[test]
     fn retired_placement_and_purge_admissions_each_select_the_unsupported_catalog() {

@@ -58,7 +58,7 @@ pub(crate) use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 pub(crate) use rtdb_log::{DatabaseLog, PoolLog};
 pub(crate) use rtdb_store::register::{Cell, Db, NodeId, Pool};
 pub(crate) use rtdb_domain::storage_domain::StorageDomain;
-pub(crate) use rtdb_value::coord::DatabaseId;
+pub(crate) use rtdb_storage_encoding::coord::DatabaseId;
 pub(crate) use rtdb_value::error::{Anomaly, Result};
 pub(crate) use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};
 const CREATE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.testkit/create", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));

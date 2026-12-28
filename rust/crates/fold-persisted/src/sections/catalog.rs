@@ -1,13 +1,10 @@
 use prost::Message;
-use {rtdb_value::object::{ObjectName, ObjectSpace}, rtdb_catalog::publish::RootPublish as KernelRootPublish};
+use {rtdb_storage_encoding::object::{ObjectName, ObjectSpace}, rtdb_catalog::publish::RootPublish as KernelRootPublish};
 use rtdb_format::catalog::entry::DroppedSketches;
-use rtdb_value::schema::{Schema, SchemaId};
+use rtdb_storage_encoding::schema::{Schema, SchemaId};
 use rtdb_catalog::{PublishRecord, proto as catalog_pb};
-use rtdb_value::{
-    coord::{Lsn, Version},
-    error::{Anomaly, Result},
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::coord::{Lsn, Version};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use root_fields::{RootFields, RootRow};
 
@@ -252,10 +249,10 @@ fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use {rtdb_value::object::ObjectRef, rtdb_catalog::publish::Publication};
+    use {rtdb_storage_encoding::object::ObjectRef, rtdb_catalog::publish::Publication};
 
     fn name(seq: u64) -> ObjectName {
-        ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([9; 32]), seq }
+        ObjectName { space: rtdb_storage_encoding::object::ObjectSpace::from_bytes([9; 32]), seq }
     }
 
     fn publication() -> PublishRecord {

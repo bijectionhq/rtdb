@@ -6,7 +6,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_blob::{Observed, ReadSince, key::ObjectKey};
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 
 use crate::kernel_step::{Removal, removal_step};
 #[cfg(verus_keep_ghost)]

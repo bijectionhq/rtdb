@@ -14,7 +14,8 @@ use {
     rtdb_domain::storage_domain::StorageDomain,
     rtdb_keys::keyrings::L_KEY, rtdb_unit_store::{cache::BufferPool, retirement::ObjectRetirement, unit_store::{PlaintextTier, UnitStore}},
 };
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};
 use uuid::Uuid;
 use {rtdb_budget::memory::MemoryBudget};

@@ -14,7 +14,7 @@ use logkeeper_contract::KeyDigest;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_log::errors::HEAD_MOVED;
 use rtdb_store::register::{Db, Pool};
-use rtdb_value::coord::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::EquivocationReport;
 

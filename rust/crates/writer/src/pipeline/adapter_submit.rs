@@ -48,7 +48,7 @@ impl super::WriterCore {
     }
 }
 /// A generation by the number of its incarnation and its count.
-fn told(generation: rtdb_value::coord::SpeculativeGeneration) -> (u128, u64) {
+fn told(generation: rtdb_storage_encoding::coord::SpeculativeGeneration) -> (u128, u64) {
     (u128::from_be_bytes(generation.incarnation), generation.generation)
 }
 
@@ -113,7 +113,7 @@ impl SeatLifecycle<'_> {
     /// Fences the segment of `seat`. Returns the cut, the head version and the schemas that a successor starts from.
     async fn fence_for_successor(
         &self, seat: &rtdb_log::segment_log::SeatedLog,
-    ) -> Result<(rtdb_value::coord::TimedCut, u64, rtdb_history::admission::AdmittedSchemas)> {
+    ) -> Result<(rtdb_storage_encoding::coord::TimedCut, u64, rtdb_history::admission::AdmittedSchemas)> {
         fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
             seat.log.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
         let head = self.database.applied_head()?;
@@ -132,7 +132,7 @@ impl Writes<'_> {
         self.database.refresh().await?;
         self.database.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;
         match self.database.role() {
-            Role::Writer(epoch) => Ok(AdapterWriter { db_log: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(self.database.database_id())), epoch: epoch.0 }),
+            Role::Writer(epoch) => Ok(AdapterWriter { db_log: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(self.database.database_id())), epoch: epoch.0 }),
             Role::Follower => Err(no_writer()),
         }
     }
@@ -163,9 +163,9 @@ impl WriteView<'_> {
     /// The authenticated hiding digest of the frame at this cut.
     pub async fn adapter_frame_digest(&self, position: u64) -> Result<[u8; 32]> {
         let state = self.database.require_prefix()?;
-        let at = state.stream.lsn(rtdb_value::coord::Version(position)).ok_or_else(frame_unavailable)?;
+        let at = state.stream.lsn(rtdb_storage_encoding::coord::Version(position)).ok_or_else(frame_unavailable)?;
         if submit_step::past_head(at.0, state.head.0) { return Err(frame_unavailable()); }
-        let cut = rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), position);
+        let cut = rtdb_storage_encoding::coord::Cut::new(self.database.options.database.into_bytes(), position);
         self.original_home_frame(cut, at, HomeFrameLookup::Retained, None).await?.map(|frame| frame.digest()).ok_or_else(frame_unavailable)
     }
 
@@ -190,7 +190,7 @@ impl WriteView<'_> {
         let state = self.database.require_prefix()?;
         if submit_step::needs_frame(state.stream.offset, self.database.db_log.seat().is_some()) {
             let through = state.stream.version(state.head)?;
-            let cut = rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), through.0);
+            let cut = rtdb_storage_encoding::coord::Cut::new(self.database.options.database.into_bytes(), through.0);
             if let Some(frame) = self.original_home_frame(cut, state.head, HomeFrameLookup::Acknowledged, None).await? {
                 let shown = self.commit_shown(frame, CommitRequirement::Standard).await?;
                 if shown.witness.seal.is_some_and(|seal| seal.commit >= state.head) {
@@ -202,13 +202,13 @@ impl WriteView<'_> {
             // A version is never below its log position, so the seal alone reaches at least these versions.
             let batch = seal.seal.as_ref().map(|batch| (batch.last.0, batch.commit.0));
             let reached = submit_step::reached(batch, seal.genesis.predecessor_end().0);
-            CommittedTip { seal, frame: None, through: rtdb_value::coord::Version(reached) }
+            CommittedTip { seal, frame: None, through: rtdb_storage_encoding::coord::Version(reached) }
         }))
     }
 
     /// The seal of the batch holding the cut at version `position`, with the genesis needed to verify it after a drop.
     pub async fn exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
-        let at = self.cut_lsn(rtdb_value::coord::Version(position))?;
+        let at = self.cut_lsn(rtdb_storage_encoding::coord::Version(position))?;
         let Some(seat) = self.database.db_log.seat() else { return Ok(self.kept_cut(at).await?.map(|cut| cut.witness)); };
         if submit_step::past_head(at.0, self.database.require_prefix()?.head.0) {
             return Ok(None);
@@ -255,9 +255,9 @@ impl WriteView<'_> {
     /// decision was recorded there, under a commitment nobody can open once the salt went with the receipt.
     /// The position alone is already the definite answer, so a frame that cannot be read is left out and never fails it. A
     /// decision of an in-process caller signs no commitment and has nothing to show.
-    async fn erased_decision(&self, position: rtdb_value::coord::Version, requirement: CommitRequirement) -> Option<SealedFrame> {
+    async fn erased_decision(&self, position: rtdb_storage_encoding::coord::Version, requirement: CommitRequirement) -> Option<SealedFrame> {
         let at = self.cut_lsn(position).ok()?;
-        let cut = rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), position.0);
+        let cut = rtdb_storage_encoding::coord::Cut::new(self.database.options.database.into_bytes(), position.0);
         let found = async {
             match self.original_home_frame(cut, at, HomeFrameLookup::Retained, None).await? {
                 Some(frame) if frame.signs_decision() => self.commit_shown(frame, requirement).await.map(Some),
@@ -296,8 +296,8 @@ impl WriteView<'_> {
         let lookup = if receipt.replayed { HomeFrameLookup::Retained } else { HomeFrameLookup::Acknowledged };
         let at = self.cut_lsn(receipt.basis.version())?;
         let head = adapter::Head {
-            cut: rtdb_value::coord::LogCut {
-                log: rtdb_value::coord::LogId::of(receipt.basis.database), through: receipt.basis.version(),
+            cut: rtdb_storage_encoding::coord::LogCut {
+                log: rtdb_storage_encoding::coord::LogId::of(receipt.basis.database), through: receipt.basis.version(),
             },
             time: Some(receipt.system_time),
         };
@@ -311,7 +311,7 @@ impl WriteView<'_> {
                 // Below the floor a missing frame is a collected one, whichever way the lookup noticed.
                 rtdb_fold_persisted::read::require_retained_cut(
                     self.database.require_prefix()?.transactions.head(),
-                    rtdb_value::coord::TimedCut { basis: receipt.basis, system_time: receipt.system_time },
+                    rtdb_storage_encoding::coord::TimedCut { basis: receipt.basis, system_time: receipt.system_time },
                 )?;
                 missing?
             }

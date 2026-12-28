@@ -8,10 +8,8 @@ use logkeeper_law::OnlineBounds;
 use bijection_effects::Entropy;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use rtdb_crypto::{PublicKey, Signer, signed::Signed};
-use rtdb_value::{
-    coord::{DatabaseId, Lsn, TimedCut, Version}, counter::follows, error::{Anomaly, Result},
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::{coord::{DatabaseId, Lsn, TimedCut, Version}, counter::follows};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;

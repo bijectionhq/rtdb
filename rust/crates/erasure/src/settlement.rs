@@ -28,7 +28,7 @@ use rtdb_typed_model::purge::{
     PurgeFacts, Retirement,
 };
 use rtdb_unit_store::unit_store::UnitStore;
-use {rtdb_value::{coord::{Cut as Basis, DatabaseId, TimedCut, Version}, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_history::settle::record_at};
+use {rtdb_storage_encoding::coord::{Cut as Basis, DatabaseId, TimedCut, Version}, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_history::settle::record_at};
 use uuid::Uuid;
 
 use self::{lost_regions::{LostRegions, outstanding_since}, source_region::{PurgeStanding, purge_standing}};

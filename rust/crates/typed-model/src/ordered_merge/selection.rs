@@ -4,7 +4,8 @@
 
 use std::cmp::Ordering;
 
-use rtdb_value::{algebra::heap, lex};
+use rtdb_storage_encoding::algebra::heap;
+use rtdb_value::lex;
 
 #[cfg(verus_keep_ghost)]
 use vstd::{multiset::Multiset, prelude::*};

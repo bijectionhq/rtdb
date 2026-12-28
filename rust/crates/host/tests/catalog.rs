@@ -11,7 +11,8 @@ use rtdb_session::PreparedSql;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{time::Interval, error::Result, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
+use rtdb_storage_encoding::position::{TransactionKey, TxId};
+use rtdb_value::{time::Interval, error::Result, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 fn context(with_runtime: bool, document: Option<StructFields<Value>>) -> Arc<QueryContext> {

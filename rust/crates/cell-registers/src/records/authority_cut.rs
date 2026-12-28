@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_register_schema::register::{RegisterNamespace, ScopeKind};
 use rtdb_store::register::Attempts;
-use rtdb_value::{error::{Anomaly, Result}, hash::Digest};
+use rtdb_storage_encoding::hash::Digest;
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::names::CellName;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};

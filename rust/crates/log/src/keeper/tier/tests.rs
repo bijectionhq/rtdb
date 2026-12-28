@@ -1262,7 +1262,7 @@ impl Objects for LostAnnexReply {
 async fn an_annex_raise_refused_after_an_unknown_send_stays_unknown() {
     use crate::{PoolLog, restorable_floor::RestorableFloor};
     use {logkeeper_contract::Lsn, logkeeper_proto::WriteResult};
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     #[derive(Clone, Copy, Debug)]
     enum Raise { Stamp, Ceiling, Floor }
@@ -1779,7 +1779,7 @@ async fn a_takeover_refuses_a_head_whose_standing_changed_after_it_was_read() {
     assert!(matches!(refused, WriteFailure::Definite(Cause::HeadMoved { current }) if *current == changed));
     assert_eq!(log.head().await.unwrap(), changed, "the refused takeover sent no seal");
 
-    log.raise_version_ceiling(stride_over(rtdb_value::coord::Version(1))).await.unwrap();
+    log.raise_version_ceiling(stride_over(rtdb_storage_encoding::coord::Version(1))).await.unwrap();
     assert!(log.head().await.unwrap().version > changed.version);
     let sealed = log.seal_hot_decided(&changed).await.unwrap().into_head();
     assert!(matches!(sealed.value, Head::Open { .. }));

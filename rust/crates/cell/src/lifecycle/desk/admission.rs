@@ -6,7 +6,7 @@ use super::*;
 use crate::lifecycle::receipt_step::{ForkReplay, attach_abandoned, attach_recovery, fork_replay_step, preparation_matches};
 use rtdb_store::register::NodeId;
 use rtdb_cell_registers::records::check_receipt_admission;
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::{AfterApply, OutcomeEffect};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

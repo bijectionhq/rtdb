@@ -1,5 +1,5 @@
 use rtdb_typed_model::fence::FenceRegister;
-use rtdb_value::coord::{TimedCut as Cut, Version};
+use rtdb_storage_encoding::coord::{TimedCut as Cut, Version};
 
 use super::HeadState;
 

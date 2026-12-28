@@ -12,7 +12,7 @@
 //! by reference; the issuer's erase job reads its own to find what each erase reached in it and in every descendant.
 //! What the erase job records of its own progress beside the ledger is `erase_progress`'s.
 
-use rtdb_value::coord::HOME_OWNER;
+use rtdb_storage_encoding::coord::HOME_OWNER;
 use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
@@ -24,7 +24,7 @@ use super::masking_mark::{LostMark, MaskingMarkRegisters, decision::{Counted, Pr
 use super::{closed_units::{OpenRuns, Relied, Uncounted, relied_on}, failed_read::FailedRead, finished, looked_up::OwnAnswers, mark_age::{self, MarkSource}, retirement, settled::{Kept, Root, RootPastErases, Settled, opening}};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_keys::keyrings::{L_KEY, KeyLeaseTime};
-use rtdb_value::page_layout::FIXED;
+use rtdb_storage_encoding::page_layout::FIXED;
 use rtdb_fold_core::erasure::{
     Closes, EraseInflight, EraseMark, ErasedSubjects, LedgerMark, LineageErasures,
     PublicationAdmission, RunsOfUnits, admit_publication,
@@ -37,7 +37,8 @@ use rtdb_dr_recovery::family_head::{
 };
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, ordered_hex, timestamp::Timestamp};
+use rtdb_storage_encoding::{coord::{DatabaseId, Version}, id::Iid};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, ordered_hex, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -88,12 +89,12 @@ mod packed_scope {
     }
 }
 
-pub(super) const ENTRY: &[u8] = rtdb_value::format_tag::named(b"rtdb/erase-entry/v1\0");
-const PAGE: &[u8] = rtdb_value::format_tag::named(b"rtdb/erase-page/v1\0");
+pub(super) const ENTRY: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/erase-entry/v1\0");
+const PAGE: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/erase-page/v1\0");
 
 /// What an object of the ledger holds behind `tag`, which is checked before the object is decoded.
 fn tagged<'a>(tag: &[u8], bytes: &'a [u8]) -> Result<&'a [u8]> {
-    rtdb_value::format_tag::body(tag, bytes).ok_or_else(|| corrupt("An erase ledger object has another format version"))
+    rtdb_storage_encoding::format_tag::body(tag, bytes).ok_or_else(|| corrupt("An erase ledger object has another format version"))
 }
 
 /// One erase: the tables it removed subjects from, each with how many pages of them the entry holds, and its scope:
@@ -115,7 +116,7 @@ pub struct Entry {
     /// `T_INFLIGHT` when the erase was recorded, in microseconds: the bound its receipt states and every read of work
     /// opened before it is held to, whatever the cell's bound is later.
     pub inflight_micros: u64,
-    /// The units an erase by unit closed, each by its domain-separated digest (`rtdb_value::key_id::KeyId`), so
+    /// The units an erase by unit closed, each by its domain-separated digest (`rtdb_storage_encoding::key_id::KeyId`), so
     /// the ledger holds no plaintext unit: every database of the fork family refuses a later write of a row carrying
     /// one. Empty for an erase of whole subjects.
     pub units: Vec<[u8; 32]>,
@@ -221,7 +222,7 @@ impl Entry {
     pub fn discharged_by(&self, issuer: [u8; 16], settlement: &rtdb_typed_model::purge::DurableSettlement) -> bool {
         let members: Vec<finished::Member> = self.scope.iter().map(|db| finished::Member {
             issuer: *db == issuer,
-            evidence: settlement.members.get(&rtdb_value::coord::DatabaseId(*db)).map(evidence_of),
+            evidence: settlement.members.get(&rtdb_storage_encoding::coord::DatabaseId(*db)).map(evidence_of),
         }).collect();
         finished::is_discharged(finished::needs_claims(self.units.len(), self.resolves.len()), &members)
     }
@@ -1163,7 +1164,7 @@ pub async fn resolution(store: &UnitStore, domain: &str, member: Uuid, issuer: U
 }
 
 fn decode_entry(bytes: &[u8]) -> Result<Entry> {
-    rtdb_value::cbor_record::decode(tagged(ENTRY, bytes)?).map_err(corrupt)
+    rtdb_storage_encoding::cbor_record::decode(tagged(ENTRY, bytes)?).map_err(corrupt)
 }
 
 /// Opens an entry for a scan whose caller fences retirement across the whole read.
@@ -1201,7 +1202,7 @@ fn unopened_page(error: rtdb_blob::error::Error) -> Anomaly {
 }
 
 fn open_page(bytes: &[u8]) -> Result<PageSubjects> {
-    let Page { subjects, versions, places } = rtdb_value::cbor_record::decode(tagged(PAGE, bytes)?).map_err(corrupt)?;
+    let Page { subjects, versions, places } = rtdb_storage_encoding::cbor_record::decode(tagged(PAGE, bytes)?).map_err(corrupt)?;
     Ok(PageSubjects {
         whole: subjects.into_iter().map(|(iid, ordinal)| (Iid(iid), ordinal)).collect(),
         exact: versions.into_iter().map(|(iid, time, version, ordinal)| (Iid(iid), EraseMark { time: Timestamp(time), version, ordinal })).collect(),
@@ -2489,7 +2490,7 @@ mod tests {
             versions: [(table.clone(), [(iid, [mark].into())].into())].into(),
         };
         let (a, b, next) = ([8, 0], [9, 0], [9, 1]);
-        let digest = |unit: [u8; 2]| rtdb_value::key_id::KeyId::of(&unit).0;
+        let digest = |unit: [u8; 2]| rtdb_storage_encoding::key_id::KeyId::of(&unit).0;
         let bound = family_mask_digest(issuer, &[digest(a), digest(b)], &subjects);
         assert_eq!(bound, family_mask_digest(issuer, &[digest(b), digest(a)], &subjects));
         assert_ne!(bound, family_mask_digest(issuer, &[digest(a), digest(next)], &subjects));
@@ -3569,7 +3570,7 @@ mod tests {
         crate::run(async {
             use crate::purge_archive::tests::{entry, receipt};
             use rtdb_typed_model::purge::{MemberDischarge, StoreSurface, destroyed_log_line};
-            use rtdb_value::coord::DatabaseId;
+            use rtdb_storage_encoding::coord::DatabaseId;
 
             let store = rtdb_unit_store::memory::writer();
             let registers = rtdb_store::register::RegisterStore::in_memory();
@@ -3968,7 +3969,7 @@ mod tests {
             assert_eq!(refused.code, crate::errors::MASKING_MARK_MISSING);
 
             let lost = marks.lost(store.as_ref(), root, false).await.unwrap().expect("two entries and no erase told");
-            let told = crate::masking_mark::decision::told_before(rtdb_value::coord::DatabaseId(root.into_bytes()), 0, Some(6));
+            let told = crate::masking_mark::decision::told_before(rtdb_storage_encoding::coord::DatabaseId(root.into_bytes()), 0, Some(6));
             let proved = lost.proved(told, Some(9), &[6]).unwrap();
             assert!(marks.restore(&lost, proved).await.is_err(), "the lost mark may have reached the erase at 9");
             assert!(marks.restore(&lost, proved.finished(9).unwrap()).await.unwrap());
@@ -4135,7 +4136,7 @@ mod tests {
                 if let Some(missing) = missing { raw.remove(&entry_key("test", root, missing).unwrap()).await; }
 
                 let lost = marks.lost(&store, root, false).await.unwrap().unwrap();
-                let told = crate::masking_mark::decision::told_before(rtdb_value::coord::DatabaseId(root.into_bytes()), 8, None);
+                let told = crate::masking_mark::decision::told_before(rtdb_storage_encoding::coord::DatabaseId(root.into_bytes()), 8, None);
                 let proved = lost.proved(told, None, &[]);
                 assert_eq!(proved.is_some(), missing.is_none());
                 if let Some(proved) = proved {
@@ -4257,7 +4258,7 @@ mod tests {
     fn an_image_names_an_erase_without_an_operation_and_one_that_is_resolved_in_part() {
         crate::run(async {
             use crate::carried::{ImageErases, Unmasked, WholeRows, open_erases};
-            use rtdb_value::coord::Version;
+            use rtdb_storage_encoding::coord::Version;
 
             let store = rtdb_unit_store::memory::writer();
             let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));

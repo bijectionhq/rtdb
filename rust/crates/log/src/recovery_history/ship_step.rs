@@ -7,7 +7,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::stretch::Stretch;
+use rtdb_storage_encoding::stretch::Stretch;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

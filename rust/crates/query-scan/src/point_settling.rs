@@ -12,7 +12,8 @@ use std::{cmp::Reverse, collections::{BTreeMap, BTreeSet}, ops::ControlFlow};
 use rtdb_fold_core::temporal::basis::Basis;
 use rtdb_fold_persisted::{persisted::{file_reaches, page_reaches}, snapshot::Snapshot};
 use rtdb_format::trie::TemporalSummary;
-use rtdb_value::{coord::Version, error::Result, id::Iid, time::{EventHeader, TemporalBounds}, timestamp::Timestamp};
+use rtdb_storage_encoding::{coord::Version, id::Iid, time::EventHeader};
+use rtdb_value::{error::Result, time::TemporalBounds, timestamp::Timestamp};
 
 use crate::{page_round::{Turn, turn}, point_resolver, row_stop::{self, Stand}};
 
@@ -150,7 +151,8 @@ pub fn share_a_row(pages: &[SoughtPage]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{position::TxId, time::{EventOp, EventPosition, Interval}};
+    use rtdb_storage_encoding::{position::TxId, time::{EventOp, EventPosition}};
+    use rtdb_value::time::Interval;
 
     use super::*;
 

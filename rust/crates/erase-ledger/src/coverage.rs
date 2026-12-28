@@ -1,7 +1,8 @@
 //! The port through which a job asks what an erase has covered.
 
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{coord::Version, error::Result, id::TableRef, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
 use uuid::Uuid;
 
 /// The erase job's evidence of what it covered, read as stored: the erasure subsystem keeps the progress records

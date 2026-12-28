@@ -10,7 +10,7 @@
 
 use prost::Message;
 use rtdb_frame_evidence::{certificate::Invalid, commit_proof::CommitRequirement};
-use {rtdb_value::{error::Result, hash::Digest}, rtdb_domain::retry_identity::RetryIdentity};
+use {rtdb_storage_encoding::hash::Digest, rtdb_value::error::Result, rtdb_domain::retry_identity::RetryIdentity};
 
 use crate::v1::tables as proto;
 
@@ -67,7 +67,7 @@ pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
         require_keeper_quorum: request_step::unsigned_flag(),
         expect_versions: Default::default(),
     };
-    rtdb_value::domain_hash::of(SUBMIT, &signed.encode_to_vec())
+    rtdb_storage_encoding::domain_hash::of(SUBMIT, &signed.encode_to_vec())
 }
 
 #[cfg(test)]

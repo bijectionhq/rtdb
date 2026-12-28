@@ -405,7 +405,7 @@ impl<'input> StatementBinder<'_, 'input> {
             .iter()
             .map(|col| {
                 let name = identifier(&col.name).normalized();
-                rtdb_value::key_id::require_application_column(&name)?;
+                rtdb_storage_encoding::key_id::require_application_column(&name)?;
                 let duplicate = !seen.insert(name.clone());
                 let keyed = primary_key.contains(&name);
                 validate_create_column(col, &name, duplicate, keyed)?;
@@ -476,7 +476,7 @@ impl<'input> StatementBinder<'_, 'input> {
             .fields()
             .iter()
             .map(|field| field.name.as_str())
-            .filter(|name| rtdb_value::id::reserved_column(&name) && *name != "_id")
+            .filter(|name| rtdb_storage_encoding::id::reserved_column(&name) && *name != "_id")
             .collect();
         if !forbidden.is_empty() {
             return Err(self.expressions.report.failure(PlanningDiagnostic::new(format!(
@@ -525,7 +525,7 @@ impl<'input> StatementBinder<'_, 'input> {
         let mut seen = BTreeSet::new();
         let mut out = Vec::with_capacity(raw.len());
         for (name, value) in raw {
-            if rtdb_value::id::reserved_column(&name) {
+            if rtdb_storage_encoding::id::reserved_column(&name) {
                 return Err(error(format!("Cannot UPDATE {name} column")));
             }
             if !seen.insert(name.clone()) {
@@ -781,7 +781,7 @@ impl<'input> StatementBinder<'_, 'input> {
 
     fn validate_insert_columns(&mut self, input: &Relation) -> Result<()> {
         for name in input.schema().fields().iter().map(|field| field.name.as_str()) {
-            if rtdb_value::id::reserved_column(&name) && !["_id", "_valid_from", "_valid_to"].contains(&name) {
+            if rtdb_storage_encoding::id::reserved_column(&name) && !["_id", "_valid_from", "_valid_to"].contains(&name) {
                 self.expressions.report.push(
                     PlanningDiagnostic::new(format!("Cannot INSERT {name} column"))
                         .with_detail("col", serde_json::Value::String(name.into())),
@@ -885,7 +885,7 @@ fn validate_create_column(col: &ast::ColumnDef, name: &str, duplicate: bool, key
         keyed,
         name == "_id",
         duplicate,
-        rtdb_value::id::reserved_column(&name),
+        rtdb_storage_encoding::id::reserved_column(&name),
     ) {
         bind_step::CreateColumnVerdict::Valid => Ok(()),
         bind_step::CreateColumnVerdict::NullableKey => Err(error("A PRIMARY KEY column cannot be nullable")),
@@ -916,13 +916,13 @@ fn bind_primary_key(
     }
 }
 
-fn bind_table_placement(spec: Option<&ast::PlacementSpec>) -> Result<rtdb_value::id::PlacementClass> {
+fn bind_table_placement(spec: Option<&ast::PlacementSpec>) -> Result<rtdb_storage_encoding::id::PlacementClass> {
     let placement = match spec {
-        None => rtdb_value::id::PlacementClass::Home,
+        None => rtdb_storage_encoding::id::PlacementClass::Home,
         Some(ast::PlacementSpec::PartitionBy { column }) => {
-            rtdb_value::id::PlacementClass::PartitionBy { column: identifier(column).normalized() }
+            rtdb_storage_encoding::id::PlacementClass::PartitionBy { column: identifier(column).normalized() }
         }
-        Some(ast::PlacementSpec::Group { name, column }) => rtdb_value::id::PlacementClass::Group {
+        Some(ast::PlacementSpec::Group { name, column }) => rtdb_storage_encoding::id::PlacementClass::Group {
             name: identifier(name).normalized(),
             column: identifier(column).normalized(),
         },
@@ -953,7 +953,7 @@ fn bind_ordered_index(
     if col_names.iter().collect::<BTreeSet<_>>().len() != col_names.len() {
         return Err(error("CREATE INDEX repeats a column"));
     }
-    if col_names.iter().any(|c| rtdb_value::id::reserved_column(&c) && c != "_id") {
+    if col_names.iter().any(|c| rtdb_storage_encoding::id::reserved_column(&c) && c != "_id") {
         return Err(error("CREATE INDEX cannot index internal columns"));
     }
     Ok(Statement::Ddl(Ddl::CreateOrderedIndex {
@@ -989,7 +989,7 @@ fn validate_search_index_columns(col_names: &[String], has_partition_by: bool) -
     if col_names.iter().collect::<BTreeSet<_>>().len() != col_names.len() {
         return Err(error("CREATE SEARCH INDEX repeats a column"));
     }
-    if col_names.iter().any(|c| rtdb_value::id::reserved_column(&c)) {
+    if col_names.iter().any(|c| rtdb_storage_encoding::id::reserved_column(&c)) {
         return Err(error("CREATE SEARCH INDEX cannot index internal columns"));
     }
     Ok(())
@@ -1029,8 +1029,8 @@ fn bind_vector_index(
     idx: &ast::CreateIndex,
 ) -> Result<Statement> {
     let partition: Vec<_> = idx.partition_by.iter().map(|p| identifier(p).normalized()).collect();
-    let col_internal = col_names.first().is_some_and(|c| rtdb_value::id::reserved_column(&c));
-    let part_internal = partition.iter().any(|p| rtdb_value::id::reserved_column(&p));
+    let col_internal = col_names.first().is_some_and(|c| rtdb_storage_encoding::id::reserved_column(&c));
+    let part_internal = partition.iter().any(|p| rtdb_storage_encoding::id::reserved_column(&p));
     let part_dup = partition.iter().collect::<BTreeSet<_>>().len() != partition.len();
     let part_has_col = col_names.first().is_some_and(|c| partition.contains(c));
     check_vector_index_columns(col_names.len(), col_internal, part_internal, part_dup, part_has_col)?;

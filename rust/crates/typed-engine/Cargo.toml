@@ -21,6 +21,7 @@ verus = [
     "rtdb-text-epochs/verus",
     "rtdb-text/verus",
     "rtdb-typed-model/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 
@@ -43,6 +44,7 @@ rtdb-index.workspace = true
 rtdb-text-epochs.workspace = true
 rtdb-text.workspace = true
 rtdb-typed-model.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 serde_json.workspace = true

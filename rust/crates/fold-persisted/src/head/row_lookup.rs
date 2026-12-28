@@ -12,12 +12,18 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_fold_core::erasure::{EraseMark, ErasedIids, Slot};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_unit_store::cache::BufferPool;
+use rtdb_storage_encoding::id::Iid;
 use rtdb_value::{
-    error::Result, id::{EntityId, Iid, TableRef}, logical::TimeUnit, ordered::StructFields, time::Interval, timestamp::Timestamp,
+    error::Result,
+    id::{EntityId, TableRef},
+    logical::TimeUnit,
+    ordered::StructFields,
+    time::Interval,
+    timestamp::Timestamp,
     value::Value,
 };
 use rtdb_domain::cell::Cell;
-use rtdb_value::{coord::TimedCut as Cut, time::EventOp};
+use rtdb_storage_encoding::{coord::TimedCut as Cut, time::EventOp};
 
 use crate::{history::{MaskedGroup, MaskedRow}, persisted::{ReadKey, ReadSet, read_with_limit}};
 
@@ -125,7 +131,7 @@ impl HeadState {
             return Ok(RowEvidence::lost(self.keeps_ended_counts(&defined)));
         };
         let Some(Value::Binary(key) | Value::FixedSizeBinary(key)) = cells.get("_id") else { return Ok(RowEvidence::Gone) };
-        let Some((place, _)) = rtdb_value::place::split_key(key) else { return Ok(RowEvidence::Gone) };
+        let Some((place, _)) = rtdb_storage_encoding::row_key::split_key(key) else { return Ok(RowEvidence::Gone) };
         let deadline = admitted_deadline(defined.def.expires, cells)?;
         let (projections, grouped) = self.kept_totals(defined, ended, deadline, &StoredVersion { key, valid, cells }, groups)?;
         let (time, version, ordinal) = ended.version;

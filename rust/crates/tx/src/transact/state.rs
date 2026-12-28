@@ -6,7 +6,8 @@ use rtdb_catalog::{Admission, CatalogEvent, Erase, ErasedRows, OwedErase, OwedNo
 use rtdb_fold_core::erasure::EraseMark;
 use rtdb_fold_persisted::{census::{CountedChange, RowSize}, live::StagedWrite};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
+use rtdb_storage_encoding::coord::TimedCut as Cut;
+use rtdb_value::{ordered::StructFields, value::Value};
 
 use crate::{record_effect::Effect, typed::derive::RowHistories};
 
@@ -72,7 +73,7 @@ pub struct RebindableAppend {
 }
 
 struct MeasuredCensusRow {
-    iid: rtdb_value::id::Iid,
+    iid: rtdb_storage_encoding::id::Iid,
     ordinal: u64,
     valid_time: Interval,
     change: MeasuredCensusChange,
@@ -108,7 +109,7 @@ fn measure_census_event(
 enum RebindableKind {
     Plain {
         table: TableRef,
-        table_id: rtdb_value::id::Iid,
+        table_id: rtdb_storage_encoding::id::Iid,
         rows: Vec<MeasuredCensusRow>,
     },
     Adapter(Box<AdapterRebindable>),
@@ -122,7 +123,7 @@ enum AdapterTableRebind {
 
 struct AdapterTableMeta {
     table: TableRef,
-    table_id: rtdb_value::id::Iid,
+    table_id: rtdb_storage_encoding::id::Iid,
     rebind: AdapterTableRebind,
     rows: Vec<MeasuredCensusRow>,
 }
@@ -568,7 +569,7 @@ fn build_adapter_staged_changes(
             TypedWrite::Delete { table, key, .. } => (table, key.clone()),
             _ => return None,
         };
-        let (place, id) = rtdb_value::place::split_key(&key)?;
+        let (place, id) = rtdb_storage_encoding::row_key::split_key(&key)?;
         let posting = rtdb_typed_model::seek::changes_key(&place, old_pos, id);
         let offset = posting.len().checked_sub(id.len() + 8)?;
         if staged_changes.insert((TypedIndex::Changes.of(table), posting), (key, offset)).is_some() { return None; }
@@ -596,18 +597,18 @@ fn collect_changes_pos_offsets(
     Some(pos_offsets)
 }
 
-fn headers_all_puts(headers: &[rtdb_value::time::EventHeader]) -> bool {
-    headers.iter().all(|h| h.op == rtdb_value::time::EventOp::Put)
+fn headers_all_puts(headers: &[rtdb_storage_encoding::time::EventHeader]) -> bool {
+    headers.iter().all(|h| h.op == rtdb_storage_encoding::time::EventOp::Put)
 }
 
-fn headers_all_data_all_time(headers: &[rtdb_value::time::EventHeader]) -> bool {
+fn headers_all_data_all_time(headers: &[rtdb_storage_encoding::time::EventHeader]) -> bool {
     headers.iter().all(|h| rebind_step::data_header(
-        h.op == rtdb_value::time::EventOp::Put, h.op == rtdb_value::time::EventOp::Delete, h.valid_time == Interval::ALL,
+        h.op == rtdb_storage_encoding::time::EventOp::Put, h.op == rtdb_storage_encoding::time::EventOp::Delete, h.valid_time == Interval::ALL,
     ))
 }
 
 fn classify_adapter_table_rebind(
-    table: &TableRef, sets: &AdapterTableSets, headers: &[rtdb_value::time::EventHeader],
+    table: &TableRef, sets: &AdapterTableSets, headers: &[rtdb_storage_encoding::time::EventHeader],
     events: &[rtdb_format::event::StoredEvent], staged_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
 ) -> Option<AdapterTableRebind> {
     if sets.data.contains(table) { return headers_all_data_all_time(headers).then_some(AdapterTableRebind::Data); }
@@ -646,7 +647,7 @@ fn adapter_table_home_batch<'w>(
 
 fn adapter_table_write_batch<'w>(
     table: &TableRef, table_write: &'w rtdb_fold_persisted::live::TableWrite, head: &HeadState,
-    old_tx_id: rtdb_value::position::TxId,
+    old_tx_id: rtdb_storage_encoding::position::TxId,
 ) -> Option<&'w rtdb_fold_persisted::live::IndexBatch> {
     let batch = adapter_table_home_batch(table, table_write, head)?;
     let shape_ok = !batch.is_empty() && !batch.view().has_origin_column() && batch_column_types_unchanged(head, table, batch);
@@ -656,7 +657,7 @@ fn adapter_table_write_batch<'w>(
 
 fn build_one_adapter_table_meta(
     table: &TableRef, table_write: &rtdb_fold_persisted::live::TableWrite, head: &HeadState,
-    sets: &AdapterTableSets, old_tx_id: rtdb_value::position::TxId,
+    sets: &AdapterTableSets, old_tx_id: rtdb_storage_encoding::position::TxId,
     lineage_keys: &rtdb_keys::lineage::LineageKeys,
     staged_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
 ) -> Result<Option<(AdapterTableMeta, usize, Arc<MemoryBudget>)>> {
@@ -924,7 +925,7 @@ fn resolve_plain_rebind_valids(request: &GuardedWrite, row_count: usize, cut_tim
 fn rebind_plain_judged(
     judged: Judged<TransactionRecord, Arc<StagedWrite>>, table: &TableRef, cut: Cut, now: Timestamp,
     census_moment: Timestamp, updated_valids: Option<&[Interval]>,
-    tx_basis: Option<rtdb_value::position::TransactionKey>, memory: &Arc<MemoryBudget>,
+    tx_basis: Option<rtdb_storage_encoding::position::TransactionKey>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<Judged<TransactionRecord, Arc<StagedWrite>>>> {
     let moved = judged.rebind(|mut record, write| {
         let TransactionRecord::Tx(tx) = &mut record;
@@ -946,7 +947,7 @@ fn rebind_plain_judged(
 }
 
 fn build_plain_rebound_census(
-    table_id: rtdb_value::id::Iid, rows: Vec<MeasuredCensusRow>, resolved_valids: Vec<Interval>,
+    table_id: rtdb_storage_encoding::id::Iid, rows: Vec<MeasuredCensusRow>, resolved_valids: Vec<Interval>,
 ) -> Option<Vec<ReboundCensusOp>> {
     let mut ops = Vec::with_capacity(rows.len());
     for (ordinal, (row, valid_time)) in rows.into_iter().zip(resolved_valids).enumerate() {
@@ -1052,7 +1053,7 @@ fn rebind_adapter_changes_rows(
 }
 
 fn append_adapter_counted_census(
-    table_id: rtdb_value::id::Iid, rows: Vec<MeasuredCensusRow>, from: Option<Interval>,
+    table_id: rtdb_storage_encoding::id::Iid, rows: Vec<MeasuredCensusRow>, from: Option<Interval>,
     census_ops: &mut Vec<ReboundCensusOp>,
 ) -> Option<()> {
     for row in rows {
@@ -1141,9 +1142,9 @@ impl RebindableAppend {
     #[allow(clippy::too_many_arguments)]
     fn finish_plain_rebind(
         prepared: PreparedAppend, mut footprint: rtdb_fold_persisted::persisted::ReadFootprint,
-        table: TableRef, table_id: rtdb_value::id::Iid, rows: Vec<MeasuredCensusRow>,
+        table: TableRef, table_id: rtdb_storage_encoding::id::Iid, rows: Vec<MeasuredCensusRow>,
         request: &GuardedWrite, cut: Cut, now: Timestamp, census_moment: Timestamp,
-        meta: &DbHead, tx_basis: Option<rtdb_value::position::TransactionKey>, memory: &Arc<MemoryBudget>,
+        meta: &DbHead, tx_basis: Option<rtdb_storage_encoding::position::TransactionKey>, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<MovedAppend>> {
         let Some(resolved_valids) = resolve_plain_rebind_valids(request, rows.len(), cut.system_time) else { return Ok(None) };
         let any_changed = resolved_valids.iter().zip(&rows).any(|(resolved, row)| *resolved != row.valid_time);
@@ -1157,10 +1158,10 @@ impl RebindableAppend {
     #[allow(clippy::too_many_arguments)]
     fn rebind_plain_order(
         prepared: PreparedAppend, footprint: rtdb_fold_persisted::persisted::ReadFootprint,
-        table: TableRef, table_id: rtdb_value::id::Iid, rows: Vec<MeasuredCensusRow>,
+        table: TableRef, table_id: rtdb_storage_encoding::id::Iid, rows: Vec<MeasuredCensusRow>,
         snapshot_cut: Cut, original_request: Box<GuardedWrite>, request: &GuardedWrite, request_matched: bool,
         reads: &ReadSet, frame: Frame, now: Timestamp, predecessor: Cut, meta: &DbHead,
-        tx_basis: Option<rtdb_value::position::TransactionKey>, claims: &dyn ClaimVerifier, memory: &Arc<MemoryBudget>,
+        tx_basis: Option<rtdb_storage_encoding::position::TransactionKey>, claims: &dyn ClaimVerifier, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<MovedAppend>> {
         let TransactionRecord::Tx(tx) = prepared.record();
         let req_ok = plain_rebind_request_matches(tx, request, &original_request, request_matched, now, meta)?;
@@ -1176,7 +1177,7 @@ impl RebindableAppend {
     #[allow(clippy::too_many_arguments)]
     pub fn rebind_order(
         self, request: &GuardedWrite, request_matched: bool, reads: &ReadSet, frame: Frame, now: Timestamp,
-        predecessor: Cut, meta: &DbHead, tx_basis: Option<rtdb_value::position::TransactionKey>,
+        predecessor: Cut, meta: &DbHead, tx_basis: Option<rtdb_storage_encoding::position::TransactionKey>,
         claims: &dyn ClaimVerifier, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<MovedAppend>> {
         if !self.catalog_matches(meta) { return Ok(None); }
@@ -1209,7 +1210,7 @@ impl RebindableAppend {
         frame: Frame,
         now: Timestamp,
         predecessor: Cut,
-        tx_basis: Option<rtdb_value::position::TransactionKey>,
+        tx_basis: Option<rtdb_storage_encoding::position::TransactionKey>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Option<ReboundAppend>> {
         let Self {
@@ -1246,7 +1247,7 @@ impl RebindableAppend {
         index_effect_indices: &[usize], changes_effect_offsets: &[(usize, usize)],
         lineage_keys: &rtdb_keys::lineage::LineageKeys, cut: Cut, old_cut: Cut, now: Timestamp,
         census_moment: Timestamp, from_commit: Interval, encoded_frame: Vec<u8>,
-        tx_basis: Option<rtdb_value::position::TransactionKey>, memory: &Arc<MemoryBudget>,
+        tx_basis: Option<rtdb_storage_encoding::position::TransactionKey>, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<(Judged<TransactionRecord, Arc<StagedWrite>>, Option<rtdb_fold_persisted::sections::RowAddresses>)>> {
         let (data_tables, index_tables, changes_tables) = partition_adapter_rebind_tables(tables);
         let basis_bytes = cut.basis.to_bytes();
@@ -1288,7 +1289,7 @@ impl RebindableAppend {
         index_effect_indices: Vec<usize>, changes_effect_offsets: Vec<(usize, usize)>,
         lineage_keys: rtdb_keys::lineage::LineageKeys, cut: Cut, old_cut: Cut, now: Timestamp,
         census_moment: Timestamp, from_commit: Interval, encoded_frame: Vec<u8>,
-        tx_basis: Option<rtdb_value::position::TransactionKey>, memory: &Arc<MemoryBudget>,
+        tx_basis: Option<rtdb_storage_encoding::position::TransactionKey>, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<ReboundAppend>> {
         let PreparedAppend { judged, meta, mut sections, looked_up, .. } = prepared;
         let Some((judged, rebound_addresses)) = Self::rebind_adapter_judged(
@@ -1307,7 +1308,7 @@ impl RebindableAppend {
         adapter_state: AdapterRebindable, snapshot_cut: Cut, original_request: Box<GuardedWrite>,
         request: &GuardedWrite, request_matched: bool, reads: Option<&ReadSet>, frame: Frame,
         now: Timestamp, predecessor: Cut, meta_for_checks: Option<&DbHead>,
-        tx_basis: Option<rtdb_value::position::TransactionKey>, memory: &Arc<MemoryBudget>,
+        tx_basis: Option<rtdb_storage_encoding::position::TransactionKey>, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<ReboundAppend>> {
         let AdapterRebindable { split_frame, tables, index_effect_indices, changes_effect_offsets, sliced_sections, keyed_row_addresses, unchanged_bases, before_bound, lineage_keys } = adapter_state;
         let TransactionRecord::Tx(tx) = prepared.record();
@@ -1339,7 +1340,7 @@ impl RebindableAppend {
 }
 
 struct ReboundCensusOp {
-    row_id: (rtdb_value::id::Iid, rtdb_value::id::Iid),
+    row_id: (rtdb_storage_encoding::id::Iid, rtdb_storage_encoding::id::Iid),
     valid_time: Interval,
     ordinal: u64,
     change: CountedChange,
@@ -1458,7 +1459,7 @@ pub struct TransactState {
 }
 
 /// What one record changes in a [`TransactState`].
-type StateChange<'a> = RecordChange<Records, &'a StagedWrite, Arc<DbHead>, (rtdb_value::coord::Version, CatalogEvent), OwedNotice>;
+type StateChange<'a> = RecordChange<Records, &'a StagedWrite, Arc<DbHead>, (rtdb_storage_encoding::coord::Version, CatalogEvent), OwedNotice>;
 
 /// A decision's view of the state it decides at: the (speculative) head and the reads fetched for it.
 pub(crate) struct View<'a> {
@@ -1646,7 +1647,7 @@ impl TransactState {
     #[allow(clippy::too_many_arguments)]
     fn collect_effect_index_read<'e>(
         &self, tx: &ResolvedTransact, effect: &'e Effect, snapshot: &rtdb_fold_persisted::snapshot::Snapshot,
-        placements: &mut BTreeMap<&'e TableRef, &'e rtdb_value::id::PlacementClass>,
+        placements: &mut BTreeMap<&'e TableRef, &'e rtdb_storage_encoding::id::PlacementClass>,
         typed_writes: &mut bool, sql_vector_rows: &mut bool, keys: &mut BTreeSet<ReadKey>,
     ) {
         if let Effect::Place { table, placement } = effect {
@@ -1666,9 +1667,9 @@ impl TransactState {
     }
 
     fn effect_index_iid(
-        &self, tx: &ResolvedTransact, table: &TableRef, effect: &Effect, class: &rtdb_value::id::PlacementClass,
+        &self, tx: &ResolvedTransact, table: &TableRef, effect: &Effect, class: &rtdb_storage_encoding::id::PlacementClass,
         snapshot: &rtdb_fold_persisted::snapshot::Snapshot, sql: Option<&BranchTable>,
-    ) -> Option<rtdb_value::id::Iid> {
+    ) -> Option<rtdb_storage_encoding::id::Iid> {
         let sql_indexes = || sql.into_iter().flat_map(|definition| definition.maintained_sql_indexes(tx.receipt.system_time.0));
         match effect {
             // Only legacy SQL checkpoint invalidation can need the erased version to locate its place.
@@ -1683,8 +1684,8 @@ impl TransactState {
 
     #[allow(clippy::too_many_arguments)]
     fn insert_effect_index_key(
-        &self, tx: &ResolvedTransact, table: &TableRef, effect: &Effect, class: &rtdb_value::id::PlacementClass,
-        iid: rtdb_value::id::Iid, sql: Option<&BranchTable>, typed: bool,
+        &self, tx: &ResolvedTransact, table: &TableRef, effect: &Effect, class: &rtdb_storage_encoding::id::PlacementClass,
+        iid: rtdb_storage_encoding::id::Iid, sql: Option<&BranchTable>, typed: bool,
         typed_writes: &mut bool, sql_vector_rows: &mut bool, keys: &mut BTreeSet<ReadKey>,
     ) {
         let sql_indexes = || sql.into_iter().flat_map(|definition| definition.maintained_sql_indexes(tx.receipt.system_time.0));
@@ -1979,7 +1980,7 @@ impl TransactState {
     /// yet the head's cut moves to it, so that the dependency holds from that version on (spec/history.allium
     /// `ControlEntryFoldsAtTheHead`). `fold` must move the cut there and nowhere else.
     pub fn fold_stamped_restore(
-        &mut self, record: rtdb_value::coord::Version, fold: impl FnOnce(&DbHead) -> Result<DbHead>,
+        &mut self, record: rtdb_storage_encoding::coord::Version, fold: impl FnOnce(&DbHead) -> Result<DbHead>,
     ) -> Result<()> {
         let head = self.head().clone().with_meta(Arc::new(fold(self.head.meta.as_ref())?));
         self.head = self.head.restored_to_its_end(record, head, head_cut, HeadState::keeping_witness_of).ok_or_else(invalid_record)?;
@@ -2046,7 +2047,7 @@ impl TransactState {
         let visibility = authority.and_then(|authority| authority.labels).map(|labels| rtdb_domain::scope::ScopeFilter::scoped(labels.clone()).for_decision());
         // `now` is the caller's keeper sample taken as a point witness: its upper bound is the ceiling an erase decided
         // here is stamped at, and its lower bound admits the binding of a new unit.
-        let input = Input { request, position, time: None, census_moment: None, witnessed_lower: Some(now), witnessed_upper: Some(now), now, features, claims, authority, visibility: visibility.as_ref(), counter_epoch: Some(rtdb_value::coord::WriterEpoch(1)), legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta) };
+        let input = Input { request, position, time: None, census_moment: None, witnessed_lower: Some(now), witnessed_upper: Some(now), now, features, claims, authority, visibility: visibility.as_ref(), counter_epoch: Some(rtdb_storage_encoding::coord::WriterEpoch(1)), legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta) };
         resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
@@ -2153,7 +2154,7 @@ impl TransactState {
     /// The one step that records take, however many there are and whoever decided them. `witness_lo` is the keeper bound that
     /// the frames of a promoted group carried. A replay folds it before the record.
     fn install(
-        &mut self, group: GroupChange<Records, &StagedWrite, Arc<DbHead>, (rtdb_value::coord::Version, CatalogEvent), OwedNotice>,
+        &mut self, group: GroupChange<Records, &StagedWrite, Arc<DbHead>, (rtdb_storage_encoding::coord::Version, CatalogEvent), OwedNotice>,
         witness_lo: Option<Timestamp>,
     ) -> Result<()> {
         // The settings are those of the process. The reads were fetched for one record at one head and serve no other.
@@ -2171,7 +2172,7 @@ impl TransactState {
 
     /// A rejected catalog step must leave the predecessor available for replay.
     fn install_head(
-        &mut self, records: Records, head: HeadState, taints: Vec<(rtdb_value::coord::Version, CatalogEvent)>, owed: OwedErase<OwedNotice>,
+        &mut self, records: Records, head: HeadState, taints: Vec<(rtdb_storage_encoding::coord::Version, CatalogEvent)>, owed: OwedErase<OwedNotice>,
     ) -> Result<()> {
         let head = super::publication::apply_effects(head, taints, |candidate, (at, event)| {
             // A root cut while this erase was acknowledged folds its taint already: the cut's `RootPublish` follows it.
@@ -2195,25 +2196,25 @@ impl TransactState {
 
 /// Folds what one record owes, over a head whose newest erase is `before`. The next head may join this erase with that one, and
 /// then no longer names it.
-fn fold_owed(owed: &mut OwedErase<OwedNotice>, before: Option<rtdb_value::coord::Version>, notice: Option<OwedNotice>) -> Result<()> {
+fn fold_owed(owed: &mut OwedErase<OwedNotice>, before: Option<rtdb_storage_encoding::coord::Version>, notice: Option<OwedNotice>) -> Result<()> {
     let Some(notice) = notice else { return Ok(()) };
     if owed.apply(notice.at().0, before.map(|at| at.0), notice) { Ok(()) } else { Err(invalid_record()) }
 }
 
 #[test]
 fn rejected_erase_after_a_catalog_step_keeps_the_predecessor_and_notice() -> Result<()> {
-    use rtdb_value::coord::Version as Position;
+    use rtdb_storage_encoding::coord::Version as Position;
 
     let store = rtdb_unit_store::memory::writer();
     let memory = MemoryBudget::new(4 << 20);
-    let head = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+    let head = HeadState::empty(rtdb_storage_encoding::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
     let mut state = TransactState::new(head.clone(), memory);
     let (moment, cut) = (Timestamp(30), Cut { basis: Basis::new([1; 16], 3), system_time: Timestamp(30) });
     let next = head.clone().with_meta(Arc::new(head.meta.advance_at(cut, moment)?));
     let records = || Records::of(&crate::model::RecordOrder::check(head.cut(), 3, cut, false, moment, moment).unwrap());
     let (events, notice) = Taint::erased(Position(3), Timestamp(30),
-        vec![(TableRef::new("public", "docs"), rtdb_value::id::Iid([1; 16]), 0)]);
+        vec![(TableRef::new("public", "docs"), rtdb_storage_encoding::id::Iid([1; 16]), 0)]);
     let mut edits = vec![(Position(1), CatalogEvent::Advance)];
     edits.extend(events.into_iter().map(|event| (Position(2), event)));
     let notice = notice.map(|rows| rows.due(Timestamp(60), None));
@@ -2232,20 +2233,21 @@ fn rejected_erase_after_a_catalog_step_keeps_the_predecessor_and_notice() -> Res
 
 /// The place of each row `effects` erase, by its digest, as the ledger entry of the erase names it. A row that no typed
 /// storage key names has no place.
-fn erased_places(effects: &[Effect], keys: &rtdb_keys::lineage::LineageKeys) -> std::collections::BTreeSet<(TableRef, rtdb_value::id::Iid)> {
+fn erased_places(effects: &[Effect], keys: &rtdb_keys::lineage::LineageKeys) -> std::collections::BTreeSet<(TableRef, rtdb_storage_encoding::id::Iid)> {
     use rtdb_value::id::EntityId;
 
     effects.iter().filter_map(|effect| match effect {
         Effect::Erase { table, id: EntityId::Binary(key) }
         | Effect::EraseIid { table, id: EntityId::Binary(key), .. }
-        | Effect::EraseVersions { table, id: EntityId::Binary(key), .. } => Some((table, rtdb_value::place::split_key(key)?.0)),
+        | Effect::EraseVersions { table, id: EntityId::Binary(key), .. } => Some((table, rtdb_storage_encoding::row_key::split_key(key)?.0)),
         _ => None,
     }).map(|(table, place)| (table.clone(), keys.change_place(table, &place))).collect()
 }
 
 #[test]
 fn an_erase_owes_the_place_digest_of_each_row_it_names() {
-    use rtdb_value::{id::EntityId, place::row_key};
+    use rtdb_storage_encoding::row_key::row_key;
+    use rtdb_value::id::EntityId;
 
     let keys = rtdb_keys::memory::lineage_keys();
     let table = TableRef::new("app", "jobs");
@@ -2267,7 +2269,7 @@ pub(crate) fn tells_an_erase(write: &StagedWrite, effects: &[Effect]) -> bool {
     state_step::tells_an_erase_gate(write.has_erases(), effects.iter().any(Effect::records_erasure))
 }
 
-fn erased_versions_from_effects(effects: &[Effect]) -> Vec<(TableRef, rtdb_value::id::Iid, EraseMark)> {
+fn erased_versions_from_effects(effects: &[Effect]) -> Vec<(TableRef, rtdb_storage_encoding::id::Iid, EraseMark)> {
     effects.iter().flat_map(|effect| match effect {
         Effect::EraseVersions { table, iid, versions, .. } => versions.iter().map(|version| (table.clone(), *iid, *version)).collect(),
         _ => Vec::new(),
@@ -2275,7 +2277,7 @@ fn erased_versions_from_effects(effects: &[Effect]) -> Vec<(TableRef, rtdb_value
 }
 
 fn attach_family_erasure_units(
-    owed: Option<ErasedRows>, effects: &[Effect], at: rtdb_value::coord::Version, t_e: Timestamp,
+    owed: Option<ErasedRows>, effects: &[Effect], at: rtdb_storage_encoding::coord::Version, t_e: Timestamp,
     part_of: Option<([u8; 16], u64)>,
 ) -> Option<ErasedRows> {
     if part_of.is_some() { return owed; }
@@ -2307,7 +2309,7 @@ fn kept_totals_from_effects(after: &DbHead, effects: &[Effect]) -> BTreeSet<rtdb
 
 fn attach_notice_metadata(
     notice: OwedNotice, tx: &ResolvedTransact, effects: &[Effect],
-    at: rtdb_value::coord::Version, keys: &rtdb_keys::lineage::LineageKeys,
+    at: rtdb_storage_encoding::coord::Version, keys: &rtdb_keys::lineage::LineageKeys,
 ) -> Result<OwedNotice> {
     let ids = match &tx.receipt.adapter {
         Some(rtdb_typed_model::submit::Evidence::Applied { erasures, .. }) => erasures.as_slice(),
@@ -2320,7 +2322,7 @@ fn attach_notice_metadata(
 }
 
 fn finish_owed_notice(
-    after: &DbHead, tx: &ResolvedTransact, effects: &[Effect], at: rtdb_value::coord::Version,
+    after: &DbHead, tx: &ResolvedTransact, effects: &[Effect], at: rtdb_storage_encoding::coord::Version,
     t_e: Timestamp, owed: Option<ErasedRows>, keys: &rtdb_keys::lineage::LineageKeys,
 ) -> Result<Option<OwedNotice>> {
     // A part of a resolution resolves nothing and closes nothing: to its own ledger it is an erase of exact versions.
@@ -2347,9 +2349,9 @@ fn finish_owed_notice(
 fn taints(
     after: &DbHead, tx: &ResolvedTransact, effects: &[Effect], write: &StagedWrite, position: u64,
     keys: &rtdb_keys::lineage::LineageKeys,
-) -> Result<(Vec<(rtdb_value::coord::Version, CatalogEvent)>, Option<OwedNotice>)> {
+) -> Result<(Vec<(rtdb_storage_encoding::coord::Version, CatalogEvent)>, Option<OwedNotice>)> {
     if !tells_an_erase(write, effects) { return Ok((Vec::new(), None)); }
-    let at = rtdb_value::coord::Version(position);
+    let at = rtdb_storage_encoding::coord::Version(position);
     let erased = write.erases()?;
     let versions = erased_versions_from_effects(effects);
     let t_e = after.head().system_time;
@@ -2381,7 +2383,7 @@ pub(crate) struct Input<'a> {
     pub(crate) visibility: Option<&'a rtdb_domain::scope::DecisionScope>,
     pub(crate) answer_replays: Option<&'a super::answer_replay::AnswerReplays>,
     pub(crate) committed_fence_head: Option<&'a DbHead>,
-    pub(crate) counter_epoch: Option<rtdb_value::coord::WriterEpoch>,
+    pub(crate) counter_epoch: Option<rtdb_storage_encoding::coord::WriterEpoch>,
     /// The bound an erase's receipt stamps its legal deadline with ([`TransactState::legal_erasure_bound`]).
     pub(crate) legal_erasure_bound: std::time::Duration,
 }
@@ -2553,8 +2555,8 @@ fn router_reads(snapshot: &rtdb_fold_persisted::snapshot::Snapshot, keys: &mut B
 
 fn row_iid_opt(
     snapshot: &rtdb_fold_persisted::snapshot::Snapshot, table: &TableRef,
-    class: &rtdb_value::id::PlacementClass, id: &EntityId, cells: Option<&StructFields<Value>>,
-) -> Option<rtdb_value::id::Iid> {
+    class: &rtdb_storage_encoding::id::PlacementClass, id: &EntityId, cells: Option<&StructFields<Value>>,
+) -> Option<rtdb_storage_encoding::id::Iid> {
     match rtdb_fold_persisted::live::row_iid(snapshot.lineage_keys(), table, class, id, cells) {
         Ok(iid) => Some(iid),
         Err(_) => None,
@@ -2567,9 +2569,9 @@ fn put_cell_entity_id(cells: &StructFields<Value>) -> Option<EntityId> {
 }
 
 fn written_effect_iid(
-    effect: &Effect, table: &TableRef, class: &rtdb_value::id::PlacementClass,
+    effect: &Effect, table: &TableRef, class: &rtdb_storage_encoding::id::PlacementClass,
     snapshot: &rtdb_fold_persisted::snapshot::Snapshot,
-) -> Option<rtdb_value::id::Iid> {
+) -> Option<rtdb_storage_encoding::id::Iid> {
     match effect {
         Effect::Put { cells, .. } => put_cell_entity_id(cells).and_then(|id| row_iid_opt(snapshot, table, class, &id, Some(cells))),
         Effect::Delete { id, .. } | Effect::Erase { id, .. } => row_iid_opt(snapshot, table, class, id, None),
@@ -2605,7 +2607,7 @@ fn effect_epoch_table_place<'e>(tx: &ResolvedTransact, effect: &'e Effect) -> Op
         return Some(erased);
     }
     let (table, EntityId::Binary(id)) = effect.row_key()? else { return None };
-    let (place, _) = rtdb_value::place::split_key(&id)?;
+    let (place, _) = rtdb_storage_encoding::row_key::split_key(&id)?;
     Some((table, place.to_vec()))
 }
 
@@ -2649,7 +2651,7 @@ fn written_row_read_key(
     snapshot: &rtdb_fold_persisted::snapshot::Snapshot, head_time: Timestamp,
     table: &TableRef, id: &EntityId, locality: Option<&EntityId>, valid: Option<ValidTime>,
 ) -> Option<ReadKey> {
-    let rows = rtdb_value::id::RowIids::new(snapshot.lineage_keys().table(table), snapshot.placement(table).clone());
+    let rows = rtdb_storage_encoding::id::RowIids::new(snapshot.lineage_keys().table(table), snapshot.placement(table).clone());
     rows.of(id, locality).map(|iid| row_read(table, iid, rtdb_tx_contract::valid_time::least_start(valid, head_time).min(head_time)))
 }
 
@@ -2657,7 +2659,7 @@ fn erased_row_read_keys(
     meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, learned: bool,
     table: &TableRef, id: &EntityId, locality: Option<&EntityId>,
 ) -> impl Iterator<Item = ReadKey> {
-    let rows = rtdb_value::id::RowIids::new(snapshot.lineage_keys().table(table), snapshot.placement(table).clone());
+    let rows = rtdb_storage_encoding::id::RowIids::new(snapshot.lineage_keys().table(table), snapshot.placement(table).clone());
     let iid = rows.of(id, locality);
     let asks = learned || meta.visibility_columns(table).next().is_some();
     let shown = iid.filter(|_| asks).map(|iid| ReadKey::Shown(shown_read(meta, snapshot, table, iid)));
@@ -2668,7 +2670,7 @@ fn put_row_read_keys(
     snapshot: &rtdb_fold_persisted::snapshot::Snapshot, head_time: Timestamp,
     table: &TableRef, rows: &[Row], keys: &mut BTreeSet<ReadKey>,
 ) {
-    let row_iids = rtdb_value::id::RowIids::new(snapshot.lineage_keys().table(table), snapshot.placement(table).clone());
+    let row_iids = rtdb_storage_encoding::id::RowIids::new(snapshot.lineage_keys().table(table), snapshot.placement(table).clone());
     let column = row_iids.locality_column().map(str::to_owned);
     keys.extend(rows.iter().filter_map(|row| {
         let locality = column.as_deref().and_then(|col| match row.cells.get(col) {

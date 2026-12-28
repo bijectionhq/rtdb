@@ -1,8 +1,7 @@
 use rtdb_value::ordered::StructFields;
 #[cfg(feature = "arrow")]
 use rtdb_value::value::Value;
-use rtdb_value::{time::Interval, id::{Keyword, TableRef}, logical::{ListKind, LogicalType as T, RunEndWidth, ScalarType as S}, timestamp::Timestamp, position::{TxBasis, TxId}};
-use std::collections::BTreeMap;
+use rtdb_value::{time::Interval, id::{Keyword, TableRef}, logical::{ListKind, LogicalType as T, RunEndWidth, ScalarType as S}, timestamp::Timestamp};
 
 fn scalar(scalar: S) -> T { T::Scalar(scalar) }
 
@@ -141,18 +140,6 @@ fn table_ref_parser_preserves_the_reference_name_contract() {
     for invalid in ["", ".docs", "public.", "public.docs.extra", "public/docs"] {
         assert_eq!(TableRef::parse(invalid).unwrap_err().code.name, "rtdb.value/invalid-table-ref");
     }
-}
-
-#[test]
-fn await_basis_merge_keeps_each_database_and_partition() {
-    let left = TxBasis { databases: BTreeMap::from([("a".into(), vec![TxId(2), TxId(9)])]) };
-    let right = TxBasis { databases: BTreeMap::from([
-        ("a".into(), vec![TxId(4), TxId(7)]), ("b".into(), vec![TxId(1)]),
-    ]) };
-    let merged = left.merge(&right).unwrap();
-    assert_eq!(merged.databases["a"], vec![TxId(4), TxId(9)]);
-    assert_eq!(merged.databases["b"], vec![TxId(1)]);
-    assert!(left.merge(&TxBasis { databases: BTreeMap::from([("a".into(), vec![TxId(1)])]) }).is_err());
 }
 
 #[cfg(feature = "arrow")]

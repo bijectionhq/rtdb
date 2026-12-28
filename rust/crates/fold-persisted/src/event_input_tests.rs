@@ -6,8 +6,8 @@ use rtdb_format::{
     parquet::write_parquet_file,
 };
 use rtdb_ipc::write_file;
+use rtdb_storage_encoding::id::Iid;
 use rtdb_value::{
-    id::Iid,
     logical::{LogicalType, ScalarType},
     ordered::StructFields,
     time::Interval,

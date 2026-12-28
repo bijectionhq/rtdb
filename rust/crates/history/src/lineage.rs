@@ -31,11 +31,9 @@ use fork_wire::{ForkCatalogRecord, ForkMaterializedRecord, ForkPinnedRecord, For
 pub use restore::{RestoreCutProof, RestoreScopeChange, Restored, RestoredCutSeal, restore_cap_time_micros};
 
 use sha2::{Digest, Sha256};
-use rtdb_value::schema::{Framed, Schema, SchemaId};
-use rtdb_value::{
-    coord::{DatabaseId, Lsn, Version},
-    error::{Anomaly, Result},
-};
+use rtdb_storage_encoding::schema::{Framed, Schema, SchemaId};
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn, Version};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
     Entry,
@@ -223,7 +221,8 @@ fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use prost::Message;
-    use rtdb_value::{coord::{Cut, TimedCut, WriterEpoch}, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::{Cut, TimedCut, WriterEpoch};
+    use rtdb_value::timestamp::Timestamp;
 
     use super::*;
     use crate::proto;

@@ -131,7 +131,7 @@ impl TransactState {
         std::iter::from_fn(|| {
             let (id, end) = staged_step::next_marker(&ids, cursor)?;
             cursor = end;
-            Some(crate::transact::db_writer::history_read(&table, rtdb_value::id::Iid(id.to_be_bytes())))
+            Some(crate::transact::db_writer::history_read(&table, rtdb_storage_encoding::id::Iid(id.to_be_bytes())))
         }).collect()
     }
 

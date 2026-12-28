@@ -8,7 +8,8 @@ mod wire;
 
 use record_step::Refusal;
 use reservation::ReservationRecord;
-use rtdb_value::{error::{Anomaly, Result}, schema::{Schema, SchemaId}};
+use rtdb_storage_encoding::schema::{Schema, SchemaId};
+use rtdb_value::error::{Anomaly, Result};
 
 /// The base view of a continuing operation.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -60,13 +61,13 @@ pub enum ContinuingRecord {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TransactionPayload {
     pub payload: Vec<u8>,
-    pub sections: Vec<rtdb_value::schema::Framed>,
+    pub sections: Vec<rtdb_storage_encoding::schema::Framed>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TransactionPayloadRef<'a> {
     pub payload: &'a [u8],
-    pub sections: &'a [rtdb_value::schema::Framed],
+    pub sections: &'a [rtdb_storage_encoding::schema::Framed],
 }
 
 impl TransactionPayload {

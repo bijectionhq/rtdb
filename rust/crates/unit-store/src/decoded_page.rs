@@ -10,7 +10,7 @@ use std::{ops::Range, sync::{Arc, atomic::AtomicU64}};
 use rtdb_blob::key::ObjectKey;
 use rtdb_format::{DataFormat, batch::EventBatch, keyed_page::KeyedPage, metadata::MetadataFile, run_index::PointDirectory};
 use rtdb_index::section::{Section, part::SectionOutline};
-use rtdb_value::id::Iid;
+use rtdb_storage_encoding::id::Iid;
 
 use crate::cache::DecodedLease;
 

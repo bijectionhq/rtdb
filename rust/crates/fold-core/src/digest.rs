@@ -1,5 +1,5 @@
-use rtdb_value::hash::Digest;
-use rtdb_value::coord::SpaceId;
+use rtdb_storage_encoding::hash::Digest;
+use rtdb_storage_encoding::coord::SpaceId;
 use sha2::{Digest as _, Sha256};
 
 pub fn stored_frame_digest(stored: &[u8]) -> Digest {

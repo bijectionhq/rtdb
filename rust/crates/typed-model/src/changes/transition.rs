@@ -5,7 +5,7 @@
 
 use std::borrow::Borrow;
 
-use rtdb_value::coord::Cut;
+use rtdb_storage_encoding::coord::Cut;
 
 use super::{ChangeAction, RowChange, changes_step};
 use crate::{Sha256Writer, filter::ValidSelect, interest::{ChangeProjection, Selection}, model::{Row, TableDef, ValidTime, Value}};

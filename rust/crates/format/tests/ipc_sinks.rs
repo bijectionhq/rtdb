@@ -535,7 +535,8 @@ fn empty_dense_union_stream_keeps_offset_buffers_aligned() {
 fn spatial_arrow_projects_iids_and_put_children_from_the_same_file() {
     use arrow_buffer::Buffer;
     use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::{ArrowFile, PageDecoder}};
-    use rtdb_value::{id::Iid, time::Interval, logical::{LogicalType, RunEndWidth, ScalarType}, timestamp::Timestamp, value::Value};
+    use rtdb_storage_encoding::id::Iid;
+    use rtdb_value::{time::Interval, logical::{LogicalType, RunEndWidth, ScalarType}, timestamp::Timestamp, value::Value};
 
     let events = [
         StoredEvent {
@@ -576,7 +577,7 @@ fn spatial_arrow_projects_iids_and_put_children_from_the_same_file() {
         panic!("projected geometry column");
     };
     assert_eq!(rtdb_columnar::binary_cell(field, array, row).unwrap(), Some(&[1, 2, 3][..]));
-    assert_eq!(projected.header(1).unwrap().op, rtdb_value::time::EventOp::Delete);
+    assert_eq!(projected.header(1).unwrap().op, rtdb_storage_encoding::time::EventOp::Delete);
 }
 
 #[test]
@@ -628,7 +629,7 @@ fn spatial_arrow_iid_projection_skips_an_unselected_dictionary() {
 }
 
 /// A test row's iid: a fixed digest of its integer id, spread as keyed iids are.
-fn doc_iid(id: i64) -> rtdb_value::id::Iid {
+fn doc_iid(id: i64) -> rtdb_storage_encoding::id::Iid {
     use sha2::Digest;
-    rtdb_value::id::Iid(sha2::Sha256::digest(id.to_be_bytes())[..16].try_into().expect("sixteen bytes"))
+    rtdb_storage_encoding::id::Iid(sha2::Sha256::digest(id.to_be_bytes())[..16].try_into().expect("sixteen bytes"))
 }

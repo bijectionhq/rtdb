@@ -5,7 +5,7 @@
 //! The commitment also binds the digest of the request as the caller sent it, so a decision of another request recorded
 //! under the same retry key cannot pass as the answer.
 
-use {rtdb_value::hash::Digest, rtdb_domain::retry_identity::RetryIdentity};
+use {rtdb_storage_encoding::hash::Digest, rtdb_domain::retry_identity::RetryIdentity};
 
 use super::{Refusal, WindowSide};
 
@@ -70,7 +70,8 @@ pub fn commitment(binding: &Binding, key: &RetryIdentity, outcome: &Outcome<'_>)
 mod tests {
     use super::*;
     use super::super::{AddResult, Evidence};
-    use rtdb_value::{coord::{LogCut, LogId, DatabaseId, Version}, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::{LogCut, LogId, DatabaseId, Version};
+    use rtdb_value::timestamp::Timestamp;
 
     fn applied() -> Evidence {
         Evidence::Applied {

@@ -13,14 +13,14 @@ use async_trait::async_trait;
 use bijection_effects::{Monotonic, WallClock};
 use rtdb_cell_bridge::standing_admission::StandingAdmission;
 use rtdb_store::register::{Db, Pool};
-use rtdb_value::counter::next_u64;
+use rtdb_storage_encoding::counter::next_u64;
 use rtdb_value::error::{Anomaly, Result};
 
 
 use super::acts::{BirthPlan, Born, Handed, HeadAuthority, RestoreFrontier, SealOp, SealOutcome, Unsealed, WriterSeat};
 use super::desk::{HeadView, LostErases};
 use rtdb_cell_records::restore_points::RestorePoints;
-use rtdb_value::coord::{Lsn, TerminalCut, Version};
+use rtdb_storage_encoding::coord::{Lsn, TerminalCut, Version};
 use super::drop_park_step::{AfterFailedPark, after_failed_park};
 use super::ledger_loss::LedgerReads;
 use super::pool_heads::{PoolHeads, ResumeWrite, RetireOutcome};
@@ -312,7 +312,7 @@ impl HeadAuthority for NodeHeads {
         read
     }
 
-    async fn verify_fork_log_cut(&self, parent: Db, cut: rtdb_value::coord::TerminalCut, seal: &[u8]) -> Result<()> {
+    async fn verify_fork_log_cut(&self, parent: Db, cut: rtdb_storage_encoding::coord::TerminalCut, seal: &[u8]) -> Result<()> {
         self.seats.verify_fork_log_cut(parent, cut, seal).await
     }
 
@@ -477,7 +477,7 @@ impl NodeHeads {
             SealOp::Restore { expected_version, target_position, target_time, admitted, retry_digest, custody_edep, source } => {
                 require_source(source, db)?;
                 let version = self.parked_for_restore(db, expected_version).await?;
-                let target = rtdb_value::coord::TerminalCut { position: target_position.0, time_micros: target_time };
+                let target = rtdb_storage_encoding::coord::TerminalCut { position: target_position.0, time_micros: target_time };
                 Ok(self.seats.restore(db, version, target, admitted, retry_digest, custody_edep).await?)
             }
             SealOp::DeclareLost { expected_version, order, .. } => {

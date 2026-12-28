@@ -178,7 +178,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn admin_and_database_calls_take_ready_replies_at_the_deadline_and_refuse_silence() {
         use crate::{FixedCredentials, HostedConfig, HostedDatabase, admin::AdminConfig, test_clock::TestClock};
-        use rtdb_value::coord::DatabaseId;
+        use rtdb_storage_encoding::coord::DatabaseId;
         use std::future::pending;
         use tokio::time::{Instant, sleep, timeout};
 

@@ -416,7 +416,7 @@ mod tests {
     #[test]
     fn restore_points_answer_the_floor_and_range_apart() {
         let points = RestorePoints {
-            last_commit: rtdb_value::coord::Version(40),
+            last_commit: rtdb_storage_encoding::coord::Version(40),
             readable_floor: ReadableFloor { system_time_micros: 1, history_window_secs: 604_800 },
             restorable: RestorableRange { from_micros: 2, through_micros: 3 },
         };

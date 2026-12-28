@@ -12,7 +12,8 @@ use parking_lot::Mutex;
 use rtdb_budget::lru::Lru;
 use bijection_effects::WallClock;
 use rtdb_store::register::{Cell, Db, Millis, Pool, Tagged};
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_cell_records::outcome::Outcome;
 use crate::dispatch::DispatchBudget;

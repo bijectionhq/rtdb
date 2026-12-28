@@ -190,7 +190,8 @@ async fn zero_fetch_checks_scan_scope_visibility_partitions_and_deadline() {
     use rtdb_domain::scope::{ScopeFilter, ScopeTagColumn};
     use rtdb_fold_persisted::{PartitionState, meta::BranchTable, read::{over_bare_snapshot, read}};
     use rtdb_plan::{QualifiedTable, Scan, TableBinding, TemporalFilter};
-    use rtdb_value::{coord::{Cut, TimedCut}, id::TableRef};
+    use rtdb_storage_encoding::coord::{Cut, TimedCut};
+    use rtdb_value::id::TableRef;
 
     let docs = TableRef::new("public", "docs");
     let scan = |table| Arc::new(Relation::scan(Scan {

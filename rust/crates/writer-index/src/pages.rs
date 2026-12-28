@@ -9,7 +9,8 @@ use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_log::physical::Lsn;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, StagedPayloadKey};
 use rtdb_unit_store::{allocation::ObjectAllocator, unit_name::UnitName, unit_store::UnitStore};
-use rtdb_value::{error::Result, key_id::ProtectedUnits, object::PhysicalObjectName};
+use rtdb_storage_encoding::{key_id::ProtectedUnits, object::PhysicalObjectName};
+use rtdb_value::error::Result;
 use uuid::Uuid;
 
 use crate::publication_flow_step;
@@ -41,7 +42,7 @@ impl PublicationPages {
     pub async fn finish(&self) -> Result<()> {
         let payloads = std::mem::take(&mut *self.payloads.lock().unwrap_or_else(PoisonError::into_inner));
         for (name, bytes) in payloads {
-            self.output.put_unit(&name, &rtdb_value::page_layout::FIXED, bytes).await?;
+            self.output.put_unit(&name, &rtdb_storage_encoding::page_layout::FIXED, bytes).await?;
         }
         Ok(self.keys.publish().await?)
     }
@@ -65,7 +66,7 @@ impl PublicationPages {
             self.payloads.lock().unwrap_or_else(PoisonError::into_inner).push((UnitName::new(key)?, bytes));
             return Ok(address);
         }
-        self.output.put_unit(&UnitName::new(key)?, &rtdb_value::page_layout::FIXED, bytes).await?;
+        self.output.put_unit(&UnitName::new(key)?, &rtdb_storage_encoding::page_layout::FIXED, bytes).await?;
         Ok(address)
     }
 }

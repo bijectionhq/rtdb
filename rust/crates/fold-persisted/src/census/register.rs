@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 
 use prost::Message;
 use rtdb_history::{Register, Section, SectionFamily};
-use rtdb_value::schema::{Framed, Schema, SchemaId};
-use rtdb_value::{error::{Anomaly, Result}, id::Iid};
+use rtdb_storage_encoding::schema::{Framed, Schema, SchemaId};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::error::{Anomaly, Result};
 
 use super::{Aggregate, Totals, census_step};
 use crate::{
@@ -112,7 +113,7 @@ pub(super) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::coord::HOME_OWNER;
+    use rtdb_storage_encoding::coord::HOME_OWNER;
 
     fn one_row() -> Aggregate {
         let totals = Totals { live_keys: 1, logical_key_bytes: 2, logical_value_bytes: 3, index_bytes: 4 };

@@ -7,12 +7,8 @@ mod erase_seal_step;
 use std::collections::BTreeSet;
 
 use async_trait::async_trait;
-use rtdb_value::{
-    coord::{DatabaseId, LogId, Lsn, Version, WriterEpoch},
-    error::{Anomaly, Result},
-    timestamp::Timestamp,
-    key_id::KeyId,
-};
+use rtdb_storage_encoding::{coord::{DatabaseId, LogId, Lsn, Version, WriterEpoch}, key_id::KeyId};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
 use crate::family_head::{

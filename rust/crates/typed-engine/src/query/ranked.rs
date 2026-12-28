@@ -16,10 +16,8 @@ use rtdb_typed_model::{
 };
 use std::{cmp::Ordering, collections::BTreeSet};
 
-use rtdb_value::{
-    coord::{Cut, Version},
-    error::{Anomaly, ConflictKind, Kind, Result},
-};
+use rtdb_storage_encoding::coord::{Cut, Version};
+use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

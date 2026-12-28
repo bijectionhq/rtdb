@@ -83,7 +83,7 @@ use rtdb_domain::placement::{DbRef, Scope};
 use rtdb_frame_evidence::frame_facts::{AlignedFacts, FenceTime, FrameFacts};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_frame_evidence::unborn::UnbornFenceReceipt;
-use rtdb_value::coord::{Cut, Version, WriterEpoch};
+use rtdb_storage_encoding::coord::{Cut, Version, WriterEpoch};
 use rtdb_value::error::Anomaly;
 use crate::given_up::GivenUp;
 use crate::sealed_frame::{SealedBirth, SealedRestore, SignedHomeBoundary};
@@ -414,7 +414,7 @@ impl HeadObservation {
             .map(|evidence| evidence.last))
     }
 
-    pub fn undone_restore(&self, db: &DbRef, version: rtdb_value::coord::Version) -> rtdb_value::error::Result<Option<RestoreMark>> {
+    pub fn undone_restore(&self, db: &DbRef, version: rtdb_storage_encoding::coord::Version) -> rtdb_value::error::Result<Option<RestoreMark>> {
         let db = &log_ref(db);
         self.require_database(db).map_err(crate::log_error)?;
         Ok(decode_restores(db, self.evidence().map_err(crate::log_error)?.restores, self.facts(), self.replication)?
@@ -1950,7 +1950,7 @@ mod tests {
             header: FrameHeader::Genesis {
                 segment: genesis.id(), coordinates: Default::default(), digest: [3; 32],
                 birth: rtdb_history::lineage::Birth::Created {
-                    database: rtdb_value::coord::DatabaseId(db.db.into_bytes()),
+                    database: rtdb_storage_encoding::coord::DatabaseId(db.db.into_bytes()),
                     writer_epoch: WriterEpoch(1), 
                     terms: BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32])),
                 },

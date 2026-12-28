@@ -3,7 +3,8 @@ use std::collections::BTreeSet;
 use arrow_buffer::Buffer;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch_with_recency, copy_encoded_batch_with_recency}, entity_history::{HistoryRoot, HistoryWriter, ranges}};
-use rtdb_value::{coord::Version, time::{EventOrigin, Interval}, id::Iid, timestamp::Timestamp};
+use rtdb_storage_encoding::{coord::Version, time::EventOrigin, id::Iid};
+use rtdb_value::{time::Interval, timestamp::Timestamp};
 
 #[test]
 fn history_ranges_keep_mixed_event_identities_and_reject_unbound_bytes() {

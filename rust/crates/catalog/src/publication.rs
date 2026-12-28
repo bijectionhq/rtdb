@@ -1,7 +1,7 @@
 use rtdb_fold_core::erasure::LedgerMark;
 use crate::PublishRecord;
 use rtdb_value::error::Result;
-use rtdb_value::{coord::Version, object::ObjectName};
+use rtdb_storage_encoding::{coord::Version, object::ObjectName};
 
 /// The outcome of deciding a publication against a table's catalog.
 /// Every variant other than `Applied` leaves the catalog unchanged.

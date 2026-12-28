@@ -19,7 +19,7 @@ memory = ["dep:logkeeper-keeper", "dep:rtdb-scratch"]
 # Deterministic simulation and tests enable it; no production build does.
 sim = ["memory", "logkeeper-keeper/sim", "logkeeper-contract/sim"]
 test-fixtures = ["sim", "dep:logkeeper-testkit", "dep:logkeeper-objects", "dep:logkeeper-objects-fs"]
-verus = ["logkeeper-primitives/verus", "bijection-object-store/verus", "rtdb-served/verus", "bijection-effects/verus", "logkeeper-contract/verus", "logkeeper-law/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-store/verus", "rtdb-value/verus", "rtdb-frame-evidence/verus"]
+verus = ["logkeeper-primitives/verus", "bijection-object-store/verus", "rtdb-served/verus", "bijection-effects/verus", "logkeeper-contract/verus", "logkeeper-law/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-store/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-frame-evidence/verus"]
 
 [dependencies]
 logkeeper-primitives.workspace = true
@@ -42,6 +42,7 @@ rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true
 rtdb-scratch = { workspace = true, optional = true }
 rtdb-store.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 logkeeper.workspace = true
 logkeeper-keeper = { workspace = true, optional = true }

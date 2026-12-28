@@ -6,7 +6,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_index::derive::{Edit, Timeline};
-use rtdb_value::algebra::cut;
+use rtdb_storage_encoding::algebra::cut;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;

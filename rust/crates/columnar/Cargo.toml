@@ -10,10 +10,11 @@ publish = false
 verify = true
 
 [features]
-verus = ["rtdb-budget/verus", "rtdb-value/verus"]
+verus = ["rtdb-budget/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-budget.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 arrow-array.workspace = true
 arrow-schema.workspace = true

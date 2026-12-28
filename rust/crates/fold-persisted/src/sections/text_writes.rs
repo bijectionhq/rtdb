@@ -5,12 +5,8 @@ use std::collections::BTreeMap;
 use prost::Message;
 use rtdb_index::{projection::VersionId, section::SectionKey};
 use rtdb_text_epochs::epochs::SourceDeltas;
-use rtdb_value::{
-    coord::{Cut, TimedCut},
-    error::{Anomaly, Result},
-    schema::{Schema, SchemaId},
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::{coord::{Cut, TimedCut}, schema::{Schema, SchemaId}};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
 use super::ordered_codec;

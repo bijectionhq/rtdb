@@ -16,10 +16,8 @@ use rtdb_cell_registers::records::{MemberRecord, MemberRole};
 use rtdb_database::serving::ServingRole;
 use rtdb_domain::names::NodeId;
 use rtdb_store::register::Pool;
-use rtdb_value::{
-    coord::DatabaseId,
-    error::{Anomaly, IncorrectKind, Kind, Result},
-};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 

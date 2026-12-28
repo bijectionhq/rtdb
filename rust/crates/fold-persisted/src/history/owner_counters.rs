@@ -11,14 +11,8 @@ use rtdb_typed_model::{
     fence::FenceActor,
     owner_counter::{Add, Address, MAX_ACTOR_COUNTERS, MAX_RETRY_DELAY_MICROS, Outcome, PAGE_SIZE, Settlement, Tenure},
 };
-use rtdb_value::{
-    coord::Version,
-    error::{Anomaly, BusyKind, ConflictKind, IncorrectKind, Kind, Result},
-    keyed_index::{Noted, renote},
-    schema::Schema,
-    tally,
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::{coord::Version, keyed_index::{Noted, renote}, schema::Schema, tally};
+use rtdb_value::{error::{Anomaly, BusyKind, ConflictKind, IncorrectKind, Kind, Result}, timestamp::Timestamp};
 
 use super::{DbHead, snapshots::invalid, value_line::ValueLine};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

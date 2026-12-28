@@ -217,7 +217,7 @@ struct OlderBuild;
 impl HeadExtension for OlderBuild {
     fn inventory(&self) -> Result<SchemaInventory> { Ok(SchemaInventory::default()) }
 
-    fn open(&self, snapshots: &rtdb_history::Entry, inventory: &SchemaInventory, frontier: rtdb_value::coord::Version) -> Result<DbHead> {
+    fn open(&self, snapshots: &rtdb_history::Entry, inventory: &SchemaInventory, frontier: rtdb_storage_encoding::coord::Version) -> Result<DbHead> {
         BaseHead.open(snapshots, inventory, frontier)
     }
 

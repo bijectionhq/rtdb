@@ -12,7 +12,8 @@ use rtdb_dr_recovery::family_head::{
 };
 use rtdb_recovery_proof::{HeadIdentity, Bucket, CertificateBody, Generation, IssuerMark, Object, RegionalKey};
 use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
-use rtdb_value::{coord::TimedCut, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_storage_encoding::coord::TimedCut;
+use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
@@ -173,7 +174,7 @@ async fn stored_puts(database: &WriterCore, table: &TableRef) -> usize {
     let (cut, memory) = (head.cut(), rtdb_budget::memory::MemoryBudget::new(64 << 20));
     let rows = rtdb_fold_persisted::persisted::whole_rows_at_cut(
         &head, &database.buffers, &memory, table, cut.basis.position(), cut.system_time).await.unwrap().rows;
-    rows.batches().flat_map(|batch| batch.headers()).filter(|row| row.op == rtdb_value::time::EventOp::Put).count()
+    rows.batches().flat_map(|batch| batch.headers()).filter(|row| row.op == rtdb_storage_encoding::time::EventOp::Put).count()
 }
 
 /// The keys of every file that the catalog of `imported` reaches.
@@ -186,7 +187,7 @@ async fn imported_files(cell: &Cell, imported: &rtdb_fold_persisted::durable_roo
     let mut keys = Vec::new();
     while let Some(descriptor) = files.next().await {
         for name in descriptor.unwrap().object_names() {
-            keys.push(rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap());
+            keys.push(rtdb_blob::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name).unwrap()).unwrap());
         }
     }
     keys
@@ -216,7 +217,7 @@ async fn a_sealed_replacement_reads_equal_the_image_at_the_cut() {
     let source_units: std::collections::BTreeSet<_> = image.base().units.iter().map(|unit| unit.name.clone()).collect();
     while let Some(descriptor) = files.next().await {
         for name in descriptor.unwrap().object_names() {
-            let key = rtdb_value::object::published_object_key(name).unwrap();
+            let key = rtdb_storage_encoding::object::published_object_key(name).unwrap();
             assert!(!source_units.contains(&key), "{key} is a source object");
         }
     }
@@ -244,7 +245,7 @@ async fn a_replacement_reopens_from_its_first_root_over_its_whole_log() {
 /// its own commits under its own id, and opens again from its own root.
 #[tokio::test]
 async fn a_replacement_opens_with_the_addresses_its_source_signed() {
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
     use crate::test_support::typed_docs::{self, apply, define};
 
     let held = |head: &rtdb_fold_persisted::head::HeadState| {
@@ -308,7 +309,7 @@ async fn a_replacement_keeps_its_sources_time_floor_and_the_batch_times_below_it
     let head = replacement.head();
     let reached = first_surviving_version_at_or_after(&head, &replacement.buffers, floor).await.unwrap().unwrap();
     assert_eq!(reached, last.basis.version());
-    let below = rtdb_value::coord::Version(reached.0 - 1);
+    let below = rtdb_storage_encoding::coord::Version(reached.0 - 1);
     assert_eq!(surviving_data_time(&head, &replacement.buffers, below).await.unwrap(), Some(first.system_time));
 }
 
@@ -337,7 +338,7 @@ async fn a_replacement_opens_the_cut_it_was_born_at_by_its_birth_record() {
     let later = replacement.write_view().read_cut_opening(last).await.unwrap();
     assert!(matches!(later, Some(CutOpening::Frame(_))), "its own commits have frames of their own");
 
-    let source = PositionHolder::Ancestor(Some(rtdb_value::coord::DatabaseId::from_uuid(DATABASE)));
+    let source = PositionHolder::Ancestor(Some(rtdb_storage_encoding::coord::DatabaseId::from_uuid(DATABASE)));
     assert_eq!(replacement.write_view().position_holder(born - 1).await.unwrap(), source, "the database of the lost region");
     assert_eq!(replacement.write_view().position_holder(born).await.unwrap(), source);
     assert_eq!(replacement.write_view().position_holder(last).await.unwrap(), PositionHolder::Own);
@@ -443,7 +444,7 @@ async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
     use rtdb_fold_persisted::sections::{CatalogPublish, FlushCut, RootPublish};
     use rtdb_typed_model::model::{ColumnDef, ColumnType, TableDef, TableName};
     use rtdb_typed_model::submit::{self as adapter, Mutation, Submit};
-    use rtdb_value::coord::{DatabaseId, LogId};
+    use rtdb_storage_encoding::coord::{DatabaseId, LogId};
 
     let typed = |database: Uuid, key: u8, ops| GuardedWrite::adapter([4; 32], Submit {
         database_id: LogId::of(DatabaseId::from(database)).bytes(),
@@ -686,7 +687,7 @@ async fn the_suffix_fold_preserves_versions_and_times() {
     // Every version below the cut keeps the version and time the source committed it at.
     let source = source_cell.reader(DATABASE).await;
     for receipt in &receipts {
-        let at = TimedCut { basis: rtdb_value::coord::Cut::new(*REPLACEMENT.as_bytes(), receipt.basis.version().0), system_time: receipt.system_time };
+        let at = TimedCut { basis: rtdb_storage_encoding::coord::Cut::new(*REPLACEMENT.as_bytes(), receipt.basis.version().0), system_time: receipt.system_time };
         let source_at = TimedCut { basis: receipt.basis, system_time: receipt.system_time };
         assert_eq!(rows_at(&replacement, docs(), at).await, rows_at(&source, docs(), source_at).await);
     }
@@ -961,7 +962,7 @@ async fn a_replacement_imported_into_a_partner_domain_reads_equal_the_image_and_
     replacement.flush_writer().flush().await.unwrap().expect("live rows are due");
     let reopened = partner.reader(REPLACEMENT).await;
     assert_eq!(rows_at(&reopened, docs(), TimedCut {
-        basis: rtdb_value::coord::Cut::new(*REPLACEMENT.as_bytes(), last.basis.version().0), system_time: last.system_time,
+        basis: rtdb_storage_encoding::coord::Cut::new(*REPLACEMENT.as_bytes(), last.basis.version().0), system_time: last.system_time,
     }).await, expected, "the partner's own root keeps the imported history at the cut");
 }
 
@@ -1007,7 +1008,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
         recovery::{RegionalFamilyRead, check_recovery_image_for_test, family_state::{FamilyHeads, RegionalMedium}, witness::{RecoveryWitness, WitnessTime, memory::MemoryWitnessTable}},
     };
     use rtdb_typed_model::submit::{EraseUnits, Evidence, Mutation, Submit};
-    use rtdb_value::{coord::{DatabaseId, LogId, WriterEpoch}, key_id::KeyId};
+    use rtdb_storage_encoding::{coord::{DatabaseId, LogId, WriterEpoch}, key_id::KeyId};
 
     let (source_cell, _, _) = source().await;
     let at = committed_cut(&source_cell).await;
@@ -1122,7 +1123,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
 #[tokio::test]
 async fn an_image_whose_newest_erase_the_family_head_does_not_hold_bears_no_replacement() {
     use rtdb_typed_model::submit::{EraseUnits, Evidence, Mutation, Submit};
-    use rtdb_value::{coord::{DatabaseId, LogId}, key_id::KeyId};
+    use rtdb_storage_encoding::{coord::{DatabaseId, LogId}, key_id::KeyId};
 
     let (source_cell, _, _) = source().await;
     let mut issuer = source_cell.writer(DATABASE, 1).await;
@@ -1184,7 +1185,7 @@ async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
     use rtdb_typed_model::{
         model::{ColumnDef, ColumnType, TableDef, TableName}, submit::{self as adapter, Mutation, Submit},
     };
-    use rtdb_value::coord::{DatabaseId, LogId};
+    use rtdb_storage_encoding::coord::{DatabaseId, LogId};
 
     let raw = b"unit/unpurged".to_vec();
     let table = TableName::new("app", "notes").unwrap();
@@ -1217,7 +1218,7 @@ async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
         writer.apply_transaction(&note(3, &raw)).await.unwrap();
         let mut image = certified(&source, committed_cut(&source).await).await;
         if erased {
-            let units = [rtdb_value::key_id::KeyId::of(&raw).0].into();
+            let units = [rtdb_storage_encoding::key_id::KeyId::of(&raw).0].into();
             let erase = FamilyEraseEffect { t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 3_600_000_000, units };
             image.apply_closure(DATABASE, 7, &erase.encode().unwrap()).unwrap();
         }
@@ -1377,7 +1378,7 @@ async fn the_boundary_root_of_a_writer_carries_the_erase_it_resolves_above_the_b
 #[tokio::test]
 async fn a_fork_of_an_imported_parent_shows_no_erased_row_whenever_the_parent_resolved() {
     use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::history::ForkFrom};
-    use rtdb_value::key_id::KeyId;
+    use rtdb_storage_encoding::key_id::KeyId;
     use crate::test_support::{CHILD, SIBLING, typed_docs::{self, apply, define, erase, table}};
 
     const OWED: &[u8] = b"unit/owed";
@@ -1446,7 +1447,7 @@ async fn a_fork_of_an_imported_parent_shows_no_erased_row_whenever_the_parent_re
 #[tokio::test]
 async fn a_fork_point_of_a_woken_database_is_on_the_line_of_its_birth_root() {
     use rtdb_log::physical::{Head, Lsn};
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
     use crate::{WriterHandle, runtime::{BaseCapabilities, ForkRequest}};
 
     async fn at(cell: &Cell, database: Uuid, version: Version) -> Result<Lsn> {
@@ -1476,7 +1477,7 @@ async fn a_fork_point_of_a_woken_database_is_on_the_line_of_its_birth_root() {
 #[tokio::test]
 async fn a_fork_of_an_imported_database_reads_every_inherited_row_before_and_after_its_first_commit() {
     use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::history::ForkFrom};
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
     use crate::test_support::CHILD;
 
     let (_source_cell, image, _) = source().await;
@@ -1521,7 +1522,7 @@ async fn restore_unwoken_fork(
     use rtdb_log::physical::{Next, SealEnvelope, Sealed};
     use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::history::ForkFrom};
     use rtdb_history::lineage::restore::RestoreScopeChange;
-    use rtdb_value::coord::TerminalCut;
+    use rtdb_storage_encoding::coord::TerminalCut;
     use crate::recovery::Won;
     use crate::test_support::CHILD;
 

@@ -1,6 +1,6 @@
 //! Where a typed row lies (SHARD-v2): the one placer, table-aware.
 //!
-//! A typed row's key carries its logical place (`rtdb_value::place::row_key`), and a table declared with `partition_by` is
+//! A typed row's key carries its logical place (`rtdb_storage_encoding::row_key::row_key`), and a table declared with `partition_by` is
 //! placed by that place: the catalog holds `Declaration::Place(PartitionBy { column: KEY_PREFIX_COLUMN })` for it and for each of its
 //! index tables, the same declaration SQL `PARTITION BY` makes, and a row's physical [`Place`] is the one
 //! `LineageKeys::place_of` gives that class for the logical place's bytes. A table with no declaration stays at `Home`,
@@ -10,7 +10,7 @@
 //! bytes of its own keyed digest. A derived entry (an index entry, a deadline slot, a witness row) lies at its
 //! base row's cell, never at the hash of its own key, so a write after a split is not an Xact merely because of its derived
 //! entries: every consumer asks [`Locator::cell`] or [`declared_cell`], the one placer, for the base row's key. A derived
-//! row that has an iid of its own builds it with [`rtdb_value::id::Iid::derived`], the base row's `iid[0..8]` then eight
+//! row that has an iid of its own builds it with [`rtdb_storage_encoding::id::Iid::derived`], the base row's `iid[0..8]` then eight
 //! bytes of its own digest, so routing by the iid reaches the base row's owner.
 //!
 //! Every consumer that follows a typed row's logical place across ownership moves locates it here: the routers, the
@@ -19,10 +19,8 @@
 
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_fold_persisted::live::sql_place;
-use rtdb_value::{
-    error::{Anomaly, Result},
-    id::{EntityId, Iid, KEY_PREFIX_COLUMN, Place, PlacementClass, RowIids, TableRef},
-};
+use rtdb_storage_encoding::id::{Iid, KEY_PREFIX_COLUMN, Place, PlacementClass, RowIids};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}};
 use rtdb_domain::cell::Cell;
 
 use rtdb_fold_persisted::head::HeadState;
@@ -55,7 +53,7 @@ pub fn declared_place(head: &HeadState, table: &TableRef, name: &[u8]) -> Place 
 
 /// The cell of a typed storage key under an explicitly chosen placement declaration.
 pub(crate) fn cell_for_key(keys: &LineageKeys, class: &PlacementClass, table: &TableRef, key: &[u8]) -> Cell {
-    let Some((name, _)) = rtdb_value::place::split_key(key) else { return Cell::Home; };
+    let Some((name, _)) = rtdb_storage_encoding::row_key::split_key(key) else { return Cell::Home; };
     cell_in(keys, table, place_in(keys, class, &name), key)
 }
 
@@ -72,7 +70,7 @@ pub fn cell_in(keys: &LineageKeys, table: &TableRef, place: Place, key: &[u8]) -
 /// coordinate. A key that names no place lies at `Home`. A derived entry of the row lies at this cell too.
 pub fn declared_cell(head: &HeadState, table: &TableRef, key: &[u8]) -> Cell {
     let snapshot = head.snapshot();
-    match rtdb_value::place::split_key(key) {
+    match rtdb_storage_encoding::row_key::split_key(key) {
         Some((name, _)) => cell_in(snapshot.lineage_keys(), table, declared_place(head, table, &name), key),
         None => Cell::Home,
     }
@@ -82,7 +80,7 @@ pub fn declared_cell(head: &HeadState, table: &TableRef, key: &[u8]) -> Cell {
 /// This derives a route for the storage key even if the row has never been written.
 pub fn place_row(head: &HeadState, table: &rtdb_typed_model::model::TableName, key: &[u8]) -> Result<Cell> {
     use rtdb_typed_model::model::MAX_KEY_BYTES;
-    if !step::key_fits(rtdb_value::place::split_key(key).map(|(place, id)| (place.len(), id.len())), MAX_KEY_BYTES) {
+    if !step::key_fits(rtdb_storage_encoding::row_key::split_key(key).map(|(place, id)| (place.len(), id.len())), MAX_KEY_BYTES) {
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "A typed storage key requires a place and an id"));
     }
     let table = table.table_ref();
@@ -101,7 +99,7 @@ pub fn place_row(head: &HeadState, table: &rtdb_typed_model::model::TableName, k
 /// Refuses [`PLACEMENT_LOCALITY`](rtdb_fold_persisted::errors::PLACEMENT_LOCALITY) a placed table's key that names no place.
 pub fn row_iid(keys: &LineageKeys, class: &PlacementClass, table: &TableRef, key: &[u8]) -> Result<Iid> {
     let id = EntityId::Binary(key.to_vec());
-    let locality = rtdb_value::place::split_key(key).map(|(place, _)| EntityId::Binary(place.to_vec()));
+    let locality = rtdb_storage_encoding::row_key::split_key(key).map(|(place, _)| EntityId::Binary(place.to_vec()));
     RowIids::new(keys.table(table), class.clone()).of(&id, locality.as_ref()).ok_or_else(|| Anomaly::from_code(
         rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, format!("A row of {table} keyed without a place cannot be located"),
     ))
@@ -123,7 +121,7 @@ impl Locator {
     /// The cell of the row stored at `key` of `table`, at the place this placer gives its key's logical place: the cell its
     /// derived entries lie at too (SHARD-v2 R57 §1). A key that names no place lies at `Home`.
     pub fn cell(&self, table: &TableRef, key: &[u8]) -> Cell {
-        match rtdb_value::place::split_key(key) {
+        match rtdb_storage_encoding::row_key::split_key(key) {
             Some((name, _)) => cell_in(self.head.snapshot().lineage_keys(), table, self.place(table, &name), key),
             None => Cell::Home,
         }
@@ -174,12 +172,12 @@ mod tests {
         let keys = LineageKeys::derive(&KEYS_SECRET).unwrap();
         let table = TableRef::new("app", "items");
         let class = PlacementClass::PartitionBy { column: KEY_PREFIX_COLUMN.into() };
-        let key = rtdb_value::place::row_key(b"alpha", b"r1");
+        let key = rtdb_storage_encoding::row_key::row_key(b"alpha", b"r1");
         let iid = row_iid(&keys, &class, &table, &key).unwrap();
         let Place::At(prefix) = place_in(&keys, &class, b"alpha") else { panic!("a placed table lies at a prefix") };
         assert_eq!(iid.0[..4], prefix);
         assert_eq!(row_iid(&keys, &PlacementClass::Home, &table, &key).unwrap(), keys.table(&table).of(&EntityId::Binary(key.clone())));
-        let other = rtdb_value::place::row_key(b"beta", b"r1");
+        let other = rtdb_storage_encoding::row_key::row_key(b"beta", b"r1");
         assert_ne!(row_iid(&keys, &class, &table, &other).unwrap().0[..4], prefix);
     }
 
@@ -239,13 +237,13 @@ mod tests {
         let keys = LineageKeys::derive(&KEYS_SECRET).unwrap();
         let table = TableRef::new("app", "items");
         let class = PlacementClass::PartitionBy { column: KEY_PREFIX_COLUMN.into() };
-        let key = rtdb_value::place::row_key(b"alpha", b"r1");
+        let key = rtdb_storage_encoding::row_key::row_key(b"alpha", b"r1");
         let iid = row_iid(&keys, &class, &table, &key).unwrap();
         let place = place_in(&keys, &class, b"alpha");
         assert_eq!(cell_in(&keys, &table, place, &key), Cell::At(iid.cell()), "the cell is the iid's first eight bytes");
         assert_eq!(Cell::of(place, &iid), cell_in(&keys, &table, place, &key));
         assert_eq!(cell_in(&keys, &table, Place::Home, &key), Cell::Home);
-        let other = rtdb_value::place::row_key(b"alpha", b"r2");
+        let other = rtdb_storage_encoding::row_key::row_key(b"alpha", b"r2");
         assert_eq!(cell_in(&keys, &table, place, &other).place(), place, "two rows of a place lie in its cells");
         assert_ne!(cell_in(&keys, &table, place, &other), cell_in(&keys, &table, place, &key), "and, by their digests, at their own");
         let held = Iid::derived(&iid, &[7; 12]);

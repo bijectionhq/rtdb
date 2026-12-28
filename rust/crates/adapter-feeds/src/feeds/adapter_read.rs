@@ -48,7 +48,7 @@ use rtdb_typed_engine::{
     recorded_answer::RecordedAnswer,
     storage::{DirectAnswer, DirectRead, Evaluated, Redemption, TypedBatch, TypedReadView, TypedStoragePort},
 };
-use {rtdb_value::{coord::{Cut as Basis, TimedCut as Cut}, error::{Anomaly, Result}, id::{EntityId, Iid, Place, TableRef, TypedRange}, index_key::{KeyRange, KeyRanges, ordered_place, prefix_range}, place::{row_key, split_key}, time::{EventHeader, EventOp}, value::Value}, rtdb_domain::scope::{ScopeFilter, RowAccess, ScopeTagColumn}};
+use {rtdb_storage_encoding::{coord::{Cut as Basis, TimedCut as Cut}, id::{Iid, Place}, index_key::{KeyRange, KeyRanges, ordered_component, prefix_range}, row_key::{row_key, split_key}, time::{EventHeader, EventOp}}, rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef, TypedRange}, value::Value}, rtdb_domain::scope::{ScopeFilter, RowAccess, ScopeTagColumn}};
 
 use crate::feeds::{AdapterChanges, AdapterChangesRequest, adapter_read_step};
 
@@ -1055,7 +1055,7 @@ impl SectionSource for DurableSections<'_> {
         })
     }
 
-    fn applied_version(&self) -> Option<rtdb_value::coord::Version> { Some(self.head.cut().basis.version()) }
+    fn applied_version(&self) -> Option<rtdb_storage_encoding::coord::Version> { Some(self.head.cut().basis.version()) }
 
     fn visibility_column(&self, table: &TableRef) -> Option<&str> {
         scope_column_at_cut(self.head, table, self.cut.basis).map(|visibility| visibility.column.as_str())
@@ -1401,7 +1401,7 @@ impl DurableSnapshotStats<'_> {
                 snapshot.trie_catalog().iter_tries(table_ref).any(|trie| {
                     trie.may_contain_units(
                         table_ref,
-                        erasures.closed_units().map(rtdb_value::key_id::KeyId),
+                        erasures.closed_units().map(rtdb_storage_encoding::key_id::KeyId),
                     )
                     .unwrap_or(true)
                 })
@@ -1430,7 +1430,7 @@ impl DurableSnapshotStats<'_> {
             adapter_read_step::HllDistinctGate::Estimate => {}
         }
         let bytes = sketches.get(column)?;
-        let est = rtdb_value::hll::Hll::from_bytes(bytes.clone()).ok()?.estimate().round();
+        let est = rtdb_storage_encoding::hll::Hll::from_bytes(bytes.clone()).ok()?.estimate().round();
         if !est.is_finite() || est < 0.0 {
             return None;
         }
@@ -1643,7 +1643,8 @@ fn recorded_origin(own: [u8; 16], written: Option<Basis>, header: EventHeader) -
 #[cfg(test)]
 #[test]
 fn read_origin_uses_the_recorded_version_of_a_tied_row() {
-    use rtdb_value::{position::TxId, time::{EventPosition, Interval}};
+    use rtdb_storage_encoding::{position::TxId, time::EventPosition};
+    use rtdb_value::time::Interval;
 
     let own = [1; 16];
     let event = |version| EventHeader {
@@ -2683,7 +2684,7 @@ pub fn decode_wire_batch_to_rows(
         let valid = decode_wire_valid_time(vfrom, vto, i)?;
         let columns = decode_wire_row_columns(def, batch, i)?;
         let origin = decode_wire_origin(origins.value(i), origin_dbs, i)?;
-        let (place, id) = ids.is_valid(i).then(|| ids.value(i)).and_then(rtdb_value::place::split_key).ok_or_else(bad)?;
+        let (place, id) = ids.is_valid(i).then(|| ids.value(i)).and_then(rtdb_storage_encoding::row_key::split_key).ok_or_else(bad)?;
         rows.push((
             Row {
                 id: id.to_vec(),
@@ -2764,9 +2765,9 @@ fn table_has_any_units(head: &CapturedHead, table: &TableName) -> bool {
             .any(|trie| !trie.metadata.as_ref().is_some_and(|m| m.row_count == Some(0)))
 }
 
-fn ordered_field_to_typed_value(field: rtdb_value::index_key::OrderedField) -> rtdb_typed_model::model::Value {
+fn ordered_field_to_typed_value(field: rtdb_storage_encoding::index_key::OrderedField) -> rtdb_typed_model::model::Value {
     use rtdb_typed_model::model::{F64, Value as TV};
-    use rtdb_value::index_key::OrderedField;
+    use rtdb_storage_encoding::index_key::OrderedField;
     match field {
         OrderedField::Null => TV::Null,
         OrderedField::Bool(v) => TV::Bool(v),
@@ -3208,7 +3209,7 @@ async fn count_entries(
     budget: &mut ReadBudget,
 ) -> Result<(u64, rtdb_index::section::ContributorDigest)> {
     use rtdb_index::coverage::IndexCoverageExecutor;
-    use rtdb_value::zone_label::label_mask;
+    use rtdb_storage_encoding::zone_label::label_mask;
 
     let Some((first, last)) = ranges.first().zip(ranges.last()) else {
         return Ok((0, rtdb_index::section::ContributorDigest::default()));
@@ -3284,7 +3285,7 @@ async fn place_erasure(
     erasure: &mut rtdb_typed_model::recorded_answer::AnswerErasure,
     budget: &mut ReadBudget,
 ) -> Result<u64> {
-    let range = prefix_range(ordered_place(place));
+    let range = prefix_range(ordered_component(place));
     let held = source.sections(&planned.section_key, &KeyRanges::from(&range), &[], budget).await?;
     let read = held.read();
     let mut scanned = 0;
@@ -3448,10 +3449,8 @@ mod columnar_read_tests {
         filter::{Column, Compare, Filter, Predicate, ValidSelect},
         model::{ColumnDef, ColumnType, F64, TableDef, Value as TV}, query::Projection,
     };
-    use rtdb_value::{
-        position::TxId,
-        time::{EventPosition, Interval},
-    };
+    use rtdb_storage_encoding::{position::TxId, time::EventPosition};
+    use rtdb_value::time::Interval;
 
     fn test_def() -> Defined {
         let mut def = TableDef {
@@ -3743,16 +3742,14 @@ mod columnar_read_tests {
         };
         use rtdb_typed_engine::read::ReadReport;
         use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};
-        use rtdb_value::{
+        use rtdb_storage_encoding::{
             coord::{Cut as Basis, Lsn, SpaceId, Version},
-            id::{EntityId, StatsSeed},
+            id::StatsSeed,
             object::{ObjectRef, PhysicalObjectName},
-            ordered::StructFields,
             position::{TransactionKey, TxId},
-            time::{EventPosition, Interval},
-            timestamp::Timestamp,
-            value::Value,
+            time::EventPosition,
         };
+        use rtdb_value::{id::EntityId, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value};
 
         let def = TableDef {
             table: TableName::new("app", "orders").unwrap(),
@@ -3902,7 +3899,7 @@ mod columnar_read_tests {
                 let data_unit = UnitName::new(ObjectKey::new(data_name.to_string()).unwrap()).unwrap();
                 let meta_unit = UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap();
                 let stored_data = store_backend.put_unit(&data_unit, &ARROW_FILE, data_bytes.into()).await.unwrap();
-                let stored_meta = store_backend.put_unit(&meta_unit, &rtdb_value::page_layout::FIXED, meta_bytes.into()).await.unwrap();
+                let stored_meta = store_backend.put_unit(&meta_unit, &rtdb_storage_encoding::page_layout::FIXED, meta_bytes.into()).await.unwrap();
 
                 let empty = HeadState::empty(
                     SpaceId([3; 32]),
@@ -4178,16 +4175,14 @@ mod covering_scan_tests {
     };
     use rtdb_typed_engine::read::ReadReport;
     use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};
-    use rtdb_value::{
+    use rtdb_storage_encoding::{
         coord::{Cut as Basis, Lsn, SpaceId, Version},
-        id::{EntityId, StatsSeed},
+        id::StatsSeed,
         object::{ObjectRef, PhysicalObjectName},
-        ordered::StructFields,
         position::{TransactionKey, TxId},
-        time::{EventPosition, Interval},
-        timestamp::Timestamp,
-        value::Value,
+        time::EventPosition,
     };
+    use rtdb_value::{id::EntityId, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value};
 
     /// Builds a realistic database with:
     /// - A persisted file at v2 (with its signed secondary index section advertised beside it) holding:
@@ -4383,8 +4378,8 @@ mod covering_scan_tests {
         let sec_unit = UnitName::new(ObjectKey::new(sec_name.to_string()).unwrap()).unwrap();
 
         let stored_data = store_backend.put_unit(&data_unit, &ARROW_FILE, data_bytes.into()).await.unwrap();
-        let stored_meta = store_backend.put_unit(&meta_unit, &rtdb_value::page_layout::FIXED, meta_bytes.into()).await.unwrap();
-        let stored_sec = store_backend.put_unit(&sec_unit, &rtdb_value::page_layout::FIXED, section_bytes.into()).await.unwrap();
+        let stored_meta = store_backend.put_unit(&meta_unit, &rtdb_storage_encoding::page_layout::FIXED, meta_bytes.into()).await.unwrap();
+        let stored_sec = store_backend.put_unit(&sec_unit, &rtdb_storage_encoding::page_layout::FIXED, section_bytes.into()).await.unwrap();
 
         // Live segment mutations at tx3 (ts=30):
         // - Update ord-2 (amount 200 -> 250)
@@ -4833,8 +4828,8 @@ mod covering_scan_tests {
             // Resume after the middle candidate in both directions.
             let mut resumed = proj_q.clone();
             let mut suffix = Vec::new();
-            assert!(rtdb_value::index_key::ordered_field(&TV::Int64(150).field(), &mut suffix));
-            rtdb_value::index_key::ordered_bytes(b"ord-7", &mut suffix);
+            assert!(rtdb_storage_encoding::index_key::ordered_field(&TV::Int64(150).field(), &mut suffix));
+            rtdb_storage_encoding::index_key::ordered_bytes(b"ord-7", &mut suffix);
             let section = typed_section_key(&def, "by_status_amount", 0).unwrap();
             resumed.section_after = Some(rtdb_typed_model::query::SectionCursor {
                 cut: idx_only.cut.basis,
@@ -5395,11 +5390,11 @@ mod covering_scan_tests {
             .await
             .unwrap();
         let stored_meta = store_backend
-            .put_unit(&UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap(), &rtdb_value::page_layout::FIXED, meta_bytes.into())
+            .put_unit(&UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, meta_bytes.into())
             .await
             .unwrap();
         let stored_sec = store_backend
-            .put_unit(&UnitName::new(ObjectKey::new(sec_name.to_string()).unwrap()).unwrap(), &rtdb_value::page_layout::FIXED, section_bytes.into())
+            .put_unit(&UnitName::new(ObjectKey::new(sec_name.to_string()).unwrap()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, section_bytes.into())
             .await
             .unwrap();
 
@@ -5701,11 +5696,11 @@ mod covering_scan_tests {
             .await
             .unwrap();
         let stored_meta = store_backend
-            .put_unit(&UnitName::new(meta_key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, meta_bytes.into())
+            .put_unit(&UnitName::new(meta_key.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, meta_bytes.into())
             .await
             .unwrap();
         let stored_sec = store_backend
-            .put_unit(&UnitName::new(sec_obj_key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, section_bytes.into())
+            .put_unit(&UnitName::new(sec_obj_key.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, section_bytes.into())
             .await
             .unwrap();
 
@@ -5883,7 +5878,7 @@ mod covering_scan_tests {
     #[test]
     fn durable_plan_join_order_uses_head_catalog_sketches_and_fails_closed_on_historical_or_dropped_or_temporal() {
         use rtdb_catalog::TableMeta;
-        use rtdb_value::hll::Hll;
+        use rtdb_storage_encoding::hll::Hll;
         use rtdb_typed_model::{
             algebra::{AccessPredicate, ValidTime as AlgebraValidTime},
             planning::{PhysicalStrategy, RejectedCandidate, RejectionReason, SelectionBasis}, query::equijoin::Mode,
@@ -6154,7 +6149,8 @@ mod covering_scan_tests {
         use arrow_array::Array as _;
         use rtdb_fold_persisted::persisted::{KeySeek, RowWindowAllowance, seek_projected_with_zone_map};
         use rtdb_typed_model::model::ID;
-        use rtdb_value::{id::TypedRange, place::row_key};
+        use rtdb_storage_encoding::row_key::row_key;
+        use rtdb_value::id::TypedRange;
 
         const U1_ROWS: usize = 1000;
         const U2_ROWS: usize = 1500;
@@ -6343,7 +6339,7 @@ mod covering_scan_tests {
             .await
             .unwrap();
         let stored_meta = store_backend
-            .put_unit(&UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap(), &rtdb_value::page_layout::FIXED, meta_bytes.into())
+            .put_unit(&UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, meta_bytes.into())
             .await
             .unwrap();
 
@@ -6617,7 +6613,7 @@ mod covering_scan_tests {
                             .downcast_ref::<arrow_array::BinaryArray>()
                             .unwrap();
                         for r in 0..ids.len() {
-                            collected_ids.push(rtdb_value::place::split_key(ids.value(r)).unwrap().1.to_vec());
+                            collected_ids.push(rtdb_storage_encoding::row_key::split_key(ids.value(r)).unwrap().1.to_vec());
                         }
                         col_rows.resume.clone()
                     } else {
@@ -6691,7 +6687,7 @@ mod covering_scan_tests {
             .await
             .unwrap();
         let stored_ow_meta = store_backend
-            .put_unit(&UnitName::new(ObjectKey::new(ow_meta_name.to_string()).unwrap()).unwrap(), &rtdb_value::page_layout::FIXED, ow_meta_bytes.into())
+            .put_unit(&UnitName::new(ObjectKey::new(ow_meta_name.to_string()).unwrap()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, ow_meta_bytes.into())
             .await
             .unwrap();
         let ow_descriptor = publication::File {
@@ -6803,7 +6799,7 @@ mod covering_scan_tests {
         // 5. A shared `RowWindowAllowance` that is exhausted across IID-partitioned leaf pages ends the walk after the
         //    keys it gave out.
         let prefix_lo = row_key(place, U2_PREFIX.as_bytes());
-        let prefix_hi = rtdb_value::index_key::successor(&prefix_lo);
+        let prefix_hi = rtdb_storage_encoding::index_key::successor(&prefix_lo);
         let prefix_range = TypedRange::between(&EntityId::Binary(prefix_lo), Some(&EntityId::Binary(prefix_hi))).unwrap();
         let prefix_seek = KeySeek { range: &prefix_range, reverse: false, wanted: Some(1) };
         let mut bounded = RowWindowAllowance::new(NonZeroUsize::MIN);
@@ -6965,9 +6961,9 @@ mod covering_scan_tests {
         let item_meta_key = ObjectKey::new(item_meta_name.to_string()).unwrap();
 
         let stored_def_data = store_backend.put_unit(&UnitName::new(def_data_key).unwrap(), &ARROW_FILE, def_data_bytes.into()).await.unwrap();
-        let stored_def_meta = store_backend.put_unit(&UnitName::new(def_meta_key).unwrap(), &rtdb_value::page_layout::FIXED, def_meta_bytes.into()).await.unwrap();
+        let stored_def_meta = store_backend.put_unit(&UnitName::new(def_meta_key).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, def_meta_bytes.into()).await.unwrap();
         let stored_item_data = store_backend.put_unit(&UnitName::new(item_data_key).unwrap(), &ARROW_FILE, item_data_bytes.into()).await.unwrap();
-        let stored_item_meta = store_backend.put_unit(&UnitName::new(item_meta_key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, item_meta_bytes.into()).await.unwrap();
+        let stored_item_meta = store_backend.put_unit(&UnitName::new(item_meta_key.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, item_meta_bytes.into()).await.unwrap();
 
         let empty = HeadState::empty(
             SpaceId([0x44; 32]),

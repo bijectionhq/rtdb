@@ -8,11 +8,11 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::{CatalogSnapshot, OverlaidCapture, PreparedQuery, QueryContext, QueryCursor, QueryHost, QueryOptions};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_domain::scope::DecisionScope;
+use rtdb_storage_encoding::position::TransactionKey;
 use rtdb_value::{
     error::{Anomaly, Result},
     id::{EntityId, TableRef},
     logical::TimeUnit,
-    position::TransactionKey,
     time::Interval,
     timestamp::Timestamp,
     value::Value,
@@ -253,7 +253,8 @@ pub(super) fn next_provisional_id(predecessor: Option<TransactionKey>) -> Result
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
-    use rtdb_value::{id::Iid, ordered::StructFields, position::TxId};
+    use rtdb_storage_encoding::{id::Iid, position::TxId};
+    use rtdb_value::ordered::StructFields;
     use rtdb_fold_persisted::read::over_bare_snapshot;
     use super::*;
 

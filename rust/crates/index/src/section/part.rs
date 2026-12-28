@@ -6,7 +6,8 @@
 
 use std::{collections::BTreeSet, ops::Range};
 
-use rtdb_value::{error::Result, index_key::KeyRange};
+use rtdb_storage_encoding::index_key::KeyRange;
+use rtdb_value::error::Result;
 
 use super::{
     ENTRIES_START, Restarts, ScanDirection, SECTION_FORMAT, Section, SignedEntry, corrupt,
@@ -236,7 +237,7 @@ impl SectionOutline {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::index_key::KeyRanges;
+    use rtdb_storage_encoding::index_key::KeyRanges;
 
     use super::*;
     use crate::{projection::VersionId, section::{Sign, Summary}};

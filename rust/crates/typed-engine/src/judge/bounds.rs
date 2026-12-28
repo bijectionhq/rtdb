@@ -88,7 +88,7 @@ use shifts::Shifts;
 use verdict::{Netted, earliest, gathered, netted};
 
 use crate::bound::ledger::{self, Judged, PastFull};
-use rtdb_value::{coord::{HOME_OWNER, Version}, rows::gather, tighter_limit::tighter_limit};
+use rtdb_storage_encoding::{coord::{HOME_OWNER, Version}, rows::gather, tighter_limit::tighter_limit};
 
 use super::{AtCommit, Overlay};
 use crate::submit::Predecessor;

@@ -481,10 +481,10 @@ fn enter(ended: bool, reader: bool, writes: bool) -> Result<()> {
 }
 
 /// The cut of `database` that a fragment of another node's statement reads.
-fn fragment_basis(database: &Database, fragment: &rtdb_query_scan::ScanFragment) -> Result<rtdb_value::coord::Cut> {
+fn fragment_basis(database: &Database, fragment: &rtdb_query_scan::ScanFragment) -> Result<rtdb_storage_encoding::coord::Cut> {
     let same_origin = fragment.origin.as_ref() == Some(database.fragment_origin());
     match node_step::fragment_place(same_origin, fragment.basis.tx_id.0) {
-        FragmentPlace::At(position) => Ok(rtdb_value::coord::Cut::new(database.database_id(), position)),
+        FragmentPlace::At(position) => Ok(rtdb_storage_encoding::coord::Cut::new(database.database_id(), position)),
         FragmentPlace::OtherOrigin => Err(Anomaly::from_code(crate::errors::FRAGMENT_ORIGIN, "The node's attachment under this name is another database")),
         FragmentPlace::NoPosition => Err(Anomaly::from_code(crate::errors::FRAGMENT_BASIS_POSITION, "A fragment's basis has no log position")),
     }
@@ -594,7 +594,7 @@ mod query_owner_tests {
                 &self,
                 _: &str,
                 _: &Principal,
-                _: Option<rtdb_value::coord::Cut>,
+                _: Option<rtdb_storage_encoding::coord::Cut>,
                 _: Option<&std::collections::BTreeSet<Vec<u8>>>,
                 _: &CancellationToken,
             ) -> Result<crate::OpenedStatelessRead> {

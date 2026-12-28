@@ -7,7 +7,7 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use crate::scoped_hold::{HoldFloor, ScopedHold, ScopedHoldCommand};
 #[cfg(test)]
 use crate::scoped_hold::PublicationRow;
-use {rtdb_domain::scope::ScopeGrant, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Cut as Basis}};
+use {rtdb_domain::scope::ScopeGrant, rtdb_storage_encoding::coord::Cut as Basis, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}};
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use rtdb_value::id::{EntityId, TableRef};
@@ -127,7 +127,7 @@ mod tests {
     use rtdb_value::{time::Interval, ordered::StructFields, value::Value};
 
     use super::*;
-    use rtdb_value::coord::TimedCut as Cut;
+    use rtdb_storage_encoding::coord::TimedCut as Cut;
     use rtdb_schema_vocab::SystemColumn;
     use rtdb_catalog::TableCatalog;
 

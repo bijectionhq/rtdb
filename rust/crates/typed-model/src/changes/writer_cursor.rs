@@ -5,7 +5,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 
 /// A hosted feed's exclusive cursor in the writer's signed receipt order.
 #[derive(Clone, Copy)]

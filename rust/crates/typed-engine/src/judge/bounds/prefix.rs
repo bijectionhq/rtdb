@@ -1,7 +1,7 @@
 //! The first ordered debit of one group that its opening exposure cannot carry.
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::algebra::cut;
+use rtdb_storage_encoding::algebra::cut;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

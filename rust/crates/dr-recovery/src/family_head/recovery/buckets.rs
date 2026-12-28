@@ -9,11 +9,8 @@
 
 use std::{num::NonZeroU64, sync::Arc};
 
-use rtdb_value::{
-    coord::SpaceId,
-    error::Result,
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::coord::SpaceId;
+use rtdb_value::{error::Result, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -181,7 +178,7 @@ mod tests {
         use crate::family_head::recovery::cell::keeper_rounds::round_at;
         let schedule = schedule();
         let bucket = schedule.covering(Uuid::from_u128(1), Uuid::from_u128(2), Timestamp(0)).unwrap();
-        let live = LiveBucket { bucket, window: schedule.window(), restorable_floor: rtdb_value::coord::Version(0) };
+        let live = LiveBucket { bucket, window: schedule.window(), restorable_floor: rtdb_storage_encoding::coord::Version(0) };
         assert!(ExpiredBucket::of(&live, round_at(39)).is_none());
         assert!(ExpiredBucket::of(&live, round_at(40)).is_some());
         let straddling = logkeeper_law::quorum_online_bounds(
@@ -234,7 +231,7 @@ mod tests {
     #[test]
     fn bucket_generations_live_outside_the_token_key_series() {
         let generation = Generation { database: Uuid::from_u128(1), number: 1 };
-        let catalog = SpaceId::catalog(rtdb_value::coord::DatabaseId(generation.database.into_bytes()));
+        let catalog = SpaceId::catalog(rtdb_storage_encoding::coord::DatabaseId(generation.database.into_bytes()));
         assert_eq!(generation_name(generation).series, KeySeries::RecoveryBuckets);
         assert_ne!(generation_name(generation).space, catalog);
         assert_ne!(generation_name(generation).space, generation_name(Generation { database: Uuid::from_u128(2), number: 1 }).space);

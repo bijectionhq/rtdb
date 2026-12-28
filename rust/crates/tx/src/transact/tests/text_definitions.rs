@@ -8,7 +8,8 @@ use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value as Typed},
     submit::{Mutation, PutRow, Term},
 };
-use rtdb_value::{error::OutcomeEffect, logical::ScalarType, schema::Schema};
+use rtdb_storage_encoding::schema::Schema;
+use rtdb_value::{error::OutcomeEffect, logical::ScalarType};
 
 use super::*;
 

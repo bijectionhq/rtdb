@@ -7,14 +7,14 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_format::key_bound::precedes;
-use rtdb_value::near_list;
+use rtdb_storage_encoding::near_list;
 
 #[cfg(verus_keep_ghost)]
 use super::waiting::{comes, comes_before_what_does_not};
 #[cfg(verus_keep_ghost)]
 use rtdb_format::key_bound::end_of;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{lex, near_list::{leads, one_then, orders, tie, Ahead}};
+use {rtdb_storage_encoding::near_list::{leads, one_then, orders, tie, Ahead}, rtdb_value::lex};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

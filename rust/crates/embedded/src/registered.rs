@@ -14,7 +14,8 @@ use rtdb_typed_memory::{
     memory::{CollectionPace, MemoryDatabase, RetentionPolicy, family::ManagedFamilies},
 };
 use rtdb_typed_model::purge::ErasureState;
-use rtdb_value::{coord::{TimedCut, Version}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{TimedCut, Version};
+use rtdb_value::timestamp::Timestamp;
 use zeroize::Zeroizing;
 
 use crate::maintenance::{Failure, Maintenance, Probe};

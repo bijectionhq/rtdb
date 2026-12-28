@@ -3,10 +3,8 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::PreparedSql;
 use rtdb_query::{CatalogSnapshot, MemoryDatabase, QueryContext, QueryOptions};
 use rtdb_tx_contract::values::{SqlArguments, TxOp};
-use rtdb_value::{
-    id::TableRef, ordered::StructFields, position::{TransactionKey, TxId},
-    time::Interval, timestamp::Timestamp, value::Value,
-};
+use rtdb_storage_encoding::position::{TransactionKey, TxId};
+use rtdb_value::{id::TableRef, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 #[test]

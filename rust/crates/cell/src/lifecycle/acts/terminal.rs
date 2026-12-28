@@ -8,7 +8,7 @@ use rtdb_erase_ledger::failed_read::FailedRead;
 use rtdb_cell_registers::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_store::register::{CasOutcome, Tagged};
-use rtdb_value::counter::next_u64;
+use rtdb_storage_encoding::counter::next_u64;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
 use super::*;

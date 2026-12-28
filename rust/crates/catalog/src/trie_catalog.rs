@@ -3,11 +3,12 @@ use std::{collections::{BTreeMap, btree_map::Entry}, sync::Arc};
 use rtdb_format::{IidPrefixRange, run_index::RunIndexRef, trie::proto as trie_pb};
 use crate::{fork_cap::ForkCap, proto as catalog_pb, trie_catalog_step};
 use rtdb_format::{derived::OwnerView, table_keys::TrieKey};
-use rtdb_value::object::published_object_key;
+use rtdb_storage_encoding::object::published_object_key;
 use rtdb_store::ExpectedObject;
 use rtdb_blob::key::ObjectKey;
-use rtdb_value::object::ObjectName;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
+use rtdb_storage_encoding::object::ObjectName;
+use rtdb_storage_encoding::{coord::Version, id::Iid};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 impl ForkCap {
     /// The valid-time window `[Timestamp::MIN, valid_time]` admitted by this cap, if bitemporally capped.
@@ -18,9 +19,9 @@ impl ForkCap {
 
     /// The valid time this cap leaves an inherited row, or `None` where it hides the row ([`Self::leaves`]).
     #[allow(clippy::expect_used, reason = "`leaves` answers ordered bounds, and an error taken for `None` would hide a row.")]
-    fn left_of(self, header: &rtdb_value::time::EventHeader) -> Option<rtdb_value::time::Interval> {
+    fn left_of(self, header: &rtdb_storage_encoding::time::EventHeader) -> Option<rtdb_value::time::Interval> {
         let position = header.position.and_then(|position| u64::try_from(position.transaction.0).ok());
-        let erase = header.op == rtdb_value::time::EventOp::Erase;
+        let erase = header.op == rtdb_storage_encoding::time::EventOp::Erase;
         let valid = header.valid_time;
         let (lower, upper) = self.leaves(erase, header.system_from, position, valid.lower().0, valid.upper().0)?;
         Some(rtdb_value::time::Interval::from_micros(lower, upper).expect("a clipped interval keeps its order"))
@@ -28,7 +29,7 @@ impl ForkCap {
 
     /// Clips an inherited event header against this cap's `(valid_time, system_time)` coordinates, returning `None`
     /// when hidden. Ancestral erases pass through unclipped.
-    pub fn clip_header(self, mut header: rtdb_value::time::EventHeader) -> Option<rtdb_value::time::EventHeader> {
+    pub fn clip_header(self, mut header: rtdb_storage_encoding::time::EventHeader) -> Option<rtdb_storage_encoding::time::EventHeader> {
         header.valid_time = self.left_of(&header)?;
         Some(header)
     }
@@ -48,7 +49,7 @@ impl ForkCap {
     }
 
     /// An ancestral erase still applies through a fork or restore.
-    pub fn hides(self, header: &rtdb_value::time::EventHeader) -> bool { self.left_of(header).is_none() }
+    pub fn hides(self, header: &rtdb_storage_encoding::time::EventHeader) -> bool { self.left_of(header).is_none() }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -384,7 +385,7 @@ impl CatalogTrie {
 
     pub(crate) fn unit_filter(&self) -> Option<&[u8]> { self.unit_filter.as_deref() }
 
-    pub fn may_contain_units(&self, table: &TableRef, units: impl IntoIterator<Item = rtdb_value::key_id::KeyId>) -> Result<bool> {
+    pub fn may_contain_units(&self, table: &TableRef, units: impl IntoIterator<Item = rtdb_storage_encoding::key_id::KeyId>) -> Result<bool> {
         let filter = self.unit_filter.as_deref();
         super::unit_filter::may_contain_units(filter, units)
     }
@@ -413,10 +414,10 @@ impl CatalogTrie {
     }
 
     /// Whether a read of this trie skips `header`: an assertion above the fork's cap, whose erases still reach the fork.
-    pub fn hides(&self, header: &rtdb_value::time::EventHeader) -> bool { self.fork_cap.is_some_and(|cap| cap.hides(header)) }
+    pub fn hides(&self, header: &rtdb_storage_encoding::time::EventHeader) -> bool { self.fork_cap.is_some_and(|cap| cap.hides(header)) }
 
     /// Clips `header` under this trie's bitemporal fork cap, returning `None` if hidden.
-    pub fn clip_header(&self, header: rtdb_value::time::EventHeader) -> Option<rtdb_value::time::EventHeader> {
+    pub fn clip_header(&self, header: rtdb_storage_encoding::time::EventHeader) -> Option<rtdb_storage_encoding::time::EventHeader> {
         match self.fork_cap {
             Some(cap) => cap.clip_header(header),
             None => Some(header),
@@ -771,8 +772,8 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crat
 
 #[cfg(test)]
 mod published_tests {
-    use rtdb_value::object::PhysicalObjectName;
-    use rtdb_value::object::ObjectName;
+    use rtdb_storage_encoding::object::PhysicalObjectName;
+    use rtdb_storage_encoding::object::ObjectName;
 
     use super::*;
 
@@ -857,7 +858,8 @@ mod restoring_tests {
 
     #[test]
     fn bitemporal_fork_cap_hides_and_clips_parent_events_on_both_axes_while_preserving_erases() {
-        use rtdb_value::{id::Iid, position::TxId, time::{EventHeader, EventOp, EventPosition, Interval}};
+        use rtdb_storage_encoding::{id::Iid, position::TxId, time::{EventHeader, EventOp, EventPosition}};
+        use rtdb_value::time::Interval;
 
         let cap = ForkCap { at: 10, position: 5, system_time: Timestamp(100), valid_time: Some(Timestamp(500)) };
         let header = |sys, pos, vt_lo, vt_hi, op| EventHeader {

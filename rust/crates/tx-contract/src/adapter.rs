@@ -37,7 +37,7 @@ pub struct AdapterSubmitOptions {
     pub serving_scope: Option<SubmitScope>,
     pub require_dedicated_turn: bool,
     pub span: bool,
-    pub basis_generation: Option<rtdb_value::coord::SpeculativeGeneration>,
+    pub basis_generation: Option<rtdb_storage_encoding::coord::SpeculativeGeneration>,
     /// The authenticated stable actor that owns the submission's named fence lineage and the counters it adds to; never a
     /// request field.
     pub fence_actor: Option<rtdb_typed_model::fence::FenceActor>,
@@ -46,7 +46,7 @@ pub struct AdapterSubmitOptions {
     pub versions: Option<VersionExpectation>,
     /// The digest of the wire request (`rtdb_adapter_api::evidence::request`). With one, the recorded decision signs a
     /// commitment that a reply can open. An in-process caller has no wire request and gets no such evidence.
-    pub request: Option<rtdb_value::hash::Digest>,
+    pub request: Option<rtdb_storage_encoding::hash::Digest>,
     /// Set once the writer decides an append of this submit.
     pub append: AppendMark,
 }

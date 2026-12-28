@@ -12,7 +12,7 @@ use rtdb_typed_memory::{
     },
     memory::{MemoryDatabase, MemoryRead, ReadOptions},
 };
-use {rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, hash::Digest, timestamp::Timestamp}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
+use {rtdb_storage_encoding::{coord::{TimedCut, Version}, hash::Digest}, rtdb_value::{error::Anomaly, timestamp::Timestamp}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
 

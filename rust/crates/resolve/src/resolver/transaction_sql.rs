@@ -6,7 +6,8 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use rtdb_columnar::{ColumnReader, FundedBatch, documents::{ArrowDocuments, DocumentBuilder, Documents}};
 use rtdb_tx_contract::{values::{SqlArguments, SqlBinding, BoundArgumentRow}, returned_rows::ReturnedRows};
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 use crate::lower::dml::{self, Lowered, RowKind, RowWrite};
 use rtdb_plan::{Ddl, RecordFields};
@@ -302,7 +303,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         match ddl {
             Ddl::CreateTable { table, columns, primary_key, placement } => {
                 let table = table.table;
-                for (name, _) in &columns { rtdb_value::key_id::require_application_column(name)?; }
+                for (name, _) in &columns { rtdb_storage_encoding::key_id::require_application_column(name)?; }
                 self.writes.declare_table(table.clone(), columns.iter().map(|(name, _)| name.clone()))?;
                 self.writes.buffer.create_sql_table(&table, &columns, primary_key, placement)
             }

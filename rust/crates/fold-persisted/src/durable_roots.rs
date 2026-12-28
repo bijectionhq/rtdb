@@ -93,8 +93,9 @@ use rtdb_log::physical::{Checkpoint, Digest32, Lsn, SealedCut, digest_eq, root_d
 use rtdb_log::{RootBasis, Witnessed};
 use rtdb_reclaim_ledger::collection::RootRegister;
 use rtdb_value::codec::{CanonicalCodec as _, image};
-use rtdb_value::{byte_reader::Reader, schema::Schema as _};
-use {rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_value::hash::Digest, rtdb_catalog::publish::RootPublish};
+use rtdb_storage_encoding::schema::Schema as _;
+use rtdb_value::byte_reader::Reader;
+use {rtdb_storage_encoding::coord::Version, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::hash::Digest, rtdb_catalog::publish::RootPublish};
 use rtdb_dr_recovery::family_head::recovery::{
     family_state::FamilyEraseEffect, image::{AppliedClosure, CertifiedImage, ImageBinding},
 };
@@ -250,8 +251,8 @@ impl ForkRoot {
 
     /// The position that the catalog the child opens is named at. An inherited catalog is the parent's, at the parent's
     /// position. A projected one is the child's own and stands where its log begins, below every root that the child cuts.
-    pub fn catalog_at(&self) -> rtdb_value::coord::Lsn {
-        rtdb_value::coord::Lsn(durable_roots_w40_step::catalog_place(false, self.shared.is_some(), self.at))
+    pub fn catalog_at(&self) -> rtdb_storage_encoding::coord::Lsn {
+        rtdb_storage_encoding::coord::Lsn(durable_roots_w40_step::catalog_place(false, self.shared.is_some(), self.at))
     }
 
     /// The parent system time the child reads its inherited root as of, within the cap its basis names.
@@ -300,8 +301,8 @@ impl ForkRoot {
         }
     }
 
-    pub fn catalog_root(&self) -> rtdb_value::object::ObjectRef {
-        rtdb_value::object::ObjectRef {
+    pub fn catalog_root(&self) -> rtdb_storage_encoding::object::ObjectRef {
+        rtdb_storage_encoding::object::ObjectRef {
             name: rtdb_catalog::page_names::root_name(rtdb_catalog::page_names::database_id(self.catalog_owner()), self.catalog_at()),
             digest: self.shared.as_ref().map(|image| image.digest).unwrap_or(self.root),
         }
@@ -347,7 +348,7 @@ impl ImportedRoot {
     }
 
     /// The top page of the imported catalog, named for its owner at position zero.
-    pub fn catalog_root(&self) -> rtdb_value::object::ObjectRef {
+    pub fn catalog_root(&self) -> rtdb_storage_encoding::object::ObjectRef {
         crate::catalog::roots::root(self.owner, &self.root_publish)
     }
 
@@ -408,8 +409,8 @@ impl ImportedRoot {
         let binding = ImageBinding {
             source, lineage: Uuid::from_bytes(head.lineage), certificate_digest: head.certificate_digest, base_digest: head.base_digest,
             position: head.position,
-            cut: rtdb_value::coord::TimedCut {
-                basis: rtdb_value::coord::Cut::new(head.source, head.version), system_time: Timestamp(head.system_time),
+            cut: rtdb_storage_encoding::coord::TimedCut {
+                basis: rtdb_storage_encoding::coord::Cut::new(head.source, head.version), system_time: Timestamp(head.system_time),
             },
         };
         let lost = match head.lost {
@@ -2281,7 +2282,7 @@ pub(crate) mod tests {
 
     fn root_publish(through: u64) -> RootPublish {
         RootPublish {
-            frontier: Version(through), through: rtdb_value::coord::Lsn(through), root: [3; 32], chain: [4; 32], fold: [5; 32],
+            frontier: Version(through), through: rtdb_storage_encoding::coord::Lsn(through), root: [3; 32], chain: [4; 32], fold: [5; 32],
             t_through: Timestamp(17),
             reader_lease_floor: rtdb_value::timestamp::Timestamp::MIN,
             writer_history_floor: 0,
@@ -2703,7 +2704,8 @@ pub(crate) mod tests {
             use crate::durable_roots::{ColdRoot, ForkCut, ForkRoot, RootBasis, RootRef, publication, put_birth_root};
             use rtdb_unit_store::lineage;
             use rtdb_reclaim_ledger::collection::CollectionRecords;
-            use rtdb_value::{coord::Version, timestamp::Timestamp};
+            use rtdb_storage_encoding::coord::Version;
+            use rtdb_value::timestamp::Timestamp;
 
             let [parent, child, successor] = [1, 2, 3].map(Uuid::from_u128);
             let log = new_log(parent);
@@ -2718,7 +2720,7 @@ pub(crate) mod tests {
             writer.send(Lsn(1), (0..physical.0).map(|_| Record::new(Bytes::from_static(b"record"), [0; 32])).collect())
                 .unwrap().await.unwrap();
             let published = rtdb_catalog::publish::RootPublish {
-                frontier: version, through: rtdb_value::coord::Lsn(physical.0), root: [3; 32],
+                frontier: version, through: rtdb_storage_encoding::coord::Lsn(physical.0), root: [3; 32],
                 chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
                 reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
             };
@@ -2751,7 +2753,7 @@ pub(crate) mod tests {
             let first = fork.birth_address().unwrap();
             assert_eq!(first, fork.line().unwrap().address(Lsn(1)).unwrap());
             assert_eq!(first.version, Version(version.0 + 1), "the first version of the child is above every version that it inherits");
-            assert_eq!(fork.catalog_at(), rtdb_value::coord::Lsn(physical.0), "the catalog it reads is still the parent's");
+            assert_eq!(fork.catalog_at(), rtdb_storage_encoding::coord::Lsn(physical.0), "the catalog it reads is still the parent's");
             put_birth_root(store.as_ref(), child, &head, None).await.unwrap();
             assert_eq!(lineage::child_birth(store.as_ref(), parent, child).await.unwrap(),
                 lineage::ChildBirth::Forked { at: version.0, as_of: None });
@@ -2800,7 +2802,7 @@ pub(crate) mod tests {
             RootRef {
                 history: Default::default(),
                 root_publish: rtdb_catalog::publish::RootPublish {
-                    frontier: rtdb_value::coord::Version(through), through: rtdb_value::coord::Lsn(through), root: [digest; 32],
+                    frontier: rtdb_storage_encoding::coord::Version(through), through: rtdb_storage_encoding::coord::Lsn(through), root: [digest; 32],
                     chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
                     reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
                 },
@@ -3312,7 +3314,7 @@ pub(crate) mod tests {
             let exact = root_at(4, 3);
             let checkpoint = certified(writer.as_ref(), &exact);
             let mut older = exact.clone();
-            older.root_publish.through = rtdb_value::coord::Lsn(3);
+            older.root_publish.through = rtdb_storage_encoding::coord::Lsn(3);
             let other = certified(writer.as_ref(), &older);
             publication::put_unstaged_root(&store, db, 1, &exact, checkpoint.clone()).await.unwrap();
             publication::put_unstaged_root(&store, db, 2, &older, other.clone()).await.unwrap();
@@ -3341,7 +3343,7 @@ pub(crate) mod tests {
             let db = Uuid::from_u128(1);
             let (store, _, writer) = seven_records(db).await;
             let mut root = root_at(7, 3);
-            root.root_publish.through = rtdb_value::coord::Lsn(6);
+            root.root_publish.through = rtdb_storage_encoding::coord::Lsn(6);
             let checkpoint = certified(writer.as_ref(), &root);
             publication::put_unstaged_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
             assert!(register_woken_root(&store, db, AppendAuthority::fixture(2), &checkpoint).await.is_err());
@@ -3600,11 +3602,11 @@ pub(crate) mod tests {
     }
 
     fn imported() -> ImportedRoot {
-        let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(*SOURCE.as_bytes(), 9), system_time: Timestamp(17) };
+        let cut = rtdb_storage_encoding::coord::TimedCut { basis: rtdb_storage_encoding::coord::Cut::new(*SOURCE.as_bytes(), 9), system_time: Timestamp(17) };
         let binding = ImageBinding {
             source: SOURCE, lineage: FOUNDER, certificate_digest: [6; 32], base_digest: [7; 32], position: 12, cut,
         };
-        let root_publish = RootPublish { frontier: Version(9), through: rtdb_value::coord::Lsn(0), ..root_publish(0) };
+        let root_publish = RootPublish { frontier: Version(9), through: rtdb_storage_encoding::coord::Lsn(0), ..root_publish(0) };
         ImportedRoot { owner: REPLACEMENT, terms: terms(), lost: None, binding, root_publish, owed: Vec::new(), custody_edep: None, witnessed_floor: None }
     }
 
@@ -3718,7 +3720,7 @@ pub(crate) mod tests {
     fn an_imported_root_off_its_certified_cut_is_refused() {
         let off_version = ImportedRoot { root_publish: RootPublish { frontier: Version(10), ..imported().root_publish }, ..imported() };
         let off_time = ImportedRoot { root_publish: RootPublish { t_through: Timestamp(18), ..imported().root_publish }, ..imported() };
-        let off_position = ImportedRoot { root_publish: RootPublish { through: rtdb_value::coord::Lsn(1), ..imported().root_publish }, ..imported() };
+        let off_position = ImportedRoot { root_publish: RootPublish { through: rtdb_storage_encoding::coord::Lsn(1), ..imported().root_publish }, ..imported() };
         let own_source = ImportedRoot { owner: SOURCE, ..imported() };
         for refused in [off_version, off_time, off_position, own_source] {
             assert_eq!(ColdRoot::Imported(refused).encode().unwrap_err().code, crate::errors::ROOT_MALFORMED);

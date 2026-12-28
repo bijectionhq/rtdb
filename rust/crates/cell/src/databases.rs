@@ -22,7 +22,7 @@ use rtdb_identity::network_caps::{Job, MemberDialer};
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::NodeId};
 
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 
 /// The name the node's catalog attaches a database id under, and the key `rank` orders candidates by: its simple hex.
 pub fn catalog_name(db_id: DatabaseId) -> String {

@@ -17,7 +17,7 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_index::{derive::IndexTarget, projection::{Kind, TEXT_DOCUMENT, VersionId}, router::CommittedRouter, section::{IndexDelta, SectionKey, Sign, SignedEntry, ValidSlice}};
 use rtdb_log::segment_log::RecordRoom;
 use rtdb_text_epochs::epochs::{PartitionDelta, PlaceEpochs, SourceDeltas, TextLabel, source_label_deltas};
-use {rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementClass, TableRef}, index_key::split_ordered_place, timestamp::Timestamp}, rtdb_domain::scope::ScopeTagColumn};
+use {rtdb_storage_encoding::{coord::Version, id::{Iid, PlacementClass}, index_key::split_ordered_component}, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_domain::scope::ScopeTagColumn};
 
 use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, author_forgot, forget_name_left_behind, keep_only_name, key_terms, labelled_corpus_deltas, name_left_behind, recorded_name, statistics_label, unread_statistics};
 use crate::record_effect::Effect;
@@ -142,7 +142,7 @@ struct TextTable<'a> {
     visibility: Option<ScopeTagColumn>,
     at: u64,
     time: i64,
-    cut: rtdb_value::coord::TimedCut,
+    cut: rtdb_storage_encoding::coord::TimedCut,
     floor: Version,
     events: Vec<StoredEvent>,
     written_rows: SqlRows,
@@ -787,7 +787,7 @@ fn sql_partitions<'a>(
     let mut partitions = labelled_corpus_deltas(at, time, entries.iter().copied(), labels)?;
     for entry in entries {
         let (key, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt)?;
-        let (place, rest) = split_ordered_place(key).ok_or_else(corrupt)?;
+        let (place, rest) = split_ordered_component(key).ok_or_else(corrupt)?;
         if rest.first() != Some(&TEXT_DOCUMENT) { continue; }
         let sign = match entry.sign { Sign::Plus => 1, Sign::Minus => -1 };
         let label = labels.get(&entry.version).ok_or_else(corrupt)?;
@@ -807,20 +807,14 @@ mod tests {
     use super::*;
     use rtdb_fold_persisted::index::derive::version_of;
     use rtdb_schema_vocab::index_declaration::IndexDeclaration;
-    use rtdb_value::{
-        id::EntityId,
-        ordered::StructFields,
-        position::TxId,
-        time::{EventPosition, Interval},
-        timestamp::Timestamp,
-        value::Value,
-    };
+    use rtdb_storage_encoding::{position::TxId, time::EventPosition};
+    use rtdb_value::{id::EntityId, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value};
 
     #[test]
     fn sql_text_write_evidence_replays_the_numeric_seed_and_signed_boundary_transition() -> Result<()> {
         use rtdb_fold_persisted::sections::{SqlTextWriteProjections, TextWriteProjections};
         use rtdb_text_epochs::epochs::{CorpusDelta, PartitionDelta};
-        use rtdb_value::{coord::{Cut, TimedCut}, schema::Framed};
+        use rtdb_storage_encoding::{coord::{Cut, TimedCut}, schema::Framed};
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let key = SectionKey { table: TableRef::new("public", "docs"), generation: 1, identity: [2; 32] };
@@ -869,14 +863,14 @@ mod tests {
                 ("region".into(), Value::Utf8(region.into())),
                 ("body".into(), Value::Utf8(body.into())),
                 (rtdb_schema_vocab::SystemColumn::WrittenBasis.name().into(),
-                    Value::Binary(rtdb_value::coord::Cut::new([1; 16], 1).to_bytes().to_vec())),
+                    Value::Binary(rtdb_storage_encoding::coord::Cut::new([1; 16], 1).to_bytes().to_vec())),
             ])),
         }
     }
 
     #[test]
     fn a_boundary_that_passes_reads_only_the_rows_that_it_starts_or_ends() -> Result<()> {
-        use rtdb_value::coord::{Cut, SpaceId, TimedCut};
+        use rtdb_storage_encoding::coord::{Cut, SpaceId, TimedCut};
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let table = TableRef::new("public", "docs");

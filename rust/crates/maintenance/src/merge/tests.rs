@@ -12,16 +12,17 @@ use rtdb_unit_store::artefact_io::create_file;
 use rtdb_format::event::StoredOperation;
 use rtdb_format::event::StoredEvent;
 use rtdb_format::batch::build_event_batch;
-use rtdb_value::{id::{Iid, TableRef}, time::Interval, value::Value};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::{id::TableRef, time::Interval, value::Value};
 
-fn input_name(sequence: u64) -> rtdb_value::object::ObjectName {
-    rtdb_value::object::PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x4000_8000_0000_0000_0001), sequence }.history_name()
+fn input_name(sequence: u64) -> rtdb_storage_encoding::object::ObjectName {
+    rtdb_storage_encoding::object::PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x4000_8000_0000_0000_0001), sequence }.history_name()
 }
 
 fn input_key(sequence: u64) -> ObjectKey { input_key_of(uuid::Uuid::from_u128(0x4000_8000_0000_0000_0001), sequence) }
 
 fn input_key_of(database_id: uuid::Uuid, sequence: u64) -> ObjectKey {
-    ObjectKey::new(rtdb_value::object::PhysicalObjectName { database_id, sequence }.to_string()).unwrap()
+    ObjectKey::new(rtdb_storage_encoding::object::PhysicalObjectName { database_id, sequence }.to_string()).unwrap()
 }
 
 /// `rows` as one page, whose put schema holds the columns of every put among them.
@@ -108,11 +109,11 @@ fn layout_keeps_an_unrepresentable_historical_partition_current() {
 }
 
 /// The database whose files these tests rewrite.
-const OWNER: rtdb_value::coord::DatabaseId = rtdb_value::coord::DatabaseId([1; 16]);
+const OWNER: rtdb_storage_encoding::coord::DatabaseId = rtdb_storage_encoding::coord::DatabaseId([1; 16]);
 
 #[tokio::test]
 async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<()> {
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     let memory = MemoryBudget::new(8 << 20);
     let compactor = SegmentCompactor::new(
@@ -177,7 +178,7 @@ async fn merged_receipts(rows: &[StoredEvent], floor: Option<Timestamp>) -> Resu
 /// Unrun.
 #[tokio::test]
 async fn a_merge_leaves_out_every_row_below_the_last_drop_and_an_erase_with_the_rows_it_covers() -> Result<()> {
-    use rtdb_value::{position::TxId, time::EventPosition};
+    use rtdb_storage_encoding::{position::TxId, time::EventPosition};
 
     let event = |iid: u8, transaction: i64, operation: StoredOperation| StoredEvent {
         position: Some(EventPosition { transaction: TxId(transaction), ordinal: 0 }), origin: None,
@@ -192,7 +193,7 @@ async fn a_merge_leaves_out_every_row_below_the_last_drop_and_an_erase_with_the_
     ];
     let below = |below: Option<u64>| merged_by(&rows, None, move |job| {
         job.table = TableRef::new("public", "docs");
-        job.dropped_below = below.map(|below| DroppedBelow(rtdb_value::coord::Version(below)));
+        job.dropped_below = below.map(|below| DroppedBelow(rtdb_storage_encoding::coord::Version(below)));
     });
     assert_eq!(versions(below(None).await?), [(1, 7), (1, 3), (2, 5)], "without a drop an erase stays");
     assert_eq!(versions(below(Some(5)).await?), [(1, 7), (2, 5)], "an erase in the later generation stays");
@@ -233,7 +234,7 @@ fn a_rewrite_finds_the_rows_that_lie_outside_the_bounds_of_their_leaf() -> Resul
 async fn merged_recording(
     rows: &[StoredEvent], recorded: u64, cap: Option<ForkCap>, alter: impl FnOnce(&mut CompactionJob),
 ) -> Result<Vec<StoredEvent>> {
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     let memory = MemoryBudget::new(8 << 20);
     let compactor = SegmentCompactor::new(
@@ -320,7 +321,7 @@ async fn compaction_drops_only_the_receipts_whose_key_shows_a_horizon_the_witnes
 async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpetual_receipts_stay() -> Result<()> {
     use rtdb_fold_core::erasure::LineageErasures;
     use rtdb_fold_core::temporal::time_map::{RECEIPT_KEY, RECEIPT_UNITS, receipts_table};
-    use {rtdb_value::{coord::Version, position::TxId, time::EventPosition, key_id::KeyId}, rtdb_domain::retry_identity::{BoundedIdentity, PerpetualIdentity}};
+    use {rtdb_storage_encoding::{coord::Version, position::TxId, time::EventPosition, key_id::KeyId}, rtdb_domain::retry_identity::{BoundedIdentity, PerpetualIdentity}};
 
     let memory = MemoryBudget::new(8 << 20);
     let compactor = SegmentCompactor::new(
@@ -422,7 +423,8 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
     use rtdb_fold_core::{erasure::LineageErasures, temporal::{HistoryResolver, ResolvedImage}};
     use rtdb_catalog::unit_fingerprint;
     use rtdb_fold_persisted::erasure::masked_stored_event;
-    use rtdb_value::{coord::Version, position::TxId, time::{EventPosition, TemporalBounds}, key_id::KeyId};
+    use rtdb_storage_encoding::{coord::Version, position::TxId, time::EventPosition, key_id::KeyId};
+    use rtdb_value::time::TemporalBounds;
 
     let memory = MemoryBudget::new(8 << 20);
     let compactor = SegmentCompactor::new(
@@ -515,7 +517,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
 #[tokio::test]
 async fn a_merge_sketches_no_value_of_a_row_whose_unit_is_closed() -> Result<()> {
     use rtdb_fold_core::erasure::LineageErasures;
-    use rtdb_value::{coord::Version, position::TxId, time::EventPosition, key_id::KeyId};
+    use rtdb_storage_encoding::{coord::Version, position::TxId, time::EventPosition, key_id::KeyId};
 
     let memory = MemoryBudget::new(8 << 20);
     let compactor = SegmentCompactor::new(
@@ -580,7 +582,7 @@ async fn a_merge_sketches_no_value_of_a_row_whose_unit_is_closed() -> Result<()>
 async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set() -> Result<()> {
     use rtdb_format::{bloom::BloomFilter, metadata::MetadataNode};
     use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     let memory = MemoryBudget::new(8 << 20);
     let compactor = SegmentCompactor::new(
@@ -666,7 +668,7 @@ fn a_pruning_merge_keeps_whole_only_the_rows_an_archived_run_holds_from_before_t
 
 #[tokio::test]
 async fn compaction_keeps_versions_superseded_at_the_time_floor() -> Result<()> {
-    use rtdb_value::{position::TxId, time::EventPosition};
+    use rtdb_storage_encoding::{position::TxId, time::EventPosition};
 
     let rows = versions(&[(40, StoredOperation::DELETE), (20, StoredOperation::DELETE), (10, StoredOperation::DELETE)]);
     assert_eq!(merged_under(&rows, None).await?, rows, "without a horizon every version is kept");
@@ -708,7 +710,7 @@ async fn retained_reader_and_fork_need_different_versions_across_delete_and_rein
 
 #[tokio::test]
 async fn a_capped_input_rewrite_excludes_later_versions_at_the_caps_time() -> Result<()> {
-    use rtdb_value::{position::TxId, time::EventPosition};
+    use rtdb_storage_encoding::{position::TxId, time::EventPosition};
 
     let mut rows = versions(&[(20, StoredOperation::DELETE), (20, StoredOperation::DELETE)]);
     for (row, version) in rows.iter_mut().zip([3, 2]) {
@@ -1226,7 +1228,8 @@ fn assert_decoded_metadata_eq(actual: &MetadataFile, expected: &MetadataFile) {
 
 #[test]
 fn retained_compaction_pages_match_spill_geometry_and_event_witnesses() {
-    use rtdb_value::{time::{EventOrigin, EventPosition}, logical::TimeUnit, coord::Version, position::TxId};
+    use rtdb_storage_encoding::{time::{EventOrigin, EventPosition}, coord::Version, position::TxId};
+    use rtdb_value::logical::TimeUnit;
 
     let memory = MemoryBudget::new(32 << 20);
     let config = MergeConfig { page_size: 3, ..MergeConfig::new(std::env::temp_dir()) };
@@ -1684,7 +1687,8 @@ fn normalization_splits_and_coalesces_spill_ranges_without_changing_events() {
 
 #[test]
 fn compaction_retains_the_ordered_prefix_at_a_tied_sql_time() {
-    use rtdb_value::{time::EventPosition, logical::{LogicalType, ScalarType}, position::TxId, value::Value};
+    use rtdb_storage_encoding::{time::EventPosition, position::TxId};
+    use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
     let memory = MemoryBudget::new(1 << 20);
     let events = [12, 11].map(|transaction| StoredEvent {
         position: Some(EventPosition { transaction: TxId(transaction), ordinal: 0 }),
@@ -1772,7 +1776,7 @@ fn merge_event_headers<R>(
 #[test]
 fn compaction_heap_retains_equal_time_stream_precedence() {
     let event = |entity, system, source| rtdb_format::trie::EventRow {
-        header: rtdb_value::time::EventHeader {
+        header: rtdb_storage_encoding::time::EventHeader {
             position: None,
             commit_position: 0,
             iid: Iid([entity; 16]),
@@ -1807,7 +1811,8 @@ fn compaction_heap_keeps_put_after_same_transaction_erase() {
     use rtdb_format::event::StoredOperation;
     use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_fold_core::temporal::HistoryResolver;
-    use rtdb_value::{id::EntityId, time::TemporalBounds, position::{TransactionKey, TxId}, value::Value};
+    use rtdb_storage_encoding::position::{TransactionKey, TxId};
+    use rtdb_value::{id::EntityId, time::TemporalBounds, value::Value};
 
     let table = TableRef::new("public", "docs");
     let document = |value| {
@@ -2019,7 +2024,7 @@ fn same_time_compaction_admits_the_ceiling_before_cloning_a_second_events_row() 
 #[test]
 fn compaction_emits_rtdbdir3_with_salted_zone_maps_for_places_labels_and_units() {
     use rtdb_format::zone_map::{FLAG_PLACE_LABELS, ValidTimeRange, ZoneMapDecision, ZoneMapQuery};
-    use rtdb_value::key_id::KeyId;
+    use rtdb_storage_encoding::key_id::KeyId;
 
     let memory = MemoryBudget::new(32 << 20);
     let cancellation = CancellationToken::new();
@@ -2040,7 +2045,7 @@ fn compaction_emits_rtdbdir3_with_salted_zone_maps_for_places_labels_and_units()
         system_from: Timestamp(100),
         valid_time: Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(),
         operation: StoredOperation::Put(StructFields::from([
-            ("_id".into(), Value::Binary(rtdb_value::place::row_key(place, &[iid_prefix]))),
+            ("_id".into(), Value::Binary(rtdb_storage_encoding::row_key::row_key(place, &[iid_prefix]))),
             ("_key_prefix".into(), Value::Binary(place.to_vec())),
             ("label".into(), Value::Binary(label.to_vec())),
             ("_units".into(), Value::List(vec![Value::Binary(unit.to_vec())].into())),
@@ -2145,7 +2150,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
     };
     use rtdb_format::PARQUET_FILE;
     use rtdb_format::parquet::write_parquet_file;
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     let memory = MemoryBudget::new(64 * 1024 * 1024);
     let store = rtdb_unit_store::memory::writer();
@@ -2316,7 +2321,8 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
 #[test]
 fn an_output_that_parquet_cannot_hold_is_written_warm_and_its_graduation_is_refused() {
     use crate::compact::cold_tier::{ColdTableProfile, ColdTarget, ColdTierPolicy};
-    use rtdb_value::{coord::Version, decimal_text::DecimalValue};
+    use rtdb_storage_encoding::coord::Version;
+    use rtdb_value::decimal_text::DecimalValue;
 
     let table = TableRef::new("public", "amounts");
     let (memory, cancellation, config) = (MemoryBudget::new(8 << 20), CancellationToken::new(), MergeConfig::new(std::env::temp_dir()));
@@ -2356,7 +2362,7 @@ async fn a_port_without_an_executor_runs_the_merge_on_its_caller_so_paused_timer
         AbortOutcome, BlobMeta, BlobStore, CreateOutcome, DeleteOutcome, ListContinuation, ListPage,
         NamespaceId, ReadContext, ReplaceOutcome, StagePayload, Tag, UploadToken,
     };
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
     use std::ops::Range;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
@@ -2434,7 +2440,7 @@ async fn a_port_without_an_executor_runs_the_merge_on_its_caller_so_paused_timer
     let memory = MemoryBudget::new(16 << 20);
     let mut tx = rtdb_fold_persisted::live::TransactionBuffer::new(
         state.value().snapshot(),
-        rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp(100) },
+        rtdb_storage_encoding::position::TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(1), system_time: Timestamp(100) },
         Arc::clone(&memory),
     )?;
     tx.put(
@@ -2454,8 +2460,8 @@ async fn a_port_without_an_executor_runs_the_merge_on_its_caller_so_paused_timer
     let directory = rtdb_format::page_directory::PageDirectory::capture_bytes(&data_bytes, &memory)?;
     let meta_bytes = meta_file.with_page_directory(&directory)?.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
 
-    let data_name: rtdb_value::object::PhysicalObjectName = "~objects/00000000000040008000000000000001/01".parse().unwrap();
-    let meta_name: rtdb_value::object::PhysicalObjectName = "~objects/00000000000040008000000000000001/02".parse().unwrap();
+    let data_name: rtdb_storage_encoding::object::PhysicalObjectName = "~objects/00000000000040008000000000000001/01".parse().unwrap();
+    let meta_name: rtdb_storage_encoding::object::PhysicalObjectName = "~objects/00000000000040008000000000000001/02".parse().unwrap();
     let stored_data = rtdb_unit_store::memory::put(units.writer(), &ObjectKey::new(data_name.to_string())?, &rtdb_format::ipc::pages::ARROW_FILE, data_bytes.into()).await?;
     let stored_meta = rtdb_unit_store::memory::put(units.writer(), &ObjectKey::new(meta_name.to_string())?, &rtdb_format::ipc::pages::ARROW_FILE, meta_bytes.into()).await?;
 
@@ -2482,7 +2488,7 @@ async fn a_port_without_an_executor_runs_the_merge_on_its_caller_so_paused_timer
     table_stats.insert(table.clone(), live.block_metadata(state.snapshot().stats_seed())?.0);
     let schema = state.snapshot().table_catalog().fold(&table_stats)?;
     let catalog = rtdb_fold_persisted::catalog::BoundedCatalog::empty(
-        rtdb_value::coord::SpaceId([1; 32]),
+        rtdb_storage_encoding::coord::SpaceId([1; 32]),
         schema,
         Arc::clone(units.writer()),
         state.snapshot().lineage_keys().object_names().clone(),
@@ -2583,7 +2589,7 @@ async fn stored_batches(
     use rtdb_catalog::{proto::publication, sealed_under};
     use rtdb_format::{metadata::MetadataBuilder, page_directory::PageDirectory};
     use rtdb_unit_store::unit_name::UnitName;
-    use rtdb_value::object::{PhysicalObjectName, published_object_key};
+    use rtdb_storage_encoding::object::{PhysicalObjectName, published_object_key};
 
     let dated = key.recency().is_some();
     let data = rtdb_ipc::write_file(batches[0].schema_ref(), batches, &rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
@@ -2600,8 +2606,8 @@ async fn stored_batches(
     let name = |sequence| PhysicalObjectName { database_id: database, sequence }.history_name();
     let mut objects = Vec::new();
     for (sequence, bytes, paging) in [
-        (sequence, data, &rtdb_format::ipc::pages::ARROW_FILE as &dyn rtdb_value::page_layout::Paging),
-        (sequence + 1, metadata, &rtdb_value::page_layout::FIXED),
+        (sequence, data, &rtdb_format::ipc::pages::ARROW_FILE as &dyn rtdb_storage_encoding::page_layout::Paging),
+        (sequence + 1, metadata, &rtdb_storage_encoding::page_layout::FIXED),
     ] {
         let unit = UnitName::new(ObjectKey::new(published_object_key(name(sequence))?)?)?;
         let stored = store.put_unit(&unit, paging, bytes.into()).await?;
@@ -2629,7 +2635,8 @@ impl SnapshotSource for Held {
 async fn a_merge_of_an_input_unlike_its_record_writes_nothing_and_tells_which_file_it_is() -> Result<()> {
     use rtdb_catalog::{TableCatalog, proto::publication};
     use rtdb_observe::recording::IncidentRecorder;
-    use rtdb_value::{coord::Version, error::FaultKind, position::TxId, time::EventPosition};
+    use rtdb_storage_encoding::{coord::Version, position::TxId, time::EventPosition};
+    use rtdb_value::error::FaultKind;
 
     let database = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0093);
     let units = rtdb_unit_store::memory::publisher(&rtdb_unit_store::memory::units(), rtdb_keys::names::LineageId(*database.as_bytes()));
@@ -2682,7 +2689,7 @@ async fn a_merge_of_an_input_unlike_its_record_writes_nothing_and_tells_which_fi
 #[tokio::test]
 async fn a_date_with_more_rows_than_the_target_gets_several_files_and_no_row_is_cut_in_two() -> Result<()> {
     use rtdb_catalog::{TableCatalog, TrieCatalog};
-    use rtdb_value::{coord::Version, position::TxId, time::EventPosition};
+    use rtdb_storage_encoding::{coord::Version, position::TxId, time::EventPosition};
 
     let database = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0094);
     let store = rtdb_unit_store::memory::publisher(&rtdb_unit_store::memory::units(), rtdb_keys::names::LineageId(*database.as_bytes()));
@@ -2737,7 +2744,7 @@ async fn a_merge_that_closes_a_unit_carries_no_section_that_nothing_maintains() 
         catalog::{BoundedCatalog, PageCache}, head::HeadState, history::DbHead, index::derive::version_of, live::LiveIndex,
     };
     use rtdb_index::{occupancy, section::{Section, SectionKey}};
-    use rtdb_value::{coord::{Lsn, Version}, object::ObjectRef, position::TxId, time::EventPosition, key_id::KeyId};
+    use rtdb_storage_encoding::{coord::{Lsn, Version}, object::ObjectRef, position::TxId, time::EventPosition, key_id::KeyId};
 
     let database = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0092);
     let store = rtdb_unit_store::memory::publisher(&rtdb_unit_store::memory::units(), rtdb_keys::names::LineageId(*database.as_bytes()));
@@ -2793,8 +2800,8 @@ async fn a_merge_that_closes_a_unit_carries_no_section_that_nothing_maintains() 
             .map(|section| <[u8; 32]>::try_from(section.identity.as_deref().unwrap()).unwrap()).collect::<BTreeSet<_>>();
         assert_eq!(sections, carried);
         for section in &output.sections {
-            let name: rtdb_value::object::ObjectName = section.object.as_ref().unwrap().name.clone().unwrap().try_into()?;
-            let object = ObjectKey::new(rtdb_value::object::published_object_key(name)?)?;
+            let name: rtdb_storage_encoding::object::ObjectName = section.object.as_ref().unwrap().name.clone().unwrap().try_into()?;
+            let object = ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name)?)?;
             let bytes = store.read_object(&object, rtdb_store::ObjectRead::Whole).await?;
             assert_eq!(Section::decode(&bytes)?.into_entries().len(), 1, "the row stays, and so does its entry");
         }
@@ -2824,7 +2831,7 @@ async fn a_pruning_job_over_an_archived_run_counts_every_row_once() -> Result<()
         live::LiveIndex, sections::HistoryFloorRaised,
     };
     use rtdb_index::section::{Section, SectionKey, Sign};
-    use rtdb_value::{
+    use rtdb_storage_encoding::{
         coord::{Lsn, Version}, object::{ObjectName, ObjectRef, published_object_key}, position::TxId, schema::Framed, time::EventPosition,
     };
 
@@ -2948,7 +2955,7 @@ impl crate::CompactionObserver for Missed {
 async fn a_merge_tells_of_a_unit_that_the_file_s_evidence_leaves_out_and_removes_what_an_erase_closed() -> Result<()> {
     use rtdb_catalog::{CatalogTrie, SegmentUnits, TableCatalog, UnitEvidence, proto::publication, put_unit_set};
     use rtdb_fold_core::erasure::LineageErasures;
-    use rtdb_value::{coord::Version, object::PhysicalObjectName, position::TxId, time::EventPosition, key_id::KeyId};
+    use rtdb_storage_encoding::{coord::Version, object::PhysicalObjectName, position::TxId, time::EventPosition, key_id::KeyId};
 
     let database = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0094);
     let store = Arc::new(rtdb_unit_store::memory::publisher(
@@ -3036,7 +3043,7 @@ async fn a_merge_tells_of_a_unit_that_the_file_s_evidence_leaves_out_and_removes
 async fn a_row_whose_units_cannot_be_read_holds_up_its_own_file_and_no_other_row_of_a_search() -> Result<()> {
     use rtdb_catalog::{CatalogTrie, TableCatalog};
     use rtdb_fold_persisted::persisted::held_versions_of;
-    use rtdb_value::{coord::Version, position::TxId, time::EventPosition, key_id::KeyId};
+    use rtdb_storage_encoding::{coord::Version, position::TxId, time::EventPosition, key_id::KeyId};
 
     let database = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0095);
     let store = Arc::new(rtdb_unit_store::memory::publisher(
@@ -3115,7 +3122,7 @@ fn with_damaged_uri(page: &arrow_array::RecordBatch, name: &str) -> arrow_array:
 async fn a_cell_that_no_reader_decodes_is_carried_as_it_is_and_the_erase_beside_it_goes_through() -> Result<()> {
     use rtdb_catalog::{CatalogTrie, TableCatalog};
     use rtdb_fold_core::erasure::LineageErasures;
-    use rtdb_value::{coord::Version, position::TxId, time::EventPosition, key_id::KeyId};
+    use rtdb_storage_encoding::{coord::Version, position::TxId, time::EventPosition, key_id::KeyId};
 
     let database = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0096);
     let store = Arc::new(rtdb_unit_store::memory::publisher(

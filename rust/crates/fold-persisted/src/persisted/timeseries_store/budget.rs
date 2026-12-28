@@ -193,7 +193,8 @@ fn value_pages_cost_references_and_replay_preserves_the_charge() -> Result<()> {
 mod tests {
     use super::*;
     use super::super::InstantSeriesDelta;
-    use rtdb_value::{coord::{Cut, TimedCut}, key_id::KeyId, timestamp::Timestamp};
+    use rtdb_storage_encoding::{coord::{Cut, TimedCut}, key_id::KeyId};
+    use rtdb_value::timestamp::Timestamp;
 
     fn put(id: u8) -> Edit {
         Edit {

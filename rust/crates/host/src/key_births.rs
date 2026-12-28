@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use rtdb_auth::{Principal, Right, RightSet};
 use rtdb_tx_contract::transaction_api::request::Anchor;
-use {rtdb_value::{coord::DatabaseId, error::{Kind, UnavailableKind}}, rtdb_domain::{scope::ScopeFilter, retry_identity::RetryIdentity}};
+use {rtdb_storage_encoding::coord::DatabaseId, rtdb_value::error::{Kind, UnavailableKind}, rtdb_domain::{scope::ScopeFilter, retry_identity::RetryIdentity}};
 use rtdb_writer::{DatabaseOpener, opener::ReceiptDirectory};
 use rtdb_cell::{lifecycle::key_holder::KeyCaller, peer::control_client::{ControlLifecycleClient, Unserved}};
 use rtdb_domain::names::CellName;
@@ -65,7 +65,7 @@ impl ControlKeyBirths {
             (directory.position(), directory.anchor(Some(anchor))?)
         } else {
             let probe = rtdb_log::FreshProbe::new(self.log.database(database.0));
-            (probe.cut().await?.position().0, rtdb_value::id::Place::Home)
+            (probe.cut().await?.position().0, rtdb_storage_encoding::id::Place::Home)
         };
         ReceiptBirth::new(database, feed, position, namespace.into_bytes(), place)
     }
@@ -163,7 +163,7 @@ fn require_incarnation(birth: &ReceiptBirth, namespace: [u8; 32]) -> Result<()> 
 }
 
 /// A key is settled only at the anchor it was bound under.
-fn require_anchor(birth: &ReceiptBirth, anchor: rtdb_value::id::Place) -> Result<()> {
+fn require_anchor(birth: &ReceiptBirth, anchor: rtdb_storage_encoding::id::Place) -> Result<()> {
     if birth.anchor() != anchor { return Err(another_place()); }
     Ok(())
 }
@@ -230,7 +230,7 @@ impl ControlKeyBirths {
         if let (KeyOrigin::Current, Some(birth)) = (origin, &original) {
             let place = match anchor {
                 Some(anchor) => self.directory(db).await.and_then(|directory| directory.anchor(Some(anchor))).map_err(|_| unknown())?,
-                None => rtdb_value::id::Place::Home,
+                None => rtdb_storage_encoding::id::Place::Home,
             };
             require_anchor(birth, place)?;
         }
@@ -288,7 +288,7 @@ mod tests {
 
     #[test]
     fn a_stale_original_directory_cannot_prove_absence() -> Result<()> {
-        let birth = ReceiptBirth::new(Db(Uuid::from_u128(1)), vec![1], 7, [1; 32], rtdb_value::id::Place::Home)?;
+        let birth = ReceiptBirth::new(Db(Uuid::from_u128(1)), vec![1], 7, [1; 32], rtdb_storage_encoding::id::Place::Home)?;
         let stale = require_history(Original::Live, 6, &birth).unwrap_err();
         assert!(stale.prior_use_unknown());
         assert_eq!(stale.kind, Kind::Unavailable(UnavailableKind::Unavailable));
@@ -310,7 +310,7 @@ mod tests {
 
     #[test]
     fn another_incarnations_binding_is_unknown_and_never_absent() -> Result<()> {
-        let birth = ReceiptBirth::new(Db(Uuid::from_u128(1)), vec![1], 7, [1; 32], rtdb_value::id::Place::Home)?;
+        let birth = ReceiptBirth::new(Db(Uuid::from_u128(1)), vec![1], 7, [1; 32], rtdb_storage_encoding::id::Place::Home)?;
         require_incarnation(&birth, [1; 32])?;
         let other = require_incarnation(&birth, [2; 32]).unwrap_err();
         assert!(other.prior_use_unknown());
@@ -320,7 +320,8 @@ mod tests {
 
     #[test]
     fn a_key_bound_at_one_anchor_is_refused_at_every_other() -> Result<()> {
-        use rtdb_value::{error::ConflictKind, id::Place};
+        use rtdb_storage_encoding::id::Place;
+        use rtdb_value::error::ConflictKind;
         let at = Place::At([1, 2, 3, 4]);
         let birth = ReceiptBirth::new(Db(Uuid::from_u128(1)), vec![1], 7, [1; 32], at)?;
         require_anchor(&birth, at)?;
@@ -336,7 +337,7 @@ mod tests {
     fn a_key_bound_to_another_birth_of_the_name_is_rebound_and_an_absent_binding_is_unbound() -> Result<()> {
         let here = Db(Uuid::from_bytes([1; 16]));
         let there = Db(Uuid::from_bytes([2; 16]));
-        let birth = ReceiptBirth::new(here, vec![1; 16], 7, [1; 32], rtdb_value::id::Place::Home)?;
+        let birth = ReceiptBirth::new(here, vec![1; 16], 7, [1; 32], rtdb_storage_encoding::id::Place::Home)?;
         assert_eq!(origin(None, here, None), KeyOrigin::Unbound);
         assert_eq!(origin(Some(&birth), here, None), KeyOrigin::Current);
         assert_eq!(origin(Some(&birth), here, Some(&[1; 16])), KeyOrigin::Current);

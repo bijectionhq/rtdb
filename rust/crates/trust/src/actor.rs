@@ -1,6 +1,6 @@
 //! Canonical coordinates of a verified principal, with distinct digest purposes.
 
-use rtdb_value::{hash::Digest as ActorDigest};
+use rtdb_storage_encoding::{hash::Digest as ActorDigest};
 
 use rtdb_domain::{names::CellName, tenant::{ActorKey, PrincipalIdentity}};
 use sha2::{Digest, Sha256};

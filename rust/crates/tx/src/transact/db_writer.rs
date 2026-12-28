@@ -18,14 +18,14 @@ pub(crate) use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::meta::{CountRange, IndexDefinition};
 use rtdb_fold_persisted::history::{GROUP_COUNT_COLUMNS, group_counts_table};
 pub use rtdb_fold_persisted::head::HeadState;
-use rtdb_value::coord::{HOME_OWNER, TimedCut as Cut};
+use rtdb_storage_encoding::coord::{HOME_OWNER, TimedCut as Cut};
 use rtdb_fold_persisted::live::{TransactionBase, TransactionBuffer};
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_catalog::TableCatalog;
 use rtdb_fold_core::erasure::{EraseMark, LedgerBoundary, LedgerTarget, LineageErasures};
 use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, ReadKey, ReadSet, Shown, ShownRead};
 use rtdb_fold_persisted::sections::{KeyedRowAddress, RowAddress as ChangeAddress, RowAddresses, RowSlot, SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteProjections, TextWriteUpdates};
-use rtdb_value::schema::Schema;
+use rtdb_storage_encoding::schema::Schema;
 use rtdb_typed_model::model::TableName;
 use crate::{claim_step::{EraseSeen, erase_after}, index_derive::DueRoom, record_effect::{Effect, KeptCount, LedgerChange, RowChange}, typed::derive::RowHistories};
 use super::keyed_row::{PlacedRow, PlacedWrite, note};
@@ -38,7 +38,8 @@ use rtdb_fold_persisted::persisted::CountRange as CountKey;
 use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_DECISION, RECEIPT_KEY, RECEIPT_NAMESPACE, RECEIPT_UNITS, anchored_receipt_id, is_receipts_table, receipt_anchor, receipts_columns};
 use rtdb_fold_core::temporal::time_map::receipts_table;
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PLACEMENT_LOCALITY, Place, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, coord::Cut as Basis, position::TransactionKey, value::Value},
+    rtdb_storage_encoding::{id::{Iid, PLACEMENT_LOCALITY, Place}, coord::Cut as Basis, position::TransactionKey},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value},
     rtdb_keys::lineage::LineageKeys, rtdb_budget::memory::MemoryBudget,
 };
 use rtdb_schema_vocab::SystemColumn;
@@ -131,20 +132,20 @@ fn typed_put_key(effect: &Effect) -> Result<Option<&Vec<u8>>> {
 fn key_place(table: &TableRef, id: &EntityId) -> Option<EntityId> {
     let EntityId::Binary(key) = id else { return None };
     if !typed_data_table(table) { return None; }
-    rtdb_value::place::split_key(key).map(|(place, _)| EntityId::Binary(place.to_vec()))
+    rtdb_storage_encoding::row_key::split_key(key).map(|(place, _)| EntityId::Binary(place.to_vec()))
 }
 
 /// The iid that the typed row stored at `key` of `table`, whose placement class is `class`, lies under
 /// (SHARD-v2): at the place its key carries where the class places the table by it, and at `Home` otherwise. A key that
 /// names no place in a placed table is read at `Home`, where nothing lies: the decision that keys it refuses it.
-fn typed_iid(lineage_keys: &LineageKeys, class: &rtdb_value::id::PlacementClass, table: &TableRef, key: &[u8]) -> Iid {
+fn typed_iid(lineage_keys: &LineageKeys, class: &rtdb_storage_encoding::id::PlacementClass, table: &TableRef, key: &[u8]) -> Iid {
     crate::typed::placer::row_iid(lineage_keys, class, table, key)
         .unwrap_or_else(|_| lineage_keys.table(table).of(&EntityId::Binary(key.to_vec())))
 }
 
 /// [`row_read`] of the typed row stored at `key`.
 pub(crate) fn typed_row(
-    lineage_keys: &LineageKeys, class: &rtdb_value::id::PlacementClass, table: &TableRef, key: &[u8], from: Timestamp,
+    lineage_keys: &LineageKeys, class: &rtdb_storage_encoding::id::PlacementClass, table: &TableRef, key: &[u8], from: Timestamp,
 ) -> ReadKey {
     row_read(table, typed_iid(lineage_keys, class, table, key), from)
 }
@@ -868,7 +869,7 @@ fn fold_metadata(
     }
     let mut meta = folded.with_version_change(crate::record_effect::version_change(metadata.defines(), effects, metadata.instant_edits()));
     if let Some(edit) = metadata.staging() {
-        let section = rtdb_value::schema::Framed::encode(edit)?;
+        let section = rtdb_storage_encoding::schema::Framed::encode(edit)?;
         meta = meta.fold_control(&section, cut.basis.position())?;
     }
     // Only a decision refuses. The replay of a record that an earlier build decided folds it whatever it holds.
@@ -1039,7 +1040,7 @@ fn settle_exact(
 ) -> Result<DbHead> {
     if kept_counts.is_empty() { return Ok(meta); }
     let EntityId::Binary(key) = id else { return Err(crate::errors::invalid_record()); };
-    let (place, _) = rtdb_value::place::split_key(key).ok_or_else(crate::errors::invalid_record)?;
+    let (place, _) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(crate::errors::invalid_record)?;
     if !ends_visible { return Err(crate::errors::invalid_record()); }
     // Legacy count-only records have no event evidence.
     if kept_counts.iter().all(|count| count.event.is_none() && count.group.is_none()) {
@@ -1102,7 +1103,7 @@ fn validate_expiry(
     iid: Iid, identity: &rtdb_index::kept_total::KeptEvent, event: &rtdb_typed_model::submit::ExpiredEvent, cut: Cut, place: &Vec<u8>,
 ) -> Result<()> {
     if iid.0 != event.version.iid || identity.ending(cut.system_time.0) != rtdb_index::kept_total::Ending::Expiry
-        || !rtdb_value::place::split_key(&event.key).is_some_and(|(name, _)| &name == place)
+        || !rtdb_storage_encoding::row_key::split_key(&event.key).is_some_and(|(name, _)| &name == place)
     {
         return Err(kept_event_forged("An expiry fold names a different place, row, or expiry than its ending permits"));
     }
@@ -1252,7 +1253,7 @@ fn publish_addresses(
 ) -> Result<()> {
     if !row_slots.is_empty() {
         sections.row_addresses = Some(RowAddresses::from_local_slots(
-            cut.basis.database_id(), rtdb_value::coord::Version(cut.basis.position()), row_slots,
+            cut.basis.database_id(), rtdb_storage_encoding::coord::Version(cut.basis.position()), row_slots,
         )?.with_keyed_rows(keyed_rows)?);
     }
     if let RecordRowAddresses::Replay(carried) = address_source {
@@ -1339,7 +1340,7 @@ fn taken_rows<'a, S: TransactionBase>(
 /// The identity is derived from the buffer's assigned header, which already accounts for writes with no address.
 fn addressed_event<'a, S: TransactionBase>(
     buffer: &TransactionBuffer<S>, effect: &'a Effect,
-) -> Result<Option<(&'a TableRef, rtdb_value::time::EventHeader)>> {
+) -> Result<Option<(&'a TableRef, rtdb_storage_encoding::time::EventHeader)>> {
     let Some((table, _)) = keyed_slice(effect) else { return Ok(None) };
     if rtdb_domain::typed_tables::engine_table(&table.schema, &table.table) {
         return Ok(None);
@@ -1352,7 +1353,7 @@ fn addressed_event<'a, S: TransactionBase>(
 /// An exact erase stages no event and signs its ledger entry instead ([`keyed_exact_erase_addresses`]).
 fn owes_an_address(effect: &Effect) -> bool {
     effect.row_change().zip(effect.changed_row()).is_some_and(|(change, (table, key))|
-        change.owes_an_address(typed_data_table(table), rtdb_value::place::split_key(key).is_some()))
+        change.owes_an_address(typed_data_table(table), rtdb_storage_encoding::row_key::split_key(key).is_some()))
 }
 
 #[cfg(test)]
@@ -1360,7 +1361,7 @@ fn owes_an_address(effect: &Effect) -> bool {
 fn every_row_change_that_an_interest_is_matched_with_signs_an_address_or_is_refused() {
     let keys = LineageKeys::derive(&[8; 32]).unwrap();
     let table = TableRef::new("app", "jobs");
-    let key = rtdb_value::place::row_key(b"input", b"x");
+    let key = rtdb_storage_encoding::row_key::row_key(b"input", b"x");
     let (id, iid) = (EntityId::Binary(key.clone()), Iid([5; 16]));
     let mark = rtdb_fold_core::erasure::EraseMark { time: Timestamp(10), version: 3, ordinal: 1 };
     let erase = |versions| Effect::EraseVersions {
@@ -1399,7 +1400,7 @@ fn erases_typed_row_whole(effect: &Effect) -> bool {
 #[cfg(test)]
 #[test]
 fn only_a_typed_row_is_never_erased_whole() {
-    let id = EntityId::Binary(rtdb_value::place::row_key(b"input", b"x"));
+    let id = EntityId::Binary(rtdb_storage_encoding::row_key::row_key(b"input", b"x"));
     let name = TableName::new("app", "jobs").unwrap();
     for (table, refused) in [
         (name.table_ref(), true), (rtdb_typed_model::seek::Index::Units.of(&name), false), (TableRef::new("public", "jobs"), false),
@@ -1422,7 +1423,7 @@ fn keyed_address_for_key(
 ) -> Result<Option<KeyedRowAddress>> {
     if !typed_data_table(table) { return Ok(None); }
     let row_hash = keys.row_coordinate(table, key);
-    let Some((place, _)) = rtdb_value::place::split_key(key) else { return Ok(None); };
+    let Some((place, _)) = rtdb_storage_encoding::row_key::split_key(key) else { return Ok(None); };
     Ok(Some(KeyedRowAddress {
         writer_receipt, iid, place_digest: keys.change_place(table, &place), row_hash,
     }))
@@ -1454,7 +1455,7 @@ fn keyed_exact_erase_addresses<'a>(
 fn keyed_exact_erasure_signs_the_ledger_and_repair_in_the_row_id_namespace() {
     let keys = LineageKeys::derive(&[8; 32]).unwrap();
     let table = TableRef::new("app", "jobs");
-    let row = rtdb_value::place::row_key(b"input", b"x");
+    let row = rtdb_storage_encoding::row_key::row_key(b"input", b"x");
     let iid = Iid([5; 16]);
     let erase = Effect::EraseVersions {
         table: table.clone(), id: EntityId::Binary(row.clone()), iid,
@@ -1479,7 +1480,7 @@ fn keyed_exact_erasure_signs_the_ledger_and_repair_in_the_row_id_namespace() {
 fn keyed_row_address_uses_the_logical_place_and_the_r73_row_coordinate() {
     let keys = LineageKeys::derive(&[8; 32]).unwrap();
     let table = TableRef::new("app", "jobs");
-    let row = rtdb_value::place::row_key(b"input", b"x");
+    let row = rtdb_storage_encoding::row_key::row_key(b"input", b"x");
     let iid = Iid([5; 16]);
     let effect = Effect::Delete { table: table.clone(), id: EntityId::Binary(row.clone()), valid: Interval::ALL, units: BTreeSet::new() };
     let position = keyed_address_for_key(&keys, &table, keyed_slice(&effect).unwrap().1, iid, [4; 32]).unwrap().unwrap();
@@ -1596,7 +1597,7 @@ pub(crate) use rtdb_fold_persisted::meta::index_key;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::position::TxId;
+    use rtdb_storage_encoding::position::TxId;
 
     #[test]
     fn row_address_receipts_skip_unaddressed_slots_without_renumbering() -> Result<()> {
@@ -1604,7 +1605,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let meta = DbHead::genesis([4; 16]);
         let head = HeadState::empty(
-            rtdb_value::coord::SpaceId([3; 32]), meta.clone(), &store,
+            rtdb_storage_encoding::coord::SpaceId([3; 32]), meta.clone(), &store,
             rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)),
             rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys(),
         );
@@ -1612,7 +1613,7 @@ mod tests {
             head.snapshot().clone(), TransactionKey { tx_id: TxId(8), system_time: Timestamp(10) }, memory,
         )?;
         let table = TableRef::new("public", "notes");
-        let id = EntityId::Binary(rtdb_value::place::row_key(b"place", b"key"));
+        let id = EntityId::Binary(rtdb_storage_encoding::row_key::row_key(b"place", b"key"));
         buffer.put(table.clone(), StructFields::from([("_id".into(), Value::I64(1))]), Interval::ALL)?;
         buffer.delete(table.clone(), &id, Interval::ALL)?;
         let effect = Effect::Delete { table: table.clone(), id, valid: Interval::ALL, units: BTreeSet::new() };

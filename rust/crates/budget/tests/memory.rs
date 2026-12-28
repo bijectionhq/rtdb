@@ -97,7 +97,7 @@ fn denied_growth_preserves_lease_and_ancestor_counts_until_capacity_returns() {
 #[test]
 fn a_middle_refusal_refunds_every_prior_counter_and_keeps_the_other_tenant() {
     use rtdb_budget::fair::FairMemoryPool;
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     let root = MemoryBudget::new(16);
     let pool = FairMemoryPool::new(Arc::clone(&root));

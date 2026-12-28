@@ -592,7 +592,8 @@ impl RetirementBackend for BucketKeyService {
 mod tests {
     use rtdb_value::error::public;
     use logkeeper_primitives::L_KEY;
-    use rtdb_value::{coord::SpaceId, error::UnavailableKind};
+    use rtdb_storage_encoding::coord::SpaceId;
+    use rtdb_value::error::UnavailableKind;
 
     use super::{memory::ReplaceFault, *};
     use crate::service::RetirementBackend;

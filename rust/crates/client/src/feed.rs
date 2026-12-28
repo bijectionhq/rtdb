@@ -9,7 +9,8 @@ use rtdb_client_api::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
 use rtdb_typed_model::{
     changes::{page::{InvalidPage, Window}, ChangeGroup, LeftOut}, interest::{ChangeProjection, Selection},
 };
-use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Kind, UnavailableKind}};
+use rtdb_storage_encoding::coord::{DatabaseId, Version};
+use rtdb_value::error::{Anomaly, Kind, UnavailableKind};
 use tonic::{Request, Streaming, transport::Channel};
 
 use crate::{FeedWindow, Registration, answers::{self, malformed}, credentials::{self, BearerToken}, retry::may_repeat};

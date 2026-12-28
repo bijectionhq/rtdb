@@ -431,7 +431,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     // A run that answered in another order would pass over other rows than the ones that page one sent.
     let tokens = running.token_authority("writer-db");
     let (sealed, issuer) = tokens.resume_page_in(&next, None, rtdb_value::timestamp::Timestamp(0)).await.unwrap();
-    let reordered = rtdb_value::coord::PageToken { sent: [9; 32], ..sealed };
+    let reordered = rtdb_storage_encoding::coord::PageToken { sent: [9; 32], ..sealed };
     let reordered = issuer.seal_page_in(&reordered, None, rtdb_value::timestamp::Timestamp(i64::MAX)).await.unwrap();
     let error = get::<_, v1::QueryTrailer>(
         &mut replica, at_least_request(first.clone(), Some(v1::Page { limit: 1, after: reordered })),
@@ -1812,7 +1812,7 @@ async fn rtdb_v1_changes_whole_groups_images_wait_and_expiry() {
         }
     }
     let mut request = request;
-    let through = rtdb_value::coord::Cut::from_bytes(&page.through.as_ref().unwrap().value).unwrap();
+    let through = rtdb_storage_encoding::coord::Cut::from_bytes(&page.through.as_ref().unwrap().value).unwrap();
     request.after = page.through;
     request.after.as_mut().unwrap().value[0] ^= 1;
     let status = get::<_, v1::ChangesTrailer>(&mut reader, request.clone())
@@ -1961,7 +1961,7 @@ async fn rtdb_v1_native_consumer() {
 struct FixtureTokenKeys(rtdb_token_issuer::TokenKey);
 
 fn fixture_generation(database: uuid::Uuid) -> rtdb_keys::names::KeyName {
-    rtdb_keys::names::KeyName::token(rtdb_value::coord::SpaceId::catalog(database.into()), 1)
+    rtdb_keys::names::KeyName::token(rtdb_storage_encoding::coord::SpaceId::catalog(database.into()), 1)
 }
 
 #[async_trait]
@@ -2505,7 +2505,7 @@ async fn while_control_is_silent_a_native_request_gets_only_the_receipt_of_its_o
 async fn a_labelled_principals_tx_status_finds_its_own_write() {
     use rtdb_auth::{Method, MethodRule, PasswordHash, PolicyGrant};
     use rtdb_session::connection::{Caller, CallerOwner};
-    use {rtdb_value::{coord::Cut, error::{ConflictKind, Kind, NotFoundKind}, id::Place}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
+    use {rtdb_storage_encoding::{coord::Cut, id::Place}, rtdb_value::error::{ConflictKind, Kind, NotFoundKind}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
     use tokio_util::sync::CancellationToken;
 
     let labels = ScopeGrant { read: [b"team".to_vec()].into(), write: [b"team".to_vec()].into() };

@@ -12,7 +12,8 @@ use rtdb_log::physical::Lsn;
 use super::grant::{WriterAdmission, scope_step};
 use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_log::{SegmentLogError, segment_log::{FindTxError, ScanError, SegmentLog, next, segment_log_error}};
-use rtdb_value::{error::{Anomaly, FaultKind, Kind, Result}, coord::Version};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::error::{Anomaly, FaultKind, Kind, Result};
 
 use rtdb_tx::log_entry::{RecordLog, commits_beyond_erasure, commits_beyond_erasure_to_an_older_server};
 
@@ -38,7 +39,7 @@ impl WriterCore {
 
     pub(super) fn is_suspended(&self) -> bool { step::is_suspended(self.suspension_state()) }
 
-    fn suspension_state(&self) -> step::Suspension<rtdb_value::coord::SuspensionFence> {
+    fn suspension_state(&self) -> step::Suspension<rtdb_storage_encoding::coord::SuspensionFence> {
         match self.admission() {
             WriterAdmission::Suspended { fence, .. } => step::under_suspension(fence),
             WriterAdmission::Serving { .. } => step::serving(),
@@ -46,7 +47,7 @@ impl WriterCore {
     }
 
     /// The fence of the suspension that this writer was seated under. A writer that a Resume seated has none any more.
-    pub(super) fn suspension_fence(&self) -> Option<rtdb_value::coord::SuspensionFence> {
+    pub(super) fn suspension_fence(&self) -> Option<rtdb_storage_encoding::coord::SuspensionFence> {
         step::fence(self.suspension_state())
     }
 

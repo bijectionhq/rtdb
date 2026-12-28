@@ -1,6 +1,6 @@
 //! Lossless ordered-index entry decoding and encoding fidelity helpers.
 
-use rtdb_value::index_key::{OrderedField, split_ordered_field, split_ordered_place, split_retained_field};
+use rtdb_storage_encoding::index_key::{OrderedField, split_ordered_field, split_ordered_component, split_retained_field};
 use sha2::{Digest, Sha256};
 
 use crate::{
@@ -61,7 +61,7 @@ pub struct DecodedOrderedEntry {
 }
 
 /// Returns `(partition_arity, key_arity, key_form, filter_arity, has_temporal_suffix)` when `projection`
-/// encodes lossless row-exact ordered entries using `rtdb_value::index_key` scalar framing.
+/// encodes lossless row-exact ordered entries using `rtdb_storage_encoding::index_key` scalar framing.
 ///
 /// Returns `None` for non-row-exact or custom-codec projections (`Text`, `SqlText`, `Spatial`,
 /// `Vector`, `Ordered::SqlRows`).
@@ -126,10 +126,10 @@ pub fn decode_ordered_key(
         (key, None, None)
     };
 
-    let (place, rest) = split_ordered_place(logical_key)?;
+    let (place, rest) = split_ordered_component(logical_key)?;
     let (partitions, rest) = split_fields(rest, partition_arity, split_ordered_field)?;
     let (key_values, rest) = split_fields(rest, key_arity, |bytes| key_form.split(bytes))?;
-    let (id, trailing) = split_ordered_place(rest)?;
+    let (id, trailing) = split_ordered_component(rest)?;
     if !step::is_spent(trailing.len()) {
         return None;
     }
@@ -185,7 +185,7 @@ pub fn decode_ordered_entry(
 mod tests {
     use std::collections::BTreeMap;
 
-    use rtdb_value::index_key::FieldValue;
+    use rtdb_storage_encoding::index_key::FieldValue;
 
     use crate::{
         derive::{IndexTarget, ProjectableImage, signed},

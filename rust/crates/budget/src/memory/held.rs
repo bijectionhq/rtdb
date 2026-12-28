@@ -10,7 +10,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::budget::count_admits;
+use rtdb_storage_encoding::budget::count_admits;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

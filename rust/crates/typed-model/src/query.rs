@@ -3,7 +3,8 @@
 //! Text reads score matching postings using the corpus at the selected places, then test the row filter.
 //! Vector and spatial reads use cosine distance and geodesic distance on the WGS84 ellipsoid.
 
-use rtdb_value::exact_sum::{ExactSum, LinearSum, Total};
+use rtdb_storage_encoding::MAX_ANSWER_ROWS;
+use rtdb_storage_encoding::exact_sum::{ExactSum, LinearSum, Total};
 use crate::{ordered_merge::position::Ties, shown_sum::{self, Exact, Shown}, summary_witness::SummaryWitness, workspace};
 use rtdb_budget::admission::Admission;
 
@@ -11,7 +12,8 @@ use rtdb_index::total::TotalFrame;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::{coord::TimedCut, error};
+use rtdb_storage_encoding::coord::TimedCut;
+use rtdb_value::error;
 use serde::{Deserialize, Serialize};
 
 mod carry;
@@ -83,7 +85,7 @@ pub fn other_shape() -> error::Anomaly { error::Anomaly::from_code(crate::errors
 
 use super::{
     filter::{Keyset, OrderKey, Predicate, ValidSelect, check_order, kind::Kind as ColumnKind},
-    model::{ColumnType, F32, F64, IndexKind, MAX_ANSWER_ROWS, Row, TableDef, TableName, Value},
+    model::{ColumnType, F32, F64, IndexKind, Row, TableDef, TableName, Value},
 };
 
 /// Which declared columns a row answer carries. System columns always come back.
@@ -1109,7 +1111,8 @@ mod tests {
     use super::*;
     use crate::workspace::Workspace;
     use crate::{filter::{Column, Filter, ValidSelect}, model::{ColumnDef, IndexDef, TableName, ValidTime}};
-    use rtdb_value::{coord::Cut, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::Cut;
+    use rtdb_value::timestamp::Timestamp;
 
     fn def() -> TableDef {
         TableDef {
@@ -1292,7 +1295,7 @@ mod tests {
 
     #[test]
     fn a_page_resumes_after_a_row_key_in_storage_order_alone() {
-        let key = || Value::Binary(rtdb_value::place::row_key(b"p", b"a"));
+        let key = || Value::Binary(rtdb_storage_encoding::row_key::row_key(b"p", b"a"));
         let id = || Value::Id(b"a".to_vec());
         let by = |column| vec![OrderKey { column, descending: false }];
         let n = || by(Column::Field("n".into()));
@@ -1373,7 +1376,7 @@ mod tests {
             ranked_sections::RankedSectionsAtPlace,
             section::{EraseMask, IndexRead, Section, Sign, SignedEntry, Summary, ValidSlice},
         };
-        use rtdb_value::index_key::ordered_bytes;
+        use rtdb_storage_encoding::index_key::ordered_bytes;
 
         let posting = |place: u8| {
             let version = VersionId { iid: [place; 16], system_from: 1, version: 1, ordinal: 0 };

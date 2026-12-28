@@ -4,8 +4,8 @@
 
 use rtdb_fold_persisted::live::Boundary;
 use rtdb_fold_persisted::sections::{BATCH_SEAL_BYTES, FlushCut};
-use rtdb_value::coord::{Lsn, Version};
-use rtdb_value::position::TransactionKey;
+use rtdb_storage_encoding::coord::{Lsn, Version};
+use rtdb_storage_encoding::position::TransactionKey;
 use super::replay_order;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

@@ -12,6 +12,7 @@ bijection-object-store = { workspace = true, features = ["gcs"] }
 bijection-effects.workspace = true
 rtdb-outbound.workspace = true
 rtdb-blob = { workspace = true, features = ["gcs"] }
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 url.workspace = true

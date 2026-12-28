@@ -18,9 +18,10 @@ use rtdb_fold_core::temporal::time_map::receipts_table;
 use rtdb_fold_persisted::live::{StagedWrite, TableWrite};
 use rtdb_fold_persisted::persisted::{FootprintIndex, ReadFootprint, ReadSet};
 use rtdb_tx_contract::identity::TxKey;
-use rtdb_value::coord::{SpeculativeGeneration, TimedCut as Cut};
+use rtdb_storage_encoding::coord::{SpeculativeGeneration, TimedCut as Cut};
 use rtdb_value::error::Result;
-use rtdb_value::id::{Iid, Place, TableRef};
+use rtdb_storage_encoding::id::{Iid, Place};
+use rtdb_value::id::TableRef;
 
 use kept_run::KeptRun;
 use window_step::window_verdict;
@@ -278,7 +279,7 @@ mod tests {
     };
     use rtdb_format::event::{StoredEvent, StoredOperation};
     use rtdb_unit_store::cache::BufferPool;
-    use {rtdb_value::{coord::{Cut as Basis, SpaceId}, id::{EntityId, PlacementClass}, ordered::StructFields, position::{TransactionKey, TxId}, time::{EventPosition, Interval}, timestamp::Timestamp, value::Value}, rtdb_domain::retry_identity::RetryIdentity};
+    use {rtdb_storage_encoding::{coord::{Cut as Basis, SpaceId}, id::PlacementClass, position::{TransactionKey, TxId}, time::EventPosition}, rtdb_value::{id::EntityId, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value}, rtdb_domain::retry_identity::RetryIdentity};
 
     fn docs_table() -> TableRef {
         TableRef::new("public", "docs")

@@ -10,10 +10,8 @@ use rtdb_typed_model::read::{OwnerSectionSource, ReadSections};
 use std::collections::BTreeSet;
 
 use rtdb_index::{ranked_sections::RankedSectionsAtPlace, section::{IndexRead, SectionKey}};
-use rtdb_value::{
-    error::{Anomaly, Result},
-    index_key::{KeyRange, KeyRanges, split_ordered_place},
-};
+use rtdb_storage_encoding::index_key::{KeyRange, KeyRanges, split_ordered_component};
+use rtdb_value::error::{Anomaly, Result};
 
 use super::{held_windows::{contains, windows_of, Asked}, RankedPageSource};
 pub(crate) use super::held_windows::Reach;
@@ -26,7 +24,7 @@ pub(crate) fn windows(ranges: &[KeyRange], reach: Reach) -> Vec<KeyRange> {
     let mut sorted: Vec<&KeyRange> = ranges.iter().collect();
     sorted.sort_unstable();
     let places: Vec<Option<Vec<u8>>> = sorted.iter().map(|(lo, _)| match reach {
-        Reach::Places => split_ordered_place(lo).map(|(place, _)| place),
+        Reach::Places => split_ordered_component(lo).map(|(place, _)| place),
         Reach::Enclosing | Reach::Ranges => None,
     }).collect();
     let asked: Vec<Asked<'_>> = sorted.into_iter().zip(&places).map(|(range, place)| (range, place.as_deref())).collect();
@@ -126,7 +124,7 @@ impl<T: ReadSections> Sought<T> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::index_key::{KeySpan, ordered_place};
+    use rtdb_storage_encoding::index_key::{KeySpan, ordered_component};
 
     use super::*;
 
@@ -184,7 +182,7 @@ mod tests {
             let mut runs = [Vec::new(), Vec::new()];
             for ordinal in 0..40_u64 {
                 let version = VersionId { iid: [draw(200) as u8; 16], system_from: 1, version: 1, ordinal };
-                let mut key = [ordered_place(&[b'a' + draw(4) as u8]).as_slice(), &[draw(5) as u8, draw(3) as u8]].concat();
+                let mut key = [ordered_component(&[b'a' + draw(4) as u8]).as_slice(), &[draw(5) as u8, draw(3) as u8]].concat();
                 version.encode(&mut key);
                 ValidSlice { from: draw(3) as i64, to: i64::MAX }.append(&mut key);
                 let entry = |sign, at| SignedEntry {
@@ -217,7 +215,7 @@ mod tests {
     }
 
     fn at(place: &[u8], suffix: &[u8]) -> KeyRange {
-        let lo = [ordered_place(place).as_slice(), suffix].concat();
+        let lo = [ordered_component(place).as_slice(), suffix].concat();
         let mut hi = lo.clone();
         hi.push(0xff);
         (lo, hi)
@@ -232,13 +230,13 @@ mod tests {
             (at(b"c", b"1").0, at(b"c", b"3").1),
         ]);
         assert_eq!(windows(&ranges, Reach::Ranges), vec![at(b"a", b"1"), at(b"a", b"2"), at(b"c", b"1"), at(b"c", b"3")]);
-        let between = ordered_place(b"b");
+        let between = ordered_component(b"b");
         assert!(windows(&ranges, Reach::Places).iter().all(|window| !contains(window, &(between.clone(), between.clone()))));
     }
 
     #[test]
     fn overlapping_and_unbounded_ranges_merge_into_one_window() {
-        let open = (ordered_place(b"a"), Vec::new());
+        let open = (ordered_component(b"a"), Vec::new());
         assert_eq!(windows(&[at(b"a", b"1"), open.clone()], Reach::Ranges), vec![open.clone()]);
         assert_eq!(windows(&[open.clone(), at(b"b", b"1")], Reach::Places), vec![open]);
     }

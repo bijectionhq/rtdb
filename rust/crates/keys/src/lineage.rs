@@ -3,7 +3,8 @@
 mod lineage_step;
 
 use rtdb_crypto::{keyed_message, row_iid::RowIidKey, symmetric::{HmacSha256, hkdf_sha256}};
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, LineageKeying, Place, PlacementClass, StatsSeed, TableIids, TableRef}};
+use rtdb_storage_encoding::id::{Iid, LineageKeying, Place, PlacementClass, StatsSeed, TableIids};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}};
 use std::{any::Any, collections::{BTreeMap, BTreeSet}, fmt};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
@@ -284,7 +285,8 @@ pub trait LineageSecrets: Send + Sync {
 #[cfg(test)]
 mod iid_tests {
     use super::*;
-    use rtdb_value::id::{Keyword, RowIids};
+    use rtdb_storage_encoding::id::RowIids;
+    use rtdb_value::id::Keyword;
     use sha2::{Digest, Sha256};
 
     const TEST_SECRET: [u8; 32] = [0x5a; 32];
@@ -402,7 +404,7 @@ mod iid_tests {
     fn a_typed_row_coordinate_agrees_with_its_placed_iid() {
         let keys = LineageKeys::derive(&TEST_SECRET).unwrap();
         let table = docs();
-        let key = rtdb_value::place::row_key(b"member", b"row");
+        let key = rtdb_storage_encoding::row_key::row_key(b"member", b"row");
         let place = Place::At([1, 2, 3, 4]);
         let placed = keys.table(&table).at(place, &EntityId::Binary(key.clone()));
         assert_eq!(keys.row_coordinate(&table, &key), u32::from_be_bytes(placed.0[4..8].try_into().unwrap()));
@@ -503,7 +505,7 @@ mod iid_tests {
 
     #[test]
     fn row_keying_port_preserves_home_and_placed_iid_bytes() {
-        use rtdb_value::id::RowKeying;
+        use rtdb_storage_encoding::id::RowKeying;
 
         let keys = LineageKeys::derive(&TEST_SECRET).unwrap();
         let table = keys.table(&TableRef::new("public", "orders"));

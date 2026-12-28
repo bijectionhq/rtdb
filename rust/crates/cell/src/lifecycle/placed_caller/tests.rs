@@ -11,7 +11,8 @@ use rtdb_trust::{
     capability::{Coverage, LabelCoverage, DatabaseClaims, PoolCeiling, PoolSigner, RootRef},
     rights::{Right, RightSet},
 };
-use rtdb_value::{coord::TerminalCut, key_range::KeyRange, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::TerminalCut;
+use rtdb_value::{key_range::KeyRange, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::*;

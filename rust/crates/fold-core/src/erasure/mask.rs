@@ -22,7 +22,8 @@
 
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, convert::Infallible, sync::Arc};
 
-use rtdb_value::{coord::Version, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
+use rtdb_storage_encoding::{coord::Version, id::Iid};
+use rtdb_value::{id::TableRef, time::Interval, timestamp::Timestamp};
 
 use crate::{ancestry::Ancestor, each_step::each_entry};
 use super::left_walk::latest_erase;
@@ -211,7 +212,7 @@ pub struct LineageErasures {
     /// How far each resolution in parts came, by the erase's issuer and position.
     parts: BTreeMap<([u8; 16], u64), ResolutionParts>,
     /// The units the chain's erases by unit closed, each by its domain-separated digest
-    /// (`rtdb_value::key_id::KeyId`), with each unit's earliest recorded in-flight deadline.
+    /// (`rtdb_storage_encoding::key_id::KeyId`), with each unit's earliest recorded in-flight deadline.
     closed: BTreeMap<[u8; 32], Timestamp>,
     /// The legal deadline (`erase_by`) of each closed unit, the earliest where several erases closed it: the time by which the
     /// physical-removal job must have removed every version of the unit from the database's data and derived files (X20).

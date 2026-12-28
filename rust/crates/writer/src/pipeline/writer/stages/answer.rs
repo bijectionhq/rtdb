@@ -11,7 +11,7 @@ use super::publish_order::Released;
 use rtdb_log::physical::Lsn;
 use rtdb_fold_core::ancestry::Ancestor;
 use rtdb_tx_contract::receipt::Receipt;
-use rtdb_value::coord::Cut;
+use rtdb_storage_encoding::coord::Cut;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::pipeline::receipt_evidence::{ReceiptsNow, Recorded};
 #[cfg(verus_keep_ghost)]
@@ -157,7 +157,7 @@ impl Answer {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out.receipt_value() == (Receipt { basis, ..self.receipt_value() }),
     ))]
-    pub(crate) fn projected(self, basis: rtdb_value::coord::Cut) -> Self {
+    pub(crate) fn projected(self, basis: rtdb_storage_encoding::coord::Cut) -> Self {
         let mut receipt = self.0;
         receipt.basis = basis;
         Self(receipt)

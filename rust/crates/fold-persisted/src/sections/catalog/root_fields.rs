@@ -8,7 +8,7 @@
 #[cfg(all(verus_keep_ghost, told_messages))]
 use vstd::prelude::*;
 
-use rtdb_value::coord::{Lsn, Version};
+use rtdb_storage_encoding::coord::{Lsn, Version};
 
 use crate::proto::RootPublish;
 

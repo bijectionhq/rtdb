@@ -6,7 +6,7 @@
 use std::{fmt, io, sync::Arc};
 
 use {logkeeper_proto::{AppendExpectation, LossCertificate, LostClaim, SegmentRef}, logkeeper_contract::{Lsn, PlainBatch, Record}};
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 
 use crate::{certificate::SealedFrame, frame_header::{DecisionKind, FrameHeader, FrameOpening, LocalHeader, LocalPlace}};
 

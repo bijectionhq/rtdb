@@ -4,7 +4,8 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_table};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, position::TransactionKey, timestamp::Timestamp, value::Value};
+use rtdb_storage_encoding::{coord::Version, position::TransactionKey};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::snapshot::{ReadBasis, Snapshot};
@@ -18,7 +19,8 @@ mod asked;
 /// The stored row of the batch applied at `at`. A live batch is not a row of any segment, so whoever writes the
 /// batch-time table forms its rows here: a flush cut, and a root rebuilt from a whole state.
 pub fn batch_time_event(at: u64, batch: &crate::live::LiveBatch) -> Result<StoredEvent> {
-    use rtdb_value::{ordered::StructFields, position::TxId, time::{EventPosition, Interval}};
+    use rtdb_storage_encoding::{position::TxId, time::EventPosition};
+    use rtdb_value::{ordered::StructFields, time::Interval};
 
     let (position, ticks, unit) = asked::event_fields(at, batch.t.0).ok_or_else(|| Anomaly::from_code(
         crate::errors::INVALID_FLUSH, "Batch position exceeds the event coordinate range",
@@ -93,7 +95,7 @@ pub async fn batch_written_at(head: &crate::HeadState, storage: &Arc<BufferPool>
     Ok(Version(asked::written_at(first.map(|at| at.0), head.cut().basis.version().0)))
 }
 
-fn segment_clock(snapshot: &Snapshot, table: &rtdb_value::id::TableRef, target: rtdb_value::id::Iid) -> Result<asked::Evidence> {
+fn segment_clock(snapshot: &Snapshot, table: &rtdb_value::id::TableRef, target: rtdb_storage_encoding::id::Iid) -> Result<asked::Evidence> {
     for segment in snapshot.iter_segments(table) {
         for row in segment.ordered_events()? {
             if asked::exact_row(&row.header.iid.0, &target.0) {
@@ -147,12 +149,13 @@ fn event_batch_time(operation: &StoredOperation) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::{id::TableRef, ordered::StructFields, position::TxId, time::Interval};
+    use rtdb_storage_encoding::position::TxId;
+    use rtdb_value::{id::TableRef, ordered::StructFields, time::Interval};
 
     #[tokio::test]
     async fn a_time_selector_includes_the_last_tied_version_on_an_offset_stream() {
         use crate::{HeadState, catalog::PageCache, history::DbHead, persisted::{BasisRequest, open_basis}};
-        use rtdb_value::coord::{Cut, SpaceId, TimedCut};
+        use rtdb_storage_encoding::coord::{Cut, SpaceId, TimedCut};
 
         let database = [1; 16];
         let memory = MemoryBudget::new(1 << 20);

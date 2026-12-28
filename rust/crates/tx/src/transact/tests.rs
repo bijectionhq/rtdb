@@ -123,7 +123,7 @@ fn request_local_answers_never_enter_a_record_or_a_retained_row() {
     assert_eq!(replay.receipt.clone().into_replay(), replay.receipt);
     let mut guarded = row.clone();
     guarded.receipt.reservation_guard = Some(Guard::Global {
-        record: GlobalRef::Named(vec![1]), generation: rtdb_value::coord::Version(3),
+        record: GlobalRef::Named(vec![1]), generation: rtdb_storage_encoding::coord::Version(3),
     });
     let mut unrecorded = row;
     unrecorded.receipt.adapter = Some(Evidence::Unrecorded(Refusal::KeyConflict));
@@ -323,7 +323,7 @@ fn the_same_publish_conflict_can_leave_different_stock_obligations() {
 #[test]
 fn frozen_fence_families_keep_their_descriptor_ids() {
     use rtdb_fold_persisted::history::{FenceEdits, FenceFloors};
-    use rtdb_value::schema::Schema;
+    use rtdb_storage_encoding::schema::Schema;
 
     assert_eq!(FenceEdits::ID.0.as_slice(), hex_bytes("cfe47897661854eae22ed0dce43b35762bfbd6b87c50a3d63203eb7cacb95144"));
     assert_eq!(FenceFloors::ID.0.as_slice(), hex_bytes("0b4c7c026411b7a1da853dfc79ecdec7e2e0ce16ee9a18ed5b480d990855d38e"));
@@ -381,7 +381,7 @@ fn the_receipt_body_and_lookup_id_share_one_namespace() -> Result<()> {
 
 #[test]
 fn an_unscoped_receipt_row_has_a_null_namespace() {
-    let row = ReceiptRow { namespace: None, key: test_key(&[4; 16]), encoded: vec![1], anchor: rtdb_value::id::Place::Home, units: BTreeSet::new(), decision: None };
+    let row = ReceiptRow { namespace: None, key: test_key(&[4; 16]), encoded: vec![1], anchor: rtdb_storage_encoding::id::Place::Home, units: BTreeSet::new(), decision: None };
     assert_eq!(row.cells().get(RECEIPT_NAMESPACE), Some(&Value::Null));
 }
 
@@ -389,7 +389,7 @@ fn an_unscoped_receipt_row_has_a_null_namespace() {
 /// anchor `place("", "acme")`.
 #[test]
 fn a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receipt_keeps_its_own() {
-    use rtdb_value::id::Place;
+    use rtdb_storage_encoding::id::Place;
     let hex = |bytes: &[u8]| bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     let keys = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap();
     let anchor = Place::At(keys.place("", &EntityId::String("acme".into())));
@@ -451,7 +451,7 @@ fn hex_bytes(hex: &str) -> Vec<u8> {
 fn transaction_entries_use_one_schema_and_refuse_a_retired_descriptor() -> Result<()> {
     use rtdb_fold_persisted::sections::TxBatch;
     use rtdb_history::Entry;
-    use rtdb_value::schema::{Framed, Schema, SchemaId};
+    use rtdb_storage_encoding::schema::{Framed, Schema, SchemaId};
 
     // The TxBatch descriptor immediately preceding the joint P9 and P11 cutover.
     let retired = SchemaId(hex_bytes("cbaad68599c979eca83d87810b36a3e6d9212cba88d06d5bc51e111a42cb7264").try_into().unwrap());
@@ -486,7 +486,7 @@ fn a_trust_batch_opens_its_exact_singleton_bytes_as_an_untimed_observation() -> 
     use rtdb_fold_persisted::history::TrustRevocations;
     use rtdb_fold_persisted::sections::TxBatch;
     use {rtdb_history::Entry, rtdb_frame_evidence::frame_header::ContinuingTime};
-    use rtdb_value::{schema::Schema};
+    use rtdb_storage_encoding::{schema::Schema};
     use rtdb_domain::{principal_revocation::TerminalPrincipalRevocation};
 
     let row = TerminalPrincipalRevocation::new("cell".into(), [1; 32], uuid::Uuid::from_bytes([2; 16]))?;
@@ -499,8 +499,8 @@ fn a_trust_batch_opens_its_exact_singleton_bytes_as_an_untimed_observation() -> 
         "0101010101010101010101010101010101010101010101010101010101010101",
         "1a1002020202020202020202020202020202",
     )).as_slice());
-    let wrong_id = rtdb_value::schema::SchemaId([0x42; 32]);
-    let wrong = Entry::new(vec![rtdb_value::schema::Framed::from_parts(
+    let wrong_id = rtdb_storage_encoding::schema::SchemaId([0x42; 32]);
+    let wrong = Entry::new(vec![rtdb_storage_encoding::schema::Framed::from_parts(
         TxBatch::NAME.into(), wrong_id, section.bytes().to_vec(),
     )])?;
     assert_eq!(EntryBatch::read(&wrong).unwrap_err().code, rtdb_value::errors::BEHIND_SCHEMA);
@@ -532,7 +532,7 @@ fn a_transaction_and_its_dedicated_turn_end_share_one_continuing_entry() -> Resu
     let sections = Entry::single(&TxBatch { record: crate::family::decode(&payload)?, objects: Vec::new() })?;
     let record = Record::Reservation(ReservationRecord { sequence: 12, event: ReservationEvent::Ended });
     {
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
         let standalone = crate::log_entry::encode_continuing(&record, &Entry::default())?;
         let envelope = Entry::try_decode(&standalone)?;
         let mut extra = standalone.clone();
@@ -556,7 +556,7 @@ fn a_transaction_and_its_dedicated_turn_end_share_one_continuing_entry() -> Resu
 
 #[test]
 fn an_anchored_request_carries_its_anchor_in_its_canonical_encoding_and_a_home_request_keeps_its_bytes() {
-    use rtdb_value::id::Place;
+    use rtdb_storage_encoding::id::Place;
     let home = GuardedWrite {
         key: test_key(&[4; 16]), require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(), otherwise: Effects::default(),
         requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, anchor: Place::Home,
@@ -661,7 +661,7 @@ fn a_fence_lineage_travels_in_the_canonical_request_with_its_bound_actor_and_sco
     use rtdb_typed_model::fence::{
         FenceActor, FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceValue, FenceWrite,
     };
-    use rtdb_value::coord::{DatabaseId, LogId};
+    use rtdb_storage_encoding::coord::{DatabaseId, LogId};
 
     let principal = [8; 32];
     let actor = FenceActor::new([5; 32]);
@@ -881,7 +881,7 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = MemoryBudget::new(1 << 20);
     let mut head = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_storage_encoding::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     );
@@ -980,7 +980,7 @@ async fn a_row_claim_fails_after_any_later_write_of_the_row_and_holds_after_one_
         let store = rtdb_unit_store::memory::writer();
         let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let mut head = HeadState::empty(
-            rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+            rtdb_storage_encoding::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
             rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), Default::default(), rtdb_keys::memory::lineage_keys(),
         );
         // The first version is covered at the claim's cut by the second.
@@ -1027,7 +1027,7 @@ async fn assert_claims_over_one_row(expires: Option<i64>, valid: Interval, cases
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = MemoryBudget::new(1 << 20);
     let head = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_storage_encoding::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     );
@@ -1133,7 +1133,7 @@ fn an_erase_only_submit_s_own_change_entries_leave_a_suspension_unbroken() {
         table, valid: Interval::ALL, cells: StructFields::from([("_id".into(), Value::Utf8("a".into()))]),
     };
     let erased = Effect::EraseVersions {
-        table: notes.table_ref(), id: EntityId::Binary(vec![1]), iid: rtdb_value::id::Iid::default(), versions: Vec::new(), ends_visible: true,
+        table: notes.table_ref(), id: EntityId::Binary(vec![1]), iid: rtdb_storage_encoding::id::Iid::default(), versions: Vec::new(), ends_visible: true,
         kept_counts: Default::default(),
     };
     let changes = || vec![erased.clone(), put(Index::Changes.of(&notes))];
@@ -1181,7 +1181,7 @@ fn only_erasure_effects_leave_a_suspension_unbroken() {
     assert!(!Effect::commits_beyond_erasure(&Effect::EraseVersions {
         table: table(),
         id: EntityId::Binary(vec![1]),
-        iid: rtdb_value::id::Iid([1; 16]),
+        iid: rtdb_storage_encoding::id::Iid([1; 16]),
         versions: Vec::new(),
         ends_visible: false,
         kept_counts: Default::default(),
@@ -1194,7 +1194,7 @@ fn only_erasure_effects_leave_a_suspension_unbroken() {
     assert!(Effect::commits_beyond_erasure(&Effect::DeletePlaced {
         table: table(),
         id: EntityId::Binary(vec![1]),
-        iid: rtdb_value::id::Iid::default(),
+        iid: rtdb_storage_encoding::id::Iid::default(),
         valid: Interval::ALL, units: Default::default(),
     }));
 }
@@ -1209,7 +1209,7 @@ async fn a_claim_basis_past_the_applied_version_or_undone_is_refused() -> Result
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let mut head = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_storage_encoding::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     );
@@ -1224,7 +1224,7 @@ async fn a_claim_basis_past_the_applied_version_or_undone_is_refused() -> Result
         head = HeadState::from_parts((**head.catalog()).clone(), meta, live, head.snapshot().lineage_keys().clone())?;
     }
     let cut = head.cut();
-    let applied = head.clone().with_applied_version(rtdb_value::coord::Version(11));
+    let applied = head.clone().with_applied_version(rtdb_storage_encoding::coord::Version(11));
     let reads = ReadSet::empty(cut);
     let prefix = db_writer::Reads::new(&reads, &applied);
     assert_eq!(state::claim_cut(&head.meta, &prefix, cut, basis(10))?, Cut { basis: basis(10), system_time: cut.system_time });
@@ -1260,7 +1260,7 @@ fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_writt
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let head = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_storage_encoding::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     );
@@ -1279,7 +1279,7 @@ fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_writt
     let TransactionRecord::Tx(mut declaration) = tx(vec![]);
     declaration.metadata.define(typed.clone(), BranchTable::default());
     assert_eq!(state.index_reads(&TransactionRecord::Tx(declaration)), BTreeSet::from([registry.clone()]));
-    let placement = Effect::Place { table: typed.clone(), placement: rtdb_value::id::PlacementClass::Home };
+    let placement = Effect::Place { table: typed.clone(), placement: rtdb_storage_encoding::id::PlacementClass::Home };
     assert_eq!(state.index_reads(&tx(vec![placement])), BTreeSet::from([registry.clone()]));
     let id = EntityId::Binary(b"row".to_vec());
     let keys = state.index_reads(&tx(vec![Effect::Delete { table: typed.clone(), id: id.clone(), valid: Interval::ALL, units: Default::default() }]));
@@ -1288,7 +1288,7 @@ fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_writt
     let gone = state.index_reads(&tx(vec![Effect::Erase { table: typed.clone(), id: id.clone() }]));
     assert_eq!(gone, keys, "an erase changes the entries of what stands, as a delete does");
     let erased = Effect::EraseVersions {
-        table: typed, id: EntityId::Binary(rtdb_value::place::row_key(b"home", b"row")),
+        table: typed, id: EntityId::Binary(rtdb_storage_encoding::row_key::row_key(b"home", b"row")),
         iid, versions: Vec::new(), ends_visible: true, kept_counts: Default::default(),
     };
     assert_eq!(
@@ -1308,7 +1308,7 @@ async fn catalog_replacement_invalidates_an_empty_boundary_publication() -> Resu
     use rtdb_fold_persisted::{catalog::roots, sections::{FlushCut, RootPublish as Publication}};
     use rtdb_format::log_record::ContinuingRecord;
     use rtdb_log::segment_log::{Entry, SegmentLog};
-    use rtdb_value::coord::{Lsn as RootLsn, Version, WriterEpoch};
+    use rtdb_storage_encoding::coord::{Lsn as RootLsn, Version, WriterEpoch};
 
     let catalogs = crate::follower::tests::test_catalogs();
     let db = uuid::Uuid::from_bytes([7; 16]);
@@ -1410,7 +1410,7 @@ async fn a_group_that_holds_a_definition_is_left_whole_for_the_ordinary_replay()
     use rtdb_typed_model::{
         model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Mutation, PutRow, Term},
     };
-    use rtdb_value::coord::{Lsn as RootLsn, Version, WriterEpoch};
+    use rtdb_storage_encoding::coord::{Lsn as RootLsn, Version, WriterEpoch};
 
     let catalogs = crate::follower::tests::test_catalogs();
     let db = BoundedSeats::DATABASE.uuid();
@@ -1482,7 +1482,7 @@ async fn a_group_that_holds_a_definition_is_left_whole_for_the_ordinary_replay()
 #[test]
 fn ordered_typed_erase_authors_and_replays_numeric_corrections_without_a_corpus_read() -> Result<()> {
     let place = b"here".to_vec();
-    let id = EntityId::Binary(rtdb_value::place::row_key(&place, b"gone"));
+    let id = EntityId::Binary(rtdb_storage_encoding::row_key::row_key(&place, b"gone"));
     ordered_erase_replay(TableRef::new("app", "docs"), place, id, None)
 }
 
@@ -1495,21 +1495,21 @@ fn ordered_sql_erase_authors_and_replays_numeric_corrections_without_a_corpus_re
 fn placed_sql_erase_replays_from_the_source_directory_without_a_masked_row_read() -> Result<()> {
     let table = TableRef::new("public", "docs");
     let id = EntityId::String("gone".into());
-    let class = rtdb_value::id::PlacementClass::PartitionBy { column: "region".into() };
+    let class = rtdb_storage_encoding::id::PlacementClass::PartitionBy { column: "region".into() };
     let cells = StructFields::from([("region".into(), Value::Utf8("west".into()))]);
     let place = rtdb_fold_persisted::live::sql_place_key(&table, &class, &id, Some(&cells))?;
     ordered_erase_replay(table, place, id, Some((class, cells)))
 }
 
 fn ordered_erase_replay(
-    table: TableRef, place: Vec<u8>, id: EntityId, locality: Option<(rtdb_value::id::PlacementClass, StructFields<Value>)>,
+    table: TableRef, place: Vec<u8>, id: EntityId, locality: Option<(rtdb_storage_encoding::id::PlacementClass, StructFields<Value>)>,
 ) -> Result<()> {
     use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
     use rtdb_fold_persisted::{persisted::ReadSet, sections::{TextEraseCorrections, TextWriteUpdates}};
     use rtdb_history::admission::SchemaAdmitted;
     use rtdb_index::{projection::VersionId, section::SectionKey};
     use rtdb_text_epochs::epochs::{CorpusDelta, PartitionDelta, PlaceEpochs};
-    use rtdb_value::{coord::Version, schema::Schema};
+    use rtdb_storage_encoding::{coord::Version, schema::Schema};
 
     let idempotency_key = b"ordered-erase-replay";
     let receipt = receipt(idempotency_key);
@@ -1534,7 +1534,7 @@ fn ordered_erase_replay(
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let class = locality.as_ref().map(|(class, _)| class.clone()).unwrap_or_default();
     let head = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), meta, &store,
+        rtdb_storage_encoding::coord::SpaceId([3; 32]), meta, &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     ).with_declared_placements(&BTreeMap::from([(table.clone(), class)]))?;
@@ -1609,7 +1609,7 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
     use rtdb_history::admission::SchemaAdmitted;
     use rtdb_index::section::SectionKey;
     use rtdb_text_epochs::epochs::{CorpusDelta, ErasePartition, PartitionDelta, PlaceEpochs, SampleSubtraction, StatisticsAxis};
-    use rtdb_value::{coord::Version, schema::Schema};
+    use rtdb_storage_encoding::{coord::Version, schema::Schema};
 
     let idempotency_key = b"erase-text-replay";
     let receipt = receipt(idempotency_key);
@@ -1631,14 +1631,14 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let head = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), meta, &store,
+        rtdb_storage_encoding::coord::SpaceId([3; 32]), meta, &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
-    ).with_declared_placements(&BTreeMap::from([(table.clone(), rtdb_value::id::PlacementClass::Home)]))?;
+    ).with_declared_placements(&BTreeMap::from([(table.clone(), rtdb_storage_encoding::id::PlacementClass::Home)]))?;
     let catalog = head.catalog().with_table_catalog(Arc::new(head.snapshot().table_catalog().clone())).unwrap();
     let head = head.with_catalog(Arc::new(catalog));
     let mut replay = TransactState::new(head.clone(), budget);
-    let id = EntityId::Binary(rtdb_value::place::row_key(&place, b"gone"));
+    let id = EntityId::Binary(rtdb_storage_encoding::row_key::row_key(&place, b"gone"));
     let iid = head.snapshot().row_iid(&table, &id, None)?;
     let effects = vec![Effect::EraseVersions {
         table, id, iid,
@@ -1683,7 +1683,7 @@ fn a_hold_release_has_a_hold_edit_and_a_transaction_batch() -> Result<()> {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let head = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_storage_encoding::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     );
@@ -1695,7 +1695,7 @@ fn a_hold_release_has_a_hold_edit_and_a_transaction_batch() -> Result<()> {
             census_moment: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, opened: Default::default(), appended: None,
         };
         Ok(rtdb_log::segment_log::Entry {
-            epoch: rtdb_value::coord::WriterEpoch(1), record: rtdb_format::log_record::ContinuingRecord::Beacon, fork: None,
+            epoch: rtdb_storage_encoding::coord::WriterEpoch(1), record: rtdb_format::log_record::ContinuingRecord::Beacon, fork: None,
             sections: TransactionRecord::Tx(tx).entry(&sections)?, witnessed: Vec::new(),
             coordinates: rtdb_frame_evidence::frame_header::FrameCoordinates::default(),
         })
@@ -1717,7 +1717,7 @@ fn a_hold_release_has_a_hold_edit_and_a_transaction_batch() -> Result<()> {
     let retention = entry_of(release)?;
     {
         use rtdb_fold_persisted::{history::ScopedHoldEdit, sections::TxBatch};
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
         let [hold, batch] = retention.sections.sections() else { panic!("expected a hold edit and a batch") };
         assert_eq!((hold.family(), hold.schema()), (ScopedHoldEdit::NAME, ScopedHoldEdit::ID));
         assert_eq!((batch.family(), batch.schema()), (TxBatch::NAME, TxBatch::ID));
@@ -1738,16 +1738,16 @@ fn a_kept_event_naming_another_cut_owner_row_or_an_expired_row_is_refused_before
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let head = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_storage_encoding::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     );
     let table = TableRef::new("app", "items");
     let meta = head.meta.define(table.clone(), rtdb_fold_persisted::meta::BranchTable::default(), Timestamp::MIN).unwrap();
     let generation = meta.table(&table).unwrap().generation;
-    let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 4), system_time: Timestamp(50) };
+    let cut = rtdb_storage_encoding::coord::TimedCut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 4), system_time: Timestamp(50) };
     let versions = vec![rtdb_fold_core::erasure::EraseMark { time: Timestamp(20), version: 0, ordinal: 1 }];
-    let erased = ErasedRow { table: &table, place: b"eu", iid: rtdb_value::id::Iid([6; 16]), versions: &versions };
+    let erased = ErasedRow { table: &table, place: b"eu", iid: rtdb_storage_encoding::id::Iid([6; 16]), versions: &versions };
     let event = KeptEvent {
         database: [1; 16], ended_at: 4, owner: 0, table: table.clone(), generation, projection: [4; 32], place: b"eu".to_vec(),
         version: VersionId { iid: [6; 16], system_from: 20, version: 0, ordinal: 1 }, deadline: Some(90),
@@ -1787,7 +1787,7 @@ fn a_restricted_condition_is_cleared_only_at_rows_put_with_a_writable_label() {
     use rtdb_fold_persisted::meta::BranchTable;
     use rtdb_domain::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn};
     let docs = TableRef::new("public", "docs");
-    let cut = rtdb_value::coord::TimedCut { basis: Basis::new([7; 16], 1), system_time: Timestamp(1) };
+    let cut = rtdb_storage_encoding::coord::TimedCut { basis: Basis::new([7; 16], 1), system_time: Timestamp(1) };
     let definition = BranchTable { visibility: Some(ScopeTagColumn { column: "label".into() }), ..BranchTable::default() };
     let meta = DbHead::genesis([7; 16]).advance(cut).unwrap().define(docs.clone(), definition, Timestamp::MIN).unwrap();
     let write_only = ScopeFilter::scoped(ScopeGrant { read: [b"elsewhere".to_vec()].into(), write: [b"low".to_vec()].into() }).for_decision();
@@ -1851,7 +1851,7 @@ fn a_restored_or_succeeded_reservation_refusal_names_its_marker_or_successor() {
 fn fence_premises_round_trip_and_bind_the_retry_and_the_publication_part() {
     use std::num::NonZeroU64;
     use rtdb_typed_model::fence::{FenceClaim, FenceId, FenceIncarnation, FenceKey, FenceLineage, FenceNamespace};
-    use rtdb_value::coord::{DatabaseId, Version};
+    use rtdb_storage_encoding::coord::{DatabaseId, Version};
     use crate::publication::{Part, publish_intent};
 
     let claim = FenceClaim {
@@ -1887,12 +1887,12 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
     use crate::family::typed;
     use rtdb_typed_model::{model::TableName, submit::{DeleteValidTime, Mutation, Submit, Write}};
     use rtdb_fold_persisted::history::custody_edep::{CustodyEdep};
-    use rtdb_value::{coord::{Cut, DatabaseId, LogId, TimedCut, Version}, place::row_key, schema::Schema};
+    use rtdb_storage_encoding::{coord::{Cut, DatabaseId, LogId, TimedCut, Version}, row_key::row_key, schema::Schema};
 
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let head = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_storage_encoding::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
         rtdb_fold_persisted::catalog::PageCache::new(budget), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     );
@@ -1954,7 +1954,7 @@ async fn an_ordered_fence_end_has_no_row_writes_and_replays_its_receipt() -> Res
         FenceId, FenceIssuer, FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceRegister, FenceValue,
         FenceWrite,
     };
-    use rtdb_value::coord::{DatabaseId, LogId, TimedCut};
+    use rtdb_storage_encoding::coord::{DatabaseId, LogId, TimedCut};
 
     let database = DatabaseId([7; 16]);
     let principal = [8; 32];
@@ -1967,14 +1967,14 @@ async fn an_ordered_fence_end_has_no_row_writes_and_replays_its_receipt() -> Res
     let issuer = FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
     let mut floors = FenceRegister::default();
     floors.mark_enrolled(namespace, database, issuer).unwrap();
-    floors.raise(fence, FenceValue::At(NonZeroU64::MIN), rtdb_value::coord::Version(0));
+    floors.raise(fence, FenceValue::At(NonZeroU64::MIN), rtdb_storage_encoding::coord::Version(0));
     floors.clear_claim_enrollments();
     let meta = DbHead::genesis(database.0).with_fence_floors(floors);
     let incarnation = meta.fence_incarnation();
     let store = rtdb_unit_store::memory::writer();
     let memory = rtdb_budget::memory::MemoryBudget::new(4 << 20);
     let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
-    let head = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), meta, &store,
+    let head = HeadState::empty(rtdb_storage_encoding::coord::SpaceId([3; 32]), meta, &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
     let mut state = TransactState::new(head, memory);
     let submit = rtdb_typed_model::submit::Submit {
@@ -2075,9 +2075,9 @@ fn assert_same_rows(
 struct WholeHistories<'a>(&'a ReadSet);
 
 impl RowHistories for WholeHistories<'_> {
-    fn believed(&self, table: &TableRef, iid: rtdb_value::id::Iid, _: Timestamp) -> Result<&[rtdb_format::event::StoredEvent]> { self.0.point(table, iid) }
+    fn believed(&self, table: &TableRef, iid: rtdb_storage_encoding::id::Iid, _: Timestamp) -> Result<&[rtdb_format::event::StoredEvent]> { self.0.point(table, iid) }
 
-    fn history(&self, table: &TableRef, iid: rtdb_value::id::Iid) -> Result<&[rtdb_format::event::StoredEvent]> { self.0.point(table, iid) }
+    fn history(&self, table: &TableRef, iid: rtdb_storage_encoding::id::Iid) -> Result<&[rtdb_format::event::StoredEvent]> { self.0.point(table, iid) }
 
     fn shown(&self, read: &rtdb_fold_persisted::persisted::ShownRead) -> Result<&rtdb_fold_persisted::persisted::Shown> { self.0.shown(read) }
 
@@ -2118,7 +2118,7 @@ struct BoundedSeats {
 }
 
 impl BoundedSeats {
-    const DATABASE: rtdb_value::coord::DatabaseId = rtdb_value::coord::DatabaseId([7; 16]);
+    const DATABASE: rtdb_storage_encoding::coord::DatabaseId = rtdb_storage_encoding::coord::DatabaseId([7; 16]);
 
     fn table() -> rtdb_typed_model::model::TableName { rtdb_typed_model::model::TableName::new("app", "seats").unwrap() }
 
@@ -2135,7 +2135,7 @@ impl BoundedSeats {
         let store = rtdb_unit_store::memory::writer();
         let memory = rtdb_budget::memory::MemoryBudget::new(4 << 20);
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
-        let head = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), meta, &store,
+        let head = HeadState::empty(rtdb_storage_encoding::coord::SpaceId([3; 32]), meta, &store,
             rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
         let mut author = TransactState::new(head, Arc::clone(&memory));
         let column = |name: &str| ColumnDef { name: name.into(), ty: ColumnType::Int64, nullable: true, backfill: None };
@@ -2185,7 +2185,7 @@ impl BoundedSeats {
     fn request(key: u8, ops: Vec<rtdb_typed_model::submit::Mutation>, visibility: DecisionScope) -> GuardedWrite {
         GuardedWrite::adapter_admitted([8; 32], rtdb_typed_model::submit::Submit {
             fence_lineage: None, blinding: None,
-            database_id: rtdb_value::coord::LogId::of(Self::DATABASE).bytes(), retry_key: test_key(&[key.max(1); 16]), guards: Vec::new(),
+            database_id: rtdb_storage_encoding::coord::LogId::of(Self::DATABASE).bytes(), retry_key: test_key(&[key.max(1); 16]), guards: Vec::new(),
             ops, within: None,
         }, visibility)
     }
@@ -2247,7 +2247,7 @@ impl BoundedSeats {
         let head = self.author.head();
         let now = Timestamp(20 * position as i64);
         let time = GrantedTime { predecessor: granted_after, request: crate::system_time::TimeReq::Observed(now.0), lead: None };
-        let frame = Frame::at(rtdb_value::coord::Version(position)).granted(time).with_census_moment(now).with_witnessed_upper(now);
+        let frame = Frame::at(rtdb_storage_encoding::coord::Version(position)).granted(time).with_census_moment(now).with_witnessed_upper(now);
         let claims = rtdb_token_issuer::VerifiedClaims::default();
         let mut reads = ReadSet::empty(head.cut());
         let mut budget = read_admission(4 << 20)?;
@@ -2280,7 +2280,7 @@ async fn an_add_to_a_counter_reads_the_version_that_stands_and_not_its_history()
     }
 
     let table = BoundedSeats::table().table_ref();
-    let iid = seats.author.head().snapshot().row_iid(&table, &EntityId::Binary(rtdb_value::place::row_key(b"home", &[1])), None)?;
+    let iid = seats.author.head().snapshot().row_iid(&table, &EntityId::Binary(rtdb_storage_encoding::row_key::row_key(b"home", &[1])), None)?;
     let whole = ReadKey::Point { table: table.clone(), iid };
     let request = add(61);
     let claims = rtdb_token_issuer::VerifiedClaims::default();
@@ -2359,7 +2359,7 @@ async fn a_guard_from_before_a_retired_erase_reads_again_and_no_replay_asks() ->
     let Resolved::Answered(refused) = resolve_typed(&seats.author, &seats.buffers, &guarded(5, 2), 5, None).await? else {
         panic!("a retired basis records nothing")
     };
-    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::BasisRetired { guard: 0, floor: rtdb_value::coord::Version(4) })));
+    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::BasisRetired { guard: 0, floor: rtdb_storage_encoding::coord::Version(4) })));
     assert_eq!(seats.adopt_and_replay(&guarded(5, 3), 5).await?.outcome, Outcome::Then);
     Ok(())
 }
@@ -2427,7 +2427,7 @@ async fn a_family_erase_resolution_refuses_a_grant_from_before_its_head() -> Res
     let put = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(1), 0)], DecisionScope::unrestricted());
     seats.adopt_and_replay(&put, 2).await?;
     let erase = rtdb_fold_core::erasure::FamilyErase {
-        issuer: [1; 16], position: 9, units: [rtdb_value::key_id::KeyId::of(b"unit/subject").0].into(),
+        issuer: [1; 16], position: 9, units: [rtdb_storage_encoding::key_id::KeyId::of(b"unit/subject").0].into(),
     };
     let last = seats.author.cut().predecessor_time().unwrap();
 
@@ -2452,7 +2452,7 @@ async fn a_family_erase_resolution_refunds_the_bound_of_each_row_it_ends_once() 
     assert_eq!(seats.adopt_and_replay(&BoundedSeats::request(2, held, unrestricted()), 2).await?.outcome, Outcome::Then);
 
     let erase = rtdb_fold_core::erasure::FamilyErase {
-        issuer: [1; 16], position: 9, units: [rtdb_value::key_id::KeyId::of(&unit).0].into(),
+        issuer: [1; 16], position: 9, units: [rtdb_storage_encoding::key_id::KeyId::of(&unit).0].into(),
     };
     let Dispatched::Decided(append) = seats.resolve(&erase, 3).await? else { panic!("a first resolution appends") };
     seats.adopt_and_replay_prepared(append, 3).await?;
@@ -2506,7 +2506,7 @@ async fn a_frame_after_an_erase_carries_no_content_of_the_closed_unit() -> Resul
         let Effect::EraseVersions { table, iid, versions, .. } = effect else { continue };
         for version in versions { masks.erase_version(table, *iid, *version, (at, 3)); }
     }
-    assert!(masks.closes_in_memory(&rtdb_value::key_id::KeyId::of(UNIT).0));
+    assert!(masks.closes_in_memory(&rtdb_storage_encoding::key_id::KeyId::of(UNIT).0));
     assert_eq!(seats.adopt_and_replay_prepared(erased, 3).await?.outcome, Outcome::Then);
     let masks = Arc::new(masks);
     for owner in [&mut seats.author, &mut seats.follower] {
@@ -2625,7 +2625,7 @@ async fn an_erase_redacts_the_receipt_of_an_arm_a_bound_denied() -> Result<()> {
     let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
     let TransactionRecord::Tx(tx) = erased.record();
     masks.close_units(crate::record_effect::closed_by(tx.effects()).into_iter().map(|unit| unit.0), tx.receipt.system_time);
-    assert!(masks.closes_in_memory(&rtdb_value::key_id::KeyId::of(UNIT).0));
+    assert!(masks.closes_in_memory(&rtdb_storage_encoding::key_id::KeyId::of(UNIT).0));
     seats.adopt_and_replay_prepared(erased, 3).await?;
     let masks = Arc::new(masks);
     for owner in [&mut seats.author, &mut seats.follower] {
@@ -2633,7 +2633,7 @@ async fn an_erase_redacts_the_receipt_of_an_arm_a_bound_denied() -> Result<()> {
     }
     for owner in [&seats.author, &seats.follower] {
         assert!(matches!(retry(&seats, owner, 4).await?.adapter,
-            Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: rtdb_value::coord::Version(2) }))));
+            Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: rtdb_storage_encoding::coord::Version(2) }))));
     }
     Ok(())
 }
@@ -2671,7 +2671,7 @@ async fn a_family_erase_resolution_refunds_a_period_bound_over_each_erased_slice
     assert_eq!(seats.adopt_and_replay(&cut, 3).await?.outcome, Outcome::Then);
 
     let erase = rtdb_fold_core::erasure::FamilyErase {
-        issuer: [1; 16], position: 9, units: [rtdb_value::key_id::KeyId::of(&unit).0].into(),
+        issuer: [1; 16], position: 9, units: [rtdb_storage_encoding::key_id::KeyId::of(&unit).0].into(),
     };
     let Dispatched::Decided(append) = seats.resolve(&erase, 4).await? else { panic!("a first resolution appends") };
     seats.adopt_and_replay_prepared(append, 4).await?;
@@ -3146,7 +3146,7 @@ async fn empty_selected_arm_records_a_receipt_while_guard_only_validation_does_n
     let store = rtdb_unit_store::memory::writer();
     let memory = rtdb_budget::memory::MemoryBudget::new(4 << 20);
     let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
-    let head = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+    let head = HeadState::empty(rtdb_storage_encoding::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
     let mut state = TransactState::new(head, memory);
     let table = TableRef::new("public", "docs");
@@ -3220,7 +3220,7 @@ async fn an_unknown_session_claim_basis_misses_without_deciding_the_retry_key() 
     let store = rtdb_unit_store::memory::writer();
     let memory = rtdb_budget::memory::MemoryBudget::new(4 << 20);
     let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
-    let head = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+    let head = HeadState::empty(rtdb_storage_encoding::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
     let state = TransactState::new(head, memory);
     let mut write = native_request(&[7; 16]);
@@ -3261,7 +3261,7 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
     let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
     let database = [4; 16];
     let mut head = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis(database), &store,
+        rtdb_storage_encoding::coord::SpaceId([3; 32]), DbHead::genesis(database), &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), Default::default(), rtdb_keys::memory::lineage_keys(),
     );
     let live_key = test_key(&[11; 16]);
@@ -3416,7 +3416,7 @@ async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Resu
     let budget = rtdb_budget::memory::MemoryBudget::new(4 << 20);
     let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
     let base = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([42; 16]), &store,
+        rtdb_storage_encoding::coord::SpaceId([3; 32]), DbHead::genesis([42; 16]), &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), Default::default(), rtdb_keys::memory::lineage_keys(),
     );
     let bounds = rtdb_domain::lapse::ClockBounds::DEFAULT; // max_ahead_us = 1.5s
@@ -3515,7 +3515,7 @@ async fn series_and_rows_replay_one_decision_and_refuse_together() -> Result<()>
     use rtdb_typed_model::{
         instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType, TableDef, TableName}, submit::Mutation,
     };
-    use rtdb_value::coord::Version as Position;
+    use rtdb_storage_encoding::coord::Version as Position;
 
     let mut seats = BoundedSeats::new().await?;
     let table = TableName::new("app", "samples").unwrap();

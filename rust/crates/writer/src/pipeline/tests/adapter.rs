@@ -1,5 +1,5 @@
 use rtdb_value::error::public;
-use rtdb_value::coord::HOME_OWNER;
+use rtdb_storage_encoding::coord::HOME_OWNER;
 use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_domain::scope::DecisionScope;
 use bytes::Bytes;
@@ -29,11 +29,11 @@ const OTHER_UNIT: &[u8] = b"unit/other";
 fn unit_of(id: &[u8]) -> Vec<u8> { [b"unit/", id].concat() }
 
 /// Every adapter row `database` reads at `cut` with its newest version a put, as (storage key, stored cells).
-async fn stored_rows_at(database: &WriterCore, cut: rtdb_value::coord::TimedCut) -> Vec<(Vec<u8>, StructFields<Value>)> {
+async fn stored_rows_at(database: &WriterCore, cut: rtdb_storage_encoding::coord::TimedCut) -> Vec<(Vec<u8>, StructFields<Value>)> {
     stored_table_rows_at(database, adapter_table().table_ref(), cut).await
 }
 
-async fn stored_table_rows_at(database: &WriterCore, table: TableRef, cut: rtdb_value::coord::TimedCut) -> Vec<(Vec<u8>, StructFields<Value>)> {
+async fn stored_table_rows_at(database: &WriterCore, table: TableRef, cut: rtdb_storage_encoding::coord::TimedCut) -> Vec<(Vec<u8>, StructFields<Value>)> {
     use rtdb_catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::ReadKey;
     use rtdb_format::event::StoredOperation;
@@ -67,7 +67,7 @@ struct FencePort {
 #[async_trait::async_trait]
 impl crate::FenceRegisters for FencePort {
     async fn enroll(
-        &self, _: &rtdb_store::register::Cell, _: rtdb_typed_model::fence::FenceNamespace, _: rtdb_value::coord::DatabaseId, _: rtdb_value::coord::DatabaseId,
+        &self, _: &rtdb_store::register::Cell, _: rtdb_typed_model::fence::FenceNamespace, _: rtdb_storage_encoding::coord::DatabaseId, _: rtdb_storage_encoding::coord::DatabaseId,
     ) -> rtdb_value::error::Result<()> {
         self.calls.lock().unwrap().push("enroll");
         Ok(())
@@ -92,7 +92,7 @@ struct LineagesByNamespace {
 #[async_trait::async_trait]
 impl crate::FenceRegisters for LineagesByNamespace {
     async fn enroll(
-        &self, _: &rtdb_store::register::Cell, _: rtdb_typed_model::fence::FenceNamespace, _: rtdb_value::coord::DatabaseId, _: rtdb_value::coord::DatabaseId,
+        &self, _: &rtdb_store::register::Cell, _: rtdb_typed_model::fence::FenceNamespace, _: rtdb_storage_encoding::coord::DatabaseId, _: rtdb_storage_encoding::coord::DatabaseId,
     ) -> rtdb_value::error::Result<()> {
         Ok(())
     }
@@ -111,7 +111,7 @@ async fn one_principal_fences_under_independent_named_lineages() {
         FenceId, FenceIssuer, FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceValue, FenceWrite,
         LineageStamp,
     };
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -162,7 +162,7 @@ async fn a_fence_write_acts_in_its_bound_stable_actors_lineage_whatever_its_rece
     use rtdb_typed_model::fence::{
         FenceActor, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceValue, FenceWrite, LineageStamp,
     };
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -206,7 +206,7 @@ async fn a_fence_write_acts_in_its_bound_stable_actors_lineage_whatever_its_rece
 async fn a_follower_replays_home_transaction_metadata_with_its_batch() {
     use std::{collections::BTreeSet, num::NonZeroU64, sync::Mutex};
     use rtdb_typed_model::fence::{FenceId, FenceIssuer, FenceKey, FenceLineage, FenceValue, FenceWrite, LineageStamp};
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -244,7 +244,8 @@ async fn a_follower_replays_home_transaction_metadata_with_its_batch() {
 #[tokio::test]
 async fn an_owner_counter_add_replays_with_its_batch() {
     use rtdb_typed_model::owner_counter::{Add, Key, Tenure};
-    use rtdb_value::{coord::DatabaseId, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::DatabaseId;
+    use rtdb_value::timestamp::Timestamp;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -271,7 +272,8 @@ async fn an_owner_counter_add_replays_with_its_batch() {
 async fn the_successors_of_a_loss_take_over_each_owed_counter_and_a_fork_takes_none() {
     use rtdb_fold_persisted::{durable_roots::put_unflushed_loss_successor, history::DbHead};
     use rtdb_typed_model::owner_counter::{Add, Key, Outcome as Settled, Settlement, Tenure};
-    use rtdb_value::{coord::DatabaseId, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::DatabaseId;
+    use rtdb_value::timestamp::Timestamp;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -338,7 +340,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     use rtdb_typed_model::fence::{
         FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceRefusal, FenceValue, FenceWrite, LineageStamp,
     };
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -389,7 +391,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
         let fingerprint = rtdb_tx::adapter::submit_fingerprint(submit, &premises, None).unwrap();
         rtdb_tx_contract::receipt::ReceiptMatch::AdapterFingerprint(fingerprint)
     };
-    let anchor = rtdb_value::id::Place::Home;
+    let anchor = rtdb_storage_encoding::id::Place::Home;
     let retained = writer.writes().anchored_receipt(&original.key, None, anchor, recover(&original_request)).await.unwrap();
     assert_eq!(retained.basis, original.basis);
     assert_eq!(retained.adapter, original.adapter);
@@ -456,7 +458,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     observation.observe(row.clone()).unwrap();
     let authority = writer.authority().unwrap();
     use rtdb_fold_persisted::history::PrincipalRevocationCheckpoint;
-    use rtdb_value::schema::Schema;
+    use rtdb_storage_encoding::schema::Schema;
     let admission = rtdb_history::admission::SchemaAdmitted::from_single(
         PrincipalRevocationCheckpoint::NAME, PrincipalRevocationCheckpoint::ID,
     );
@@ -484,7 +486,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
 async fn a_fence_write_needs_write_over_every_label() {
     use std::{num::NonZeroU64, sync::Mutex};
     use rtdb_typed_model::fence::{FenceIssuer, FenceKey, FenceLineage, FenceSpan, FenceValue, FenceWrite, LineageStamp};
-    use {rtdb_value::coord::DatabaseId, rtdb_domain::scope::{ScopeFilter, WriteLabels}};
+    use {rtdb_storage_encoding::coord::DatabaseId, rtdb_domain::scope::{ScopeFilter, WriteLabels}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -530,7 +532,7 @@ async fn a_fence_write_needs_write_over_every_label() {
 #[tokio::test]
 async fn a_global_and_a_counter_settlement_need_read_and_write_over_every_label() {
     use rtdb_typed_model::owner_counter::{Address, Key, Outcome, Settlement, Tenure};
-    use {rtdb_value::coord::{DatabaseId, Version}, rtdb_domain::scope::{ScopeFilter, WriteLabels}};
+    use {rtdb_storage_encoding::coord::{DatabaseId, Version}, rtdb_domain::scope::{ScopeFilter, WriteLabels}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -577,7 +579,7 @@ async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
     use rtdb_typed_model::fence::{
         FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceRefusal, FenceValue, FenceWrite, LineageStamp,
     };
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1014,7 +1016,7 @@ async fn row_expiry_sweep_pages_and_arms_the_earliest_remaining_place() {
     assert_eq!(remaining, [3, 2]);
     assert_eq!(writer.row_expiry_due(), Some(3_250));
     let kept: BTreeSet<_> = stored_rows(&writer).await.into_iter().map(|(key, _)| key).collect();
-    assert_eq!(kept, BTreeSet::from([adapter_key(b"extended"), rtdb_value::place::row_key(b"another", b"live")]));
+    assert_eq!(kept, BTreeSet::from([adapter_key(b"extended"), rtdb_storage_encoding::row_key::row_key(b"another", b"live")]));
     assert_eq!(stored_rows_at(&writer, before).await.len(), adapter::SWEEP_PAGE_SIZE + 3);
 }
 
@@ -1279,7 +1281,7 @@ async fn a_v1_occupancy_file_requires_backfill_before_serving_a_census() {
     use rtdb_fold_persisted::index::occupancy_sections_at;
     use rtdb_index::{occupancy, section::{Section, SectionKey}};
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
-    use rtdb_value::key_id::KeyId;
+    use rtdb_storage_encoding::key_id::KeyId;
     use sha2::{Digest, Sha256};
 
     let cell = Cell::new();
@@ -1462,7 +1464,7 @@ async fn an_index_finds_an_ended_version_that_the_archive_holds() {
     impl SectionDerivation for Stored {
         fn derive(
             &self, key: &SectionKey, _: &[rtdb_format::event::StoredEvent],
-            _: &std::collections::BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
+            _: &std::collections::BTreeMap<rtdb_storage_encoding::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
         ) -> rtdb_value::error::Result<Section> {
             Err(section_missing(&key.table))
         }
@@ -1532,7 +1534,7 @@ async fn a_total_counts_each_row_once_after_a_stop_inside_a_flush_group() {
     impl SectionDerivation for Stored {
         fn derive(
             &self, key: &SectionKey, _: &[rtdb_format::event::StoredEvent],
-            _: &std::collections::BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
+            _: &std::collections::BTreeMap<rtdb_storage_encoding::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
         ) -> rtdb_value::error::Result<Section> {
             Err(section_missing(&key.table))
         }
@@ -1707,7 +1709,7 @@ async fn row_expiry_sweep_advances_past_a_page_that_keeps_its_row() {
     assert_eq!(writer.row_expiry_due(), Some(3_000));
     let rows = stored_rows(&writer).await;
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].0, rtdb_value::place::row_key(b"a", b"partly-live"));
+    assert_eq!(rows[0].0, rtdb_storage_encoding::row_key::row_key(b"a", b"partly-live"));
 }
 
 #[tokio::test]
@@ -1927,9 +1929,9 @@ async fn the_first_expiring_row_arms_one_due_and_a_failed_arm_refuses_nothing() 
 }
 
 /// The adapter rows holding a value that `database` reads at `cut`, as (id, value).
-async fn adapter_rows_at(database: &WriterCore, cut: rtdb_value::coord::TimedCut) -> Vec<(Vec<u8>, Vec<u8>)> {
+async fn adapter_rows_at(database: &WriterCore, cut: rtdb_storage_encoding::coord::TimedCut) -> Vec<(Vec<u8>, Vec<u8>)> {
     stored_rows_at(database, cut).await.into_iter().filter_map(|(key, cells)| {
-        let (_, id) = rtdb_value::place::split_key(&key)?;
+        let (_, id) = rtdb_storage_encoding::row_key::split_key(&key)?;
         let Some(Value::Binary(value)) = cells.get("value") else { return None; };
         Some((id.to_vec(), value.clone()))
     }).collect()
@@ -1985,12 +1987,6 @@ fn put_in_family(name: &[u8], value: &[u8], units: &[&[u8]]) -> adapter::Mutatio
 
 fn delete_in_family(name: &[u8]) -> adapter::Mutation {
     adapter::Mutation::Delete { table: adapter_table(), place: family_place(name), id: name.to_vec(), units: Default::default() }
-}
-
-fn family(bytes: &[u8]) -> rtdb_value::place::Selector { rtdb_value::place::Selector::Family(bytes.to_vec()) }
-
-fn places(places: &[&[u8]]) -> rtdb_value::place::Selector {
-    rtdb_value::place::Selector::Places(places.iter().map(|place| place.to_vec()).collect())
 }
 
 /// What the census of `database` holds of the adapter table.
@@ -2506,7 +2502,7 @@ async fn ordered_uniqueness_subtracts_the_holder_ended_at_the_signed_cut() {
 /// of the same row that carries none stays visible at the head and in history.
 #[tokio::test]
 async fn erasing_a_unit_hides_only_the_versions_that_carry_it() {
-    use rtdb_value::coord::TimedCut as Cut;
+    use rtdb_storage_encoding::coord::TimedCut as Cut;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2522,7 +2518,7 @@ async fn erasing_a_unit_hides_only_the_versions_that_carry_it() {
     let erase = submission(&cell, &writer, 3, vec![], vec![erase_unit(UNIT)]);
     let erased = submit(&mut writer, epoch, erase).await;
     let Some(Evidence::Applied { erasures, .. }) = &erased.adapter else { panic!("expected an applied erase: {erased:?}") };
-    assert_eq!(erasures.as_slice(), &[adapter::erasure_id(rtdb_value::coord::Version(erased.basis.position()), 0)]);
+    assert_eq!(erasures.as_slice(), &[adapter::erasure_id(rtdb_storage_encoding::coord::Version(erased.basis.position()), 0)]);
 
     assert_eq!(adapter_rows(&writer).await, [(b"row".to_vec(), b"second".to_vec())],
         "the version without the unit stays visible, and a row whose every version carried it is gone");
@@ -2555,7 +2551,7 @@ async fn an_erase_of_a_unit_that_trained_a_router_commits_and_opens_again() {
     let (written, _) = submit(write).await.unwrap();
 
     let vectors: Vec<_> = (0..512).map(|row| [1.0, row as f32 - 256.0]).collect();
-    let units = std::collections::BTreeSet::from([rtdb_value::key_id::KeyId::of(UNIT).0]);
+    let units = std::collections::BTreeSet::from([rtdb_storage_encoding::key_id::KeyId::of(UNIT).0]);
     let samples: Vec<_> = vectors.iter().map(|components| RouterSample { components, units: &units }).collect();
     let training = RouterTraining::fit(2, &samples).unwrap().unwrap();
     let scope = RouterScope { table: TableRef::new("app", "items"), projection: [1; 32], table_generation: 0, place: b"alpha".to_vec() };
@@ -2660,7 +2656,7 @@ async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided
     assert!(writer.speculative_head(Some(epoch), Some("another-pool")).await.is_err());
     let (_, generation, before) = writer.speculative_head(Some(epoch), None).await.unwrap();
     assert_ne!(old.incarnation, generation.incarnation);
-    let old = rtdb_value::coord::SpeculativeGeneration { generation: generation.generation, ..old };
+    let old = rtdb_storage_encoding::coord::SpeculativeGeneration { generation: generation.generation, ..old };
     let (rejected_progress, rejected) = tokio::sync::oneshot::channel();
     let (accepted_progress, accepted) = tokio::sync::oneshot::channel();
     let (refused_mark, applied_mark) = (rtdb_tx_contract::adapter::AppendMark::default(), rtdb_tx_contract::adapter::AppendMark::default());
@@ -2705,7 +2701,7 @@ async fn table_versions_advance_with_commits_and_survive_a_writer_reopen() {
 
     let reopened = cell.writer(DATABASE, 2).await;
     assert_eq!(reopened.head().meta.index().table_versions(), &erased);
-    let before_erase = rtdb_value::coord::Version(erased_at.0 - 1);
+    let before_erase = rtdb_storage_encoding::coord::Version(erased_at.0 - 1);
     assert_eq!(reopened.head().meta.index().table_versions_at(before_erase).unwrap(), written);
 }
 
@@ -3009,7 +3005,7 @@ async fn an_erase_waits_for_a_root_without_a_turn_from_before_it_on_a_quiet_data
 fn suspended_at(writer_epoch: u64, position: u64) -> crate::SeatGrant {
     crate::SeatGrant::from_admission(crate::WriterAdmission::Suspended {
         scope: rtdb_log::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch },
-        fence: Some(rtdb_value::coord::SuspensionFence { at: rtdb_value::coord::Lsn(position), version: rtdb_value::coord::Version(position), time_micros: None }),
+        fence: Some(rtdb_storage_encoding::coord::SuspensionFence { at: rtdb_storage_encoding::coord::Lsn(position), version: rtdb_storage_encoding::coord::Version(position), time_micros: None }),
         retired_through: 0,
     })
 }
@@ -3306,7 +3302,7 @@ async fn an_undone_key_stays_used_through_nested_restores_and_compaction() {
                 rtdb_tx::adapter::submit_fingerprint(request, &Default::default(), None).unwrap(),
             );
             let masked = writer.writes().anchored_receipt(
-                &recorded.key, None, rtdb_value::id::Place::Home, wanted,
+                &recorded.key, None, rtdb_storage_encoding::id::Place::Home, wanted,
             ).await.unwrap_err();
             assert_eq!(masked.code, rtdb_tx::ledger::retry_unverifiable(recorded.basis.position()).code);
             let answer = submit(&mut writer, epoch, request.clone()).await;
@@ -3936,7 +3932,7 @@ async fn queued_typed_submits_share_one_batch_and_each_keeps_its_receipt_and_exa
 #[tokio::test]
 async fn checkpoint_inquiry_recovers_the_unanswered_member_and_rejects_reordered_operations() {
     use rtdb_tx_contract::receipt::ReceiptMatch;
-    use rtdb_value::id::Place;
+    use rtdb_storage_encoding::id::Place;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -4240,7 +4236,7 @@ async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_
         rtdb_tx::adapter::submit_fingerprint(&request, &Default::default(), None).unwrap(),
     );
     let recovered = successor.writes().anchored_receipt(
-        &denial.key, None, rtdb_value::id::Place::Home, wanted,
+        &denial.key, None, rtdb_storage_encoding::id::Place::Home, wanted,
     ).await.unwrap();
     assert_eq!(recovered.basis, denial.basis);
     assert_eq!(recovered.system_time, denial.system_time);
@@ -4567,7 +4563,7 @@ async fn granted_native_writes_replay_after_expiry_and_writer_handoff() {
 #[tokio::test]
 async fn successors_read_the_absorbed_original_before_retry() {
     use rtdb_tx_contract::receipt::ReceiptMatch;
-    use rtdb_value::id::Place;
+    use rtdb_storage_encoding::id::Place;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -4627,7 +4623,7 @@ async fn a_serial_submit_replays_after_writer_handoff_and_fences_only_a_miss() {
     assert_eq!(handed.epoch, epoch);
 
     let mut successor = cell.writer(DATABASE, 2).await;
-    assert_eq!(successor.role(), Role::Writer(rtdb_value::coord::WriterEpoch(handed.version + 1)),
+    assert_eq!(successor.role(), Role::Writer(rtdb_storage_encoding::coord::WriterEpoch(handed.version + 1)),
         "the successor's seal over the version the handoff names installs the epoch after it");
     assert_ne!(handed.last_writer, [0; 32]);
     assert!(successor.head().cut().basis.position() >= handed.cut.basis.position(), "the successor opens past the handed-off cut");
@@ -4701,8 +4697,8 @@ async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off()
     else { panic!("a seal to Hot returns the writer") };
     let won = Won::failover(log, keeper_writer, cell.store.as_ref(), sealed).await.unwrap();
     writer.seat_lifecycle().open_writer(won).await.unwrap();
-    assert_eq!(writer.seat_status().occupancy(), crate::SeatOccupancy::Occupied(rtdb_value::coord::WriterEpoch(handed.version + 1)));
-    assert_eq!(writer.role(), Role::Writer(rtdb_value::coord::WriterEpoch(handed.version + 1)));
+    assert_eq!(writer.seat_status().occupancy(), crate::SeatOccupancy::Occupied(rtdb_storage_encoding::coord::WriterEpoch(handed.version + 1)));
+    assert_eq!(writer.role(), Role::Writer(rtdb_storage_encoding::coord::WriterEpoch(handed.version + 1)));
 }
 
 #[tokio::test]
@@ -4910,7 +4906,7 @@ async fn a_read_asking_for_an_exact_seal_inside_a_batch_gets_the_seal_of_that_ba
 #[tokio::test]
 async fn a_writer_of_one_stream_appends_no_reserved_shard_record_and_goes_on_serving() {
     use rtdb_format::log_record::{ContinuingRecord as Record, Record as Operation};
-    use rtdb_value::schema::Schema as _;
+    use rtdb_storage_encoding::schema::Schema as _;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, _) = writer_with_history(&cell).await;
@@ -5053,7 +5049,7 @@ async fn a_parked_restore_arms_its_first_row_expiry_before_its_head_is_public() 
     use rtdb_fold_persisted::obligations::DueReporter;
     use rtdb_history::attachment::due::{DueKey, DuePurpose, DueSet, ReportPosition};
     use rtdb_history::lineage::restore::RestoreScopeChange;
-    use rtdb_value::coord::TerminalCut;
+    use rtdb_storage_encoding::coord::TerminalCut;
 
     #[derive(Default)]
     struct Expiries(std::sync::Mutex<Vec<i64>>, std::sync::atomic::AtomicUsize);
@@ -5237,7 +5233,7 @@ async fn a_plain_put_names_no_unit() {
     let RowEffect::Put { rows, .. } = &mut request.then.rows[0] else { unreachable!() };
     rows[0].cells.insert(rtdb_typed_model::model::UNITS.into(), rtdb_tx::transact::Cell::Value(Value::list(vec![Value::Binary(UNIT.to_vec())])));
     let refused = writer.apply_transaction(&request).await.unwrap_err();
-    let reserved = rtdb_value::key_id::require_application_column(rtdb_typed_model::model::UNITS).unwrap_err();
+    let reserved = rtdb_storage_encoding::key_id::require_application_column(rtdb_typed_model::model::UNITS).unwrap_err();
     assert_eq!(refused.code, reserved.code);
 }
 
@@ -5408,7 +5404,7 @@ async fn an_erase_of_a_unit_no_row_carries_yet_closes_it_for_a_fork_taken_before
     let entry = rtdb_erase_ledger::erase_ledger::entry(root.store.as_ref(), &root.options.domain, DATABASE, *entry.last().unwrap()).await.unwrap();
     assert!(entry.tables.is_empty());
     assert_eq!(entry.erase_by, deadline);
-    assert_eq!(entry.units, vec![rtdb_value::key_id::KeyId::of(b"unit/unwritten").0], "the entry names the unit by digest alone");
+    assert_eq!(entry.units, vec![rtdb_storage_encoding::key_id::KeyId::of(b"unit/unwritten").0], "the entry names the unit by digest alone");
     assert!(put_refused(&cell, &mut fork, epoch, 1, b"late", b"unit/unwritten").await);
 }
 
@@ -5958,7 +5954,7 @@ async fn a_forks_own_row_carrying_the_unit_is_masked_at_every_cut_by_its_own_res
     let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("holding the closure resolves the erase");
     let entry = rtdb_erase_ledger::erase_ledger::entry(fork.store.as_ref(), &fork.options.domain, CHILD, resolved).await.unwrap();
     assert_eq!(entry.resolves, vec![(*DATABASE.as_bytes(), position)]);
-    assert_eq!(entry.units, vec![rtdb_value::key_id::KeyId::of(UNIT).0]);
+    assert_eq!(entry.units, vec![rtdb_storage_encoding::key_id::KeyId::of(UNIT).0]);
     for rows in [adapter_rows(&fork).await, adapter_rows_at(&fork, written).await] {
         assert!(!rows.iter().any(|(id, _)| id == b"own"), "the fork's own version carrying the unit reads as erased");
         assert!(rows.iter().any(|(id, _)| id == b"kept"), "an unrelated unit's row is untouched");
@@ -6067,8 +6063,8 @@ async fn a_section_beside_a_version_that_a_fork_ended_before_its_mask_is_punctur
         .filter(|file| !may_hold(&table, file, &subjects).unwrap() && may_end(&table, file, &subjects).unwrap())
         .flat_map(|file| file.index_backfills.iter().flat_map(|backfill| backfill.objects()))
         .map(|object| {
-            let name: rtdb_value::object::ObjectName = object.name.clone().unwrap().try_into().unwrap();
-            rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap()
+            let name: rtdb_storage_encoding::object::ObjectName = object.name.clone().unwrap().try_into().unwrap();
+            rtdb_blob::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name).unwrap()).unwrap()
         })
         .collect();
     assert!(!late.is_empty(), "a section stands beside the file that only ends the version");
@@ -6731,7 +6727,7 @@ async fn stored_with_unit(cell: &Cell, writer: &WriterCore, unit: &[u8]) -> usiz
 async fn stored_in(cell: &Cell, writer: &WriterCore, tables: &[TableRef], unit: &[u8]) -> usize {
     use rtdb_fold_persisted::persisted::held_versions_of;
 
-    let digests = [rtdb_value::key_id::KeyId::of(unit).0];
+    let digests = [rtdb_storage_encoding::key_id::KeyId::of(unit).0];
     let options = cell.passes.options();
     let head = writer.head();
     let followed = head.catalog().clone();
@@ -6930,7 +6926,7 @@ async fn a_purge_takes_the_retraction_of_a_dropped_table_s_row_out_of_an_archive
         root.flush_writer().flush().await.unwrap().unwrap();
 
         // The run with the row stays warm, so the archive takes the run with the next version alone.
-        let unit = rtdb_value::key_id::KeyId::of(UNIT);
+        let unit = rtdb_storage_encoding::key_id::KeyId::of(UNIT);
         compact_except(&cell, &mut root, |file| file.meta.level > 0 && file.descriptor.may_contain_units([unit]).unwrap()).await;
         let request = cell.jobs.cold_offload_requests(DATABASE, root.flush_read().job_root().unwrap()).await.unwrap().into_iter()
             .find(|request| matches!(&request.job, JobKind::ColdOffload { table: offered } if *offered == table)).unwrap();
@@ -7128,7 +7124,7 @@ async fn a_purge_finds_the_row_of_an_earlier_table_that_no_erase_entry_names() {
         let (domain, position) = (root.options.domain.clone(), newest_erase(&root, DATABASE).await);
         let owed = written_entry(root.store.as_ref(), &domain, DATABASE, position).await.unwrap().unwrap();
         super::erasure::lose_ledger(&cell, DATABASE).await;
-        let units = [rtdb_value::key_id::KeyId::of(UNIT).0];
+        let units = [rtdb_storage_encoding::key_id::KeyId::of(UNIT).0];
         let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&root.store), DATABASE, position);
         let (_, sealing) = root.store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);
         let ledger = root.erase_ledger();
@@ -7379,7 +7375,7 @@ async fn a_receipt_counts_the_row_of_an_untyped_table_that_an_earlier_build_stor
     assert_eq!(stored_in(&cell, &root, &docs, UNIT).await, 0);
     assert!(stored_in(&cell, &root, &docs, OTHER_UNIT).await > 0, "a row of another unit is kept");
     let evidence = EraseProgressRecords::new(root.store.as_ref(), &root.options.domain).evidence(DATABASE, position).await.unwrap();
-    let units = [rtdb_value::key_id::KeyId::of(UNIT).0].into();
+    let units = [rtdb_storage_encoding::key_id::KeyId::of(UNIT).0].into();
     let receipt = settle(position, &[(position, Position { units: &units, evidence: &evidence })].into()).unwrap();
     assert!(receipt.discharged.is_empty(), "the window of the erase is its issuer alone: {receipt:?}");
     assert!(!receipt.passes.is_empty(), "{receipt:?}");
@@ -7486,7 +7482,7 @@ async fn section_entries(cell: &Cell, writer: &WriterCore) -> Vec<rtdb_index::se
     for file in writer.head().catalog().erasure_tries(&adapter_table().table_ref()).await.unwrap().files() {
         for held in &file.descriptor.sections {
             let name = held.object.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
-            let key = rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap();
+            let key = rtdb_blob::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name).unwrap()).unwrap();
             let bytes = cell.units().read_object(&key, rtdb_store::ObjectRead::Whole).await.unwrap();
             named.extend(rtdb_index::section::Section::decode(&bytes).unwrap().entries().iter().cloned());
         }
@@ -7553,7 +7549,7 @@ async fn the_audit_of_the_stored_rows_alone_finds_a_key_whose_row_holds_no_image
             let key = SectionKey { table: table.clone(), identity, generation: held.generation.unwrap() };
             if rtdb_index::occupancy::is_occupancy(&key) { continue; }
             let name = held.object.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
-            let object = rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap();
+            let object = rtdb_blob::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name).unwrap()).unwrap();
             let bytes = cell.units().read_object(&object, rtdb_store::ObjectRead::Whole).await.unwrap();
             let section = Section::decode(&bytes).unwrap();
             if let Some(entry) = section.entries().iter().find(|entry| entry.version.version == undone) {
@@ -7604,7 +7600,8 @@ async fn a_fork_issuers_own_instance_gates_only_its_descendants() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_format::log_record::scope::{FreezeAttempt};
     use rtdb_unit_store::{lineage::fork_fence::ForkFence, lineage::fork_fence::HoldOpen};
-    use rtdb_value::{error::{BusyKind, Kind}, key_id::KeyId};
+    use rtdb_storage_encoding::key_id::KeyId;
+    use rtdb_value::error::{BusyKind, Kind};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -7654,7 +7651,7 @@ async fn the_committed_family_mask_precedes_local_unsharded_resolutions() {
     let unresolved = family().await.unwrap();
     assert_eq!(unresolved.len(), 2);
     assert!(unresolved.iter().all(|(_, resolved)| resolved.is_none()));
-    let unit = rtdb_value::key_id::KeyId::of(UNIT).0;
+    let unit = rtdb_storage_encoding::key_id::KeyId::of(UNIT).0;
     for member in [&first, &second] {
         let before = member.state().head;
         assert!(member.erasure().read_masks().await.unwrap().closes_in_memory(&unit));
@@ -7713,7 +7710,7 @@ async fn retire_erase(cell: &Cell, domain: &str, position: u64) {
         DurableSettlement, MemberDischarge, PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState,
         destroyed_log_line,
     };
-    use rtdb_value::coord::{Cut, DatabaseId, TimedCut};
+    use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut};
 
     let (entry, subjects) = erase_ledger::subjects(&cell.store, domain, DATABASE, position).await.unwrap();
     let erased = TimedCut { basis: Cut::new(DATABASE.into_bytes(), position), system_time: entry.t_e };
@@ -7806,7 +7803,7 @@ impl ClosedBehind {
     fn admitted_by_mistake(&self) -> impl Iterator<Item = Vec<u8>> + use<> {
         let masks = self.masks();
         (0_u64..).map(|number| format!("unit/open/{number}").into_bytes()).filter(move |unit| {
-            masks.closes(&rtdb_value::key_id::KeyId::of(unit).0) == rtdb_fold_core::erasure::Closes::Ask
+            masks.closes(&rtdb_storage_encoding::key_id::KeyId::of(unit).0) == rtdb_fold_core::erasure::Closes::Ask
         })
     }
 
@@ -7878,7 +7875,7 @@ async fn a_write_is_decided_although_the_runs_change_before_its_repeat() {
 /// once their places are free again.
 #[tokio::test]
 async fn a_write_waits_its_turn_where_every_place_is_taken() {
-    use rtdb_value::key_id::KeyId;
+    use rtdb_storage_encoding::key_id::KeyId;
 
     let mut behind = ClosedBehind::open().await;
     behind.retire(0).await;

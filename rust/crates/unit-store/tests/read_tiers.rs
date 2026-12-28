@@ -1,7 +1,7 @@
 use std::{ops::Range, sync::atomic::{AtomicUsize, Ordering}, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_value::page_layout::FIXED;
+use rtdb_storage_encoding::page_layout::FIXED;
 use rtdb_budget::memory::MemoryBudget;
 
 use std::sync::Arc;
@@ -163,7 +163,7 @@ impl Domain {
         let tag = rtdb_unit_store::publication::UploadTag::writer(
             Arc::new(units.clone()),
             uuid::Uuid::nil(),
-            rtdb_value::coord::WriterEpoch::GENESIS,
+            rtdb_storage_encoding::coord::WriterEpoch::GENESIS,
         );
         units.clone().confined_to(LINEAGE).publication(tag).1
     }

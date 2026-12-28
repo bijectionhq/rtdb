@@ -6,7 +6,8 @@ mod derive_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod derive_w35_step;
 
-use rtdb_value::{error::Result, id::TableRef, index_key::KeyRange};
+use rtdb_storage_encoding::index_key::KeyRange;
+use rtdb_value::{error::Result, id::TableRef};
 
 use crate::{
     projection::{FlatRouting, Kind, Ordered, Projection, RowImage, VectorRouting, VersionId},
@@ -49,12 +50,12 @@ pub trait ProjectableImage {
 /// The storage key of the row an ordered index entry over `arity` columns names: its place, then after the values, its
 /// ordered id.
 pub fn entry_row(entry: &[u8], arity: usize) -> Option<Vec<u8>> {
-    let (place, mut rest) = rtdb_value::index_key::split_ordered_place_cow(entry)?;
+    let (place, mut rest) = rtdb_storage_encoding::index_key::split_ordered_component_cow(entry)?;
     for _ in 0..arity {
-        rest = rtdb_value::index_key::skip_ordered_field(rest)?;
+        rest = rtdb_storage_encoding::index_key::skip_ordered_field(rest)?;
     }
-    let (id, trailing) = rtdb_value::index_key::split_ordered_place_cow(rest)?;
-    derive_step::complete_row(trailing.len(), id.len()).then(|| rtdb_value::place::row_key(&place, &id))
+    let (id, trailing) = rtdb_storage_encoding::index_key::split_ordered_component_cow(rest)?;
+    derive_step::complete_row(trailing.len(), id.len()).then(|| rtdb_storage_encoding::row_key::row_key(&place, &id))
 }
 
 /// The ordered entry key before its version and valid-time suffix.

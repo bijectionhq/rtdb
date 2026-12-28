@@ -14,7 +14,7 @@ use rtdb_typed_model::{
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize};
 
 use rtdb_index::{projection::VersionId, read_token::{AnswerReadToken, TokenPayload}};
-use {rtdb_value::{coord::{Cut, TimedCut}, error::Result, id::TableRef}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
+use {rtdb_storage_encoding::coord::{Cut, TimedCut}, rtdb_value::{error::Result, id::TableRef}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
 
 use crate::{
     read::{admitted_staged_rows, owed_ranges, PrimaryWalk, RowRange, SectionSource}, recorded_answer::RecordedAnswer,
@@ -159,7 +159,7 @@ fn admit_replay<'a>(
 
 fn start_count(count: u64, after: Option<&Position>) -> Result<u64> {
     if let Some(after) = after {
-        let row_key = rtdb_value::place::split_key(&after.key).is_some_and(|(place, id)| step::cursor_address(place.len(), id.len()));
+        let row_key = rtdb_storage_encoding::row_key::split_key(&after.key).is_some_and(|(place, id)| step::cursor_address(place.len(), id.len()));
         if !row_key { return Err(AnswerReadToken::invalid()); }
     }
     cursor::initial(count, after.map(|at| at.delivered)).ok_or_else(AnswerReadToken::invalid)
@@ -283,7 +283,7 @@ fn finish_page(
     }
     let prior = request.after.as_ref().map(|at| (at.key.as_slice(), at.valid_from));
     let next = match cursor::finish(count, delivered, prior, &contributors, more, |item| {
-        (rtdb_value::place::row_key(&item.place, &item.id), item.valid.from)
+        (rtdb_storage_encoding::row_key::row_key(&item.place, &item.id), item.valid.from)
     }) {
         cursor::End::Invalid => return Err(AnswerReadToken::invalid()),
         cursor::End::Complete => None,
@@ -325,7 +325,7 @@ fn in_fragment(row: &Row, order: Option<&[String]>, lower: Option<&[u8]>, upper:
 mod tests {
     use super::*;
     use rtdb_typed_model::{count_contributors::{Contributor, Occurrence, PAGE_BYTES, Page}, model::ValidTime};
-    use rtdb_value::place::row_key;
+    use rtdb_storage_encoding::row_key::row_key;
 
     fn row(place: &[u8], id: &[u8], from: i64) -> Row {
         Row {

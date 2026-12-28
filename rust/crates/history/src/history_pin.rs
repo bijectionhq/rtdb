@@ -42,8 +42,8 @@ mod history_pin_follow_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod history_pin_w29_step;
 use history_pin_rule_step::Window;
-use rtdb_value::budget::count_admits_one;
-use {rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Remedy, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, timestamp::Timestamp}, rtdb_domain::lapse::{WitnessedLower, WitnessedUpper}};
+use rtdb_storage_encoding::budget::count_admits_one;
+use {rtdb_storage_encoding::coord::{DatabaseId, Version}, rtdb_value::{error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Remedy, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, timestamp::Timestamp}, rtdb_domain::lapse::{WitnessedLower, WitnessedUpper}};
 
 /// The greatest supported history window and distance from a pin's cut to its expiry.
 ///
@@ -973,7 +973,7 @@ mod tests {
     fn readers_within_quotas_that_fit_the_read_class_are_never_refused_by_the_class() {
         let limits = PinLimits { read: 8, durable: 1, system: 1 };
         let accounts = [PinAccount::of(b"census", 3), PinAccount::of(b"query", 4), PinAccount::of(b"cursor", 1)];
-        assert!(rtdb_value::budget::count_admits(0, accounts.iter().map(|a| a.quota as usize).sum(), limits.read),
+        assert!(rtdb_storage_encoding::budget::count_admits(0, accounts.iter().map(|a| a.quota as usize).sum(), limits.read),
             "the installed quotas fit the class");
         let hold = |account| HistoryPinState {
             time: Timestamp(10), expires: Timestamp(100), at: None, after: None, cursor_started: None, class: PinClass::Read,

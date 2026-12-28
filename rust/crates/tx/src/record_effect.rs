@@ -7,7 +7,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_format::event::StoredEvent;
 use rtdb_typed_model::{client_write::keeps_version, instant::Edit};
-use {rtdb_value::{coord::TimedCut, id::{EntityId, Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, key_id::KeyId, value::Value}, rtdb_domain::table_versions::Entry};
+use {rtdb_storage_encoding::{coord::TimedCut, id::Iid, key_id::KeyId}, rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_domain::table_versions::Entry};
 
 use crate::erased_units::is_marker_table;
 
@@ -29,7 +29,7 @@ pub(crate) enum LedgerChange<'e> {
     Keeps,
     Closes(Vec<KeyId>),
     Versions { table: &'e TableRef, iid: Iid, versions: &'e [rtdb_fold_core::erasure::EraseMark] },
-    Places { table: &'e TableRef, placement: &'e rtdb_value::id::PlacementClass },
+    Places { table: &'e TableRef, placement: &'e rtdb_storage_encoding::id::PlacementClass },
 }
 
 /// The kept count an ended row version contributed to an index.

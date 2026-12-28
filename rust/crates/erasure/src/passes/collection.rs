@@ -55,7 +55,7 @@ use rtdb_keys::keyrings::{KeptRing, KeyringRegions, Unnamed};
 use rtdb_reclaim::counted_roots::Counted;
 use rtdb_reclaim::{Look, NameEvidence, RingClaims, RingKept};
 use rtdb_unit_store::{recovery_point::{Reached, Recorded, Shipment}, retirement::{RetirementProbe, RetirementState, Retired}, unit_store::UnitStore};
-use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
+use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp}, rtdb_storage_encoding::object::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
 use uuid::Uuid;
 
@@ -851,7 +851,7 @@ fn follow_past_gap(walked: Walked<Vec<Reached>, Anomaly>, first: &mut Option<Ano
     }
 }
 
-pub(super) fn db_root(db: Uuid, through: u64, digest: [u8; 32]) -> DbRoot { DbRoot { db, root: root_ref(db, rtdb_value::coord::Lsn(through), digest) } }
+pub(super) fn db_root(db: Uuid, through: u64, digest: [u8; 32]) -> DbRoot { DbRoot { db, root: root_ref(db, rtdb_storage_encoding::coord::Lsn(through), digest) } }
 
 async fn archive_floor_bound(
     archive: &rtdb_reclaim_ledger::seal_archive::Archive<'_>, head: Option<&Versioned<Head>>,
@@ -864,7 +864,7 @@ async fn archive_floor_bound(
     let floor = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?;
     if !pass_step::is_floored(floor.position) { return Ok(None); }
     // Older annexes carry only the version. An archived opening can authenticate the physical boundary.
-    let boundary = archive.signed_floor(rtdb_value::coord::Version(floor.position), head.value.recorded(), facts).await?;
+    let boundary = archive.signed_floor(rtdb_storage_encoding::coord::Version(floor.position), head.value.recorded(), facts).await?;
     Ok(boundary.map(|bound| bound.position()))
 }
 
@@ -1227,7 +1227,7 @@ impl<'a> BranchProbes<'a> {
 
     async fn pages(&self, root: CatalogRoot) -> Result<impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static> {
         let storage = self.storage;
-        Ok(reachable_index_pages(root_ref(root.0, rtdb_value::coord::Lsn(root.1), root.2), storage.store().clone(),
+        Ok(reachable_index_pages(root_ref(root.0, rtdb_storage_encoding::coord::Lsn(root.1), root.2), storage.store().clone(),
             storage.object_names(root.0).await?, Arc::clone(&self.cache), storage.head_codec()))
     }
 
@@ -1949,7 +1949,7 @@ impl Reclamation<'_> {
                     self.storage.store().as_ref(), self.storage.domain_name(), db, log.verifier.now().replication(),
                 );
                 // The floor's signed home frame gives the physical boundary the raise is judged at (engine audit A9).
-                let Some(boundary) = archive.signed_floor(rtdb_value::coord::Version(candidate.position), observed.head.value.recorded(), self.storage.frame_facts()).await? else {
+                let Some(boundary) = archive.signed_floor(rtdb_storage_encoding::coord::Version(candidate.position), observed.head.value.recorded(), self.storage.frame_facts()).await? else {
                     return Err(Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE,
                         "The parked floor's Exact seal is unavailable"));
                 };
@@ -3637,7 +3637,7 @@ impl Reclamation<'_> {
             }
             let Some(names) = names_cache.get(&owner).cloned() else { return Ok(false) };
             let pages = reachable_pages(
-                root_ref(owner, rtdb_value::coord::Lsn(through), digest),
+                root_ref(owner, rtdb_storage_encoding::coord::Lsn(through), digest),
                 Arc::clone(self.storage.store()),
                 names,
                 Arc::clone(&cache),
@@ -4767,11 +4767,11 @@ impl Reclamation<'_> {
             let seen = Dated::read(self.other_members(database, founder)).await?;
             let others = OtherMember::judge(&seen.members, seen.whole, seen.since());
             FamilyEvidence::Imported {
-                founder: rtdb_value::coord::DatabaseId::from_uuid(founder), window,
+                founder: rtdb_storage_encoding::coord::DatabaseId::from_uuid(founder), window,
                 lower: now.lower(), upper: now.upper(), judged: now.answered(), others,
             }
         };
-        Ok(CondemnedFamily::decide(rtdb_value::coord::DatabaseId::from_uuid(database), evidence).map_err(|kept| match kept {
+        Ok(CondemnedFamily::decide(rtdb_storage_encoding::coord::DatabaseId::from_uuid(database), evidence).map_err(|kept| match kept {
             FamilyKept::Members => FamilyWait::Member,
             FamilyKept::ImportsOpen | FamilyKept::ListedEarly | FamilyKept::NotKnown => FamilyWait::Until(self.next_disposal_pass()),
         }))

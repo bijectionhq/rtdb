@@ -2,10 +2,8 @@ use bytes::Bytes;
 use rtdb_blob::{error::Error, key::ObjectKey, ListingWalk};
 use rtdb_keys::names::{LineageId, UnitSeal};
 
-use rtdb_value::{
-    codec::{ImageError, image, read_image},
-    error::{Anomaly, Kind, Result, UnavailableKind}, object::PhysicalObjectName, key_id::{ProtectedUnits, KeyId},
-};
+use rtdb_storage_encoding::{object::PhysicalObjectName, key_id::{ProtectedUnits, KeyId}};
+use rtdb_value::{codec::{ImageError, image, read_image}, error::{Anomaly, Kind, Result, UnavailableKind}};
 use uuid::Uuid;
 
 use super::{

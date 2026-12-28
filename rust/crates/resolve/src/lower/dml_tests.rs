@@ -10,7 +10,8 @@ use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext,
 use super::dml::{self, Lowered, RowKind, RowWrite};
 use rtdb_sql::PrepareOptions;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::Result, id::TableRef, logical::{LogicalType, ScalarType}, ordered::StructFields, position::{TransactionKey, TxId}, time::Interval, timestamp::Timestamp, value::Value};
+use rtdb_storage_encoding::position::{TransactionKey, TxId};
+use rtdb_value::{error::Result, id::TableRef, logical::{LogicalType, ScalarType}, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value};
 use rtdb_value::value::Value as V;
 use tokio_util::sync::CancellationToken;
 

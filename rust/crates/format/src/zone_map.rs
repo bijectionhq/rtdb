@@ -8,14 +8,13 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_value::{
-    error::{Anomaly, Result},
+use rtdb_storage_encoding::{
     time::{EventHeader, EventOp},
     key_id::{UNITS, KeyId, attached},
     tag_marks::{Tag as Stem, joined, tag_mark},
-    value::Value,
     zone_label::label_tag,
 };
+use rtdb_value::{error::{Anomaly, Result}, value::Value};
 use sha2::{Digest, Sha256};
 
 use crate::{
@@ -573,7 +572,7 @@ impl PageZoneMapBuilder {
 }
 
 fn place_of(raw_key: &[u8]) -> Option<Vec<u8>> {
-    let (place, _) = rtdb_value::place::split_key(raw_key)?;
+    let (place, _) = rtdb_storage_encoding::row_key::split_key(raw_key)?;
     zone_map_step::place_bytes_valid(place.is_empty()).then_some(place)
 }
 
@@ -617,15 +616,8 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{
-        id::Iid,
-        ordered::StructFields,
-        time::Interval,
-        timestamp::Timestamp,
-        key_id::KeyId,
-        value::Value,
-        zone_label::{label_bit, label_mask},
-    };
+    use rtdb_storage_encoding::{id::Iid, key_id::KeyId, zone_label::{label_bit, label_mask}};
+    use rtdb_value::{ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value};
 
     use super::*;
 
@@ -1048,7 +1040,7 @@ mod tests {
     fn zone_map_query_respects_label_domains_and_never_skips_erase_pages() {
         let salt = derive_zone_map_salt(&[0x55; 32]);
         let mut place_cells = StructFields::new();
-        place_cells.insert("_id".into(), Value::Binary(rtdb_value::place::row_key(b"place-a", b"k1")));
+        place_cells.insert("_id".into(), Value::Binary(rtdb_storage_encoding::row_key::row_key(b"place-a", b"k1")));
         place_cells.insert("_key_prefix".into(), Value::Binary(b"place-a".to_vec()));
         let place_event = StoredEvent {
             position: None,

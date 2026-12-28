@@ -52,7 +52,7 @@ pub async fn put_root(
     let db = Uuid::from_u128(staged.database());
     put_object(store, db, staged.epoch(), expires, certified.image(), staged.root()).await?;
     let claim = Claim {
-        database: rtdb_value::coord::DatabaseId::from_uuid(db), epoch: rtdb_value::coord::WriterEpoch(staged.epoch()), expires,
+        database: rtdb_storage_encoding::coord::DatabaseId::from_uuid(db), epoch: rtdb_storage_encoding::coord::WriterEpoch(staged.epoch()), expires,
     };
     Ok(stored::stored(certified.root().root_publish.clone(), claim))
 }
@@ -92,7 +92,7 @@ async fn put_object(
     let (root, bytes) = image.named_object(db, Some(epoch))?;
     let records = CollectionRecords::new(store);
     records.claim(db, rtdb_unit_store::publication::claims::Claimant::WriterEpoch {
-        epoch: rtdb_value::coord::WriterEpoch(epoch), projected: rtdb_value::coord::Version(0), expires,
+        epoch: rtdb_storage_encoding::coord::WriterEpoch(epoch), projected: rtdb_storage_encoding::coord::Version(0), expires,
     }, None, root.key().clone()).await?;
     let register = records.read_root_register(db).await?.map(|register| (register.epoch, register.supplies(held)));
     if !can_put(register, epoch) {

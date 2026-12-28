@@ -39,9 +39,10 @@ use rtdb_catalog::{PublishRecord, proto::publication};
 use rtdb_blob::key::ObjectKey;
 use rtdb_format::trie::FileMeta;
 use {
-    rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}},
+    rtdb_storage_encoding::coord::{Lsn, Version},
+    rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, timestamp::Timestamp},
     rtdb_keys::lineage::ObjectNameKey,
-    rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest,
+    rtdb_storage_encoding::object::{ObjectName, ObjectRef}, rtdb_storage_encoding::coord::SpaceId, rtdb_storage_encoding::hash::Digest,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -349,7 +350,7 @@ struct PageRef { name: ObjectName, digest: Digest }
 
 impl From<(Digest, u64, Digest)> for PageRef {
     fn from((space, seq, digest): (Digest, u64, Digest)) -> Self {
-        Self { name: ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes(space), seq }, digest }
+        Self { name: ObjectName { space: rtdb_storage_encoding::object::ObjectSpace::from_bytes(space), seq }, digest }
     }
 }
 
@@ -428,7 +429,7 @@ impl rtdb_effects::plan::MayStop<Anomaly> for absorb_read::Ask<ColumnSketches> {
 fn joined(mut held: ColumnSketches, read: Option<ColumnSketches>) -> Result<ColumnSketches> {
     for (name, sketch) in read.into_iter().flatten() {
         let sketch = match held.get(&name) {
-            Some(previous) => rtdb_value::hll::combine_hll_registers(previous, &sketch)?,
+            Some(previous) => rtdb_storage_encoding::hll::combine_hll_registers(previous, &sketch)?,
             None => sketch,
         };
         held.insert(name, sketch);

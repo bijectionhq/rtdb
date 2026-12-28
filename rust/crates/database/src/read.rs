@@ -6,7 +6,8 @@ use std::sync::Arc;
 use bijection_effects::Tick;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_domain::region_answer::RegionServed;
-use rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis};
+use rtdb_storage_encoding::coord::Cut as Basis;
+use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_adapter_feeds::read_capture::{CapturedHead, UnopenedHead};
 use super::DatabaseHandle;
@@ -46,7 +47,7 @@ impl DatabaseHandle {
     pub fn require_region(&self) -> Result<RegionServed> { self.writes.require_region() }
 
     /// Certifies a pool read's cut under this database's current writer.
-    pub async fn certify_read_index(&self, scope: Option<rtdb_typed_engine::read::ReadIndexScope>) -> Result<rtdb_value::coord::Cut> {
+    pub async fn certify_read_index(&self, scope: Option<rtdb_typed_engine::read::ReadIndexScope>) -> Result<rtdb_storage_encoding::coord::Cut> {
         self.writes.certify_read_index(scope).await.map(rtdb_writer::ReadIndex::basis)
     }
 
@@ -76,7 +77,7 @@ impl DatabaseHandle {
     }
 
     pub(crate) async fn admit_speculative_read(
-        &self, generation: rtdb_value::coord::SpeculativeGeneration, position: u64, epoch: Option<u64>, pool: Option<&str>,
+        &self, generation: rtdb_storage_encoding::coord::SpeculativeGeneration, position: u64, epoch: Option<u64>, pool: Option<&str>,
     ) -> Result<(ReadAdmission, RegionServed)> {
         ReadAdmission::speculative(&self.writes, generation, position, epoch, pool).await
     }

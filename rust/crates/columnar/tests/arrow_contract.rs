@@ -6,7 +6,8 @@ use arrow_array::{Array, FixedSizeBinaryArray, Int64Array, RecordBatch, RunArray
 use arrow_schema::{DataType, Field, Schema, UnionFields, UnionMode};
 use rtdb_columnar::{EXTENSION_NAME_KEY, FundedBatch, IidView, Selection, build_array, build_iids, from_field, leg_name, read_value, to_field};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_value::{decimal_text::DecimalValue, id::{Iid, IidReader, Keyword}, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
+use rtdb_storage_encoding::id::{Iid, IidReader};
+use rtdb_value::{decimal_text::DecimalValue, id::Keyword, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
 fn scalar(ty: ScalarType) -> LogicalType { LogicalType::Scalar(ty) }
 

@@ -12,10 +12,8 @@ use rtdb_query_scan::{
     basis::ScanBasis,
 };
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{
-    error::Result, id::Iid, logical::TimeUnit, time::TemporalBounds,
-    timestamp::Timestamp, value::Value,
-};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::{error::Result, logical::TimeUnit, time::TemporalBounds, timestamp::Timestamp, value::Value};
 
 use crate::{QueryContext, execution::Execution, invalid};
 
@@ -261,7 +259,7 @@ impl ScanCursor {
 #[async_trait]
 impl BatchCursor for ScanCursor {
     async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> { ScanCursor::next_batch(self).await }
-    fn remaining(&self) -> Option<rtdb_value::order::OrderBound> { self.parts.remaining() }
+    fn remaining(&self) -> Option<rtdb_storage_encoding::order::OrderBound> { self.parts.remaining() }
 }
 
 
@@ -278,7 +276,7 @@ impl PartitionNarrowing for PushdownFilters {
         self.0.path_matches(schema, lower, upper, canonical)
     }
 
-    fn page_matches(&self, schema: &[rtdb_plan::Field], columns: &rtdb_format::metadata::LeafStatistics<'_>, seed: rtdb_value::id::StatsSeed, memory: &Arc<MemoryBudget>) -> Result<bool> {
+    fn page_matches(&self, schema: &[rtdb_plan::Field], columns: &rtdb_format::metadata::LeafStatistics<'_>, seed: rtdb_storage_encoding::id::StatsSeed, memory: &Arc<MemoryBudget>) -> Result<bool> {
         self.0.page_matches(schema, columns, seed, memory)
     }
 

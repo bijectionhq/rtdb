@@ -1,6 +1,6 @@
 //! Names and classes used by key custody.
 
-use rtdb_value::coord::SpaceId;
+use rtdb_storage_encoding::coord::SpaceId;
 use serde::{Deserialize, Serialize};
 
 /// The directories of the key home, below `keys/<domain>/`. Each holds the keys of one kind, so the access policy that

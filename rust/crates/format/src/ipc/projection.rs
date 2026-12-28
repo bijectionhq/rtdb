@@ -861,7 +861,7 @@ mod tests {
 
 /// A test row's iid: a fixed digest of its integer id, spread as keyed iids are.
 #[cfg(test)]
-fn doc_iid(id: i64) -> rtdb_value::id::Iid {
+fn doc_iid(id: i64) -> rtdb_storage_encoding::id::Iid {
     use sha2::Digest;
-    rtdb_value::id::Iid(sha2::Sha256::digest(id.to_be_bytes())[..16].try_into().expect("sixteen bytes"))
+    rtdb_storage_encoding::id::Iid(sha2::Sha256::digest(id.to_be_bytes())[..16].try_into().expect("sixteen bytes"))
 }

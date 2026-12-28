@@ -2,7 +2,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{big_endian::word32, id::Place};
+use rtdb_storage_encoding::id::Place;
+use rtdb_value::big_endian::word32;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::big_endian::value32;
 #[cfg(verus_keep_ghost)]

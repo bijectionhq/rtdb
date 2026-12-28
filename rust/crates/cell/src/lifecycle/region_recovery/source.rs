@@ -32,7 +32,8 @@ use rtdb_log::database_scope::PoolLog;
 use rtdb_store::register::{Cell, Db};
 use rtdb_domain::stale_work::StaleWorkBound;
 use rtdb_trust::{capability::PoolSigner, trust_roots::{TrustRootFreshness, unavailable}};
-use rtdb_value::{coord::WriterEpoch, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::WriterEpoch;
+use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
 use rtdb_writer::ParkImage;
 use rtdb_dr_export::image_export::{ExportCut, ExportedHistory};
 use uuid::Uuid;
@@ -364,7 +365,8 @@ mod tests {
 
     use rtdb_recovery_proof::Window;
     use rtdb_dr_recovery::family_head::recovery::{buckets::BucketSchedule, witness::authority::WriterTenures};
-    use rtdb_value::{coord::Version, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::Version;
+    use rtdb_value::timestamp::Timestamp;
 
     use super::*;
 

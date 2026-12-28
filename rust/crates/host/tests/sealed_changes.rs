@@ -4,7 +4,7 @@ mod fixtures;
 #[path = "flight_support/multi.rs"]
 mod serving_fixture;
 
-use rtdb_value::coord::HOME_OWNER;
+use rtdb_storage_encoding::coord::HOME_OWNER;
 use rtdb_trust::rights::{Right, RightSet};
 use rtdb_domain::scope::DecisionScope;
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
@@ -267,7 +267,7 @@ fn assert_exact_seal(page: &proto::RowChangePage, expected_cut: u64) {
 #[tokio::test]
 async fn remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced_reply() {
     use rtdb_cell::head_access::IdleBeacon;
-    use rtdb_value::coord::{DatabaseId, Version};
+    use rtdb_storage_encoding::coord::{DatabaseId, Version};
     use rtdb_writer::writer::IdleMark;
     use std::sync::Mutex;
 
@@ -294,7 +294,7 @@ async fn remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced
         epoch, [4; 32],
         adapter::Submit {
             fence_lineage: None, blinding: None,
-            database_id: rtdb_value::coord::LogId::of(db).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(),
+            database_id: rtdb_storage_encoding::coord::LogId::of(db).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(),
             guards: vec![], ops: vec![define()], within: None,
         },
         None, DecisionScope::unrestricted(),
@@ -340,7 +340,7 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     let writer = cell.writer(db.0, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let database = *db.0.as_bytes();
-    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database)).bytes();
+    let database_id = rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(database)).bytes();
     let submit = |retry, ops| writer.adapter_submit(
         epoch, [4; 32],
         adapter::Submit { fence_lineage: None, blinding: None, database_id, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, within: None },
@@ -412,7 +412,7 @@ impl ParkedOwner {
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         writer.adapter_submit(epoch, [4; 32], adapter::Submit {
             fence_lineage: None, blinding: None,
-            database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
+            database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
             guards: vec![], ops, within: None,
         }, None, DecisionScope::unrestricted()).await.unwrap().0.basis.position()
@@ -440,7 +440,7 @@ impl ParkedOwner {
                 database_id: self.db.0, writer_epoch: observed.writer_epoch.0, retry_key: b"restore".to_vec(),
                 began_by: SuspensionParty::caller("owner"),
             },
-            SuspensionCut { head_position: fence, cut_version: rtdb_value::coord::Version(fence), head_version: observed.head.version.0 + 1, time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest },
+            SuspensionCut { head_position: fence, cut_version: rtdb_storage_encoding::coord::Version(fence), head_version: observed.head.version.0 + 1, time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest },
             None,
         ).unwrap();
         log.compare_control_annex(observed.into_head(), standing.encode().unwrap()).await.unwrap();
@@ -615,7 +615,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
 
     let writer = cell.writer(db.0, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
-    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let database_id = rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes();
     let submit = |retry: u8, _micros: i64, ops| adapter::Submit {
         fence_lineage: None, blinding: None,
         database_id,
@@ -779,7 +779,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let submit = |retry: u8, ops| adapter::Submit {
         fence_lineage: None, blinding: None,
-        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
+        database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         guards: vec![],
         ops,
@@ -856,7 +856,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
 
     let parent = cell.writer(parent_db.0, 1).await;
     let parent_epoch = parent.adapter_writer().await.unwrap().epoch;
-    let parent_database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(parent.database_id())).bytes();
+    let parent_database_id = rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(parent.database_id())).bytes();
     let parent_submit = |retry: u8, ops| adapter::Submit {
         fence_lineage: None, blinding: None,
         database_id: parent_database_id,
@@ -872,7 +872,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
 
     let child = cell.writer(child_db.0, 2).await;
     let child_epoch = child.adapter_writer().await.unwrap().epoch;
-    let child_database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(child.database_id())).bytes();
+    let child_database_id = rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(child.database_id())).bytes();
     let submit = |retry: u8, _micros: i64, ops| adapter::Submit {
         fence_lineage: None, blinding: None,
         database_id: child_database_id,
@@ -978,7 +978,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
 async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_child_write() {
     use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
     use rtdb_typed_model::query::Answer;
-    use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::scope::ScopeFilter};
+    use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_domain::scope::ScopeFilter};
     use tokio_util::sync::CancellationToken;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -1028,7 +1028,7 @@ async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_chil
 #[tokio::test]
 async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
     use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
-    use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::scope::ScopeFilter};
+    use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_domain::scope::ScopeFilter};
     use tokio_util::sync::CancellationToken;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -1093,7 +1093,7 @@ async fn configured_read_cannot_open_governed_totals_or_footprint_evidence() {
     clock.store(120, Ordering::SeqCst);
     let (receipt, _) = writer.adapter_submit(epoch, [4; 32], adapter::Submit {
         fence_lineage: None, blinding: None,
-        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
+        database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(*db.0.as_bytes())).bytes(),
         within: None, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![8; 16]).unwrap(), guards: vec![],
         ops: vec![
             define(), adapter::Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "value".into() } },
@@ -1190,7 +1190,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
 
     let writer = cell.writer(db.0, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
-    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let database_id = rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes();
     let submit = |retry: u8, _micros: i64, value: &'static [u8]| adapter::Submit {
         fence_lineage: None, blinding: None,
         database_id,
@@ -1312,7 +1312,7 @@ async fn an_exact_read_of_a_sealed_database_is_refused_to_a_reader_of_one_place(
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let at = writer.adapter_submit(epoch, [4; 32], adapter::Submit {
         fence_lineage: None, blinding: None,
-        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
+        database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(),
         guards: vec![], ops: vec![define(), put(b"held", b"value", b"unit")], within: None,
     }, None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
@@ -1380,7 +1380,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     cell.create(db.0).await;
     let writer = cell.writer(db.0, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
-    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let database_id = rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes();
     let write = async |retry: u8, ops: Vec<adapter::Mutation>| {
         clock.store(100 + i64::from(retry), Ordering::SeqCst);
         let write = adapter::Submit { fence_lineage: None, blinding: None, database_id, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, within: None };

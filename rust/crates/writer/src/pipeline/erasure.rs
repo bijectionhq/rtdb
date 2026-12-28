@@ -5,7 +5,8 @@ use rtdb_effects::plan::{drive, lent};
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_erase_ledger::{erase_ledger::ErasureReader, masking_mark::decision::{self, ToldThrough}};
 use rtdb_unit_store::lineage::fork_fence::ForkFence;
-use rtdb_value::{coord::{DatabaseId, Lsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn, Version};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::{AppendAuthority, HeadState, WriterCore};

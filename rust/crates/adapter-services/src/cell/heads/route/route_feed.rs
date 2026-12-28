@@ -3,7 +3,7 @@
 use prost::Message;
 use crate::protocol::decode::cell::{DecodedRouteChanges, DecodedRouteSnapshot};
 use rtdb_cell_registers::records::{RouteChange, RouteChanges, RouteEntry, RouteEvent, RoutePosition, RouteRecord, Undecoded, UnreadRoute};
-use rtdb_value::page::Cursor;
+use rtdb_storage_encoding::page::Cursor;
 
 use super::*;
 

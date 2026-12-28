@@ -9,7 +9,8 @@ use rtdb_plan::{ExplainMode, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::{PrepareOptions, StatementKind};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{time::Interval, id::{Keyword, TableRef}, error::Result, logical::TimeUnit, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
+use rtdb_storage_encoding::position::{TransactionKey, TxId};
+use rtdb_value::{time::Interval, id::{Keyword, TableRef}, error::Result, logical::TimeUnit, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 fn context(batch_rows: usize) -> Arc<QueryContext> {

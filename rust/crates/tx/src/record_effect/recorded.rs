@@ -5,7 +5,8 @@
 use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::history::{CountedGroup, GroupCount};
-use rtdb_value::{id::{EntityId, Iid, TableRef}, ordered::StructFields, time::Interval, value::Value};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, time::Interval, value::Value};
 #[cfg(all(verus_keep_ghost, tx_area))]
 use vstd::prelude::*;
 
@@ -30,7 +31,7 @@ pub enum Effect {
         ends_visible: bool, kept_counts: BTreeSet<KeptCount>,
     },
     /// Fixes `table`'s placement class, which the record's later puts key their rows by (SHARD-v1 §7).
-    Place { table: TableRef, placement: rtdb_value::id::PlacementClass },
+    Place { table: TableRef, placement: rtdb_storage_encoding::id::PlacementClass },
     /// Deletes `id`'s row of a table placed by a column other than `_id` over `valid`, at `iid`: the iid its locality
     /// value keys it at, which `id` alone does not give (SHARD-v1 §7).
     DeletePlaced { table: TableRef, id: EntityId, iid: Iid, valid: Interval, units: BTreeSet<Vec<u8>> },

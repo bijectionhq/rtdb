@@ -7,7 +7,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{coord::Version, varint};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::varint;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::varint::{bytes, parse};
 #[cfg(verus_keep_ghost)]

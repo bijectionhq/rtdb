@@ -103,7 +103,7 @@ pub struct ReadSettings<V = rtdb_domain::scope::ScopeFilter> {
     pub system_time_cap: Option<Timestamp>,
     pub default_valid_time: Option<Timestamp>,
     pub default_valid_time_range: Option<rtdb_value::time::Interval>,
-    pub scan_iid_range: Option<(rtdb_value::id::Iid, rtdb_value::id::Iid)>,
+    pub scan_iid_range: Option<(rtdb_storage_encoding::id::Iid, rtdb_storage_encoding::id::Iid)>,
     pub snapshot_token: Option<Arc<str>>,
     pub reader_scope: V,
     pub delivery_guard: DeliveryGuard,
@@ -167,7 +167,7 @@ pub struct QueryContext {
     pub current_time: rtdb_value::instant_text::Instant,
     pub default_valid_time: Option<Timestamp>,
     pub default_valid_time_range: Option<rtdb_value::time::Interval>,
-    pub scan_iid_range: Option<(rtdb_value::id::Iid, rtdb_value::id::Iid)>,
+    pub scan_iid_range: Option<(rtdb_storage_encoding::id::Iid, rtdb_storage_encoding::id::Iid)>,
     pub timezone: String,
     pub session_env: Arc<rtdb_lang::SessionEnv>,
     pub statement_instant: rtdb_lang::StatementInstant,
@@ -690,7 +690,7 @@ mod accelerator_tests {
     use rtdb_format::table_keys::TrieKey;
     use rtdb_catalog::{CatalogTrie, TrieCatalog};
     use rtdb_fold_persisted::PartitionState;
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     use super::*;
 
@@ -698,7 +698,7 @@ mod accelerator_tests {
 
     fn view(capped: &[bool]) -> Arc<TrieCatalog> {
         use rtdb_catalog::proto::publication;
-        use rtdb_value::object::PhysicalObjectName;
+        use rtdb_storage_encoding::object::PhysicalObjectName;
 
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
         let object = |sequence| Some(publication::PhysicalObject {
@@ -785,7 +785,7 @@ mod accelerator_tests {
         admit(vec![whole.clone()])?;
         assert_eq!(admit(vec![]).unwrap_err().code, crate::errors::NO_PARTITION);
         let invalid = state.value().snapshot().with_transaction_segments(
-            rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp::MAX },
+            rtdb_storage_encoding::position::TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(1), system_time: Timestamp::MAX },
             &BTreeMap::new(),
         )?;
         let invalid = vec![Partition::whole(over_bare_snapshot(invalid))];
@@ -801,7 +801,8 @@ mod accelerator_tests {
     #[tokio::test]
     async fn repeated_caps_survive_residency_narrowing_and_private_writes() -> Result<()> {
         use rtdb_fold_persisted::{live::TransactionBuffer, read::{AdmittedCut, DatabaseCapture, over_bare_snapshot, with_own_writes}};
-        use rtdb_value::{ordered::StructFields, position::{TransactionKey, TxId}, time::Interval, value::Value};
+        use rtdb_storage_encoding::position::{TransactionKey, TxId};
+        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
 
         let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
         let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
@@ -814,8 +815,8 @@ mod accelerator_tests {
         };
         let first = stage(state.value().snapshot(), 1)?.stage()?;
         let head = over_bare_snapshot(state.value().snapshot().with_applied(&first)?).into_head();
-        let at = rtdb_value::coord::TimedCut {
-            basis: rtdb_value::coord::Cut::new([0; 16], 1), system_time: Timestamp(100),
+        let at = rtdb_storage_encoding::coord::TimedCut {
+            basis: rtdb_storage_encoding::coord::Cut::new([0; 16], 1), system_time: Timestamp(100),
         };
         let meta = head.meta.advance(at)?;
         let base = rtdb_fold_persisted::read::read(&head.with_meta(Arc::new(meta)), None, at)?;
@@ -838,7 +839,7 @@ mod accelerator_tests {
             assert_eq!(narrowed.basis(), db.basis());
             assert_eq!(narrowed.system_limit(part.snapshot().system_time_cap()), Some(Timestamp(80)));
             part.read().require_floor(at.basis)?;
-            assert!(part.read().require_floor(rtdb_value::coord::Cut::new([0; 16], 2)).is_err());
+            assert!(part.read().require_floor(rtdb_storage_encoding::coord::Cut::new([0; 16], 2)).is_err());
         }
         Ok(())
     }
@@ -850,7 +851,7 @@ mod accelerator_tests {
         let (home, shard) = (empty.clone().with_trie_catalog(view(&[false])), empty.with_trie_catalog(view(&[false, false])));
         let read = |snapshot: &Snapshot| rtdb_fold_persisted::read::over_bare_snapshot(snapshot.clone());
         use rtdb_fold_persisted::read::Partition;
-        use rtdb_value::id::Iid;
+        use rtdb_storage_encoding::id::Iid;
         let share = |placed: bool, home: bool| PartitionShare::Shard { placed: placed.then(|| (Iid([0; 16]), Iid([0xff; 16]))), home };
         let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
         let home_read = read(&home);
@@ -974,7 +975,7 @@ impl MemoryDatabase {
     /// Commits a put of `document` into `table` over `valid`, as the transaction `key`.
     pub fn put(
         &self,
-        key: rtdb_value::position::TransactionKey,
+        key: rtdb_storage_encoding::position::TransactionKey,
         table: TableRef,
         document: rtdb_value::ordered::StructFields<rtdb_value::value::Value>,
         valid: rtdb_value::time::Interval,

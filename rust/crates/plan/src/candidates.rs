@@ -7,7 +7,8 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use arrow_array::{Array, FixedSizeBinaryArray, builder::FixedSizeBinaryBuilder};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{algebra::cut, id::Iid, error::Result};
+use rtdb_storage_encoding::{algebra::cut, id::Iid};
+use rtdb_value::error::Result;
 
 #[derive(Clone)]
 pub struct CandidateIids {

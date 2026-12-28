@@ -3,7 +3,7 @@ use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
 use rtdb_fold_core::{erasure::{EventMask, LineageErasures, Slot}, temporal::time_map::is_receipts_table};
 use rtdb_index::projection::VersionId;
 use rtdb_domain::typed_tables::unit_columns;
-use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp, time::{EventHeader, EventOp}, key_id::KeyId}, rtdb_domain::scope::RowAccess};
+use {rtdb_storage_encoding::{id::Iid, time::{EventHeader, EventOp}, key_id::KeyId}, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_op;
@@ -162,7 +162,8 @@ mod tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_typed_model::model::UNITS;
-    use rtdb_value::{id::Iid, ordered::StructFields, time::Interval, timestamp::Timestamp, key_id::KeyId, value::Value};
+    use rtdb_storage_encoding::{id::Iid, key_id::KeyId};
+    use rtdb_value::{ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value};
 
     #[test]
     fn a_captured_closed_unit_masks_a_typed_put_without_a_members_exact_resolution() {

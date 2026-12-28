@@ -4,7 +4,8 @@ use std::{collections::BTreeSet, num::NonZeroU64};
 
 use prost::Message as _;
 use rtdb_cow_tree::cow_page::RootRef;
-use rtdb_value::{error::{Anomaly, Result}, hash::Digest, schema::{Schema, SchemaId}, timestamp::Timestamp, key_id::{ProtectedUnits, KeyId}};
+use rtdb_storage_encoding::{hash::Digest, schema::{Schema, SchemaId}, key_id::{ProtectedUnits, KeyId}};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use crate::{proto, schemas::{STAGING_ROOT_EDIT_ID, STAGING_ROOT_EDIT_NAME, STAGING_ROOT_ID, STAGING_ROOT_NAME}};
 
@@ -113,7 +114,7 @@ impl StagedUnchangedPrefix {
 }
 
 fn guards_stand(present: &[u32], absent: &[u32]) -> bool {
-    let climbs = |guards: &[u32]| rtdb_value::rows::climbs(guards, |left, right| left < right);
+    let climbs = |guards: &[u32]| rtdb_storage_encoding::rows::climbs(guards, |left, right| left < right);
     let shared = absent.iter().any(|guard| present.binary_search(guard).is_ok());
     step::guards_stand(present.len(), absent.len(), climbs(present), climbs(absent), shared)
 }
@@ -423,8 +424,8 @@ fn invalid() -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_cow_tree::cow_page::{PageDigest, RootParts};
-    use rtdb_value::object::PhysicalObjectName;
-    use rtdb_value::schema::Framed;
+    use rtdb_storage_encoding::object::PhysicalObjectName;
+    use rtdb_storage_encoding::schema::Framed;
 
     #[test]
     fn staging_reach_opens_the_directory_without_opening_other_registers() -> Result<()> {

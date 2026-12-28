@@ -9,7 +9,8 @@ use rtdb_cell_registers::records::{NameRecord, NamedRecord, TerminalSealEvidence
 use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor, terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, fixture_decisions}};
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
-use rtdb_value::{coord::TerminalCut, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::TerminalCut;
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 const POOL: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/pool", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
 

@@ -6,12 +6,13 @@
 
 use std::cmp::Ordering;
 
-use rtdb_value::{index_key::successor, lex};
+use rtdb_storage_encoding::index_key::successor;
+use rtdb_value::lex;
 
 #[cfg(verus_keep_ghost)]
 use super::selection::position_before;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::index_key::{below_successor, extends, extension_is_not_before, successor_spec, within};
+use rtdb_storage_encoding::index_key::{below_successor, extends, extension_is_not_before, successor_spec, within};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -132,7 +132,7 @@ pub fn sealed_at(
     let at = cut.told().map_err(|_| internal("adapter seal evidence is malformed or does not hold its cut"))?.position;
     let (Some(evidence), Some(frame)) = (evidence, frame) else { return sealed(evidence, at) };
     let facts = &rtdb_frame_evidence::frame_facts::AlignedFacts;
-    seal_evidence::exact_version_frame(&cut.database_id, rtdb_value::coord::Version(at), evidence, frame, facts)
+    seal_evidence::exact_version_frame(&cut.database_id, rtdb_storage_encoding::coord::Version(at), evidence, frame, facts)
         .map(|_| ()).map_err(|_| internal("adapter seal evidence is malformed or does not hold its cut"))
 }
 

@@ -4,7 +4,7 @@ use rtdb_value::error::public;
 use author::{Author, ClearedArm};
 use super::candidate::{Candidate, Decided};
 
-use {rtdb_value::{coord::TimedCut as Cut}, rtdb_domain::scope::{DecisionSupport, DecisionScope}};
+use {rtdb_storage_encoding::{coord::TimedCut as Cut}, rtdb_domain::scope::{DecisionSupport, DecisionScope}};
 use crate::{claim_step, record_effect::Effect};
 use super::state::{Input, Rows, View};
 use super::*;
@@ -161,7 +161,7 @@ fn judge_plain(view: &View<'_>, input: Input<'_>, validation: bool, cut: Cut) ->
     if !validation {
         // A model names no row that trained it, so the erase of a row takes the models of its place in the same record.
         let rows = router::erased_row_places(view, effects)?;
-        effects.extend(router::erase_models(view, &router::ErasedSamples::Rows(&rows), rtdb_value::coord::Version(input.position))?);
+        effects.extend(router::erase_models(view, &router::ErasedSamples::Rows(&rows), rtdb_storage_encoding::coord::Version(input.position))?);
     }
     Ok((outcome, decided))
 }
@@ -446,7 +446,7 @@ impl WrittenRows {
     }
 
     /// Whether the request writes the row `table` keys at `iid`.
-    fn names_iid(&self, rows: &dyn Rows, table: &TableRef, iid: rtdb_value::id::Iid) -> bool {
+    fn names_iid(&self, rows: &dyn Rows, table: &TableRef, iid: rtdb_storage_encoding::id::Iid) -> bool {
         self.0.get(table).is_some_and(|ids| ids.iter().any(|id| rows.reads().entity_iid(table, id).is_ok_and(|keyed| keyed == iid)))
     }
 }

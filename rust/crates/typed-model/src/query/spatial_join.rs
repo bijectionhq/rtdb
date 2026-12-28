@@ -22,10 +22,12 @@
 //! of at most [`NEAREST_PER`] facts. Each right read is complete, so a page
 //! always ends after its last left fact and resumes the left ranking alone.
 
+use rtdb_storage_encoding::MAX_ANSWER_ROWS;
 use rtdb_geometry::{Coords, GeometryWork, TierBound, predicates::prepared::PreparedGeometry};
 use serde::{Deserialize, Serialize};
 
-use rtdb_value::{coord::Cut, error::Result as ReadResult};
+use rtdb_storage_encoding::coord::Cut;
+use rtdb_value::error::Result as ReadResult;
 
 use super::spatial::{
     MAX_WKB_BYTES, geometry_limit, ground_point, of_row, point, prepare_operand,
@@ -33,7 +35,7 @@ use super::spatial::{
 use super::{Nearness, Projection, Query, RankedCursor, Shape, SpatialArea, Staged, answer_admission as admission, check_ranked_cut};
 use crate::{
     filter::Predicate,
-    model::{F64, IndexKind, MAX_ANSWER_ROWS, Row, TableDef, Value},
+    model::{F64, IndexKind, Row, TableDef, Value},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

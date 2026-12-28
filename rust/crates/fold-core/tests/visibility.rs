@@ -1,5 +1,5 @@
 use rtdb_fold_core::temporal::{HistoryResolver, Rectangle, ResolvedImage, resolve_ordered, visibility};
-use {rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_storage_encoding::{time::{EventHeader, EventOp}, id::Iid}, rtdb_value::{time::{Interval, TemporalBounds}, timestamp::Timestamp}, rtdb_budget::memory::MemoryBudget};
 use std::sync::Arc;
 
 struct Seeded(u64);
@@ -580,7 +580,7 @@ fn temporal_basis_rejects_repeated_same_time_ordinals() {
 #[test]
 fn temporal_basis_orders_same_time_events_by_version_before_ordinal() {
     use rtdb_fold_core::temporal::basis::Basis;
-    use rtdb_value::{position::TxId, time::EventPosition};
+    use rtdb_storage_encoding::{position::TxId, time::EventPosition};
 
     let cut = Timestamp(20);
     let bounds = TemporalBounds {

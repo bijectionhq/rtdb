@@ -18,8 +18,8 @@ use rtdb_catalog::ForkCap;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, Scan, Schema};
 use rtdb_columnar::{BatchCursor, BatchWork, Column, ColumnBatch, PredicateSelection};
-use rtdb_value::algebra::cut;
-use {rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed}, timestamp::Timestamp, value::Value, zone::ZoneId}, rtdb_domain::scope::StatementScope};
+use rtdb_storage_encoding::algebra::cut;
+use {rtdb_storage_encoding::{time::{EventHeader, EventOp}, id::{Iid, StatsSeed}}, rtdb_value::{time::TemporalBounds, error::{Anomaly, Result}, timestamp::Timestamp, value::Value, zone::ZoneId}, rtdb_domain::scope::StatementScope};
 use rtdb_format::table_keys::TrieKey;
 
 use crate::partition_step::{self, LeafMatchVerdict};
@@ -1836,7 +1836,7 @@ mod pruning_tests {
     };
     use rtdb_ipc::write_file;
     use rtdb_plan::{BinaryOp, ColumnId, QualifiedTable, ScanAccess, TableBinding, TemporalFilter};
-    use {rtdb_value::{coord::Version, id::TableRef, logical::{ListKind, LogicalType, ScalarType}, object::PhysicalObjectName, ordered::StructFields, time::Interval, key_id::KeyId}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
+    use {rtdb_storage_encoding::{coord::Version, object::PhysicalObjectName, key_id::KeyId}, rtdb_value::{id::TableRef, logical::{ListKind, LogicalType, ScalarType}, ordered::StructFields, time::Interval}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
 
     use crate::{
         JoinFilterBuild, PointRead, PointRowRead, PointVisitor, RangeMetadata,
@@ -1982,7 +1982,7 @@ mod pruning_tests {
     #[test]
     fn visibility_lattice_prunes_bloom_collisions_and_matches_place_lists() {
         use rtdb_format::zone_map::{IndexedZoneMaps, PageZoneMapBuilder, ZoneMapQuery};
-        use rtdb_value::zone_label::label_bit;
+        use rtdb_storage_encoding::zone_label::label_bit;
         let salt = [3; 32];
         let tags: Vec<_> = (0u16..260).map(|i| i.to_be_bytes().to_vec()).collect();
         for width in [128, 129] {
@@ -2022,7 +2022,7 @@ mod pruning_tests {
     fn redacted_event(iid: Iid, system_from: i64, valid: (i64, i64)) -> StoredEvent {
         StoredEvent {
             position: None,
-            origin: Some(rtdb_value::time::EventOrigin([1u8; 32])),
+            origin: Some(rtdb_storage_encoding::time::EventOrigin([1u8; 32])),
             commit_position: 0, entity_key: None,
             iid, system_from: Timestamp(system_from),
             valid_time: Interval::from_micros(valid.0, valid.1).unwrap(),

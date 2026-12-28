@@ -32,7 +32,7 @@ pub(super) use input_step::INPUT_WINDOW_BYTES;
 
 /// One input as the merge reads it; `cap` is the fork cap of a fork ancestor's file, [`crate::CompactionInput::cap`].
 pub(super) struct InputSegment {
-    pub(super) name: rtdb_value::object::ObjectName,
+    pub(super) name: rtdb_storage_encoding::object::ObjectName,
     pub(super) data_key: ObjectKey,
     pub(super) key: TrieKey,
     pub(super) data: PrimaryReader,

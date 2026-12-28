@@ -350,7 +350,7 @@ fn an_expired_winner_masks_its_predecessor_without_charging_the_page() {
     let data = &db.state.tables[&table()];
     let erased = BTreeSet::new();
     let source = source::MemorySections::new(&db, db.cut(), &ScopeFilter::Unrestricted, &db.state, &db.state.carries, &erased);
-    let point = rtdb_typed_model::seek::row_point(&rtdb_value::place::row_key(b"one", &[1]));
+    let point = rtdb_typed_model::seek::row_point(&rtdb_storage_encoding::row_key::row_key(b"one", &[1]));
     let mut budget = source::Budget::new(4096);
     let expired = complete(source.rows(&data.def, vec![point.clone()], read::RowTime::At(Timestamp(5)), &mut budget)).unwrap();
     assert!(expired[0].is_empty());
@@ -1769,10 +1769,10 @@ fn a_unit_read_seeks_retained_members_and_masks_only_its_candidate_rows() {
     let mut budget = source::Budget::new(4096);
     let range = rtdb_typed_engine::seek::unit_entries(b"unit/subject");
     let keys = complete(read::SectionSource::keys(&source, read::KeyIndex::Units, &table(), vec![range], None, &mut budget)).unwrap();
-    assert_eq!(keys, vec![rtdb_typed_engine::seek::units_key(b"unit/subject", &rtdb_value::place::row_key(b"one", &[1]))]);
+    assert_eq!(keys, vec![rtdb_typed_engine::seek::units_key(b"unit/subject", &rtdb_storage_encoding::row_key::row_key(b"one", &[1]))]);
     let rows = complete(read::SectionSource::rows(
         &source, &state.tables[&table()].def,
-        vec![rtdb_typed_model::seek::row_point(&rtdb_value::place::row_key(b"one", &[1]))], read::RowTime::Cut, &mut budget,
+        vec![rtdb_typed_model::seek::row_point(&rtdb_storage_encoding::row_key::row_key(b"one", &[1]))], read::RowTime::Cut, &mut budget,
     )).unwrap();
     assert!(rows.into_iter().flatten().next().is_none());
 }
@@ -2126,7 +2126,7 @@ fn analytical_page_requires_one_place_a_bounded_projection_and_the_issuing_cut()
 #[test]
 fn primary_rows_resume_in_storage_order_at_fresh_and_pinned_cuts() {
     use rtdb_typed_model::filter::Keyset;
-    use rtdb_value::place::row_key;
+    use rtdb_storage_encoding::row_key::row_key;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
@@ -2182,7 +2182,8 @@ fn primary_rows_seek_past_deleted_prefixes_to_the_first_live_row() {
 #[test]
 fn single_place_rows_resume_with_a_primary_key_and_refuse_the_retired_id_cursor() {
     use rtdb_typed_model::filter::{Column, Keyset, OrderKey};
-    use rtdb_value::{error::Kind, place::row_key};
+    use rtdb_storage_encoding::row_key::row_key;
+    use rtdb_value::error::Kind;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
@@ -2351,7 +2352,7 @@ fn the_recorded_answer_of_an_early_page_guards_the_ids_up_to_its_cursor() {
     let Answer::Rows { rows, resume: Some(cursor) } = &read.result.answers[0].answer else { panic!("expected an early page") };
     assert!(rows.is_empty());
     let (last, _) = read::primary_position(cursor).unwrap();
-    let (_, last) = rtdb_value::place::split_key(last).unwrap();
+    let (_, last) = rtdb_storage_encoding::row_key::split_key(last).unwrap();
     let last = last.to_vec();
     assert!(last < key(2_999));
     let sealed = read.recorded_answers.into_iter().next().flatten().expect("an early page has a recorded answer");
@@ -2515,7 +2516,7 @@ fn hidden_winners_and_staged_rows_cross_only_a_drained_primary_frontier() {
         let Answer::Rows { rows, resume: Some(shown) } = &page.result.answers[0].answer else { panic!("a full page") };
         assert_eq!(rows[0].0.id, vec![id(127)], "a restricted page reads on past the window that found no row");
         assert!(page.recorded_answers[0].is_some());
-        assert_eq!(shown, &Keyset(vec![Value::Binary(rtdb_value::place::row_key(b"one", &[id(127)]))]));
+        assert_eq!(shown, &Keyset(vec![Value::Binary(rtdb_storage_encoding::row_key::row_key(b"one", &[id(127)]))]));
         query.staged = Staged::new(vec![staged(2, b"hidden"), staged(3, b"public"), staged(250, b"public")], vec![]).unwrap();
         let page = read(&db, &query).unwrap();
         let Answer::Rows { rows, resume: Some(bound) } = &page.result.answers[0].answer else { panic!("frontier replacement") };
@@ -2587,7 +2588,7 @@ fn hidden_rows_change_no_page_cursor_or_refusal_of_a_restricted_reader() {
             let Answer::Rows { rows, resume } = answer else { panic!("a page of rows") };
             let shown: Vec<_> = rows.iter().map(|(row, _)| row.id.clone()).collect();
             if let Some(resume) = &resume {
-                let last = rtdb_value::place::row_key(b"one", shown.last().expect("a page before the last holds a row"));
+                let last = rtdb_storage_encoding::row_key::row_key(b"one", shown.last().expect("a page before the last holds a row"));
                 assert_eq!(resume, &Keyset(vec![Value::Binary(last)]), "the cursor is the last row shown");
             }
             pages.push((shown, resume.clone()));
@@ -5586,7 +5587,7 @@ fn complete_count_combines_section_fragments_and_witnesses_the_last_contributor(
     let resumed = first.next.clone().unwrap();
     let boundary = first.contributors.last().unwrap();
     assert_eq!(resumed, Position {
-        key: rtdb_value::place::row_key(&boundary.place, &boundary.id), valid_from: boundary.valid.from, delivered: PAGE_OCCURRENCES as u64,
+        key: rtdb_storage_encoding::row_key::row_key(&boundary.place, &boundary.id), valid_from: boundary.valid.from, delivered: PAGE_OCCURRENCES as u64,
     });
     let whole = drain(query.clone(), held);
     assert_eq!(whole.iter().map(|contributor| contributor.id.clone()).collect::<Vec<_>>(), ids(0..limit));
@@ -5853,7 +5854,7 @@ fn a_staged_corpus_input_outside_the_result_filter_still_carries_custody() {
     }], Vec::new()).unwrap();
     let page = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
     let held = page.recorded_answers[0].as_ref().unwrap();
-    let closed = BTreeSet::from([rtdb_value::key_id::KeyId::of(b"unit/draft")]);
+    let closed = BTreeSet::from([rtdb_storage_encoding::key_id::KeyId::of(b"unit/draft")]);
     assert!(db.open_recorded_answer(&held.sealed, &held.recipe, &closed).is_err());
 }
 
@@ -6507,7 +6508,7 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
     let mut db = root.fork([2; 16], 3, [8; 32]).unwrap();
     apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
 
-    let coordinate = db.row_iids.row_coordinate(&table().table_ref(), &rtdb_value::place::row_key(b"one", &[1]));
+    let coordinate = db.row_iids.row_coordinate(&table().table_ref(), &rtdb_storage_encoding::row_key::row_key(b"one", &[1]));
     let range = KeyHashRange::new(coordinate, u64::from(coordinate) + 1).unwrap();
     let keyed = KeyedSelection::new(table(), b"one".to_vec(), range, false).unwrap();
     let start = ChangeCursor::Commit(Version(3));
@@ -6563,7 +6564,7 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
     assert_eq!(read(&db, &scoped), restricted);
     assert_eq!(keys(&db), ordinary_removal);
     let storage = &db.state.tables[&table()];
-    let history = &storage.rows[&rtdb_value::place::row_key(b"one", &[1])];
+    let history = &storage.rows[&rtdb_storage_encoding::row_key::row_key(b"one", &[1])];
     assert!(matches!(history[1].operation, EventOperation::Erased));
     let mut prefix = history.clone();
     prefix.truncate(2);
@@ -6601,7 +6602,7 @@ fn keyed_changes_keep_original_receipts_and_page_only_matching_ids() {
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![put(1, "other", b"fixture/a"), put(2, "first", b"fixture/b")]);
     apply(&mut db, 3, vec![put(2, "second", b"fixture/b")]);
-    let coordinate = |id| db.row_iids.row_coordinate(&table().table_ref(), &rtdb_value::place::row_key(b"one", &[id]));
+    let coordinate = |id| db.row_iids.row_coordinate(&table().table_ref(), &rtdb_storage_encoding::row_key::row_key(b"one", &[id]));
     let matched = coordinate(2);
     assert_ne!(matched, coordinate(1));
     let range = KeyHashRange::new(matched, u64::from(matched) + 1).unwrap();
@@ -8977,8 +8978,8 @@ fn retained_snapshots_share_untouched_rows_across_sequential_commits_and_erasure
     let seeded_table = &seeded_state.tables[&table()];
     let head_table = &head_state.tables[&table()];
 
-    let untouched_key = rtdb_value::place::row_key(b"tenant\0a", &0u32.to_be_bytes());
-    let modified_key = rtdb_value::place::row_key(b"tenant\0a", &10u32.to_be_bytes());
+    let untouched_key = rtdb_storage_encoding::row_key::row_key(b"tenant\0a", &0u32.to_be_bytes());
+    let modified_key = rtdb_storage_encoding::row_key::row_key(b"tenant\0a", &10u32.to_be_bytes());
     assert!(seeded_table.rows[&untouched_key].ptr_eq(&head_table.rows[&untouched_key]));
     assert!(!seeded_table.rows[&modified_key].ptr_eq(&head_table.rows[&modified_key]));
     assert!(std::ptr::eq(&seeded_table.rows[&modified_key][0], &head_table.rows[&modified_key][0]));
@@ -10933,7 +10934,7 @@ fn a_spatial_timeline_crosses_the_posting_batch_and_reopens_at_a_new_cut() {
 
 #[test]
 fn aligned_page_borrows_the_selected_answer() {
-    use rtdb_value::aligned::{AlignedFrameBuilder, FrameError};
+    use rtdb_storage_encoding::aligned::{AlignedFrameBuilder, FrameError};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -11098,7 +11099,7 @@ fn materialized_snapshot_freezes_indexes_versions_and_retry_outcomes_across_eras
     assert_eq!(restored.erase_status(&erasures[0]).unwrap(), db.erase_status(&erasures[0]).unwrap());
     assert_eq!(hits(&restored, None), hits(&db, None));
     assert_eq!(hits(&restored, None).len(), 1);
-    let key = rtdb_value::place::row_key(b"one", &[7]);
+    let key = rtdb_storage_encoding::row_key::row_key(b"one", &[7]);
     assert_eq!(restored.state.tables[&other_name].rows.get(&key).unwrap().last().unwrap().row(),
         db.state.tables[&other_name].rows.get(&key).unwrap().last().unwrap().row());
     let scan = |db: &MemoryDatabase| {
@@ -11715,8 +11716,8 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
     assert_eq!(lossy.retention.floor, 4);
     assert!(lossy.retained(1).is_err());
     assert!(lossy.retained(3).is_err());
-    let key1 = rtdb_value::place::row_key(b"one", &[1]);
-    let key10 = rtdb_value::place::row_key(b"one", &[10]);
+    let key1 = rtdb_storage_encoding::row_key::row_key(b"one", &[1]);
+    let key10 = rtdb_storage_encoding::row_key::row_key(b"one", &[10]);
     assert_eq!(lossy.state.tables[&table()].rows.get(&key1).unwrap().len(), 2);
     assert_eq!(db.state.tables[&table()].rows.get(&key1).unwrap().len(), 3);
     assert_eq!(lossy.state.tables[&ledger].rows.get(&key10).unwrap().len(), 4);

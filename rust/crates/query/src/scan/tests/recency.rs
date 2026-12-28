@@ -12,7 +12,8 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_plan::{Expr, TemporalFilter};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::memory;
-use rtdb_value::{time::Interval, error::Result, ordered::StructFields, logical::TimeUnit, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
+use rtdb_storage_encoding::position::{TransactionKey, TxId};
+use rtdb_value::{time::Interval, error::Result, ordered::StructFields, logical::TimeUnit, timestamp::Timestamp, value::Value};
 
 fn at(micros: i64) -> Expr {
     Expr::Literal(Value::instant(micros, TimeUnit::Microsecond, "UTC"))

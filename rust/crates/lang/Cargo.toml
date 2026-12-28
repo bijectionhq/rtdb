@@ -10,7 +10,7 @@ publish = false
 verify = true
 
 [features]
-verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-geometry/verus", "rtdb-sql-ident/verus", "rtdb-text/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-geometry/verus", "rtdb-sql-ident/verus", "rtdb-text/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
 bijection-effects.workspace = true
@@ -27,6 +27,7 @@ rtdb-columnar.workspace = true
 rtdb-geometry.workspace = true
 rtdb-sql-ident.workspace = true
 rtdb-text.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 serde.workspace = true
 sha2.workspace = true

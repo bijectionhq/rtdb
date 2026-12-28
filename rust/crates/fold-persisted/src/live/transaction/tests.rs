@@ -95,7 +95,7 @@ fn staged_row_and_arrow_events_preserve_their_own_addresses_and_admission() {
     use rtdb_columnar::{FundedColumn, FundedColumnBuilder, FundedInt64Builder};
 
     let memory = MemoryBudget::new(1 << 20);
-    let key = TransactionKey { tx_id: rtdb_value::position::TxId(7), system_time: Timestamp(10) };
+    let key = TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(7), system_time: Timestamp(10) };
     let table = TableRef::new("public", "docs");
     let mut transaction = TransactionBuffer::new(TestBase::empty(), key, Arc::clone(&memory)).unwrap();
     transaction.put(table.clone(), StructFields::from([("_id".into(), Value::I64(1))]), Interval::ALL).unwrap();
@@ -125,7 +125,7 @@ fn staged_put_headers_are_the_headers_their_rows_decode_to() {
     use arrow_array::Int64Array;
 
     let memory = MemoryBudget::new(16 << 20);
-    let key = TransactionKey { tx_id: rtdb_value::position::TxId(7), system_time: Timestamp(10) };
+    let key = TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(7), system_time: Timestamp(10) };
     let mut transaction = TransactionBuffer::new(TestBase::empty(), key, Arc::clone(&memory)).unwrap();
     let table = TableRef::new("public", "docs");
     let header = |id: i64, from: i64| EventHeader {
@@ -183,7 +183,7 @@ fn a_denied_append_keeps_the_transaction_schema_and_budget_unchanged() {
     let batch = IndexBatch::copy_events(&[event.clone()], &StructFields::new(), &memory).unwrap();
     let first = document_type_bytes("_id", &batch.put_types()["_id"], None).unwrap();
     let budget = MemoryBudget::new(table.schema.len() + table.table.len() + 4096 + first);
-    let key = TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: system_from };
+    let key = TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(0), system_time: system_from };
     let mut transaction = TransactionBuffer::new(TestBase::empty(), key, Arc::clone(&budget)).unwrap();
 
     assert_eq!(transaction.append_batch(&table, batch.funded().clone()).unwrap_err().code.name, "rtdb/memory-budget-exceeded");
@@ -198,7 +198,7 @@ fn a_placed_table_keys_its_rows_at_the_place_of_their_locality_value() {
     let orders = TableRef::new("public", "orders");
     let keys = rtdb_keys::memory::lineage_keys();
     let class = PlacementClass::PartitionBy { column: "customer".into() };
-    let key = TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp(10) };
+    let key = TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(1), system_time: Timestamp(10) };
     let mut transaction = TransactionBuffer::new(TestBase::empty(), key, Arc::clone(&memory)).unwrap();
     let valid = Interval::new(Timestamp(10), Timestamp::MAX).unwrap();
     let id = EntityId::String("o-1".into());
@@ -230,7 +230,7 @@ fn a_table_placed_by_id_keys_deletes_by_id_and_a_home_table_keeps_its_iids() {
     let (docs, people) = (TableRef::new("public", "docs"), TableRef::new("public", "people"));
     let keys = rtdb_keys::memory::lineage_keys();
     let class = PlacementClass::PartitionBy { column: "_id".into() };
-    let key = TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp(10) };
+    let key = TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(1), system_time: Timestamp(10) };
     let mut transaction = TransactionBuffer::new(TestBase::empty(), key, Arc::clone(&memory)).unwrap();
     let valid = Interval::new(Timestamp(10), Timestamp::MAX).unwrap();
     let id = EntityId::Integer(5);
@@ -389,7 +389,7 @@ fn batches_built_from_other_batches_rows_keep_the_headers_and_put_types_a_fresh_
     same_as_fresh(mismatched.as_ref());
 
     let table = TableRef::new("public", "docs");
-    let key = TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: system_from };
+    let key = TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(0), system_time: system_from };
     let staged = StagedWrite::new(key, None, BTreeMap::from([
         (table.clone(), TableWrite::new(StructFields::new(), Some(Arc::clone(&second)))),
     ])).unwrap().assign_event_origins(&memory).unwrap();
@@ -698,7 +698,7 @@ mod chunk_tests {
                 operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::Utf8(key))])), recency: None };
             let batch = IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap();
             let write = TableWrite::new(StructFields::new(), Some(batch));
-            let transaction = TransactionKey { tx_id: rtdb_value::position::TxId(id), system_time: Timestamp(id) };
+            let transaction = TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(id), system_time: Timestamp(id) };
             let staged = StagedWrite::new(transaction, live.latest_completed_tx(), BTreeMap::from([(table.clone(), write)])).unwrap();
             live = live.apply(&staged).unwrap_or_else(|error| panic!("row {id}: {error:?}"));
             if id == 99 { saved = Some(live.clone()); }
@@ -742,7 +742,7 @@ mod chunk_tests {
                 recency: None,
             };
             let batch = IndexBatch::copy_events(&[event], &StructFields::new(), memory).unwrap();
-            let tx_key = TransactionKey { tx_id: rtdb_value::position::TxId(id), system_time };
+            let tx_key = TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(id), system_time };
             StagedWrite::new(tx_key, predecessor, BTreeMap::from([
                 (table.clone(), TableWrite::new(StructFields::new(), Some(batch))),
             ])).unwrap()
@@ -795,7 +795,7 @@ mod chunk_tests {
                 };
                 let item_batch = IndexBatch::copy_events(&[item_event], &StructFields::new(), mem).unwrap();
                 let bin_batch = IndexBatch::copy_events(&[bin_event], &StructFields::new(), mem).unwrap();
-                let tx_key = TransactionKey { tx_id: rtdb_value::position::TxId(id), system_time: Timestamp(id * 10) };
+                let tx_key = TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(id), system_time: Timestamp(id * 10) };
                 StagedWrite::new(tx_key, predecessor, BTreeMap::from([
                     (items.clone(), TableWrite::new(StructFields::new(), Some(item_batch))),
                     (bin_table.clone(), TableWrite::new(StructFields::new(), Some(bin_batch))),
@@ -849,12 +849,12 @@ mod cut_tests {
             system_from: Timestamp(id), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None };
         let batch = IndexBatch::copy_events(&[event], &StructFields::new(), memory).unwrap();
-        let key = TransactionKey { tx_id: rtdb_value::position::TxId(id), system_time: Timestamp(id) };
+        let key = TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(id), system_time: Timestamp(id) };
         let staged = StagedWrite::new(key, live.latest_completed_tx(), BTreeMap::from([(table.clone(), TableWrite::new(StructFields::new(), Some(batch)))])).unwrap();
         live.apply(&staged).unwrap()
     }
 
-    fn key(id: i64) -> TransactionKey { TransactionKey { tx_id: rtdb_value::position::TxId(id), system_time: Timestamp(id) } }
+    fn key(id: i64) -> TransactionKey { TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(id), system_time: Timestamp(id) } }
 
     #[test]
     fn a_flush_cut_freezes_one_segment_and_absorb_drops_exactly_its_rows() {
@@ -865,7 +865,7 @@ mod cut_tests {
         assert_eq!(sealed.last_writes(), &BTreeMap::from([(docs.clone(), key(3)), (other.clone(), key(2))]));
         assert_eq!(sealed.batch_times().keys().copied().collect::<Vec<_>>(), [1, 2, 3]);
 
-        let one = rtdb_value::coord::Version(1);
+        let one = rtdb_storage_encoding::coord::Version(1);
         assert_eq!(sealed.oldest_rows(), BTreeMap::from([(docs.clone(), one), (other.clone(), one)]));
 
         let frozen = sealed.freeze(key(2)).unwrap();
@@ -875,7 +875,7 @@ mod cut_tests {
         let absorbed = sealed.absorb(frozen.hi()).unwrap();
         assert_eq!(absorbed.flushed(), Some(key(2)));
         assert_eq!(absorbed.row_count(), 1);
-        assert_eq!(absorbed.oldest_rows(), BTreeMap::from([(docs.clone(), rtdb_value::coord::Version(3))]));
+        assert_eq!(absorbed.oldest_rows(), BTreeMap::from([(docs.clone(), rtdb_storage_encoding::coord::Version(3))]));
         assert_eq!(absorbed.last_writes(), &BTreeMap::from([(docs.clone(), key(3))]));
         assert_eq!(absorbed.batch_times().keys().copied().collect::<Vec<_>>(), [3]);
         assert_eq!(absorbed.point(&docs, test_iid(&docs, &EntityId::Integer(1)), &memory).unwrap(), Vec::new());
@@ -890,7 +890,7 @@ fn a_live_table_holding_an_erase_says_so_and_one_without_does_not() {
     let fields = StructFields::from([("v".into(), Value::I64(7).logical_type().maybe())]);
     let live_of = |operations: Vec<StoredOperation>| {
         let events: Vec<_> = operations.into_iter().enumerate().map(|(index, operation)| StoredEvent {
-            position: Some(EventPosition { transaction: rtdb_value::position::TxId(1), ordinal: index as u64 }),
+            position: Some(EventPosition { transaction: rtdb_storage_encoding::position::TxId(1), ordinal: index as u64 }),
             origin: None, entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(1), commit_position: 0,
             valid_time: Interval::ALL, operation, recency: None,
         }).collect();
@@ -902,7 +902,7 @@ fn a_live_table_holding_an_erase_says_so_and_one_without_does_not() {
     assert!(live_of(vec![put(), StoredOperation::Erase]).holds_erase().unwrap());
     let written = live_of(vec![put()]);
     for (erase, reached) in [(0, false), (1, true), (2, true)] {
-        assert_eq!(written.may_hold_erased_by(rtdb_value::coord::Version(erase)).unwrap(), reached, "an erase of exact versions at {erase}");
+        assert_eq!(written.may_hold_erased_by(rtdb_storage_encoding::coord::Version(erase)).unwrap(), reached, "an erase of exact versions at {erase}");
     }
 }
 
@@ -910,12 +910,12 @@ fn a_live_table_holding_an_erase_says_so_and_one_without_does_not() {
 fn a_transaction_s_writes_layer_over_another_base_as_over_its_own() {
     let memory = MemoryBudget::new(1 << 20);
     let docs = TableRef::new("public", "docs");
-    let key = TransactionKey { tx_id: rtdb_value::position::TxId(3), system_time: Timestamp(10) };
+    let key = TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(3), system_time: Timestamp(10) };
     let mut transaction = TransactionBuffer::new(TestBase::empty(), key, Arc::clone(&memory)).unwrap();
     let valid = Interval::new(Timestamp(10), Timestamp::MAX).unwrap();
     transaction.put(docs.clone(), StructFields::from([("_id".into(), Value::I64(1))]), valid).unwrap();
 
-    let other = TestBase { basis: Some(TransactionKey { tx_id: rtdb_value::position::TxId(2), system_time: Timestamp(9) }), ..TestBase::empty() };
+    let other = TestBase { basis: Some(TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(2), system_time: Timestamp(9) }), ..TestBase::empty() };
     let own = transaction.snapshot().unwrap();
     let over = transaction.snapshot_over(&other).unwrap();
     assert!(over.contains_table(&docs), "another shard's part reads the transaction's own writes");

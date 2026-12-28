@@ -7,7 +7,7 @@ use rtdb_fold_persisted::read::Read;
 use rtdb_catalog::Admission;
 use rtdb_domain::claim::reads::ClaimReads;
 use rtdb_domain::claim::evidence::{ClaimBinding, ClaimEvidence};
-use {rtdb_value::{error::{Anomaly, Result}, position::{TransactionKey, TxId}, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
+use {rtdb_storage_encoding::position::{TransactionKey, TxId}, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 
 use super::{OpenTransaction, SqlResolve};
 use crate::lower::{put_localities, session_ops, unnamed_entities};

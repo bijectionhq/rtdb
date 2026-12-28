@@ -32,10 +32,10 @@ use rtdb_log::fence_backed::FenceBacked;
 use rtdb_log::scoped_head::{HeadObservation, Named};
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_log::{DatabaseLog, EvidenceDigest, PoolLog, RootBasis, log_address, log_error, no_head, write_error};
-use rtdb_value::coord::{SuspensionFence, TerminalCut, Version, WriterEpoch};
+use rtdb_storage_encoding::coord::{SuspensionFence, TerminalCut, Version, WriterEpoch};
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_store::register::CasOutcome;
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, HEAD_MOVED, NOT_HELD, Result};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_writer::{JudgedStanding, Role, Roll, SeatGrant, runtime::ReadPipeline};
@@ -772,7 +772,7 @@ mod tests {
         assert_eq!(grant, SeatGrant::ErasureOnly {
             retired_through: 0,
             scope: Some(rtdb_cell_registers::records::ScopeRef { database_id: Db(uuid::Uuid::from_u128(1)), writer_epoch: 4 }),
-            fence: Some(SuspensionFence { at: rtdb_value::coord::Lsn(9), version: Version(109), time_micros: None }),
+            fence: Some(SuspensionFence { at: rtdb_storage_encoding::coord::Lsn(9), version: Version(109), time_micros: None }),
         });
         let db = rtdb_log::memory::named("cell", "pool").db(uuid::Uuid::from_u128(1));
         let refused = erase_only_refusal(grant, &db).expect("a suspended erase seat refuses every other use");
@@ -798,7 +798,7 @@ mod tests {
     #[test]
     fn a_resuming_standing_seats_a_serving_writer_that_retires_the_suspended_epochs() {
         let identity = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: vec![6; 16], began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
-        let cut = SuspensionCut { head_version: 6, head_position: 0, cut_version: rtdb_value::coord::Version(0), time_micros: None, frame_digest: None };
+        let cut = SuspensionCut { head_version: 6, head_position: 0, cut_version: rtdb_storage_encoding::coord::Version(0), time_micros: None, frame_digest: None };
         let standing = Standing::Live {
             service: Service::Resuming {
                 identity,

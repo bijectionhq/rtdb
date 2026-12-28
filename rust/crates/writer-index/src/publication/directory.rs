@@ -13,7 +13,7 @@ use rtdb_fold_persisted::{
 use rtdb_cow_tree::cow_page::{RootRef, Row};
 use rtdb_tx::{publication::{self, Part, PartKey, PublicationId, PublicationPlacements, StoredPartBody}, transact::GuardedWrite};
 use rtdb_typed_model::submit::HistoryWindow;
-use {rtdb_value::{error::{Anomaly, ConflictKind, ForbiddenKind, Kind, PublicationMoveCause, Result}, hash::Digest, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::{scope::{DecisionScope, RowAnswers}, retry_identity::split_derived}};
+use {rtdb_storage_encoding::{hash::Digest, key_id::KeyId}, rtdb_value::{error::{Anomaly, ConflictKind, ForbiddenKind, Kind, PublicationMoveCause, Result}, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, RowAnswers}, retry_identity::split_derived}};
 
 use super::{
     balance::{Refusal, retire, revise},
@@ -716,14 +716,14 @@ mod tests {
     use super::*;
     use rtdb_blob::key::ObjectKey;
     use rtdb_cow_tree::PackedPageStore;
-    use rtdb_value::{coord::{DatabaseId, LogId}};
+    use rtdb_storage_encoding::{coord::{DatabaseId, LogId}};
     use rtdb_tx::publication::PartCell;
     use rtdb_domain::cell::Cell;
     use rtdb_domain::retry_identity::RetryIdentity;
 
     fn with_staging(root: &StagingRoot) -> DbHead {
         let edit = StagingRootEdit::new(StagingRoot::EMPTY, root.clone());
-        let section = rtdb_value::schema::Framed::encode(&edit).unwrap();
+        let section = rtdb_storage_encoding::schema::Framed::encode(&edit).unwrap();
         DbHead::genesis([1; 16]).fold_control(&section, 8).unwrap()
     }
 
@@ -1007,7 +1007,7 @@ mod tests {
     #[tokio::test]
     async fn staged_replacement_and_abandon_replay_at_their_exact_roots() {
         use rtdb_typed_model::submit::Mutation;
-        use rtdb_value::schema::Framed;
+        use rtdb_storage_encoding::schema::Framed;
 
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
@@ -1076,7 +1076,7 @@ mod tests {
         }
         let store = rtdb_unit_store::memory::writer();
         let head = rtdb_tx::transact::HeadState::empty(
-            rtdb_value::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]), &store,
+            rtdb_storage_encoding::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]), &store,
             rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
             rtdb_keys::memory::lineage_keys(),
         );
@@ -1098,7 +1098,7 @@ mod tests {
         let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let store = rtdb_unit_store::memory::writer();
         let head = rtdb_tx::transact::HeadState::empty(
-            rtdb_value::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]), &store,
+            rtdb_storage_encoding::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]), &store,
             rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
             rtdb_keys::memory::lineage_keys(),
         );
@@ -1139,7 +1139,7 @@ mod tests {
         let recovered = Directory::new(&pages, &memory);
         let store = rtdb_unit_store::memory::writer();
         let head = rtdb_tx::transact::HeadState::empty(
-            rtdb_value::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]), &store,
+            rtdb_storage_encoding::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]), &store,
             rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
             rtdb_keys::memory::lineage_keys(),
         );

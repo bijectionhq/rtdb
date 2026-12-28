@@ -1,7 +1,7 @@
 //! Directories of the object store that one database alone owns.
 
 use rtdb_blob::{error::{Error, Result}, key::ObjectKey};
-use rtdb_value::coord::SpaceId;
+use rtdb_storage_encoding::coord::SpaceId;
 use uuid::Uuid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

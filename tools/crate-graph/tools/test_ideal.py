@@ -228,10 +228,20 @@ class Architecture(unittest.TestCase):
         for name in ('rtdb-embedded', 'rtdb-ffi'):
             self.assertFalse(ideal.permits(name, 'rtdb-client', 'normal'), name)
 
+    def test_wire_values_are_below_storage_encoding(self):
+        for kind in ('normal', 'build', 'dev'):
+            for target in ideal.MAP:
+                self.assertEqual(ideal.permits('rtdb-value', target, kind),
+                                 kind == 'normal' and target in {'rtdb-scalar', 'rtdb-codec-derive'}, (target, kind))
+                self.assertEqual(ideal.permits('rtdb-storage-encoding', target, kind),
+                                 kind == 'normal' and target == 'rtdb-value', (target, kind))
+        self.assertEqual(ideal.check_value_surface('pub mod column_type; // mod coord;'), [])
+        self.assertEqual(len(ideal.check_value_surface('mod place; pub mod page_layout; pub const MAX_ANSWER_ROWS: u32 = 1;')), 3)
+
     def test_client_api_only_takes_contracts_and_evidence(self):
         facade = 'rtdb-client-api'
         self.assertEqual(ideal.MAP[facade], 'Data models and wire contracts')
-        for name in ('domain', 'frame-evidence', 'history', 'index', 'typed-model', 'value'):
+        for name in ('domain', 'frame-evidence', 'history', 'index', 'storage-encoding', 'typed-model', 'value'):
             self.assertTrue(ideal.permits(facade, f'rtdb-{name}', 'normal'), name)
         for kind in ('normal', 'build', 'dev'):
             for name in ('budget', 'plan', 'query-operators', 'typed-engine', 'query', 'sql', 'store', 'database',
@@ -299,7 +309,7 @@ class Architecture(unittest.TestCase):
             self.assertTrue(ideal.permits(f'rtdb-{consumer}', 'rtdb-embedded', 'dev'))
 
     def test_the_simulation_facade_links_the_embedded_database_and_no_server(self):
-        for name in ('client-api', 'effects', 'embedded', 'typed-model', 'value'):
+        for name in ('client-api', 'effects', 'embedded', 'storage-encoding', 'typed-model', 'value'):
             self.assertTrue(ideal.permits('rtdb-sim', f'rtdb-{name}', 'normal'), name)
         for name in ('host', 'cell', 'tx', 'typed-engine', 'log', 'keys', 'blob', 'adapter-server', 'history'):
             self.assertFalse(ideal.permits('rtdb-sim', f'rtdb-{name}', 'normal'), name)
@@ -313,7 +323,7 @@ class Architecture(unittest.TestCase):
     def test_another_repository_reaches_the_storage_model_through_the_facade(self):
         target = '## Internal crates\n**Internal to RTDB.** ' + ', '.join(f'`{name}`' for name in sorted(ideal.INTERNAL)) + '.'
         self.assertEqual(ideal.check_internal(target, '# comment\nrtdb-client-api\tanother\tpinned'), [])
-        for name in ('budget', 'frame-evidence', 'history', 'typed-engine', 'typed-memory', 'typed-model'):
+        for name in ('budget', 'frame-evidence', 'history', 'storage-encoding', 'typed-engine', 'typed-memory', 'typed-model'):
             self.assertEqual(len(ideal.check_internal(target, f'rtdb-{name}\tanother\tpinned')), 1, name)
         self.assertEqual(len(ideal.check_internal('', '')), len(ideal.INTERNAL))
 

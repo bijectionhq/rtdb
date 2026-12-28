@@ -6,9 +6,10 @@
 
 use std::cmp::Ordering;
 
-use rtdb_value::{algebra::cut, index_key::{KeySpan, intersection}, lex_native};
+use rtdb_storage_encoding::{algebra::cut, index_key::{KeySpan, intersection}};
+use rtdb_value::lex_native;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{index_key::{ends_above, lies_in}, lex};
+use {rtdb_storage_encoding::index_key::{ends_above, lies_in}, rtdb_value::lex};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

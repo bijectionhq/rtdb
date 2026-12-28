@@ -3,9 +3,8 @@
 use rtdb_value::error::public;
 use std::{collections::BTreeSet, num::NonZeroU64};
 
-use rtdb_value::{
-    coord::{Lsn, TimedCut}, counter::follows, error::{Anomaly, Kind, Result}, object::path::below, timestamp::Timestamp,
-};
+use rtdb_storage_encoding::{coord::{Lsn, TimedCut}, counter::follows, object::path::below};
+use rtdb_value::{error::{Anomaly, Kind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 

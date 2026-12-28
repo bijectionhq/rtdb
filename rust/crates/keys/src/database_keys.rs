@@ -3,7 +3,8 @@ use std::{convert::Infallible, sync::Arc};
 use crate::{GenerationState, KeyRetirement, KeyService, names::KeyName};
 use rtdb_effects::plan::drive;
 use rtdb_reclaim::CondemnedSeries;
-use rtdb_value::{coord::SpaceId, error::{Anomaly, Result}};
+use rtdb_storage_encoding::coord::SpaceId;
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -129,7 +130,7 @@ impl DatabaseKeys {
     ///
     /// ```compile_fail
     /// use rtdb_keys::{KeyRetirement, database_keys::DatabaseKeys};
-    /// use rtdb_value::coord::SpaceId;
+    /// use rtdb_storage_encoding::coord::SpaceId;
     ///
     /// async fn destroy_with_only_a_space(keys: &DatabaseKeys, retirement: &KeyRetirement, space: SpaceId) {
     ///     keys.destroy_series(retirement, space).await.unwrap();

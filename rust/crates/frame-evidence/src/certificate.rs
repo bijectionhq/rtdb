@@ -28,7 +28,8 @@ use certificate_w32_step::{self as page_step, EmbeddedCut, Turn};
 pub use logkeeper_contract::EvidenceVerifier;
 
 use {logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentId}, logkeeper_proto::SegmentGenesis};
-use rtdb_value::{coord::{HOME_OWNER, Lsn as HomeLsn, Version}, error::Anomaly, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{HOME_OWNER, Lsn as HomeLsn, Version};
+use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use rtdb_domain::{cell::CellRange};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -413,7 +414,7 @@ pub fn scan_page_selection(selection: &Selection, window: CellRange, covered_fro
 /// original query to this cut and selection. Its cursor changes on every page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScanRequest {
-    pub cut: rtdb_value::coord::Cut,
+    pub cut: rtdb_storage_encoding::coord::Cut,
     pub time_micros: Option<i64>,
     pub query: [u8; 32],
     pub selection: Selection,
@@ -483,7 +484,7 @@ pub enum CutEvidence {
     SingleLog { frame: Box<SealedFrame> },
     /// The native coordinate of an embedded read. The issuing engine also
     /// checks its local cut token. This evidence has no replicated frame.
-    Embedded { cut: rtdb_value::coord::TimedCut },
+    Embedded { cut: rtdb_storage_encoding::coord::TimedCut },
 }
 
 /// What [`judge`] established.
@@ -494,7 +495,7 @@ pub enum Verdict {
     SingleLog { at: u64 },
     /// Coordinate agreement only. Local admission also requires the retained
     /// stamp and the key of the issuing embedded database.
-    Embedded { cut: rtdb_value::coord::TimedCut },
+    Embedded { cut: rtdb_storage_encoding::coord::TimedCut },
 }
 
 /// Judges a reply's cut evidence for database `database` at `v`. The one entry every path takes.
@@ -515,7 +516,7 @@ pub fn judge(
     }
 }
 
-fn judge_embedded(cut: &rtdb_value::coord::TimedCut, allowed: bool, database: [u8; 16], v: u64) -> Result<Verdict, Invalid> {
+fn judge_embedded(cut: &rtdb_storage_encoding::coord::TimedCut, allowed: bool, database: [u8; 16], v: u64) -> Result<Verdict, Invalid> {
     match page_step::embedded_cut(allowed, cut.basis.database_id() == database, cut.basis.position(), v) {
         EmbeddedCut::Stands => Ok(Verdict::Embedded { cut: *cut }),
         EmbeddedCut::Unsigned => Err(Invalid::Downgrade),
@@ -611,10 +612,8 @@ mod tests {
     Signer, ZERO_NONCE, Zone, plain_root, verify_signature,
 }, logkeeper_law::ClockBounds, logkeeper_proto::{Predecessor, SegmentGenesis, Stamps}};
     use rtdb_domain::cell::CellRange;
-    use rtdb_value::{
-        coord::{HOME_OWNER, Lsn as HomeLsn, Version},
-        timestamp::Timestamp,
-    };
+    use rtdb_storage_encoding::coord::{HOME_OWNER, Lsn as HomeLsn, Version};
+    use rtdb_value::timestamp::Timestamp;
 
     use super::{
         CertifiedSegment, ClientState, CutEvidence, Invalid, ReadKind, SealedFrame, Selection, SingleLogTimeWitness,
@@ -1644,7 +1643,7 @@ mod tests {
     #[test]
     fn writer_receipts_open_the_birth_and_agree_with_continuing_certificates() {
         use {rtdb_history::lineage::Birth, crate::writer_evidence::WriterSegment};
-        use rtdb_value::coord::{DatabaseId, WriterEpoch};
+        use rtdb_storage_encoding::coord::{DatabaseId, WriterEpoch};
         let signer = Signer::from_seed(&[34u8; 32]);
         let genesis = test_genesis(31, Lsn(1), Lsn(1000), 3, &signer, TestVerifier::standard().members());
         let database = 31u128.to_be_bytes();
@@ -1696,7 +1695,7 @@ mod tests {
         let genesis = test_genesis(31, Lsn(6), Lsn(1000), 3, &signer, verifier.members());
         let frame = seal_frame(&genesis, &signer, Lsn(13), untimed_header(genesis.id()));
         let request = super::ScanRequest {
-            cut: rtdb_value::coord::Cut::new(31u128.to_be_bytes(), 13),
+            cut: rtdb_storage_encoding::coord::Cut::new(31u128.to_be_bytes(), 13),
             time_micros: None, query: [1; 32], selection: default_selection(),
         };
         let state = ClientState::default();

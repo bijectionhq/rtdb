@@ -12,9 +12,9 @@ use std::collections::BTreeSet;
 use rtdb_typed_model::{
     submit::{ChangeError, IndexedGuardError, Key, Refusal, UniqueRead},
 };
-use rtdb_value::keyed::{Grouped, Members, Tables};
+use rtdb_storage_encoding::keyed::{Grouped, Members, Tables};
 #[cfg(all(verus_keep_ghost, tx_area))]
-use rtdb_value::keyed::{Contained, Shown};
+use rtdb_storage_encoding::keyed::{Contained, Shown};
 #[cfg(all(verus_keep_ghost, tx_area))]
 use vstd::prelude::*;
 

@@ -8,8 +8,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use bytes::Bytes;
 use rtdb_catalog::proto::publication;
 use rtdb_file_rewrite::{HeldUnits, findings::{self, EvidenceRewrite}, page_values::{PatchBasis, PatchedBlock, PatchedMetadata, patch_basis, patch_block_slots, patch_metadata}};
-use rtdb_value::object::PhysicalObjectName;
-use rtdb_value::page_layout::{FIXED, Paging};
+use rtdb_storage_encoding::object::PhysicalObjectName;
+use rtdb_storage_encoding::page_layout::{FIXED, Paging};
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_catalog::{CatalogTrie, RecordedUnits};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -19,7 +19,7 @@ use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::page_view::PatchPage;
 use rtdb_keys::keyrings::Successor;
 use rtdb_unit_store::unit::UnitHeader;
-use {rtdb_value::{error::Result, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp, key_id::KeyId, value::Value}, rtdb_keys::names::UnitSeal};
+use {rtdb_storage_encoding::{id::{Iid, StatsSeed}, key_id::KeyId}, rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, value::Value}, rtdb_keys::names::UnitSeal};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -33,7 +33,7 @@ mod patch_step;
 mod patch_w47_step;
 pub(super) use patch_w47_step::PatchKind;
 
-const METADATA_PATCH: &[u8] = rtdb_value::format_tag::named(b"rtdb/erase-metadata-patch/v1\0");
+const METADATA_PATCH: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/erase-metadata-patch/v1\0");
 
 /// A metadata patch as stored: the descriptor body of a file holding only the metadata object and run index that
 /// replace the metadata a successor names it on, together with the exact Arrow page overlay whose page digests that
@@ -55,9 +55,9 @@ pub(super) struct Replacement {
 
 impl Replacement {
     fn decode(key: &ObjectKey, bytes: &[u8]) -> Result<Self> {
-        let bytes = rtdb_value::format_tag::body(METADATA_PATCH, bytes)
+        let bytes = rtdb_storage_encoding::format_tag::body(METADATA_PATCH, bytes)
             .ok_or_else(|| corrupt(format!("The metadata patch {key} has another format version")))?;
-        let MetadataPatch { file, overlay } = rtdb_value::cbor_record::decode(bytes).map_err(corrupt)?;
+        let MetadataPatch { file, overlay } = rtdb_storage_encoding::cbor_record::decode(bytes).map_err(corrupt)?;
         let file = publication::File::decode_descriptor_body(&file)?;
         if file.metadata.is_none() { return Err(corrupt(format!("{key} names no metadata object"))) }
         let overlay = overlay.map(|pages| {
@@ -444,7 +444,7 @@ impl<'a> Patcher<'a> {
         // The patch gives the block a new digest, so only the published bytes may enter it.
         directory.verify(block, &bytes)?;
         // A whole subject's versions become erase slots, and each version an erase by unit named a tombstone.
-        let slot = |iid: rtdb_value::id::Iid, system_from: Timestamp, version: u64, ordinal: u64| {
+        let slot = |iid: rtdb_storage_encoding::id::Iid, system_from: Timestamp, version: u64, ordinal: u64| {
             subjects.slot(site.table, iid, system_from, version, ordinal)
         };
         patch_block_slots(
@@ -504,7 +504,7 @@ impl<'a> Patcher<'a> {
             }
             let section = self.read_section(site, object, &key).await?;
             let kept = section.retaining(|entry| {
-                let erased = subjects.slot(site.table, rtdb_value::id::Iid(entry.version.iid), Timestamp(entry.version.system_from),
+                let erased = subjects.slot(site.table, rtdb_storage_encoding::id::Iid(entry.version.iid), Timestamp(entry.version.system_from),
                     entry.version.version, entry.version.ordinal).is_some();
                 patch_step::retain_entry(erased, retracted.names(entry))
             });

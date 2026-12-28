@@ -15,12 +15,12 @@ use rtdb_unit_store::{publication::UploadTag, unit_store::{LineageStore, UnitSto
 use std::time::Duration;
 use std::sync::Arc;
 
-use rtdb_value::coord::TimedCut as Cut;
+use rtdb_storage_encoding::coord::TimedCut as Cut;
 use rtdb_fold_persisted::persisted::{BasisRequest, history::{ForkFrom, RestorableRange, basis_retired}};
 use rtdb_unit_store::lineage::EdgeOwner;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_history::lineage::BirthTerms;
-use rtdb_value::coord::{Lsn as RootLsn, Version, WriterEpoch};
+use rtdb_storage_encoding::coord::{Lsn as RootLsn, Version, WriterEpoch};
 use rtdb_log::physical::{Checkpoint, root_digest};
 use rtdb_log::RootBasis;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_catalog::publish::RootPublish};
@@ -191,13 +191,13 @@ impl Forks<'_> {
     /// top-page digest. Nothing holds it: a fork holds the root it reads through its edge.
     pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, [u8; 32])> {
         Box::pin(async move {
-            let (registered, _) = self.local_retained_root(at.map(rtdb_value::coord::Lsn)).await?;
+            let (registered, _) = self.local_retained_root(at.map(rtdb_storage_encoding::coord::Lsn)).await?;
             let (at, root) = registered.identity();
             Ok((at.0, root))
         }).await
     }
 
-    pub(super) async fn local_retained_root(&mut self, at: Option<rtdb_value::coord::Lsn>) -> Result<(RegisteredRetainedRoot, RootPublish)> {
+    pub(super) async fn local_retained_root(&mut self, at: Option<rtdb_storage_encoding::coord::Lsn>) -> Result<(RegisteredRetainedRoot, RootPublish)> {
         self.database.refresh().await?;
         let writer_epoch = self.database.authority()?;
         if at.is_none() {
@@ -239,7 +239,7 @@ impl Forks<'_> {
         Ok((registered, publish))
     }
 
-    async fn registered_root(&self, through: rtdb_value::coord::Lsn, root: [u8; 32]) -> Result<RegisteredRetainedRoot> {
+    async fn registered_root(&self, through: rtdb_storage_encoding::coord::Lsn, root: [u8; 32]) -> Result<RegisteredRetainedRoot> {
         RegisteredRetainedRoot::require_published(self.database.store.as_ref(), self.database.options.database, Lsn(through.0), root).await
     }
 

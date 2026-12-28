@@ -7,9 +7,9 @@ use rtdb_typed_model::{
         WindowSide,
     },
 };
+use rtdb_storage_encoding::hash::Digest;
 use rtdb_value::{
     error::{Anomaly, BusyKind, ConflictKind, FaultKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind},
-    hash::Digest,
     timestamp::Timestamp,
 };
 

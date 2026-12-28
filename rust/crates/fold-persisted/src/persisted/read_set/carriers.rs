@@ -7,7 +7,7 @@
 //! ended, also after a restart.
 
 use rtdb_typed_model::{erase::row_ends::Ending, filter::ValidSelect, model::EXPIRES, submit::{RowEnds, VersionAt}};
-use rtdb_value::key_id::{UNITS, KeyId};
+use rtdb_storage_encoding::key_id::{UNITS, KeyId};
 
 use super::{*, carried_step::{Listed, takes}, given_up::{GivenUp, is_over}, later::{Precedence, is_later}};
 
@@ -265,7 +265,8 @@ impl Reader<'_> {
 #[cfg(test)]
 mod tests {
     use rtdb_format::trie::TrieConfig;
-    use rtdb_value::{position::{TransactionKey, TxId}, time::{EventPosition, Interval}};
+    use rtdb_storage_encoding::{position::{TransactionKey, TxId}, time::EventPosition};
+    use rtdb_value::time::Interval;
 
     use super::*;
     use crate::live::{IndexBatch, LiveIndex, StagedWrite, TableWrite};

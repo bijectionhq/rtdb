@@ -1,6 +1,7 @@
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use prost::Message;
-use rtdb_value::{error::{Anomaly, Result}, instant_text::Instant, position::{TimeBasis, TxBasis, TxId}};
+use rtdb_storage_encoding::position::{TimeBasis, TxBasis, TxId};
+use rtdb_value::{error::{Anomaly, Result}, instant_text::Instant};
 
 mod proto {
     include!(concat!(env!("OUT_DIR"), "/rtdb.format.basis.rs"));

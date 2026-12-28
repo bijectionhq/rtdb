@@ -43,8 +43,8 @@ with tempfile.TemporaryDirectory(prefix='persisted-fixture-') as d:
     metrics = root / 'crates/alpha/src/metrics.rs'
     proto = root / 'proto/alpha.v1.proto'
     admission_path = Path('rust/crates/history/src/admission.rs')
-    framing_path = Path('rust/crates/value/src/schema.rs')
-    frame_path = Path('rust/crates/value/src/schema/frame.rs')
+    framing_path = Path('rust/crates/storage-encoding/src/schema.rs')
+    frame_path = Path('rust/crates/storage-encoding/src/schema/frame.rs')
     for path in (admission_path, framing_path, frame_path):
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(repo / path, root / path)

@@ -4,7 +4,7 @@
 
 use super::order::{self, Pending, Queue};
 use rtdb_tx_contract::receipt::Receipt;
-use rtdb_value::position::TransactionKey;
+use rtdb_storage_encoding::position::TransactionKey;
 
 #[cfg(verus_keep_ghost)]
 use vstd::{pervasive::cloned, prelude::*};

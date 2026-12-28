@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 
 use super::{FairMemoryPool, share_step};
 

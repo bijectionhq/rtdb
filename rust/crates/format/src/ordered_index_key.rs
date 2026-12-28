@@ -2,10 +2,10 @@
 
 use std::borrow::Cow;
 
+use rtdb_storage_encoding::index_key::{append_scalar, split_ordered_field, split_wide_field};
 use rtdb_value::{
     decimal_text::DecimalValue,
     error::{Anomaly, Result},
-    index_key::{append_scalar, split_ordered_field, split_wide_field},
     logical::LogicalType,
     order::{DecimalCoeff, OrderKey, OwnedOrderKey, TotalF64},
     timestamp::Timestamp,
@@ -263,7 +263,7 @@ mod tests {
             rewritten.extend_from_slice(input);
             assert_eq!(rewritten, key);
         }
-        use rtdb_value::index_key::Scalar as KeyScalar;
+        use rtdb_storage_encoding::index_key::Scalar as KeyScalar;
         for field in [KeyScalar::Id(&[3; 15]), KeyScalar::Id(&[3; 17]), KeyScalar::Int64(-1)] {
             let mut key = Vec::new();
             append_scalar(field, &mut key);
@@ -276,7 +276,7 @@ mod tests {
 
     #[test]
     fn a_key_range_answers_sql_and_a_walk_in_key_order_is_in_sql_order() {
-        use rtdb_value::index_key::{Comparison, compare_scalars, compared_range};
+        use rtdb_storage_encoding::index_key::{Comparison, compare_scalars, compared_range};
 
         let mut atoms: Vec<Atom> = vec![Scalar::Bool(false), Scalar::Bool(true)];
         atoms.extend([i128::from(i64::MIN), -1, 0, 1, i128::from(u64::MAX)].map(Scalar::Integer));

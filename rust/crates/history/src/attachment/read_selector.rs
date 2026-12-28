@@ -12,9 +12,10 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::{coord::Cut as Basis, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::Cut as Basis;
+use rtdb_value::timestamp::Timestamp;
 #[cfg(test)]
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 
 /// The point a statement's [`ReadSelector`] asks the cell to resolve against its held head.
 #[derive(Clone, Copy)]

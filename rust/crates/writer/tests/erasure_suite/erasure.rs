@@ -6,7 +6,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::collections::BTreeMap;
 
-use rtdb_value::coord::{Version, WriterEpoch};
+use rtdb_storage_encoding::coord::{Version, WriterEpoch};
 
 use rtdb_erasure::{EraseAudit, ErasePlan, ErasureAudit};
 
@@ -216,7 +216,7 @@ async fn punctures_that_a_witness_could_not_judge_are_judged_late_by_the_next_pa
 async fn a_descendant_keeps_the_issuers_erase_deadline_across_coverage_passes() {
     let (cell, parent, mut child) = erased_in_a_family().await;
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let rtdb_value::coord::EraseBy::Due(issued) = parent.applied_head().await.unwrap().meta.erase_by(position) else {
+    let rtdb_storage_encoding::coord::EraseBy::Due(issued) = parent.applied_head().await.unwrap().meta.erase_by(position) else {
         panic!("the issuer records its erase's deadline")
     };
     let applied = || async {
@@ -646,7 +646,7 @@ async fn collection_keeps_an_outstanding_erase_upload_across_another_pass_and_wr
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let uploads = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&raw), DATABASE, position);
     let (_keys, sealing) = cell.storage.units().clone().confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(uploads.clone());
-    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"patch")).await.unwrap();
+    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, bytes::Bytes::from_static(b"patch")).await.unwrap();
     // The interleaving the pass has to survive: a later writer epoch registers and collection runs between the upload and the
     // keyring compare-and-swap that would name it.
     let _later = cell.writer(DATABASE, 2).await;
@@ -817,7 +817,7 @@ async fn sketched(db: &WriterHandle) -> bool {
 async fn image_digest(db: &WriterHandle) -> [u8; 32] {
     let head = db.applied_head().await.unwrap();
     head.catalog().with_head_image_with(&head.meta, &rtdb_fold_persisted::BaseHead,
-        &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap().top_digest(rtdb_value::coord::Lsn(0)).unwrap()
+        &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap().top_digest(rtdb_storage_encoding::coord::Lsn(0)).unwrap()
 }
 
 #[tokio::test]
@@ -1010,8 +1010,8 @@ async fn published_data(db: &WriterHandle) -> Vec<Stored> {
 
 fn stored(object: &rtdb_catalog::proto::publication::PhysicalObject) -> Stored {
     let sealed = object.sealed.as_ref().unwrap();
-    let name: rtdb_value::object::ObjectName = object.name.clone().unwrap().try_into().unwrap();
-    let key = rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap();
+    let name: rtdb_storage_encoding::object::ObjectName = object.name.clone().unwrap().try_into().unwrap();
+    let key = rtdb_blob::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name).unwrap()).unwrap();
     Stored { key, seal: sealed.seal().unwrap(), pages: sealed.page_count() }
 }
 
@@ -1127,8 +1127,8 @@ async fn a_read_through_the_patched_view_never_returns_the_erased_row() {
 
 /// The metadata `descriptor` names, opened.
 async fn opened_metadata(cell: &Cell, descriptor: &rtdb_catalog::proto::publication::File) -> rtdb_format::metadata::MetadataFile {
-    let name: rtdb_value::object::ObjectName = descriptor.metadata.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
-    let key = rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap();
+    let name: rtdb_storage_encoding::object::ObjectName = descriptor.metadata.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
+    let key = rtdb_blob::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name).unwrap()).unwrap();
     let bytes = cell.units().read_object(&key, ObjectRead::Whole).await.unwrap();
     let length = bytes.len() as u64;
     let run_index = descriptor.run_index.as_ref().map(rtdb_format::run_index::RunIndexRef::from);
@@ -1147,7 +1147,7 @@ fn leaves(metadata: &rtdb_format::metadata::MetadataFile) -> BTreeMap<usize, rtd
 
 /// A file's metadata as published and as its issuer reads it after the erase job, opened,
 /// and the seed its statistics hash under.
-async fn patched_metadata(cell: &Cell, writer: &WriterHandle, data: &Stored) -> (rtdb_format::metadata::MetadataFile, rtdb_format::metadata::MetadataFile, rtdb_value::id::StatsSeed) {
+async fn patched_metadata(cell: &Cell, writer: &WriterHandle, data: &Stored) -> (rtdb_format::metadata::MetadataFile, rtdb_format::metadata::MetadataFile, rtdb_storage_encoding::id::StatsSeed) {
     let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_catalog::NoSuccessors));
     let original = source_file(&catalog, data).await;
     let before = opened_metadata(cell, &original).await;
@@ -1329,7 +1329,7 @@ async fn armed_erase(cell: &Cell) -> (WriterHandle, Receipt) {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(put(1, 1, "erased")).await.unwrap();
     let receipt = cell.erase(&writer, erase(2, 1)).await.unwrap();
-    let rtdb_value::coord::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(receipt.basis.position()) else {
+    let rtdb_storage_encoding::coord::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(receipt.basis.position()) else {
         panic!("the erase records its deadline")
     };
     assert_eq!(receipt.erasure, Some(deadline));
@@ -1999,7 +1999,7 @@ async fn retained_end(
     cell: &Cell, db: Uuid, until: Timestamp,
 ) -> (rtdb_log::PoolLog, rtdb_store::register::RegisterStore, rtdb_store::register::Cell, rtdb_log::physical::Versioned<rtdb_log::physical::Head>) {
     use rtdb_log::physical::{Ending, Next};
-    use rtdb_value::coord::TerminalCut;
+    use rtdb_storage_encoding::coord::TerminalCut;
     use rtdb_log::{ended::LogEnded, terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, fixture_decisions}};
     use rtdb_store::register::{CasOutcome, Cell as CellName, Db, Pool};
 
@@ -2890,7 +2890,7 @@ async fn collecting_a_parents_leftover_erase_claims_keeps_the_patches_a_fork_rea
             let mut names = BTreeSet::new();
             for file in tries.files() {
                 for name in file.descriptor.object_names() {
-                    names.insert(rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap());
+                    names.insert(rtdb_blob::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name).unwrap()).unwrap());
                 }
             }
             names
@@ -3621,7 +3621,7 @@ async fn a_starved_erase() -> (Cell, Timestamp) {
     let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(lineages)));
     let (writer, data) = erased_from_a_small_file(&cell).await;
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let rtdb_value::coord::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(position) else {
+    let rtdb_storage_encoding::coord::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(position) else {
         panic!("the issuer records its erase's deadline")
     };
     *rival.lock().unwrap() = Some(Arc::new(Rival {
@@ -3698,7 +3698,7 @@ async fn a_pass_whose_audit_runs_out_of_budget_raises_an_incident_only_within_th
     let cell = Cell::new();
     let (writer, _) = erased_from_a_small_file(&cell).await;
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let rtdb_value::coord::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(position) else {
+    let rtdb_storage_encoding::coord::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(position) else {
         panic!("the issuer records its erase's deadline")
     };
     let paging_from = deadline.0 - i64::try_from(rtdb_erasure::DEADLINE_MARGIN.as_micros()).unwrap();
@@ -3729,10 +3729,10 @@ async fn a_pass_that_cannot_load_a_later_erase_still_pages_the_unfinished_one_be
     writer.retained_root(None).await.unwrap();
     let positions = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
     let [first, second] = positions.as_slice() else { panic!("two erases in the ledger: {positions:?}") };
-    let rtdb_value::coord::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(*second) else {
+    let rtdb_storage_encoding::coord::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(*second) else {
         panic!("the issuer records its erase's deadline")
     };
-    assert!(matches!(writer.applied_head().await.unwrap().meta.erase_by(*first), rtdb_value::coord::EraseBy::Due(earlier) if earlier <= deadline));
+    assert!(matches!(writer.applied_head().await.unwrap().meta.erase_by(*first), rtdb_storage_encoding::coord::EraseBy::Due(earlier) if earlier <= deadline));
     let page = rtdb_erase_ledger::erase_ledger::page_key("test", DATABASE, *second, 0, 0, 0).unwrap();
     cell.lose(&page).await;
     let paging_from = deadline.0 - i64::try_from(rtdb_erasure::DEADLINE_MARGIN.as_micros()).unwrap();
@@ -3754,7 +3754,7 @@ async fn an_idle_writers_erase_pass_failing_within_the_margin_raises_its_inciden
     let cell = Cell::new();
     let (writer, _) = erased_from_a_small_file(&cell).await;
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let rtdb_value::coord::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(position) else {
+    let rtdb_storage_encoding::coord::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(position) else {
         panic!("the issuer records its erase's deadline")
     };
     let paging_from = deadline.0 - i64::try_from(rtdb_erasure::DEADLINE_MARGIN.as_micros()).unwrap();
@@ -3780,7 +3780,7 @@ async fn an_acknowledged_erase_hides_its_rows_at_a_cut_older_than_itself() {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let written = writer.transact(put_ids(1, &[EntityId::Integer(1), EntityId::Integer(2)])).await.unwrap();
-    let written = rtdb_value::coord::TimedCut { basis: written.basis, system_time: written.system_time };
+    let written = rtdb_storage_encoding::coord::TimedCut { basis: written.basis, system_time: written.system_time };
     cell.erase(&writer, request(2, RowEffect::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap();
     assert_eq!(visible_docs_at(&writer, written).await, 1, "the erased row reads absent as of the write that put it");
 }
@@ -3983,7 +3983,7 @@ async fn a_disposed_issuer_with_a_fork_child() -> (Cell, u64, [u8; 32]) {
 #[tokio::test]
 async fn a_disposed_issuers_erase_reaches_the_fork_child_that_still_reads_its_files() {
     let (cell, at, digest) = a_disposed_issuer_with_a_fork_child().await;
-    let catalog = rtdb_catalog::page_names::root_ref(DATABASE, rtdb_value::coord::Lsn(at), digest);
+    let catalog = rtdb_catalog::page_names::root_ref(DATABASE, rtdb_storage_encoding::coord::Lsn(at), digest);
     let names = cell.erasure().object_names(DATABASE).await.unwrap();
     let private_top = rtdb_catalog::page_names::root_key(&catalog, &names).unwrap();
     cell.lose(&private_top).await;
@@ -4310,7 +4310,8 @@ async fn an_owed_erase_in_a_lost_range_above_the_root_is_named_on_the_living_for
     use rtdb_erase_ledger::{erase_ledger, masking_mark::MarkStanding};
     use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
     use rtdb_unit_store::lineage::{owed_erase::OwedErase, unread::UnreadableProof};
-    use rtdb_value::{coord::Version, ordered_hex::hex_bytes};
+    use rtdb_storage_encoding::coord::Version;
+    use rtdb_value::ordered_hex::hex_bytes;
 
     let (cell, log, ended) = dropped_with_an_owed_erase(false).await;
     let (store, storage) = (cell.store.as_ref(), cell.erasure());
@@ -4494,8 +4495,8 @@ async fn history_objects(db: &WriterHandle) -> BTreeSet<rtdb_blob::key::ObjectKe
     tries.files().iter().map(|file| &file.descriptor).flat_map(|descriptor| descriptor.artefacts.iter())
         .filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_catalog::derived::entity_history::DESCRIPTOR.id.as_str()))
         .map(|artefact| {
-            let name: rtdb_value::object::ObjectName = artefact.object.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
-            rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap()
+            let name: rtdb_storage_encoding::object::ObjectName = artefact.object.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
+            rtdb_blob::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name).unwrap()).unwrap()
         })
         .collect()
 }
@@ -4519,7 +4520,7 @@ async fn a_late_history_stays_hidden_and_is_punctured_when_its_publication_is_ro
         .flat_map(|derivation| derivation.artefacts().iter().map(|(name, _)| *name))
         .collect();
     let [history] = artefacts.as_slice() else { panic!("expected one entity history") };
-    let history = rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(*history).unwrap()).unwrap();
+    let history = rtdb_blob::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(*history).unwrap()).unwrap();
     barrier.armed.store(true, std::sync::atomic::Ordering::SeqCst);
     let publish = child.publish_job(built, request.ledger);
     let erase = async {
@@ -4714,7 +4715,7 @@ async fn a_told_hold_of_a_dropped_database_with_a_lost_tail_stays_until_the_ruli
     writer.transact(put(2, 2, "kept too")).await.unwrap();
     let parked = writer.park_cold().await.unwrap();
     writer.seal_parked(parked).await.unwrap();
-    let attempt = FreezeAttempt { coordinator: rtdb_value::coord::HOME_OWNER, epoch: 1, h: 0 };
+    let attempt = FreezeAttempt { coordinator: rtdb_storage_encoding::coord::HOME_OWNER, epoch: 1, h: 0 };
     let hold = ForkFence::hold(DATABASE, DATABASE, [1; 32], attempt, [(vec![1], [[7; 32]].into())].into());
     assert!(matches!(hold.open_hold(store, Vec::new(), None, None, || 0).await.unwrap(), HoldOpen::Opened(_)));
     let ended = cell.end(DATABASE).await;
@@ -5154,7 +5155,7 @@ async fn disposal_collects_retired_objects_for_a_dropped_database() {
     let domain = cell.storage.units().clone().confined_to(rtdb_keys::names::LineageId(CHILD.into_bytes()));
     let (keys, sealing) = domain.publication(uploads);
     let name = rtdb_unit_store::unit_name::UnitName::new(object.clone()).unwrap();
-    sealing.put_unit(&name, &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"pending")).await.unwrap();
+    sealing.put_unit(&name, &rtdb_storage_encoding::page_layout::FIXED, bytes::Bytes::from_static(b"pending")).await.unwrap();
     keys.publish().await.unwrap();
     let record = Retirement::from_keys(1, [0; 32], [object.clone()], []).unwrap();
     collection.write_retirement(CHILD, &record).await.unwrap();
@@ -5452,7 +5453,7 @@ async fn a_lapsed_erase_job_claim_keeps_a_landed_patch_and_reclaims_an_unlanded_
     let head = cell.reader(CHILD).await.applied_head().await.unwrap();
     let live_object = head.catalog().clone().tries(&table()).await.unwrap().files().iter()
         .flat_map(|file| file.descriptor.object_names())
-        .map(|name| rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap())
+        .map(|name| rtdb_blob::key::ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name).unwrap()).unwrap())
         .next().expect("child holds at least one published object");
     let before = visible_docs(&cell.reader(CHILD).await).await;
 
@@ -5462,7 +5463,7 @@ async fn a_lapsed_erase_job_claim_keeps_a_landed_patch_and_reclaims_an_unlanded_
     let (_keys, sealing) = cell.storage.units().clone()
         .confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes()))
         .publication(uploads);
-    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(unlanded.clone()).unwrap(), &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"aborted")).await.unwrap();
+    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(unlanded.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, bytes::Bytes::from_static(b"aborted")).await.unwrap();
     let records = CollectionRecords::new(cell.store.as_ref());
     records.claim(DATABASE, Claimant::EraseJob { issuer: DATABASE, position, expires: lease_expires }, None, live_object.clone()).await.unwrap();
 
@@ -5537,7 +5538,7 @@ async fn late_fenced_upload_blocked_by_absent_keyring_tombstone_live_ring_hold_a
     let live_key = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/still-live", DATABASE.simple())).unwrap();
     let live_tag = UploadTag::writer(Arc::clone(&cell.store), DATABASE, WriterEpoch(99));
     let (live_pub, sealing) = cell.storage.units().clone().confined_to(lineage).publication(live_tag);
-    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(live_key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"live")).await.unwrap();
+    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(live_key.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, bytes::Bytes::from_static(b"live")).await.unwrap();
     live_pub.publish().await.unwrap();
     let live_ring = cell.storage.units().seal_of(&live_key).await.unwrap().ring();
     let missing_on_live = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/missing-on-live", DATABASE.simple())).unwrap();
@@ -5609,7 +5610,7 @@ async fn lost_after(
 async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_erasure() {
     use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, FinalRetirement, StagedPayloadKey};
     use rtdb_unit_store::publication::UploadTag;
-    use rtdb_value::{object::PhysicalObjectName, key_id::{ProtectedUnits, KeyId}};
+    use rtdb_storage_encoding::{object::PhysicalObjectName, key_id::{ProtectedUnits, KeyId}};
 
     let cell = Cell::new();
     cell.at(1_000);
@@ -5626,7 +5627,7 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
     let payload_key = rtdb_blob::key::ObjectKey::new(address.to_string()).unwrap();
     let tag = UploadTag::writer(Arc::clone(&cell.store), DATABASE, WriterEpoch(1));
     let (pub_keys, sealing) = cell.storage.units().clone().confined_to(lineage).publication(tag);
-    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(payload_key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"staged")).await.unwrap();
+    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(payload_key.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, bytes::Bytes::from_static(b"staged")).await.unwrap();
     pub_keys.publish().await.unwrap();
     let seal = cell.storage.units().seal_of(&payload_key).await.unwrap();
     let records = CollectionRecords::new(cell.store.as_ref());
@@ -5670,7 +5671,7 @@ async fn an_erase_is_not_purged_while_a_lost_predecessor_stages_an_erased_unit()
     use rtdb_erasure::{ImageStanding, progress::EraseProgressRecords, settlement::ErasureRecords};
     use rtdb_reclaim_ledger::collection::{CollectionRecords, StagedPayloadKey};
     use rtdb_unit_store::publication::UploadTag;
-    use rtdb_value::{object::PhysicalObjectName, key_id::{ProtectedUnits, KeyId}};
+    use rtdb_storage_encoding::{object::PhysicalObjectName, key_id::{ProtectedUnits, KeyId}};
 
     let cell = Cell::new();
     cell.at(1_000);
@@ -5685,7 +5686,7 @@ async fn an_erase_is_not_purged_while_a_lost_predecessor_stages_an_erased_unit()
     let payload_key = rtdb_blob::key::ObjectKey::new(address.to_string()).unwrap();
     let tag = UploadTag::writer(Arc::clone(&cell.store), DATABASE, WriterEpoch(1));
     let (keys, sealing) = cell.storage.units().clone().confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag);
-    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(payload_key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"staged")).await.unwrap();
+    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(payload_key.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, bytes::Bytes::from_static(b"staged")).await.unwrap();
     keys.publish().await.unwrap();
     let seal = cell.storage.units().seal_of(&payload_key).await.unwrap();
     let records = CollectionRecords::new(cell.store.as_ref());
@@ -5796,7 +5797,7 @@ async fn c14_1_abandoned_live_epoch_upload_reclaims_and_unblocks_review_without_
     let (abandoned_keys, abandoned_store) = cell.storage.units().clone().confined_to(lineage).publication(abandoned_tag);
     abandoned_store.put_unit(
         &rtdb_unit_store::unit_name::UnitName::new(abandoned.clone()).unwrap(),
-        &rtdb_value::page_layout::FIXED,
+        &rtdb_storage_encoding::page_layout::FIXED,
         bytes::Bytes::from_static(b"abandoned-pre-erase"),
     ).await.unwrap();
     abandoned_keys.publish().await.unwrap();
@@ -5807,7 +5808,7 @@ async fn c14_1_abandoned_live_epoch_upload_reclaims_and_unblocks_review_without_
     let (active_keys, active_store) = cell.storage.units().clone().confined_to(lineage).publication(active_tag);
     active_store.put_unit(
         &rtdb_unit_store::unit_name::UnitName::new(active.clone()).unwrap(),
-        &rtdb_value::page_layout::FIXED,
+        &rtdb_storage_encoding::page_layout::FIXED,
         bytes::Bytes::from_static(b"active-post-erase"),
     ).await.unwrap();
     active_keys.publish().await.unwrap();
@@ -5884,14 +5885,14 @@ async fn an_unanswered_upload_does_not_keep_a_later_erase_open() {
         let (keys, uploads) = cell.storage.units().clone()
             .confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag.clone());
         let (kept, lost) = (unit_named(DATABASE, "kept"), unit_named(DATABASE, "lost"));
-        uploads.put_unit(&kept, &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"kept")).await.unwrap();
+        uploads.put_unit(&kept, &rtdb_storage_encoding::page_layout::FIXED, bytes::Bytes::from_static(b"kept")).await.unwrap();
         keys.publish().await.unwrap();
         // A claim that names no keyring holds this one, so the keyring stays.
         let holder = Claimant::WriterEpoch { epoch, projected: Version(position), expires: 500_000_000_000 };
         records.claim(DATABASE, holder, None, kept.key().clone()).await.unwrap();
         tag.release_objects(&BTreeSet::from([kept.key().clone()])).await.unwrap();
         cause.arm(&cell, lost.key());
-        assert!(uploads.put_unit(&lost, &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"lost")).await.is_err());
+        assert!(uploads.put_unit(&lost, &rtdb_storage_encoding::page_layout::FIXED, bytes::Bytes::from_static(b"lost")).await.is_err());
         assert_eq!(cell.stored(lost.key()).await, cause != Unanswered::DiedBefore);
         if cause == Unanswered::ReplyLost { keys.publish().await.unwrap(); }
 
@@ -5928,7 +5929,7 @@ async fn an_unanswered_upload_does_not_keep_a_disposal_open() {
             .publication(UploadTag::writer(Arc::clone(&cell.store), CHILD, epoch));
         let lost = unit_named(CHILD, "lost");
         cause.arm(&cell, lost.key());
-        assert!(uploads.put_unit(&lost, &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"lost")).await.is_err());
+        assert!(uploads.put_unit(&lost, &rtdb_storage_encoding::page_layout::FIXED, bytes::Bytes::from_static(b"lost")).await.is_err());
         if cause == Unanswered::ReplyLost { keys.publish().await.unwrap(); }
         drop(writer);
 
@@ -5966,7 +5967,7 @@ async fn an_ended_upload_goes_only_after_a_root_that_covers_it() {
         let tag = UploadTag::writer_leased(Arc::clone(&cell.store), DATABASE, WriterEpoch(register.epoch), 50_000).projected_at(Version(projected));
         let (keys, uploads) = cell.storage.units().clone()
             .confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag);
-        uploads.put_unit(&unit, &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"file")).await.unwrap();
+        uploads.put_unit(&unit, &rtdb_storage_encoding::page_layout::FIXED, bytes::Bytes::from_static(b"file")).await.unwrap();
         keys.publish().await.unwrap();
         unit
     };
@@ -6015,7 +6016,7 @@ async fn a_send_that_outlives_the_close_of_its_name_is_not_published() {
     let (keys, uploads) = cell.storage.units().clone()
         .confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag);
     let (answered, slow) = (unit_named(DATABASE, "answered"), unit_named(DATABASE, "slow"));
-    uploads.put_unit(&answered, &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"answered")).await.unwrap();
+    uploads.put_unit(&answered, &rtdb_storage_encoding::page_layout::FIXED, bytes::Bytes::from_static(b"answered")).await.unwrap();
 
     let (sending, sent) = tokio::sync::oneshot::channel();
     let (resume, resumed) = tokio::sync::oneshot::channel();
@@ -6032,7 +6033,7 @@ async fn a_send_that_outlives_the_close_of_its_name_is_not_published() {
         assert!(!records.claims(DATABASE).await.unwrap().contains_key(slow.key()));
         resume.send(()).unwrap();
     };
-    let (upload, ()) = tokio::join!(uploads.put_unit(&slow, &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"slow")), collected);
+    let (upload, ()) = tokio::join!(uploads.put_unit(&slow, &rtdb_storage_encoding::page_layout::FIXED, bytes::Bytes::from_static(b"slow")), collected);
     assert_eq!(Anomaly::from(upload.unwrap_err()).code, rtdb_unit_store::retirement::ADMISSION_CLOSED);
     assert!(cell.stored(slow.key()).await, "the late bytes arrived");
     assert!(keys.publish().await.is_err());
@@ -6075,7 +6076,7 @@ async fn a_database_collects_again_after_an_unanswered_root() {
         let (keys, uploads) = cell.storage.units().clone()
             .confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag);
         let litter = unit_named(DATABASE, "litter");
-        uploads.put_unit(&litter, &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"litter")).await.unwrap();
+        uploads.put_unit(&litter, &rtdb_storage_encoding::page_layout::FIXED, bytes::Bytes::from_static(b"litter")).await.unwrap();
         keys.publish().await.unwrap();
 
         cell.at(5_000_000);
@@ -6198,12 +6199,12 @@ async fn c14_2_live_epoch_census_and_late_retired_catalog_page_reclaim_without_d
     let (census_keys, census_store) = cell.storage.units().clone().confined_to(lineage).publication(census_tag.clone());
     census_store.put_unit(
         &rtdb_unit_store::unit_name::UnitName::new(census_page.clone()).unwrap(),
-        &rtdb_value::page_layout::FIXED,
+        &rtdb_storage_encoding::page_layout::FIXED,
         bytes::Bytes::from_static(b"census-snapshot"),
     ).await.unwrap();
     let census_ring = census_keys.ring().unwrap();
     census_keys.publish().await.unwrap();
-    records.claim_projected_log_tail(DATABASE, rtdb_log::physical::Lsn(through), rtdb_value::coord::Version(position), Some(census_ring), &[census_page.clone()]).await.unwrap();
+    records.claim_projected_log_tail(DATABASE, rtdb_log::physical::Lsn(through), rtdb_storage_encoding::coord::Version(position), Some(census_ring), &[census_page.clone()]).await.unwrap();
     census_tag.release_all().await.unwrap();
 
     // (b) Late-completed ciphertext catalog page whose upload keyring is already retired in both regions.
@@ -6214,7 +6215,7 @@ async fn c14_2_live_epoch_census_and_late_retired_catalog_page_reclaim_without_d
     let (late_keys, late_store) = cell.storage.units().clone().confined_to(lineage).publication(late_tag.clone());
     late_store.put_unit(
         &rtdb_unit_store::unit_name::UnitName::new(late_page.clone()).unwrap(),
-        &rtdb_value::page_layout::FIXED,
+        &rtdb_storage_encoding::page_layout::FIXED,
         bytes::Bytes::from_static(b"late-catalog-page"),
     ).await.unwrap();
     let late_ring = late_keys.ring().unwrap();
@@ -6258,7 +6259,7 @@ async fn c14_4_wide_fork_lineage_preserves_shared_ancestor_data_without_truncati
     let (at, root) = parent.retained_root(None).await.unwrap();
     let names = cell.erasure().object_names(DATABASE).await.unwrap();
     let birth_top = rtdb_catalog::page_names::root_key(
-        &rtdb_catalog::page_names::root_ref(DATABASE, rtdb_value::coord::Lsn(at), root),
+        &rtdb_catalog::page_names::root_ref(DATABASE, rtdb_storage_encoding::coord::Lsn(at), root),
         &names,
     ).unwrap();
 

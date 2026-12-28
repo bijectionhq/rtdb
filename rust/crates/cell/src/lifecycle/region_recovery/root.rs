@@ -262,7 +262,8 @@ pub(in crate::lifecycle) mod tests {
     use rtdb_value::timestamp::Timestamp;
     use rtdb_writer::{DatabaseOpener, WriterHandle};
     use rtdb_tx::transact::{Cell, Effects, GuardedWrite, Row, RowEffect, Window};
-    use rtdb_value::{coord::DatabaseId, id::{EntityId, TableRef}, value::Value};
+    use rtdb_storage_encoding::coord::DatabaseId;
+    use rtdb_value::{id::{EntityId, TableRef}, value::Value};
     use sha2::{Digest as _, Sha256};
     use uuid::Uuid;
 

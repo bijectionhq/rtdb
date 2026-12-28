@@ -10,7 +10,8 @@ use futures::{FutureExt, StreamExt, channel::mpsc, future::BoxFuture};
 use rtdb_adapter_api::v1::tables::{self as proto, changes_reply::Outcome};
 use rtdb_client_api::{COMMANDS_IN_FLIGHT, CursorEnd, Feed, InterestEvent, InterestPage, InterestStream, Notice};
 use rtdb_typed_model::{changes::ChangeGroup, interest::{ChangeProjection, Selection}};
-use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly};
+use rtdb_storage_encoding::coord::{DatabaseId, Version};
+use rtdb_value::error::Anomaly;
 use tonic::Streaming;
 
 use super::{Commands, Heard, Read, end, ended, event, gap, lost, read_page, registration};

@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use rtdb_typed_model::model::TableName;
-use rtdb_value::coord::{Cut as Basis, DatabaseId};
+use rtdb_storage_encoding::coord::{Cut as Basis, DatabaseId};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod left_counts_step;

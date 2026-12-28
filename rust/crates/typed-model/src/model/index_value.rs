@@ -3,8 +3,8 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::index_key::{field::Key, value::key_with};
-use rtdb_value::index_key::{FieldValue, Scalar};
+use rtdb_storage_encoding::index_key::{Key, key_with};
+use rtdb_storage_encoding::index_key::{FieldValue, Scalar};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::{prelude::*, utf8::encode_utf8};
 
@@ -64,7 +64,7 @@ impl Value {
 
     /// What an ordered index holds of this value, and `None` where it holds none.
     #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures
-        out matches Some(scalar) ==> value_key(*self) == Some(rtdb_value::index_key::field::key(scalar)),
+        out matches Some(scalar) ==> value_key(*self) == Some(rtdb_storage_encoding::index_key::key(scalar)),
         out is None ==> value_key(*self) is None,
     ))]
     pub fn ordered_scalar(&self) -> Option<Scalar<'_>> {

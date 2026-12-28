@@ -302,7 +302,7 @@ mod tests {
         let unknown = OwedFacts { readers: FamilyReaders::Unknown, impossible: true, recorded: true, ..owed };
         assert_eq!(owed_verdict(DB, &unknown), OwedVerdict::Wait, "nobody knows whom to flag");
     }
-    use rtdb_value::coord::SpaceId;
+    use rtdb_storage_encoding::coord::SpaceId;
     use std::{future::ready, pin::pin, task::{Context, Poll, Waker}};
 
     const DB: Uuid = Uuid::from_u128(1);

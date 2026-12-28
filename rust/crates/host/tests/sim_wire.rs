@@ -1586,8 +1586,8 @@ fn grpc_connect_redials_a_stream_closed_before_handshake() {
     });
 }
 
-fn adapter_db_id() -> rtdb_value::coord::DatabaseId {
-    rtdb_value::coord::DatabaseId::from(DB_ID)
+fn adapter_db_id() -> rtdb_storage_encoding::coord::DatabaseId {
+    rtdb_storage_encoding::coord::DatabaseId::from(DB_ID)
 }
 
 fn adapter_submit_body(
@@ -1599,7 +1599,7 @@ fn adapter_submit_body(
     key[8..].copy_from_slice(&0xAD4F_5749_5245_0001u64.to_be_bytes());
     let submit = rtdb_typed_model::submit::Submit {
         fence_lineage: None, blinding: None,
-        database_id: rtdb_value::coord::LogId::of(adapter_db_id()).bytes(),
+        database_id: rtdb_storage_encoding::coord::LogId::of(adapter_db_id()).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(key).unwrap(),
         guards: vec![],
         ops,

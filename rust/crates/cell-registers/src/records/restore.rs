@@ -7,7 +7,7 @@ use super::*;
 use rtdb_history::disposal::{Custody, Evidence, Operation};
 use super::restore_step::{Frozen, Ground, Refusal, RestoreRefusal, Stand, admit_restore, refused_for_good};
 use crate::standing::{Service, Standing, SuspensionParty};
-use rtdb_value::coord::{Lsn, TerminalCut, Version};
+use rtdb_storage_encoding::coord::{Lsn, TerminalCut, Version};
 use rtdb_value::error::{HeldScope, Remedy};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,7 +18,7 @@ pub struct RestoreReceipt {
     pub restored: Option<RestoredCut>,
     /// Physical position of a stamped no-op restore.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub marker_home_lsn: Option<rtdb_value::coord::Lsn>,
+    pub marker_home_lsn: Option<rtdb_storage_encoding::coord::Lsn>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

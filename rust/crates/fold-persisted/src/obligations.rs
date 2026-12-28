@@ -214,7 +214,7 @@ pub trait DueReporter: Send + Sync {
 mod tests {
     use super::*;
     use rtdb_history::attachment::due::{DueKey, ReportApplied};
-    use rtdb_value::coord::Lsn;
+    use rtdb_storage_encoding::coord::Lsn;
 
     /// Paired history (failure between due cover and park seal):
     /// - H1: a park writes `Cover(2)` when no prior report exists and fails before `seal_parked_under`; the surviving

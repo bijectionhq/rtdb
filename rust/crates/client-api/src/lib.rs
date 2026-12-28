@@ -54,10 +54,10 @@ pub mod series_resample {
 }
 
 pub use rtdb_domain::{scope, table_versions, typed_tables};
-pub use rtdb_value::{hash::Digest, key_range::KeyRange};
+pub use {rtdb_storage_encoding::hash::Digest, rtdb_value::key_range::KeyRange};
 pub use rtdb_typed_model::submit::{EraseUnits, Mutation, Submit};
 pub use rtdb_value::error::ErrorClass;
-pub use {rtdb_value::{coord::{DatabaseId, LogId, Version}, error::{Anomaly, IncorrectKind, Kind}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
+pub use {rtdb_storage_encoding::coord::{DatabaseId, LogId, Version}, rtdb_value::{error::{Anomaly, IncorrectKind, Kind}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
 
 pub use analytics::{AnalyticalReader, ArrowPage, ArrowScan, Fetched, read_arrow_stream};
 pub use decision::{Applied, Decision, Rejection, Settlement, SubmitError, closing_request};
@@ -82,12 +82,12 @@ pub use retention::{FloorClamp, FloorHolder, RaisedFloor};
 /// RTDB applies expiry before returning rows, even when a restore rolls this timestamp back.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Cut {
-    pub basis: rtdb_value::coord::Cut,
+    pub basis: rtdb_storage_encoding::coord::Cut,
     pub timestamp: Timestamp,
 }
 
-impl From<rtdb_value::coord::TimedCut> for Cut {
-    fn from(cut: rtdb_value::coord::TimedCut) -> Self {
+impl From<rtdb_storage_encoding::coord::TimedCut> for Cut {
+    fn from(cut: rtdb_storage_encoding::coord::TimedCut) -> Self {
         Self { basis: cut.basis, timestamp: cut.system_time }
     }
 }

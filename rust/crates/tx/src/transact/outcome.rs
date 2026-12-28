@@ -7,7 +7,7 @@
 
 use prost::Message;
 use rtdb_tx_contract::proto;
-use rtdb_value::{coord::{LogCut, LogId}, id::Iid};
+use rtdb_storage_encoding::{coord::{LogCut, LogId}, id::Iid};
 
 use {
     rtdb_typed_model::submit::{Evidence, Head},
@@ -499,7 +499,7 @@ fn kept_event_of(
     let rtdb_value::id::EntityId::Binary(key) = id else {
         return Err(super::db_writer::kept_event_forged("A kept event names a row with no logical place"));
     };
-    let (place, _) = rtdb_value::place::split_key(key)
+    let (place, _) = rtdb_storage_encoding::row_key::split_key(key)
         .ok_or_else(|| super::db_writer::kept_event_forged("A kept event names a row with no logical place"))?;
     let decoded = rtdb_index::kept_total::KeptEvent {
         database: array(event.database, "kept event database")?, ended_at: required(event.ended_at, "the version that ended a kept event")?,
@@ -736,7 +736,7 @@ fn census_index_of(census: proto::effect::CensusIndex) -> Result<Effect> {
 #[cfg(test)]
 mod tests {
     use rtdb_index::lifecycle::SectionCoverage;
-    use rtdb_value::{coord::{DatabaseId, Version as LogVersion}, id::PlacementClass, key_id::KeyId};
+    use rtdb_storage_encoding::{coord::{DatabaseId, Version as LogVersion}, id::PlacementClass, key_id::KeyId};
 
     use super::*;
     use rtdb_typed_model::submit::{AddResult, Refusal};
@@ -950,7 +950,7 @@ mod tests {
         use std::num::NonZeroU64;
         use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader};
         use rtdb_log::segment_log::commitment::OpeningPurpose;
-        use rtdb_value::coord::WriterEpoch;
+        use rtdb_storage_encoding::coord::WriterEpoch;
         use rtdb_value::list_value::ListValue;
         use crate::log_entry::{OpenedBody, agrees_with_header};
 
@@ -1024,7 +1024,8 @@ mod tests {
         use rtdb_format::log_record::ContinuingRecord;
         use {rtdb_frame_evidence::frame_header::FrameCoordinates, rtdb_history::lineage::Restored};
         use rtdb_log::segment_log::{Entry, SegmentLog};
-        use rtdb_value::{coord::WriterEpoch, list_value::ListValue, schema::Framed};
+        use rtdb_storage_encoding::{coord::WriterEpoch, schema::Framed};
+        use rtdb_value::list_value::ListValue;
 
         let unit = b"unit-incarnation".to_vec();
         let units = ListValue::try_from_cells([Ok(Value::Binary(unit.clone()))].into_iter()).unwrap();
@@ -1036,7 +1037,7 @@ mod tests {
         tx.admit_dated_work(founder, first_mint(KeyId::of(&unit), founder, NonZeroU64::MIN)).unwrap();
         let batch = TransactionRecord::Tx(tx).entry(&MetadataSections::default()).unwrap();
         let restore = Framed::encode(&Restored {
-            cap: 10, marker_commit_micros: 30, position: LogVersion(1), at: rtdb_value::coord::Lsn(2),
+            cap: 10, marker_commit_micros: 30, position: LogVersion(1), at: rtdb_storage_encoding::coord::Lsn(2),
             root: [1; 32], scope_change: None, previous_marker: None,
         }).unwrap();
         let sections = rtdb_history::Entry::new(batch.sections().iter().cloned().chain([restore]).collect()).unwrap();
@@ -1338,7 +1339,7 @@ mod tests {
 
     #[test]
     fn an_erase_by_unit_names_its_units_by_digest() {
-        use {rtdb_value::key_id::KeyId, crate::{erased_units::{marker_id, marker_table}, record_effect::closed_by}};
+        use {rtdb_storage_encoding::key_id::KeyId, crate::{erased_units::{marker_id, marker_table}, record_effect::closed_by}};
         let marker = |unit: &[u8]| Effect::Put {
             table: marker_table(), valid: Interval::ALL, cells: StructFields::from([("_id".to_owned(), marker_id(unit).as_value())]),
         };
@@ -1357,13 +1358,13 @@ mod tests {
     #[test]
     fn a_kept_event_round_trips_and_a_forged_identity_is_refused() {
         let table = TableRef::new("app", "rows");
-        let key = rtdb_value::place::row_key(b"eu", b"r1");
+        let key = rtdb_storage_encoding::row_key::row_key(b"eu", b"r1");
         let event = rtdb_index::kept_total::KeptEvent {
             database: [7; 16], ended_at: 3, owner: 1, table: table.clone(), generation: 2, projection: [4; 32], place: b"eu".to_vec(),
             version: rtdb_index::projection::VersionId { iid: [6; 16], system_from: 20, version: 0, ordinal: 1 }, deadline: Some(90),
         };
-        let mut group = rtdb_value::index_key::ordered_place(b"eu");
-        assert!(rtdb_value::index_key::ordered_field(&rtdb_value::index_key::FieldValue::Int64(8), &mut group));
+        let mut group = rtdb_storage_encoding::index_key::ordered_component(b"eu");
+        assert!(rtdb_storage_encoding::index_key::ordered_field(&rtdb_storage_encoding::index_key::FieldValue::Int64(8), &mut group));
         let group = rtdb_index::kept_total::KeptGroup::new(group, vec![-9]).unwrap();
         let erase = Effect::EraseVersions {
             table: table.clone(), id: EntityId::Binary(key), iid: Iid([6; 16]),
@@ -1389,14 +1390,14 @@ mod tests {
     #[test]
     fn a_carried_payload_with_retired_routed_receipts_refuses_before_replay() {
         use rtdb_fold_persisted::sections::{RowAddress, RowAddresses};
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         let mut payload = TransactionRecord::Tx(record(Vec::new(), Metadata::default())).carried_payload().unwrap();
         let TransactionRecord::Tx(plain) = TransactionRecord::from_carried(payload.as_ref()).unwrap();
         assert!(plain.row_addresses().is_none());
 
         let address = |cell| RowAddress { table: rtdb_value::id::TableRef::new("public", "docs"), cell, owner: 1, governed: false };
-        let addresses = RowAddresses::from_writer([7; 16], rtdb_value::coord::Version(3), vec![
+        let addresses = RowAddresses::from_writer([7; 16], rtdb_storage_encoding::coord::Version(3), vec![
             (address(rtdb_domain::cell::Cell::At(1)), [1; 32]), (address(rtdb_domain::cell::Cell::At(2)), [2; 32]),
         ]).unwrap();
         let mut record = proto::TransactionRecord::decode(payload.payload.as_slice()).unwrap();

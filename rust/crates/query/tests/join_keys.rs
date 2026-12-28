@@ -950,7 +950,8 @@ async fn count_of_changed_float_values_in_a_temporal_self_join_matches_across_sp
     use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_plan::{AggregateExpr, AggregateFunction, Catalog, QualifiedTable, Scan, TemporalFilter};
     use rtdb_format::trie::TrieConfig;
-    use rtdb_value::{time::Interval, ordered::StructFields, id::TableRef, position::{TransactionKey, TxId}};
+    use rtdb_storage_encoding::position::{TransactionKey, TxId};
+    use rtdb_value::{time::Interval, ordered::StructFields, id::TableRef};
 
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let memory = MemoryBudget::new(1 << 26);

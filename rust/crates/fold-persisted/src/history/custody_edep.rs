@@ -3,11 +3,8 @@
 use std::sync::Arc;
 
 use prost::Message;
-use rtdb_value::{
-    coord::Version,
-    error::{Anomaly, Result},
-    schema::{Schema, SchemaId},
-};
+use rtdb_storage_encoding::{coord::Version, schema::{Schema, SchemaId}};
+use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
 
@@ -75,7 +72,7 @@ impl Schema for EdepHeadRestore {
 
 impl EdepHeadRestore {
     pub fn entry(self, dependency: u64) -> Result<rtdb_history::Entry> {
-        use rtdb_value::schema::Framed;
+        use rtdb_storage_encoding::schema::Framed;
 
         rtdb_history::Entry::new(vec![
             Framed::encode(&self)?,
@@ -214,7 +211,7 @@ impl DbHead {
     }
 
     pub fn with_stamped_restore_head(&self, at: Version, stamp: u64, birth: bool) -> Result<Self> {
-        use rtdb_value::coord::{Cut, TimedCut};
+        use rtdb_storage_encoding::coord::{Cut, TimedCut};
 
         let head = self.head();
         let advanced = self.advance(TimedCut {

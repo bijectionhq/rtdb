@@ -7,7 +7,8 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::{head::{HeadState, MaskedEvidence}, history::{MaskedTextSubjects, record_masked_text_subjects}};
 use rtdb_store::register::Db;
-use rtdb_value::{coord::Version, error::Result, id::TableRef, schema::Framed, timestamp::Timestamp};
+use rtdb_storage_encoding::{coord::Version, schema::Framed};
+use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
 
 use super::{WriterCore, erasure::unreflected_erase, writer::fewer_rows};
 
@@ -123,7 +124,7 @@ impl WriterCore {
     #[allow(clippy::needless_borrow, reason = "The shell law `text-statistics-epoch` reads these calls as they stand.")]
     async fn text_corrections(&self, head: &HeadState, erases: &[([u8; 16], u64)], version: Version) -> Result<Vec<Framed>> {
         use rtdb_fold_persisted::sections::TextEraseCorrections;
-        use rtdb_value::{coord::{Cut, TimedCut}, schema::Schema};
+        use rtdb_storage_encoding::{coord::{Cut, TimedCut}, schema::Schema};
 
         let mut sections = Vec::new();
         let admitted = head.meta.admitted_schemas().schemas()
@@ -144,7 +145,7 @@ impl WriterCore {
     /// Records a prefix of `erases`, whose models are erased, as the next record of the log.
     async fn record_lineage_mask(&mut self, erases: Vec<([u8; 16], u64)>) -> Result<bool> {
         use rtdb_fold_persisted::{history::lineage_mask::LineageMask, sections::CensusSnapshot};
-        use rtdb_value::coord::DatabaseId;
+        use rtdb_storage_encoding::coord::DatabaseId;
 
         let writer_epoch = self.authority()?;
         let census_moment = self.census_moment().await?;

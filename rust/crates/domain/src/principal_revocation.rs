@@ -10,7 +10,8 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_value::{hash::Digest, lawful_keys::UuidKey};
+use rtdb_storage_encoding::hash::Digest;
+use rtdb_value::lawful_keys::UuidKey;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use {
     rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind},

@@ -59,7 +59,7 @@ impl FlushWriter<'_> {
     #[allow(clippy::too_many_arguments)]
     pub(in crate::pipeline) async fn cut_root(
         &mut self, writer_epoch: AppendAuthority, end: Lsn, chain: FrameChain, last_masking: Lsn,
-        writer_history_floor: u64, lane: Option<rtdb_value::coord::Version>,
+        writer_history_floor: u64, lane: Option<rtdb_storage_encoding::coord::Version>,
         owed: Vec<rtdb_dr_recovery::family_head::recovery::image::AppliedClosure>,
     ) -> Result<CutRoot> {
         // No `SketchesDropped` can precede a root cut with nothing appended, so the root clears the sketches the head

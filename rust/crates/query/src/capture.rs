@@ -103,7 +103,7 @@ impl OverlaidCapture {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::coord::SpaceId;
+    use rtdb_storage_encoding::coord::SpaceId;
     use rtdb_fold_persisted::HeadState;
     use rtdb_fold_persisted::history::DbHead;
     use rtdb_fold_persisted::catalog::PageCache;

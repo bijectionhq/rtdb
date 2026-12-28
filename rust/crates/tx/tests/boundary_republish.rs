@@ -18,11 +18,8 @@ use rtdb_format::{
 use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_log::segment_log::Entry;
 use rtdb_tx::replay::Committed;
-use rtdb_value::{
-    coord::{Cut, Lsn as RootLsn, TimedCut, Version, WriterEpoch},
-    id::{Iid, TableRef},
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::{coord::{Cut, Lsn as RootLsn, TimedCut, Version, WriterEpoch}, id::Iid};
+use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use uuid::Uuid;
 
 struct NoneFollowed;

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use {logkeeper_contract::{BatchSeal, Digest32, Lsn, SegmentId, chain_base}, logkeeper_proto::SegmentGenesis};
 use rtdb_reclaim_ledger::seal_archive::Archive;
 use rtdb_log::{DatabaseLog, log_address::names, log_error, segment_continuity::SegmentContinuation};
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 use rtdb_fold_persisted::history::evidence::{archived_birth, archived_frame, live_frame};
 use rtdb_log::{sealed_frame::{SealedBirth, SealedFrame, SealedFrames, SealedRestore}, writer_seal::WriterSeal};

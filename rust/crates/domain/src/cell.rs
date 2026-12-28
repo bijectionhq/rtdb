@@ -18,7 +18,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, Place, RowIids}};
+use rtdb_storage_encoding::id::{Iid, Place, RowIids};
+use rtdb_value::{error::{Anomaly, Result}, id::EntityId};
 
 #[path = "cell_bound_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

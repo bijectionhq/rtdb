@@ -7,7 +7,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 
 use crate::publish_step::{EraseStanding, attaches_tail, covers_cut, erase_standing, input_available};
 #[cfg(verus_keep_ghost)]

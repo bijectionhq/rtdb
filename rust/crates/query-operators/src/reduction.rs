@@ -6,7 +6,7 @@ use num_rational::Ratio;
 use num_traits::ToPrimitive;
 use rtdb_plan::{AggregateExpr, AggregateFunction, PercentileKind};
 use rtdb_plan::EmissionMode;
-use {rtdb_value::{decimal_float::decimal_bytes_to_f64, decimal_text::decimal_text, division, error::Result, errors::OVERFLOW_ERROR, exact_sum::{CoefficientSum, LinearSum, Total}, uri::UriParts, extremum::replaces, sum_total, logical::{LogicalType, ScalarType, TimeUnit}, order::compare_extremum_values, percentile, scalar_order, value::Value, zone::ZoneId}, rtdb_lang::junction};
+use {rtdb_storage_encoding::{exact_sum::{CoefficientSum, LinearSum, Total}, percentile}, rtdb_value::{decimal_float::decimal_bytes_to_f64, decimal_text::decimal_text, division, error::Result, errors::OVERFLOW_ERROR, uri::UriParts, extremum::replaces, sum_total, logical::{LogicalType, ScalarType, TimeUnit}, order::compare_extremum_values, scalar_order, value::Value, zone::ZoneId}, rtdb_lang::junction};
 
 use crate::aggregate_types::{IntegerResult, integer_result};
 use crate::reduction_step::{
@@ -643,7 +643,7 @@ fn date_days(ticks: i64, millis: bool) -> i64 {
 
 /// The rows a percentile reads of `count` sorted rows, and the weight of the upper one: `PERCENTILE_DISC` reads one row,
 /// `PERCENTILE_CONT` interpolates between `low` and `high`. The rows are decided exactly from the fraction's binary64
-/// value by verified `rtdb_value::percentile` (Lean `Aggregates.discreteRanks`, `continuousRanks`); only the weight,
+/// value by verified `rtdb_storage_encoding::percentile` (Lean `Aggregates.discreteRanks`, `continuousRanks`); only the weight,
 /// the part of a row past `low`, is rounded once to binary64, as `rest` times the exact `2^-shift`
 /// (verified `percentile::power_below_one`).
 pub fn percentile_ranks(kind: PercentileKind, fraction: f64, count: usize) -> Result<(u64, u64, f64)> {

@@ -26,13 +26,8 @@ use async_trait::async_trait;
 use futures::{StreamExt, TryStreamExt, stream};
 use bijection_effects::WallClock;
 use logkeeper_law::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
-use rtdb_value::{
-    algebra::join::reaches,
-    coord::Version,
-    counter::next_u64,
-    error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result},
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::{algebra::join::reaches, coord::Version, counter::next_u64};
+use rtdb_value::{error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;

@@ -5,11 +5,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{
-    coord::{Cut, DatabaseId, TimedCut, WriterEpoch},
-    error::Result,
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut, WriterEpoch};
+use rtdb_value::{error::Result, timestamp::Timestamp};
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
 

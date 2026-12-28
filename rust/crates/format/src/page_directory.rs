@@ -571,15 +571,8 @@ mod tests {
 
     #[test]
     fn page_directory_v3_zone_maps_and_audit_round_trip_and_prune() {
-        use rtdb_value::{
-            id::Iid,
-            ordered::StructFields,
-            time::Interval,
-            timestamp::Timestamp,
-            key_id::KeyId,
-            value::Value,
-            zone_label::label_bit,
-        };
+        use rtdb_storage_encoding::{id::Iid, key_id::KeyId, zone_label::label_bit};
+        use rtdb_value::{ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value};
         use crate::{
             batch::build_event_batch,
             event::{StoredEvent, StoredOperation},

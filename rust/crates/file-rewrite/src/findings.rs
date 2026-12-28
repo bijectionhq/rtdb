@@ -3,7 +3,8 @@
 use std::collections::BTreeSet;
 
 use rtdb_observe::Incident;
-use rtdb_value::{id::TableRef, key_id::KeyId};
+use rtdb_storage_encoding::key_id::KeyId;
+use rtdb_value::id::TableRef;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod findings_step;

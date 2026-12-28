@@ -1,13 +1,13 @@
 //! The object names of a root's retirement record: which a join of two records holds, and which a pass may reserve for its
 //! erase. Verus area `retirement_names`.
 //!
-//! The sets answer by [`rtdb_value::keyed`]. A list is what a set holds, read by the caller.
+//! The sets answer by [`rtdb_storage_encoding::keyed`]. A list is what a set holds, read by the caller.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::keyed::Contained;
-use rtdb_value::keyed::{Grouped, Members};
+use rtdb_storage_encoding::keyed::Contained;
+use rtdb_storage_encoding::keyed::{Grouped, Members};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

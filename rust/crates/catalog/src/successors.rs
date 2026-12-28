@@ -8,7 +8,8 @@
 use std::{collections::BTreeSet, fmt, sync::Arc};
 
 use crate::proto::publication;
-use rtdb_value::{coord::Version, error::Result};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::error::Result;
 
 #[path = "successors_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -34,7 +34,7 @@ use rtdb_cell_registers::records::{
 };
 use rtdb_cell::residency::Residency;
 use rtdb_cell_registers::standing::{Standing, SuspensionId, TerminalDecision};
-use rtdb_value::coord::{Lsn, TerminalCut, Version, WriterEpoch};
+use rtdb_storage_encoding::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::id::TableRef;
@@ -178,7 +178,7 @@ impl HeadAuthority for FakeHeads {
                 assert_eq!(entry.2, identity.writer_epoch);
                 entry.0 += 1;
                 let cut = rtdb_cell_registers::standing::SuspensionCut {
-                    head_position: entry.1, cut_version: rtdb_value::coord::Version(entry.1), head_version: entry.0, time_micros: None, frame_digest: None,
+                    head_position: entry.1, cut_version: rtdb_storage_encoding::coord::Version(entry.1), head_version: entry.0, time_micros: None, frame_digest: None,
                 };
                 entry.3 = entry.3.step(rtdb_cell_registers::standing::StandingEvent::BeginSuspend { identity: identity.clone(), cut })
                     .and_then(|standing| standing.step(rtdb_cell_registers::standing::StandingEvent::CompleteSuspend { identity, cut, fence_sealed: None }))
@@ -219,8 +219,8 @@ impl HeadAuthority for FakeHeads {
                         cell: Cell::new("c1"),
                     },
                     restored: Some(RestoredCut {
-                        mark: RestoreMark { cap: target_position, at: rtdb_value::coord::Version(source_through + 41), cap_time_micros: Some(500) },
-                        source_through: rtdb_value::coord::Lsn(source_through),
+                        mark: RestoreMark { cap: target_position, at: rtdb_storage_encoding::coord::Version(source_through + 41), cap_time_micros: Some(500) },
+                        source_through: rtdb_storage_encoding::coord::Lsn(source_through),
                         source_root: [7; 32],
                         proof: rtdb_history::lineage::restore::RestoreCutProof::Genesis,
                         marker: rtdb_history::lineage::restore::RestoredCutSeal {
@@ -322,7 +322,7 @@ impl HeadAuthority for FakeHeads {
         Ok(view)
     }
 
-    async fn verify_fork_log_cut(&self, _: Db, _: rtdb_value::coord::TerminalCut, _: &[u8]) -> Result<()> { Ok(()) }
+    async fn verify_fork_log_cut(&self, _: Db, _: rtdb_storage_encoding::coord::TerminalCut, _: &[u8]) -> Result<()> { Ok(()) }
 
     async fn fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>> {
         Ok(self.births.lock().get(&child).cloned())
@@ -537,15 +537,15 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
     assert_eq!(receipt.predecessor.r#ref.writer_epoch, 3);
     assert_eq!(receipt.successor.r#ref.writer_epoch, 4);
     let cut = receipt.restored.expect("cut proof present");
-    assert_eq!(cut.mark.cap, rtdb_value::coord::Version(8));
-    assert_eq!(cut.source_through, rtdb_value::coord::Lsn(15));
-    assert_eq!(cut.mark.at, rtdb_value::coord::Version(56));
+    assert_eq!(cut.mark.cap, rtdb_storage_encoding::coord::Version(8));
+    assert_eq!(cut.source_through, rtdb_storage_encoding::coord::Lsn(15));
+    assert_eq!(cut.mark.at, rtdb_storage_encoding::coord::Version(56));
     assert_eq!(cut.source_root, [7; 32]);
 
     // A suspended database takes only the restore that names its suspension.
     let suspended_db = Db(Uuid::from_u128(401));
     let id = rtdb_cell_registers::standing::SuspensionId { database_id: suspended_db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
-    let cut = rtdb_cell_registers::standing::SuspensionCut { head_position: 5, cut_version: rtdb_value::coord::Version(5), head_version: 2, time_micros: None, frame_digest: None };
+    let cut = rtdb_cell_registers::standing::SuspensionCut { head_position: 5, cut_version: rtdb_storage_encoding::coord::Version(5), head_version: 2, time_micros: None, frame_digest: None };
     let standing = Standing::default()
         .step(rtdb_cell_registers::standing::StandingEvent::BeginSuspend { identity: id.clone(), cut })
         .and_then(|s| s.step(rtdb_cell_registers::standing::StandingEvent::CompleteSuspend { identity: id, cut, fence_sealed: None }))
@@ -592,7 +592,7 @@ async fn a_restore_that_is_refused_for_good_is_without_effect_on_every_repeat() 
     let db = Db(Uuid::from_u128(403));
     records.create_named(&Cell::new("c1"), db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     let id = SuspensionId { database_id: db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
-    let cut = rtdb_cell_registers::standing::SuspensionCut { head_position: 5, cut_version: rtdb_value::coord::Version(5), head_version: 2, time_micros: None, frame_digest: None };
+    let cut = rtdb_cell_registers::standing::SuspensionCut { head_position: 5, cut_version: rtdb_storage_encoding::coord::Version(5), head_version: 2, time_micros: None, frame_digest: None };
     heads.heads.lock().insert(db, (2, 5, 1, Standing::default().suspend_at(id, cut, None).unwrap()));
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
     let order = |position, named: &[u8]| LifecycleRequest::Restore {
@@ -1090,7 +1090,7 @@ async fn a_due_finishes_the_resume_that_its_caller_left() {
 
     let (_records, heads, _acts, _work, executor, _runner) = due_harness();
     let db = Db(Uuid::from_u128(611));
-    let cut = SuspensionCut { head_position: 10, cut_version: rtdb_value::coord::Version(10), head_version: 6, time_micros: None, frame_digest: None };
+    let cut = SuspensionCut { head_position: 10, cut_version: rtdb_storage_encoding::coord::Version(10), head_version: 6, time_micros: None, frame_digest: None };
     let resuming = Standing::Live {
         service: Service::Resuming {
             identity: SuspensionId { database_id: db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: SuspensionParty::caller("owner") },

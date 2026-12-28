@@ -1,13 +1,12 @@
 use std::collections::BTreeSet;
 
 use rtdb_domain::typed_tables::UNITS_SUFFIX;
-use rtdb_value::index_key::{
-    ordered_field, ordered_place, skip_ordered_place, split_instant, split_ordered_place, successor, KeyRange, KeySpan,
-};
-use rtdb_value::place::row_key;
+use rtdb_storage_encoding::index_key::{ordered_field, ordered_component, skip_ordered_component, split_ordered_component, successor, KeyRange, KeySpan};
+use rtdb_value::signed_word::split_instant;
+use rtdb_storage_encoding::row_key::row_key;
 use rtdb_value::id::TableRef;
 
-use rtdb_value::key_id::KeyId;
+use rtdb_storage_encoding::key_id::KeyId;
 
 pub use super::filter::needs::conjuncts;
 pub use crate::operators::seek::seek_step::consumed;
@@ -59,7 +58,7 @@ impl Index {
 pub const ROW_CELL: &str = "row";
 
 /// The `places` entry of `place`.
-pub fn places_key(place: &[u8]) -> Vec<u8> { ordered_place(place) }
+pub fn places_key(place: &[u8]) -> Vec<u8> { ordered_component(place) }
 
 /// The `units` entry of the unit whose digest is `digest` on the row at storage key `key`.
 pub fn posted_key(digest: &[u8; 32], key: &[u8]) -> Vec<u8> { crate::key_walk::unit_entry(digest, key) }
@@ -115,7 +114,7 @@ pub fn whole_range() -> KeyRange { (Vec::new(), Vec::new()) }
 
 /// The place, the expiry and the row id an `expires` entry names ([`expires_key`]).
 pub fn split_expires_key(key: &[u8]) -> Option<(Vec<u8>, i64, &[u8])> {
-    let (place, rest) = split_ordered_place(key)?;
+    let (place, rest) = split_ordered_component(key)?;
     let (instant, id) = split_instant(rest)?;
     Some((place, instant, id))
 }
@@ -142,7 +141,7 @@ use reach::prefixed;
 /// The storage key of the row a `changes` or `expires` entry at `key` names: its ordered place, then `skip` bytes, then
 /// the id.
 pub fn entry_row(key: &[u8], skip: usize) -> Option<Vec<u8>> {
-    let (place, rest) = split_ordered_place(key)?;
+    let (place, rest) = split_ordered_component(key)?;
     Some(row_key(&place, rest.get(skip..)?))
 }
 
@@ -177,7 +176,7 @@ impl AggregateFields {
 }
 
 pub fn aggregate_prefix<'a>(entry: &'a [u8], columns: &[String], includes_id: bool) -> Option<AggregatePrefix<'a>> {
-    let mut rest = skip_ordered_place(entry)?;
+    let mut rest = skip_ordered_component(entry)?;
     let mut fields = std::collections::BTreeMap::new();
     for column in columns {
         let (value, end) = super::index_projection::ordered_value(rest)?;
@@ -185,7 +184,7 @@ pub fn aggregate_prefix<'a>(entry: &'a [u8], columns: &[String], includes_id: bo
         rest = end;
     }
     let id = if includes_id {
-        let (id, end) = split_ordered_place(rest)?;
+        let (id, end) = split_ordered_component(rest)?;
         rest = end;
         Some(id)
     } else { None };
@@ -213,7 +212,7 @@ pub fn ordered_prefix(place: &[u8], prefix: &[Value]) -> Option<KeyRange> {
 
 /// The ordered place and indexed values, before the row identity or valid-time suffix.
 pub fn ordered_tuple_key<'a>(place: &[u8], values: impl IntoIterator<Item = &'a Value>) -> Option<Vec<u8>> {
-    let mut key = ordered_place(place);
+    let mut key = ordered_component(place);
     for value in values {
         if !ordered_field(&value.field(), &mut key) { return None; }
     }
@@ -245,16 +244,16 @@ mod tests {
     #[test]
     fn a_partition_prefix_includes_all_binary_extensions() {
         let family = prefix_entries(b"tenant");
-        assert!(within(&family, &ordered_place(b"tenant")));
-        assert!(within(&family, &ordered_place(b"tenant\0a")));
-        assert!(within(&family, &ordered_place(b"tenant\0a\0b")));
-        assert!(within(&family, &ordered_place(b"tenantx")));
-        assert!(!within(&family, &ordered_place(b"tenan")));
-        assert!(within(&family, &ordered_place(b"tenant\x01")));
+        assert!(within(&family, &ordered_component(b"tenant")));
+        assert!(within(&family, &ordered_component(b"tenant\0a")));
+        assert!(within(&family, &ordered_component(b"tenant\0a\0b")));
+        assert!(within(&family, &ordered_component(b"tenantx")));
+        assert!(!within(&family, &ordered_component(b"tenan")));
+        assert!(within(&family, &ordered_component(b"tenant\x01")));
         let binary = prefix_entries(b"te\0n");
-        assert!(within(&binary, &ordered_place(b"te\0nant")));
-        assert!(!within(&binary, &ordered_place(b"te\0m")));
-        assert!(within(&prefix_entries(b"\xff"), &ordered_place(b"\xff\xff")));
+        assert!(within(&binary, &ordered_component(b"te\0nant")));
+        assert!(!within(&binary, &ordered_component(b"te\0m")));
+        assert!(within(&prefix_entries(b"\xff"), &ordered_component(b"\xff\xff")));
     }
 
     #[test]

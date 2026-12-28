@@ -4,7 +4,7 @@
 //! It then appends one `Publish` per table, with which that table's rows leave the live index, writes the catalog pages, appends an `RootPublish` through the tip the `FlushCut` follows, and gives up each rolled log segment the newest root's checkpoint covers (IDEAL §0.1).
 
 use rtdb_value::error::public;
-use rtdb_value::coord::HOME_OWNER;
+use rtdb_storage_encoding::coord::HOME_OWNER;
 use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_unit_store::unit_store::UnitStore;
 use futures::StreamExt;
@@ -16,7 +16,7 @@ use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, sync::Arc, tim
 
 use rtdb_catalog::PublishRecord;
 use rtdb_effects::plan::{Next, drive, lent};
-use {rtdb_value::hash::Digest, rtdb_fold_core::digest::chain_link};
+use {rtdb_storage_encoding::hash::Digest, rtdb_fold_core::digest::chain_link};
 use self::commit_step::{Standing, TableStep, standing, table_step};
 use self::derived_step::{PlanningRoot, keeps_judgement};
 use self::root_basis::{
@@ -46,8 +46,9 @@ use rtdb_unit_store::unit_store::LineageStore;
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_log::physical::Lsn;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{StatsSeed, TableRef}, timestamp::Timestamp, coord::Version},
-    rtdb_budget::memory::MemoryBudget, rtdb_value::object::ObjectRef, rtdb_catalog::publish::RootPublish,
+    rtdb_storage_encoding::{id::StatsSeed, coord::Version},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp},
+    rtdb_budget::memory::MemoryBudget, rtdb_storage_encoding::object::ObjectRef, rtdb_catalog::publish::RootPublish,
 };
 
 use rtdb_fold_persisted::obligations::Disposition;
@@ -113,13 +114,13 @@ pub(crate) const UPLOAD_COMMIT_MARGIN: Duration = Duration::from_secs(5 * 60);
 
 /// Whether every object of `added` has an upload claim of `root`'s writer epoch that ends no earlier than the end that the job
 /// is held to. A job whose uploads have no end is held by its writer's epoch.
-async fn claimed_to(store: &UnitStore, database: uuid::Uuid, root: &JobRoot, added: &[rtdb_value::object::ObjectName]) -> Result<bool> {
+async fn claimed_to(store: &UnitStore, database: uuid::Uuid, root: &JobRoot, added: &[rtdb_storage_encoding::object::ObjectName]) -> Result<bool> {
     use rtdb_unit_store::publication::claims::Claimant;
 
     if !flush_step::asks_claims(root.upload_expires, added.is_empty()) { return Ok(true); }
     let claims = CollectionRecords::new(store).claims(database).await?;
     for name in added {
-        let key = ObjectKey::new(rtdb_value::object::published_object_key(*name)?)?;
+        let key = ObjectKey::new(rtdb_storage_encoding::object::published_object_key(*name)?)?;
         let held = claims.get(&key).is_some_and(|claims| claims.iter().any(|claim| matches!(
             claim.claimant, Claimant::WriterEpoch { epoch, expires, .. } if holds_object(epoch.0, expires, root.epoch, root.upload_expires))));
         if !held { return Ok(false); }
@@ -236,7 +237,7 @@ impl RootImage {
     async fn write(
         catalog: &BoundedCatalog, since: &BoundedCatalog, through: Lsn, publication: &Publication, size: &root_size::RootSize,
     ) -> Result<Self> {
-        let through = rtdb_value::coord::Lsn(through.0);
+        let through = rtdb_storage_encoding::coord::Lsn(through.0);
         let written = size.told(catalog, write_root(catalog, since, through, &publication.store).await)?;
         Self::written(written, through, publication).await
     }
@@ -248,7 +249,7 @@ impl RootImage {
     }
 
     async fn written(
-        (root, catalog): (ObjectRef, BoundedCatalog), through: rtdb_value::coord::Lsn, publication: &Publication,
+        (root, catalog): (ObjectRef, BoundedCatalog), through: rtdb_storage_encoding::coord::Lsn, publication: &Publication,
     ) -> Result<Self> {
         publication.keys.publish().await?;
         let fold = catalog.fold_digest(through)?;
@@ -275,14 +276,14 @@ impl RootImage {
         require_told_root(told, covered.database(), covered.through())?;
         let chain = root_chain(chain, through)?;
         Ok(RootPublish {
-            frontier: Version(covered.through()), through: rtdb_value::coord::Lsn(through.0), root: self.root.digest,
+            frontier: Version(covered.through()), through: rtdb_storage_encoding::coord::Lsn(through.0), root: self.root.digest,
             chain, fold: self.fold, t_through: meta.head().system_time, reader_lease_floor, writer_history_floor,
         })
     }
 }
 
 /// Refuses a root of `database` at `through` whose erases `told` does not answer for.
-pub(super) fn require_told_root(told: ToldThrough, database: rtdb_value::coord::DatabaseId, through: u64) -> Result<()> {
+pub(super) fn require_told_root(told: ToldThrough, database: rtdb_storage_encoding::coord::DatabaseId, through: u64) -> Result<()> {
     if !answers_for(told.database() == database, told.through(), through) {
         return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The masking mark was read for another root"));
     }
@@ -622,7 +623,7 @@ impl Publications {
     fn claim(&self) -> Result<Claim> {
         let rtdb_unit_store::publication::TagOrigin::Writer { epoch } = self.tag.origin() else { return Err(no_writer()) };
         Ok(Claim {
-            database: rtdb_value::coord::DatabaseId::from_uuid(self.tag.database()),
+            database: rtdb_storage_encoding::coord::DatabaseId::from_uuid(self.tag.database()),
             epoch, expires: self.tag.lease_expires(),
         })
     }
@@ -1376,7 +1377,7 @@ impl FlushWriter<'_> {
         let head = state.head;
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let segment = SegmentStart::of(&seat.segment().genesis);
-        let tip = segment.own_tip(rtdb_value::coord::Lsn(head.0), through_tx).map_err(|why| match why {
+        let tip = segment.own_tip(rtdb_storage_encoding::coord::Lsn(head.0), through_tx).map_err(|why| match why {
             BoundaryError::Exhausted => rtdb_log::segment_log::log_exhausted(),
             BoundaryError::Misplaced => Anomaly::from_code(crate::errors::FLUSH, "A writer's own cut lies below its segment's first record"),
         })?;
@@ -1589,8 +1590,8 @@ impl FlushWriter<'_> {
         for issuer in chain {
             if ending::is_closed(store.as_ref(), issuer, EndMark::Erases).await? { continue; }
             for erase in rtdb_erase_ledger::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, logging).await? {
-                let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::Punctured {
-                    issuer: issuer.into(), erase: rtdb_value::coord::Version(erase),
+                let section = rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::Punctured {
+                    issuer: issuer.into(), erase: rtdb_storage_encoding::coord::Version(erase),
                 })?;
                 self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
                 let publication = self.database.flush_read().publications()?.publication();
@@ -1776,8 +1777,8 @@ impl FlushWriter<'_> {
     pub(super) async fn cut_boundary(&mut self, writer_epoch: AppendAuthority, end: Lsn) -> Result<()> {
         let segment = SegmentStart::of(&self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis);
         let state = self.database.require_prefix()?;
-        let applied = rtdb_value::coord::Lsn(state.head.0);
-        let promised = rtdb_value::coord::Lsn(end.0);
+        let applied = rtdb_storage_encoding::coord::Lsn(state.head.0);
+        let promised = rtdb_storage_encoding::coord::Lsn(end.0);
         let live = state.transactions.head().live();
         let cut = segment.boundary(applied, promised, live.boundary()).map_err(|why| match why {
             BoundaryError::Exhausted => rtdb_log::segment_log::log_exhausted(),
@@ -2664,7 +2665,7 @@ impl FlushRead<'_> {
         let floor = self.database.fork_history().project_floor(through, window, None).await?;
         tracing::debug!(target: "rtdb::writer::commit",
             project_floor_us = clock.now().saturating_duration_since(projecting).as_micros() as u64);
-        let at = self.database.require_prefix()?.floor_lsn(rtdb_value::coord::Version(floor.position))?;
+        let at = self.database.require_prefix()?.floor_lsn(rtdb_storage_encoding::coord::Version(floor.position))?;
         let head = log.raise_restorable_floor(observed, floor, at).await.map_err(rtdb_log::write_error)?;
         self.database.raised_restorable_floor(&head);
         Ok(head)
@@ -2699,7 +2700,7 @@ impl FlushRead<'_> {
         Ok(Timestamp(held_time(horizon.0, None, pin, None)))
     }
 
-    async fn reader_lease_floor(&self, meta: &DbHead, lane: Option<rtdb_value::coord::Version>) -> Result<Timestamp> {
+    async fn reader_lease_floor(&self, meta: &DbHead, lane: Option<rtdb_storage_encoding::coord::Version>) -> Result<Timestamp> {
         let head = self.database.require_prefix()?.transactions.head();
         let mut history = head.catalog().fold().clone();
         history.fold_publish(meta.head().system_time, meta.readable_window(), None);
@@ -3117,7 +3118,7 @@ pub(super) fn prepare_job(
 pub(super) fn published_keys(record: &PublishRecord) -> Result<Vec<ObjectKey>> {
     let mut keys = record.wire().outputs.iter().flat_map(|file| file.object_names())
         .chain(record.derivations().iter().flat_map(rtdb_catalog::Derivation::object_names))
-        .map(|name| -> Result<ObjectKey> { Ok(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?) })
+        .map(|name| -> Result<ObjectKey> { Ok(ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name)?)?) })
         .collect::<Result<Vec<_>>>()?;
     if let Some(cold) = record.cold_replacement() {
         keys.push(cold.summary.manifest_key.clone());
@@ -3127,7 +3128,7 @@ pub(super) fn published_keys(record: &PublishRecord) -> Result<Vec<ObjectKey>> {
     // until a root names them.
     if let Some(cold) = record.cold_successor() {
         for name in cold.object_names() {
-            keys.push(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?);
+            keys.push(ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name)?)?);
         }
         keys.push(cold.successor_summary.manifest_key.clone());
     }
@@ -3201,7 +3202,7 @@ pub(super) mod publication_tests {
         ] {
             let object = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/{name}", DATABASE.simple())).unwrap();
             let unit = rtdb_unit_store::unit_name::UnitName::new(object.clone()).unwrap();
-            publications.publication().store.put_unit(&unit, &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"file")).await.unwrap();
+            publications.publication().store.put_unit(&unit, &rtdb_storage_encoding::page_layout::FIXED, bytes::Bytes::from_static(b"file")).await.unwrap();
             let claims = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).claims(DATABASE).await.unwrap();
             assert_eq!(claims[&object][0].claimant, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: epoch.epoch, projected: version, expires: u64::MAX }, "{name}");
         }

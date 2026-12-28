@@ -11,7 +11,8 @@ use async_trait::async_trait;
 use bijection_object_store::Condition;
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_value::{position::{ObjectNamespace, PhysicalObjectVersion}, timestamp::Timestamp};
+use rtdb_storage_encoding::position::{ObjectNamespace, PhysicalObjectVersion};
+use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
 use crate::{
@@ -23,8 +24,8 @@ use crate::{
     Versioning, provider, sha256,
 };
 
-const STAGED_UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/memory-upload/v1\0");
-pub const FORK_UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/memory-fork-upload/v1\0");
+const STAGED_UPLOAD: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/memory-upload/v1\0");
+pub const FORK_UPLOAD: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/memory-fork-upload/v1\0");
 
 #[derive(Clone, PartialEq, Eq)]
 enum Creator {
