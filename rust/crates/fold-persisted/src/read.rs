@@ -207,13 +207,9 @@ pub fn masks(root: &HeadState) -> Arc<LineageErasures> {
     Arc::clone(root.snapshot().lineage_erasures())
 }
 
-/// The published text statistics of `place` under `key` at the cut `(at, system_time)` that `head` holds, summed over the
-/// scope labels `access` admits (SHARD-v2 ix-stats, R36): the one function a single database's read and a pinned
-/// cut's owner both sum through, so an owner's partitions are admitted by the same code at any N. `None` where the head
-/// holds no statistics for the place at that cut (a masked ancestor, a different visibility declaration, a validity or
-/// expiry boundary due at the read's `clock`, or a reader the table hides it from), and the reader falls back to the exact
-/// summary. The visibility declaration is always selected at the system cut. `limit` bounds the place-label epochs this
-/// call may admit; the caller subtracts what it used from the whole read's budget.
+/// A table-wide reader may use the published text statistics of this place at the selected cut.
+/// A hidden table, an uncovered erase or a mismatched visibility declaration leaves no published answer.
+/// The caller charges the admitted partitions against the whole read's budget.
 pub fn published_text_statistics_at_clock(
     head: &HeadState, erasures: &LineageErasures, key: &rtdb_index::section::SectionKey, place: &[u8],
     terms: &[&[u8]], access: rtdb_domain::scope::RowAccess, at: rtdb_storage_encoding::coord::Version,
@@ -221,12 +217,12 @@ pub fn published_text_statistics_at_clock(
 ) -> std::result::Result<Option<rtdb_text_epochs::epochs::PublishedStatistics>, rtdb_text_epochs::epochs::PartitionLimit> {
     use rtdb_domain::scope::RowAccess;
 
-    let Some(epochs) = admitted_text_epochs(head, erasures, key, place, system_time, at) else {
+    let candidate = admitted_text_epochs(head, erasures, key, place, system_time, at);
+    let Some(epochs) = step::readable_epochs(access == RowAccess::All, candidate) else {
         return Ok(None);
     };
     let lineage = head.snapshot().lineage_keys();
     let terms: Vec<_> = terms.iter().map(|term| lineage.text_statistics_term(&key.identity, place, term)).collect();
-    if access == RowAccess::Hidden { return Ok(None); }
     let allowed = None::<Vec<rtdb_text_epochs::epochs::TextLabel>>;
     epochs.select(at, clock.0, allowed, &terms, limit)
 }
@@ -251,12 +247,12 @@ fn masks_text_statistics(
 ) -> bool {
     // An issuer's coordinates cannot certify a fork's historical text epochs.
     // Exact summaries net the signed entries under the captured unit mask.
-    if erasures.has_inherited_unit_masks() && !crate::erasure::unit_mask_columns(erasures, &key.table).is_empty() {
+    if step::inherited_mask_blocks(erasures.has_inherited_unit_masks(), crate::erasure::unit_mask_columns(erasures, &key.table).len()) {
         return true;
     }
     erasures.table(&key.table).is_some_and(|table| {
-        table.exact().any(|(_, _, erased_at)| erased_at > (system_time, at.0))
-            || table.marks().any(|(_, mark)| (mark.time, mark.version) > (system_time, at.0))
+        table.exact().any(|(_, _, (time, version))| step::erase_after(time.0, version, system_time.0, at.0))
+            || table.marks().any(|(_, mark)| step::erase_after(mark.time.0, mark.version, system_time.0, at.0))
     })
 }
 
@@ -268,8 +264,10 @@ fn named_erase_after_cut(
         let version = head.meta.erase_on_history(issuer, position);
         read_w50_step::outside_cut(version.map(|v| v.0), at.0)
     };
-    let Ok(named) = erasures.named_rows(&key.table, |left| later(left.issuer, left.position)) else { return true };
-    named.is_some_and(|rows| rows.values().flatten().any(|boundary| later(boundary.issuer, boundary.version.0)))
+    let named = erasures.named_rows(&key.table, |left| later(left.issuer, left.position));
+    step::ledger_blocks(named.map(|rows| {
+        rows.is_some_and(|rows| rows.values().flatten().any(|boundary| later(boundary.issuer, boundary.version.0)))
+    }))
 }
 
 impl Read {
@@ -478,6 +476,27 @@ mod tests {
     }
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
+
+    #[test]
+    fn published_statistics_need_table_access_and_a_readable_ledger() {
+        assert_eq!(step::readable_epochs(true, Some(7)), Some(7));
+        assert_eq!(step::readable_epochs(false, Some(7)), None);
+        assert_eq!(step::readable_epochs(true, None::<u64>), None);
+        assert!(step::ledger_blocks(Err(())));
+        assert!(step::ledger_blocks(Ok::<_, ()>(true)));
+        assert!(!step::ledger_blocks(Ok::<_, ()>(false)));
+    }
+
+    #[test]
+    fn inherited_unit_masks_and_erase_order_bound_the_published_epoch() {
+        assert!(!step::inherited_mask_blocks(true, 0));
+        assert!(!step::inherited_mask_blocks(false, 1));
+        assert!(step::inherited_mask_blocks(true, 1));
+        assert!(!step::erase_after(-2, u64::MAX, -1, 0));
+        assert!(!step::erase_after(-1, 4, -1, 4));
+        assert!(step::erase_after(-1, 5, -1, 4));
+        assert!(step::erase_after(0, 0, -1, 4));
+    }
 
     #[test]
     fn only_a_durable_read_can_revisit_a_prefix_below_the_head() {

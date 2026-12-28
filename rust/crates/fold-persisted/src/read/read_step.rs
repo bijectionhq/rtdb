@@ -114,3 +114,38 @@ pub(super) fn none_left(left: usize) -> bool {
 pub(super) fn floor_raised(floor: i64) -> bool {
     floor > i64::MIN
 }
+
+/// Published statistics cover the entire place, so only a table-wide reader may use them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    all_rows ==> out == candidate,
+    !all_rows ==> out is None,
+))]
+pub(super) fn readable_epochs<T>(all_rows: bool, candidate: Option<T>) -> Option<T> {
+    if all_rows { candidate } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> (!inherited || columns == 0),
+))]
+pub(super) fn inherited_mask_blocks(inherited: bool, columns: usize) -> bool {
+    inherited && columns > 0
+}
+
+/// A later version breaks a tie in system time. Equality in both coordinates is covered.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> (time < clock || (time == clock && version <= at)),
+))]
+pub(super) fn erase_after(time: i64, version: u64, clock: i64, at: u64) -> bool {
+    time > clock || (time == clock && version > at)
+}
+
+/// An unreadable erase ledger cannot certify the published statistics.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> answer == Ok(false),
+))]
+pub(super) fn ledger_blocks<E>(answer: Result<bool, E>) -> bool {
+    match answer {
+        Ok(later) => later,
+        Err(_) => true,
+    }
+}

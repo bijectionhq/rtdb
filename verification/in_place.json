@@ -37226,6 +37226,10 @@
         "rtdb_fold_persisted::read::read_step::none_left": "rust/crates/fold-persisted/src/read/read_step.rs",
         "rtdb_fold_persisted::read::read_step::prefix_check": "rust/crates/fold-persisted/src/read/read_step.rs",
         "rtdb_fold_persisted::read::read_step::row_prefix": "rust/crates/fold-persisted/src/read/read_step.rs",
+        "rtdb_fold_persisted::read::read_step::erase_after": "rust/crates/fold-persisted/src/read/read_step.rs",
+        "rtdb_fold_persisted::read::read_step::inherited_mask_blocks": "rust/crates/fold-persisted/src/read/read_step.rs",
+        "rtdb_fold_persisted::read::read_step::ledger_blocks": "rust/crates/fold-persisted/src/read/read_step.rs",
+        "rtdb_fold_persisted::read::read_step::readable_epochs": "rust/crates/fold-persisted/src/read/read_step.rs",
         "rtdb_fold_persisted::read::read_step::label_version": "rust/crates/fold-persisted/src/read/read_step.rs",
         "rtdb_fold_persisted::read::read_step::recorded_time": "rust/crates/fold-persisted/src/read/read_step.rs",
         "rtdb_fold_persisted::read::read_w50_step::outside_cut": "rust/crates/fold-persisted/src/read_w50_step.rs",
@@ -40842,6 +40846,55 @@
           "file": "rust/crates/fold-persisted/src/read/read_step.rs",
           "find": "if selected < head {",
           "replace": "if selected != head {"
+        },
+        "hidden_table_gets_statistics": {
+          "function": "rtdb_fold_persisted::read::read_step::readable_epochs",
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "if all_rows { candidate } else { None }",
+          "replace": "candidate",
+          "defect": "A hidden table exposes its published statistics."
+        },
+        "visible_table_loses_statistics": {
+          "function": "rtdb_fold_persisted::read::read_step::readable_epochs",
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "if all_rows { candidate } else { None }",
+          "replace": "None",
+          "defect": "A reader loses a usable epoch."
+        },
+        "ignore_inherited_unit_mask": {
+          "function": "rtdb_fold_persisted::read::read_step::inherited_mask_blocks",
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "inherited && columns > 0",
+          "replace": "inherited && columns > 1",
+          "defect": "A table with one unit column bypasses an inherited mask."
+        },
+        "equal_erase_invalidates_epoch": {
+          "function": "rtdb_fold_persisted::read::read_step::erase_after",
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "time == clock && version > at",
+          "replace": "time == clock && version >= at",
+          "defect": "An erase at the exact cut invalidates a settled epoch."
+        },
+        "earlier_clock_uses_later_version": {
+          "function": "rtdb_fold_persisted::read::read_step::erase_after",
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "time > clock || (time == clock && version > at)",
+          "replace": "time > clock || version > at",
+          "defect": "A higher version on an earlier clock invalidates an epoch."
+        },
+        "unreadable_ledger_certifies_epoch": {
+          "function": "rtdb_fold_persisted::read::read_step::ledger_blocks",
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "        Err(_) => true,",
+          "replace": "        Err(_) => false,",
+          "defect": "An unavailable erase ledger certifies published statistics."
+        },
+        "later_named_erase_ignored": {
+          "function": "rtdb_fold_persisted::read::read_step::ledger_blocks",
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "Ok(later) => later,",
+          "replace": "Ok(_) => false,",
+          "defect": "A known later erase is ignored."
         },
         "w16_c03_read_label_version": {
           "function": "rtdb_fold_persisted::read::read_step::label_version",

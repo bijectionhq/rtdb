@@ -1552,9 +1552,9 @@ class TransactionShellTests(ShellCase):
     def test_text_statistics_epoch_visibility_cannot_be_widened(self):
         shell = "text-statistics-epoch"
         self.check_rejected_replacements(
-            shell, "a restricted corpus selects only readable label digests",
-            "epochs.select(at, clock.0, allowed, &terms, limit)",
-            ("epochs.select(at, clock.0, None, &terms, limit)",),
+            shell, "only table-wide access can select published text statistics",
+            "step::readable_epochs(access == RowAccess::All, candidate)",
+            ("candidate", "step::readable_epochs(true, candidate)"),
         )
         self.check_rejected_replacements(
             shell, "unreadable partitions neither contribute statistics nor invalidate a restricted epoch selection",

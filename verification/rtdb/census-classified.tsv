@@ -16457,12 +16457,12 @@ rust/crates/fold-persisted/src/read.rs	explain_missing_page_remasked	shell	asks 
 rust/crates/fold-persisted/src/read.rs	floor_held	shell	hands the cut to session_floor; open callees: session_floor (this file)
 rust/crates/fold-persisted/src/read.rs	into_snapshot	shell	gives back what `into_snapshot` answers for its own arguments and fields
 rust/crates/fold-persisted/src/read.rs	label_columns_at	shell	collects the label column of each table that declares one
-rust/crates/fold-persisted/src/read.rs	masks_text_statistics	shell	checks inherited unit masks and historical table boundaries at the system cut
+rust/crates/fold-persisted/src/read.rs	masks_text_statistics	shell	Passes inherited mask evidence to inherited_mask_blocks and both kinds of table erases to erase_after.
 rust/crates/fold-persisted/src/read.rs	may_hold_erased	shell	asks the files and then the live segments of one table whether they hold rows of the erase
-rust/crates/fold-persisted/src/read.rs	named_erase_after_cut	shell	applies outside_cut to named erase positions and refuses unreadable rows
+rust/crates/fold-persisted/src/read.rs	named_erase_after_cut	shell	Projects issuer positions through outside_cut and passes the ledger result to ledger_blocks.
 rust/crates/fold-persisted/src/read.rs	open	shell	checks the pending erases, makes the tables resident and reads
 rust/crates/fold-persisted/src/read.rs	over_bare_snapshot	shell	builds an empty head around a snapshot made by hand; floor_raised decides whether it has a clock
-rust/crates/fold-persisted/src/read.rs	published_text_statistics_at_clock	shell	selects the admitted epochs for the requested labels, terms, clock and partition limit
+rust/crates/fold-persisted/src/read.rs	published_text_statistics_at_clock	shell	Uses readable_epochs to gate the admitted place before selecting terms at the requested version, clock and partition limit.
 rust/crates/fold-persisted/src/read.rs	read	shell	Checks the floor, then follows prefix_check to admit the head, check undo history or refuse the suffix.
 rust/crates/fold-persisted/src/read.rs	read_prefix	shell	Applies the bounds from row_prefix or stages the suffix and passes label_version to both declarations and drops.
 rust/crates/fold-persisted/src/read.rs	require_floor	shell	gives each answer of floor_held its refusal; open callees: floor_held (this file)

@@ -32,6 +32,10 @@
     "proof::net_step::peer_leaf": "rust/crates/net/src/net_step.rs",
     "proof::read_step::prefix_check": "rust/crates/fold-persisted/src/read/read_step.rs",
     "proof::read_step::row_prefix": "rust/crates/fold-persisted/src/read/read_step.rs",
+    "proof::read_step::erase_after": "rust/crates/fold-persisted/src/read/read_step.rs",
+    "proof::read_step::inherited_mask_blocks": "rust/crates/fold-persisted/src/read/read_step.rs",
+    "proof::read_step::ledger_blocks": "rust/crates/fold-persisted/src/read/read_step.rs",
+    "proof::read_step::readable_epochs": "rust/crates/fold-persisted/src/read/read_step.rs",
     "proof::read_step::label_version": "rust/crates/fold-persisted/src/read/read_step.rs",
     "proof::read_step::recorded_time": "rust/crates/fold-persisted/src/read/read_step.rs",
     "proof::read_step::frontier_time": "rust/crates/fold-persisted/src/read/read_step.rs",
@@ -373,6 +377,125 @@
         {
           "file": "rust/crates/fold-persisted/src/read/read_step.rs",
           "function": "row_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hidden_table_gets_statistics": {
+      "defect": "A hidden table exposes its published statistics.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "if all_rows { candidate } else { None }",
+          "replace": "candidate"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "function": "readable_epochs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "visible_table_loses_statistics": {
+      "defect": "A reader loses a usable epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "if all_rows { candidate } else { None }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "function": "readable_epochs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_inherited_unit_mask": {
+      "defect": "A table with one unit column bypasses an inherited mask.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "inherited && columns > 0",
+          "replace": "inherited && columns > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "function": "inherited_mask_blocks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_erase_invalidates_epoch": {
+      "defect": "An erase at the exact cut invalidates a settled epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "time == clock && version > at",
+          "replace": "time == clock && version >= at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "function": "erase_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "earlier_clock_uses_later_version": {
+      "defect": "A higher version on an earlier clock invalidates an epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "time > clock || (time == clock && version > at)",
+          "replace": "time > clock || version > at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "function": "erase_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unreadable_ledger_certifies_epoch": {
+      "defect": "An unavailable erase ledger certifies published statistics.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "        Err(_) => true,",
+          "replace": "        Err(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "function": "ledger_blocks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "later_named_erase_ignored": {
+      "defect": "A known later erase is ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "find": "Ok(later) => later,",
+          "replace": "Ok(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/read_step.rs",
+          "function": "ledger_blocks",
           "category": "postcondition not satisfied"
         }
       ]

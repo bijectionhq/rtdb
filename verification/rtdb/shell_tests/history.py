@@ -1292,10 +1292,10 @@ class HistoryShellTests(ShellCase):
              "if !trie.may_contain_units(table, erased.closed_units().map(rtdb_storage_encoding::key_id::KeyId))? { continue; }",
              ("if trie.may_contain_units(table, erased.closed_units().map(rtdb_storage_encoding::key_id::KeyId))? { continue; }",)),
             ("published epochs cannot substitute for sections when they lack the unit or historical mask",
-             "erasures.has_inherited_unit_masks() && !crate::erasure::unit_mask_columns(erasures, &key.table).is_empty()",
+             "step::inherited_mask_blocks(erasures.has_inherited_unit_masks(), crate::erasure::unit_mask_columns(erasures, &key.table).len())",
              ("false",)),
             ("published epochs cannot substitute for sections when they lack the unit or historical mask",
-             "table.exact().any(|(_, _, erased_at)| erased_at > (system_time, at.0))",
+             "table.exact().any(|(_, _, (time, version))| step::erase_after(time.0, version, system_time.0, at.0))",
              ("false",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
@@ -2414,7 +2414,7 @@ class HistoryShellTests(ShellCase):
             (shell, "published text epochs cannot cover an exact erase later than the selected version",
              "read_w50_step::outside_cut(version.map(|v| v.0), at.0)", "position > at.0"),
             (shell, "published text epochs cannot cover an exact erase later than the selected version",
-             "|left| later(left.issuer, left.position)) else { return true };", "|_| false) else { return true };"),
+             "erasures.named_rows(&key.table, |left| later(left.issuer, left.position))", "erasures.named_rows(&key.table, |_| false)"),
             ("text-statistics-epoch", "an unapplied ancestor mask refuses the old text statistics",
              "head.meta.definition_at_version(&key.table, at).and_then(|table| table.visibility.as_ref())",
              "head.meta.scope_column_at(&key.table, system_time)"),
