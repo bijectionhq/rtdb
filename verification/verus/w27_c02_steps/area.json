@@ -661,6 +661,40 @@
         }
       ]
     },
+    "w27_c02_settling_source_collision": {
+      "defect": "Assigns the timer and owed work the same priority.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "SettlingSource::Owed => 1, SettlingSource::Timer => 2 }",
+          "replace": "SettlingSource::Owed => 1, SettlingSource::Timer => 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+          "function": "a_place_names_one_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w27_c02_settling_retry_hides_timer": {
+      "defect": "Suppresses the timer as well as owed work while waiting for a retry.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "!(source is Owed && state == (Settling::Waiting { retry: true }))",
+          "replace": "!(!(source is Stop) && state == (Settling::Waiting { retry: true }))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+          "function": "a_retry_only_hides_what_is_owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w27_c02_settling_is_waiting": {
       "defect": "Takes a settler that stopped for one that waits.",
       "mutate": [

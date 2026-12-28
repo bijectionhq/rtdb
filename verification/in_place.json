@@ -138436,6 +138436,20 @@
           "find": "if end == since { age < period } else { false }",
           "replace": "if end == since { true } else { false }"
         },
+        "w27_c02_settling_source_collision": {
+          "function": "rtdb_cell_custody::logkeeper_logs::settling::settling_step::a_place_names_one_source",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "SettlingSource::Owed => 1, SettlingSource::Timer => 2 }",
+          "replace": "SettlingSource::Owed => 1, SettlingSource::Timer => 1 }",
+          "defect": "Assigns the timer and owed work the same priority."
+        },
+        "w27_c02_settling_retry_hides_timer": {
+          "function": "rtdb_cell_custody::logkeeper_logs::settling::settling_step::a_retry_only_hides_what_is_owed",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "!(source is Owed && state == (Settling::Waiting { retry: true }))",
+          "replace": "!(!(source is Stop) && state == (Settling::Waiting { retry: true }))",
+          "defect": "Suppresses the timer as well as owed work while waiting for a retry."
+        },
         "w27_c02_settling_act": {
           "function": "rtdb_cell_custody::logkeeper_logs::settling::settling_step::act",
           "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
