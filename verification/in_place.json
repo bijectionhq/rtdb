@@ -107350,14 +107350,26 @@
         "pack_object_metadata_corrupts_generation": {
           "function": "rtdb_store_fs::settled::pack_object_metadata",
           "file": "rust/crates/store-fs/src/settled.rs",
-          "find": "        generation[0], generation[1], generation[2], generation[3],",
-          "replace": "        0, generation[1], generation[2], generation[3],"
+          "find": "    raw\n}",
+          "replace": "    let mut damaged = raw;\n    damaged[0] = 0;\n    damaged\n}"
+        },
+        "raised_reuses_exhausted_count": {
+          "function": "rtdb_store_fs::settled::raised",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "if count < u64::MAX { Some(count + 1) } else { None }",
+          "replace": "if count < u64::MAX { Some(count + 1) } else { Some(count) }"
         },
         "settled_answer_ignores_failed_sync": {
           "function": "rtdb_store_fs::settled::Unsettled::settled",
           "file": "rust/crates/store-fs/src/settled.rs",
           "find": "            Flush::Ran(Err(error)) => Err(Refused { error, unknown }),\n",
           "replace": "            Flush::Ran(Err(_)) => Ok((self.value, false)),\n"
+        },
+        "unpack_object_metadata_loses_digest": {
+          "function": "rtdb_store_fs::settled::unpack_object_metadata",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    (generation, digest)\n}",
+          "replace": "    (generation, [0u8; 32])\n}"
         }
       }
     },
