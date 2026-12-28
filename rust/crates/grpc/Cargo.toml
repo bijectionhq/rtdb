@@ -48,6 +48,8 @@ rtdb-wire = { workspace = true, features = ["grpc"] }
 tonic = "=0.14.5"
 
 [dev-dependencies]
+bijection-sim-wire.workspace = true
+parking_lot.workspace = true
 rtdb-net = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
 tonic-prost = "=0.14.5"

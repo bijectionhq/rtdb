@@ -23,7 +23,7 @@ pub async fn channel(endpoint: Endpoint, stream: NetStream) -> Result<Channel, E
 
 #[cfg(test)]
 mod tests {
-    use rtdb_net::sim_wire::{SimWire, WireFaults, WireOp, WireStep};
+    use bijection_sim_wire::{sim_wire_pair, WireFaults, WireOp, WireStep};
     use rtdb_crypto::ConnectionProof;
     use rtdb_net::NetAddress;
     use tokio_util::sync::CancellationToken;
@@ -43,8 +43,7 @@ mod tests {
                 WireStep::Fragment(std::num::NonZeroUsize::MIN)
             }
         }
-        let (client, server) = tokio::io::duplex(64);
-        let (client_end, server_end) = (SimWire::new(client, OneByte), SimWire::new(server, OneByte));
+        let (client_end, server_end) = sim_wire_pair(64, std::sync::Arc::new(parking_lot::Mutex::new(OneByte)));
         let monotonic = rtdb_effects::system::monotonic();
         let (handle, driver) = ServerDriver::new(CancellationToken::new());
         let serving = tokio::spawn(driver.run(GrpcPathRouter::new(monotonic.clone())));

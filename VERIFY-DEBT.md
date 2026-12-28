@@ -12818,3 +12818,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Verify the identity AWS and outbound feature closures, lockfile, crate graph, third-party policy, and persisted error ledger.
   Run focused checks for Lambda and EC2 signing including session tokens and payload checksums, OIDC, OTLP retries, health responses, byte reservations through clones, TLS, injected DNS, gRPC and typed metadata grants.
   Reconcile the transport census, infra_small_crates and NetAndGrpcConcurrency with the foundation pool and fixed metadata exchange.
+
+- [ ] Shared simulation wire (source inspection only).
+  Verify the pinned lock entry, test-support feature closure, reset after a partial transfer, gRPC single-byte fragmentation and host simulation replay.
+  Compare read and write transfer counters and the two independent fault schedules with the saved seeds.

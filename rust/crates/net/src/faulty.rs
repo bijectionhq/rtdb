@@ -1,11 +1,11 @@
 //! Passive stream fault decorator over any [`Network`], constructible only from
 //! [`Consultation`] (Pass O §3.2, N10(b)). Its streams run over the one deterministic pipe
-//! (`crate::sim_wire::SimWire`) with the consultation as the pipe's fault source.
+//! (`bijection_sim_wire::SimWire`) with the consultation as the pipe's fault source.
 
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use crate::sim_wire::{SimWire, WireFaults, WireOp, WireStep};
+use bijection_sim_wire::{SimWire, WireFaults, WireOp, WireStep};
 use rtdb_effects::deterministic::{Consultation, ProcessIdentity, StreamDecision, StreamSite};
 use bijection_effects::Monotonic;
 use rtdb_value::error::{Anomaly, Result};
@@ -117,7 +117,7 @@ fn wrap_stream(mut stream: NetStream, consultation: Consultation, process: Proce
         read_stalled: false,
         write_stalled: false,
     };
-    stream.inner = Box::new(SimWire::new(stream.inner, consulted));
+    stream.inner = Box::new(SimWire::new(stream.inner, Arc::new(parking_lot::Mutex::new(consulted))));
     stream
 }
 
@@ -162,5 +162,29 @@ impl WireFaults for Consulted {
                 WireStep::Reset
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn a_reset_after_one_fragment_breaks_both_directions() {
+        struct ResetAfterByte(bool);
+        impl WireFaults for ResetAfterByte {
+            fn step(&mut self, _: WireOp, _: usize) -> WireStep {
+                if self.0 { WireStep::Reset } else { WireStep::Fragment(NonZeroUsize::MIN) }
+            }
+            fn moved(&mut self, transfer: bijection_sim_wire::WireTransfer) { self.0 = transfer.bytes == 1; }
+        }
+        let (end, mut peer) = tokio::io::duplex(8);
+        let mut stream = SimWire::new(end, Arc::new(parking_lot::Mutex::new(ResetAfterByte(false))));
+        assert_eq!(stream.write(b"ab").await.unwrap(), 1);
+        assert_eq!(peer.read_u8().await.unwrap(), b'a');
+        assert_eq!(stream.write(b"b").await.unwrap_err().kind(), io::ErrorKind::ConnectionReset);
+        assert_eq!(stream.read_u8().await.unwrap_err().kind(), io::ErrorKind::ConnectionReset);
     }
 }

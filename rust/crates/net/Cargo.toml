@@ -13,11 +13,12 @@ verify = true
 [features]
 # Handshakes and TLS-aware listeners. Protocols consuming established streams need neither.
 tls = ["dep:rustls", "dep:tokio-rustls", "dep:webpki", "dep:base64"]
-# The fault decorator `faulty::Faulty`, over the one deterministic pipe (`sim_wire::SimWire`).
-test-support = ["rtdb-effects/deterministic"]
+# The fault decorator `faulty::Faulty`, over the one deterministic pipe (`bijection_sim_wire::SimWire`).
+test-support = ["dep:bijection-sim-wire", "rtdb-effects/deterministic"]
 verus = ["bijection-effects/verus", "rtdb-crypto/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
+bijection-sim-wire = { workspace = true, optional = true }
 rtdb-storage-encoding.workspace = true
 rtdb-buggify.workspace = true
 
@@ -39,6 +40,7 @@ tokio-util = { workspace = true, features = ["io"] }
 tracing.workspace = true
 
 [dev-dependencies]
+bijection-sim-wire.workspace = true
 rtdb-net = { path = ".", features = ["tls"] }
 rtdb-buggify = { workspace = true, features = ["deterministic"] }
 rcgen = { version = "=0.14.10", features = ["aws_lc_rs"] }
