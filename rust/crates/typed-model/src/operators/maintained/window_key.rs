@@ -168,18 +168,22 @@ impl Again for RankWord {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Again for RankedRowKey {
-    #[cfg_attr(verus_keep_ghost, verus_spec)]
-    fn again(&self) -> Self {
-        let id = self.0.clone();
-        let place = self.1.clone();
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            byte_strings_are_ordered();
-            assert(id@ =~= self.0@);
-            assert(place@ =~= self.1@);
-        }
-        (id, place)
+    fn again(&self) -> Self { copy_row_key(self) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0@ == key.0@, out.1@ == key.1@, same(*key, out),
+))]
+fn copy_row_key(key: &RankedRowKey) -> RankedRowKey {
+    let id = key.0.clone();
+    let place = key.1.clone();
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        byte_strings_are_ordered();
+        assert(id@ =~= key.0@);
+        assert(place@ =~= key.1@);
     }
+    (id, place)
 }
 
 #[cfg(test)]
@@ -200,7 +204,13 @@ mod tests {
                 }
             }
         }
-        let key: RankedRowKey = (vec![1, 2], vec![]);
-        assert_eq!(key.again(), key);
+    }
+
+    #[test]
+    fn copying_a_ranked_row_preserves_id_and_place_in_order() {
+        for key in [(vec![1, 2], vec![]), (vec![], vec![0, 1]), (vec![0, 255], vec![255, 0])] {
+            let copied: RankedRowKey = key.again();
+            assert_eq!(copied, key);
+        }
     }
 }

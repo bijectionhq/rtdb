@@ -129709,6 +129709,7 @@
         "rtdb_typed_model::operators::maintained::window_key::RankWord::cmp": "rust/crates/typed-model/src/operators/maintained/window_key.rs",
         "rtdb_typed_model::operators::maintained::window_key::RankWord::eq": "rust/crates/typed-model/src/operators/maintained/window_key.rs",
         "rtdb_typed_model::operators::maintained::window_key::RankWord::partial_cmp": "rust/crates/typed-model/src/operators/maintained/window_key.rs",
+        "rtdb_typed_model::operators::maintained::window_key::copy_row_key": "rust/crates/typed-model/src/operators/maintained/window_key.rs",
         "rtdb_typed_model::operators::maintained::window_key::scores_tie_as_one_value": "rust/crates/typed-model/src/operators/maintained/window_key.rs",
         "rtdb_typed_model::operators::maintained::window_key::service_ranks_are_ordered": "rust/crates/typed-model/src/operators/maintained/window_key.rs",
         "rtdb_typed_model::operators::maintained::window_key::three_floats": "rust/crates/typed-model/src/operators/maintained/window_key.rs",
@@ -135478,6 +135479,13 @@
           "file": "rust/crates/typed-model/src/operators/maintained/ranked_state/ranked_state_step.rs",
           "find": ") -> bool {\n    !has_router && exact && requires_exact\n}",
           "replace": ") -> bool {\n    exact && requires_exact\n}"
+        },
+        "the_copy_of_a_key_turns_it_round": {
+          "function": "rtdb_typed_model::operators::maintained::window_key::copy_row_key",
+          "file": "rust/crates/typed-model/src/operators/maintained/window_key.rs",
+          "find": "    (id, place)\n",
+          "replace": "    (place, id)\n",
+          "defect": "The copy of a row key has the place where the id belongs."
         },
         "ranked_window_rows_can_return_zero": {
           "function": "rtdb_typed_model::operators::maintained::ranked_state::ranked_state_step::remaining_window_rows",

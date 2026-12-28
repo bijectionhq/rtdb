@@ -76,6 +76,7 @@
     "proof::window_key::service_ranks_are_ordered": "rust/crates/typed-model/src/operators/maintained/window_key.rs",
     "proof::window_key::three_floats": "rust/crates/typed-model/src/operators/maintained/window_key.rs",
     "proof::window_key::scores_tie_as_one_value": "rust/crates/typed-model/src/operators/maintained/window_key.rs",
+    "proof::window_key::copy_row_key": "rust/crates/typed-model/src/operators/maintained/window_key.rs",
     "proof::window_key::FloatWord::cmp": "rust/crates/typed-model/src/operators/maintained/window_key.rs",
     "proof::window_key::FloatWord::partial_cmp": "rust/crates/typed-model/src/operators/maintained/window_key.rs",
     "proof::window_key::FloatWord::eq": "rust/crates/typed-model/src/operators/maintained/window_key.rs",
@@ -970,14 +971,14 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/operators/maintained/window_key.rs",
-          "find": "        (id, place)\n",
-          "replace": "        (place, id)\n"
+          "find": "    (id, place)\n",
+          "replace": "    (place, id)\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed-model/src/operators/maintained/window_key.rs",
-          "function": "again",
+          "function": "copy_row_key",
           "category": "postcondition not satisfied"
         }
       ]
