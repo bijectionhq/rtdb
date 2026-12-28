@@ -107,7 +107,7 @@ fn direction(point: Pos, spherical: bool) -> [f64; 3] {
 }
 
 fn boundary_mass(value: &Geometry, weighing: Weighing, work: &mut GeometryWork) -> Result<Mass, GeometryRefusal> {
-    let origin = first_position(value);
+    let mut origin: Option<Pos> = None;
     let mut mass = Mass::default();
     let mut sectors = SectorMass::new();
     let domain = if centroid_step::is_linear(weighing) {
@@ -119,10 +119,14 @@ fn boundary_mass(value: &Geometry, weighing: Weighing, work: &mut GeometryWork) 
         match weighing {
             Weighing::Arc => mass.add_arc(piece.start, piece.end, work)?,
             Weighing::Sector => sectors.add_edge(piece.start, piece.end, side(piece.interior_left), work)?,
-            Weighing::Segment => mass.add_segment(origin, piece.start, piece.end),
+            Weighing::Segment => {
+                let anchor = *origin.get_or_insert(piece.start);
+                mass.add_segment(anchor, piece.start, piece.end);
+            },
             Weighing::Triangle => {
-                mass.add_triangle(from(origin, piece.start), from(origin, piece.end), side(piece.interior_left));
-            }
+                let anchor = *origin.get_or_insert(piece.start);
+                mass.add_triangle(from(anchor, piece.start), from(anchor, piece.end), side(piece.interior_left));
+            },
         }
         Ok(false)
     })?;
@@ -130,17 +134,11 @@ fn boundary_mass(value: &Geometry, weighing: Weighing, work: &mut GeometryWork) 
         sectors.finish(&mut mass);
     }
     if centroid_step::returns_to_origin(weighing, mass.total == 0.0) {
-        mass.add([origin[0] * mass.total, origin[1] * mass.total, 0.0], 0.0);
+        if let Some(anchor) = origin {
+            mass.add([anchor[0] * mass.total, anchor[1] * mass.total, 0.0], 0.0);
+        }
     }
     Ok(mass)
-}
-
-fn first_position(value: &Geometry) -> Pos {
-    let mut first = None;
-    value.for_each(|point| {
-        first.get_or_insert(*point);
-    });
-    first.unwrap_or([0.0; 2])
 }
 
 fn from(origin: Pos, point: Pos) -> Pos {
@@ -247,7 +245,7 @@ impl SectorMass {
         }
     }
 
-    fn flush_to_global(&mut self, chain: SectorChain) -> [f64; 3] {
+    fn flush_to_global(&mut self, chain: SectorChain) {
         let anchor = *self.global_anchor.get_or_insert(chain.start_vec);
         let shift = vec_scale(
             crate::vector::cross(
@@ -259,7 +257,6 @@ impl SectorMass {
         let shifted = vec_add(chain.moment, shift);
         self.moment = vec_add(self.moment, shifted);
         self.total += chain.total.max(vec_norm(shifted));
-        anchor
     }
 
     fn add_edge(
@@ -272,14 +269,24 @@ impl SectorMass {
         let end_key = crate::arcs::vertex_key(end_dir);
         let a = crate::arcs::unit(start_dir);
         let b = crate::arcs::unit(end_dir);
-        if let Some(anchor) = self.global_anchor {
-            let term = sector_term(anchor, a, b, side)?;
-            self.moment = vec_add(self.moment, term);
-            self.total += vec_norm(term);
-            return Ok(());
-        }
         match self.chain.take() {
-            None => {
+            Some(mut chain) if start_key == chain.end_key && side == chain.side => {
+                let term = sector_term(chain.start_vec, a, b, side)?;
+                chain.moment = vec_add(chain.moment, term);
+                chain.total += vec_norm(term);
+                if end_key == chain.start_key {
+                    self.moment = vec_add(self.moment, chain.moment);
+                    self.total += chain.total;
+                } else {
+                    chain.end_key = end_key;
+                    chain.end_vec = b;
+                    self.chain = Some(chain);
+                }
+            },
+            previous => {
+                if let Some(chain) = previous {
+                    self.flush_to_global(chain);
+                }
                 let term = sector_term(a, a, b, side)?;
                 if end_key == start_key {
                     self.moment = vec_add(self.moment, term);
@@ -295,25 +302,6 @@ impl SectorMass {
                         total: vec_norm(term),
                     });
                 }
-            },
-            Some(mut chain) if start_key == chain.end_key && side == chain.side => {
-                let term = sector_term(chain.start_vec, a, b, side)?;
-                chain.moment = vec_add(chain.moment, term);
-                chain.total += vec_norm(term);
-                if end_key == chain.start_key {
-                    self.moment = vec_add(self.moment, chain.moment);
-                    self.total += chain.total;
-                } else {
-                    chain.end_key = end_key;
-                    chain.end_vec = b;
-                    self.chain = Some(chain);
-                }
-            },
-            Some(chain) => {
-                let anchor = self.flush_to_global(chain);
-                let term = sector_term(anchor, a, b, side)?;
-                self.moment = vec_add(self.moment, term);
-                self.total += vec_norm(term);
             },
         }
         Ok(())
@@ -544,6 +532,61 @@ mod tests {
             (cov[0] - 7.5e-8).abs() < 1e-10 && (cov[1] - 7.5e-8).abs() < 1e-10,
             "expected centroid near (7.5e-8, 7.5e-8), got {cov:?}",
         );
+
+        // Subsequent closed loops stay locally anchored even after an earlier overlapping
+        // polygon pair flushed open fragments to the lazy global anchor (member-order invariant).
+        let overlap_a = json!({"type": "Polygon", "coordinates": [[[80.0, 80.0], [80.0 + 1e-7, 80.0], [80.0 + 1e-7, 80.0 + 1e-7], [80.0, 80.0 + 1e-7], [80.0, 80.0]]]});
+        let overlap_b = json!({"type": "Polygon", "coordinates": [[[80.0 + 5e-8, 80.0 + 5e-8], [80.0 + 1.5e-7, 80.0 + 5e-8], [80.0 + 1.5e-7, 80.0 + 1.5e-7], [80.0 + 5e-8, 80.0 + 1.5e-7], [80.0 + 5e-8, 80.0 + 5e-8]]]});
+        let disjoint = json!({"type": "Polygon", "coordinates": [[[0.0, 0.0], [1e-7, 0.0], [1e-7, 1e-7], [0.0, 1e-7], [0.0, 0.0]]]});
+        let forward = point_of(&admit(json!({
+            "type": "GeometryCollection",
+            "geometries": [overlap_a.clone(), overlap_b.clone(), disjoint.clone()]
+        }))?)?;
+        let reversed = point_of(&admit(json!({
+            "type": "GeometryCollection",
+            "geometries": [disjoint, overlap_a, overlap_b]
+        }))?)?;
+        assert!(
+            (forward[0] - reversed[0]).abs() < 1e-9 && (forward[1] - reversed[1]).abs() < 1e-9,
+            "member order changed spherical area centroid: forward={forward:?} reversed={reversed:?}",
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn cartesian_boundary_origin_ignores_distant_lower_dimensional_members() -> anyhow::Result<()> {
+        let space = crate::GeometrySpace {
+            segments: crate::SegmentModel::CoordinateLinear,
+            frame: CoordinateFrame::Cartesian {
+                name: "local".into(),
+                unit: crate::LinearUnit::metre(),
+            },
+            ..crate::GeometrySpace::wgs84_xy()
+        };
+        let admit = |raw| crate::admit_geometry(&crate::Gv::from(&raw), &space, &crate::STANDARD);
+        let area_gc = admit(json!({
+            "type": "GeometryCollection",
+            "geometries": [
+                {"type": "Point", "coordinates": [1e10, 1e10]},
+                {"type": "Polygon", "coordinates": [[[0.0, 0.0], [1e-4, 0.0], [1e-4, 1e-4], [0.0, 1e-4], [0.0, 0.0]]]}
+            ]
+        }))?;
+        let Coords::Point(ca) = centroid(&area_gc, &mut GeometryWork::default())?.coords else {
+            anyhow::bail!("expected point")
+        };
+        assert!((ca[0] - 5e-5).abs() < 1e-12 && (ca[1] - 5e-5).abs() < 1e-12, "{ca:?}");
+
+        let line_gc = admit(json!({
+            "type": "GeometryCollection",
+            "geometries": [
+                {"type": "Point", "coordinates": [1e10, 1e10]},
+                {"type": "LineString", "coordinates": [[0.0, 0.0], [1e-4, 0.0]]}
+            ]
+        }))?;
+        let Coords::Point(cl) = centroid(&line_gc, &mut GeometryWork::default())?.coords else {
+            anyhow::bail!("expected point")
+        };
+        assert!((cl[0] - 5e-5).abs() < 1e-12 && cl[1].abs() < 1e-12, "{cl:?}");
         Ok(())
     }
 }

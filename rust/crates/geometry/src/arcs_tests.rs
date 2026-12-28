@@ -663,3 +663,12 @@ fn exact_predicates_release_temporary_rational_scratch() -> anyhow::Result<()> {
     assert!(w.usage().peak_allocated_bytes > 0);
     Ok(())
 }
+
+#[test]
+fn covering_clamps_near_full_turn_ulp_wraparound() {
+    // 3.0e-14 + 360.0 rounds up by 1 ULP (~5.68e-14) past 3.1e-14; covering must
+    // return the full circle rather than an over-360° interval whose wrapped end
+    // collapses to a sliver.
+    assert_eq!(covering([(-180.0, 3.0e-14), (3.1e-14, 180.0)].into_iter()), (-180.0, 180.0));
+    assert_eq!(covering([(170.0, 190.0)].into_iter()), (170.0, 190.0));
+}

@@ -18542,10 +18542,9 @@ rust/crates/geometry/src/centroid.rs	centre	shell	weighing decides how the suppo
 rust/crates/geometry/src/centroid.rs	centroid	shell	refuses a space without a ground projection, charges visits, and gives a point or an empty geometry back
 rust/crates/geometry/src/centroid.rs	direction	shell	a unit vector on the sphere, and the coordinates themselves on the plane
 rust/crates/geometry/src/centroid.rs	finish	shell	flushes any remaining open spherical sector chain to the global anchor and adds its moment and mass
-rust/crates/geometry/src/centroid.rs	first_position	shell	keeps the first position that the geometry visits
 rust/crates/geometry/src/centroid.rs	flush_to_global	shell	shifts an open spherical sector chain from its local anchor to the global anchor; binary64 arithmetic
 rust/crates/geometry/src/centroid.rs	from	shell	subtracts the origin
-rust/crates/geometry/src/centroid.rs	new	shell	initializes the spherical sector accumulator with the unit global anchor
+rust/crates/geometry/src/centroid.rs	new	shell	initializes the spherical sector accumulator with a lazy global anchor
 rust/crates/geometry/src/centroid.rs	normalized	shell	compares with the pole and the antimeridian; meridian decides the longitude
 rust/crates/geometry/src/centroid.rs	on_plane	shell	divides the moment by the mass, which must not be zero
 rust/crates/geometry/src/centroid.rs	on_sphere	shell	measures the moment; cancels decides whether it names a direction

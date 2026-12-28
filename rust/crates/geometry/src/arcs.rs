@@ -1763,7 +1763,11 @@ pub fn covering(intervals: impl Iterator<Item = (f64, f64)>) -> (f64, f64) {
         return (-180.0, 180.0);
     };
     let shift = (west + 180.0).div_euclid(360.0) * 360.0;
-    (west - shift, east - shift)
+    let (west, east) = (west - shift, east - shift);
+    if east - west >= 360.0 || (east > 180.0 && east - 360.0 >= west) {
+        return (-180.0, 180.0);
+    }
+    (west, east)
 }
 
 #[cfg(test)]
