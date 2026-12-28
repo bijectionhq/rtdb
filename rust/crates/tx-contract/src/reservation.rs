@@ -1,6 +1,9 @@
 //! The refusals of the reservation book, as a caller meets them (SHARD-v2 R40).
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod order;
+pub use order::reservation_order_refusal;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reservation_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reservation_w41_step;
@@ -49,15 +52,6 @@ pub fn reservation_refused(refusal: rtdb_typed_model::reservation::Refusal) -> A
             Refusal::Succeeded(succession) => reservation_succeeded(succession),
             _ => static_reservation_refusal(tag),
         },
-    }
-}
-
-/// A stale reservation cannot order a fresh keyed write and leaves the key's prior use unknown.
-pub fn reservation_order_refusal(error: Anomaly) -> Anomaly {
-    if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::CutUndone)) {
-        error.with_prior_use_unknown()
-    } else {
-        error
     }
 }
 

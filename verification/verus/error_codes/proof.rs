@@ -26,6 +26,7 @@ pub mod error {
 #[path = "../../../rust/crates/value/src/error/code.rs"]
 mod code;
 
+extern crate self as rtdb_value;
 extern crate self as serde_json;
 mod carried;
 pub use carried::Value;
@@ -71,6 +72,9 @@ pub mod key_bounds;
 pub mod key_range;
 #[path = "../../../rust/crates/value/src/errors/key_range.rs"]
 pub mod errors;
+
+#[path = "../../../rust/crates/tx-contract/src/reservation/order.rs"]
+mod reservation_order;
 
 mod laws;
 

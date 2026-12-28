@@ -2,12 +2,14 @@
   "summary": "When two error codes are one: the same name, bound to the same kind; and the code that a kind has of its own holds that kind. Whether a code is one of several. Two kinds are one when they are of one variant and carry the same, and a clone of a kind is the same kind. Each kind binds its real wire spelling. Public details determine caller actions and only a non-overload Busy refusal can forward a producer name. Key ranges retain their endpoints or return the declared invalid range refusal. A failed write carries its reason through retries, preserving doubt whenever an earlier attempt may have applied.",
   "caller_sources": [
     "rust/crates/value/src/error.rs",
-    "rust/crates/database/src/errors.rs"
+    "rust/crates/database/src/errors.rs",
+    "rust/crates/tx-contract/src/reservation.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::reservation_order::reservation_order_refusal": "rust/crates/tx-contract/src/reservation/order.rs",
     "proof::key_range::KeyRange::new": "rust/crates/value/src/errors/key_range.rs",
     "proof::key_range::KeyRange::bounded": "rust/crates/value/src/errors/key_range.rs",
     "proof::anomaly::Anomaly::class": "rust/crates/value/src/error/report.rs",
@@ -63,6 +65,40 @@
     "proof::write_end::WriteEnd::into_anomaly": "rust/crates/value/src/error/write_end.rs"
   },
   "controls": {
+    "reservation_order_forgets_undone": {
+      "defect": "An undone order no longer marks the earlier use of the key as unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-contract/src/reservation/order.rs",
+          "find": "error.with_prior_use_unknown()",
+          "replace": "error"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-contract/src/reservation/order.rs",
+          "function": "reservation_order_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reservation_order_doubts_every_refusal": {
+      "defect": "An ordinary refusal gains uncertainty about an earlier use of the key.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-contract/src/reservation/order.rs",
+          "find": "    } else {\n        error\n    }",
+          "replace": "    } else {\n        error.with_prior_use_unknown()\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-contract/src/reservation/order.rs",
+          "function": "reservation_order_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "key_range_new_loses_bound": {
       "defect": "Drops the upper bound before validating a decoded range.",
       "mutate": [

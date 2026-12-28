@@ -33272,7 +33272,6 @@ rust/crates/tx-contract/src/errors.rs	overflow	shell	Constructs the transaction 
 rust/crates/tx-contract/src/receipt_status.rs	optional_receipt	shell	reads the code and the uncertainty of an error; status::optional decides
 rust/crates/tx-contract/src/receipt_status.rs	same_recorded_decision	shell	compares the fields of two receipts; receipt_status_w41_step::same_decision decides
 rust/crates/tx-contract/src/reservation.rs	reservation_deferred	shell	words the deferral and adds the time at which the earlier turn lapses
-rust/crates/tx-contract/src/reservation.rs	reservation_order_refusal	shell	marks the prior use unknown for the CutUndone kind alone, as the reservation-order law holds
 rust/crates/tx-contract/src/reservation.rs	reservation_refusal_tag	shell	exhaustive table of the refusals; reservation_refusal_form and fixed_refusal decide over the tag
 rust/crates/tx-contract/src/reservation.rs	reservation_refused	shell	reservation_refusal_form decides over the tag; passes each payload to the function that words it
 rust/crates/tx-contract/src/reservation.rs	reservation_restored	shell	passes the fence to Anomaly::undone_by under its own code
