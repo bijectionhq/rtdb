@@ -23409,8 +23409,8 @@ rust/crates/log/src/database_scope.rs	into_option_or_loss	shell	thin structural 
 rust/crates/log/src/database_scope.rs	into_segment	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/database_scope.rs	into_segment_or_loss	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/database_scope.rs	is_empty	shell	Passes the restore segment base and fenced end to scoped_head::empty_restore.
-rust/crates/log/src/database_scope.rs	is_tombstoned	shell	key_step::after decides; thin structural adapter
-rust/crates/log/src/database_scope.rs	is_unsettled	shell	key_step::after decides; thin structural adapter
+rust/crates/log/src/database_scope.rs	is_tombstoned	shell	Projects only Tombstoned from the key observation classified by scope_step::classify_key_observation.
+rust/crates/log/src/database_scope.rs	is_unsettled	shell	Projects the primary-only Unsettled state from the classified key observation.
 rust/crates/log/src/database_scope.rs	judge_hidden_restore	shell	asks for the fence, then for the signed positions, and leaves the loss to GivenUp::by_loss
 rust/crates/log/src/database_scope.rs	keep_evidence	shell	Writes the supplied evidence to the database's scoped register.
 rust/crates/log/src/database_scope.rs	kept_fenced_end	shell	thin adapter delegating to log contract or runtime primitives
@@ -23426,8 +23426,8 @@ rust/crates/log/src/database_scope.rs	map	shell	thin structural dispatch over lo
 rust/crates/log/src/database_scope.rs	mark_lineage_stamp	shell	end_step::takes, scope_step::lineage_stamp_admitted decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	mark_lineage_stamp_over	shell	end_step::takes and scope_step::lineage_stamp_admitted decide; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	move_control	shell	thin async I/O shell delegating to head, segment, or keeper ports
-rust/crates/log/src/database_scope.rs	name_checkpoint	shell	key_step::done decides; thin async I/O shell over log ports
-rust/crates/log/src/database_scope.rs	named_read_basis	shell	key_step::gone decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	name_checkpoint	shell	Requires public access and a root that proves the checkpoint before passing the head, segment and verifier ports to NamedCheckpoint::confirm.
+rust/crates/log/src/database_scope.rs	named_read_basis	shell	Reuses the name for a borrowed checkpoint and asks name_checkpoint to confirm an owned sealed replacement.
 rust/crates/log/src/database_scope.rs	new	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/database_scope.rs	observe_clock_bounds	shell	Updates the pool with ClockEnvelope::observe and returns its fleet bounds.
 rust/crates/log/src/database_scope.rs	observe_head	shell	thin async I/O shell delegating to head, segment, or keeper ports
@@ -23452,7 +23452,7 @@ rust/crates/log/src/database_scope.rs	read_checkpoint_genesis	shell	terminal_seg
 rust/crates/log/src/database_scope.rs	read_loss	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	recover_hot_at	shell	end_step::takes, end_step::needs_its_control decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	refresh_seal_predecessor	shell	Reads the head again only after annex_moved and returns the observation only when prepares_again accepts its pool, version, annex and seal.
-rust/crates/log/src/database_scope.rs	refusal	shell	key_step::after decides; thin structural adapter
+rust/crates/log/src/database_scope.rs	refusal	shell	Clones the refusal only from an Inaccessible key observation.
 rust/crates/log/src/database_scope.rs	refusal_as_gone	shell	scope_step::gone_asks_coverage decides; thin structural adapter
 rust/crates/log/src/database_scope.rs	region	shell	thin log engine shell
 rust/crates/log/src/database_scope.rs	region_coverage	shell	thin adapter delegating to log contract or runtime primitives
@@ -23504,7 +23504,7 @@ rust/crates/log/src/database_scope.rs	segment	shell	thin structural dispatch ove
 rust/crates/log/src/database_scope.rs	segment_at_base	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	segment_holding	shell	terminal_segments::undescribed decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	segment_holding_from	shell	thin async I/O shell delegating to head, segment, or keeper ports
-rust/crates/log/src/database_scope.rs	segment_key_state	shell	key_step::gone, key_step::described decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	segment_key_state	shell	Passes the database log reference and segment to log_key_state for a scoped key observation.
 rust/crates/log/src/database_scope.rs	segment_key_state_from_observation	shell	scope_step::classify_key_observation decides; thin structural adapter
 rust/crates/log/src/database_scope.rs	set_fixture_limits	shell	Installs fixture limits and resets the associated pool clock cache.
 rust/crates/log/src/database_scope.rs	settle_private_rewind	shell	thin async I/O shell delegating to head, segment, or keeper ports
@@ -23768,7 +23768,7 @@ rust/crates/log/src/refusal.rs	head_failure	shell	maps a Logkeeper failure to th
 rust/crates/log/src/refusal.rs	head_observation	shell	Reads the head or fence variant for the two refusal reports.
 rust/crates/log/src/refusal.rs	history_observation	shell	Identifies a missing, retained or lost segment from the keeper reply.
 rust/crates/log/src/refusal.rs	is_retired_head	shell	Projects the closed head’s last segment, held batch and memo into retired_before_birth with the register marker.
-rust/crates/log/src/refusal.rs	is_retired_unborn	shell	compares the code of the judge with one name
+rust/crates/log/src/refusal.rs	is_retired_unborn	shell	Projects the current head of an Ended refusal into is_retired_head.
 rust/crates/log/src/refusal.rs	log_anomaly	shell	weighs the row of a refusal by its word
 rust/crates/log/src/refusal.rs	log_error	shell	weighs the row of a refusal by its word
 rust/crates/log/src/refusal.rs	log_failure	shell	maps a head failure back to a Logkeeper failure, case by case

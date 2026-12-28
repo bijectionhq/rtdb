@@ -388,7 +388,7 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "the fence that the caller asked for is a fresh answer": "pub fn fenced_end\\((?:(?!^\\}$)[\\s\\S])*?certificate\\.check\\(segment, verifier\\.now\\(\\)\\)"
+        "the fence that the caller asked for is a fresh answer": "pub fn fenced_end\\([^{]*\\{\\s*certified_end\\(verifier, segment, \\|segment\\| segment\\.fence_end\\(&certificate, verifier\\.now\\(\\)\\)\\)\\s*\\}"
       }
     },
     {

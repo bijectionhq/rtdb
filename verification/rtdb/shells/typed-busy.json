@@ -22,7 +22,7 @@
     {
       "paths": ["rust/crates/log/src/refusal.rs"],
       "require": {
-        "only the reader of the head register says that a database has no head": "Cause::NotFound \\| Cause::Trimmed \\{ \\.\\. \\} \\| Cause::Punctured => crate::errors::REFUSED_NOT_FOUND,[\\s\\S]*?pub fn no_head\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::UNKNOWN_DATABASE,[\\s\\S]*?Cause::NotFound => crate::log_error\\(error\\),"
+        "only the reader of the head register says that a database has no head": "(?s)fn observation\\(error: &Cause\\).*?Cause::Trimmed \\{ \\.\\. \\} \\| Cause::Punctured\\s*\\| Cause::NotFound \\| Cause::NotLost \\| Cause::UnprovenLoss => history_observation\\(error\\),.*?fn history_observation\\(error: &Cause\\).*?Cause::Trimmed \\{ \\.\\. \\} => Observed::Trimmed,\\s*Cause::Punctured => Observed::Punctured,\\s*Cause::NotLost => Observed::NotLost,\\s*Cause::UnprovenLoss => Observed::UnprovenLoss,\\s*(?://[^\\n]*\\n\\s*)?_ => Observed::NotFound,.*?match refusal_w43_step::definite\\(observation\\(&error\\)\\).*?Definite::Request\\(code\\) => Anomaly::from_code\\(request_code\\(code\\),.*?RequestCode::NotFound => REFUSED_NOT_FOUND,.*?pub fn no_head\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::UNKNOWN_DATABASE,.*?match refusal_w43_step::writer\\(observation\\(&error\\)\\) \\{\\s*Writer::Log => crate::log_error\\(error\\),"
       }
     },
     {

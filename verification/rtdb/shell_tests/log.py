@@ -1842,6 +1842,10 @@ class LogShellTests(ShellCase):
 
     def test_a_call_takes_only_a_checkpoint_that_was_made(self):
         shell = "checkpoint-made"
+        self.check_rejected_replacements(
+            shell, "a roll that the log seals itself carries the checkpoint its caller gave",
+            "writer.reseal(checkpoint).await", ("writer.reseal(None).await",),
+        )
         law = "a parked root object is put on the checkpoint of a root of its own database, under the epoch that parks it"
         self.check_rejected_replacements(
             shell, law, "parked_checkpoint(direct, matches!(image.decode()?, ColdRoot::Root(_)))",
@@ -1974,6 +1978,10 @@ class LogShellTests(ShellCase):
 
     def test_only_the_listed_functions_judge_kept_evidence(self):
         shell = "kept-evidence"
+        self.check_rejected_replacements(
+            shell, "the fence that the caller asked for is a fresh answer",
+            "segment.fence_end(&certificate, verifier.now())", ("segment.fence_end_kept(&certificate, verifier)",),
+        )
         self.check_rejected_replacements(
             shell, "the shipper consumes authenticated chunks from the exact retained cut",
             "source.authenticate(CHUNK_RECORDS as u32)", ("source.unchecked(CHUNK_RECORDS as u32)",),
