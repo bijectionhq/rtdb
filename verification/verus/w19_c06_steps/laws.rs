@@ -1,17 +1,16 @@
 //! Composition laws for the decisions used by the six production callers.
 
 use crate::{certificate_step, ended_step, loss_step, schema_step};
-use crate::ingress_step::{answer, handed_on, loss, witness_headers, Loss};
+use crate::ingress_step::{answer, handed_on, loss, needs_witness, Loss};
 use vstd::prelude::*;
 
 verus! {
 
-/// A relayed bounded answer still needs a witness even if the caller did not request its disclosure.
-fn suppressing_the_header_cannot_waive_admission(marker: Option<bool>) {
-    let headers = witness_headers(false, marker);
-    let absent = answer::<u64>(None, false, headers.ask_pool, false);
+/// A relayed query cannot release a body without a keeper witness.
+fn a_query_without_a_witness_is_refused() {
+    let bounded = needs_witness(crate::protocol::Verb::Query);
+    let absent = answer::<u64>(None, false, bounded, false);
     assert(absent is Refuse);
-    assert(headers.report_deadline == (marker == Some(true)));
 }
 
 /// Losing an unknown or mutating call to either deadline or disconnect leaves its outcome open.

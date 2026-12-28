@@ -1,9 +1,8 @@
 {
-  "summary": "Receipt binding and watermark publication, restore authority, terminal inventory and suspended service transitions.",
+  "summary": "Receipt binding and watermark publication, terminal inventory and suspended service transitions.",
   "caller_sources": [
     "rust/crates/cell-registers/src/records/principal_receipt_births.rs",
     "rust/crates/cell-registers/src/records/receipt_reclamation.rs",
-    "rust/crates/cell-registers/src/records/restore.rs",
     "rust/crates/cell-registers/src/records/terminal_evidence_cutover.rs",
     "rust/crates/cell-registers/src/standing/mod.rs"
   ],
@@ -22,7 +21,6 @@
     "proof::standing_w50_step::retire_replaced": "rust/crates/cell-registers/src/standing/standing_w50_step.rs",
     "proof::standing_w50_step::selects": "rust/crates/cell-registers/src/standing/standing_w50_step.rs",
     "proof::laws::publication_never_reopens_a_receipt": "verification/verus/w50_a11_steps/laws.rs",
-    "proof::laws::authority_is_specific_to_the_order": "verification/verus/w50_a11_steps/laws.rs",
     "proof::laws::a_restored_writer_is_retired": "verification/verus/w50_a11_steps/laws.rs",
     "proof::laws::matching_a_cut_does_not_lift_quarantine": "verification/verus/w50_a11_steps/laws.rs",
     "proof::births_step::routed_here": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",

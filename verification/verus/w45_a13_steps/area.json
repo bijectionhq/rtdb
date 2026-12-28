@@ -13,34 +13,34 @@
   "required_functions": {
     "proof::service_w45_step::database_id": "rust/crates/adapter-services/src/data/service_w45_step.rs",
     "proof::service_w45_step::operational": "rust/crates/adapter-services/src/data/service_w45_step.rs",
-    "proof::laws::unmarked_lookup_identifies_only_an_index": "verification/verus/w45_a13_steps/laws.rs",
-    "proof::laws::unnamed_operational_lookup_is_an_aggregate": "verification/verus/w45_a13_steps/laws.rs"
+    "proof::laws::system_queries_are_marked": "verification/verus/w45_a13_steps/laws.rs",
+    "proof::laws::every_lookup_reports_its_database": "verification/verus/w45_a13_steps/laws.rs"
   },
   "controls": {
     "w45-a13-database-id": {
-      "defect": "Drops the database identity from an indexed answer.",
+      "defect": "The lookup promises a database identity only for indexed replies.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/data/service_w45_step.rs",
-          "find": "LookupResult::Indexed(database) => Some(database),",
-          "replace": "LookupResult::Indexed(_) => None,"
+          "find": "ensures out == identity(result),",
+          "replace": "ensures result is Indexed ==> out == identity(result),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-services/src/data/service_w45_step.rs",
-          "function": "database_id",
+          "file": "verification/verus/w45_a13_steps/laws.rs",
+          "function": "every_lookup_reports_its_database",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "w45-a13-operational": {
-      "defect": "Labels a recovery certificate as an operational answer.",
+      "defect": "An indexed lookup is marked operational.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/data/service_w45_step.rs",
-          "find": "LookupResult::Indexed(_) | LookupResult::RecoveryCertificate => false,",
-          "replace": "LookupResult::Indexed(_) => false,\n        LookupResult::RecoveryCertificate => true,"
+          "find": "LookupResult::Indexed(_) => false,",
+          "replace": "LookupResult::Indexed(_) => true,"
         }
       ],
       "expect": [

@@ -49,10 +49,10 @@
     "proof::ingress_step::answer": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::pool_connections_step::slot_action": "rust/crates/cell-ingress/src/pool_connections_step.rs",
     "proof::ingress_step::handed_on": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
-    "proof::ingress_step::witness_headers": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+    "proof::ingress_step::needs_witness": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::loss": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::laws::neither_loss_settles_a_possible_write": "verification/verus/w19_c06_steps/laws.rs",
-    "proof::laws::suppressing_the_header_cannot_waive_admission": "verification/verus/w19_c06_steps/laws.rs",
+    "proof::laws::a_query_without_a_witness_is_refused": "verification/verus/w19_c06_steps/laws.rs",
     "proof::loss_step::period_micros": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
     "proof::loss_step::end_second": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
     "proof::loss_step::is_admitted": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
@@ -146,37 +146,37 @@
       "mutate": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","find":"if left && right() { Some(expr) }","replace":"if left { Some(expr) }"}],
       "expect": [{"file":"rust/crates/query-operators/src/runtime_schema/schema_step.rs","function":"binary_plan","category":"postcondition not satisfied"}]
     },
-    "ingress_watch_asks_instead": {
-      "defect": "An ordinary request skips the pool witness.",
+    "ingress_no_verb_needs_a_witness": {
+      "defect": "The contract declares that even queries need no witness.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
-          "find": "ask_pool: !watch,",
-          "replace": "ask_pool: watch,"
+          "find": "returns needs_witness(verb)",
+          "replace": "returns false"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
-          "function": "witness_headers",
+          "function": "needs_witness",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "ingress_marker_disclosed": {
-      "defect": "The ingress discloses a deadline without a forwarding request.",
+    "ingress_query_skips_witness": {
+      "defect": "A query without a witness passes the ingress check.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
-          "find": "report_deadline: matches!(marker, Some(true))",
-          "replace": "report_deadline: marker.is_some()"
+          "find": "Verb::Query => true,",
+          "replace": "Verb::Query => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
-          "function": "witness_headers",
-          "category": "postcondition not satisfied"
+          "file": "verification/verus/w19_c06_steps/laws.rs",
+          "function": "a_query_without_a_witness_is_refused",
+          "category": "assertion failed"
         }
       ]
     },

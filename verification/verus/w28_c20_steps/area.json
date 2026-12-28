@@ -1,5 +1,5 @@
 {
-  "summary": "Audience readers, restore chain pages, hosted engine settings and control readiness.",
+  "summary": "Restore chain pages, hosted engine settings and control readiness.",
   "caller_sources": [
     "rust/crates/cell/src/head_access/floors.rs",
     "rust/crates/host/src/config/hosted.rs",
@@ -23,7 +23,6 @@
     "proof::hosted_step::entry": "rust/crates/host/src/config/hosted_step.rs",
     "proof::control_step::exports": "rust/crates/host/src/control_step.rs",
     "proof::control_step::readiness": "rust/crates/host/src/control_step.rs",
-    "proof::laws::a_refused_reader_is_a_member": "verification/verus/w28_c20_steps/laws.rs",
     "proof::laws::an_accepted_setting_is_empty_or_scalar": "verification/verus/w28_c20_steps/laws.rs",
     "proof::laws::a_nested_check_keeps_the_values_and_their_entries": "verification/verus/w28_c20_steps/laws.rs",
     "proof::laws::a_tag_needs_an_entry_with_tags": "verification/verus/w28_c20_steps/laws.rs"

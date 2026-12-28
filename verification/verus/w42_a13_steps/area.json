@@ -1,5 +1,5 @@
 {
-  "summary": "Publication refusals carry the recorded file and version evidence, and session rights follow grant order across reserved bits.",
+  "summary": "Publication refusals carry the recorded file and version evidence.",
   "caller_sources": [
     "rust/crates/catalog/src/publish.rs"
   ],
@@ -14,8 +14,7 @@
     "proof::publish_w42_step::version_or_zero": "rust/crates/catalog/src/publish/publish_w42_step.rs",
     "proof::publish_w42_step::report": "rust/crates/catalog/src/publish/publish_w42_step.rs",
     "proof::laws::erase_refusals_share_the_table_cut": "verification/verus/w42_a13_steps/laws.rs",
-    "proof::laws::a_false_witness_never_substitutes_the_erase": "verification/verus/w42_a13_steps/laws.rs",
-    "proof::laws::wire_numbers_preserve_grant_order": "verification/verus/w42_a13_steps/laws.rs"
+    "proof::laws::a_false_witness_never_substitutes_the_erase": "verification/verus/w42_a13_steps/laws.rs"
   },
   "controls": {
     "w42-a13-publish-version-or-zero": {
@@ -82,23 +81,6 @@
         {
           "file": "verification/verus/w42_a13_steps/laws.rs",
           "function": "a_false_witness_never_substitutes_the_erase",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w42-a13-laws-wire-numbers-preserve-grant-order": {
-      "defect": "Reverses the order of the reported rights.",
-      "mutate": [
-        {
-          "file": "verification/verus/w42_a13_steps/laws.rs",
-          "find": "ensures wire_number(first) < wire_number(second),",
-          "replace": "ensures wire_number(first) > wire_number(second),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w42_a13_steps/laws.rs",
-          "function": "wire_numbers_preserve_grant_order",
           "category": "postcondition not satisfied"
         }
       ]

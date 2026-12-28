@@ -7,14 +7,14 @@ use vstd::prelude::*;
 verus! {
 
 proof fn publication_preserves_terminal<T, P, E>(
-    reply: T, place: P, error: E, ready: (Option<T>, Option<P>), absent: (Option<T>, Option<P>),
+    reply: T, place: P, error: E, ready: (T, Option<P>), absent: (T, Option<P>),
 )
     requires
         describes::<T, P, E>(reply, Ok(place), ready),
         describes::<T, P, E>(reply, Err(error), absent),
     ensures
         ready.0 == absent.0,
-        absent.0 == Some(reply),
+        absent.0 == reply,
         ready.1 == Some(place),
         absent.1 == None,
 {

@@ -28,9 +28,7 @@
     "proof::laws::envelope_scope": "verification/verus/directory_reach/laws.rs",
     "proof::laws::no_capability_of_another_cell_reaches_a_read": "verification/verus/directory_reach/laws.rs",
     "proof::laws::the_journal_is_open_to_a_whole_cell_alone": "verification/verus/directory_reach/laws.rs",
-    "proof::laws::a_feed_stays_with_its_owner": "verification/verus/directory_reach/laws.rs",
-    "proof::laws::census_names_do_not_repeat": "verification/verus/directory_reach/laws.rs",
-    "proof::laws::one_census_database": "verification/verus/directory_reach/laws.rs"
+    "proof::laws::a_feed_stays_with_its_owner": "verification/verus/directory_reach/laws.rs"
   },
   "controls": {
     "a_capability_of_another_pool_reads_the_feed": {

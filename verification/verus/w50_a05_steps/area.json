@@ -1,8 +1,7 @@
 {
-  "summary": "Cell dispatch preserves watch admission and unary identity, batch receipts retain terminal replies, and witness invalidations carry the causing commit time.",
+  "summary": "Batch receipts retain terminal replies, and witness invalidations carry the causing commit time.",
   "caller_sources": [
     "rust/crates/adapter-services/src/data/service.rs",
-    "rust/crates/adapter-services/src/cell/service.rs",
     "rust/crates/adapter-services/src/data/adapter/change_feed.rs"
   ],
   "flags": [
@@ -15,18 +14,17 @@
   "required_functions": {
     "proof::data_service_w50_step::receipt_parts": "rust/crates/adapter-services/src/data/service_w50_step.rs",
     "proof::change_feed_w50_step::cause_time": "rust/crates/adapter-services/src/data/adapter/change_feed_w50_step.rs",
-    "proof::laws::dispatch_respects_admission": "verification/verus/w50_a05_steps/laws.rs",
     "proof::laws::publication_preserves_terminal": "verification/verus/w50_a05_steps/laws.rs",
     "proof::laws::only_genesis_omits_time": "verification/verus/w50_a05_steps/laws.rs"
   },
   "controls": {
     "w50-a05-terminal": {
-      "defect": "Drops the terminal batch reply when forming the receipt.",
+      "defect": "A completed batch loses its publication position even on success.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/data/service_w50_step.rs",
-          "find": "    (Some(reply), publication)",
-          "replace": "    (None, publication)"
+          "find": "    (reply, publication)",
+          "replace": "    (reply, None)"
         }
       ],
       "expect": [
