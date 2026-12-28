@@ -1,7 +1,7 @@
-use rtdb_value::error::public;
+use rtdb_value::error::{Kind, NotFoundKind, public};
 use super::*;
 use rtdb_effects::deterministic::{Seed, SeededEntropy};
-use rtdb_recovery_proof::{Generation, HeldRows, Window};
+use rtdb_recovery_proof::{Generation, HeldRows, Window, cell::LiveBucket};
 use rtdb_storage_encoding::coord::{Cut, Version};
 
 use rtdb_crypto::{SigningKey, signed::Signable as _};
@@ -47,7 +47,7 @@ fn bucket() -> Bucket {
 }
 
 fn eligible(bucket: &Bucket, window: Window, witnessed_now: Timestamp, restorable_floor: u64, key: DataKey) -> EligibleBucket {
-    EligibleBucket::opened(cell::LiveBucket { bucket: bucket.clone(), window, restorable_floor: Version(restorable_floor) }, witnessed_now, key)
+    EligibleBucket::opened(LiveBucket { bucket: bucket.clone(), window, restorable_floor: Version(restorable_floor) }, witnessed_now, key)
 }
 
 fn window() -> Window {

@@ -720,9 +720,9 @@ async fn a_loss_renews_its_reader_grant_only_later_and_also_after_the_fence() {
 
 mod tenures {
     use {logkeeper_contract::{
-    BatchSeal, Checkpoint, CheckpointEvidence, ClusterId, FenceCertificate, Generation, HeadVersion, KeeperId, LOG_FORMAT, LogId,
+    BatchSeal, Checkpoint, CheckpointEvidence, ClusterId, FenceCertificate, HeadVersion, KeeperId, LOG_FORMAT, LogId,
     LogRef, Lsn, Member, NO_ROOT, NodeId, ScopeId, Signer as SegmentSigner, Zone, chain_base,
-}, logkeeper_proto::{Predecessor, SegmentGenesis, SegmentRef}};
+}, logkeeper_proto::{Generation, Predecessor, SegmentGenesis, SegmentRef}};
     use logkeeper_testkit::{TestIdentities, bind_writer, group_in, older_header, unbound_writer};
     use rtdb_crypto::{Signer as _, SigningKey, signed::{Signable as _, Signed}};
 

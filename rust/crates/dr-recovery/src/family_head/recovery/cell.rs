@@ -211,6 +211,9 @@ impl JournalWriterAuthority {
 mod tests {
     use super::*;
     use parking_lot::Mutex;
+    use rtdb_recovery_proof::cell::RegionLoss;
+    use rtdb_value::error::ConflictKind;
+    use uuid::Uuid;
 
     struct Journal(Mutex<WriterGeneration>);
 

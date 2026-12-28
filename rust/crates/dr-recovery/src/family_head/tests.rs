@@ -73,7 +73,7 @@ struct RegionalMaterial {
 
 #[async_trait]
 impl FamilyMaterial for Region {
-    async fn registered_shipments(&self) -> Result<Vec<(String, recovery::CertificateBody)>> { unreachable!() }
+    async fn registered_shipments(&self) -> Result<Vec<(String, rtdb_recovery_proof::CertificateBody)>> { unreachable!() }
 
     async fn prepare(&self, header: &FamilyHeader) -> Result<()> {
         if self.unavailable.load(SeqCst) {
