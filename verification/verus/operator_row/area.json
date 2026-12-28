@@ -9,6 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::declared_leg::list_leg_step": "rust/crates/lang/src/declared_integers/leg.rs",
     "proof::declared_leg::signed_width": "rust/crates/lang/src/declared_integers/leg.rs",
     "proof::declared_leg::short_integer": "rust/crates/lang/src/declared_integers/leg.rs",
     "proof::declared_leg::integer_leg": "rust/crates/lang/src/declared_integers/leg.rs",
@@ -41,6 +42,23 @@
     "proof::laws::storing_refuses_exactly_a_widened_integer": "verification/verus/operator_row/laws.rs"
   },
   "controls": {
+    "different_collection_kind": {
+      "defect": "Select a mismatched list kind for an integer rewrite.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/declared_integers/leg.rs",
+          "find": "    if same_kind { Leg::Shape(leg) }",
+          "replace": "    if !same_kind { Leg::Shape(leg) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/declared_integers/leg.rs",
+          "function": "list_leg_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "declared_shape_skips_rewrite": {
       "defect": "A matching structural alternative is discarded when the selected leg is applied.",
       "mutate": [{

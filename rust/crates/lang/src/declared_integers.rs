@@ -34,46 +34,74 @@ pub fn with_declared_integers(value: Value, declared: &LogicalType, fund: &mut d
         leg => leg,
     };
     if !has_short_integer(leg) { return Ok(value); }
-    let mut listed = |values: ListValue, element: &LogicalType| -> Result<ListValue> {
-        let plan = members(values.element_type() == *element, values.len(), size_of::<Value>(), values);
-        let values = match plan.ok_or_else(rtdb_columnar::size_error)? {
-            Members::Keep(values) => return Ok(values),
-            Members::Rebuild { values, bytes } => {
-                fund(bytes)?;
-                values
-            }
-        };
-        Ok(values.into_values().into_iter().map(|value| with_declared_integers(value, element, fund)).collect::<Result<Vec<_>>>()?.into())
-    };
-    Ok(match (leg, value) {
-        (LogicalType::Scalar(scalar), value) => match restore(value.held(), scalar)? {
-            Restored::Keep => value,
-            Restored::I8(number) => Value::I8(number),
-            Restored::I16(number) => Value::I16(number),
-            Restored::I32(number) => Value::I32(number),
-        },
-        (LogicalType::List { kind: ListKind::List, element }, Value::List(values)) => Value::List(listed(values, element)?),
-        (LogicalType::List { kind: ListKind::FixedSizeList(_), element }, Value::FixedSizeList(values)) => Value::FixedSizeList(listed(values, element)?),
-        (LogicalType::List { kind: ListKind::Set, element }, Value::Set(values)) =>
-            Value::set(values.into_iter().map(|value| with_declared_integers(value, element, fund)).collect::<Result<_>>()?),
-        (LogicalType::List { kind: ListKind::Map { .. }, element }, Value::Map { entries, sorted }) => {
-            let LogicalType::Struct(fields) = element.as_ref() else { return Ok(Value::Map { entries, sorted }); };
-            let mut typed = |name: &str, value| match fields.get(name) {
-                Some(ty) => with_declared_integers(value, ty, fund),
-                None => Ok(value),
-            };
-            let entries = entries.into_iter().map(|(key, value)| Ok((typed("key", key)?, typed("value", value)?))).collect::<Result<_>>()?;
-            Value::Map { entries, sorted }
+    rewrite_value(leg, value, fund)
+}
+
+fn listed(values: ListValue, element: &LogicalType, fund: &mut dyn FnMut(usize) -> Result<()>) -> Result<ListValue> {
+    let plan = members(values.element_type() == *element, values.len(), size_of::<Value>(), values);
+    let values = match plan.ok_or_else(rtdb_columnar::size_error)? {
+        Members::Keep(values) => return Ok(values),
+        Members::Rebuild { values, bytes } => {
+            fund(bytes)?;
+            values
         }
-        (LogicalType::Struct(types), Value::Struct(fields)) => Value::Struct(fields.into_iter().map(|(name, value)| {
-            let value = match types.get(&name) {
-                Some(ty) => with_declared_integers(value, ty, fund)?,
-                None => value,
-            };
-            Ok((name, value))
-        }).collect::<Result<_>>()?),
-        (_, value) => value,
+    };
+    Ok(values.into_values().into_iter().map(|value| with_declared_integers(value, element, fund)).collect::<Result<Vec<_>>>()?.into())
+}
+
+fn declared_member(value: Value, ty: Option<&LogicalType>, fund: &mut dyn FnMut(usize) -> Result<()>) -> Result<Value> {
+    match ty {
+        Some(ty) => with_declared_integers(value, ty, fund),
+        None => Ok(value),
+    }
+}
+
+fn typed_map(
+    entries: Vec<(Value, Value)>, sorted: bool, element: &LogicalType, fund: &mut dyn FnMut(usize) -> Result<()>,
+) -> Result<Value> {
+    let LogicalType::Struct(fields) = element else { return Ok(Value::Map { entries, sorted }); };
+    let entries = entries.into_iter().map(|(key, value)| Ok((
+        declared_member(key, fields.get("key"), fund)?,
+        declared_member(value, fields.get("value"), fund)?,
+    ))).collect::<Result<_>>()?;
+    Ok(Value::Map { entries, sorted })
+}
+
+fn declared_scalar(value: Value, scalar: &rtdb_value::logical::ScalarType) -> Result<Value> {
+    Ok(match restore(value.held(), scalar)? {
+        Restored::Keep => value,
+        Restored::I8(number) => Value::I8(number),
+        Restored::I16(number) => Value::I16(number),
+        Restored::I32(number) => Value::I32(number),
     })
+}
+
+fn rewrite_value(leg: &LogicalType, value: Value, fund: &mut dyn FnMut(usize) -> Result<()>) -> Result<Value> {
+    match (leg, value) {
+        (LogicalType::Scalar(scalar), value) => declared_scalar(value, scalar),
+        (LogicalType::List { kind: ListKind::List, element }, Value::List(values)) => Ok(Value::List(listed(values, element, fund)?)),
+        (LogicalType::List { kind: ListKind::FixedSizeList(_), element }, Value::FixedSizeList(values)) =>
+            Ok(Value::FixedSizeList(listed(values, element, fund)?)),
+        (LogicalType::List { kind: ListKind::Set, element }, Value::Set(values)) =>
+            Ok(Value::set(values.into_iter().map(|value| with_declared_integers(value, element, fund)).collect::<Result<_>>()?)),
+        (LogicalType::List { kind: ListKind::Map { .. }, element }, Value::Map { entries, sorted }) =>
+            typed_map(entries, sorted, element, fund),
+        (LogicalType::Struct(types), Value::Struct(fields)) => Ok(Value::Struct(fields.into_iter().map(|(name, value)| {
+            let value = declared_member(value, types.get(&name), fund)?;
+            Ok((name, value))
+        }).collect::<Result<_>>()?)),
+        (_, value) => Ok(value),
+    }
+}
+
+fn candidate_leg<'a>(own: &LogicalType, leg: &'a LogicalType) -> Leg<&'a LogicalType> {
+    match (own, leg) {
+        (a, b) if a == b => Leg::Exact,
+        (LogicalType::Scalar(from), LogicalType::Scalar(to)) => integer_leg(from, to, leg),
+        (LogicalType::List { kind: a, .. }, LogicalType::List { kind: b, .. }) => leg::list_leg_step(a == b, leg),
+        (LogicalType::Struct(_), LogicalType::Struct(_)) => Leg::Shape(leg),
+        _ => Leg::Missing,
+    }
 }
 
 /// A value already in the union stays unchanged. Otherwise select the widest
@@ -82,14 +110,7 @@ fn declared_leg<'a>(value: &Value, legs: impl Iterator<Item = &'a LogicalType>) 
     let own = value.logical_type();
     let mut best = Leg::Missing;
     for leg in legs {
-        let candidate = match (&own, leg) {
-            (a, b) if a == b => Leg::Exact,
-            (LogicalType::Scalar(from), LogicalType::Scalar(to)) => integer_leg(from, to, leg),
-            (LogicalType::List { kind: a, .. }, LogicalType::List { kind: b, .. }) if a == b => Leg::Shape(leg),
-            (LogicalType::Struct(_), LogicalType::Struct(_)) => Leg::Shape(leg),
-            _ => Leg::Missing,
-        };
-        best = preferred_leg(best, candidate);
+        best = preferred_leg(best, candidate_leg(&own, leg));
         if matches!(best, Leg::Exact) { break; }
     }
     rewrite_leg(best)

@@ -143,6 +143,14 @@ pub(crate) fn rewrite_leg<T>(best: Leg<T>) -> Option<T> {
     }
 }
 
+/// A list leg can describe a rewrite only when its collection kind agrees.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if same_kind { Leg::Shape(leg) } else { Leg::Missing }),
+))]
+pub(crate) fn list_leg_step<T>(same_kind: bool, leg: T) -> Leg<T> {
+    if same_kind { Leg::Shape(leg) } else { Leg::Missing }
+}
+
 /// A widened signed cell returns to its declared width only if the whole number fits.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == restored(held, *target)))]
 pub(crate) fn restore(held: Held<'_>, target: &ScalarType) -> Result<Restored, Refusal> {

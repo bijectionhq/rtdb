@@ -1394,7 +1394,7 @@ The table says what is registered. A run record says what passed.
 | [`operator_evidence`](../verus/operator_evidence/area.json) | 7 | 6 | `rust/crates/cell/src/decide/evidence_step.rs` |
 | [`operator_names`](../verus/operator_names/area.json) | 14 | 12 | `rust/crates/domain/src/names/syntax.rs` |
 | [`operator_permit`](../verus/operator_permit/area.json) | 5 | 5 | `rust/crates/trust/src/operator_step.rs` |
-| [`operator_row`](../verus/operator_row/area.json) | 30 | 39 | `rust/crates/lang/src/declared_integers/leg.rs`, `rust/crates/lang/src/operator_row.rs`, `rust/crates/scalar/src/arithmetic.rs` |
+| [`operator_row`](../verus/operator_row/area.json) | 31 | 40 | `rust/crates/lang/src/declared_integers/leg.rs`, `rust/crates/lang/src/operator_row.rs`, `rust/crates/scalar/src/arithmetic.rs` |
 | [`operator_type`](../verus/operator_type/area.json) | 18 | 16 | `rust/crates/lang/src/operator_type.rs` |
 | [`order_form`](../verus/order_form/area.json) | 12 | 9 | `rust/crates/adapter-services/src/protocol/decode/order_step.rs` |
 | [`order_key`](../verus/order_key/area.json) | 9 | 9 | `rust/crates/value/src/order/key.rs` |

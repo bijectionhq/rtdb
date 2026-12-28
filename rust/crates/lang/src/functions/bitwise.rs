@@ -71,6 +71,10 @@ fn shift_bit(args: &[Value], left: bool) -> Result<Value> {
         ShiftCount::Overflow => return Err(crate::errors::overflow()),
         ShiftCount::Count(count) => count,
     };
+    shift_operand(operand, left, count)
+}
+
+fn shift_operand(operand: &Value, left: bool, count: i64) -> Result<Value> {
     let shifted = |value, width| bits::shifted(left, value, width, count).ok_or_else(crate::errors::overflow);
     match operand {
         Value::I8(v) => Ok(Value::I8(shifted(i64::from(*v), Width::W8)? as i8)),

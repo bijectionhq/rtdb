@@ -22393,8 +22393,14 @@ rust/crates/lang/src/context.rs	resolve_regclass	shell	EmptyCatalogNames returns
 rust/crates/lang/src/context.rs	resolve_regproc	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
 rust/crates/lang/src/context.rs	writes_relation	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
 rust/crates/lang/src/context.rs	writes_schema	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
+rust/crates/lang/src/declared_integers.rs	candidate_leg	shell	projects scalar widths, list kinds and exact membership for the declared leg rules
 rust/crates/lang/src/declared_integers.rs	declared_leg	shell	Projects exact matches, equal list kinds and record forms and folds integer_leg candidates with preferred_leg, stopping at exact membership and passing the winner to rewrite_leg.
+rust/crates/lang/src/declared_integers.rs	declared_member	shell	applies the declaration of a named map or record field when present
+rust/crates/lang/src/declared_integers.rs	declared_scalar	shell	constructs the width returned by restore and propagates overflow
 rust/crates/lang/src/declared_integers.rs	has_short_integer	shell	Walks the nested type tree, asking short_integer at each scalar and stopping at the first positive answer.
+rust/crates/lang/src/declared_integers.rs	listed	shell	charges the rebuild size from members before narrowing a list
+rust/crates/lang/src/declared_integers.rs	rewrite_value	shell	dispatches the selected leg to matching scalar and collection representations
+rust/crates/lang/src/declared_integers.rs	typed_map	shell	narrows keys and values under their own declarations and retains sort order
 rust/crates/lang/src/declared_integers.rs	with_declared_integers	shell	Walks matching value and declaration shapes with declared_leg and has_short_integer, applies restore to held cells and funds the members plan before recursion. Name lookup, container reconstruction and Value::set deduplication remain with the caller.
 rust/crates/lang/src/env.rs	new	shell	materialize locale, principal, path or session fields from caller inputs
 rust/crates/lang/src/env.rs	with_timezone	shell	clone unchanged session fields for a new timezone
@@ -22514,6 +22520,7 @@ rust/crates/lang/src/functions/bitwise.rs	eval_bit_shl	shell	binds a fixed bitwi
 rust/crates/lang/src/functions/bitwise.rs	eval_bit_shr	shell	binds a fixed bitwise operator to its row adapter without inspecting operands
 rust/crates/lang/src/functions/bitwise.rs	eval_bit_xor	shell	binds a fixed bitwise operator to its row adapter without inspecting operands
 rust/crates/lang/src/functions/bitwise.rs	shift_bit	shell	Translates shift_count refusals and passes each signed variant with its own width to shifted before wrapping the result.
+rust/crates/lang/src/functions/bitwise.rs	shift_operand	shell	selects the signed input width for bits::shifted and restores the corresponding value type
 rust/crates/lang/src/functions/collection.rs	array_bound	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection.rs	array_bound_value	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection.rs	classify_nth_index	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step

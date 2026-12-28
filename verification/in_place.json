@@ -64175,6 +64175,7 @@
         "rtdb_lang::decimal_digits::coefficient_of": "rust/crates/lang/src/decimal_digits.rs",
         "rtdb_lang::decimal_digits::digits": "rust/crates/lang/src/decimal_digits.rs",
         "rtdb_lang::decimal_digits::rounded": "rust/crates/lang/src/decimal_digits.rs",
+        "rtdb_lang::declared_integers::leg::list_leg_step": "rust/crates/lang/src/declared_integers/leg.rs",
         "rtdb_lang::declared_integers::leg::integer_leg": "rust/crates/lang/src/declared_integers/leg.rs",
         "rtdb_lang::declared_integers::leg::members": "rust/crates/lang/src/declared_integers/leg.rs",
         "rtdb_lang::declared_integers::leg::preferred_leg": "rust/crates/lang/src/declared_integers/leg.rs",
@@ -64482,6 +64483,13 @@
         "rtdb_lang::volatility::Volatility::is_volatile": "rust/crates/lang/src/volatility.rs"
       },
       "controls": {
+        "different_collection_kind": {
+          "function": "rtdb_lang::declared_integers::leg::list_leg_step",
+          "file": "rust/crates/lang/src/declared_integers/leg.rs",
+          "find": "    if same_kind { Leg::Shape(leg) }",
+          "replace": "    if !same_kind { Leg::Shape(leg) }",
+          "defect": "Select a mismatched list kind for an integer rewrite."
+        },
         "a_bigint_meets_a_real_in_a_real": {
           "function": "rtdb_lang::common_type::common_number",
           "file": "rust/crates/lang/src/common_type.rs",
