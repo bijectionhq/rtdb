@@ -4867,6 +4867,8 @@ class WriterShellTests(ShellCase):
              "RefusalAction::Wait => return Ok(Attempt::Answered(Err(error))),"),
             ("a deferred hosted submission orders again after progress or the blocking lapse",
              "result = applied.local_changed() => if result.is_err() { return Err(expired) },", ""),
+            ("a deferred hosted submission orders again after progress or the blocking lapse",
+             "park_step::reservation_wait_micros(until, wall)", "park_step::reservation_wait_micros(wall, until)"),
             ("withdrawing a published tail ends its speculative generation",
              "self.next_generation();\n        order::withdraw_from(&mut self.in_flight, position)", "order::withdraw_from(&mut self.in_flight, position)"),
             ("a ticket of an earlier single-log incarnation returns the restore refusal",

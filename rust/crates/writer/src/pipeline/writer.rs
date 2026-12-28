@@ -988,7 +988,7 @@ impl WriterHandle {
         let (wake, expired) = if refusal.code == rtdb_tx_contract::errors::RESERVATION_DEFERRED
             && let Some(until) = refusal.context.get("until-micros").and_then(|until| until.as_i64())
         {
-            let lapse = std::time::Duration::from_micros(until.saturating_sub(wall).max(1_000) as u64);
+            let lapse = std::time::Duration::from_micros(park_step::reservation_wait_micros(until, wall));
             (now.saturating_add(lapse), refusal)
         } else {
             return Err(refusal);

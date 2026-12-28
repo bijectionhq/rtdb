@@ -38,6 +38,18 @@ pub(super) fn park_room(caller_end: Option<i64>, now: i64, limit: u64) -> u64 {
     }
 }
 
+/// A deferred reservation waits at least one millisecond between attempts.
+/// The caller's deadline and an applied change can both wake it earlier.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    until - now <= 1_000 ==> out == 1_000,
+    1_000 < until - now <= i64::MAX ==> out == until - now,
+    until - now > i64::MAX ==> out == i64::MAX as u64,
+))]
+pub(super) fn reservation_wait_micros(until: i64, now: i64) -> u64 {
+    let remaining = park_room(Some(until), now, i64::MAX as u64);
+    if remaining < 1_000 { 1_000 } else { remaining }
+}
+
 /// The round after `taken` probe rounds, or `None` once `most` were taken.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -62,4 +74,14 @@ pub(super) fn refusal_action(waits: bool, lacks_answers: bool) -> RefusalAction 
     if waits { RefusalAction::Wait }
     else if lacks_answers { RefusalAction::Lookup }
     else { RefusalAction::Answer }
+}
+
+#[cfg(test)]
+#[test]
+fn reservation_wait_has_a_minimum_and_saturates_across_clock_extremes() {
+    assert_eq!(reservation_wait_micros(i64::MIN, i64::MAX), 1_000);
+    assert_eq!(reservation_wait_micros(1_000, 1), 1_000);
+    assert_eq!(reservation_wait_micros(1_000, 0), 1_000);
+    assert_eq!(reservation_wait_micros(1_000, -1), 1_001);
+    assert_eq!(reservation_wait_micros(i64::MAX, i64::MIN), i64::MAX as u64);
 }

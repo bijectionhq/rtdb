@@ -1428,7 +1428,7 @@ The table says what is registered. A run record says what passed.
 | [`paging`](../verus/paging/area.json) | 23 | 21 | `rust/crates/storage-encoding/src/page.rs`, `rust/crates/storage-encoding/src/page_merge.rs` |
 | [`pair_page`](../verus/pair_page/area.json) | 12 | 13 | `rust/crates/typed-model/src/operators/query/pair_page.rs`, `rust/crates/typed-model/src/query/join_mode.rs` |
 | [`park_run`](../verus/park_run/area.json) | 11 | 14 | `rust/crates/cell/src/lifecycle/seats/park_run.rs` |
-| [`park_step`](../verus/park_step/area.json) | 6 | 4 | `rust/crates/writer/src/pipeline/writer/park_step.rs` |
+| [`park_step`](../verus/park_step/area.json) | 7 | 5 | `rust/crates/writer/src/pipeline/writer/park_step.rs` |
 | [`parked_step`](../verus/parked_step/area.json) | 6 | 7 | `rust/crates/cell-registers/src/standing/parked_step.rs` |
 | [`parquet_tail`](../verus/parquet_tail/area.json) | 2 | 2 | `rust/crates/format/src/parquet/tail.rs` |
 | [`part_merge`](../verus/part_merge/area.json) | 4 | 4 | `rust/crates/query-operators/src/part_merge.rs` |

@@ -8,6 +8,7 @@
   ],
   "required_functions": {
     "proof::park_step::park_room": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+    "proof::park_step::reservation_wait_micros": "rust/crates/writer/src/pipeline/writer/park_step.rs",
     "proof::park_step::next_round": "rust/crates/writer/src/pipeline/writer/park_step.rs",
     "proof::laws::a_wait_ends_by_the_callers_deadline": "verification/verus/park_step/laws.rs",
     "proof::laws::a_later_look_leaves_no_more_time": "verification/verus/park_step/laws.rs",
@@ -15,6 +16,23 @@
     "proof::park_step::refusal_action": "rust/crates/writer/src/pipeline/writer/park_step.rs"
   },
   "controls": {
+    "reservation_spins_at_lapse": {
+      "defect": "A reservation that already lapsed is retried without the minimum delay.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "find": "if remaining < 1_000 { 1_000 } else { remaining }",
+          "replace": "remaining"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "function": "reservation_wait_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_wait_passes_the_callers_end": {
       "defect": "A submission waits the whole limit past its caller's deadline.",
       "mutate": [

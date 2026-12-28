@@ -122432,6 +122432,7 @@
         "rtdb_writer::pipeline::writer::park_step::next_round": "rust/crates/writer/src/pipeline/writer/park_step.rs",
         "rtdb_writer::pipeline::writer::park_step::park_room": "rust/crates/writer/src/pipeline/writer/park_step.rs",
         "rtdb_writer::pipeline::writer::park_step::refusal_action": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+        "rtdb_writer::pipeline::writer::park_step::reservation_wait_micros": "rust/crates/writer/src/pipeline/writer/park_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::adaptive_burst_capacity": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::admit_maintenance_step": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::allows_idle_cut": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
@@ -126437,6 +126438,13 @@
           "find": "if waits { RefusalAction::Wait }",
           "replace": "if waits { RefusalAction::Answer }",
           "defect": "Answer a temporary refusal before its predecessor advances."
+        },
+        "writer_reservation_wait_exceeds_signed_limit": {
+          "function": "rtdb_writer::pipeline::writer::park_step::reservation_wait_micros",
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "find": "park_room(Some(until), now, i64::MAX as u64)",
+          "replace": "park_room(Some(until), now, u64::MAX)",
+          "defect": "An extreme wall clock difference exceeds the signed microsecond limit."
         },
         "writer_releases_a_replay_without_receipt_evidence": {
           "function": "rtdb_writer::pipeline::writer::stages::answer::Answer::unappended",
