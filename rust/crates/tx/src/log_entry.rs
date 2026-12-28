@@ -1,7 +1,7 @@
 //! The transaction's records as its log carries them: each [`Record`] encoded into a log entry, and classified masking or not.
 //! [`RecordCodec`] frames and seals the bytes; what a record means is the writer's.
 
-use rtdb_storage_encoding::coord::{Cut as Basis, HOME_OWNER};
+use rtdb_storage_encoding::coord::Cut as Basis;
 use rtdb_format_keys::log_record::{AlignedRecordFacts, Record as Operation, RecordFacts, RecordProjection, ContinuingRecord as Record, record_projection, reservation::{ReservationEvent, ReservationRecord}};
 use rtdb_storage_encoding::coord::WriterEpoch;
 use rtdb_log::{Frame, SegmentId};

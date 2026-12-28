@@ -61,6 +61,8 @@ pub struct Entry<R> {
 pub struct FoldedWitness {
     /// The last position that was committed when the time was asked, or the position of the Beacon that records it.
     pub through: Lsn,
+    lower: SafeLowerBound,
+    /// The same bound, as the fold of a database keeps it.
     fact: DurableTimeFact,
     /// The upper end of the same reading. Nothing decides by it.
     upper_us: i64,
@@ -74,12 +76,16 @@ impl FoldedWitness {
 
     fn restored(through: Lsn, lower_us: i64, upper_us: i64) -> Option<Self> {
         if upper_us < lower_us { return None; }
-        Some(Self { through, fact: DurableTimeFact::from_persisted(lower_us, None, ClockBounds::DEFAULT)?, upper_us })
+        let bounds = ClockBounds::DEFAULT;
+        Some(Self {
+            through, lower: SafeLowerBound::from_widened(lower_us, bounds)?,
+            fact: DurableTimeFact::from_persisted(lower_us, None, bounds)?, upper_us,
+        })
     }
 
     pub const fn durable_fact(&self) -> DurableTimeFact { self.fact }
 
-    pub const fn safe_lower(&self) -> SafeLowerBound { self.fact.lower_bound() }
+    pub const fn safe_lower(&self) -> SafeLowerBound { self.lower }
 
     pub const fn witnessed_lower(&self) -> WitnessedLower { WitnessedLower::from_durable_fact(self.fact) }
 

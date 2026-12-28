@@ -9,7 +9,6 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_storage_encoding::coord::Lsn;
 use rtdb_fold_persisted::{
-    catalog::roots::Catalogs,
     head::HeadState,
     durable_roots::{ColdRoot, Opened},
 };
@@ -175,7 +174,7 @@ impl Follower {
 pub(crate) mod tests {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_catalog::{NoSuccessors, Successors};
-    use rtdb_fold_persisted::{catalog::{PageCache, roots::FollowedSuccessors}, history::DbHead, meta::HeadLimits};
+    use rtdb_fold_persisted::{catalog::{PageCache, roots::{Catalogs, FollowedSuccessors}}, history::DbHead, meta::HeadLimits};
     use uuid::Uuid;
 
     use super::*;

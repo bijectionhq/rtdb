@@ -30,14 +30,14 @@ use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible};
 use bytes::Bytes;
 use rtdb_storage_encoding::coord::{Lsn, WriterEpoch};
 use rtdb_blob::{Dated, error::Error as StorageError, key::ObjectKey};
-use rtdb_keys::names::{KeyringId, LineageId, UnitSeal};
+use rtdb_keys::names::{KeyringId, UnitSeal};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_reclaim::decide_late_birth;
 use rtdb_store::ObjectRead;
 use rtdb_store::register::{
     decode_envelope, encode_envelope, TaggedSettlement, WriteId,
 };
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_storage_encoding::ordered_hex::parse_simple_uuid};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::ordered_hex::parse_simple_uuid};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -1890,6 +1890,8 @@ fn malformed_disposal() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use rtdb_storage_encoding::coord::{Version, WriterEpoch};
+    use rtdb_keys::names::LineageId;
+    use rtdb_value::error::AnomalyCategory;
     use std::sync::Arc;
     use super::*;
 

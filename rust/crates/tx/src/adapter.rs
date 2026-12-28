@@ -12,7 +12,9 @@ pub use fingerprint::submit_fingerprint;
 pub(crate) use fingerprint::fingerprint;
 #[cfg(test)]
 pub(crate) use fingerprint::submission_fingerprint;
-pub(crate) use fingerprint::{arm_commitment, commitments, ordered_fingerprint, recorded_fingerprint};
+#[cfg(test)]
+pub(crate) use fingerprint::commitments;
+pub(crate) use fingerprint::{ordered_fingerprint, recorded_fingerprint};
 pub use frame::SubmitFrame;
 
 const _: () = assert!(

@@ -75,7 +75,7 @@ pub trait RowHistories {
 
 fn least_read(table: &TableRef, from: Timestamp) -> Timestamp {
     let bound = TableName::new(&table.schema, &table.table).is_some_and(|name| rtdb_bounds::bound::is_bound_table(&name));
-    let typed = rtdb_typed_model::model::typed_table(&table.schema, &table.table);
+    let typed = rtdb_domain::typed_tables::typed_table(&table.schema, &table.table);
     if crate::derive_step::reads_every_version(typed, bound) { Timestamp::MIN } else { from }
 }
 

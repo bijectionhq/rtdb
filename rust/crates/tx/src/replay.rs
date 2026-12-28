@@ -362,7 +362,7 @@ impl TransactState {
 
     /// The writer's own decision, acknowledged: the same fold as [`Self::apply`] of its record,
     /// reusing the write the decision staged instead of staging it again.
-    pub fn adopt_staged(&mut self, batch: &StagedBatch, meta: Arc<DbHead>, cut: Cut) -> Result<Receipt> {
+    pub fn adopt_staged(&mut self, batch: &StagedBatch, meta: Arc<DbHead>, cut: rtdb_storage_encoding::coord::TimedCut) -> Result<Receipt> {
         self.adopt(batch.transaction(), batch.write(), meta, cut)
     }
 
