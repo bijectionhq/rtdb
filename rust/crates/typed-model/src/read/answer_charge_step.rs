@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use super::AnswerCharge;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -20,6 +21,18 @@ pub open spec fn section_cost(resume: bool) -> int { if resume { 256 } else { 0 
 ))]
 pub(super) fn section_bytes(resume: bool) -> Option<u64> {
     if resume { Some(256) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl AnswerCharge {
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        final(self).ceiling() == old(self).ceiling(),
+        final(self).admitted() == (old(self).admitted() && old(self).accepts(Some(256u64))),
+        final(self).used() == old(self).used() + (if old(self).ceiling() is Some && old(self).accepts(Some(256u64)) {
+            256int
+        } else { 0int }),
+    ))]
+    pub fn section(&mut self) { self.hold(section_bytes(true)); }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

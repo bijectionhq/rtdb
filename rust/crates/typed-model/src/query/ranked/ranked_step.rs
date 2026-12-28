@@ -120,7 +120,7 @@ pub enum AfterKind {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out matches Some(total) ==> (total as int == held_bytes as int + RANKED_HIT_OVERHEAD as int),
-        out is None ==> (held_bytes as int + RANKED_HIT_OVERHEAD as int > u64::MAX as int),
+        out is Some <==> held_bytes as int + RANKED_HIT_OVERHEAD as int <= u64::MAX as int,
 ))]
 pub(crate) fn hit_page_bytes(held_bytes: usize) -> Option<u64> {
     (held_bytes as u64).checked_add(RANKED_HIT_OVERHEAD)
@@ -432,6 +432,17 @@ pub fn page_byte_capacity(
             Some(fp) => Some(cap.saturating_sub(fp)),
             None => Some(0),
         },
+    }
+}
+
+#[test]
+fn row_charge_includes_the_hit_header_and_rejects_overflow() {
+    assert_eq!(hit_page_bytes(0), Some(192));
+    assert_eq!(hit_page_bytes(10), Some(202));
+    #[cfg(target_pointer_width = "64")]
+    {
+        assert_eq!(hit_page_bytes(usize::MAX - 192), Some(u64::MAX));
+        assert_eq!(hit_page_bytes(usize::MAX - 191), None);
     }
 }
 

@@ -5,8 +5,6 @@
 #[path = "answer_charge_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer_charge_step;
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
-use vstd::prelude::*;
 
 use answer_charge_step as step;
 
@@ -19,18 +17,6 @@ use crate::{
     query::{self, AggregateFragment, Answer, JoinCursor, MeasureFragment, RankedCursor, RankedPage, RankedPageMeta, ReadFootprint},
     submit::columnar::{arrow_value_at, row_units}, workspace,
 };
-
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-impl AnswerCharge {
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(ensures
-        final(self).ceiling() == old(self).ceiling(),
-        final(self).admitted() == (old(self).admitted() && old(self).accepts(Some(256u64))),
-        final(self).used() == old(self).used() + (if old(self).ceiling() is Some && old(self).accepts(Some(256u64)) {
-            256int
-        } else { 0int }),
-    ))]
-    pub fn section(&mut self) { self.hold(step::section_bytes(true)); }
-}
 
 impl AnswerCharge {
     pub fn ordered(&mut self, resume: Option<&Keyset>) {
@@ -69,7 +55,7 @@ impl AnswerCharge {
                 let fields = Self::arrow_fields(def, batch, index)?;
                 let (prefix, suffix) = rtdb_value::place::split_key(ids.value(index)).ok_or("invalid Arrow row key")?;
                 let held = Row::image_bytes(suffix.len(), prefix.len(), &row_units(units, index)?, fields);
-                self.hold(query::checked_row_image_bytes(held));
+                self.hold(query::hit_page_bytes(held));
             }
         }
         Ok(())
@@ -229,6 +215,17 @@ mod tests {
         };
         let report = query::checked_fused_report_bytes(&[None, None], &[false, false]).unwrap();
         boundary(&answer, 3 * footprint_bytes + report);
+    }
+
+    #[test]
+    fn section_charges_preserve_a_prior_refusal() {
+        let mut charge = AnswerCharge::new(Some(512));
+        charge.section();
+        assert_eq!(charge.remaining(), Some(256));
+        charge.hold(Some(257));
+        charge.section();
+        assert!(!charge.fits());
+        assert_eq!(charge.remaining(), Some(0));
     }
 
     #[test]

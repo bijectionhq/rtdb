@@ -10,6 +10,9 @@ mod split_history_step;
 mod text_room_step;
 #[path = "../../../rust/crates/typed-model/src/read/answer_charge_step.rs"]
 mod answer_charge_step;
+#[path = "../../../rust/crates/typed-model/src/read/page_bytes.rs"]
+mod page_bytes;
+use page_bytes::AnswerCharge;
 
 mod laws;
 

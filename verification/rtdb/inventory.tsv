@@ -10338,6 +10338,7 @@ rust/crates/typed-model/src/read/arrow_rows.rs	w13_c10_steps	verus	keep	r-w1-cor
 rust/crates/typed-model/src/read/arrow_rows_step.rs	w13_c10_steps	verus	keep	r-w1-core	W13-C10: pool watch, change feed, native submit, typed rows, topology and recovery image decisions (w13_c10_steps)	design	active
 rust/crates/typed-model/src/read/batch_cut.rs	batch_cut	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
 rust/crates/typed-model/src/read/page_bytes.rs	page_bytes	verus	keep	r-w4-query	PAGE-BYTES-1: a page takes each row that fits with its cursor, and never ends without a row to go on from	design	active
+rust/crates/typed-model/src/read/page_bytes.rs	w26_c12_steps	verus	keep	r-w4-query	The page ledger that applies a section continuation charge	design	active
 rust/crates/typed-model/src/read/page_cuts.rs	batch_cut	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
 rust/crates/typed-model/src/read/point_ids.rs	id_bounds	verus	keep	r-w4-query	ID-BOUNDS-1: a read by ids misses no row that its filter takes, and an early page is held for just the keys that it looked at	design	active
 rust/crates/typed-model/src/read/primary/primary_step.rs	w9_typed_mem_steps	verus	keep	r-w1-core	Pure state-machine decision steps carved from typed/{seek,planning,recorded_answer,query,read/primary} and typed-memory/memory/purge (w9_typed_mem_steps)	design	active

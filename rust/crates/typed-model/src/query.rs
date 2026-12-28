@@ -64,7 +64,7 @@ pub use ranked::{
     RankedPosition, ReadFootprint, TextServed, VectorRoute, VectorServed,
 };
 pub use ranked::page_ended;
-pub(crate) use ranked::{check_ranked_cut, checked_row_image_bytes};
+pub(crate) use ranked::{check_ranked_cut, ranked_step::hit_page_bytes};
 pub(crate) use fuse::valid_weights;
 pub use section::{ScanCertificateOpening, ScanPredecessor, SectionCursor, SectionPosition};
 pub use fuse::{ComponentRanks, FuseComponent, FuseRank, FusedHit, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, checked_fused_report_bytes, fusion_score};

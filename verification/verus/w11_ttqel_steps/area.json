@@ -1798,6 +1798,23 @@
         }
       ]
     },
+    "typed_query_ranked_saturates_row_charge": {
+      "defect": "Reports a full page instead of refusing an unrepresentable row charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "find": "    (held_bytes as u64).checked_add(RANKED_HIT_OVERHEAD)\n}",
+          "replace": "    Some((held_bytes as u64).saturating_add(RANKED_HIT_OVERHEAD))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "function": "hit_page_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w11_rnk_hit_page_drops_overhead": {
       "defect": "Drops RANKED_HIT_OVERHEAD from hit page bytes.",
       "mutate": [

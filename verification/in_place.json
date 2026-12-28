@@ -130377,7 +130377,6 @@
         "rtdb_typed_model::query::query_w35_step::key_charge": "rust/crates/typed-model/src/query/query_w35_step.rs",
         "rtdb_typed_model::query::query_w41_step::is_exact_page": "rust/crates/typed-model/src/query/query_w41_step.rs",
         "rtdb_typed_model::query::query_w43_step::expiry_order": "rust/crates/typed-model/src/query/query_w43_step.rs",
-        "rtdb_typed_model::query::ranked::checked_row_image_bytes": "rust/crates/typed-model/src/query/ranked.rs",
         "rtdb_typed_model::query::ranked::ranked_step::cursor_position_bytes": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
         "rtdb_typed_model::query::ranked::ranked_step::described_item_bytes": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
         "rtdb_typed_model::query::ranked::ranked_step::distance_hit": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
@@ -130522,7 +130521,7 @@
         "rtdb_typed_model::read::page_bytes::AnswerCharge::limited": "rust/crates/typed-model/src/read/page_bytes.rs",
         "rtdb_typed_model::read::page_bytes::AnswerCharge::new": "rust/crates/typed-model/src/read/page_bytes.rs",
         "rtdb_typed_model::read::page_bytes::AnswerCharge::remaining": "rust/crates/typed-model/src/read/page_bytes.rs",
-        "rtdb_typed_model::read::page_bytes::AnswerCharge::section": "rust/crates/typed-model/src/read/answer_charge.rs",
+        "rtdb_typed_model::read::page_bytes::AnswerCharge::section": "rust/crates/typed-model/src/read/answer_charge_step.rs",
         "rtdb_typed_model::read::page_bytes::PageBytes::cap": "rust/crates/typed-model/src/read/page_bytes.rs",
         "rtdb_typed_model::read::page_bytes::PageBytes::ends_with": "rust/crates/typed-model/src/read/page_bytes.rs",
         "rtdb_typed_model::read::page_bytes::PageBytes::holds": "rust/crates/typed-model/src/read/page_bytes.rs",
@@ -132712,17 +132711,17 @@
           "find": "!hidden && !captured_rows",
           "replace": "!captured_rows"
         },
-        "typed_query_ranked_checked_row_image_bytes": {
-          "function": "rtdb_typed_model::query::ranked::checked_row_image_bytes",
-          "file": "rust/crates/typed-model/src/query/ranked.rs",
-          "find": "    ranked_step::hit_page_bytes(held)\n",
-          "replace": "    Some(held as u64)\n"
+        "typed_query_ranked_saturates_row_charge": {
+          "function": "rtdb_typed_model::query::ranked::ranked_step::hit_page_bytes",
+          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "find": "    (held_bytes as u64).checked_add(RANKED_HIT_OVERHEAD)\n}",
+          "replace": "    Some((held_bytes as u64).saturating_add(RANKED_HIT_OVERHEAD))\n}"
         },
         "typed_read_answer_charge_answercharge_section": {
           "function": "rtdb_typed_model::read::page_bytes::AnswerCharge::section",
-          "file": "rust/crates/typed-model/src/read/answer_charge.rs",
-          "find": "self.hold(step::section_bytes(true));",
-          "replace": "self.hold(step::section_bytes(false));"
+          "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
+          "find": "self.hold(section_bytes(true));",
+          "replace": "self.hold(section_bytes(false));"
         },
         "typed_receipt_admitted": {
           "function": "rtdb_typed_model::changes::delivery::receipt_admitted",
