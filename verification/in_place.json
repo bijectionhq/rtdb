@@ -21887,6 +21887,10 @@
         "rtdb_cell_custody::pools::served_watch::served_watch_step::same_break": "rust/crates/cell-custody/src/pools/served_watch/served_watch_step.rs",
         "rtdb_cell_custody::pools::served_watch::served_watch_step::shown": "rust/crates/cell-custody/src/pools/served_watch/served_watch_step.rs",
         "rtdb_cell_custody::pools::served_watch::served_watch_step::was_told": "rust/crates/cell-custody/src/pools/served_watch/served_watch_step.rs",
+        "rtdb_cell_custody::pools::settle_node::SettleNode::on": "rust/crates/cell-custody/src/pools/settle_node.rs",
+        "rtdb_cell_custody::pools::settle_node::SettleNode::step": "rust/crates/cell-custody/src/pools/settle_node.rs",
+        "rtdb_cell_custody::pools::settle_node::ask": "rust/crates/cell-custody/src/pools/settle_node.rs",
+        "rtdb_cell_custody::pools::settle_node::begin": "rust/crates/cell-custody/src/pools/settle_node.rs",
         "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::answers": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
         "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::failure_count": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
         "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::nanos_part": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
@@ -22090,6 +22094,34 @@
           "find": "fn tries_again(end: Option<bool>) -> bool {\n    match end { Some(left) => !left, None => true }\n}",
           "replace": "fn tries_again(end: Option<bool>) -> bool {\n    match end { Some(left) => !left, None => false }\n}",
           "defect": "Ends the watch where no break was told."
+        },
+        "settle_node_retires_an_open_claim": {
+          "function": "rtdb_cell_custody::pools::settle_node::SettleNode::on",
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "find": "            (Act::Settle, Told::Waiting) if self.given_up => Act::Retire,",
+          "replace": "            (Act::Settle, Told::Waiting) => Act::Retire,",
+          "defect": "Retires a served log over an open claim without an operator's statement."
+        },
+        "settle_node_forgets_an_unretired_log": {
+          "function": "rtdb_cell_custody::pools::settle_node::SettleNode::on",
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "find": "            (_, Told::Not) => return Next::Done(Err(Stays::NotDone)),",
+          "replace": "            (Act::Forget, Told::Not) => return Next::Done(Ok(())),\n            (_, Told::Not) => return Next::Done(Err(Stays::NotDone)),",
+          "defect": "Takes an unknown answer about the row for its deletion."
+        },
+        "settle_node_begin_skips_inspection": {
+          "function": "rtdb_cell_custody::pools::settle_node::begin",
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "find": "-> Turn { ask(Act::Look, given_up) }",
+          "replace": "-> Turn { ask(Act::Forget, given_up) }",
+          "defect": "Forgets the row before inspecting the log."
+        },
+        "settle_node_request_forgets_the_statement": {
+          "function": "rtdb_cell_custody::pools::settle_node::ask",
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "find": "fn ask(act: Act, given_up: bool) -> Turn { Next::Ask(act, SettleNode { act, given_up }) }",
+          "replace": "fn ask(act: Act, given_up: bool) -> Turn { Next::Ask(act, SettleNode { act, given_up: false }) }",
+          "defect": "A request forgets that an operator gave the log up."
         }
       }
     },
@@ -102245,6 +102277,8 @@
         "rtdb_served::served::breaks::Breaks::refused": "rust/crates/served/src/served/breaks.rs",
         "rtdb_served::served::breaks::Breaks::succeeded": "rust/crates/served/src/served/breaks.rs",
         "rtdb_served::served::breaks::Breaks::works": "rust/crates/served/src/served/breaks.rs",
+        "rtdb_served::served::ledger::codec::put_word": "rust/crates/served/src/served/ledger/codec.rs",
+        "rtdb_served::served::ledger::codec::read_word": "rust/crates/served/src/served/ledger/codec.rs",
         "rtdb_served::served::ledger::rows::Row::observe": "rust/crates/served/src/served/ledger/rows.rs",
         "rtdb_served::served::ledger::rows::Row::open": "rust/crates/served/src/served/ledger/rows.rs",
         "rtdb_served::served::ledger::rows::Row::state": "rust/crates/served/src/served/ledger/rows.rs",
@@ -102256,6 +102290,8 @@
         "rtdb_served::served::ledger::rows::ServedLedger::lookup": "rust/crates/served/src/served/ledger/rows.rs",
         "rtdb_served::served::ledger::rows::ServedLedger::replay": "rust/crates/served/src/served/ledger/rows.rs",
         "rtdb_served::served::ledger::rows::ServedRecord::db": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::ServedRecord::decode": "rust/crates/served/src/served/ledger/codec.rs",
+        "rtdb_served::served::ledger::rows::ServedRecord::encode": "rust/crates/served/src/served/ledger/codec.rs",
         "rtdb_served::served::ledger::rows::ServedRecord::epoch": "rust/crates/served/src/served/ledger/rows.rs",
         "rtdb_served::served::ledger::rows::ServedTail::epoch": "rust/crates/served/src/served/ledger/rows.rs",
         "rtdb_served::served::ledger::rows::ServedTail::is_final": "rust/crates/served/src/served/ledger/rows.rs",
@@ -102543,6 +102579,34 @@
           "find": "    ((db, 0), (db, u128::MAX))\n",
           "replace": "    ((db, 1), (db, u128::MAX))\n",
           "defect": "The first segment of a database is left out of its rows."
+        },
+        "w37_c07_codec_decode_kept": {
+          "function": "rtdb_served::served::ledger::rows::ServedRecord::decode",
+          "file": "rust/crates/served/src/served/ledger/codec.rs",
+          "find": "Some(Self::Kept { db, epoch, through: first })",
+          "replace": "Some(Self::Revoked { db, epoch, frontier: first })",
+          "defect": "Reads a kept record as a revoked one."
+        },
+        "w37_c07_codec_encode_kept": {
+          "function": "rtdb_served::served::ledger::rows::ServedRecord::encode",
+          "file": "rust/crates/served/src/served/ledger/codec.rs",
+          "find": "put_word(&mut out, self.epoch().0);",
+          "replace": "put_word(&mut out, 0);",
+          "defect": "Writes no epoch into the record."
+        },
+        "served_codec_reads_an_empty_claim": {
+          "function": "rtdb_served::served::ledger::rows::ServedRecord::decode",
+          "file": "rust/crates/served/src/served/ledger/codec.rs",
+          "find": "if first.0 > 0 && first.0 <= position.0 {",
+          "replace": "if first.0 <= position.0 {",
+          "defect": "Reads a claim whose range begins before the first position."
+        },
+        "served_codec_put_word_repeats_a_byte": {
+          "function": "rtdb_served::served::ledger::codec::put_word",
+          "file": "rust/crates/served/src/served/ledger/codec.rs",
+          "find": "        (n & 0xff) as u8,\n",
+          "replace": "        ((n >> 8) & 0xff) as u8,\n",
+          "defect": "Writes the second byte of a word twice."
         }
       }
     },

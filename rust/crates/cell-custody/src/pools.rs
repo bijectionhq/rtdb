@@ -22,6 +22,7 @@ mod ended_nodes;
 mod give_up;
 mod leaving;
 mod served_watch;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settle_node;
 
 pub use ended_nodes::EndedNodes;

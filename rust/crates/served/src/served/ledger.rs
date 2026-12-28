@@ -1,6 +1,7 @@
 //! Claims and revocation incidents ordered by the node's durable decision stream.
 use rtdb_storage_encoding::coord::{DatabaseId, Lsn, WriterEpoch};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod codec;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rows;
