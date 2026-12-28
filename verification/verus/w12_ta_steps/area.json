@@ -6,7 +6,9 @@
     "rust/crates/adapter-services/src/cell/service.rs",
     "rust/crates/adapter-services/src/protocol/seal_evidence.rs",
     "rust/crates/adapter-services/src/cell/heads.rs",
-    "rust/crates/adapter-services/src/verbs/directory.rs"
+    "rust/crates/adapter-services/src/verbs/directory.rs",
+    "rust/crates/tx/src/family/request.rs",
+    "rust/crates/tx/src/family/request/recorded.rs"
   ],
   "flags": [
     "--edition",
@@ -42,7 +44,9 @@
     "proof::seal_evidence_step::write_floor": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::read_floor": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::laws::floor_round_trip": "verification/verus/w12_ta_steps/laws.rs",
-    "proof::laws::admitted_floor_is_canonical": "verification/verus/w12_ta_steps/laws.rs"
+    "proof::laws::admitted_floor_is_canonical": "verification/verus/w12_ta_steps/laws.rs",
+    "proof::model_step::counter_actor_for": "rust/crates/tx/src/model/model_step.rs",
+    "proof::model_step::counter_actor_matches": "rust/crates/tx/src/model/model_step.rs"
   },
   "controls": {
     "tx_floor_swaps_positions": {
@@ -500,6 +504,40 @@
         {
           "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "binds_parked_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_counter_actor_for": {
+      "defect": "A withheld counter add retains the authenticated actor.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/model_step.rs",
+          "find": "    if adds_counters { actor } else { None }",
+          "replace": "    actor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/model_step.rs",
+          "function": "counter_actor_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_counter_actor_matches": {
+      "defect": "A counter add without an authenticated actor is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/model_step.rs",
+          "find": "    adds_counters == has_actor",
+          "replace": "    adds_counters || !has_actor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/model_step.rs",
+          "function": "counter_actor_matches",
           "category": "postcondition not satisfied"
         }
       ]

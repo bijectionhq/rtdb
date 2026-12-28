@@ -36,6 +36,7 @@ pub use effect_use::{Does, EffectUse};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod model_step;
+pub(crate) use model_step::{counter_actor_for, counter_actor_matches};
 
 /// What the speculative head asks the writer driver to do with one request.
 #[derive(Debug)]
@@ -152,7 +153,7 @@ pub(crate) type OpenedWitness = rtdb_index_witness::witness::WitnessEvidence<Wit
 impl GuardedWrite {
     pub fn with_counter_actor(mut self, actor: Option<rtdb_typed_model::owner_counter::CounterActor>) -> Self {
         if let Some(adapter) = &mut self.adapter {
-            adapter.counter_actor = actor.filter(|_| adapter.submit.adds_owner_counters());
+            adapter.counter_actor = counter_actor_for(actor, adapter.submit.adds_owner_counters());
         }
         self
     }

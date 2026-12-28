@@ -172,3 +172,11 @@ pub fn retract_interval_nonempty(from: i64, to: i64) -> bool {
 pub fn end_expiries_nonempty(expiries_len: usize) -> bool {
     expiries_len >= 1
 }
+
+/// An interval set supplies all bounds on its members, leaving the shared registry unqualified.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (group_len == 0 && !ordered),
+))]
+pub(super) fn interval_registry_valid(group_len: usize, ordered: bool) -> bool {
+    !ordered && group_len == 0
+}

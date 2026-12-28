@@ -103885,7 +103885,10 @@
         "rtdb_tx::unexplained::unexplained_step::reportable": "rust/crates/tx/src/unexplained_step.rs",
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs",
         "rtdb_tx::model::submission::GuardedWrite::with_expected_incarnation": "rust/crates/tx/src/model/submission.rs",
-        "rtdb_tx::transact::state_step::plain_adapter_options": "rust/crates/tx/src/transact/state_step.rs"
+        "rtdb_tx::transact::state_step::plain_adapter_options": "rust/crates/tx/src/transact/state_step.rs",
+        "rtdb_tx::family::typed_step::interval_registry_valid": "rust/crates/tx/src/family/typed_step.rs",
+        "rtdb_tx::model::model_step::counter_actor_for": "rust/crates/tx/src/model/model_step.rs",
+        "rtdb_tx::model::model_step::counter_actor_matches": "rust/crates/tx/src/model/model_step.rs"
       },
       "controls": {
         "candidate_step_column_name_valid_breaks_postcondition": {
@@ -108001,6 +108004,24 @@
           "file": "rust/crates/tx/src/transact/state_step.rs",
           "find": "no_erases_or_interests && no_global && no_sweeps_or_reclaims\n}",
           "replace": "no_erases_or_interests && no_global\n}"
+        },
+        "tx_counter_actor_for": {
+          "function": "rtdb_tx::model::model_step::counter_actor_for",
+          "file": "rust/crates/tx/src/model/model_step.rs",
+          "find": "    if adds_counters { actor } else { None }",
+          "replace": "    actor"
+        },
+        "tx_counter_actor_matches": {
+          "function": "rtdb_tx::model::model_step::counter_actor_matches",
+          "file": "rust/crates/tx/src/model/model_step.rs",
+          "find": "    adds_counters == has_actor",
+          "replace": "    adds_counters || !has_actor"
+        },
+        "tx_interval_registry_valid": {
+          "function": "rtdb_tx::family::typed_step::interval_registry_valid",
+          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "find": "    !ordered && group_len == 0",
+          "replace": "    group_len == 0"
         }
       }
     },

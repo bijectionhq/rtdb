@@ -467,7 +467,7 @@ fn decode_key_source(source: proto::filter::key_in::Source) -> Result<KeySource>
         }),
         Input::Ranges(ranges) => {
             let query = required(ranges.query, "an index scan")?;
-            if !query.group.is_empty() || query.ordered_selector.is_some() {
+            if !typed_step::interval_registry_valid(query.group.len(), query.ordered_selector.is_some()) {
                 return Err(invalid("An interval scan supplies its bounds once"));
             }
             let intervals = ranges.intervals.into_iter().map(|interval| {

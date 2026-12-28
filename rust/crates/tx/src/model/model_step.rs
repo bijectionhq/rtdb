@@ -86,3 +86,19 @@ pub fn cell_resolution_kind(is_value: bool, is_tx_time: bool) -> CellKind {
         CellKind::TxBasis
     }
 }
+
+/// Only the operations actually carried by this request can retain its authenticated actor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if adds_counters { actor } else { None },
+))]
+pub(crate) fn counter_actor_for<T>(actor: Option<T>, adds_counters: bool) -> Option<T> {
+    if adds_counters { actor } else { None }
+}
+
+/// Both an unauthenticated add and an extraneous actor invalidate the encoding.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (adds_counters <==> has_actor),
+))]
+pub(crate) fn counter_actor_matches(adds_counters: bool, has_actor: bool) -> bool {
+    adds_counters == has_actor
+}

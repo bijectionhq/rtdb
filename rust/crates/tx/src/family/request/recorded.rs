@@ -172,19 +172,14 @@ impl RecordedSubmission {
             blinding: digest(message.blinding)?.map(PartBlinding::new),
         };
         let kept = answered.kept();
-        if !submission.bindings_agree()
+        if !crate::model::counter_actor_matches(submission.submit.adds_owner_counters(), submission.counter_actor.is_some())
+            || !step::intent_stands(submission.publication_intent.is_some(), submission.publication_manifest.is_some())
             || !step::arm_fields(kept, submission.primary.is_some(), submission.blinding.is_some())
         {
             return Err(invalid_record());
         }
         Ok(submission)
     }
-
-    fn bindings_agree(&self) -> bool {
-        self.counter_actor.is_some() == self.submit.adds_owner_counters()
-            && step::intent_stands(self.publication_intent.is_some(), self.publication_manifest.is_some())
-    }
-
 }
 
 /// The answer that a message tells by its kept arm, and that arm. A refusal keeps none.
@@ -285,7 +280,7 @@ impl Recorded {
 /// The actor that a record keeps. The counters of a withheld arm took no add, so only the kept arm's need the actor.
 fn kept_actor(actor: Option<CounterActor>, ops: &[Mutation]) -> Option<CounterActor> {
     let counts = ops.iter().any(|op| matches!(op, Mutation::AddOwnerCounter(_)));
-    actor.filter(|_| counts)
+    crate::model::counter_actor_for(actor, counts)
 }
 
 impl RecordedRequest {

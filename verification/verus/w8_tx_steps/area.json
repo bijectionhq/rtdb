@@ -123,7 +123,8 @@
     "proof::state_step::plain_adapter_guards": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::range_time": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::range_fits": "rust/crates/tx/src/transact/state_step.rs",
-    "proof::state_step::plain_adapter_options": "rust/crates/tx/src/transact/state_step.rs"
+    "proof::state_step::plain_adapter_options": "rust/crates/tx/src/transact/state_step.rs",
+    "proof::family_typed_step::interval_registry_valid": "rust/crates/tx/src/family/typed_step.rs"
   },
   "controls": {
     "tx_retry_decision": {
@@ -1890,6 +1891,23 @@
         {
           "file": "rust/crates/tx/src/transact/state_step.rs",
           "function": "adapter_submit_rebind_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_interval_registry_valid": {
+      "defect": "A scan supplies a second ordered selector beside its intervals.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "find": "    !ordered && group_len == 0",
+          "replace": "    group_len == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "function": "interval_registry_valid",
           "category": "postcondition not satisfied"
         }
       ]

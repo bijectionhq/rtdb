@@ -546,7 +546,9 @@ impl GuardedWrite {
         if !self.cells_open() {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A cell nests more deeply than a record can hold"));
         }
-        if self.adapter.as_ref().is_some_and(|adapter| adapter.submit.adds_owner_counters() != adapter.counter_actor.is_some()) {
+        if let Some(adapter) = &self.adapter
+            && !crate::model::counter_actor_matches(adapter.submit.adds_owner_counters(), adapter.counter_actor.is_some())
+        {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "Only a counter add requires its authenticated actor"));
         }
         let payload = guarded_write(self).encode_to_vec();
