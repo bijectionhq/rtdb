@@ -31,3 +31,30 @@ pub(super) fn installed_epoch(held: Option<u128>, requested: u128) -> bool {
         Some(found) => found == requested,
     }
 }
+
+pub(super) enum Activation {
+    /// The one that is installed already.
+    Installed,
+    /// The next one.
+    Next,
+    Refused,
+}
+
+/// What activation `asked` is after the one `installed`. The first is version 1, and none is left out.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Installed <==> installed == Some(asked),
+        out is Next <==> match installed { Some(version) => asked as int == version + 1, None => asked == 1 },
+))]
+pub(super) fn activation(installed: Option<u64>, asked: u64) -> Activation {
+    match installed {
+        Some(version) => if version == asked {
+            Activation::Installed
+        } else if version.checked_add(1) == Some(asked) {
+            Activation::Next
+        } else {
+            Activation::Refused
+        },
+        None => if asked == 1 { Activation::Next } else { Activation::Refused },
+    }
+}

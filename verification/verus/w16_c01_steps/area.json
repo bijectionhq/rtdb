@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/history/src/history_pin.rs",
     "rust/crates/cell-registers/src/grant_roots.rs",
+    "rust/crates/cell-registers/src/grant_roots/admin.rs",
     "rust/crates/cell-registers/src/records/authority_cut.rs",
     "rust/crates/writer/src/pipeline/adapter_submit.rs",
     "rust/crates/writer/src/pipeline/replay.rs",
@@ -59,7 +60,9 @@
     "proof::laws::a_tip_never_passes_its_commit": "verification/verus/w16_c01_steps/laws.rs",
     "proof::laws::a_smaller_batch_never_reaches_further": "verification/verus/w16_c01_steps/laws.rs",
     "proof::laws::a_held_slot_counts_in_its_class_alone": "verification/verus/w16_c01_steps/laws.rs",
-    "proof::evidence_step::settled_root": "rust/crates/writer/src/pipeline/replay/evidence_step.rs"
+    "proof::evidence_step::settled_root": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+    "proof::roots_step::activation": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+    "proof::laws::the_last_activation_has_no_successor": "verification/verus/w16_c01_steps/laws.rs"
   },
   "controls": {
     "w16_c01_pin_slot_class_slots": {
@@ -772,6 +775,74 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
           "function": "is_reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_activation_skips_a_version": {
+      "defect": "Activation skips the next version.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "find": "else if version.checked_add(1) == Some(asked)",
+          "replace": "else if version < asked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "function": "activation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_activation_is_any": {
+      "defect": "The first activation can start above one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "find": "if asked == 1 { Activation::Next }",
+          "replace": "if asked >= 1 { Activation::Next }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "function": "activation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_past_activation_is_current": {
+      "defect": "An older version is treated as installed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "find": "Some(version) => if version == asked {",
+          "replace": "Some(version) => if version >= asked {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "function": "activation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_activation_restarts": {
+      "defect": "The last version is treated as an empty register.",
+      "mutate": [
+        {
+          "file": "verification/verus/w16_c01_steps/laws.rs",
+          "find": "activation(Some(u64::MAX), asked)",
+          "replace": "activation(None, asked)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w16_c01_steps/laws.rs",
+          "function": "the_last_activation_has_no_successor",
           "category": "postcondition not satisfied"
         }
       ]

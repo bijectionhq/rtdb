@@ -1,9 +1,18 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by the production callers.
 
+use crate::roots_step::{Activation, activation};
 use crate::{cut_rule_step, history_pin_slot_step, submit_step};
 use vstd::prelude::*;
 
 verus! {
+
+fn the_last_activation_has_no_successor(asked: u64) -> (out: Activation)
+    ensures
+        out is Installed <==> asked == u64::MAX,
+        out is Refused <==> asked != u64::MAX,
+{
+    activation(Some(u64::MAX), asked)
+}
 
 /// Two bytes with the same digits are the same byte, so the name of a hold spells one digest.
 proof fn two_bytes_never_share_their_digits(one: u8, other: u8, one_high: u8, one_low: u8, other_high: u8, other_low: u8)

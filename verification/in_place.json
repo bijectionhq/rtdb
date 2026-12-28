@@ -126335,6 +126335,7 @@
         "rtdb_cell_registers::founder_declaration::founder_authority_step::signing_capacity": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
         "rtdb_cell_registers::founder_declaration::founder_authority_step::signing_prefix": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
         "rtdb_cell_registers::founder_declaration::raise::raise": "rust/crates/cell-registers/src/founder_declaration/raise.rs",
+        "rtdb_cell_registers::grant_roots::roots_step::activation": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
         "rtdb_cell_registers::grant_roots::roots_step::admits_snapshot": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
         "rtdb_cell_registers::grant_roots::roots_step::installed_epoch": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
         "rtdb_cell_registers::grant_roots::roots_step::is_published": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
@@ -126727,6 +126728,24 @@
         "rtdb_cell_registers::timing::timing_step::upper_with": "rust/crates/cell-registers/src/timing_step.rs"
       },
       "controls": {
+        "an_activation_skips_a_version": {
+          "function": "rtdb_cell_registers::grant_roots::roots_step::activation",
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "find": "else if version.checked_add(1) == Some(asked)",
+          "replace": "else if version < asked"
+        },
+        "the_first_activation_is_any": {
+          "function": "rtdb_cell_registers::grant_roots::roots_step::activation",
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "find": "if asked == 1 { Activation::Next }",
+          "replace": "if asked >= 1 { Activation::Next }"
+        },
+        "a_past_activation_is_current": {
+          "function": "rtdb_cell_registers::grant_roots::roots_step::activation",
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "find": "Some(version) => if version == asked {",
+          "replace": "Some(version) => if version >= asked {"
+        },
         "a_receipt_survives_at_the_watermark": {
           "function": "rtdb_cell_registers::receipt_expiry_step::is_over",
           "file": "rust/crates/cell-registers/src/receipt_expiry_step.rs",
