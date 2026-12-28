@@ -480,6 +480,7 @@
     "proof::basis::stands_between": "rust/crates/reclaim-ledger/src/collection/basis.rs",
     "proof::basis::never_released": "rust/crates/reclaim-ledger/src/collection/basis.rs",
     "proof::register::RootRegister::select": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+    "proof::basis::Selected::checkpoint": "rust/crates/reclaim-ledger/src/collection/basis.rs",
     "proof::basis::Selected::basis": "rust/crates/reclaim-ledger/src/collection/basis.rs",
     "proof::trim_cut::held": "rust/crates/log/src/release_evidence/trim_cut.rs",
     "proof::trim_cut::TrimCut::checkpoint": "rust/crates/log/src/release_evidence/trim_cut.rs",
@@ -7972,6 +7973,23 @@
           "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
           "find": "verus_spec(out => ensures *out == self.named()))]\n    pub fn",
           "replace": "verus_spec(out => ensures out.through.0 == self.named().through.0))]\n    pub fn"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "trim_then_edit",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "selected_readback_binds_only_the_position": {
+      "defect": "The selected checkpoint sent to root readback may name a different object at the same position.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+          "find": "verus_spec(out => ensures *out == self.named()))]\n    pub(super) fn checkpoint",
+          "replace": "verus_spec(out => ensures out.through.0 == self.named().through.0))]\n    pub(super) fn checkpoint"
         }
       ],
       "expect": [

@@ -754,8 +754,12 @@ fn trim_then_edit(
     let ghost before = register.covered@;
     let inspected = evidence.checkpoint();
     let ghost requested = *inspected;
-    let given = register.select(evidence)?.basis(opened)?;
-    assert(given.named() == requested);
+    let selected = register.select(evidence)?;
+    let for_readback = selected.checkpoint();
+    let ghost to_open = *for_readback;
+    assert(to_open == requested);
+    let given = selected.basis(opened)?;
+    assert(given.named() == to_open);
     match register.edited(epoch, change) {
         Ok(edited) => {
             proof {
