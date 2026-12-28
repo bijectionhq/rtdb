@@ -113099,6 +113099,7 @@
         "rtdb_unit_store::birth_records::birth_records_step::commission_matches": "rust/crates/unit-store/src/birth_records_step.rs",
         "rtdb_unit_store::birth_records::birth_records_step::foreign_candidate": "rust/crates/unit-store/src/birth_records_step.rs",
         "rtdb_unit_store::birth_records::birth_records_step::imported_root": "rust/crates/unit-store/src/birth_records_step.rs",
+        "rtdb_unit_store::birth_records::birth_records_step::lineage_to_create": "rust/crates/unit-store/src/birth_records_step.rs",
         "rtdb_unit_store::birth_records::birth_records_step::needs_region_record": "rust/crates/unit-store/src/birth_records_step.rs",
         "rtdb_unit_store::birth_records::birth_records_step::recovery_format": "rust/crates/unit-store/src/birth_records_step.rs",
         "rtdb_unit_store::birth_records::birth_records_step::release_lease": "rust/crates/unit-store/src/birth_records_step.rs",
@@ -113491,6 +113492,7 @@
         "rtdb_unit_store::unit_store_step::chunk_open_continues": "rust/crates/unit-store/src/unit_store_step.rs",
         "rtdb_unit_store::unit_store_step::list_appends_manifest": "rust/crates/unit-store/src/unit_store_step.rs",
         "rtdb_unit_store::unit_store_step::list_dispatch": "rust/crates/unit-store/src/unit_store_step.rs",
+        "rtdb_unit_store::unit_store_step::page_executor": "rust/crates/unit-store/src/unit_store_step.rs",
         "rtdb_unit_store::unit_store_step::peer_copy_outcome": "rust/crates/unit-store/src/unit_store_step.rs",
         "rtdb_unit_store::unit_store_step::put_occupied_admitted": "rust/crates/unit-store/src/unit_store_step.rs",
         "rtdb_unit_store::unit_store_step::put_space_action": "rust/crates/unit-store/src/unit_store_step.rs",
@@ -113642,6 +113644,13 @@
           "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "else if found_absent && direct_parent && fate_borne {",
           "replace": "else if found_absent && direct_parent {"
+        },
+        "page_read_ignores_opening_runtime": {
+          "function": "rtdb_unit_store::unit_store_step::page_executor",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "Some(bound) => bound,",
+          "replace": "Some(_) => clock,",
+          "defect": "A page read uses the store clock even though the opening runtime supplied a bound executor."
         },
         "peer_copy_outcome_keeps_unverified": {
           "function": "rtdb_unit_store::unit_store_step::peer_copy_outcome",
@@ -113894,6 +113903,27 @@
           "file": "rust/crates/unit-store/src/birth_records_step.rs",
           "find": "    database != root\n}",
           "replace": "    database == root\n}"
+        },
+        "imported_lineage_gets_a_new_key": {
+          "function": "rtdb_unit_store::birth_records::birth_records_step::lineage_to_create",
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "find": "Ok(Some(_)) => Ok(None),",
+          "replace": "Ok(Some(_)) => Ok(Some(founder)),",
+          "defect": "An imported family creates a new key before the original key is adopted."
+        },
+        "failed_history_read_allows_creation": {
+          "function": "rtdb_unit_store::birth_records::birth_records_step::lineage_to_create",
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "find": "Err(error) => Err(error),",
+          "replace": "Err(_) => Ok(Some(founder)),",
+          "defect": "An unreadable replacement record authorizes creation at the new home."
+        },
+        "local_lineage_skips_creation": {
+          "function": "rtdb_unit_store::birth_records::birth_records_step::lineage_to_create",
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "find": "Ok(None) => Ok(Some(founder)),",
+          "replace": "Ok(None) => Ok(None),",
+          "defect": "A local founder without replacement history cannot initialize its key."
         },
         "w13_c01_lineage_secrets_needs_region_record": {
           "function": "rtdb_unit_store::birth_records::birth_records_step::needs_region_record",

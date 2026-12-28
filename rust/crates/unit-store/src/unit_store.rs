@@ -42,7 +42,7 @@ use crate::retirement::mutation_family;
 use crate::unit_store_step::{
     ListDispatch, PeerCopyOutcome, PutSpace, PutSpaceAction, ReadVerifyKind, ReadVerifyOutcome,
     RecoveryRecordOutcome, RecoveryShipGate, SealerPrecheck, chunk_open_continues,
-    list_appends_manifest, list_dispatch, peer_copy_outcome, put_occupied_admitted,
+    list_appends_manifest, list_dispatch, page_executor, peer_copy_outcome, put_occupied_admitted,
     put_space_action, recovery_record_outcome, recovery_ship_gate, scan_range_valid,
     scan_ranges_contiguous, scan_window_complete, scan_window_eligible, sealer_needs_claim_tag,
     sealer_precheck, unit_length_matches_header, use_tiered_view, valid_byte_range,
@@ -347,7 +347,7 @@ impl UnitStore {
 
     pub fn page_reads(&self) -> PageReads {
         let clock = self.keys().monotonic();
-        let executor = clock.on_current_runtime().unwrap_or_else(|| Arc::clone(clock));
+        let executor = Arc::clone(page_executor(clock.on_current_runtime().as_ref(), clock));
         PageReads { executor, tasks: bijection_effects::Tasks::new() }
     }
 
@@ -2035,6 +2035,14 @@ mod tests {
     use super::*;
     use rtdb_blob::{BlobStore as _, memory::MemoryBlobStore};
     use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
+
+    #[test]
+    fn page_reads_use_the_opening_runtime_when_available() {
+        let clock = Arc::new(1);
+        let bound = Arc::new(2);
+        assert!(Arc::ptr_eq(page_executor(Some(&bound), &clock), &bound));
+        assert!(Arc::ptr_eq(page_executor(None, &clock), &clock));
+    }
 
     const LINEAGE: LineageId = LineageId([6; 16]);
 

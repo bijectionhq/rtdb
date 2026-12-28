@@ -351,8 +351,8 @@ impl StorageKeys {
         let founder = lineage_of(&self.store, database).await?;
         let id = LineageId(founder.into_bytes());
         // Recovery must adopt the original key before opening shared storage.
-        if read_replaced(&self.store, founder).await?.is_none() {
-            self.keys.create(id).await.map_err(|error| lineage_error(founder, error))?;
+        if let Some(local) = step::lineage_to_create(id, read_replaced(&self.store, founder).await)? {
+            self.keys.create(local).await.map_err(|error| lineage_error(founder, error))?;
         }
         let secret = self.keys.lineage_secret(id).await.map_err(|error| lineage_error(founder, error))?;
         let mut key = DataKey::new([0; 32]);
@@ -543,6 +543,17 @@ mod tests {
         for database in [OTHER, CHILD] {
             assert_eq!(secret(&secrets, database).await.unwrap_err().code.name, "rtdb/lineage-unresolved");
         }
+    }
+
+    #[tokio::test]
+    async fn malformed_replacement_history_never_authorizes_key_creation() {
+        let store = Arc::new(crate::memory::units());
+        let secrets = secrets(Arc::clone(&store)).await;
+        write_birth(&store, ROOT, ROOT).await.unwrap();
+        write_birth(&store, CHILD, ROOT).await.unwrap();
+        replaced_record(ROOT).unwrap().write(&store, framed(REPLACED_FORMAT, &[])).await.unwrap();
+        assert_eq!(secret(&secrets, CHILD).await.unwrap_err().code, crate::errors::BIRTH_RECORD);
+        assert!(!secrets.holds(ROOT).await.unwrap());
     }
 
     /// An import records its birth before it adopts the key. What opens the member in between must not make a key of its own,

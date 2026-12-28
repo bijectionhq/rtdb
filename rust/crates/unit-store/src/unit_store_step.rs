@@ -1,6 +1,6 @@
 //! Pure verified decision steps for `unit_store.rs`.
 //!
-//! Covers recovery shipment gating and record verification, sealer admission and claim tagging,
+//! Covers page read executor selection, recovery shipment gating and record verification, sealer admission and claim tagging,
 //! plaintext put routing, tiered read fallback, view composition bounds, coalesced scan window
 //! eligibility, chunk-open error continuation, and provider read/list dispatch.
 //!
@@ -10,6 +10,19 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// Prefer the executor bound to the opening runtime when the store clock provides one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        current matches Some(bound) ==> out == bound,
+        current is None ==> out == clock,
+))]
+pub(crate) fn page_executor<'a, T>(current: Option<&'a T>, clock: &'a T) -> &'a T {
+    match current {
+        Some(bound) => bound,
+        None => clock,
+    }
+}
 
 /// Decision before shipping a recovery object from serving storage.
 #[derive(Clone, Copy)]

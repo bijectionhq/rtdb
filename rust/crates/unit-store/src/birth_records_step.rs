@@ -31,6 +31,21 @@ pub(crate) fn needs_region_record(imported: bool, recorded: bool) -> bool {
     imported && !recorded
 }
 
+/// Only a confirmed absence of replacement history permits creation at this home.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Ok(Some(founder)) <==> replaced == Ok(None),
+        out == Ok(None) <==> (replaced matches Ok(Some(_))),
+        replaced matches Err(error) ==> out == Err(error),
+))]
+pub(crate) fn lineage_to_create<F, R, E>(founder: F, replaced: Result<Option<R>, E>) -> Result<Option<F>, E> {
+    match replaced {
+        Ok(None) => Ok(Some(founder)),
+        Ok(Some(_)) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (leased(database, founder)),
 ))]

@@ -40,6 +40,7 @@
     "proof::mutation_encoding_step::direct_intervals": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
     "proof::mutation_encoding_step::same_layout_run": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
     "proof::birth_records_step::starts_family": "rust/crates/unit-store/src/birth_records_step.rs",
+    "proof::birth_records_step::lineage_to_create": "rust/crates/unit-store/src/birth_records_step.rs",
     "proof::birth_records_step::needs_region_record": "rust/crates/unit-store/src/birth_records_step.rs",
     "proof::birth_records_step::foreign_candidate": "rust/crates/unit-store/src/birth_records_step.rs",
     "proof::birth_records_step::birth_conflicts": "rust/crates/unit-store/src/birth_records_step.rs",
@@ -513,6 +514,57 @@
         {
           "file": "rust/crates/unit-store/src/birth_records_step.rs",
           "function": "starts_family",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "imported_lineage_gets_a_new_key": {
+      "defect": "An imported family creates a new key before the original key is adopted.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "find": "Ok(Some(_)) => Ok(None),",
+          "replace": "Ok(Some(_)) => Ok(Some(founder)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "function": "lineage_to_create",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "failed_history_read_allows_creation": {
+      "defect": "An unreadable replacement record authorizes creation at the new home.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "find": "Err(error) => Err(error),",
+          "replace": "Err(_) => Ok(Some(founder)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "function": "lineage_to_create",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "local_lineage_skips_creation": {
+      "defect": "A local founder without replacement history cannot initialize its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "find": "Ok(None) => Ok(Some(founder)),",
+          "replace": "Ok(None) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "function": "lineage_to_create",
           "category": "postcondition not satisfied"
         }
       ]
