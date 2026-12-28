@@ -207,7 +207,7 @@ mod tests {
     use super::*;
 
     const AT: Point = Point { position: 4, time: 5 };
-    const FORK: CatalogFacts = CatalogFacts { at: 7, frontier: 9, cut: CutFacts::Exact(AT), shared: None };
+    const FORK: CatalogFacts = CatalogFacts { at: 7, frontier: 9, cut: CutFacts::Exact(AT), filtered: None, shared: None };
 
     #[test]
     fn a_shared_catalog_stands_alone_at_the_time_of_the_cut() {

@@ -1,9 +1,9 @@
 
-//! Which stored root counts: what a read of one says, whether its checkpoint is its own, and whose files a birth reads.
+//! Which stored root counts: what a read of one says, whether its cut is its own, and whose files a birth reads.
 //!
 //! A database starts again from a stored root, so a wrong answer here loses the records above another one. Two rules hold in
 //! every step. A root that can't be read is told as unread and never as absent. And a root counts only with the evidence that
-//! names it: its own checkpoint, the register, or the reference of the birth that reads it.
+//! names it: its own cut, the register, or the reference of the birth that reads it.
 //!
 //! `verification/verus/root_evidence` mounts this file.
 
@@ -95,7 +95,7 @@ pub(super) fn listed<B, E>(read: Read<B, E>, gone_since: bool) -> Listed<B, E> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (reads_made < 2 && can_pass)))]
 pub(super) fn reads_again(reads_made: u32, can_pass: bool) -> bool { reads_made < 2 && can_pass }
 
-/// What a checkpoint beside a root is to it.
+/// What the cut beside a root is to it.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Beside {
@@ -106,13 +106,13 @@ pub(super) enum Beside {
     Absent,
 }
 
-/// `checkpoint` is the position it certifies and whether its digest is that of the root's bytes.
+/// `cut` is its position and whether its digest is that of the root's bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Own <==> checkpoint == Some((at, true)),
-    out is Absent <==> checkpoint is None,
+    out is Own <==> cut == Some((at, true)),
+    out is Absent <==> cut is None,
 ))]
-pub(super) fn beside(checkpoint: Option<(u64, bool)>, at: u64) -> Beside {
-    match checkpoint {
+pub(super) fn beside(cut: Option<(u64, bool)>, at: u64) -> Beside {
+    match cut {
         Some((through, names_bytes)) => if through == at && names_bytes { Beside::Own } else { Beside::Foreign },
         None => Beside::Absent,
     }
@@ -137,12 +137,12 @@ pub(super) fn can_put(register: Option<(u64, bool)>, epoch: u64) -> bool {
     }
 }
 
-/// Whether a fork root is on the checkpoint that its basis names: the parent's own, at the position of the inherited root.
+/// Whether a fork root is on the cut that its basis names: the parent's own, at the position of the inherited root.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (checkpoint_of == parent && through == at),
+    out == (cut_of == parent && through == at),
 ))]
-pub(super) fn forks_at(parent: u128, at: u64, checkpoint_of: u128, through: u64) -> bool {
-    checkpoint_of == parent && through == at
+pub(super) fn forks_at(parent: u128, at: u64, cut_of: u128, through: u64) -> bool {
+    cut_of == parent && through == at
 }
 
 /// The files that a birth root names.
@@ -343,7 +343,7 @@ mod tests {
     }
 
     #[test]
-    fn a_checkpoint_of_other_bytes_or_another_position_is_foreign() {
+    fn a_cut_of_other_bytes_or_another_position_is_foreign() {
         assert_eq!(beside(Some((4, true)), 4), Beside::Own);
         assert_eq!((beside(Some((4, false)), 4), beside(Some((5, true)), 4)), (Beside::Foreign, Beside::Foreign));
         assert_eq!(beside(None, 4), Beside::Absent);

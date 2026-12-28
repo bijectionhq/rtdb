@@ -534,7 +534,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         if let Ok(segments) = self.segments.get_mut() { segments.clear(); }
         self.materialize()
     }
-    fn materialize(&self) -> Result<StagedWrite> {
+    pub(crate) fn materialize(&self) -> Result<StagedWrite> {
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
         let tables = self.tables.iter().map(|(table, pending)| {
             let batch = pending.copy_since(WritePosition::default(), &self.budget)?;

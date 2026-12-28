@@ -48,10 +48,8 @@ message Removed {
 // files, and whose `through_tx` is absent when there is none).
 message FlushCut {
   optional uint64 through_tx = 1;
-  oneof tip {
-    bytes seal = 2;
-    uint64 boundary_end = 3;
-  }
+  // Without it, the cut is of the writer's own tip.
+  optional uint64 boundary_end = 3;
 }
 
 message DroppedSketches {

@@ -1,7 +1,7 @@
 //! Which of the listed root objects of a database answers a search.
 //!
 //! The caller lists the objects newest first, reads each one that the search opens, and offers it if it is the object
-//! that it looks for. The first one offered answers, unless a later one of the same publication is sealed. An object that
+//! that it looks for. The first one offered answers. An object that
 //! does not open is no answer, and it is not absent either: the search keeps the reason, and below it takes only a root
 //! whose files are still kept. The Verus area `root_choice` mounts this file.
 
@@ -45,9 +45,8 @@ pub(super) struct OwnedRoot {
     pub(super) digest: [u8; 32],
 }
 
-/// The objects seen so far.
-pub(super) struct RootSearch<K, I, E> {
-    best: Option<(K, I)>,
+/// What a search passed over so far.
+pub(super) struct RootSearch<E> {
     damaged: Option<E>,
 }
 
@@ -77,8 +76,7 @@ pub(super) open spec fn outranks(root: OwnedRoot, other: OwnedRoot) -> bool {
     other.through < root.through || other.through == root.through && (root.registered || !other.registered)
 }
 
-impl<K, I, E> RootSearch<K, I, E> {
-    pub closed spec fn best(&self) -> Option<(K, I)> { self.best }
+impl<E> RootSearch<E> {
     pub closed spec fn damage(&self) -> Option<E> { self.damaged }
 }
 
@@ -122,20 +120,9 @@ pub(super) fn newest_owned(owned: &[OwnedRoot]) -> Option<OwnedRoot> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<K, I, E> RootSearch<K, I, E> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.best() is None, out.damage() is None))]
-    pub(super) fn new() -> Self { Self { best: None, damaged: None } }
-
-    /// The key of the object that answers so far.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == match self.best() { Some(best) => Some(&best.0), None => None },
-    ))]
-    pub(super) fn best_key(&self) -> Option<&K> {
-        match &self.best {
-            Some((key, _)) => Some(key),
-            None => None,
-        }
-    }
+impl<E> RootSearch<E> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.damage() is None))]
+    pub(super) fn new() -> Self { Self { damaged: None } }
 
     /// Whether the next object is read. The name decides before the read: a damaged object of a released root is no base,
     /// so it stops no recovery.
@@ -157,36 +144,19 @@ impl<K, I, E> RootSearch<K, I, E> {
 
     /// Passes over an object that does not open. The newest reason stays.
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
-        final(self).best() == old(self).best(),
         final(self).damage() == if old(self).damage() is Some { old(self).damage() } else { Some(error) },
     ))]
     pub(super) fn pass_damaged(&mut self, error: E) {
         if self.damaged.is_none() { self.damaged = Some(error); }
     }
 
-    /// Takes an object that the caller looks for. Answers whether the search ends: a sealed object supersedes its unsealed
-    /// siblings, and otherwise the first one stays.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == sealed,
-        final(self).damage() == old(self).damage(),
-        final(self).best() == if sealed || old(self).best() is None { Some((key, image)) } else { old(self).best() },
-    ))]
-    pub(super) fn offer(&mut self, key: K, image: I, sealed: bool) -> bool {
-        if sealed || self.best.is_none() { self.best = Some((key, image)); }
-        sealed
-    }
+    /// The search ends with `image`, an object that the caller looks for.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.damage() == self.damage(), out.image() == Some(image)))]
+    pub(super) fn answer<I>(self, image: I) -> Found<I, E> { Found { image: Some(image), damaged: self.damaged } }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.damage() == self.damage(),
-        out.image() == match self.best() { Some(best) => Some(best.1), None => None },
-    ))]
-    pub(super) fn found(self) -> Found<I, E> {
-        let image = match self.best {
-            Some((_, image)) => Some(image),
-            None => None,
-        };
-        Found { image, damaged: self.damaged }
-    }
+    /// The search ends without an answer.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.damage() == self.damage(), out.image() is None))]
+    pub(super) fn exhausted<I>(self) -> Found<I, E> { Found { image: None, damaged: self.damaged } }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -230,7 +200,7 @@ mod tests {
 
     #[test]
     fn below_a_damaged_object_only_a_held_root_opens() {
-        let mut search = RootSearch::<u8, u8, &str>::new();
+        let mut search = RootSearch::<&str>::new();
         assert!(search.opens(Some(Standing::of(false, true))));
         assert!(!search.opens(Some(Standing::of(false, false))));
         assert!(!search.needs_empty_birth(true, true));
@@ -239,26 +209,15 @@ mod tests {
         assert!(!search.opens(Some(Standing::of(false, true))));
         assert!(search.opens(Some(Standing::of(true, true))) && search.opens(None));
         assert!(search.needs_empty_birth(true, true) && !search.needs_empty_birth(true, false));
-        assert_eq!(search.found().any(), Err("newest"));
-    }
-
-    #[test]
-    fn the_first_object_answers_unless_a_later_one_is_sealed() {
-        let mut search = RootSearch::<u8, u8, &str>::new();
-        assert!(!search.offer(3, 30, false));
-        assert!(!search.offer(2, 20, false));
-        assert_eq!(search.best_key(), Some(&3));
-        assert!(search.offer(1, 10, true));
-        assert_eq!(search.found().undamaged(), Ok(Some(10)));
+        assert_eq!(search.exhausted::<u8>().any(), Err("newest"));
     }
 
     #[test]
     fn an_older_image_is_not_the_whole_of_what_is_stored() {
         let search = || {
-            let mut search = RootSearch::<u8, u8, &str>::new();
+            let mut search = RootSearch::<&str>::new();
             search.pass_damaged("newest");
-            search.offer(1, 10, false);
-            search.found()
+            search.answer(10)
         };
         assert_eq!(search().undamaged(), Err("newest"));
         assert_eq!(search().any(), Ok(Some(10)));

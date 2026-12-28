@@ -14,7 +14,7 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Stated {
     Empty,
-    Checkpoint,
+    Own,
     Fork,
 }
 
@@ -22,7 +22,7 @@ pub(super) enum Stated {
 verus! {
 
 pub(super) open spec fn tag(stated: Stated) -> u8 {
-    match stated { Stated::Empty => 0, Stated::Checkpoint => 1, Stated::Fork => 2 }
+    match stated { Stated::Empty => 0, Stated::Own => 1, Stated::Fork => 2 }
 }
 
 }
@@ -31,21 +31,24 @@ pub(super) open spec fn tag(stated: Stated) -> u8 {
 pub(super) fn tag_of(stated: Stated) -> u8 {
     match stated {
         Stated::Empty => 0,
-        Stated::Checkpoint => 1,
+        Stated::Own => 1,
         Stated::Fork => 2,
     }
 }
 
-/// The basis whose tag is `found`, with `rest` bytes behind it. The empty one has none. None for bytes that state no basis.
+/// The bytes of one cut: a database, a position and a digest.
+pub(super) const CUT_BYTES: usize = 56;
+
+/// The basis whose tag is `found`, with `rest` bytes behind it. The empty one has none, and the others have one cut. None for bytes that state no basis.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> found <= 2 && (found == 0 ==> rest == 0),
+    out is Some <==> found <= 2 && rest == if found == 0 { 0 } else { CUT_BYTES },
     out matches Some(stated) ==> tag(stated) == found,
 ))]
 pub(super) fn stated_by(found: u8, rest: usize) -> Option<Stated> {
     match found {
         0 => if rest == 0 { Some(Stated::Empty) } else { None },
-        1 => Some(Stated::Checkpoint),
-        2 => Some(Stated::Fork),
+        1 => if rest == CUT_BYTES { Some(Stated::Own) } else { None },
+        2 => if rest == CUT_BYTES { Some(Stated::Fork) } else { None },
         _ => None,
     }
 }

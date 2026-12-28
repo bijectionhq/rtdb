@@ -1,10 +1,10 @@
-//! The one way from the cut that a head or a checkpoint states to the root there. Passive: a read runs on its caller's task.
+//! The one way from the root that a log names to its object. Passive: a read runs on its caller's task.
 //!
-//! A head holds the digest of its root and no byte of it, so whoever opens or continues a log reads the object here. The
-//! object answers only for the whole cut: its position, its chain and the digest of its bytes. A decoded image also stands
-//! on a basis that agrees with them ([`ColdImage::decode`]).
+//! The log holds the position and the digest of its root and no byte of it, so whoever opens or continues a log reads the
+//! object here. The object answers only for both. A decoded image also stands on a basis that agrees with them
+//! ([`ColdImage::decode`]).
 //!
-//! [`RootReadBack`] is stricter. What it gives is the proof under which a checkpoint is confirmed and records are
+//! [`RootReadBack`] is stricter. What it gives is the evidence on which a log is trimmed and records are
 //! released, so it reads the store each time, and gives a root only where the database cut it itself.
 
 #[path = "fetch_step.rs"]
@@ -22,9 +22,7 @@ use std::{
 use rtdb_reclaim_ledger::collection::RootReadBack;
 use rtdb_storage_encoding::coord::Lsn;
 use rtdb_budget::lru::Lru;
-use rtdb_domain::placement::DbRef;
-use rtdb_log::physical::{Checkpoint, EvidenceVerifier, Head, Cause, SealedCut, Versioned};
-use rtdb_log::{log_address, log_error};
+use rtdb_log::DurableRoot;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result, Retry};
 use async_lock::Semaphore;
@@ -32,7 +30,7 @@ use bijection_effects::Monotonic;
 use uuid::Uuid;
 
 use super::root_evidence::reads_again;
-use super::{ColdImage, RootNamed, malformed, object_keys_at, position_prefix, select_image};
+use super::{ColdImage, RootCut, RootNamed, malformed, object_keys_at, position_prefix, select_image};
 
 const ROOT_CACHE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_READS: usize = 16;
@@ -41,28 +39,20 @@ const RETRY_DELAY: Duration = Duration::from_millis(50);
 
 /// The roots of a node's storage domain. It keeps the images that it read, and never a proof.
 pub struct ParentRoots {
-    cached: Mutex<Lru<(Uuid, SealedCut), ColdImage>>,
-    /// Checks the checkpoint in the basis of each object that is read.
-    verifier: Option<Arc<dyn EvidenceVerifier>>,
+    cached: Mutex<Lru<RootCut, ColdImage>>,
     /// The domain's object store, which root objects are read from once it is given.
     objects: OnceLock<Arc<UnitStore>>,
     reads: Semaphore,
 }
 
 impl ParentRoots {
-    /// Reads the store that [`ParentRoots::read_objects`] gives it, and leaves the evidence of a basis to its caller.
+    /// Reads the store that [`ParentRoots::read_objects`] gives it.
     pub fn cached() -> Self {
         Self {
             cached: Mutex::new(Lru::new(ROOT_CACHE_BYTES)),
-            verifier: None,
             objects: OnceLock::new(),
             reads: Semaphore::new(MAX_READS),
         }
-    }
-
-    /// Also checks the checkpoint in the basis of each object under `verifier`, the cell CA's.
-    pub fn reading(verifier: Arc<dyn EvidenceVerifier>) -> Self {
-        Self { verifier: Some(verifier), ..Self::cached() }
     }
 
     /// Bind once before serving. Clones share this store and its remembered roots.
@@ -73,42 +63,37 @@ impl ParentRoots {
         ))
     }
 
-    /// The root of `db` at `cut`. `None`: no object of `db` is that root.
-    pub async fn image(&self, db: &DbRef, cut: &SealedCut) -> Result<Option<ColdImage>> {
-        let key = (db.db, *cut);
-        if let Some(image) = self.remembered(&key) { return Ok(Some(image)); }
-        let read = self.read(db.db, cut).await?;
-        if let Some(image) = &read { self.insert(key, image.clone()); }
+    /// The root at `cut`. `None`: no object of its database is that root.
+    pub async fn image(&self, cut: &RootCut) -> Result<Option<ColdImage>> {
+        if let Some(image) = self.remembered(cut) { return Ok(Some(image)); }
+        let read = self.read(cut).await?;
+        if let Some(image) = &read { self.insert(*cut, image.clone()); }
         Ok(read)
     }
 
-    /// The root that `head`, the head of `db`, stands on. `None`: the log is open, or it ended without a root.
-    pub async fn image_of_head(&self, db: &DbRef, head: &Versioned<Head>) -> Result<Option<ColdImage>> {
-        if let Some(verifier) = &self.verifier {
-            head.value.check_basis(&log_address::log_ref(db), verifier.as_ref()).map_err(log_error)?;
-        }
-        let Some(cut) = named_cut(&head.value) else { return Ok(None) };
-        under_head(db.db, cut, self.image(db, cut).await?).map(Some)
+    /// The image of the root that the log of `database` goes on from. `None`: the log names no root bytes.
+    pub async fn image_of_root(&self, database: Uuid, root: &DurableRoot) -> Result<Option<ColdImage>> {
+        let Some(cut) = named_cut(database, root)? else { return Ok(None) };
+        required(&cut, self.image(&cut).await?).map(Some)
     }
 
-    fn remembered(&self, key: &(Uuid, SealedCut)) -> Option<ColdImage> {
+    fn remembered(&self, key: &RootCut) -> Option<ColdImage> {
         self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_mut(key).cloned()
     }
 
-    fn insert(&self, key: (Uuid, SealedCut), image: ColdImage) {
-        let basis = image.basis.own_checkpoint().or(image.basis.parent()).map_or(0, |checkpoint| checkpoint.bytes().len());
-        let weight = fetch_step::cache_weight(image.root.len(), basis);
+    fn insert(&self, key: RootCut, image: ColdImage) {
+        let weight = fetch_step::cache_weight(image.root.len(), size_of::<ColdImage>());
         self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(key, image, weight);
     }
 
-    async fn read(&self, db: Uuid, cut: &SealedCut) -> Result<Option<ColdImage>> {
+    async fn read(&self, cut: &RootCut) -> Result<Option<ColdImage>> {
         // Saturation is a refusal, never an unbounded waiter queue.
         let Some(_permit) = self.reads.try_acquire() else { return Err(unavailable("Too many root reads are in flight")) };
         let store = self.objects.get().ok_or_else(|| unavailable("The parent root cache has no store to search yet"))?;
         let clock = store.keys().monotonic().as_ref();
         let mut made = 1;
         loop {
-            match bounded(clock, self.read_once(store, db, cut)).await {
+            match bounded(clock, stored(store, cut)).await {
                 Ok(Ok(image)) => return Ok(image),
                 Ok(Err(error)) => {
                     tracing::warn!(code = %error.code.name, "Root read failed");
@@ -122,15 +107,6 @@ impl ParentRoots {
         }
     }
 
-    async fn read_once(&self, store: &UnitStore, db: Uuid, cut: &SealedCut) -> Result<Option<ColdImage>> {
-        let image = stored(store, db, cut).await?;
-        if let Some(verifier) = &self.verifier
-            && let Some(checkpoint) = image.as_ref().and_then(|image| image.basis.own_checkpoint().or(image.basis.parent()))
-        {
-            checkpoint.verify(verifier.as_ref()).map_err(|error| log_error(Cause::from(error)))?;
-        }
-        Ok(image)
-    }
 }
 
 async fn bounded<T>(clock: &dyn Monotonic, read: impl Future<Output = T>) -> std::result::Result<T, ()> {
@@ -168,15 +144,15 @@ pub struct StoredRoots<'a>(pub &'a UnitStore);
 
 impl StoredRoots<'_> {
     /// [`ParentRoots::image`], from the store itself.
-    pub async fn image(&self, db: &DbRef, cut: &SealedCut) -> Result<Option<ColdImage>> {
-        let read = bounded(self.0.keys().monotonic().as_ref(), stored(self.0, db.db, cut)).await;
+    pub async fn image(&self, cut: &RootCut) -> Result<Option<ColdImage>> {
+        let read = bounded(self.0.keys().monotonic().as_ref(), stored(self.0, cut)).await;
         read.unwrap_or_else(|_| Err(unavailable("A root read passed its bound")))
     }
 
-    /// [`ParentRoots::image_of_head`], from the store itself.
-    pub async fn image_of_head(&self, db: &DbRef, head: &Versioned<Head>) -> Result<Option<ColdImage>> {
-        let Some(cut) = named_cut(&head.value) else { return Ok(None) };
-        under_head(db.db, cut, self.image(db, cut).await?).map(Some)
+    /// [`ParentRoots::image_of_root`], from the store itself.
+    pub async fn image_of_root(&self, database: Uuid, root: &DurableRoot) -> Result<Option<ColdImage>> {
+        let Some(cut) = named_cut(database, root)? else { return Ok(None) };
+        required(&cut, self.image(&cut).await?).map(Some)
     }
 }
 
@@ -198,31 +174,33 @@ impl RootReadBack for StoredRoots<'_> {
     }
 }
 
-/// The cut whose root `head` names.
-fn named_cut(head: &Head) -> Option<&SealedCut> {
-    head.cut().filter(|cut| Checkpoint::names_root(&cut.opaque_root_digest))
+/// The cut whose root bytes `root` names. A root of another log is refused.
+fn named_cut(database: Uuid, root: &DurableRoot) -> Result<Option<RootCut>> {
+    let cut = RootCut::installed(root);
+    if cut.database != database { return Err(malformed("the installed root belongs to another database")); }
+    Ok((cut.digest != [0; 32]).then_some(cut))
 }
 
 /// A missing named object is a storage error. Masking information belongs to the decoded image.
-fn under_head(db: Uuid, cut: &SealedCut, image: Option<ColdImage>) -> Result<ColdImage> {
+fn required(cut: &RootCut, image: Option<ColdImage>) -> Result<ColdImage> {
     match image {
         Some(image) => Ok(image),
-        None => Err(rtdb_blob::error::Error::MissingObject(position_prefix(db, cut.through)?.as_str().to_owned()).into()),
+        None => Err(rtdb_blob::error::Error::MissingObject(position_prefix(cut.database, cut.through)?.as_str().to_owned()).into()),
     }
 }
 
-async fn stored(store: &UnitStore, db: Uuid, cut: &SealedCut) -> Result<Option<ColdImage>> {
-    let keys = object_keys_at(store, db, cut.through).await?;
-    select_image(store, db, keys, Some(RootNamed::Cut(cut))).await
+async fn stored(store: &UnitStore, cut: &RootCut) -> Result<Option<ColdImage>> {
+    let keys = object_keys_at(store, cut.database, cut.through).await?;
+    select_image(store, cut.database, keys, Some(RootNamed::Object(cut.digest))).await
 }
 
 #[cfg(test)]
 mod tests {
     use rtdb_value::error::public;
-    use rtdb_log::physical::{DurablePoint, HeadVersion, Lsn, root_digest};
+    use rtdb_log::root_digest;
 
     use super::*;
-    use crate::durable_roots::{checkpoint_cut, put_birth_root, tests::births};
+    use crate::durable_roots::{put_birth_root, tests::births};
 
     #[test]
     fn the_supplied_clock_bounds_a_stalled_fetch_and_does_not_delay_a_ready_one() {
@@ -247,9 +225,9 @@ mod tests {
         roots.read_objects(Arc::clone(&store)).unwrap();
         let digest = root_digest(&image.root);
         for roots in [&StoredRoots(store.as_ref()) as &dyn RootReadBack, &roots] {
-            assert_eq!(roots.read_back(db.db, image.through, digest).await.unwrap(), Some(image.root.clone()));
-            for (id, through, hash) in [(db.db, Lsn(6), digest), (db.db, Lsn(8), digest),
-                (db.db, image.through, [9; 32]), (Uuid::from_u128(99), image.through, digest)] {
+            assert_eq!(roots.read_back(db, image.through, digest).await.unwrap(), Some(image.root.clone()));
+            for (id, through, hash) in [(db, Lsn(6), digest), (db, Lsn(8), digest),
+                (db, image.through, [9; 32]), (Uuid::from_u128(99), image.through, digest)] {
                 assert!(!matches!(roots.read_back(id, through, hash).await, Ok(Some(_))));
             }
         }
@@ -257,23 +235,19 @@ mod tests {
 
     /// A birth root covers no record of its database, so no record goes on its proof.
     #[tokio::test]
-    async fn a_birth_root_opens_a_database_and_confirms_no_checkpoint_of_it() {
+    async fn a_birth_root_opens_a_database_and_confirms_no_cut_of_it() {
         let store = rtdb_unit_store::memory::writer();
-        let db = births::db_ref(Uuid::from_u128(1));
+        let db = Uuid::from_u128(1);
         let birth = births::empty();
-        put_birth_root(store.as_ref(), db.db, &birth, None).await.unwrap();
+        put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
         let roots = StoredRoots(store.as_ref());
-        assert_eq!(roots.image(&db, &birth.cut()).await.unwrap(), Some(birth.clone()));
-        assert!(!matches!(roots.read_back(db.db, birth.through, root_digest(&birth.root)).await, Ok(Some(_))));
+        let named = births::cut_of(db, &birth);
+        assert_eq!(roots.image(&named).await.unwrap(), Some(birth.clone()));
+        assert!(!matches!(roots.read_back(db, birth.through, birth.digest()).await, Ok(Some(_))));
 
-        let owner = log_address::log_ref(&db).owner;
-        let head = Head::Sealed { cut: birth.cut(), proof: DurablePoint::Empty };
-        let head = Versioned { value: head, version: HeadVersion(1), annex: bytes::Bytes::new(), owner };
-        assert_eq!(roots.image_of_head(&db, &head).await.unwrap(), Some(birth));
-        let other = SealedCut::empty(root_digest(b"other"));
-        let head = Versioned { value: Head::Sealed { cut: other, proof: DurablePoint::Empty }, ..head };
-        assert!(roots.image_of_head(&db, &head).await.unwrap_err()
-            .has_detail(public::MISSING_OBJECT));
+        let missing = RootCut { digest: root_digest(b"other"), ..named };
+        assert_eq!(roots.image(&missing).await.unwrap(), None);
+        assert!(required(&missing, None).unwrap_err().has_detail(public::MISSING_OBJECT));
     }
 
     #[tokio::test]
@@ -281,32 +255,31 @@ mod tests {
         let (units, db, store, image) = births::retirable_root(7).await;
         let roots = ParentRoots::cached();
         roots.read_objects(Arc::clone(&store)).unwrap();
-        assert_eq!(roots.image(&db, &image.cut()).await.unwrap(), Some(image.clone()));
-        for key in object_keys_at(store.as_ref(), db.db, image.through).await.unwrap() { units.retire(&key).await.unwrap(); }
-        assert_eq!(roots.image(&db, &image.cut()).await.unwrap(), Some(image.clone()));
-        assert!(!matches!(roots.read_back(db.db, image.through, root_digest(&image.root)).await, Ok(Some(_))));
+        assert_eq!(roots.image(&births::cut_of(db, &image)).await.unwrap(), Some(image.clone()));
+        for key in object_keys_at(store.as_ref(), db, image.through).await.unwrap() { units.retire(&key).await.unwrap(); }
+        assert_eq!(roots.image(&births::cut_of(db, &image)).await.unwrap(), Some(image.clone()));
+        assert!(!matches!(roots.read_back(db, image.through, image.digest()).await, Ok(Some(_))));
     }
 
     #[tokio::test]
     async fn a_read_without_a_store_or_a_permit_is_never_an_absent_root() {
-        let db = births::db_ref(Uuid::from_u128(1));
-        let cut = births::empty().cut();
-        assert_eq!(ParentRoots::cached().image(&db, &cut).await.unwrap_err().code, crate::errors::ROOT_FETCH_UNAVAILABLE);
+        let cut = births::cut_of(Uuid::from_u128(1), &births::empty());
+        assert_eq!(ParentRoots::cached().image(&cut).await.unwrap_err().code, crate::errors::ROOT_FETCH_UNAVAILABLE);
         let full = ParentRoots { reads: Semaphore::new(0), ..ParentRoots::cached() };
         full.read_objects(rtdb_unit_store::memory::writer()).unwrap();
-        assert_eq!(full.image(&db, &cut).await.unwrap_err().code, crate::errors::ROOT_FETCH_UNAVAILABLE);
+        assert_eq!(full.image(&cut).await.unwrap_err().code, crate::errors::ROOT_FETCH_UNAVAILABLE);
         assert!(full.read_objects(rtdb_unit_store::memory::writer()).is_err());
         full.reads.add_permits(1);
-        assert_eq!(full.image(&db, &cut).await.unwrap(), None);
+        assert_eq!(full.image(&cut).await.unwrap(), None);
         assert!(full.reads.try_acquire().is_some());
     }
 
     #[tokio::test]
     async fn the_least_recently_read_image_leaves_a_full_cache() {
         let image = births::empty();
-        let weight = fetch_step::cache_weight(image.root.len(), 0);
+        let weight = fetch_step::cache_weight(image.root.len(), size_of::<ColdImage>());
         let bounded = ParentRoots { cached: Mutex::new(Lru::new(2 * weight)), ..ParentRoots::cached() };
-        let key = |db| (Uuid::from_u128(db), image.cut());
+        let key = |db| births::cut_of(Uuid::from_u128(db), &image);
         bounded.insert(key(1), image.clone());
         bounded.insert(key(2), image.clone());
         assert!(bounded.remembered(&key(1)).is_some());

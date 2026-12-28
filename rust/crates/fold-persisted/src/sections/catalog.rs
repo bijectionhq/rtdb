@@ -56,7 +56,7 @@ mod encoder;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod head_wire;
-pub use cut::{BATCH_SEAL_BYTES, FlushCut};
+pub use cut::FlushCut;
 pub use encoder::FOLD_ENCODER;
 
 /// Files a flush or a compaction added to one table's catalog, with each output's catalog descriptor.
@@ -281,15 +281,16 @@ mod tests {
 
     #[test]
     fn flush_cut_matches_the_declared_schema_and_consumes_one_complete_payload() {
-        use proto::flush_cut::Tip;
-
-        fn check(cut: FlushCut, through_tx: Option<u64>, tip: Tip) {
-            let at = proto::FlushCut { through_tx, tip: None }.encoded_len();
-            let wire = proto::FlushCut { through_tx, tip: Some(tip) }.encode_to_vec();
+        fn check(cut: FlushCut, through_tx: Option<u64>, boundary_end: Option<u64>) {
+            let own = proto::FlushCut { through_tx, boundary_end: None }.encoded_len();
+            let at = if boundary_end.is_some() { own } else { 0 };
+            let wire = proto::FlushCut { through_tx, boundary_end }.encode_to_vec();
             assert_eq!(cut.encode().unwrap(), wire);
             assert_eq!(FlushCut::try_decode(&wire).unwrap(), cut);
             for end in 0..wire.len() {
-                assert!(FlushCut::try_decode(&wire[..end]).is_err());
+                // A boundary cut with a transaction starts with the bytes of an own cut.
+                let is_own = end == own && through_tx.is_some();
+                assert_eq!(FlushCut::try_decode(&wire[..end]).is_ok(), is_own);
             }
             for index in [0, at] {
                 let mut changed = wire.clone();
@@ -299,42 +300,32 @@ mod tests {
                     assert!(FlushCut::try_decode(&changed).is_err(), "replaced byte {index} with {tag}");
                 }
             }
-            for trailing in [&[0][..], &[24, 0], &[8, 1], &wire[at..]] {
+            for trailing in [&[0][..], &[24], &[8, 1], &wire[at..]] {
                 assert!(FlushCut::try_decode(&[wire.as_slice(), trailing].concat()).is_err());
             }
         }
 
         for n in [0, 1, 127, 128, 16_383, 16_384, u64::MAX] {
-            let seal = std::array::from_fn(|i| (i as u8).wrapping_add(n as u8));
-            check(FlushCut::Own { through_tx: Version(n), seal }, Some(n), Tip::Seal(seal.to_vec()));
+            check(FlushCut::Own { through_tx: Version(n) }, Some(n), None);
             for through_tx in [None, Some(0), Some(n), Some(u64::MAX)] {
                 let cut = FlushCut::Boundary { end: Lsn(n), through_tx: through_tx.map(Version) };
-                check(cut, through_tx, Tip::BoundaryEnd(n));
+                check(cut, through_tx, Some(n));
             }
         }
     }
 
     #[test]
-    fn flush_cut_refuses_noncanonical_numbers_and_inexact_seal_lengths() {
+    fn flush_cut_refuses_noncanonical_numbers_and_foreign_fields() {
         for malformed in [
             &[8, 128, 0, 24, 1][..],
             &[24, 128, 0],
             &[24, 255, 255, 255, 255, 255, 255, 255, 255, 255, 2],
             &[8, 1, 8, 1, 24, 1],
+            &[8, 1, 18, 0],
+            &[],
             &[24, 1, 8, 1],
         ] {
             assert!(FlushCut::try_decode(malformed).is_err());
-        }
-        let seal = [0; BATCH_SEAL_BYTES];
-        for length in [&[183, 1][..], &[185, 1], &[184, 129, 0]] {
-            let wire = [&[8, 0, 18][..], length, &seal].concat();
-            assert!(FlushCut::try_decode(&wire).is_err());
-        }
-        for width in [BATCH_SEAL_BYTES - 1, BATCH_SEAL_BYTES + 1] {
-            let wire = proto::FlushCut {
-                through_tx: Some(0), tip: Some(proto::flush_cut::Tip::Seal(vec![0; width])),
-            }.encode_to_vec();
-            assert!(FlushCut::try_decode(&wire).is_err());
         }
     }
 
@@ -400,13 +391,11 @@ mod tests {
         assert_eq!(Removed::try_decode(&removed.encode().unwrap()).unwrap(), removed);
         assert!(Removed::try_decode(&proto::Removed { names: vec![], table_oid: None }.encode_to_vec()).is_err());
 
-        let cut = FlushCut::Own { through_tx: Version(11), seal: [12; BATCH_SEAL_BYTES] };
+        let cut = FlushCut::Own { through_tx: Version(11) };
         assert_eq!(FlushCut::try_decode(&cut.encode().unwrap()).unwrap(), cut);
-        use proto::flush_cut::Tip;
-        assert!(FlushCut::try_decode(&proto::FlushCut { through_tx: Some(11), tip: Some(Tip::Seal(vec![12; 16])) }.encode_to_vec()).is_err());
-        assert!(FlushCut::try_decode(&proto::FlushCut { through_tx: None, tip: Some(Tip::Seal(vec![12; BATCH_SEAL_BYTES])) }.encode_to_vec()).is_err(),
+        assert_eq!(proto::FlushCut { through_tx: Some(11), boundary_end: None }.encode_to_vec(), cut.encode().unwrap());
+        assert!(FlushCut::try_decode(&proto::FlushCut { through_tx: None, boundary_end: None }.encode_to_vec()).is_err(),
             "a writer's own cut names the transaction it freezes through");
-        assert!(FlushCut::try_decode(&proto::FlushCut { through_tx: Some(11), tip: None }.encode_to_vec()).is_err());
         for boundary in [FlushCut::Boundary { end: Lsn(7), through_tx: Some(Version(6)) }, FlushCut::Boundary { end: Lsn(7), through_tx: None }] {
             assert_eq!(FlushCut::try_decode(&boundary.encode().unwrap()).unwrap(), boundary);
         }

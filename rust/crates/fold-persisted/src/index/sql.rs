@@ -718,7 +718,7 @@ mod tests {
                 generation: 1,
                 spec: SpatialSpec { encoding: TAGGED_WKB_V1.into() }.encode().unwrap(),
             };
-            assert_eq!(spatial_projection(&declaration).err().unwrap().code, invalid_record().code);
+            assert_eq!(super::super::sql_targets::spatial_projection(&declaration).err().unwrap().code, invalid_record().code);
         }
     }
 

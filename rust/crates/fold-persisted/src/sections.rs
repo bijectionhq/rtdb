@@ -15,7 +15,7 @@ mod text_erase;
 mod text_writes;
 use rtdb_storage_encoding::coord::HOME_OWNER;
 pub(crate) use catalog::opened_base;
-pub use catalog::{BATCH_SEAL_BYTES, CatalogPublish, FOLD_ENCODER, FlushCut, Removed, RootPublish, SketchesDropped};
+pub use catalog::{CatalogPublish, FOLD_ENCODER, FlushCut, Removed, RootPublish, SketchesDropped};
 pub use plain::{HistoryFloorRaised, HistoryPinRequestRefused, HistoryWindow, Punctured, RootCovered};
 pub use addresses::{KeyedRowAddress, RowAddress, RowAddresses, RowSlot};
 pub use rows::TxBatch;

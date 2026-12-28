@@ -949,7 +949,7 @@ mod tests {
                 root_publish: publish, through, last_masking: rtdb_storage_encoding::coord::Lsn(0), depth: meta.fork_depth(),
                 owed: Vec::new(),
             },
-        ).await;
+        );
         let bytes = image.object().encode().unwrap();
         crate::durable_roots::root_object(PARENT, through, 1, root.digest, &bytes).unwrap()
             .write(catalogs.store.as_ref(), bytes).await.unwrap();

@@ -1344,8 +1344,6 @@ mod tests {
 
     #[test]
     fn catalog_head_recovers_the_exact_cut_between_punctures_and_root() -> Result<()> {
-        use crate::sections::BATCH_SEAL_BYTES;
-        use proto::flush_cut::Tip;
         use rtdb_storage_encoding::coord::DatabaseId;
 
         let punctured = vec![
@@ -1362,15 +1360,14 @@ mod tests {
             reader_lease_floor: Timestamp::MIN,
             writer_history_floor: 0,
         };
-        let seal = [6; BATCH_SEAL_BYTES];
         for (cut, pending) in [
             (None, None),
             (Some(FlushCut::Boundary { end: Lsn(7), through_tx: None }),
-             Some(proto::FlushCut { through_tx: None, tip: Some(Tip::BoundaryEnd(7)) })),
+             Some(proto::FlushCut { through_tx: None, boundary_end: Some(7) })),
             (Some(FlushCut::Boundary { end: Lsn(7), through_tx: Some(Version(0)) }),
-             Some(proto::FlushCut { through_tx: Some(0), tip: Some(Tip::BoundaryEnd(7)) })),
-            (Some(FlushCut::Own { through_tx: Version(u64::MAX), seal }),
-             Some(proto::FlushCut { through_tx: Some(u64::MAX), tip: Some(Tip::Seal(seal.to_vec())) })),
+             Some(proto::FlushCut { through_tx: Some(0), boundary_end: Some(7) })),
+            (Some(FlushCut::Own { through_tx: Version(u64::MAX) }),
+             Some(proto::FlushCut { through_tx: Some(u64::MAX), boundary_end: None })),
         ] {
             let head = CatalogHead {
                 punctured: punctured.clone(), pending_flush_cut: cut, last_root_publish: Some(root.clone()),

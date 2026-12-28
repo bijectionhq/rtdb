@@ -3,11 +3,11 @@
 //! A root passes through four stages, and each has its own evidence:
 //! - written: an object lies under the root's key ([`put_root`]), and its register held the root before ([`StagedRoot`]);
 //! - verified: the bytes read back name their own position and root digest;
-//! - certified: the `Checkpoint` beside them verifies, so a quorum holds the history it covers (Logkeeper's judgment);
-//! - published: the retained projection names the covered identity ([`PublishedCheckpoint`]).
-//!   The epoch-fenced projection comes from applied coverage or an owned seal.
+//! - certified: the log acknowledged every record that the root folds ([`CertifiedRoot`]);
+//! - published: the retained projection names the covered identity ([`PublishedCut`]).
+//!   The epoch-fenced projection comes from applied coverage or an installed root.
 //!
-//! No stage implies the next. Logkeeper sees the first three and cannot see the fourth.
+//! No stage implies the next, and the log sees none but the position and digest that a trim or a park names.
 
 mod certified;
 mod files;
@@ -17,16 +17,15 @@ mod published;
 mod stored;
 pub use certified::CertifiedRoot;
 pub use files::{FileRecords, InStore, Output};
-pub use published::PublishedCheckpoint;
+pub use published::PublishedCut;
 pub use stored::{Claim, PublishableNow, Stored, claim_outlasts};
 
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_log::RootBasis;
 use rtdb_catalog::publish::RootPublish;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkedObject, RegisteredRoot, StagedRoot};
 use rtdb_reclaim_ledger::errors::ROOT_RELEASED;
 use super::root_evidence::{can_put, same_root};
-use super::root_identity::parked_checkpoint;
+use super::root_identity::parked_cut;
 use super::{ColdImage, ColdRoot, malformed};
 #[cfg(any(test, feature = "test-support"))]
 use super::RootRef;
@@ -34,8 +33,8 @@ use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 /// Writes a root object at the cut of `certified`, named for the writer epoch of `staged`, before the `RootPublish` that
-/// names it, so a published root always has its object and its checkpoint. The two arguments are what a put rests on: the
-/// register held the root before, and the checkpoint certifies the records its image folds. A caller without either has no
+/// names it, so a published root always has its object. The two arguments are what a put rests on: the
+/// register held the root before, and the log acknowledged the records its image folds. A caller without either has no
 /// value to pass.
 ///
 /// The object is tagged for the writer epoch first: once its root is registered as published, collection retires it by
@@ -57,30 +56,25 @@ pub async fn put_root(
     Ok(stored::stored(certified.root().root_publish.clone(), claim))
 }
 
-/// [`put_root`] for a test that registers nothing and whose image took no record.
+/// [`put_root`] for a test that registers nothing and has no log.
 #[cfg(any(test, feature = "test-support"))]
 pub async fn put_unstaged_root(
-    store: &UnitStore, db: Uuid, epoch: u64, root: &RootRef, checkpoint: rtdb_log::physical::Checkpoint,
+    store: &UnitStore, db: Uuid, epoch: u64, root: &RootRef,
 ) -> Result<Stored<RootPublish>> {
-    let certified = CertifiedRoot::of(root.clone(), checkpoint, rtdb_log::segment_log::ImageEnd::Opened)?
-        .ok_or_else(|| malformed("an image that took no record is admitted by every checkpoint"))?;
+    let certified = CertifiedRoot::fixture(db, root.clone())?;
     put_root(store, &StagedRoot::fixture(db, epoch, certified.identity()), &certified, 0).await
 }
 
-/// Writes the root object that a park is about to name, on the checkpoint of the parker's own fence or of its live writer.
-/// It precedes the seal: a head holds the digest of its root alone, and the seal takes only a root that was read back
-/// ([`rtdb_log::ProvenRoot`]). An object whose seal never landed leaves with the upload tag of `epoch`.
+/// Writes the root object that a park is about to name.
+/// It precedes the park: the log holds the digest of a root alone, so a park over an object that is not stored could not be
+/// opened again. An object whose park never landed leaves with the upload tag of `epoch`.
 pub async fn put_cold(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<ParkedObject> {
-    let direct = match &image.basis {
-        RootBasis::Checkpoint(checkpoint) => Some(checkpoint.as_ref()),
-        RootBasis::Empty | RootBasis::Fork { .. } | RootBasis::Lost { .. } => None,
-    };
-    let Some(checkpoint) = parked_checkpoint(direct, matches!(image.decode()?, ColdRoot::Root(_))) else {
-        return Err(malformed("a parked root object requires a Checkpoint basis"));
+    let Some(cut) = parked_cut(image.basis.own(), matches!(image.decode()?, ColdRoot::Root(_))) else {
+        return Err(malformed("a parked root is a root that the database cut itself"));
     };
     image.require_owner(db)?;
     let (object, bytes) = image.named_object(db, Some(epoch))?;
-    CollectionRecords::new(store).store_parked(db, epoch, checkpoint, &object, bytes).await
+    CollectionRecords::new(store).store_parked(db, epoch, cut.through, cut.digest, &object, bytes).await
 }
 
 /// The object is written only while the register holds `held` under no later epoch. The claim comes first, so a collector

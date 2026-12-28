@@ -336,7 +336,7 @@ mod tests {
 
         let changed = IndexDeclaration { columns: vec!["title".into()], ..declaration.clone() };
         let key = || (declaration.table.clone(), declaration.name.clone());
-        let edits = |tx: &crate::live::TransactionBuffer<_>| tx.stage().unwrap().index_changes().iter().map(|(_, change)| match change {
+        let edits = |tx: &crate::live::TransactionBuffer<_>| tx.materialize().unwrap().index_changes().iter().map(|(_, change)| match change {
             crate::live::SqlIndexEdit::Install(declaration) => declaration.columns.join(","),
             crate::live::SqlIndexEdit::Drop => "drop".to_owned(),
         }).collect::<Vec<_>>();

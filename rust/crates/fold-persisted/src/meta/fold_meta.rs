@@ -1391,7 +1391,7 @@ mod tests {
             Timestamp(10),
         )?;
         let size = crate::census::RowSize { key_bytes: 3, value_bytes: 5, index_bytes: 0 };
-        meta.census_fold_mut().put((Iid::MIN, Iid([1; 16])), &rtdb_storage_encoding::id::TableRef::new("app", "rows"), b"row", Timestamp(10), Interval::new(Timestamp(10), Timestamp(15))?, size)?;
+        meta.census_fold_mut().put((Iid::MIN, Iid([1; 16])), Timestamp(10), Interval::new(Timestamp(10), Timestamp(15))?, size)?;
 
         // Bitemporal cut advances past valid_to while keeper census_moment stays at 10 (e.g., same keeper microsecond).
         let next = meta.advance_at(

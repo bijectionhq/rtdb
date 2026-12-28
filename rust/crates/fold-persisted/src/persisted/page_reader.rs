@@ -3135,7 +3135,7 @@ pub(in crate::persisted) mod zone_map_tests {
             // Every ground-truth matching row MUST appear in `pruned_iids`.
             for (idx, evs) in page_events.iter().enumerate() {
                 let ev = &evs[0];
-                let valid_ok = q_range.intersects(ev.valid_time.lower().0, ev.valid_time.upper().0);
+                let valid_ok = (q_range.from < ev.valid_time.upper().0 && ev.valid_time.lower().0 < q_range.to);
                 let label_ok = chosen_labels.contains(&all_labels[idx]);
                 let unit_open = !closed_u.contains(&all_units[idx]);
                 if valid_ok && label_ok && unit_open {

@@ -13,7 +13,8 @@ use vstd::prelude::*;
 
 /// Format 1 framed root objects whose names left out the catalog and birth objects that ended with no digest.
 /// Format 2 wrote the basis in Logkeeper's form, with a masking position on each checkpoint and a cap on a fork.
-pub(super) const FORMAT: u8 = 3;
+/// Format 3 wrote Logkeeper's checkpoint as the basis.
+pub(super) const FORMAT: u8 = 4;
 
 /// Why bytes are no root object.
 #[derive(Clone, Copy)]

@@ -47,9 +47,9 @@ rtdb-fold-core.workspace = true
 rtdb-cow-tree.workspace = true
 rtdb-erase-ledger.workspace = true
 arrow-buffer.workspace = true
-rtdb-keys.workspace = true
+rtdb-keys = { workspace = true, features = ["key-home"] }
 rtdb-scratch.workspace = true
-rtdb-unit-store = { workspace = true, features = ["arrow"] }
+rtdb-unit-store = { workspace = true, features = ["arrow", "key-home"] }
 tokio-util.workspace = true
 rtdb-store.workspace = true
 arrow-schema.workspace = true
@@ -61,6 +61,7 @@ rtdb-columnar.workspace = true
 parking_lot.workspace = true
 async-trait.workspace = true
 uuid.workspace = true
+zeroize.workspace = true
 imbl.workspace = true
 bytes.workspace = true
 sha2.workspace = true
@@ -83,7 +84,8 @@ sha2.workspace = true
 
 [dev-dependencies]
 rtdb-fold-persisted = { path = ".", features = ["parquet"] }
-rtdb-effects = { workspace = true, features = ["deterministic"] }
+rtdb-effects = { workspace = true, features = ["deterministic", "host"] }
+rtdb-local-log = { workspace = true, features = ["sim"] }
 rtdb-recovery-proof.workspace = true
 rtdb-observe.workspace = true
 rtdb-catalog = { workspace = true, features = ["test-support"] }

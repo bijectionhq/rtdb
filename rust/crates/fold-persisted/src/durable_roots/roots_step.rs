@@ -192,10 +192,9 @@ pub enum RootKindTag {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum BasisKindTag {
-    Checkpoint,
+    Own,
     Empty,
     Fork,
-    Other,
 }
 
 /// Decision for pairing a `ColdRoot` with its `RootBasis`.
@@ -203,17 +202,17 @@ pub enum BasisKindTag {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum CutBasisDecision {
-    OwnedCheckpoint,
+    OwnedCut,
     EmptyBirth,
     ForkBirth,
-    OwnedNeedsCheckpoint,
+    OwnedNeedsCut,
     BirthBasisMismatch,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is OwnedCheckpoint <==> root_kind is Own && basis_kind is Checkpoint,
-        out is OwnedNeedsCheckpoint <==> root_kind is Own && !(basis_kind is Checkpoint),
+        out is OwnedCut <==> root_kind is Own && basis_kind is Own,
+        out is OwnedNeedsCut <==> root_kind is Own && !(basis_kind is Own),
         out is EmptyBirth <==> (root_kind is Empty || root_kind is Imported) && basis_kind is Empty,
         out is ForkBirth <==> root_kind is Fork && basis_kind is Fork,
         out is BirthBasisMismatch <==>
@@ -223,8 +222,8 @@ pub enum CutBasisDecision {
 ))]
 pub fn cut_basis_kind(root_kind: RootKindTag, basis_kind: BasisKindTag) -> CutBasisDecision {
     match (root_kind, basis_kind) {
-        (RootKindTag::Own, BasisKindTag::Checkpoint) => CutBasisDecision::OwnedCheckpoint,
-        (RootKindTag::Own, _) => CutBasisDecision::OwnedNeedsCheckpoint,
+        (RootKindTag::Own, BasisKindTag::Own) => CutBasisDecision::OwnedCut,
+        (RootKindTag::Own, _) => CutBasisDecision::OwnedNeedsCut,
         (RootKindTag::Empty | RootKindTag::Imported, BasisKindTag::Empty) => CutBasisDecision::EmptyBirth,
         (RootKindTag::Fork, BasisKindTag::Fork) => CutBasisDecision::ForkBirth,
         _ => CutBasisDecision::BirthBasisMismatch,
@@ -237,26 +236,26 @@ pub fn cut_basis_kind(root_kind: RootKindTag, basis_kind: BasisKindTag) -> CutBa
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ParkedCheck {
     Valid,
-    NeedsCheckpoint,
+    NeedsOwnCut,
     NotPublication,
     PositionMismatch,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is NeedsCheckpoint <==> !is_checkpoint_basis,
-        out is NotPublication <==> is_checkpoint_basis && !is_own_root,
-        out is PositionMismatch <==> is_checkpoint_basis && is_own_root && publish_through != image_through,
-        out is Valid <==> is_checkpoint_basis && is_own_root && publish_through == image_through,
+        out is NeedsOwnCut <==> !is_own_basis,
+        out is NotPublication <==> is_own_basis && !is_own_root,
+        out is PositionMismatch <==> is_own_basis && is_own_root && publish_through != image_through,
+        out is Valid <==> is_own_basis && is_own_root && publish_through == image_through,
 ))]
 pub fn parked_publication_valid(
-    is_checkpoint_basis: bool,
+    is_own_basis: bool,
     is_own_root: bool,
     publish_through: u64,
     image_through: u64,
 ) -> ParkedCheck {
-    if !is_checkpoint_basis {
-        ParkedCheck::NeedsCheckpoint
+    if !is_own_basis {
+        ParkedCheck::NeedsOwnCut
     } else if !is_own_root {
         ParkedCheck::NotPublication
     } else if publish_through != image_through {

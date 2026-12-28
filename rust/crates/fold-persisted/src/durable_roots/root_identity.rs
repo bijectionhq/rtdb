@@ -1,6 +1,6 @@
-//! Whether an image is the root that a name, a register or a checkpoint means.
+//! Whether an image is the root that a name, a register or a cut means.
 //!
-//! Several roots of a database can lie at one position, from several writers or under several checkpoints, and a copied or
+//! Several roots of a database can lie at one position, from several writers, and a copied or
 //! misplaced object decodes like any other. So each reader compares the database, the position and the catalog before it takes
 //! an image. The Verus area `root_identity` mounts this file.
 
@@ -10,14 +10,14 @@ use super::root_evidence::{Identity, same_root};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Whether an image rests on a checkpoint of the database `db`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (checkpoint_of == Some(db))))]
-pub(super) fn owned_by(db: u128, checkpoint_of: Option<u128>) -> bool {
-    match checkpoint_of { Some(owner) => owner == db, None => false }
+/// Whether an image rests on a cut of the database `db`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (cut_of_basis == Some(db))))]
+pub(super) fn owned_by(db: u128, cut_of_basis: Option<u128>) -> bool {
+    match cut_of_basis { Some(owner) => owner == db, None => false }
 }
 
-/// A seal names exact bytes for the lookup.
-/// Keep the publication predicate for a second check whenever the seal displaced it.
+/// The register can name exact bytes for the lookup.
+/// Keep the publication predicate for a second check whenever that digest displaced it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match seal { Some(object) => (object, Some(published)), None => (published, None) },
 ))]
@@ -28,15 +28,15 @@ pub(super) fn publication_checks<N>(published: N, seal: Option<N>) -> (N, Option
     }
 }
 
-/// A parked image must decode as a Home root on a direct checkpoint basis.
+/// A parked image must decode as a Home root on a cut of its own.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if home_root { direct } else { None }))]
-pub(super) fn parked_checkpoint<C>(direct: Option<C>, home_root: bool) -> Option<C> {
+pub(super) fn parked_cut<C>(direct: Option<C>, home_root: bool) -> Option<C> {
     if home_root { direct } else { None }
 }
 
-/// Whether a checkpoint ends the root of `db` at `at`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (checkpoint_of == db && through == at)))]
-pub(super) fn ends_at(db: u128, at: u64, checkpoint_of: u128, through: u64) -> bool { checkpoint_of == db && through == at }
+/// Whether a cut is the one of `db` at `at`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (cut_of_basis == db && through == at)))]
+pub(super) fn ends_at(db: u128, at: u64, cut_of_basis: u128, through: u64) -> bool { cut_of_basis == db && through == at }
 
 /// Whether the catalog `named` by an image that ends at `through` is the `wanted` one. The two positions are stated apart, and
 /// an image whose records end elsewhere is another root.
@@ -85,7 +85,7 @@ pub(super) fn pins(edge: Option<(bool, bool)>) -> bool {
 /// What a stored root object holds, against its key.
 pub(super) enum Held {
     /// A root that the database cut. `named` says that the key has the names of its catalog and bytes, `owned` that its
-    /// checkpoint is one of the database.
+    /// cut is one of the database.
     Own { named: bool, owned: bool },
     Birth,
 }
@@ -158,17 +158,17 @@ impl Import {
     }
 }
 
-/// Why a root and its checkpoint can't be put together.
+/// Why a root and its cut can't be put together.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Uncertified {
-    /// The checkpoint names other bytes.
+    /// The cut names other bytes.
     Foreign,
     /// The bytes read back as another root.
     Unreadable,
 }
 
-/// Whether a root may be put under its checkpoint.
+/// Whether a root may be put under its cut.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is None <==> names_bytes && reads_back,
     out is Some ==> (out->0 is Unreadable <==> names_bytes),
@@ -210,12 +210,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_seal_keeps_the_publication_check_and_a_park_needs_both_inputs() {
+    fn an_object_digest_keeps_the_publication_check_and_a_park_needs_both_inputs() {
         assert_eq!(publication_checks(7, None), (7, None));
         assert_eq!(publication_checks(7, Some(11)), (11, Some(7)));
-        assert_eq!(parked_checkpoint(Some(7), true), Some(7));
-        assert_eq!(parked_checkpoint(Some(7), false), None);
-        assert_eq!(parked_checkpoint(None::<u64>, true), None);
+        assert_eq!(parked_cut(Some(7), true), Some(7));
+        assert_eq!(parked_cut(Some(7), false), None);
+        assert_eq!(parked_cut(None::<u64>, true), None);
     }
 
     #[test]

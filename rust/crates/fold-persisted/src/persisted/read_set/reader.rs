@@ -2835,7 +2835,7 @@ mod batch_tests {
                     for ev in events {
                         let (lo, hi) = (ev.valid_time.lower().0, ev.valid_time.upper().0);
                         matching.extend(covered.uncovered(lo, hi).into_iter()
-                            .filter(|&(from, to)| valid_range.is_none_or(|vr| vr.intersects(from, to)))
+                            .filter(|&(from, to)| valid_range.is_none_or(|vr| vr.from < to && from < vr.to))
                             .map(|(from, to)| (from, to, ev.header().op)));
                         covered.cover(lo, hi);
                     }

@@ -59,7 +59,7 @@ fn vector_projection(declaration: &IndexDeclaration) -> Result<Kind> {
     })
 }
 
-fn spatial_projection(declaration: &IndexDeclaration) -> Result<Kind> {
+pub(super) fn spatial_projection(declaration: &IndexDeclaration) -> Result<Kind> {
     SpatialSpec::validate_partition_columns(&declaration.partition_columns)?;
     SpatialSpec::decode(&declaration.spec)?;
     let [column] = declaration.columns.as_slice() else { return Err(invalid_record()); };
