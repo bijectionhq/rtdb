@@ -40,14 +40,15 @@ pub(super) fn origin(database: u128, child: u128, created: Option<u64>, empty: b
 }
 
 /// The index that selects the physical member also selects its evidence.
+/// A receipt names every tag of its batch, so the batch limit of 4096 records bounds it.
 /// Decode only for this batch's segment. Hand the exact decoded opening to
 /// the inclusion check only if its header reproduces all the supplied bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        segment == batch && tags@.len() <= 64 ==> decode.requires((header, index)),
+        segment == batch && tags@.len() <= 4096 ==> decode.requires((header, index)),
         forall |opening: H, at: u64| verify.requires((opening, at, index, tags)),
     ensures
-        if segment != batch || tags@.len() > 64 {
+        if segment != batch || tags@.len() > 4096 {
             out == Err(seal)
         } else {
             exists |d: Option<(H, Vec<u8>, Option<u64>)>| #[trigger] decode.ensures((header, index), d) &&
@@ -66,7 +67,7 @@ pub(crate) fn open_receipt<H, R, E>(
     decode: impl FnOnce(&[u8], u64) -> Option<(H, Vec<u8>, Option<u64>)>,
     verify: impl FnOnce(H, u64, u64, &[[u8; 32]]) -> Result<R, E>,
 ) -> Result<R, E> {
-    if segment != batch || tags.len() > u64::BITS as usize {
+    if segment != batch || tags.len() > 4096 {
         return Err(seal);
     }
     let decoded = decode(header, index);

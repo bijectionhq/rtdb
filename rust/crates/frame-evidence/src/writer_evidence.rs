@@ -1,6 +1,6 @@
 //! Shared checks of a writer's segment, signed batches, and frame openings.
 
-use {logkeeper_contract::{BatchSeal, Digest32, Lsn, Replication, SegmentId, chain_base}, logkeeper_proto::SegmentGenesis};
+use {logkeeper_contract::{BatchSeal, Digest32, Lsn, MAX_APPEND_RECORDS, Replication, SegmentId, chain_base}, logkeeper_proto::SegmentGenesis};
 
 use crate::{certificate::{Invalid, OpenedFrame}, frame_facts::VerifiedOpening, frame_header::{FrameHeader, FrameOpening, open_receipt}};
 
@@ -12,6 +12,9 @@ pub fn segment_genesis_digest(genesis: &[u8]) -> Digest32 {
     hash.finalize().into()
 }
 
+// `frame_header::placement::open_receipt` states the batch limit as a number, because its proof mounts that file alone.
+const _: () = assert!(MAX_APPEND_RECORDS == 4096);
+
 /// Where a frame sits in its batch, beside every tag that the batch's seal folds. Logkeeper signs one sequential digest of
 /// a batch's tags and keeps no inclusion path, so a frame opens against its seal only with all the tags of its batch.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,6 +24,16 @@ pub struct BatchOpening {
 }
 
 impl BatchOpening {
+    /// The opening of the only frame of its batch.
+    pub fn alone(tag: Digest32) -> Self { Self { index: 0, tags: vec![tag] } }
+
+    /// The fields of wire evidence. Refuses more tags than one batch can hold. Decoding verifies nothing.
+    pub fn decode<S: AsRef<[u8]>>(index: u64, tags: &[S]) -> Result<Self, Invalid> {
+        if tags.len() > MAX_APPEND_RECORDS { return Err(Invalid::Malformed); }
+        let tags = tags.iter().map(|tag| tag.as_ref().try_into().map_err(|_| Invalid::Malformed)).collect::<Result<_, _>>()?;
+        Ok(Self { index, tags })
+    }
+
     /// Whether `commitment` is the tag at this index and the tags fold to the seal's batch digest. The caller
     /// authenticates the seal and binds the position separately.
     pub fn opens(&self, seal: &BatchSeal, commitment: &Digest32) -> bool {
@@ -205,5 +218,18 @@ impl VerifiedBatch {
         let mut bytes = Vec::new();
         self.seal.seal().put(&mut bytes);
         bytes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_batch_opening_keeps_whole_tags_and_the_batch_limit() {
+        assert_eq!(BatchOpening::decode(0, &[[7; 32]]), Ok(BatchOpening::alone([7; 32])));
+        assert_eq!(BatchOpening::decode(0, &[&[7; 31][..]]), Err(Invalid::Malformed));
+        assert!(BatchOpening::decode(0, &vec![[7; 32]; MAX_APPEND_RECORDS]).is_ok());
+        assert_eq!(BatchOpening::decode(0, &vec![[7; 32]; MAX_APPEND_RECORDS + 1]), Err(Invalid::Malformed));
     }
 }

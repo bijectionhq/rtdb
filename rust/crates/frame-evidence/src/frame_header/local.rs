@@ -430,6 +430,7 @@ pub(super) fn read(bytes: &[u8]) -> LocalRead {
 mod tests {
     use super::*;
     use crate::frame_header::FrameHeader;
+    use rtdb_storage_encoding::coord;
     use rtdb_value::codec::image;
 
     const KINDS: [DecisionKind; 6] = [
@@ -475,10 +476,10 @@ mod tests {
         for (at, version, offset) in [(1, 0, -1), (9, 2, -7), (5, 5, 0), (3, 8, 5), (1 << 63, 0, i64::MIN)] {
             let header = header(at, version, 1, LocalPlace::Decision(DecisionKind::Register)).unwrap();
             assert_eq!(header.coordinates().offset, offset);
-            assert_eq!(header.coordinates().version(Lsn(at)).unwrap(), Version(version));
+            assert_eq!(header.coordinates().version(coord::Lsn(at)).unwrap(), Version(version));
         }
         let last = header(0, i64::MAX as u64, u32::MAX, LocalPlace::Opening).unwrap();
-        assert_eq!(last.coordinates().lsn(Version(i64::MAX as u64)), Some(Lsn(0)));
+        assert_eq!(last.coordinates().lsn(Version(i64::MAX as u64)), Some(coord::Lsn(0)));
         assert_eq!(last.ordinal(), u32::MAX);
         assert_eq!(last.segment(), SegmentId(9));
         assert_eq!(last.place(), LocalPlace::Opening);

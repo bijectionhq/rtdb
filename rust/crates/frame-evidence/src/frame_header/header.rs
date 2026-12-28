@@ -9,7 +9,8 @@
 
 use std::collections::BTreeMap;
 
-use {rtdb_domain::lapse::ClockBounds, logkeeper_contract::{Lsn, SegmentHeader, SegmentId}};
+use {rtdb_domain::lapse::ClockBounds, logkeeper_contract::{SegmentHeader, SegmentId}};
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{commitment::{self, Commitment}, coordinates::{FrameAddress, FrameCoordinates}, idle::IdleRound, local::LocalHeader};
@@ -299,7 +300,7 @@ impl FrameHeader {
     ))]
     pub fn address(&self, at: Lsn) -> Result<FrameAddress> {
         match self.coordinates() {
-            Ok(coordinates) => coordinates.address(rtdb_storage_encoding::coord::Lsn(at.0)),
+            Ok(coordinates) => coordinates.address(at),
             Err(refusal) => Err(refusal),
         }
     }

@@ -579,7 +579,7 @@ mod tests {
         let root = batch_digest(at, [commit].into_iter()).unwrap();
         let chain = chain_base(genesis.id());
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(version - 1), chain, chain, root, at);
-        let path = crate::writer_evidence::BatchOpening { index: 0, tags: vec![commit] };
+        let path = crate::writer_evidence::BatchOpening::alone(commit);
         SealedFrame { genesis, seal, opening, path }
     }
 
@@ -864,7 +864,7 @@ mod tests {
         let (segment, chain) = (frame.genesis.id(), [0x5c; 32]);
         let fenced = |id: u8| SignedPosition::sign(
             &keeper(id), StoreIncarnation::volatile(KeeperId(u128::from(id))), segment, PositionState::Fenced, Lsn(through), chain,
-            100_000, ClockBounds::DEFAULT, ZERO_NONCE,
+            100_000, crate::frame_header::keeper_bounds(ClockBounds::DEFAULT), ZERO_NONCE,
         ).unwrap();
         let checkpoint = Checkpoint {
             log_ref: frame.genesis.log_ref.clone(), through: Lsn(through), chain, opaque_root_digest: NO_ROOT,

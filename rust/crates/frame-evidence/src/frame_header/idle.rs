@@ -59,7 +59,7 @@ impl RoundJudge<'_> {
 }
 
 /// Logkeeper's form of an RTDB clock policy, which its stamp checks take.
-pub(super) fn keeper_bounds(bounds: ClockBounds) -> logkeeper_law::ClockBounds {
+pub(crate) fn keeper_bounds(bounds: ClockBounds) -> logkeeper_law::ClockBounds {
     logkeeper_law::ClockBounds { max_behind_us: bounds.max_behind_us, max_ahead_us: bounds.max_ahead_us, max_rate_ppm: bounds.max_rate_ppm }
 }
 

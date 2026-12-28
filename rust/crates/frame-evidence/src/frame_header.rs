@@ -154,6 +154,8 @@ mod opening;
 mod split_history;
 mod wire;
 pub use idle::{IdleRound, RoundJudge};
+#[cfg(test)]
+pub(crate) use idle::keeper_bounds;
 pub use opening::FrameOpening;
 pub use split_history::{IdleRefusal, SplitHistory, split_history};
 
@@ -376,7 +378,7 @@ mod tests {
     use super::*;
     use rtdb_history::lineage::{ForkOrigin, ForkPoint, ForkedBirth, LossStart};
     use super::layout::{CONTINUING, CONTROL_MARK, CONTROL_XACT, GENESIS, HEADER_VERSION, OFFSET, PLACED_CONTINUING};
-    use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut, Version, WriterEpoch};
+    use rtdb_storage_encoding::coord::{Cut, DatabaseId, Lsn, TimedCut, Version, WriterEpoch};
     use uuid::Uuid;
 
     fn created() -> Birth {
@@ -591,10 +593,11 @@ mod tests {
 
     fn verified_test_opening(mut header: FrameHeader, at: Lsn) -> crate::frame_facts::VerifiedOpening {
         use {logkeeper_contract::{
-    ClusterId, LogId, LogRef, ScopeId, KeeperId, LOG_FORMAT, Member, NodeId, GroupId, OwnerGroup, Signer, Zone,
+    ClusterId, LogId, LogRef, Lsn as Physical, ScopeId, KeeperId, LOG_FORMAT, Member, NodeId, GroupId, OwnerGroup, Signer, Zone,
     chain_base, batch_digest,
 }, logkeeper_proto::Predecessor};
 
+        let at = Physical(at.0);
         let signer = Signer::from_seed(&[1; 32]);
         let genesis = SegmentGenesis {
             writer_binding: logkeeper_contract::IdentitySignature::new(logkeeper_contract::SignerCredential::CertChain(Vec::new()), logkeeper_contract::ED25519, Vec::new()).unwrap(),
@@ -604,11 +607,11 @@ mod tests {
             writer: [1; 32],
             writer_node: NodeId(1),
             segment_key: signer.public_key(),
-            base: Lsn(1),
+            base: Physical(1),
             predecessor: Predecessor::Empty { opaque_root_digest: [0x11; 32] },
             members: (1..=3).map(|n| Member { keeper: KeeperId(n), zone: Zone::new(format!("euw1-az{n}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(n)) }).collect(),
             nonce: 1,
-            last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
+            last_allowed: Physical(logkeeper_contract::MAX_SEGMENT_RECORDS),
         };
         let FrameHeader::Continuing(next) = &mut header else { unreachable!() };
         next.segment = genesis.id();
@@ -616,8 +619,8 @@ mod tests {
         let commit = opening.commitment().unwrap();
         let root = batch_digest(at, [commit].into_iter()).unwrap();
         let chain = chain_base(genesis.id());
-        let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(at.0 - 1), chain, chain, root, at);
-        let path = crate::writer_evidence::BatchOpening { index: 0, tags: vec![commit] };
+        let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Physical(at.0 - 1), chain, chain, root, at);
+        let path = crate::writer_evidence::BatchOpening::alone(commit);
         crate::frame_facts::VerifiedOpening::verify(at, opening, &genesis, &seal, &path, logkeeper_contract::Replication::Standard).unwrap()
     }
 

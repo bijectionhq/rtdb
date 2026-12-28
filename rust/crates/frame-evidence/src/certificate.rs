@@ -257,9 +257,7 @@ fn decode_opening<S: AsRef<[u8]>>(
 ) -> Result<(FrameOpening, BatchOpening), Invalid> {
     let header = decode(header).map_err(|_| Invalid::Malformed)?;
     let record_leaf = record_leaf.try_into().map_err(|_| Invalid::Malformed)?;
-    let tags = tags.iter().map(|sibling| sibling.as_ref().try_into().map_err(|_| Invalid::Malformed))
-        .collect::<Result<Vec<[u8; 32]>, _>>()?;
-    Ok((FrameOpening { header, record_leaf }, BatchOpening { index: batch_index, tags }))
+    Ok((FrameOpening { header, record_leaf }, BatchOpening::decode(batch_index, tags)?))
 }
 
 /// Refuses a segment that another replication policy than that of `trust` wrote. Whoever goes on to call it invalid asks this
@@ -657,13 +655,14 @@ mod tests {
     use {logkeeper_contract::{
     BatchSeal, Caller, Checkpoint, CheckpointEvidence, ClusterId, FenceCertificate, LogId, LogRef, ScopeId, ED25519,
     IdentitySignature, IdentitySigner, EvidenceVerifier, IdentityVerifier, KeeperId, LOG_FORMAT, Lsn, Member, NodeId,
-    BatchOpening, GroupId, OwnerGroup, PositionState, Replication, SegmentHeader, SegmentId, SignKind, SignedPosition,
+    GroupId, OwnerGroup, PositionState, Replication, SegmentHeader, SegmentId, SignKind, SignedPosition,
     Signer, ZERO_NONCE, Zone, batch_digest, verify_signature,
 }, rtdb_domain::lapse::ClockBounds, logkeeper_proto::{Predecessor, SegmentGenesis, Stamps}};
     use rtdb_domain::cell::CellRange;
     use rtdb_storage_encoding::coord::{HOME_OWNER, Lsn as HomeLsn, Version};
     use rtdb_value::timestamp::Timestamp;
 
+    use crate::writer_evidence::BatchOpening;
     use super::{
         CertifiedSegment, ClientState, CutEvidence, Invalid, ReadKind, SealedFrame, Selection, SingleLogTimeWitness,
         Verdict, judge, single_log, verify_single_log_owner_cut,
@@ -749,7 +748,7 @@ mod tests {
                 accepted,
                 chain,
                 at_us,
-                clock_bounds,
+                crate::frame_header::keeper_bounds(clock_bounds),
                 nonce,
             )
             .expect("valid Ed25519 SignedPosition")
@@ -900,7 +899,7 @@ mod tests {
             genesis: genesis.clone(),
             seal,
             opening,
-            path: BatchOpening { index: 0, tags: Vec::new() },
+            path: BatchOpening::alone(commitment),
         }
     }
 
@@ -1657,7 +1656,7 @@ mod tests {
         //    even when ContinuingTime::Idle is adjusted to match the forged tighter bounds.
         let mut tampered_bounds_round = fresh_round(&verifier, seg, at, Lsn(4), nonce, [(20_000_000, wide_bounds()); 3]);
         for stamp in &mut tampered_bounds_round.stamps.stamps {
-            stamp.clock_bounds = ClockBounds::DEFAULT;
+            stamp.clock_bounds = crate::frame_header::keeper_bounds(ClockBounds::DEFAULT);
         }
         let frame = seal_frame(&genesis, &seg_signer, at, idle_header(seg, Timestamp(18_500_000), vec![tampered_bounds_round], BTreeMap::new()));
         assert_eq!(check(&frame, &verifier), Err(Invalid::Judge), "forged post-signature ClockBounds must fail Ed25519 verification");
@@ -1712,18 +1711,18 @@ mod tests {
             let root = batch_digest(at, std::iter::once(opening.commitment().unwrap())).unwrap();
             let seal = BatchSeal::sign_batch(&signer, segment, at, Lsn(at.0 - 1), previous, [at.0 as u8; 32], root, at);
             previous = seal.chain;
-            let path = BatchOpening { index: 0, tags: Vec::new() };
+            let path = BatchOpening::alone(opening.commitment().unwrap());
             let frame = SealedFrame { genesis: genesis.clone(), seal, opening, path };
             let mut bytes = Vec::new();
             frame.seal.put(&mut bytes);
             let batch = writer.verify_exact(at.0, &bytes).unwrap();
             let encoded = frame.opening.header.encode().unwrap();
             let leaf = frame.opening.record_leaf;
-            let opened = writer.open_frame(&batch, &encoded, leaf, 0, &[]).unwrap();
+            let opened = writer.open_frame(&batch, &encoded, leaf, 0, &frame.path.tags).unwrap();
             assert_eq!((opened.database, opened.at, opened.version), (database, at.0, version));
             assert_eq!(opened.header, frame.opening.header);
             use crate::historical_cut::{Frame, ReceiptAt};
-            let receipt = Frame { segment: &writer, batch: &batch, header: &encoded, record_leaf: leaf, index: 0, tags: &[] };
+            let receipt = Frame { segment: &writer, batch: &batch, header: &encoded, record_leaf: leaf, index: 0, tags: &frame.path.tags };
             assert_eq!(receipt.receipt(ReceiptAt::Version(version)).unwrap(), opened);
             assert_eq!(receipt.receipt(ReceiptAt::Position(at.0)).unwrap(), opened);
             assert!(receipt.receipt(ReceiptAt::Version(version - 1)).is_err());
