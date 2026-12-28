@@ -30,6 +30,7 @@
     "rust/crates/fold-persisted/src/head.rs"
   ],
   "required_functions": {
+    "proof::laws::a_captured_head_resumes_right_above_itself": "verification/verus/segment_boundary/laws.rs",
     "proof::position::TxId::from_version": "rust/crates/storage-encoding/src/position/key.rs",
     "proof::position::TransactionKey::from_version": "rust/crates/storage-encoding/src/position/key.rs",
     "proof::laws::transaction_key": "verification/verus/segment_boundary/laws.rs",
@@ -149,6 +150,23 @@
     "proof::laws::a_group_continues_the_line": "verification/verus/segment_boundary/laws.rs"
   },
   "controls": {
+    "capture_contract_without_row": {
+      "defect": "The capture's contract forgets that the row cut lies at or below the captured position, so a durable decision beyond the head is not excluded.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "find": "o.basis() == applied(at, cut) && self.row().0 <= at.0,",
+          "replace": "o.basis() == applied(at, cut),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "a_captured_head_resumes_right_above_itself",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_stamped_group_is_refused": {
       "defect": "a group with the right positions is refused",
       "mutate": [

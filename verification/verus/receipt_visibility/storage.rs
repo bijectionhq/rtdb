@@ -150,7 +150,7 @@ fn recorded_refusal(
         return;
     };
     assert(consistent && !unknown);
-    let value = Writer::<Vec<u8>, Vec<u8>, Vec<u8>> {
+    let value = Writer::<Vec<u8>, Vec<u8>> {
         outcome: Decision::Refused { error: (tag, details) },
         erasure: None, adapter: None,
     };

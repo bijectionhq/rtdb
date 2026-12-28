@@ -1,5 +1,5 @@
 {
-  "summary": "The seal that ends a lost head. It is sent only for a case that was judged over the same version, after the segments are held in the pool, and after every member of the segment before the lost one was asked again if that one is given up too. A caller is told the loss only once the End is certified, the seat is given back and the collection is armed that puts the legal holds of the lost database on record before it frees them. An unknown answer ends the run without another act. From the End to the freed slot an undecided legal hold is in the slot or on the record, and gates its units, whichever run took the steps and wherever one stopped.",
+  "summary": "The legal holds that a lost database leaves. From the End to the freed slot an undecided legal hold is in the slot or on the record, and gates its units, whichever run took the steps and wherever one stopped. Nothing is freed before the collection pass is due.",
   "flags": [
     "--cfg",
     "cell_model",
@@ -13,10 +13,52 @@
     "rust/crates/cell/src/lifecycle/seats/loss.rs"
   ],
   "required_functions": {
+    "proof::laws::an_undecided_hold_is_in_the_slot_or_on_the_record": "verification/verus/lose_run/laws.rs",
+    "proof::laws::only_a_closed_mark_frees": "verification/verus/lose_run/laws.rs",
+    "proof::laws::nothing_is_freed_before_the_pass_is_due": "verification/verus/lose_run/laws.rs",
     "proof::drain_step::leaves_slot": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
     "proof::drain_step::gates": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs"
   },
   "controls": {
+    "a_handed_hold_gates_nothing": {
+      "defect": "The rule stops to gate a hold once it is on the record, before the custodian decided.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+          "find": "    hold matches Some(hold) && hold.told && !hold.decided ==> !(out is Nothing),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lose_run/laws.rs",
+          "function": "an_undecided_hold_is_in_the_slot_or_on_the_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hold_leaves_the_slot_under_an_open_mark": {
+      "defect": "The model frees a hold while the mark of the lost database is open, so also before the pass is due.",
+      "mutate": [
+        {
+          "file": "verification/verus/lose_run/laws.rs",
+          "find": "call_ensures(leaves_slot, (left.closed, left.record), true)",
+          "replace": "call_ensures(leaves_slot, (true, left.record), true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lose_run/laws.rs",
+          "function": "only_a_closed_mark_frees",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/lose_run/laws.rs",
+          "function": "nothing_is_freed_before_the_pass_is_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_hold_leaves_the_slot_that_no_record_names": {
       "defect": "The contract lets a hold leave the slot although the record does not have it.",
       "mutate": [
@@ -30,6 +72,11 @@
         {
           "file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
           "function": "hold_over",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/lose_run/laws.rs",
+          "function": "an_undecided_hold_is_in_the_slot_or_on_the_record",
           "category": "postcondition not satisfied"
         }
       ]

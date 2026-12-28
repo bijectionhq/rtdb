@@ -36,6 +36,8 @@
     "--crate-type=lib"
   ],
   "required_functions": {
+    "proof::a_commit_owes_both_kinds_of_pack": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::a_reply_names_the_cut_that_its_evidence_states": "verification/verus/retained_watch_ack/proof.rs",
     "proof::acknowledged::Frame::new": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::Acknowledged::frames": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::Acknowledged::before": "rust/crates/writer/src/acknowledged.rs",
@@ -265,6 +267,38 @@
     "proof::order::Queue::next_position": "rust/crates/writer/src/speculation/order.rs"
   },
   "controls": {
+    "publish_due_contract_unbound": {
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "out.obligations() == obligations(before.0, self.group().end().0, segment_base.0),",
+          "replace": "out.obligations().0 == obligations(before.0, self.group().end().0, segment_base.0).0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "a_commit_owes_both_kinds_of_pack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reply_contract_forgets_the_stated_cut": {
+      "mutate": [
+        {
+          "file": "rust/crates/submit/src/submit/reply_cut.rs",
+          "find": "        out matches Some(cut) ==> (stands matches Stands::At(stated) ==> stated == cut),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "a_reply_names_the_cut_that_its_evidence_states",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_publication_prepares_an_open_time": {
       "defect": "A staged publication prepares an open time before ordering.",
       "mutate": [

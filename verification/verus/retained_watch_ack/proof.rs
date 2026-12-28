@@ -161,7 +161,7 @@ mod speculation { pub type HeadDecision = crate::Payload<23>; }
 // The pack rule and the evidence that due packs were kept are checked verbatim.
 #[path = "../../../rust/crates/writer/src/pipeline/cut_evidence/packs.rs"]
 mod packs;
-use packs::{PackSpan, obligations, packs_due};
+use packs::{FullEvidence, PackSpan, RolledEvidence, obligations, packs_due};
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"]
 mod publish_order;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/answer.rs"]
@@ -843,6 +843,34 @@ fn staged_publication<R, Read: Fn(&R) -> (Lsn, [u8; 32]), I: Fn(&InFlight) -> ap
         assert(aligned(q@, rows@, offset, 0) && aligned(q@, rows@, offset, rows@.len() - 1)
             ==> logical == Some(version.0) && physical == Some(row.at.0));
     }
+}
+
+/// A commit owes the packs that the shared rule names, both the rolled ones and its own full ones.
+fn a_commit_owes_both_kinds_of_pack(
+    authorized: publish_order::AuthorizedNow, before: Lsn, segment: u128, base: Lsn,
+) -> (owed: (bool, bool))
+    ensures owed == obligations(before.0, authorized.group().end().0, base.0),
+{
+    let due = authorized.due(before, segment, base);
+    (due.rolled(), due.full())
+}
+
+/// A reply names the cut of its own record, and where the decision's evidence states a cut, it is that one. A decision that
+/// was never recorded gets no reply.
+fn a_reply_names_the_cut_that_its_evidence_states(
+    stands: reply_cut::Stands<coord::TimedCut>, record: coord::TimedCut,
+) -> (out: Option<coord::TimedCut>)
+    ensures
+        out matches Some(cut) ==> cut == record && !(stands is Unrecorded)
+            && (stands matches reply_cut::Stands::At(stated) ==> stated == cut),
+{
+    let same = |a: &coord::TimedCut, b: &coord::TimedCut| -> (yes: bool)
+        ensures yes == (*a == *b),
+    {
+        a.basis.database.same(b.basis.database) && a.basis.version.0 == b.basis.version.0
+            && a.system_time.0 == b.system_time.0
+    };
+    reply_cut::named(stands, record, same)
 }
 
 /// A decision that appended nothing is answered only at a cut of the acknowledged database at or below its end, and never as a replay. What

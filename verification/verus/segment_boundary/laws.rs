@@ -761,6 +761,33 @@ pub(crate) fn durable_after_succession(serving: &crate::cursor::Serving, prefix_
     Some(durable)
 }
 
+// A successor's fresh pipeline decides through the row cut of the head that it captured at that head's version. The capture
+// succeeds only when the applied position is not newer than the head, and an applied basis never lies below its row cut, so
+// no durable decision lies beyond the head and the cursor resumes at the next position. When the seat's fresh segment
+// continues there, the boundary cut that it owes is placed at the head and is the successor's first record.
+pub(crate) fn a_captured_head_resumes_right_above_itself(
+    head: u64, current: u64, applied: crate::basis_head::AppliedBasis, recorded: Option<crate::scoped_head::RecordedCut>,
+    base: Lsn, live: crate::live::Boundary,
+) {
+    let row = applied.row_cut().0;
+    let captured = applied.capture(Version(current), recorded);
+    let resumed = crate::cursor::after(head, current, row);
+    if captured.is_some() {
+        assert(row <= current);
+        assert(head < u64::MAX ==> (resumed matches Some((decided, next)) && decided == current && next == head + 1));
+    }
+    if head < u64::MAX && base.0 == head + 1 {
+        let start = crate::cut::segment_start(base, true);
+        let opening = start.opening(Lsn(head));
+        assert(opening == Some(SegmentOpening::Boundary(Lsn(head))));
+        let cut = start.boundary(Lsn(head), Lsn(head), live);
+        assert(cut matches Ok(FlushCut::Boundary { end, .. }) && end == Lsn(head));
+        if captured.is_some() {
+            assert(resumed matches Some((_, next)) && next == base.0);
+        }
+    }
+}
+
 // Recovery from a fresh checkpoint answers as if uninterrupted. The status inquiry decides its answer through
 // `inquiry::answer`, which reads only the durable summary, the principal and the query once the serving writer is not
 // deciding the queried key, and no writer decides a key at or below its durable cut (the recovering writer's fresh

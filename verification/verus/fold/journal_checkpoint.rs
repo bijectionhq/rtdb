@@ -50,6 +50,13 @@ proof fn page_prefix(previous: u64, last: u64, pages: Seq<Response>, n: int, m: 
     if m < n { page_prefix(previous, last, pages, n - 1, m); }
 }
 
+// A cut at the last version still leaves the next position. Only the head decides whether the log has one.
+fn a_cut_at_the_last_version_leaves_a_position(head: u64, current: u64) {
+    let cursor = crate::cursor::after(head, current, u64::MAX);
+    assert((cursor is Some) == (head < current));
+    assert(cursor matches Some((decided, next)) ==> decided == u64::MAX && next == head + (u64::MAX - current) + 1);
+}
+
 // Complete packets and single-frame proofs must address the same member
 // of the signed span. This direction starts with the path index. The reverse
 // starts from any held physical point, including the final u64 position.

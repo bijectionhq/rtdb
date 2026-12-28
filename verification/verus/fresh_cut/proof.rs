@@ -22,7 +22,6 @@ pub mod coord {
 #[path = "../../../rust/crates/writer/src/pipeline/fresh/confirm_step.rs"]
 pub mod confirm_step;
 
-
 #[path = "../../../rust/crates/database/src/view_cache/turns.rs"]
 pub mod turns;
 

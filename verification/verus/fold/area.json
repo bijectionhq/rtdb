@@ -24,6 +24,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::journal_checkpoint::a_cut_at_the_last_version_leaves_a_position": "verification/verus/fold/journal_checkpoint.rs",
     "proof::cursor::after": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::journal_checkpoint::page_prefix": "verification/verus/fold/journal_checkpoint.rs",
     "proof::ack::may_acknowledge": "verification/verus/fold/ack.rs",
@@ -194,6 +195,28 @@
     "proof::checkpoint::first_replayed": "rust/crates/tx/src/replay/checkpoint.rs"
   },
   "controls": {
+    "cursor_bound_contract": {
+      "defect": "Both the cursor and its contract report an exhausted log when only the next version is unrepresentable.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "head < u64::MAX && head + through",
+          "replace": "through < u64::MAX && head < u64::MAX && head + through"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "let decided = through.max(current);",
+          "replace": "if through == u64::MAX { return None; }\n    let decided = through.max(current);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "a_cut_at_the_last_version_leaves_a_position",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_matching_digest_overrides_the_space": {
       "defect": "A valid top is installed from another database's object name.",
       "mutate": [{"file":"rust/crates/catalog/src/page_names/readback.rs","find":"top(seq) && same_digest(database, space)","replace":"top(seq) && same_digest(database, database)"}],
