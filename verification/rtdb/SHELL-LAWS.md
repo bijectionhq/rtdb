@@ -119,7 +119,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`edep-publish-scoped-cover`](shells/edep-publish-scoped-cover.json) | 2 | 0 | - | `erase-ledger`, `tx` |
 | [`edep-restore-head-stamp`](shells/edep-restore-head-stamp.json) | 6 | 0 | - | `tx`, `writer` |
 | [`edep-upper-bound`](shells/edep-upper-bound.json) | 1 | 0 | - | `fold-persisted` |
-| [`edep-wire-cutover`](shells/edep-wire-cutover.json) | 33 | 0 | - | `adapter-api`, `adapter-services`, `client-api`, `client`, `rust/proto` |
+| [`edep-wire-cutover`](shells/edep-wire-cutover.json) | 34 | 0 | - | `adapter-api`, `adapter-services`, `client-api`, `client`, `rust/proto` |
 | [`edep-xact-share`](shells/edep-xact-share.json) | 6 | 0 | - | `fold-persisted`, `tx` |
 | [`embedded-reservation`](shells/embedded-reservation.json) | 16 | 1 | `positional_form` | `domain`, `index`, `tx-contract`, `typed-engine`, `typed-memory`, `typed-model`, `value` |
 | [`embedded-wal`](shells/embedded-wal.json) | 43 | 0 | - | `typed-memory` |
