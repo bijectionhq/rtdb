@@ -163,7 +163,7 @@ impl LifecycleApi {
         let binding = self.desk.records().binding(self.desk.cell(), database).await.map_err(|error| refusal(&error))?;
         let Some(binding) = binding else { return Ok(Acts::Operator) };
         let named = matches!(binding.access, rtdb_history::attachment::access::AttachmentAccess::Restricted { .. })
-            && actor.member_in(&realm).is_some_and(|member| binding.access.is_allowed());
+            && actor.member_in(&realm).is_some_and(|member| binding.access.admits(Some(member)));
         Ok(if named { Acts::Custodian } else { Acts::Operator })
     }
 

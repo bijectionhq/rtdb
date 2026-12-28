@@ -1960,7 +1960,7 @@ impl RtdbService {
         match request.uri().path() {
             rtdb_paths::QUERY => streaming_route!(
                 server_streaming, request, move |request: Request<v1::QueryRequest>| async move { service.query(request).await },
-                checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
+                read_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
             ),
             rtdb_paths::TRANSACT => unary_route!(service, request, transact, v1::TransactRequest, v1::Receipt, keyed_codec()),
             rtdb_paths::TX_STATUS => unary_route!(service, request, tx_status, v1::TxStatusRequest, v1::Receipt, keyed_codec()),
