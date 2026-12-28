@@ -503,7 +503,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`peer_order`](areas/peer_order/Equivalences.lean) | `link_image_check`, `link_observation`, `link_permitted` |
 | [`percentile`](areas/percentile/Equivalences.lean) | `link_discrete_ranks`, `link_continuous_ranks` |
 | [`period_relation`](areas/period_relation/Equivalences.lean) | `link_holds`, `link_covers`, `link_spans` |
-| [`pin_charge`](areas/pin_charge/Equivalences.lean) | `link_fenced_until_spec`, `link_still_live_spec`, `link_ends_later`, `link_charged_spec`, `link_count_step_spec`, `link_surviving_spec`, `link_default_slots_spec`, `link_count_admits_one_spec` |
+| [`pin_charge`](areas/pin_charge/Equivalences.lean) | `link_fenced_until_spec`, `link_still_live_spec`, `link_ends_later`, `link_replay_enrollment_spec`, `link_charged_spec`, `link_count_step_spec`, `link_surviving_spec`, `link_default_slots_spec`, `link_count_admits_one_spec` |
 | [`placed_selection`](areas/placed_selection/Equivalences.lean) | `link_in_scope`, `link_selection_cut`, `link_can_seal`, `link_bound_queries`, `link_ordered_windows`, `link_scan_window`, `link_same_cut_spec`, `link_attests`, `link_oid_stands`, `link_binds`, `link_one_oid_each`, `link_scan_page_spec`, `link_scan_oid_spec`, `link_scan_resume` |
 | [`plaintext_hold`](areas/plaintext_hold/Equivalences.lean) | `link_hold_seconds`, `link_still_held_spec`, `link_wide_held_spec`, `link_period_fits_spec`, `link_owner_fits_spec` |
 | [`plan_access`](areas/plan_access/Equivalences.lean) | `link_cast_arrow`, `link_read_list_cells`, `link_selection_fits`, `link_point_list`, `link_expansion_fits`, `link_disjunction_fits`, `link_reads_ended`, `link_standing_claim`, `link_declared_claim` |

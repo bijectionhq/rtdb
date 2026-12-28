@@ -19788,7 +19788,7 @@ rust/crates/history/src/history_pin.rs	apply	shell	Dispatch over the two kinds o
 rust/crates/history/src/history_pin.rs	capacity_refusal	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	charged	shell	Passes the typed witness through floor and delegates the charge to policy::charged.
 rust/crates/history/src/history_pin.rs	check_arm	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
-rust/crates/history/src/history_pin.rs	check_window	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
+rust/crates/history/src/history_pin.rs	check_window	shell	Passes the bounded window and expiry comparison to window_of and attaches a remedy only for EndsEarly.
 rust/crates/history/src/history_pin.rs	class_mut	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	class_refusal	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	close	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
@@ -19796,8 +19796,8 @@ rust/crates/history/src/history_pin.rs	closed_eviction_victim	shell	Anomaly form
 rust/crates/history/src/history_pin.rs	closed_refusal	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	closed_rejection	shell	Assembles a rejection from history_pin_w29_step::outlasts and earliest_end
 rust/crates/history/src/history_pin.rs	closed_victim	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
-rust/crates/history/src/history_pin.rs	earliest_until	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
-rust/crates/history/src/history_pin.rs	expiry_refusal	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
+rust/crates/history/src/history_pin.rs	earliest_until	shell	Projects the earliest timestamp from a PinEndTooEarly remedy.
+rust/crates/history/src/history_pin.rs	expiry_refusal	shell	Attaches the remedy from later_end to the typed expiry refusal.
 rust/crates/history/src/history_pin.rs	extend_refusal	shell	Writes the end that history_pin_w29_step::extends_fence admits
 rust/crates/history/src/history_pin.rs	extend_tombstone	shell	Writes the end that history_pin_w29_step::extends_fence admits, and takes out a tombstone that lapsed
 rust/crates/history/src/history_pin.rs	feed_pin_name	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
@@ -19806,10 +19806,10 @@ rust/crates/history/src/history_pin.rs	floor	shell	Projects an optional Witnesse
 rust/crates/history/src/history_pin.rs	fold_cursor_pin	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	fold_pin	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	free	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
-rust/crates/history/src/history_pin.rs	from_expiry	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
+rust/crates/history/src/history_pin.rs	from_expiry	shell	Subtracts the notice from expiry through before_at_the_earliest using the duration from notice_of.
 rust/crates/history/src/history_pin.rs	from_number	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	holds	shell	HistoryPinState delegates expiry to lapse::lapsed. ClosedPins looks up the named tombstone and delegates to closed_pin_holds and is_closed.
-rust/crates/history/src/history_pin.rs	latest_until	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
+rust/crates/history/src/history_pin.rs	latest_until	shell	Reads the LATEST_UNTIL context field as signed microseconds and wraps it as a timestamp.
 rust/crates/history/src/history_pin.rs	live_membership	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	name	shell	History pin formatting, SHA-256 naming, and collection adapter delegating pin rules to history_pin_step, pin_charge, and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	of	shell	History pin formatting, SHA-256 naming, and collection adapter delegating pin rules to history_pin_step, pin_charge, and contracted history_pin steps
@@ -19832,9 +19832,10 @@ rust/crates/history/src/history_pin.rs	require_feed_owner	shell	Anomaly formatti
 rust/crates/history/src/history_pin.rs	require_same_account	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	restore	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	settling_key	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
-rust/crates/history/src/history_pin.rs	starting	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
-rust/crates/history/src/history_pin.rs	starting_for	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
-rust/crates/history/src/history_pin.rs	window_refusal	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
+rust/crates/history/src/history_pin.rs	starting	shell	Arms both deadlines, chooses first_end and checks window_warns_after before returning the window.
+rust/crates/history/src/history_pin.rs	starting_for	shell	Supplies clock validity, notice sufficiency and the witnessed warning comparison to enrollment_notice_valid.
+rust/crates/history/src/history_pin.rs	window_refusal	shell	Reports the latest expiry from window_latest_until in the window refusal.
+rust/crates/history/src/history_pin.rs	with_latest_until	shell	Forwards the supplied timestamp in microseconds under LATEST_UNTIL to Anomaly::with_context.
 rust/crates/history/src/identity/mod.rs	encode	shell	Writes the materialized version with put_number or forwards the canonical birth bytes.
 rust/crates/history/src/identity/mod.rs	invalid	shell	Attaches INVALID_BIRTH to the supplied wording.
 rust/crates/history/src/identity/mod.rs	own_history	shell	Supplies the self-fork wording to invalid.
