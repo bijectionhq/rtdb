@@ -4,6 +4,7 @@ use vstd::prelude::*;
 verus! {
 
 /// The most steps that a part with `left` unread bits can still take, when each split makes at most 16 parts.
+#[verifier::opaque]
 pub open spec fn steps(left: nat) -> nat
     decreases left,
 {
@@ -11,6 +12,7 @@ pub open spec fn steps(left: nat) -> nat
 }
 
 /// The most steps that the waiting parts can still take.
+#[verifier::opaque]
 pub open spec fn work(parts: Seq<nat>) -> nat
     decreases parts.len(),
 {
@@ -22,6 +24,7 @@ proof fn steps_rise(less: nat, more: nat)
     ensures steps(less) <= steps(more),
     decreases more,
 {
+    reveal_with_fuel(steps, 1);
     if less < more { steps_rise(less, (more - 1) as nat); }
 }
 
@@ -29,6 +32,7 @@ proof fn work_joins(waiting: Seq<nat>, more: Seq<nat>)
     ensures work(waiting + more) == work(waiting) + work(more),
     decreases more.len(),
 {
+    reveal_with_fuel(work, 1);
     if more.len() == 0 {
         assert(waiting + more =~= waiting);
     } else {
@@ -44,6 +48,7 @@ proof fn work_is_bounded(parts: Seq<nat>, most: nat)
     ensures work(parts) <= parts.len() * steps(most),
     decreases parts.len(),
 {
+    reveal_with_fuel(work, 1);
     if parts.len() > 0 {
         let rest = parts.drop_last();
         assert forall|i: int| 0 <= i < rest.len() implies #[trigger] rest[i] <= most by { assert(rest[i] == parts[i]); }
@@ -60,6 +65,8 @@ pub proof fn a_step_shrinks_the_work(waiting: Seq<nat>, part: nat, parts: Seq<na
     requires parts.len() <= 16, forall|i: int| 0 <= i < parts.len() ==> #[trigger] parts[i] < part,
     ensures work(waiting + parts) < work(waiting.push(part)),
 {
+    reveal_with_fuel(work, 1);
+    reveal_with_fuel(steps, 1);
     assert(waiting.push(part).drop_last() =~= waiting);
     work_joins(waiting, parts);
     if parts.len() > 0 {
@@ -80,6 +87,7 @@ pub proof fn a_row_is_in_the_part_of_its_hash(split: Split, page: usize, hashes:
         split.dealt(page, hashes, part, count).no_duplicates(),
     decreases count,
 {
+    reveal_with_fuel(Split::dealt, 1);
     if count > 0 {
         a_row_is_in_the_part_of_its_hash(split, page, hashes, part, count - 1, row);
         let last = (page, (count - 1) as usize);

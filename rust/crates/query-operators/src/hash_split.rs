@@ -215,6 +215,7 @@ impl Split {
     }
 
     /// The rows of one part among the first `count` rows of a page, in the order of the page.
+    #[verifier::opaque]
     pub open spec fn dealt(self, page: usize, hashes: Seq<u32>, part: nat, count: int) -> Seq<(usize, usize)>
         decreases count,
     {
@@ -425,7 +426,10 @@ impl Split {
         while dealt.len() < parts {
             let none: Vec<(usize, usize)> = Vec::new();
             #[cfg(verus_keep_ghost)]
-            proof! { assert(none@ =~= self.dealt(page, hashes@, dealt@.len() as nat, 0)); }
+            proof! {
+                reveal_with_fuel(Split::dealt, 1);
+                assert(none@ =~= self.dealt(page, hashes@, dealt@.len() as nat, 0));
+            }
             dealt.push(none);
         }
         let mut row = 0usize;
@@ -443,6 +447,7 @@ impl Split {
             dealt[part].push((page, row));
             #[cfg(verus_keep_ghost)]
             proof! {
+                reveal_with_fuel(Split::dealt, 1);
                 assert forall|other: int| 0 <= other < dealt@.len() implies
                     #[trigger] dealt@[other]@ == self.dealt(page, hashes@, other as nat, row + 1) by {
                     assert(before[other]@ == self.dealt(page, hashes@, other as nat, row as int));
