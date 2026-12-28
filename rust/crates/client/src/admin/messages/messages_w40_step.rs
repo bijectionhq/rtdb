@@ -79,6 +79,18 @@ pub(super) fn status_for(told: &[u8], asked: &[u8], state: i32) -> Option<Databa
     }
 }
 
+/// A missing revision is distinct from revision zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (status is Some && revision is Some),
+    out matches Some(pair) ==> status == Some(pair.0) && revision == Some(pair.1),
+))]
+pub(super) fn head_for(status: Option<DatabaseStatus>, revision: Option<u64>) -> Option<(DatabaseStatus, u64)> {
+    match (status, revision) {
+        (Some(state), Some(version)) => Some((state, version)),
+        _ => None,
+    }
+}
+
 /// Whether both parts of an answer are those of the order.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (told@ =~= asked@ && also_told@ =~= also_asked@)))]
 pub(super) fn is_pair(told: &[u8], asked: &[u8], also_told: &[u8], also_asked: &[u8]) -> bool {

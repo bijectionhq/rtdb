@@ -18,6 +18,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::evidence_w40_step::bundle_cell": "rust/crates/client/src/evidence/evidence_w40_step.rs",
+    "proof::evidence_w40_step::new_control": "rust/crates/client/src/evidence/evidence_w40_step.rs",
     "proof::verifier_w40_step::takeover": "rust/crates/client/src/evidence/verifier/verifier_w40_step.rs",
     "proof::verifier_w40_step::is_in_scope": "rust/crates/client/src/evidence/verifier/verifier_w40_step.rs",
     "proof::verifier_w40_step::answers_request": "rust/crates/client/src/evidence/verifier/verifier_w40_step.rs",
@@ -72,6 +74,40 @@
     "proof::laws::likeness_goes_both_ways": "verification/verus/w40_c06_steps/laws.rs"
   },
   "controls": {
+    "client_bundle_cell": {
+      "defect": "Accept a bundle without a cell name.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/evidence/evidence_w40_step.rs",
+          "find": "let Some(told) = name else { return false };",
+          "replace": "let Some(told) = name else { return true };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/evidence/evidence_w40_step.rs",
+          "function": "bundle_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "client_new_control": {
+      "defect": "Keep only repeated control keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/evidence/evidence_w40_step.rs",
+          "find": "    if held { None } else { Some(key) }",
+          "replace": "    if held { Some(key) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/evidence/evidence_w40_step.rs",
+          "function": "new_control",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w40_c06_verifier_takeover": {
       "defect": "Believes a takeover by another cell.",
       "mutate": [

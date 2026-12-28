@@ -138,7 +138,7 @@ impl EvidenceVerifier {
         }
     }
 
-    pub(crate) fn restored_cut(&self, order: &FailoverRegion, certificate: &admin::FailoverCertificate) -> Result<Cut, Anomaly> {
+    pub(crate) fn restored_cut(&self, order: &FailoverRegion, certificate: &admin::FailoverCertificate, observed: Version) -> Result<Cut, Anomaly> {
         self.check_takeover(certificate)?;
         let [database] = certificate.databases.as_slice() else { return Err(malformed()) };
         let loss = verifier_w49_step::same_loss(
@@ -151,7 +151,12 @@ impl EvidenceVerifier {
             return Err(unproven(Invalid::Identity.anomaly()));
         }
         match database.outcome.as_ref().ok_or_else(malformed)? {
-            TakenOver::Serves(serves) => Ok(Cut::new(order.replacement.0, serves.covered_version)),
+            TakenOver::Serves(serves) => {
+                if !verifier_w45_step::at_version(serves.covered_version, observed.0) {
+                    return Err(crate::answers::malformed().with_prior_use_unknown());
+                }
+                Ok(Cut::new(order.replacement.0, serves.covered_version))
+            }
             TakenOver::IdSpent(_) => Err(Anomaly::from_code(
                 public::ID_TAKEN.code(), "The replacement identity was spent before birth. Choose a fresh identity",
             ).with_prior_use_unknown()),
@@ -268,13 +273,14 @@ mod tests {
             EvidenceVerifier::new(bundle(cell, &[signer.public_key().spki()]))
         };
         let judge = under("cell", &control);
-        assert_eq!(judge.restored_cut(&order, &signed).unwrap(), Cut::new(order.replacement.0, 5));
+        assert_eq!(judge.restored_cut(&order, &signed, Version(5)).unwrap(), Cut::new(order.replacement.0, 5));
+        assert_eq!(judge.restored_cut(&order, &signed, Version(4)), Err(crate::answers::malformed().with_prior_use_unknown()));
         for altered in [
             admin::FailoverCertificate { signature: Vec::new(), ..signed.clone() },
             admin::FailoverCertificate { control_spki: other.spki(), ..signed.clone() },
             admin::FailoverCertificate { manifest_digest: vec![6; 32], ..signed.clone() },
         ] {
-            assert!(judge.restored_cut(&order, &altered).is_err());
+            assert!(judge.restored_cut(&order, &altered, Version(5)).is_err());
         }
         for different in [
             FailoverRegion { loss: [8; 16], ..order.clone() },
@@ -282,16 +288,16 @@ mod tests {
             FailoverRegion { lost: DATABASE, ..order.clone() },
             FailoverRegion { replacement: DATABASE, ..order.clone() },
         ] {
-            assert!(judge.restored_cut(&different, &signed).is_err());
+            assert!(judge.restored_cut(&different, &signed, Version(5)).is_err());
         }
-        assert!(under("cell", &other).restored_cut(&order, &signed).is_err());
-        assert!(under("elsewhere", &control).restored_cut(&order, &signed).is_err());
-        assert!(EvidenceVerifier::new(anchors("cell")).restored_cut(&order, &signed).is_err());
+        assert!(under("cell", &other).restored_cut(&order, &signed, Version(5)).is_err());
+        assert!(under("elsewhere", &control).restored_cut(&order, &signed, Version(5)).is_err());
+        assert!(EvidenceVerifier::new(anchors("cell")).restored_cut(&order, &signed, Version(5)).is_err());
         let spent = ended(3, 4, TakenOver::IdSpent(IdSpent {}));
         for databases in [vec![spent.clone()], vec![spent.clone(), spent]] {
             let other = admin::FailoverCertificate { databases, ..unsigned.clone() };
             let signed = failover::encode_failover(&failover::decode_failover(&other).unwrap().failover.sign(&control).unwrap());
-            assert!(judge.restored_cut(&order, &signed).is_err());
+            assert!(judge.restored_cut(&order, &signed, Version(5)).is_err());
         }
     }
 }

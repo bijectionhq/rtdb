@@ -340,8 +340,7 @@ impl AdminClient {
         let session = DatabaseSession::new(observed.source);
         let reply = self.region_order(&session, messages::failover(order, observed.digest)).await?;
         let certificate = messages::failed_over(order, observed.digest, reply)?;
-        let cut = EvidenceVerifier::new(replacement.clone()).restored_cut(order, &certificate)?;
-        if cut.version() != observed.version { return Err(answers::malformed().with_prior_use_unknown()); }
+        let cut = EvidenceVerifier::new(replacement.clone()).restored_cut(order, &certificate, observed.version)?;
         Ok(FailoverOutcome(cut))
     }
 

@@ -19,8 +19,9 @@ use messages_w40_step as step;
 pub use messages_w40_step::DatabaseStatus;
 
 pub(super) fn status(database: DatabaseId, told: proto::DatabaseStatus) -> Result<DatabaseHead, Anomaly> {
-    let state = step::status_for(&told.database_id, &database.0, told.state).ok_or_else(malformed)?;
-    Ok(DatabaseHead { state, head_version: told.head_version.ok_or_else(malformed)? })
+    let state = step::status_for(&told.database_id, &database.0, told.state);
+    let (state, head_version) = step::head_for(state, told.head_version).ok_or_else(malformed)?;
+    Ok(DatabaseHead { state, head_version })
 }
 
 pub(super) fn create(order: &CreateDatabase) -> proto::CreateDatabaseRequest {
@@ -72,7 +73,7 @@ pub(super) fn read_cut(order: &FailoverRegion, challenge: [u8; 16]) -> proto::Fa
 
 pub(super) fn certified_cut(order: &FailoverRegion, reply: proto::FailoverRegionReply) -> Result<proto::CertifiedCut, Anomaly> {
     let Some(proto::failover_region_reply::Outcome::CertifiedCut(cut)) = reply.outcome else { return Err(malformed()) };
-    if cut.lost_cell != order.lost_cell.as_str() { return Err(malformed()); }
+    if !step::is_same(cut.lost_cell.as_bytes(), order.lost_cell.as_str().as_bytes()) { return Err(malformed()); }
     Ok(cut)
 }
 
@@ -217,6 +218,8 @@ mod tests {
             assert_eq!(status(DB, proto::DatabaseStatus { head_version: None, ..reply(wire as i32) }), Err(malformed()));
             assert_eq!(status(DatabaseId([8; 16]), reply(wire as i32)), Err(malformed()));
         }
+        let genesis = proto::DatabaseStatus { head_version: Some(0), ..reply(State::Serving as i32) };
+        assert_eq!(status(DB, genesis), Ok(DatabaseHead { state: DatabaseStatus::Serving, head_version: 0 }));
         for state in [State::Unspecified as i32, -1, 7, i32::MAX] {
             assert_eq!(status(DB, reply(state)), Err(malformed()));
         }

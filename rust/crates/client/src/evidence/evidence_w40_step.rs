@@ -61,3 +61,36 @@ pub(super) fn shows_committed(signed: Option<bool>) -> bool {
         None => false,
     }
 }
+
+/// The bundle must name the expected cell byte for byte.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (name is Some && name->Some_0@ == expected@),
+))]
+pub(super) fn bundle_cell(name: Option<&[u8]>, expected: &[u8]) -> bool {
+    let Some(told) = name else { return false };
+    let same = told == expected;
+    #[cfg(verus_keep_ghost)]
+    proof! { if same { assert(told@ =~= expected@); } }
+    same
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if held { None } else { Some(key) },
+))]
+pub(super) fn new_control<T>(held: bool, key: T) -> Option<T> {
+    if held { None } else { Some(key) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundle_names_are_exact_and_control_keys_are_kept_once() {
+        assert!(!bundle_cell(None, b"cell"));
+        assert!(!bundle_cell(Some(b"cell2"), b"cell"));
+        assert!(bundle_cell(Some(b"cell"), b"cell"));
+        assert_eq!(new_control(false, 7), Some(7));
+        assert_eq!(new_control(true, 7), None);
+    }
+}

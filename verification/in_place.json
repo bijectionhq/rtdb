@@ -20190,6 +20190,9 @@
     },
     "rust/crates/client": {
       "required": {
+        "rtdb_client::evidence::evidence_w40_step::bundle_cell": "rust/crates/client/src/evidence/evidence_w40_step.rs",
+        "rtdb_client::evidence::evidence_w40_step::new_control": "rust/crates/client/src/evidence/evidence_w40_step.rs",
+        "rtdb_client::admin::messages::messages_w40_step::head_for": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
         "rtdb_client::admin::messages::messages_w40_step::status_for": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
         "rtdb_client::credentials::token_step::token_byte": "rust/crates/client/src/credentials/token_step.rs",
         "rtdb_client::credentials::token_step::token_shape": "rust/crates/client/src/credentials/token_step.rs",
@@ -20337,6 +20340,27 @@
         "rtdb_client::window_step::registration": "rust/crates/client/src/window_step.rs"
       },
       "controls": {
+        "client_bundle_cell": {
+          "function": "rtdb_client::evidence::evidence_w40_step::bundle_cell",
+          "file": "rust/crates/client/src/evidence/evidence_w40_step.rs",
+          "find": "let Some(told) = name else { return false };",
+          "replace": "let Some(told) = name else { return true };",
+          "defect": "Accept a bundle without a cell name."
+        },
+        "client_new_control": {
+          "function": "rtdb_client::evidence::evidence_w40_step::new_control",
+          "file": "rust/crates/client/src/evidence/evidence_w40_step.rs",
+          "find": "    if held { None } else { Some(key) }",
+          "replace": "    if held { Some(key) } else { None }",
+          "defect": "Keep only repeated control keys."
+        },
+        "client_head_for": {
+          "function": "rtdb_client::admin::messages::messages_w40_step::head_for",
+          "file": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+          "find": "(Some(state), Some(version)) => Some((state, version)),",
+          "replace": "(Some(state), Some(version)) => Some((state, 0)),",
+          "defect": "Replace a nonzero compared revision with genesis."
+        },
         "client_status_for": {
           "function": "rtdb_client::admin::messages::messages_w40_step::status_for",
           "file": "rust/crates/client/src/admin/messages/messages_w40_step.rs",

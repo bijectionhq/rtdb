@@ -46,7 +46,11 @@ impl TrustBundle {
     pub fn from_bytes(cell: CellName, bytes: &[u8]) -> Result<Self, Anomaly> {
         let malformed = || invalid("Invalid cell trust bundle");
         let mut input = Reader::new(bytes);
-        if input.array() != Some(5) || input.str() != Some(cell.as_str()) { return Err(malformed()); }
+        if !evidence_w40_step::has_fields(input.array(), 5)
+            || !evidence_w40_step::bundle_cell(input.str().map(str::as_bytes), cell.as_str().as_bytes())
+        {
+            return Err(malformed());
+        }
         let current = input.bytes().ok_or_else(malformed)?;
         let history = input.bytes().ok_or_else(malformed)?;
         let mut bundle = Self::authorities(cell, current, history)?;
@@ -55,7 +59,9 @@ impl TrustBundle {
         }
         for _ in 0..input.array().ok_or_else(malformed)? {
             let key = PublicKey::from_spki(input.bytes().ok_or_else(malformed)?)?;
-            if !bundle.control_keys.contains(&key) { bundle.control_keys.push(key); }
+            if let Some(key) = evidence_w40_step::new_control(bundle.control_keys.contains(&key), key) {
+                bundle.control_keys.push(key);
+            }
         }
         if !input.finished() { return Err(malformed()); }
         Ok(bundle)
