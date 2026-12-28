@@ -4528,6 +4528,7 @@ rust/crates/cell-registers/src/records.rs	receipt_key	shell	thin control-records
 rust/crates/cell-registers/src/records.rs	receipt_watermark_key	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	receipt_watermarks	shell	Opens ReceiptWatermark for signed millisecond values without choosing a watermark.
 rust/crates/cell-registers/src/records.rs	receipts	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-registers/src/records.rs	require_birth	shell	Passes statement presence from one optional name record to birth_published and maps refusal to BIRTH_UNRECORDED.
 rust/crates/cell-registers/src/records.rs	require_rebuildable	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	resolve	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	retire_membership	shell	Lists deltas and checkpoint shards, passes parsed versions to retire_delta and retire_checkpoint with their respective floors, and deletes only checked family keys.
@@ -4746,14 +4747,13 @@ rust/crates/cell-registers/src/records/names.rs	claim_database_route	shell	thin 
 rust/crates/cell-registers/src/records/names.rs	claim_replacing_route	shell	thin names wrapper delegating pure generation, bind-conflict, replacement, and move decisions to names_step
 rust/crates/cell-registers/src/records/names.rs	claim_route	shell	thin names wrapper delegating pure generation, bind-conflict, replacement, and move decisions to names_step
 rust/crates/cell-registers/src/records/names.rs	classify_create_binding	shell	thin names wrapper delegating pure generation, bind-conflict, replacement, and move decisions to names_step
-rust/crates/cell-registers/src/records/names.rs	classify_departure_route	shell	thin names wrapper delegating pure generation, bind-conflict, replacement, and move decisions to names_step
 rust/crates/cell-registers/src/records/names.rs	classify_directory_move	shell	thin names wrapper delegating pure generation, bind-conflict, replacement, and move decisions to names_step
 rust/crates/cell-registers/src/records/names.rs	classify_named_move	shell	thin names wrapper delegating pure generation, bind-conflict, replacement, and move decisions to names_step
 rust/crates/cell-registers/src/records/names.rs	create_binding_settled	shell	thin names wrapper delegating pure generation, bind-conflict, replacement, and move decisions to names_step
 rust/crates/cell-registers/src/records/names.rs	create_pending_settled	shell	thin names wrapper delegating pure generation, bind-conflict, replacement, and move decisions to names_step
 rust/crates/cell-registers/src/records/names.rs	declared_loss_key	shell	thin names wrapper delegating pure generation, bind-conflict, replacement, and move decisions to names_step
 rust/crates/cell-registers/src/records/names.rs	declared_losses	shell	thin names wrapper delegating pure generation, bind-conflict, replacement, and move decisions to names_step
-rust/crates/cell-registers/src/records/names.rs	departure	shell	thin names wrapper delegating pure generation, bind-conflict, replacement, and move decisions to names_step
+rust/crates/cell-registers/src/records/names.rs	departure	shell	Reads the route and departure history together, projects pool comparisons for classify_departure_route and renders departure_step using the observed head life.
 rust/crates/cell-registers/src/records/names.rs	dir_admission_kind	shell	thin names wrapper delegating pure generation, bind-conflict, replacement, and move decisions to names_step
 rust/crates/cell-registers/src/records/names.rs	drop_name	shell	thin names wrapper delegating pure generation, bind-conflict, replacement, and move decisions to names_step
 rust/crates/cell-registers/src/records/names.rs	drop_target	shell	thin names wrapper delegating pure generation, bind-conflict, replacement, and move decisions to names_step
@@ -5139,7 +5139,7 @@ rust/crates/cell-registers/src/standing/mod.rs	opened	shell	thin wrapper delegat
 rust/crates/cell-registers/src/standing/mod.rs	park	shell	Forwards each parking change and its fields to the corresponding service transition.
 rust/crates/cell-registers/src/standing/mod.rs	quarantine_mark	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 1 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	quarantined	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 0 <= 8)
-rust/crates/cell-registers/src/standing/mod.rs	read_live	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 3 <= 8)
+rust/crates/cell-registers/src/standing/mod.rs	read_live	shell	Consults live_head_is_ended before awaiting control bytes, then decodes and checks the standing against the observed place and database.
 rust/crates/cell-registers/src/standing/mod.rs	refusal	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 0 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	relied_on_by	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 3 <= 8)
 rust/crates/cell-registers/src/standing/mod.rs	require_annex_preserves_suspension	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 6 <= 8)

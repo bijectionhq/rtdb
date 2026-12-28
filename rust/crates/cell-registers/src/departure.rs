@@ -24,6 +24,22 @@ pub enum Routed {
     Other,
 }
 
+/// A route back to the asking pool cannot establish a departure, even if the head agrees.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match route {
+        None => Routed::Nowhere,
+        Some((here, at_head)) => if here { Routed::Here } else if at_head { Routed::AtHead } else { Routed::Other },
+    },
+))]
+pub(crate) fn classify_departure_route(route: Option<(bool, bool)>) -> Routed {
+    match route {
+        None => Routed::Nowhere,
+        Some((true, _)) => Routed::Here,
+        Some((false, true)) => Routed::AtHead,
+        Some((false, false)) => Routed::Other,
+    }
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

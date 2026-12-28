@@ -1,5 +1,8 @@
 {
   "summary": "Departure: a pool that no longer holds a database says that it is gone only when its head ended, and names another pool only when a published move left this one and the route agrees with the head.",
+  "caller_sources": [
+    "rust/crates/cell-registers/src/records/names.rs"
+  ],
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -8,9 +11,27 @@
     "departure"
   ],
   "required_functions": {
+    "proof::departure::classify_departure_route": "rust/crates/cell-registers/src/departure.rs",
     "proof::departure::departure_step": "rust/crates/cell-registers/src/departure.rs"
   },
   "controls": {
+    "departure_accepts_local_route": {
+      "defect": "A route back to the asking pool is taken as evidence of a move to the head pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/departure.rs",
+          "find": "Some((true, _)) => Routed::Here,",
+          "replace": "Some((true, _)) => Routed::AtHead,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/departure.rs",
+          "function": "classify_departure_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "unsettled_move_is_gone": {
       "defect": "A live database whose route does not agree with its head yet is reported gone.",
       "mutate": [

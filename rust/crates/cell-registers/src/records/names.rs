@@ -16,7 +16,7 @@ use uuid::Uuid;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::routes::{Admission, MoveAdmission, MoveReservation, NamedMove, Relocation, RouteState, RouteStep, conflict};
-use crate::departure::{DepartureStep, Routed, departure_step};
+use crate::departure::{DepartureStep, classify_departure_route, departure_step};
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use crate::standing::{HeadLife, ReceiptKey};
 use super::{ControlFamily, ControlRecords, NameRecord, RouteGeneration, RouteRecord, move_claim::{Claim, claim}};
@@ -1015,15 +1015,6 @@ impl Departure {
 }
 
 impl ControlRecords {
-    fn classify_departure_route(route: Option<&RouteRecord>, here: &Pool, head_pool: &str) -> Routed {
-        match route {
-            None => Routed::Nowhere,
-            Some(route) if route.pool == *here => Routed::Here,
-            Some(route) if route.pool.as_str() == head_pool => Routed::AtHead,
-            Some(_) => Routed::Other,
-        }
-    }
-
     /// Where `db` lives now, when its confirmed `head` is not in `here` (`crate::departure`). A move that has not settled
     /// is refused `MOVE_IN_FLIGHT`, and a pool that never held the database is refused `DATABASE_NOT_HELD`, without the
     /// pool that does. The route and its departed pools come from one read.
@@ -1031,7 +1022,7 @@ impl ControlRecords {
         let slot = self.routes().read(&self.route_key(cell, db)?).await?.map(|slot| slot.value);
         let route = slot.as_ref().and_then(|slot| slot.routed());
         let RouteHolder { pool, life } = holder()?;
-        let routed = Self::classify_departure_route(route, here, pool.as_str());
+        let routed = classify_departure_route(route.map(|r| (r.pool == *here, r.pool.as_str() == pool.as_str())));
         let left = slot.as_ref().is_some_and(|slot| slot.left(here));
         match (departure_step(life == HeadLife::Ended, routed, left), route) {
             (DepartureStep::Gone, _) => Ok(Departure::Gone),
@@ -1053,6 +1044,17 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+
+    #[test]
+    fn only_a_route_to_a_different_pool_at_the_head_confirms_a_move() {
+        for route in [None, Some((true, true)), Some((true, false)), Some((false, false))] {
+            assert_eq!(departure_step(false, classify_departure_route(route), true), DepartureStep::InFlight);
+        }
+        let at_head = classify_departure_route(Some((false, true)));
+        assert_eq!(departure_step(false, at_head, true), DepartureStep::Moved);
+        assert_eq!(departure_step(false, at_head, false), DepartureStep::NotHeld);
+        assert_eq!(departure_step(true, at_head, true), DepartureStep::Gone);
+    }
 
     fn records() -> (ControlRecords, Cell, Pool) {
         (ControlRecords::on(rtdb_store::register::RegisterStore::in_memory()), Cell::new("c1"), Pool::new("p1"))

@@ -125157,6 +125157,7 @@
       ],
       "required": {
         "rtdb_cell_registers::byte_text::byte_text_step::nullable": "rust/crates/cell-registers/src/byte_text/byte_text_step.rs",
+        "rtdb_cell_registers::departure::classify_departure_route": "rust/crates/cell-registers/src/departure.rs",
         "rtdb_cell_registers::departure::departure_step": "rust/crates/cell-registers/src/departure.rs",
         "rtdb_cell_registers::ended_name::name_next": "rust/crates/cell-registers/src/ended_name.rs",
         "rtdb_cell_registers::ended_name::still_names": "rust/crates/cell-registers/src/ended_name.rs",
@@ -125401,6 +125402,7 @@
         "rtdb_cell_registers::records::receipt_write_step::same_fork_stamp": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
         "rtdb_cell_registers::records::receipt_write_step::unfinished_of": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
         "rtdb_cell_registers::records::records_step::birth_blocked_by_recorded_end": "rust/crates/cell-registers/src/records/records_step.rs",
+        "rtdb_cell_registers::records::records_step::birth_published": "rust/crates/cell-registers/src/records/records_step.rs",
         "rtdb_cell_registers::records::records_step::feed_key_within_limit": "rust/crates/cell-registers/src/records/records_step.rs",
         "rtdb_cell_registers::records::records_step::has_split_digest_extension": "rust/crates/cell-registers/src/records/records_step.rs",
         "rtdb_cell_registers::records::records_step::import_conflict_stops": "rust/crates/cell-registers/src/records/records_step.rs",
@@ -126165,6 +126167,12 @@
           "find": "source.database() == db",
           "replace": "source.database() != db"
         },
+        "records_step_fence_counts_as_birth": {
+          "function": "rtdb_cell_registers::records::records_step::birth_published",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
+          "find": "matches!(statement, Some(true))",
+          "replace": "statement.is_some()"
+        },
         "records_step_birth_block_ignores_unborn": {
           "function": "rtdb_cell_registers::records::records_step::birth_blocked_by_recorded_end",
           "file": "rust/crates/cell-registers/src/records/records_step.rs",
@@ -126374,6 +126382,12 @@
           "file": "rust/crates/cell-registers/src/receipt_expiry_step.rs",
           "find": "(if skew > margin { skew } else { margin });",
           "replace": "(if skew > margin { margin } else { skew });"
+        },
+        "departure_accepts_local_route": {
+          "function": "rtdb_cell_registers::departure::classify_departure_route",
+          "file": "rust/crates/cell-registers/src/departure.rs",
+          "find": "Some((true, _)) => Routed::Here,",
+          "replace": "Some((true, _)) => Routed::AtHead,"
         },
         "unsettled_move_is_gone": {
           "function": "rtdb_cell_registers::departure::departure_step",

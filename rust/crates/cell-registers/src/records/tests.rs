@@ -834,6 +834,20 @@ async fn a_later_park_replaces_the_kept_seal_and_old_format_is_refused() {
 }
 
 #[tokio::test]
+async fn an_order_requires_a_birth_statement_but_no_name() {
+    let records = ControlRecords::on(RegisterStore::in_memory());
+    let cell = Cell::new("c");
+    let fenced = Db(Uuid::from_u128(1));
+    let born = Db(Uuid::from_u128(2));
+    assert_eq!(records.require_birth(&cell, fenced).await.unwrap_err().code, crate::errors::BIRTH_UNRECORDED);
+    records.create_named(&cell, fenced, &NamedRecord::of_fence()).await.unwrap().applied().unwrap();
+    assert_eq!(records.require_birth(&cell, fenced).await.unwrap_err().code, crate::errors::BIRTH_UNRECORDED);
+    let unnamed = NamedRecord::at_birth(None, Some(BirthStatement::new([0x5a; 32]).unwrap()));
+    records.create_named(&cell, born, &unnamed).await.unwrap().applied().unwrap();
+    records.require_birth(&cell, born).await.unwrap();
+}
+
+#[tokio::test]
 async fn named_records_keep_the_first_birth_ordering() {
     use std::num::{NonZeroU32, NonZeroU64};
 

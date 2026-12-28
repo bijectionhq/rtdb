@@ -917,7 +917,7 @@ The table says what is registered. A run record says what passed.
 | [`cell_call_access`](../verus/cell_call_access/area.json) | 5 | 4 | `rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs` |
 | [`cell_curve`](../verus/cell_curve/area.json) | 23 | 20 | `rust/crates/geometry/src/cells/curve.rs`, `rust/crates/geometry/src/cells/id.rs` |
 | [`cell_faces`](../verus/cell_faces/area.json) | 3 | 4 | `rust/crates/geometry/src/cells/faces.rs`, `rust/crates/geometry/src/float.rs` |
-| [`cell_idx_engine_steps`](../verus/cell_idx_engine_steps/area.json) | 85 | 78 | `rust/crates/adapter-services/src/data/service/service_step.rs`, `rust/crates/cell-registers/src/records/records_step.rs`, `rust/crates/cell/src/maintenance/due_queue/due_step.rs`, `rust/crates/index/src/section/section_step.rs` |
+| [`cell_idx_engine_steps`](../verus/cell_idx_engine_steps/area.json) | 86 | 79 | `rust/crates/adapter-services/src/data/service/service_step.rs`, `rust/crates/cell-registers/src/records/records_step.rs`, `rust/crates/cell/src/maintenance/due_queue/due_step.rs`, `rust/crates/index/src/section/section_step.rs` |
 | [`cell_ranges`](../verus/cell_ranges/area.json) | 7 | 11 | `rust/crates/columnar/src/cell_ranges.rs` |
 | [`cell_rounds`](../verus/cell_rounds/area.json) | 3 | 5 | `rust/crates/cell-membership/src/membership/rounds.rs`, `rust/crates/effects/src/actor/contract.rs` |
 | [`cell_rules`](../verus/cell_rules/area.json) | 9 | 9 | `rust/crates/format/src/batch/cell_rules.rs` |
@@ -1018,7 +1018,7 @@ The table says what is registered. A run record says what passed.
 | [`decoder_types`](../verus/decoder_types/area.json) | 9 | 9 | `rust/crates/arrow-ipc/src/type_rules.rs` |
 | [`definition_line`](../verus/definition_line/area.json) | 29 | 30 | `rust/crates/fold-persisted/src/history/definitions/line.rs`, `rust/crates/fold-persisted/src/typed_cell/layout.rs`, `rust/crates/fold-persisted/src/typed_columns/visibility.rs`, `rust/crates/fold-persisted/src/typed_definition/envelope.rs` |
 | [`demand`](../verus/demand/area.json) | 4 | 5 | `rust/crates/storage-encoding/src/demand.rs` |
-| [`departure`](../verus/departure/area.json) | 1 | 2 | `rust/crates/cell-registers/src/departure.rs` |
+| [`departure`](../verus/departure/area.json) | 2 | 3 | `rust/crates/cell-registers/src/departure.rs` |
 | [`der_form`](../verus/der_form/area.json) | 24 | 16 | `rust/crates/crypto/src/der_step.rs` |
 | [`derived_run`](../verus/derived_run/area.json) | 6 | 16 | `rust/crates/writer/src/pipeline/flush/derived_run.rs` |
 | [`derived_step`](../verus/derived_step/area.json) | 5 | 3 | `rust/crates/writer/src/pipeline/flush/derived_step.rs` |

@@ -68,6 +68,7 @@
     "proof::records_step::same_provisioned_birth": "rust/crates/cell-registers/src/records/records_step.rs",
     "proof::records_step::split_source_valid": "rust/crates/cell-registers/src/records/records_step.rs",
     "proof::records_step::has_split_digest_extension": "rust/crates/cell-registers/src/records/records_step.rs",
+    "proof::records_step::birth_published": "rust/crates/cell-registers/src/records/records_step.rs",
     "proof::records_step::needs_default_feed_key": "rust/crates/cell-registers/src/records/records_step.rs",
     "proof::records_step::needs_drawn_seed": "rust/crates/cell-registers/src/records/records_step.rs",
     "proof::records_step::feed_key_within_limit": "rust/crates/cell-registers/src/records/records_step.rs",
@@ -1083,6 +1084,23 @@
         {
           "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "function": "feed_key_within_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "records_step_fence_counts_as_birth": {
+      "defect": "An order accepts a fence record that has no birth statement.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
+          "find": "matches!(statement, Some(true))",
+          "replace": "statement.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
+          "function": "birth_published",
           "category": "postcondition not satisfied"
         }
       ]

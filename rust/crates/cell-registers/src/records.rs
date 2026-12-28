@@ -905,8 +905,8 @@ impl ControlRecords {
 
     /// An order requires a published birth, even for an unnamed database.
     pub async fn require_birth(&self, cell: &Cell, db: Db) -> Result<()> {
-        self.named(cell, db).await?.filter(|named| named.value.statement.is_some())
-            .map(|_| ()).ok_or_else(|| unrecorded_birth(db))
+        let statement = self.named(cell, db).await?.map(|named| named.value.statement.is_some());
+        records_step::birth_published(statement).then_some(()).ok_or_else(|| unrecorded_birth(db))
     }
 
     /// What `db`'s signed birth binds ([`DatabaseBinding::terms`]) and its seed. A birth derived from `db` may repeat the terms.

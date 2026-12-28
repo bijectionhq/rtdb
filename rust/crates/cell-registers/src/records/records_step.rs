@@ -80,6 +80,14 @@ pub fn has_split_digest_extension(
     children_len > 0 || has_source || retain_for != 0
 }
 
+/// An absent record and a fence without a birth statement both fail the order's birth check.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> statement == Some(true),
+))]
+pub(super) fn birth_published(statement: Option<bool>) -> bool {
+    matches!(statement, Some(true))
+}
+
 /// Whether a birth record needs its default database-id feed key populated before creation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
