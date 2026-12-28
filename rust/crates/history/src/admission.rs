@@ -9,6 +9,9 @@ use crate::{Register, Section, proto::Fields};
 
 use crate::schemas::{ADMISSION_ID, ADMISSION_NAME};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admission_step;
+
 #[derive(Clone, Debug, Default)]
 pub struct SchemaInventory {
     families: BTreeMap<&'static str, FamilySchemas>,
@@ -135,9 +138,10 @@ impl Schema for SchemaAdmitted {
                     _ => {}
                 }
             }
-            let family = family.filter(|name| !name.is_empty()).ok_or_else(|| invalid("Admission family is absent"))?;
-            let schema = schema.and_then(|schema| schema.try_into().ok()).map(SchemaId)
-                .ok_or_else(|| invalid("Admitted schema must contain 32 bytes"))?;
+            let family = admission_step::family_step(family.map(|name| (name.len(), name)))
+                .ok_or_else(|| invalid("Admission family is absent"))?;
+            let bad_schema = || invalid("Admitted schema must contain 32 bytes");
+            let schema = SchemaId(schema.ok_or_else(bad_schema)?.try_into().map_err(|_| bad_schema())?);
             let MapEntry::Vacant(slot) = admissions.entry(family) else {
                 return Err(invalid("The same family is admitted twice"));
             };
@@ -370,6 +374,12 @@ mod tests {
         }] }.encode_to_vec();
         assert_eq!(record.encode().unwrap(), expected);
         assert_eq!(SchemaAdmitted::try_decode(&expected).unwrap(), record);
+        for (family, size) in [(None, 32), (Some(""), 32), (Some("a"), 31), (Some("a"), 33)] {
+            let bytes = proto::SchemaAdmitted { admissions: vec![proto::Admission {
+                family: family.map(str::to_owned), schema: Some(vec![2; size]),
+            }] }.encode_to_vec();
+            assert!(SchemaAdmitted::try_decode(&bytes).is_err());
+        }
         let invalid = proto::SchemaAdmitted { admissions: vec![proto::Admission { family: Some("rtdb.test.Record".into()), schema: None }] };
         assert_eq!(SchemaAdmitted::try_decode(&invalid.encode_to_vec()).unwrap_err().code.name, "rtdb.history/invalid-admission");
     }

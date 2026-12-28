@@ -41,6 +41,14 @@ pub(super) fn payload_matches(actual: u32, expected: u32, size: usize) -> bool {
     actual == expected && size != 0
 }
 
+/// Proto3 omits a zero kind. Compare the entire varint before accepting the payload.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (present == (actual != 0) && actual == expected && size > 0 && trailing == 0),
+))]
+pub(super) fn envelope_step(present: bool, actual: u64, expected: u32, size: usize, trailing: usize) -> bool {
+    present == (actual != 0) && actual == expected as u64 && size != 0 && trailing == 0
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == next_link(remaining, count, limit),
 ))]

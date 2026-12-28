@@ -36,11 +36,10 @@ pub fn wrap(kind: u32, bytes: Vec<u8>) -> Vec<u8> {
 }
 
 pub fn open(kind: u32, bytes: &[u8]) -> Option<Vec<u8>> {
-    let (actual, rest) = if has(bytes, 8) { take_number(bytes, 8).ok()? } else { (0, bytes) };
-    // Proto3 omits a zero kind. The field readers require minimal varints.
-    if actual == 0 && has(bytes, 8) { return None; }
+    let present = has(bytes, 8);
+    let (actual, rest) = if present { take_number(bytes, 8).ok()? } else { (0, bytes) };
     let (payload, rest) = take_bytes(rest, 18).ok()?;
-    (rest.is_empty() && payload_matches(actual.try_into().ok()?, kind, payload.len())).then(|| payload.to_vec())
+    proof_w45_step::envelope_step(present, actual, kind, payload.len(), rest.len()).then(|| payload.to_vec())
 }
 
 pub const BATCH_V1: u32 = 1;
@@ -111,6 +110,7 @@ mod tests {
             }
         }
         assert_eq!(open(0, &[8, 0, 18, 1, 1]), None);
+        assert_eq!(open(1, &[8, 129, 128, 128, 128, 16, 18, 1, 1]), None);
         assert_eq!(open(1, &[8, 129, 0, 18, 1, 1]), None);
         assert_eq!(open(1, &[8, 1, 18, 129, 0, 1]), None);
     }

@@ -56484,6 +56484,8 @@
         "rtdb_history::pin_charge::window_warns_after": "rust/crates/history/src/pin_charge.rs",
         "rtdb_history::proof::proof_w45_step::has_evidence": "rust/crates/history/src/proof_w45_step.rs",
         "rtdb_history::proof::proof_w45_step::link_step": "rust/crates/history/src/proof_w45_step.rs",
+        "rtdb_history::proof::proof_w45_step::envelope_step": "rust/crates/history/src/proof_w45_step.rs",
+        "rtdb_history::admission::admission_step::family_step": "rust/crates/history/src/admission/admission_step.rs",
         "rtdb_history::proof::proof_w45_step::payload_matches": "rust/crates/history/src/proof_w45_step.rs",
         "rtdb_history::restored_claims::hold_stays": "rust/crates/history/src/restored_claims.rs",
         "rtdb_history::restored_claims::pin_stays": "rust/crates/history/src/restored_claims.rs",
@@ -57759,6 +57761,34 @@
           "file": "rust/crates/history/src/proof_w45_step.rs",
           "find": "    } else if count >= limit {",
           "replace": "    } else if count > limit {"
+        },
+        "envelope_explicit_zero": {
+          "function": "rtdb_history::proof::proof_w45_step::envelope_step",
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "find": "present == (actual != 0) && actual == expected as u64",
+          "replace": "actual == expected as u64",
+          "defect": "Accepts an explicitly encoded zero kind."
+        },
+        "envelope_narrow_kind": {
+          "function": "rtdb_history::proof::proof_w45_step::envelope_step",
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "find": "actual == expected as u64",
+          "replace": "actual as u32 == expected",
+          "defect": "Accepts an oversized kind after truncating it."
+        },
+        "envelope_trailing_data": {
+          "function": "rtdb_history::proof::proof_w45_step::envelope_step",
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "find": "size != 0 && trailing == 0",
+          "replace": "size != 0",
+          "defect": "Accepts extra fields after the payload."
+        },
+        "admission_empty_family": {
+          "function": "rtdb_history::admission::admission_step::family_step",
+          "file": "rust/crates/history/src/admission/admission_step.rs",
+          "find": "if size != 0 => Some(name)",
+          "replace": "if size == 0 => Some(name)",
+          "defect": "Accepts an empty schema family and rejects a named one."
         },
         "w45-a04-payload-matches": {
           "function": "rtdb_history::proof::proof_w45_step::payload_matches",

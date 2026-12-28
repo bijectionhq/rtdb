@@ -4950,6 +4950,8 @@ rust/crates/head-look/src/lib.rs	told_end	verus	keep	r-w1-core	Which end of a da
 rust/crates/head-look/src/look_step.rs	small_crates_rules	verus	keep	r-w1-core	Pure decision steps carved from log release evidence, head-look, delivery, seal, crypto, and pool-feed (small_crates_rules)	design	active
 rust/crates/head-look/src/told_end.rs	ended_name	verus	keep	r-w1-core	Shared input of ended_name: which end of a database its readers are told	inferred	active
 rust/crates/head-look/src/told_end.rs	told_end	verus	keep	r-w1-core	Which end of a database its readers are told	design	active
+rust/crates/history/src/admission.rs	w45_a04_steps	verus	keep	r-w1-core	Admission of nonempty family names in stored history schemas.	inferred	active
+rust/crates/history/src/admission/admission_step.rs	w45_a04_steps	verus	keep	r-w1-core	Admission of nonempty family names in stored history schemas.	design	active
 rust/crates/history/src/archive.rs	w31_c03_steps	verus	keep	r-w1-core	W31-C03: Pure decisions for archive epochs and restore targets, deleted rows of key seeks, counts, and terminal drops, seals and fork reservations. (w31_c03_steps)	inferred	active
 rust/crates/history/src/archive.rs	w38_c06_steps	verus	keep	r-w1-core	W38-C06: Pure decisions for the queue of a client handle, the prefixes of a closure scope, the ports of an egress policy, floor requests and stated answers, and the end of a minimum walk. (w38_c06_steps)	inferred	active
 rust/crates/history/src/archive/archive_w38_step.rs	w38_c06_steps	verus	keep	r-w1-core	W38-C06: Pure decisions for the queue of a client handle, the prefixes of a closure scope, the ports of an egress policy, floor requests and stated answers, and the end of a minimum walk. (w38_c06_steps)	design	active

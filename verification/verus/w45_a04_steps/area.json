@@ -1,6 +1,7 @@
 {
-  "summary": "History proof payload admission, bounded commit path links and evidence.",
+  "summary": "History schema and proof payload admission, bounded commit path links and evidence.",
   "caller_sources": [
+    "rust/crates/history/src/admission.rs",
     "rust/crates/history/src/proof.rs"
   ],
   "flags": [
@@ -14,11 +15,81 @@
     "proof::laws::a_linkless_path_needs_direct_evidence": "verification/verus/w45_a04_steps/laws.rs",
     "proof::laws::the_last_link_completes_the_evidence": "verification/verus/w45_a04_steps/laws.rs",
     "proof::laws::a_full_path_rejects_any_suffix": "verification/verus/w45_a04_steps/laws.rs",
+    "proof::proof_w45_step::envelope_step": "rust/crates/history/src/proof_w45_step.rs",
+    "proof::admission_step::family_step": "rust/crates/history/src/admission/admission_step.rs",
     "proof::proof_w45_step::payload_matches": "rust/crates/history/src/proof_w45_step.rs",
     "proof::proof_w45_step::link_step": "rust/crates/history/src/proof_w45_step.rs",
     "proof::proof_w45_step::has_evidence": "rust/crates/history/src/proof_w45_step.rs"
   },
   "controls": {
+    "envelope_explicit_zero": {
+      "defect": "Accepts an explicitly encoded zero kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "find": "present == (actual != 0) && actual == expected as u64",
+          "replace": "actual == expected as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "function": "envelope_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "envelope_narrow_kind": {
+      "defect": "Accepts an oversized kind after truncating it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "find": "actual == expected as u64",
+          "replace": "actual as u32 == expected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "function": "envelope_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "envelope_trailing_data": {
+      "defect": "Accepts extra fields after the payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "find": "size != 0 && trailing == 0",
+          "replace": "size != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "function": "envelope_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admission_empty_family": {
+      "defect": "Accepts an empty schema family and rejects a named one.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/admission/admission_step.rs",
+          "find": "if size != 0 => Some(name)",
+          "replace": "if size == 0 => Some(name)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/admission/admission_step.rs",
+          "function": "family_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w45-a04-payload-matches": {
       "defect": "Accepts a nonempty payload for another purpose.",
       "mutate": [

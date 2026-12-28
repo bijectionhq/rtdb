@@ -19573,7 +19573,7 @@ rust/crates/history/src/admission.rs	require_reads	shell	BTreeMap/prost/Schema a
 rust/crates/history/src/admission.rs	restore	shell	require_reads decides over the decoded section; open callees: require_reads (this file)
 rust/crates/history/src/admission.rs	section	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
 rust/crates/history/src/admission.rs	snapshot	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
-rust/crates/history/src/admission.rs	try_decode	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
+rust/crates/history/src/admission.rs	try_decode	shell	Reads the last family and schema fields, asks family_step to retain a nonempty name and inserts each fixed-width schema once.
 rust/crates/history/src/admission.rs	try_from	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
 rust/crates/history/src/admission.rs	write_schemas	shell	BTreeMap/prost/Schema adapter delegating schema match to pin_charge::schema_id_matches and inventory reads
 rust/crates/history/src/archive.rs	append	shell	adds a segment to the last epoch; follows decides
@@ -19752,7 +19752,7 @@ rust/crates/history/src/merkle.rs	verifies	shell	SHA-256 RFC 6962 hashing and Ra
 rust/crates/history/src/proof.rs	encode	shell	appends each borrowed field after its big-endian byte count
 rust/crates/history/src/proof.rs	fields	shell	checks the purpose, fills the fixed array through next and requires an empty remainder
 rust/crates/history/src/proof.rs	next	shell	reads one big-endian length and advances the borrowed slice only after a checked split
-rust/crates/history/src/proof.rs	open	shell	decodes the envelope, delegates purpose and length to payload_matches and compares the prost re-encoding with the input
+rust/crates/history/src/proof.rs	open	shell	Reads the two wire fields and copies the payload only when envelope_step accepts the complete canonical envelope.
 rust/crates/history/src/proof.rs	path	shell	reads the three leading fields and follows payload_matches, link_step and has_evidence for admission
 rust/crates/history/src/proof.rs	wrap	shell	serializes the supplied purpose and payload as a prost envelope
 rust/crates/history/src/register.rs	absent	shell	Register default trait methods and RegisterSet tuple macro forwarding over Entry sections
