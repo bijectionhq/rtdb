@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cg
@@ -715,6 +716,20 @@ def check(packages, found, allowed):
     return problems
 
 
+def check_lock_edges(packages, locked):
+    """Compare direct package names even in the manifest-only check. Cargo resolves versions and features."""
+    local = {pkg['name']: pkg for pkg in locked if 'source' not in pkg}
+    problems = [f'Cargo.lock lacks workspace package {name}' for name in sorted(packages.keys() - local.keys())]
+    problems += [f'Cargo.lock retains removed workspace package {name}' for name in sorted(local.keys() - packages.keys())]
+    for name in sorted(packages.keys() & local.keys()):
+        # Cargo records a package once across dependency kinds, including dev edges to the crate itself.
+        declared = {dep['name'] for dep in packages[name]['dependencies']}
+        recorded = {dep.split()[0] for dep in local[name].get('dependencies', ())}
+        problems += [f'Cargo.lock lacks {name} -> {dep}' for dep in sorted(declared - recorded)]
+        problems += [f'Cargo.lock retains undeclared {name} -> {dep}' for dep in sorted(recorded - declared)]
+    return problems
+
+
 def check_doc(target, allowed):
     section = None
     layers = []
@@ -803,8 +818,9 @@ def check_main(meta):
     found = inversions(packages) | forbidden_edges(packages, meta) | quarantined_edges(packages) | path_inversions(packages, REPO) | build_script_escapes(packages, REPO) | module_uses(packages, REPO)
     import third_party  # it reads the deciding crates of `purity`, which imports this module
     target = TARGET.read_text()
+    locked = tomllib.loads((REPO / 'Cargo.lock').read_text())['package']
     problems = (check(packages, found, allowed) + check_doc(target, allowed) + check_internal(target, CONSUMERS.read_text())
-                + third_party.check(packages))
+                + check_lock_edges(packages, locked) + third_party.check(packages))
     for problem in problems:
         print('crate-graph:', problem)
     return int(bool(problems))

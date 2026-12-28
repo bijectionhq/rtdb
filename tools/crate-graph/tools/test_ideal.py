@@ -393,6 +393,27 @@ class Architecture(unittest.TestCase):
             'normal rtdb-query -> rtdb-sql is no longer a violation: remove it from the target and inversions.allow',
         ])
 
+    def test_lock_edges_include_dev_self_dependencies_and_use_package_names(self):
+        packages = {'rtdb-cell': {'dependencies': [
+            dict(name='rtdb-cell', kind='dev'),
+            dict(name='sha2', rename='digest', kind=None),
+            dict(name='sha2', kind='build'),
+        ]}}
+        cell = dict(name='rtdb-cell', dependencies=['rtdb-cell', 'sha2 0.10.9'])
+        locked = [cell, dict(name='sha2', source='registry+index', dependencies=['digest'])]
+        self.assertEqual(ideal.check_lock_edges(packages, locked), [])
+        cell['dependencies'] = ['sha2 0.10.9', 'tempfile']
+        self.assertEqual(ideal.check_lock_edges(packages, locked), [
+            'Cargo.lock lacks rtdb-cell -> rtdb-cell',
+            'Cargo.lock retains undeclared rtdb-cell -> tempfile',
+        ])
+
+    def test_lock_edges_report_missing_and_removed_members(self):
+        self.assertEqual(ideal.check_lock_edges({'rtdb-store': package()}, [dict(name='rtdb-old')]), [
+            'Cargo.lock lacks workspace package rtdb-store',
+            'Cargo.lock retains removed workspace package rtdb-old',
+        ])
+
     def test_document_matches_membership_and_reason(self):
         allowed = {('normal', 'rtdb-query', 'rtdb-sql'): ('cut-query', 'Move binding.')}
         doc = [f'## {number}. {band}\n**Crates.** ' + ', '.join(f'`rtdb-{name}`' for name in crates.split()) + '.'

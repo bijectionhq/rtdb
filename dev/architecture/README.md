@@ -941,6 +941,8 @@ The crate does not hold the log either: it reads and moves the head through the 
   The wire schemas under `rust/proto` belong to no crate.
 - `tools/crate-graph/third_party.json` puts each third-party crate under the premise it is trusted for and names the deciding crates that may use it.
   A deciding crate does without a new library, or the same change adds its entry.
+- The static crate graph check compares workspace members and direct dependency names with `Cargo.lock`, including dev dependencies that enable a crate's own test features.
+  `tools/crate-graph/ideal.py --check` also asks Cargo to resolve the locked versions and features.
 - `dev/lint-vocabulary.sh` runs `tools/crate-graph/check.py`, `tools/crate-graph/root_entrypoints.py`, schema/proto checks, `verification/rtdb/check_verus_bindings.py`, and `verification/rtdb/shell_gate.py`.
 - `tools/crate-graph/kernel_vocabulary.py` refuses a new line that names an application's kernel (`installation`, `legal_hold`, `custody`, `reaction`, `cell_account`) in the storage crates.
   Its baseline holds what is there now and only falls.

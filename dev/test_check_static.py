@@ -51,7 +51,9 @@ class StaticChecks(unittest.TestCase):
             f'\n[[package]]\nname = "{name}"\nversion = "0.1.0"\nsource = "git+{LOGKEEPER}.git?rev={PIN}#{PIN}"\n'
             for name in ("logkeeper", "logkeeper-contract")
         )
-        cls.write("Cargo.lock", lock)
+        cls.write("Cargo.lock", lock + "".join(
+            f'\n[[package]]\nname = "{name}"\nversion = "0.1.0"\n' for name in sorted(MAP)
+        ))
         cls.write("bench/Cargo.lock", lock.replace('"logkeeper-contract"', '"logkeeper-law"'))
         cls.write("aws/terraform/rtdb-cell/keepers.tf", 'module "keepers" {\n  source = "./keeper-fleet"\n}\n')
         cls.write(
@@ -143,6 +145,7 @@ class StaticChecks(unittest.TestCase):
             "adapter-controls: missing static runner selftest law in rust/crates/value/src/lib.rs",
             "crate-graph: forbidden normal rtdb-session -> rtdb-writer: "
             "The database serving layer provides session's read and write ports.",
+            "crate-graph: Cargo.lock lacks rtdb-session -> rtdb-writer",
             "error.code rtdb.format/invalid-artefact-scope",
             "rust/crates/host/src/lib.rs: remove obsolete rtdb-host entry-point allowance for fn retired",
         ):
