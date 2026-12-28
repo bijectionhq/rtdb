@@ -24435,6 +24435,7 @@ rust/crates/net/src/lib.rs	dial_name	shell	resolves and tries member addresses w
 rust/crates/net/src/lib.rs	ephemeral_memory	shell	gives the empty name
 rust/crates/net/src/lib.rs	fmt	shell	writes the address of each variant
 rust/crates/net/src/lib.rs	from_str	shell	Uses the domain memory_name parser or delegates to SocketAddr and wraps the parse error.
+rust/crates/net/src/lib.rs	memory	shell	Wraps the string returned by Wording::worded in NetAddress::Memory without parsing or allocating a listener.
 rust/crates/net/src/lib.rs	monotonic	shell	hands on the clock
 rust/crates/net/src/lib.rs	peer_expired_io	shell	gives the refusal
 rust/crates/net/src/lib.rs	poll_peer_expiry	shell	Polls the optional stream expiry in the requested direction and propagates its I/O error.
@@ -24447,6 +24448,7 @@ rust/crates/net/src/lib.rs	valid_wall	shell	hands the sample to wall_usable
 rust/crates/net/src/listen.rs	accepted	shell	one atomic load
 rust/crates/net/src/listen.rs	alpn_mismatches	shell	one atomic load
 rust/crates/net/src/listen.rs	handshake_failures	shell	one atomic load
+rust/crates/net/src/listen.rs	local_addr	shell	Forwards the bound listener's local address without resolving or changing it.
 rust/crates/net/src/listen.rs	nanos	shell	projects Duration into the saturating clock_nanos conversion
 rust/crates/net/src/listen.rs	new	shell	wraps an accepted stream with its clock sample, first-byte and unread timers from the listener configuration
 rust/crates/net/src/listen.rs	next_stream	shell	retries listener I/O after the delay next_pause computes from the previous failure and configured bounds
@@ -24464,6 +24466,7 @@ rust/crates/net/src/tcp.rs	bind	shell	applies the member family check and dispat
 rust/crates/net/src/tcp.rs	bind_ipv6	shell	configures an IPv6-only socket and hands the nonblocking listener to Tokio
 rust/crates/net/src/tcp.rs	bind_reuse_port	shell	checks member family and configures a nonblocking shared-port listener with socket2
 rust/crates/net/src/tcp.rs	dial	shell	checks the member address family and delegates the timed connect to Tokio
+rust/crates/net/src/tcp.rs	monotonic	shell	MemberNetwork delegates to its TcpNetwork, which lends the clock supplied at construction.
 rust/crates/net/src/tcp.rs	not_tcp	shell	formats the address in the typed address-kind refusal
 rust/crates/net/src/tcp.rs	resolve	shell	runs lookup_host under the supplied timeout and checks the family of each member address
 rust/crates/net/src/tls/mod.rs	choose	shell	calls the chooser that the caller gave
