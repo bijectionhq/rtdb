@@ -7,7 +7,7 @@ use rtdb_value::error::public;
 use std::{num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
-use logkeeper_law::OnlineBounds;
+use rtdb_domain::lapse::OnlineBounds;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_keys::{errors::KEY_HOME, keyrings::{lineage_error, map_keyhome_error}};
 use rtdb_recovery_proof::cell::cell_step;

@@ -12664,6 +12664,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - [ ] refactor(keys): separate publication storage from log key authority (Wave 37 Lane 5, unverified)
   - [ ] Refresh lockfile and check keys, engine-memory and host with test support and simulation features. Run publication_cannot_change_a_log_key_on_shared_media, key-home drift, recovery, engine equivalence and host custody tests. Recheck proofs. Host and engine-memory still need a Band 2 constructor for reserved log media.
 
+- [ ] refactor(domain): keep lease verdicts out of recovery and custody (Wave 37 Lane 5, unverified)
+  - [ ] Reconcile lockfiles and verify the deadline and witness proof modules and answer-guard bindings. Check builds, lints and targeted lapse, held-answer and disaster-recovery tests including the simulated uncertainty cases.
+
 - [ ] dev(crate-graph): enforce the Band 2 Logkeeper boundary (Wave 37 Lane 5, unverified)
   - [ ] Run the crate-graph unit suite, both metadata and manifest checks, and the static gates after the adapter and consumer cutovers.
     Check normal, dev, renamed, optional and build dependencies, including the shared libraries from the same Git repository.

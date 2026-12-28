@@ -11,7 +11,7 @@ use rtdb_recovery_proof::{
 };
 use crate::family_head::recovery::{RecoveryActivation, fault};
 use async_trait::async_trait;
-use logkeeper_law::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
+use rtdb_domain::lapse::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
 use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result, behind_what_stands}, timestamp::Timestamp};
 use std::num::NonZeroU64;
 
@@ -62,7 +62,7 @@ pub async fn keep_after<T>(grant: &ReaderGrant, clock: &dyn KeeperClock, done: T
 }
 
 /// Whether a reader whose grant ends at `expires_at` may read on `now`, a fresh online keeper round: Logkeeper's
-/// three-valued judgement ([`IrreversibleDeadline::judge`], `logkeeper_law::judge_witness` on the round's floor
+/// three-valued judgement ([`IrreversibleDeadline::judge`] on the round's floor
 /// `earliest_end_us` and ceiling `latest_begin_us`; Lean `Logkeeper.WitnessedTime.Ops.judge`). Only `NotYet` admits:
 /// every span the round admits began strictly before the expiry (`BeforeSound`), so under X-7 the read is admitted in
 /// a round that truly began before the grant ended, whatever any host clock reads. `Past` refuses `KeyExpired`.
@@ -100,14 +100,13 @@ pub trait KeeperClock: Send + Sync {
 pub mod keeper_rounds {
     use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
-    use logkeeper_law::{ClockBounds, OnlineBounds};
+    use rtdb_domain::lapse::OnlineBounds;
     use rtdb_value::error::Result;
 
     /// The round one exact keeper answers at `at`: floor `earliest_end_us` and ceiling `latest_begin_us` are both `at`.
     #[allow(clippy::expect_used, reason = "Test support: one exact keeper always gives a valid round.")]
     pub fn round_at(at: i64) -> OnlineBounds {
-        let exact = ClockBounds { max_behind_us: 0, max_ahead_us: 0, max_rate_ppm: 0 };
-        logkeeper_law::quorum_online_bounds(&[at], 0, 0, exact).expect("one exact keeper is a valid round")
+        rtdb_domain::lapse::simulated_round(at, 0).expect("one exact keeper is a valid round")
     }
 
     /// A [`super::KeeperClock`] answering [`round_at`] the instant it holds.
@@ -279,9 +278,7 @@ mod tests {
         let expired = Kind::NotFound(NotFoundKind::KeyExpired);
         assert!(reader_live(expiry, round_at(500)).unwrap_err().is(&expired));
         assert!(reader_live(expiry, round_at(501)).unwrap_err().is(&expired));
-        let straddling = logkeeper_law::quorum_online_bounds(
-            &[500], 0, 0, logkeeper_law::ClockBounds { max_behind_us: 10, max_ahead_us: 10, max_rate_ppm: 0 },
-        ).unwrap();
+        let straddling = rtdb_domain::lapse::simulated_round(500, 10).unwrap();
         assert!(straddling.earliest_end_us() < expiry.0 && straddling.latest_begin_us() >= expiry.0);
         let undetermined = reader_live(expiry, straddling).unwrap_err();
         assert_eq!(undetermined.code, rtdb_keys::errors::ROUND_UNDETERMINED, "a round that straddles the expiry admits nothing");

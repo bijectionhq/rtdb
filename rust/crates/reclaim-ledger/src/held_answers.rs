@@ -5,7 +5,7 @@
 //! Publication uses a payload-free reservation followed by validation and an exact-tag replacement.
 //! Every body is a read witness in ephemeral custody (`rtdb_unit_store::unit_name::Custody::Ephemeral`): an instance of
 //! Logkeeper's `Lease` (`rtdb_domain::lapse::Lease`, Lean `Logkeeper.Lease`) fenced just past its cut. The floor advance ends
-//! it (`Lease::expire`), and so does its loss (`Lease::observe` of a decided `Lost`): a crash that drops an unsynced body,
+//! it (`Lease::expire`). Loss rules out redemption independently, whether from a crash that drops an unsynced body,
 //! a torn body that no longer hashes to its address, or a purge that retired it. An ended witness is never usable
 //! (`ended_not_usable`), so its redeemer refuses `InvalidReadWitness`, and the read is retried. That is why a witness is
 //! held without a barrier, while the floor that ends it is a durable Settlement fact
@@ -17,7 +17,7 @@ use rtdb_blob::{error::Error, key::ObjectKey};
 use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
 use rtdb_store::StoredObject;
-use {rtdb_value::error::Result, rtdb_domain::lapse::{Lease, Verdict, WitnessedTime}};
+use {rtdb_value::error::Result, rtdb_domain::lapse::{Lease, WitnessedTime}};
 use uuid::Uuid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -45,23 +45,13 @@ const RETIRED_AT_ONCE: usize = 16;
 const MAX_HELD_ANSWER_BYTES: usize = 256 * 1024 * 1024;
 const MAX_STORED_ANSWER_BYTES: usize = MAX_HELD_ANSWER_BYTES + ANSWER_SEAL_BYTES;
 
-/// How a read witness's lease ended: the floor passed its cut, or its custody lost it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum WitnessEnd {
-    Lapsed,
-    Lost,
-}
-
-/// Whether the witness held at cut `position` is usable under `floor`, given whether its body was `found` intact: the
-/// lease fenced just past its cut (`Lease::pending_at`), expired at the floor (`Lease::expire`: ended once
-/// `position < floor`), ended by its loss (`Lease::observe` of a decided `Lost`), judged at its own cut (`Lease::usable`,
-/// which is its end's half there: `usable_pending_iff`). A cut past the lease's fence range is refused, never clamped.
+/// The body must be intact and its cut must still be covered by the lease.
+/// A cut past the lease's fence range is refused, never clamped.
 fn witness_usable(position: u64, floor: u64, found: bool) -> bool {
     let Some((at, fence, lower)) = ended::lease_times(position, floor) else { return false };
-    let lease = Lease::<WitnessEnd>::pending_at(fence)
-        .expire(WitnessedTime::at_least(lower), WitnessEnd::Lapsed);
-    let lease = if found { lease } else { lease.observe(Verdict::Decided(WitnessEnd::Lost)) };
-    lease.usable(WitnessedTime::at_most(at))
+    found && Lease::<()>::pending_at(fence)
+        .expire(WitnessedTime::at_least(lower), ())
+        .usable(WitnessedTime::at_most(at))
 }
 
 /// The cut that a listed name writes before its first slash.
@@ -503,9 +493,6 @@ mod tests {
         assert!(retry.reserve(late, [clean].into()).await.is_err());
     }
 
-    /// The witness lease (`Lease::pending_at` past its cut): usable at and above the floor while held, ended by the floor
-    /// (`Lease::expire`) and by its loss (`Lease::observe`), never usable once ended (`ended_not_usable`), and refused at a
-    /// cut past the fence range rather than clamped.
     #[test]
     fn a_witness_is_usable_only_while_its_lease_is_pending() {
         assert!(witness_usable(5, 5, true));

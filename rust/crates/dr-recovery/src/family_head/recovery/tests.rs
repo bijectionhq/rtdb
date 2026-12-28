@@ -131,7 +131,7 @@ async fn recovery_image_requires_the_exact_log_cut_and_retirement_coverage_at_th
         }
         async fn closure_interval(&self, _: IssuerMark, _: IssuerMark) -> Result<Vec<ClosureReplay>> { unreachable!() }
         async fn register_exposure(&self, _: RecoveryExposure<'_>) -> Result<Exposure> { unreachable!() }
-        async fn inherited_lineage(&self, _: &Bucket, _: logkeeper_law::OnlineBounds) -> Result<LineageKey> { unreachable!() }
+        async fn inherited_lineage(&self, _: &Bucket, _: rtdb_domain::lapse::OnlineBounds) -> Result<LineageKey> { unreachable!() }
     }
 
     let bucket = bucket();
@@ -269,7 +269,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
         }
         async fn closure_interval(&self, _: IssuerMark, _: IssuerMark) -> Result<Vec<ClosureReplay>> { unreachable!() }
         async fn register_exposure(&self, _: RecoveryExposure<'_>) -> Result<Exposure> { unreachable!() }
-        async fn inherited_lineage(&self, _: &Bucket, _: logkeeper_law::OnlineBounds) -> Result<LineageKey> { unreachable!() }
+        async fn inherited_lineage(&self, _: &Bucket, _: rtdb_domain::lapse::OnlineBounds) -> Result<LineageKey> { unreachable!() }
     }
 
     let active = RecoveryActivation(());

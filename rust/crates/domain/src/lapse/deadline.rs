@@ -4,7 +4,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_value::timestamp::Timestamp;
-use {logkeeper_law::{Lease, WitnessedTime}, logkeeper_primitives::Verdict};
+use logkeeper_law::{Lease, WitnessedTime};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -167,8 +167,7 @@ pub(super) fn answering(last: Timestamp, duration: (u64, u32), witnessed: Option
 ))]
 pub(super) fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
     let floor = match witnessed_lo { Some(t) => Some(t.0), None => None };
-    let armed = Lease::<()>::pending_at(deadline.0);
-    !matches!(armed.expire(WitnessedTime { floor, ceiling: None }, ()).end, Verdict::Pending)
+    logkeeper_law::witness_passed(floor, deadline.0)
 }
 
 /// The holder half of Logkeeper's lease. A use is allowed only at a

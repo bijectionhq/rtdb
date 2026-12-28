@@ -25,7 +25,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc, time::D
 use async_trait::async_trait;
 use futures::{StreamExt, TryStreamExt, stream};
 use bijection_effects::WallClock;
-use logkeeper_law::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
+use rtdb_domain::lapse::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
 use rtdb_storage_encoding::{algebra::join::reaches, coord::Version, counter::next_u64};
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
