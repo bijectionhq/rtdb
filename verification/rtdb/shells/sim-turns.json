@@ -1,0 +1,34 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/sim/src/database.rs"
+      ],
+      "require": {
+        "disabled link faults leave the next draw untouched": "let draw = if link::needs_draw\\(chance\\) \\{ self\\.link\\.draw_u64\\(\\)\\.ok\\(\\) \\} else \\{ None \\};\\s*link::injects\\(chance, draw\\)",
+        "only a connected session draws request loss then answer loss before dispatch": "let sampled = link::connected\\(state\\.cut, state\\.running\\.as_ref\\(\\)\\)\\.map\\(\\|session\\| link::Attempt \\{\\s*session,\\s*request_lost: self\\.happens\\(link\\.lost_request\\),\\s*answer_lost: self\\.happens\\(link\\.lost_answer\\),\\s*\\}\\);\\s*let \\(session, reply\\) = match link::arrival\\(call, sampled\\)",
+        "a missed call records the dispatch failure and returns before work": "match link::arrival\\(call, sampled\\) \\{\\s*Ok\\(arrived\\) => arrived,\\s*Err\\(\\(error, kind\\)\\) => \\{\\s*self\\.record\\(state, kind\\);\\s*return Err\\(error\\);\\s*\\}\\s*\\};\\s*let \\(done, version\\) = Self::worked\\(session, work\\);",
+        "executed calls record the observed head and any power loss before waking followers and delivering": "let \\(done, version\\) = Self::worked\\(session, work\\);\\s*self\\.record\\(state, link::observed\\(call, reply, version\\)\\);\\s*self\\.notice_power_loss\\(state\\);\\s*self\\.turned\\.send_replace\\(\\(\\)\\);\\s*link::deliver\\(reply, done\\)",
+        "initial creation completes before disk faults and the open event": "let session = machine\\.open\\(WhenAbsent::Create\\)\\?;\\s*machine\\.disk\\.set_faults\\(config\\.faults\\.disk\\.on_disk\\(\\)\\);\\s*\\{\\s*let mut state = machine\\.state\\.lock\\(\\);\\s*let kind = opened_effect\\(&mut state\\.running, session\\);\\s*machine\\.record\\(&mut state, kind\\);",
+        "the disk receives the installed rates before the profile event under the same lock": "let mut state = self\\.machine\\.state\\.lock\\(\\);\\s*let \\(rates, kind\\) = profile_effect\\(&mut state\\.faults, faults\\);\\s*self\\.machine\\.disk\\.set_faults\\(rates\\);\\s*self\\.machine\\.record\\(&mut state, kind\\);",
+        "restart detaches the old session and restores faults even when reopening fails": "state\\.running = None;\\s*if machine\\.disk\\.lost_power\\(\\) \\{ machine\\.disk\\.crash\\(\\); \\}\\s*machine\\.disk\\.set_faults\\(DiskFaults::NONE\\);\\s*let opened = machine\\.open\\(WhenAbsent::Refuse\\);\\s*machine\\.disk\\.set_faults\\(state\\.faults\\.disk\\.on_disk\\(\\)\\);\\s*let kind = restart_effect\\(&mut state\\.running, opened\\)\\?;\\s*machine\\.record\\(&mut state, kind\\);\\s*machine\\.turned\\.send_replace\\(\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/sim/src/handle.rs"
+      ],
+      "require": {
+        "the follower marks the turn before looking and waits only after a pending look": "turned\\.mark_unchanged\\(\\);\\s*if let Some\\(feed\\) = self\\.machine\\.follow\\(\\|session\\| now\\(self\\.seat\\(session\\)\\.changes\\(follow\\)\\)\\)\\? \\{ return feed; \\}\\s*turned\\.changed\\(\\)\\.await\\.map_err\\(\\|_\\| Lost::Unreachable\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/sim/src/clock.rs"
+      ],
+      "require": {
+        "the sleeper map splits at the installed boundary and wakes after unlocking": "let boundary = step::wake_boundary\\(line\\.now, to\\);\\s*line\\.now = boundary\\.0;\\s*let later = line\\.sleepers\\.split_off\\(&boundary\\);\\s*std::mem::replace\\(&mut line\\.sleepers, later\\)\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*for waker in due\\.into_values\\(\\) \\{ waker\\.wake\\(\\); \\}"
+      }
+    }
+  ]
+}

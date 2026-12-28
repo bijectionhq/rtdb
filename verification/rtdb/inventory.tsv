@@ -14050,6 +14050,7 @@ verification/rtdb/shells/sharded-serving.json	-	shell	keep	eg-multi-holder	at on
 verification/rtdb/shells/share-row-addresses.json	-	shell	keep	r-shard-xact	owner metadata sections keep the selected text and row addresses and default the other fields [rtdb-tx]	design	active
 verification/rtdb/shells/shared-reach.json	-	shell	keep	r-w2-fold	sealed and root sends, registered transfer and physical retirement use the same file reach across all shards (SHARD-v2 §2, K11) [rtdb-fold-persisted, rtdb-erasure, rtdb-unit-store]	design	active
 verification/rtdb/shells/signed-slice-replacement.json	-	shell	keep	r-w4-temporal	Slice replacement preserves the unaffected signed intervals [rtdb-index]	design	active
+verification/rtdb/shells/sim-turns.json	-	shell	keep	eg-w2-sim	Link draws, dispatch, disk fault installation and wake order around simulation decisions. [rtdb-sim]	design	active
 verification/rtdb/shells/slice-handoff.json	-	shell	keep	r-shard-xact	a handoff moves a row, its deadline slot and its index entries by the cell of the base row, never by file prefix (SHARD-v2 R57 §7, §1) [rtdb-tx]	design	active
 verification/rtdb/shells/sort-cutoff.json	-	shell	keep	r-w4-query	a sorted run stops early only when its prefix precedes the remaining bound [rtdb-query-operators, rtdb-sql-indexes, rtdb-text]	design	active
 verification/rtdb/shells/span-admission.json	-	shell	keep	r-shard-xact	only Write with explicit SPAN and unrestricted Read admits the epoch-free guard (R79 S4) [rtdb-adapter-services]	design	active

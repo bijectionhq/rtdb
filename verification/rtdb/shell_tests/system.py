@@ -819,6 +819,29 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("host-effects", law, original, (mutant,))
 
+    def test_simulated_turns_use_the_selected_session_rates_and_events(self):
+        for law, original, mutant in (
+            ("disabled link faults leave the next draw untouched",
+             "if link::needs_draw(chance)", "if true"),
+            ("only a connected session draws request loss then answer loss before dispatch",
+             "request_lost: self.happens(link.lost_request)", "request_lost: self.happens(link.lost_answer)"),
+            ("a missed call records the dispatch failure and returns before work",
+             "return Err(error);", "return Err(Lost::Unreachable);"),
+            ("executed calls record the observed head and any power loss before waking followers and delivering",
+             "link::observed(call, reply, version)", "link::observed(call, reply, None)"),
+            ("initial creation completes before disk faults and the open event",
+             "machine.open(WhenAbsent::Create)?", "machine.open(WhenAbsent::Refuse)?"),
+            ("the disk receives the installed rates before the profile event under the same lock",
+             "self.machine.disk.set_faults(rates);", "self.machine.disk.set_faults(DiskFaults::NONE);"),
+            ("restart detaches the old session and restores faults even when reopening fails",
+             "state.running = None;", ""),
+            ("the follower marks the turn before looking and waits only after a pending look",
+             "turned.mark_unchanged();", ""),
+            ("the sleeper map splits at the installed boundary and wakes after unlocking",
+             "line.sleepers.split_off(&boundary)", "line.sleepers.split_off(&(to, 0))"),
+        ):
+            self.check_rejected_replacements("sim-turns", law, original, (mutant,))
+
     def test_host_effects_forwarding(self):
         for law, original, mutant in (
             ("the &C meter forwards exactly one thread reading",
