@@ -1,13 +1,10 @@
 use crate::boundary::{AdvanceError, BatchClock, BatchOrder, stage};
-use crate::coord::{DatabaseId, Lsn, Version, WriterEpoch};
+use crate::coord::{Lsn, Version};
 use crate::cut::{classify, opens, BoundaryError, CutReplay, FrameSegment, Misplaced, SegmentOpening};
 use crate::diagnostics::Diagnostics;
 use crate::outcome::{Fate, Outcome, Recourse, Standing, cause_of, fate_of};
 use crate::position::{TransactionKey, TxId, rises};
 use crate::refresh::{AfterFailure, Refresh};
-use crate::ends::{FreshEnd, SettledEnd};
-use crate::replay::Replayed;
-use crate::replay_order::{Pass, following, page_limit, page_start, retained_retry};
 use crate::sections::FlushCut;
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;
@@ -31,152 +28,6 @@ fn a_group_is_stamped(first: u64, at: &[u64]) -> (out: bool)
         i += 1;
     }
     true
-}
-
-// The retained tail need not contain the source. It must still supply
-// the first successor, all later links and the original oldest-first
-// order. Projecting an unowned or unrelated step to None blocks the walk.
-fn retained_rolls() {
-    let active = Some((4u128, 3u128));
-    let tail = [None, Some((2u128, 1u128)), Some((3u128, 2u128))];
-    let ghost project = |e: Option<(u128, u128)>| e;
-    let link = |e: &Option<(u128, u128)>| -> (r: Option<(u128, u128)>) ensures r == *e, { *e };
-    assert(crate::selection::links(link, project));
-    let mut visited = Ghost(0nat);
-    let all = crate::selection::between(1, &active, tail.as_slice(), link, &mut visited);
-    assert(crate::selection::path(1, active, tail@, project, 1)) by {
-        assert forall |j: int| 1 <= j < tail@.len() implies
-            #[trigger] crate::selection::connected(1, active, tail@, project, j) by {
-            assert(j == 1 || j == 2);
-        }
-    }
-    assert(all is Some);
-    let path = all.unwrap();
-    assert(path@ == tail@.subrange(1, 3));
-    assert(visited@ == 3);
-    assert(path@[0] == Some((2u128, 1u128)));
-    assert(path@[1] == Some((3u128, 2u128)));
-    let direct = crate::selection::between(3, &active, tail.as_slice(), link, &mut visited);
-    assert(crate::selection::path(3, active, tail@, project, 3));
-    assert(direct is Some && visited@ == 1);
-    let gap = [Some((2u128, 1u128))];
-    let missing = crate::selection::between(1, &active, gap.as_slice(), link, &mut visited);
-    assert(!crate::selection::connected(1, active, gap@, project, 0));
-    assert(missing is None);
-    let foreign = [Some((2u128, 1u128)), None];
-    let unowned = crate::selection::between(1, &active, foreign.as_slice(), link, &mut visited);
-    assert(!crate::selection::connected(1, active, foreign@, project, 1));
-    assert(unowned is None);
-}
-
-// A segment's identity is independent of its base. The newest segment
-// containing the cursor can supply the empty-page law directly. If a
-// sealed segment is punctured, only its own successor can restart us.
-fn selected_probe(
-    active: &(u64, u64), tail: &[(u64, u64)], at: u64, target: u64,
-    capacity: usize, head: u64, probe: bool,
-)
-    requires 0 < at <= target, 0 < capacity,
-{
-    let floor = if tail.is_empty() { active.0 } else { tail[0].0 };
-    let ghost project = |segment: (u64, u64)| segment.0;
-    let base = |segment: &(u64, u64)| -> (n: u64) ensures n == segment.0, { segment.0 };
-    assert(crate::selection::bases(base, project));
-    let located = crate::selection::select(at, active, tail, base);
-    let Some((held, end)) = located else {
-        assert(at < floor);
-        return;
-    };
-    assert(held.0 <= at);
-    assert((end is Some) <==> (at < active.0));
-    if let Some(last) = end {
-        let next = following(last);
-        assert(next is Some);
-        let successor = next.unwrap();
-        assert(at < successor);
-        let retry = retained_retry(Pass::Target(target), at - 1, target, successor, None);
-        assert((retry == Some(target)) <==> last <= target);
-    }
-    let size = page_limit(at, target, capacity);
-    assert(0 < size <= capacity);
-    assert(at + size <= target + 1);
-    if floor == 0 || floor > at || head < floor - 1 { return; }
-    let from = if at < held.0 { held.0 } else { at };
-    if size == 0 || head < from {
-        let answer = page_start(floor, head, at, probe, end.is_none(), true);
-        assert((answer is ProbeEnd) <==> (probe && active.0 <= at));
-        assert((answer is Gap) <==> (!probe || at < active.0));
-    }
-}
-
-// An empty intermediate roll preserves the first position of its
-// successor. Segment identities and successor cuts still differ.
-fn repeated_segment_bases() {
-    let active = (12u64, 5u64);
-    let tail = [(2u64, 1u64), (5, 2), (5, 3), (9, 4)];
-    let ghost project = |segment: (u64, u64)| segment.0;
-    let base = |segment: &(u64, u64)| -> (n: u64) ensures n == segment.0, { segment.0 };
-    assert(crate::selection::bases(base, project));
-    let located = crate::selection::select(5, &active, tail.as_slice(), base);
-    assert(tail@[2].0 <= 5);
-    assert(located is Some);
-    let (held, end) = located.unwrap();
-    assert(end is Some);
-    assert(held.1 == 3 && end == Some(8u64));
-}
-
-// The same physical lookup feeds page reads, seated replay and the
-// checkpoint fence. No adjacency or uniqueness of segment bases is
-// assumed. A gap before all retained segments gives no seated placement.
-fn selected_boundary(
-    active: &(u64, bool), tail: &[(u64, bool)], at: Lsn, end: Lsn,
-    writer: BatchClock, position: Version, root: Option<Version>, before: bool,
-) {
-    let ghost project = |segment: (u64, bool)| segment.0;
-    let base = |segment: &(u64, bool)| -> (n: u64) ensures n == segment.0, { segment.0 };
-    assert(crate::selection::bases(base, project));
-    let located = crate::selection::select(at.0, active, tail, base);
-    let Some((segment, last)) = located else {
-        assert(at.0 < active.0);
-        assert(forall|i: int| 0 <= i < tail@.len() ==> at.0 < #[trigger] tail@[i].0);
-        return;
-    };
-    assert(last matches Some(k) ==> at.0 <= k);
-    let selected = crate::cut::segment_start(Lsn(segment.0), segment.1);
-    let placed = selected.locate(at);
-    assert(!(placed is Unknown));
-    let cut = writer.select().section(end);
-    let read = placed.replay(&cut, at, position, root, before);
-    let issued = selected.boundary(end, end, writer.select());
-    assert((read is Ok) == (at.0 == segment.0 && issued == Ok(cut)));
-    assert((read is Ok) == (segment.1 && at.0 == segment.0 && end.0 + 1 == at.0));
-    if read.is_ok() {
-        let needed = placed.required(at, false);
-        assert(needed == if at.0 == 1 { None } else { Some(end) });
-        let named = opens(end, Some(cut));
-        assert(named);
-    }
-}
-
-// A checkpoint opens at 5, is rolled empty, then the successor writes
-// at 5. Selecting by base alone would replay that frame as a cold start.
-fn empty_roll_changes_placement(writer: BatchClock, position: Version) {
-    let active = (8u64, true);
-    let tail = [(5u64, false), (5u64, true)];
-    let ghost project = |segment: (u64, bool)| segment.0;
-    let base = |segment: &(u64, bool)| -> (n: u64) ensures n == segment.0, { segment.0 };
-    assert(crate::selection::bases(base, project));
-    let located = crate::selection::select(5, &active, tail.as_slice(), base);
-    assert(tail@[1].0 <= 5);
-    let (selected, _) = located.unwrap();
-    assert(*selected == (5u64, true));
-    let continuing = crate::cut::segment_start(Lsn(selected.0), selected.1);
-    let earlier = crate::cut::segment_start(Lsn(tail[0].0), tail[0].1);
-    let cut = continuing.boundary(Lsn(4), Lsn(4), writer.select()).ok().unwrap();
-    let accepted = continuing.locate(Lsn(5)).replay(&cut, Lsn(5), position, Some(position), false);
-    let refused = earlier.locate(Lsn(5)).replay(&cut, Lsn(5), position, Some(position), false);
-    assert(accepted == Ok(CutReplay::Covered));
-    assert(refused == Err(Misplaced::NotFirst));
 }
 
 // The writer and replay agree on the physical predecessor independently
@@ -796,51 +647,6 @@ pub fn pending_cut(flushed: Option<TransactionKey>, first: TransactionKey, write
     }
 }
 
-// The sampled physical tip, seal and transaction version remain separate.
-// Every emitted own cut is interior, preserves all bytes, and on pending
-// replay returns the reader's own clock only at the sampled version.
-pub fn emitted_own(
-    base: Lsn, continues: bool, applied: Lsn, writer: TransactionKey,
-    previous: Lsn, last: Lsn, commit: Lsn, bound: usize, seal: [u8; crate::sections::BATCH_SEAL_BYTES],
-    frame: Version, root: Option<Version>, before: bool, reader: Option<TransactionKey>, pending: bool,
-) {
-    let Some(through) = writer.version() else {
-        assert(writer.tx_id.0 < 0);
-        return;
-    };
-    assert(through.0 == writer.tx_id.0);
-    let segment = crate::cut::segment_start(base, continues);
-    let sample = segment.own_tip(applied, through);
-    assert((sample is Ok) == (base.0 <= applied.0 < u64::MAX));
-    let Ok(tip) = sample else { return; };
-    let section = tip.section(previous, last, commit, bound, seal);
-    assert((section is Some) == (base.0 <= previous.0 + 1 && previous.0 < last.0 <= commit.0
-        && last.0 <= previous.0 + bound && last == applied));
-    let Some(cut) = section else { return; };
-    assert(cut == (FlushCut::Own { through_tx: through, seal }));
-    let at = Lsn(following(applied.0).unwrap());
-    let place = segment.locate(at);
-    assert(place == (FrameSegment::Interior { base }));
-    let debt = place.required(at, false);
-    assert(debt == None);
-    let action = place.replay(&cut, at, frame, root, before);
-    let expected = classify(&cut, frame, root, before);
-    assert(action == Ok(expected));
-    let valid = place.sealed(at, previous, last, commit, bound);
-    assert(valid == Ok(()));
-    let key = crate::cut::own(reader, cut.through_tx().unwrap(), pending);
-    match reader {
-        Some(local) if local.tx_id.0 == writer.tx_id.0 => {
-            if pending { assert(key == Err(crate::cut::OwnError::Pending)); }
-            else {
-                assert(key == Ok(local));
-                assert((key == Ok(writer)) == (local.system_time == writer.system_time));
-            }
-        }
-        _ => { assert(key == Err(crate::cut::OwnError::WrongHead)); }
-    }
-}
-
 // For a fresh own cut, changing a physical seal coordinate can never
 // substitute an adjacent logical version for the committed end.
 fn own_evidence(base: Lsn, at: Lsn, previous: Lsn, last: Lsn, commit: Lsn, other: Lsn, bound: usize) {
@@ -925,88 +731,6 @@ pub fn opening(flushed: Option<TransactionKey>, end: Lsn, root: Version, frame: 
     assert(replayed == Some(Some(key)));
 }
 
-// Writer succession. A successor recovering at the fresh head h, after a predecessor acknowledged through a and a
-// settlement installed i, serves exactly when h loses neither end and the replayed prefix is its own and retains
-// every position above a. It then loses no acknowledged or installed position, replays only retained positions, and
-// resumes on the cursor of h alone. The uninterrupted writer, which acknowledged through h itself, serves under the
-// same prefix whenever the successor does, so both begin at the same state on the same cut. The successor's fresh
-// pipeline decides through the row cut of the head it captured at h's version. That capture succeeds only when the
-// applied position is not newer than h, and a head's applied basis never lies below its row cut, so no durable decision
-// lies beyond the head: the cursor resumes at h + 1, and when the seat's fresh segment continues there, the boundary
-// cut it owes is placed at h and is the successor's first record.
-pub(crate) fn succession(
-    acknowledged: u64, installed: Option<SettledEnd>, database: DatabaseId, segment: u128, head: u64, writer_epoch: u64,
-    fenced: u64, replayed: Replayed, own_replayed: Replayed, start: crate::cursor::Opening,
-    current: u64, applied: crate::basis_head::AppliedBasis, recorded: Option<crate::scoped_head::RecordedCut>,
-    base: Lsn, live: crate::live::Boundary,
-)
-    requires own_replayed == replayed, own_replayed.cut() <= start.at(), start.owner() == database,
-{
-    let row = applied.row_cut().0;
-    let captured = applied.capture(Version(current), recorded);
-    let resumed = crate::cursor::after(head, current, row);
-    if captured.is_some() {
-        assert(row <= current);
-        assert(head < u64::MAX ==> (resumed matches Some((decided, next)) && decided == current && next == head + 1));
-    }
-    if head < u64::MAX && base.0 == head + 1 {
-        let start = crate::cut::segment_start(base, true);
-        let opening = start.opening(Lsn(head));
-        assert(opening == Some(SegmentOpening::Boundary(Lsn(head))));
-        let cut = start.boundary(Lsn(head), Lsn(head), live);
-        assert(cut matches Ok(FlushCut::Boundary { end, .. }) && end == Lsn(head));
-        if captured.is_some() {
-            assert(resumed matches Some((_, next)) && next == base.0);
-        }
-    }
-    // Both claims name the same fresh round. A head below the end the predecessor was sealed at forms none.
-    let round = FreshEnd::answered(database, segment, WriterEpoch(writer_epoch), head);
-    let (claim, own) = match (
-        crate::cursor::claimed(WriterEpoch(writer_epoch), Some(round), fenced),
-        crate::cursor::claimed(WriterEpoch(writer_epoch), Some(round), fenced),
-    ) {
-        (Some(claim), Some(own)) => (claim, own),
-        _ => {
-            assert(head < fenced);
-            return;
-        }
-    };
-    // The writer that opens a seat of this database answers for the claimed head itself, so it always keeps it.
-    let Some(own) = own.opens(start) else { assert(false); return; };
-    // The recovering writer replays through the kept head and installs its acknowledged end from the serving token
-    // alone: every position the predecessor acknowledged or settled lies at or below the successor's acknowledged end,
-    // which is exactly the fresh head, so a retry of any of them reads the successor's replayed state.
-    match crate::cursor::kept(claim, acknowledged, installed) {
-        Ok(kept) => {
-            assert(acknowledged <= head);
-            assert(installed matches Some(end) ==> end.at() <= head);
-            let replay = kept.head();
-            assert(replay == head);
-            match kept.serving(replayed) {
-                Some(serving) => {
-                    let successor = serving.head();
-                    // The state it serves is its image and every later position through that head.
-                    let end = serving.replayed().head();
-                    assert(end == successor && replayed.applied() == crate::visit::span(replayed.origin(), successor));
-                    assert(replayed.origin() <= replayed.cut() <= successor);
-                    assert(successor == head && acknowledged <= successor);
-                    assert(installed matches Some(end) ==> end.at() <= successor);
-                    assert(replayed.authority() <= writer_epoch && replayed.retained() <= acknowledged + 1);
-                    // The uninterrupted writer serves under the same prefix and resumes on the same cursor.
-                    let uninterrupted = own.serving(own_replayed);
-                    assert(uninterrupted is Some);
-                }
-                // Refused for a replay of another database, one that ended elsewhere, a newer authority, or a trimmed position
-                // just above the acknowledged end.
-                None => assert(replayed.owner() != database || replayed.end() != head || replayed.authority() > writer_epoch
-                    || acknowledged + 1 < replayed.retained()),
-            }
-        }
-        Err(crate::cursor::NotKept::Foreign) => assert(installed matches Some(end) && end.owner() != claim.answer().owner()),
-        Err(crate::cursor::NotKept::Lost(protected)) => assert(head < protected),
-    }
-}
-
 // The successor's durable state only moves forward from the prefix it was captured at. Its pipeline starts at the prefix
 // the serving token captures (`Serving::captures`, called by `successor_pipeline`), and every publication it installs
 // afterwards, a reload included, keeps its durable state only when `durable::forward` admits the move; otherwise the
@@ -1035,49 +759,6 @@ pub(crate) fn durable_after_succession(serving: &crate::cursor::Serving, prefix_
         i += 1;
     }
     Some(durable)
-}
-
-// A retry after a lost acknowledgement, across writer succession. The predecessor's transaction at position `original`
-// is durable in the log, so the successor's fresh head covers it (the Logkeeper fresh-head premise `original <= head`;
-// for a position the predecessor acknowledged or settled the kept head gives it with no premise). The successor serves
-// only through the serving token, formed when its replayed prefix reached exactly the kept head; its pipeline is
-// captured at that prefix and its durable state only moves forward from there (`durable_after_succession`, over the
-// prefix `captured` it was built from and the durable positions `installs` its publications reached). A retry lookup
-// answers only from a read set at that durable state's own cut (`find_receipt_at` refuses `READ_SET_CUT` otherwise, and
-// `needs_receipt_refresh` refreshes a read prepared under another generation or cut), so the read holds the original
-// transaction. This is the readiness premise of Lean `Placement.original_turn` (`Turn.ready`: the read is at the
-// predecessor cut and no recorded transaction lies above it), whose answer is then the original receipt identity.
-pub fn retry_after_succession(
-    claim: crate::cursor::Claim, acknowledged: u64, installed: Option<SettledEnd>, replayed: Replayed,
-    original: u64, captured: u64, installs: &Vec<u64>,
-) {
-    let head = claim.head();
-    match crate::cursor::kept(claim, acknowledged, installed) {
-        Ok(kept) => match kept.serving(replayed) {
-            Some(serving) => {
-                let successor = serving.head();
-                assert(replayed.end() == successor && successor == head);
-                let settled = match installed {
-                    Some(end) => original <= end.end(),
-                    None => false,
-                };
-                if original <= acknowledged || settled {
-                    assert(original <= successor);
-                }
-                // A retry lookup reads at the durable state's own cut.
-                if let Some(read) = durable_after_succession(&serving, captured, installs) {
-                    if original <= head {
-                        assert(original <= read);
-                    }
-                }
-            }
-            None => assert(replayed.owner() != claim.answer().owner() || replayed.end() != head
-                || replayed.authority() > claim.authority()
-                || acknowledged + 1 < replayed.retained()),
-        },
-        Err(crate::cursor::NotKept::Foreign) => assert(installed matches Some(end) && end.owner() != claim.answer().owner()),
-        Err(crate::cursor::NotKept::Lost(protected)) => assert(head < protected),
-    }
 }
 
 // Recovery from a fresh checkpoint answers as if uninterrupted. The status inquiry decides its answer through

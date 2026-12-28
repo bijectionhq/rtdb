@@ -25,9 +25,6 @@
     "rust/crates/cell/src/lifecycle/seats/physical.rs",
     "rust/crates/tx/src/replay.rs",
     "rust/crates/flush-cut/src/lib.rs",
-    "rust/crates/log/src/seat.rs",
-    "rust/crates/log/src/segment_log/scan.rs",
-    "rust/crates/log/src/segment_log.rs",
     "rust/crates/writer/src/pipeline/writer/recovery.rs",
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/fold-persisted/src/head.rs"
@@ -37,13 +34,6 @@
     "proof::position::TransactionKey::from_version": "rust/crates/storage-encoding/src/position/key.rs",
     "proof::laws::transaction_key": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::installed_tail": "verification/verus/segment_boundary/laws.rs",
-    "proof::selection::between": "rust/crates/log/src/seat/selection.rs",
-    "proof::selection::select": "rust/crates/log/src/seat/selection.rs",
-    "proof::laws::retained_rolls": "verification/verus/segment_boundary/laws.rs",
-    "proof::selection::unique": "rust/crates/log/src/seat/selection.rs",
-    "proof::selection::prior_roll": "rust/crates/log/src/seat/selection.rs",
-    "proof::laws::selected_probe": "verification/verus/segment_boundary/laws.rs",
-    "proof::laws::repeated_segment_bases": "verification/verus/segment_boundary/laws.rs",
     "proof::outcome::Standing::mark_uncertain": "rust/crates/value/src/outcome.rs",
     "proof::outcome::Standing::after": "rust/crates/value/src/outcome.rs",
     "proof::outcome::Standing::settle": "rust/crates/value/src/outcome.rs",
@@ -85,10 +75,6 @@
     "proof::cut::own": "rust/crates/tx/src/replay/cut.rs",
     "proof::cut::SegmentStart::admits": "rust/crates/tx/src/replay/cut.rs",
     "proof::laws::admitted_opening": "verification/verus/segment_boundary/laws.rs",
-    "proof::replay_order::following": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::replay_order::page_limit": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::replay_order::page_start": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::replay_order::retained_retry": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::cut::FrameSegment::required": "rust/crates/tx/src/replay/cut.rs",
     "proof::cut::FrameSegment::replay": "rust/crates/tx/src/replay/cut.rs",
     "proof::cut::opens": "rust/crates/tx/src/replay/cut.rs",
@@ -107,17 +93,13 @@
     "proof::cut::SegmentStart::boundary": "rust/crates/tx/src/replay/cut.rs",
     "proof::cut::SegmentStart::locate": "rust/crates/tx/src/replay/cut.rs",
     "proof::laws::emitted_boundary": "verification/verus/segment_boundary/laws.rs",
-    "proof::laws::selected_boundary": "verification/verus/segment_boundary/laws.rs",
-    "proof::laws::empty_roll_changes_placement": "verification/verus/segment_boundary/laws.rs",
     "proof::cut::SegmentStart::own_tip": "rust/crates/tx/src/replay/cut.rs",
     "proof::cut::OwnTip::section": "rust/crates/tx/src/replay/cut.rs",
     "proof::cut::FrameSegment::sealed": "rust/crates/tx/src/replay/cut.rs",
-    "proof::laws::emitted_own": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::own_evidence": "verification/verus/segment_boundary/laws.rs",
     "proof::cursor::holds": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::serves": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::after": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::laws::succession": "verification/verus/segment_boundary/laws.rs",
     "proof::basis_head::trailing_time": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
     "proof::basis_head::BasisHead::version": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
     "proof::basis_head::BasisHead::advance": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
@@ -133,7 +115,6 @@
     "proof::cursor::Kept::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Kept::serving": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Serving::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::laws::retry_after_succession": "verification/verus/segment_boundary/laws.rs",
     "proof::cursor::admits": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::inquiry::answer": "rust/crates/writer/src/pipeline/writer/inquiry.rs",
     "proof::laws::recovered_inquiry": "verification/verus/segment_boundary/laws.rs",
@@ -163,15 +144,6 @@
     "proof::cursor::Serving::fenced": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Serving::acknowledged": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Serving::replayed": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::ends::FreshEnd::answered": "rust/crates/log/src/ends.rs",
-    "proof::ends::FreshEnd::database": "rust/crates/log/src/ends.rs",
-    "proof::ends::FreshEnd::segment": "rust/crates/log/src/ends.rs",
-    "proof::ends::FreshEnd::epoch": "rust/crates/log/src/ends.rs",
-    "proof::ends::FreshEnd::head": "rust/crates/log/src/ends.rs",
-    "proof::ends::SettledEnd::settled": "rust/crates/log/src/ends.rs",
-    "proof::ends::SettledEnd::database": "rust/crates/log/src/ends.rs",
-    "proof::ends::SettledEnd::segment": "rust/crates/log/src/ends.rs",
-    "proof::ends::SettledEnd::end": "rust/crates/log/src/ends.rs",
     "proof::cursor::Serving::segment": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Serving::settled": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::laws::a_group_continues_the_line": "verification/verus/segment_boundary/laws.rs"
@@ -224,40 +196,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/append/stamped.rs",
           "function": "carries",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "prior_roll_after_fence": {
-      "defect": "Answer a recovered end after the seat saw a fence.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seat/selection.rs",
-          "find": "    if fenced {\n        return PriorRoll::Fenced;\n    }\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seat/selection.rs",
-          "function": "prior_roll",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "prior_roll_owned_fenced": {
-      "defect": "Answer a fence for the seat's own segment whose roll it no longer holds.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seat/selection.rs",
-          "find": "        None => if owned { PriorRoll::Unknown } else { PriorRoll::Fenced },",
-          "replace": "        None => PriorRoll::Fenced,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seat/selection.rs",
-          "function": "prior_roll",
           "category": "postcondition not satisfied"
         }
       ]
@@ -507,125 +445,6 @@
           "file": "rust/crates/tx/src/replay/cut.rs",
           "function": "section",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "roll_underprices_links": {
-      "defect": "The predecessor lookup reports only the active opening, omitting every inspected intermediate link.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seat/selection.rs",
-          "find": "*visited = Ghost(visited@ + 1);",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seat/selection.rs",
-          "function": "between",
-          "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
-    "roll_admits_unrelated_prefix": {
-      "defect": "Send the entire retained tail rather than the suffix following the previous packet.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seat/selection.rs",
-          "find": "Some(tail.split_at(i).1)",
-          "replace": "Some(tail.split_at(0).1)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seat/selection.rs",
-          "function": "between",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "roll_skips_an_intervening_link": {
-      "defect": "Treat the previous retained segment as the requested predecessor without checking identity.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seat/selection.rs",
-          "find": "Some((id, parent)) if id == wanted =>",
-          "replace": "Some((_, parent)) =>"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seat/selection.rs",
-          "function": "between",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "probe_forgets_the_selected_successor": {
-      "defect": "End an optional read using an empty page from a sealed predecessor.",
-      "mutate": [
-        {
-          "file": "verification/verus/segment_boundary/laws.rs",
-          "find": "page_start(floor, head, at, probe, end.is_none(), true)",
-          "replace": "page_start(floor, head, at, probe, true, true)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/segment_boundary/laws.rs",
-          "function": "selected_probe",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "sealed_end_includes_successor": {
-      "defect": "Include the first record of the successor in the selected sealed segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seat/selection.rs",
-          "find": "Some((candidate, Some(next - 1)))",
-          "replace": "Some((candidate, Some(next)))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seat/selection.rs",
-          "function": "select",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "sealed_end_loses_identity": {
-      "defect": "Pair a sealed predecessor end with the active segment identity.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seat/selection.rs",
-          "find": "Some((candidate, Some(next - 1)))",
-          "replace": "Some((active, Some(next - 1)))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seat/selection.rs",
-          "function": "select",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "sealed_end_forgets_neighbor": {
-      "defect": "Allow any representable end at or beyond the query in the selector contract.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seat/selection.rs",
-          "find": "last + 1 == (if i + 1 == tail@.len() { project(*active) } else { project(tail@[i + 1]) })",
-          "replace": "last + 1 <= u64::MAX"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/segment_boundary/laws.rs",
-          "function": "repeated_segment_bases",
-          "category": "assertion failed"
         }
       ]
     },
@@ -1918,23 +1737,6 @@
         }
       ]
     },
-    "succession_capture_contract_without_row": {
-      "defect": "The capture's contract forgets that the row cut lies at or below the captured position, so a durable decision beyond the head is not excluded and the boundary cut need not be the successor's first record.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
-          "find": "o.basis() == applied(at, cut) && self.row().0 <= at.0,",
-          "replace": "o.basis() == applied(at, cut),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/segment_boundary/laws.rs",
-          "function": "succession",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "succession_rebase_keeps_older": {
       "defect": "Replacing a head's metadata keeps the older basis, so the applied position may lie below the new row cut.",
       "mutate": [
@@ -2042,28 +1844,6 @@
         }
       ]
     },
-    "succession_kept_contract_forgets_installed": {
-      "defect": "The kept token's contract forgets the installation, so the successor may install an acknowledged end below a settled installation.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "        (out is Ok) == (acknowledged <= claim.fresh() && (installed matches Some(end) ==> end.at() <= claim.fresh()\n            && end.owner() == claim.answer().owner())),",
-          "replace": "        (out is Ok) ==> acknowledged <= claim.fresh(),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/segment_boundary/laws.rs",
-          "function": "succession",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/segment_boundary/laws.rs",
-          "function": "retry_after_succession",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "succession_serving_before_catch_up": {
       "defect": "A kept head serves a prefix the replay has not brought to that head, so a retry could read a state without a position the predecessor acknowledged.",
       "mutate": [
@@ -2112,11 +1892,6 @@
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "serving",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/segment_boundary/laws.rs",
-          "function": "succession",
-          "category": "assertion failed"
         }
       ]
     },

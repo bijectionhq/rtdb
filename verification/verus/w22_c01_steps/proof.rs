@@ -19,8 +19,6 @@ mod selection_step;
 mod recorded_step;
 #[path = "../../../rust/crates/keys/src/pool_keys_step.rs"]
 mod pool_keys_step;
-#[path = "../../../rust/crates/log/src/seal_pack/seal_pack_step.rs"]
-mod seal_pack_step;
 
 mod laws;
 

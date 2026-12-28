@@ -4,7 +4,6 @@
     "rust/crates/query/src/sections/read/operator_cases.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/assembly.rs",
     "rust/crates/effects/src/cancel.rs",
-    "rust/crates/log/src/trim_basis.rs",
     "rust/crates/s3/src/lib.rs"
   ],
   "flags": [
@@ -32,14 +31,6 @@
     "proof::cancel_step::next_cut": "rust/crates/effects/src/cancel_step.rs",
     "proof::cancel_step::Cut::completed": "rust/crates/effects/src/cancel_step.rs",
     "proof::cancel_step::Cut::ended": "rust/crates/effects/src/cancel_step.rs",
-    "proof::trim_basis_step::has_successor": "rust/crates/log/src/trim_basis_step.rs",
-    "proof::trim_basis_step::successor": "rust/crates/log/src/trim_basis_step.rs",
-    "proof::trim_basis_step::retain_from": "rust/crates/log/src/trim_basis_step.rs",
-    "proof::trim_basis_step::earlier": "rust/crates/log/src/trim_basis_step.rs",
-    "proof::trim_basis_step::intersect": "rust/crates/log/src/trim_basis_step.rs",
-    "proof::trim_basis_step::shared_prefix": "rust/crates/log/src/trim_basis_step.rs",
-    "proof::trim_basis_step::last_released": "rust/crates/log/src/trim_basis_step.rs",
-    "proof::trim_basis_step::limit": "rust/crates/log/src/trim_basis_step.rs",
     "proof::prefix_step::has_text": "rust/crates/blob/src/key/prefix_step.rs",
     "proof::prefix_step::configured": "rust/crates/blob/src/key/prefix_step.rs",
     "proof::prefix_step::present": "rust/crates/blob/src/key/prefix_step.rs",
@@ -57,8 +48,6 @@
     "proof::laws::the_ordered_count_uses_a_numeric_index": "verification/verus/w27_c15_steps/laws.rs",
     "proof::laws::buckets_check_the_interval_used_by_holders": "verification/verus/w27_c15_steps/laws.rs",
     "proof::laws::the_completing_cut_counts_exactly_the_previous_waits": "verification/verus/w27_c15_steps/laws.rs",
-    "proof::laws::intersecting_prefixes_preserves_the_inclusive_boundary": "verification/verus/w27_c15_steps/laws.rs",
-    "proof::laws::a_second_trim_cannot_extend_the_first": "verification/verus/w27_c15_steps/laws.rs",
     "proof::laws::a_parsed_bucket_prefix_precedes_the_root": "verification/verus/w27_c15_steps/laws.rs"
   },
   "controls": {
@@ -347,142 +336,6 @@
         {
           "file": "rust/crates/effects/src/cancel_step.rs",
           "function": "ended",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c15_trim_basis_has_successor": {
-      "defect": "Treats the maximal LSN as having a successor.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/trim_basis_step.rs",
-          "find": "    through != u64::MAX\n",
-          "replace": "    through == u64::MAX\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/trim_basis_step.rs",
-          "function": "has_successor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c15_trim_basis_successor": {
-      "defect": "Retains the last released position.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/trim_basis_step.rs",
-          "find": "    through + 1\n",
-          "replace": "    through\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/trim_basis_step.rs",
-          "function": "successor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c15_trim_basis_retain_from": {
-      "defect": "Drops the inclusive boundary.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/trim_basis_step.rs",
-          "find": "    if has_successor(through) { Some(successor(through)) } else { None }\n",
-          "replace": "    if has_successor(through) { Some(through) } else { None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/trim_basis_step.rs",
-          "function": "retain_from",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c15_trim_basis_earlier": {
-      "defect": "Chooses the later finite retention point.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/trim_basis_step.rs",
-          "find": "    if x < y { x } else { y }\n",
-          "replace": "    if x < y { y } else { x }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/trim_basis_step.rs",
-          "function": "earlier",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c15_trim_basis_intersect": {
-      "defect": "Ignores a finite request against an unbounded cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/trim_basis_step.rs",
-          "find": "    match (a, b) {\n        (Some(x), Some(y)) => Some(earlier(x, y)),\n        (Some(x), None) => Some(x),\n        (None, other) => other,\n    }\n",
-          "replace": "    match (a, b) {\n        (Some(x), Some(y)) => Some(earlier(x, y)),\n        (Some(_), None) => None,\n        (None, other) => other,\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/trim_basis_step.rs",
-          "function": "intersect",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c15_trim_basis_shared_prefix": {
-      "defect": "Discards the recovery boundary.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/trim_basis_step.rs",
-          "find": "    intersect(retain_from(asked), retain_from(held))\n",
-          "replace": "    intersect(retain_from(asked), None)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/trim_basis_step.rs",
-          "function": "shared_prefix",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c15_trim_basis_last_released": {
-      "defect": "Releases the first retained record.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/trim_basis_step.rs",
-          "find": "    match first { Some(n) => n - 1, None => u64::MAX }\n",
-          "replace": "    match first { Some(n) => n, None => u64::MAX }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/trim_basis_step.rs",
-          "function": "last_released",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c15_trim_basis_limit": {
-      "defect": "Lets the request outrun the checkpoint.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/trim_basis_step.rs",
-          "find": "    last_released(shared_prefix(asked, held))\n",
-          "replace": "    last_released(shared_prefix(asked, asked))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/trim_basis_step.rs",
-          "function": "limit",
           "category": "postcondition not satisfied"
         }
       ]

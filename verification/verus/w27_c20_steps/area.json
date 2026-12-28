@@ -1,7 +1,6 @@
 {
   "summary": "Read-only keeper bindings, cold erasure selection, feed definitions, native capabilities and sent rows.",
   "caller_sources": [
-    "rust/crates/log/src/keeper/read_only.rs",
     "rust/crates/maintenance/src/jobs/domain/cold_erasure.rs",
     "rust/crates/adapter-feeds/src/feeds/definitions.rs",
     "rust/crates/native-api/src/grpc/mod.rs",
@@ -15,12 +14,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::read_only_step::keeper_key": "rust/crates/log/src/keeper/read_only_step.rs",
-    "proof::read_only_step::keeper_node": "rust/crates/log/src/keeper/read_only_step.rs",
-    "proof::read_only_step::head_key": "rust/crates/log/src/keeper/read_only_step.rs",
-    "proof::read_only_step::head_read": "rust/crates/log/src/keeper/read_only_step.rs",
-    "proof::read_only_step::validator": "rust/crates/log/src/keeper/read_only_step.rs",
-    "proof::read_only_step::changed_read": "rust/crates/log/src/keeper/read_only_step.rs",
     "proof::cold_erasure_step::archive_at": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
     "proof::cold_erasure_step::owed": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
     "proof::cold_erasure_step::same_length": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
@@ -52,7 +45,6 @@
     "proof::sent_rows_step::has_bytes": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
     "proof::sent_rows_step::row_bytes": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
     "proof::sent_rows_step::advance": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
-    "proof::laws::the_validator_does_not_redirect_the_head": "verification/verus/w27_c20_steps/laws.rs",
     "proof::laws::an_absent_erase_or_archive_has_no_candidate": "verification/verus/w27_c20_steps/laws.rs",
     "proof::laws::a_named_manifest_must_still_lag": "verification/verus/w27_c20_steps/laws.rs",
     "proof::laws::a_different_key_length_precludes_publication": "verification/verus/w27_c20_steps/laws.rs",
@@ -63,108 +55,6 @@
     "proof::laws::a_missing_or_bottom_column_cannot_contribute": "verification/verus/w27_c20_steps/laws.rs"
   },
   "controls": {
-    "w27_c20_read_only_keeper_key": {
-      "defect": "Replaces the authenticated keeper key with zeros.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/read_only_step.rs",
-          "find": "    digest\n",
-          "replace": "    [0; 32]\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/read_only_step.rs",
-          "function": "keeper_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c20_read_only_keeper_node": {
-      "defect": "Reports the zero node for a nonzero keeper.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/read_only_step.rs",
-          "find": "    id\n",
-          "replace": "    0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/read_only_step.rs",
-          "function": "keeper_node",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c20_read_only_head_key": {
-      "defect": "Clears the head object key.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/read_only_step.rs",
-          "find": "    key\n",
-          "replace": "    \"\"\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/read_only_step.rs",
-          "function": "head_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c20_read_only_head_read": {
-      "defect": "Forgets the requested head on an unconditional read.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/read_only_step.rs",
-          "find": "    (port, head_key(key))",
-          "replace": "    (port, \"\")"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/read_only_step.rs",
-          "function": "head_read",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c20_read_only_validator": {
-      "defect": "Drops the validator of a conditional head read.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/read_only_step.rs",
-          "find": "Some(tag) => Some(tag)",
-          "replace": "Some(tag) => None"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/read_only_step.rs",
-          "function": "validator",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c20_read_only_changed_read": {
-      "defect": "Makes every conditional head read unconditional.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/read_only_step.rs",
-          "find": "    (head_key(key), validator(known))",
-          "replace": "    (head_key(key), None)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/read_only_step.rs",
-          "function": "changed_read",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w27_c20_cold_erasure_archive_at": {
       "defect": "Loses the latest table erase at archive selection.",
       "mutate": [

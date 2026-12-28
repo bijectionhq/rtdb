@@ -23,11 +23,6 @@ pub mod coord {
 pub mod algebra_join;
 pub mod algebra { pub use crate::algebra_join as join; }
 
-// The token that a serving mode holds, down to the round and the replay that form it.
-#[path = "../../../rust/crates/log/src/ends.rs"]
-pub mod ends;
-#[path = "../../../rust/crates/log/src/segment_log/replay_order.rs"]
-mod replay_order;
 #[path = "../../../rust/crates/tx/src/replay/visit.rs"]
 mod visit;
 pub mod replay {

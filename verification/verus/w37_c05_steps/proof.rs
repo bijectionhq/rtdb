@@ -4,8 +4,6 @@
 mod decision_step;
 #[path = "../../../rust/crates/client/src/credentials/token_step.rs"]
 mod token_step;
-#[path = "../../../rust/crates/served/src/served/journal/replay/replay_step.rs"]
-mod replay_step;
 
 mod laws;
 

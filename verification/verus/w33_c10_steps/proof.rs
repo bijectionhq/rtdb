@@ -6,12 +6,6 @@ mod local_step;
 mod phase_step;
 #[path = "../../../rust/crates/cell-registers/src/records/routes/transition_w33_step.rs"]
 mod transition_w33_step;
-#[path = "../../../rust/crates/log/src/keeper/tier_w33_step.rs"]
-mod tier_w33_step;
-#[path = "../../../rust/crates/log/src/refusal/word.rs"]
-mod word;
-#[path = "../../../rust/crates/log/src/refusal/refusal_w33_step.rs"]
-mod refusal_w33_step;
 
 mod laws;
 

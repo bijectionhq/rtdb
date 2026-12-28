@@ -37,7 +37,6 @@
     "proof::adapter_changes_step::window_range_nonempty": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
     "proof::adapter_changes_step::batch_time_source": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
     "proof::adapter_changes_step::owner_time_fallback": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
-    "proof::adapter_changes_step::erased_label_reader_may_have_read": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
     "proof::typed_step::cursor_source": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::ranked_coordinates": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::spatial_origin": "rust/crates/adapter-api/src/typed_step.rs",
@@ -624,23 +623,6 @@
         {
           "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "function": "owner_time_fallback",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "adapter_changes_erased_label_ignores_reader_kind": {
-      "defect": "Non-label reader incorrectly reports label may_have_read.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
-          "find": "    is_label_reader && (reads || may_read)\n}",
-          "replace": "    reads || may_read\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
-          "function": "erased_label_reader_may_have_read",
           "category": "postcondition not satisfied"
         }
       ]

@@ -25,7 +25,6 @@
     "rust/crates/tx/src/replay.rs",
     "rust/crates/value/src/lib.rs",
     "rust/crates/storage-encoding/src/coord.rs",
-    "rust/crates/log/src/segment_log.rs",
     "rust/crates/writer/src/pipeline/cut_evidence.rs",
     "rust/crates/writer/src/pipeline/writer/recovery.rs",
     "rust/crates/writer/src/pipeline/writer/publication.rs"
@@ -48,7 +47,6 @@
     "proof::an_owed_resolution_gets_its_turn": "verification/verus/retained_watch_ack/proof.rs",
     "proof::acknowledged::bind": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::belongs_to": "rust/crates/writer/src/acknowledged.rs",
-    "proof::charge::retained_charge": "rust/crates/log/src/segment_log/charge.rs",
     "proof::publication": "verification/verus/retained_watch_ack/proof.rs",
     "proof::pipeline::bind_settled": "rust/crates/writer/src/submitted.rs",
     "proof::pipeline::on_line": "rust/crates/writer/src/submitted.rs",
@@ -56,8 +54,6 @@
     "proof::publish_order::promotes": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::publish_order::publication_kind": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::publish_order::Released::offset": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-    "proof::held::PacketsHeldNow::checked": "rust/crates/log/src/seat/held.rs",
-    "proof::held::PacketsHeldNow::holds": "rust/crates/log/src/seat/held.rs",
     "proof::publish_order::OwnedNow::installed": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::publish_order::Installed::authorized": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::publish_order::AuthorizedNow::due": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
@@ -119,10 +115,7 @@
     "proof::batch::StagedBatch::settle": "rust/crates/tx/src/replay/batch.rs",
     "proof::staged::bound": "rust/crates/tx/src/replay/staged.rs",
     "proof::staged::BoundRows::as_slice": "rust/crates/tx/src/replay/staged.rs",
-    "proof::installed_is_acknowledged": "verification/verus/retained_watch_ack/proof.rs",
-    "proof::answered_is_judged": "verification/verus/retained_watch_ack/proof.rs",
     "proof::reply_cut::named": "rust/crates/submit/src/submit/reply_cut.rs",
-    "proof::the_sent_reply_names_its_own_record": "verification/verus/retained_watch_ack/proof.rs",
     "proof::unappended_waits": "verification/verus/retained_watch_ack/proof.rs",
     "proof::stored_receipts_are_this_historys": "verification/verus/retained_watch_ack/proof.rs",
     "proof::failed_append_answers": "verification/verus/retained_watch_ack/proof.rs",
@@ -145,7 +138,6 @@
     "proof::occupancy::move_keeps_writer": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::occupancy::fence_follows": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::residency_release": "verification/verus/retained_watch_ack/proof.rs",
-    "proof::publish_stages": "verification/verus/retained_watch_ack/proof.rs",
     "proof::one_record": "verification/verus/retained_watch_ack/proof.rs",
     "proof::input_entries_use_one_writer_epoch_and_contiguous_positions": "verification/verus/retained_watch_ack/proof.rs",
     "proof::queue::shorter": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
@@ -582,8 +574,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/acknowledged.rs",
-          "find": "charge: retained_charge(bytes.len()), digest, commit }",
-          "replace": "charge: retained_charge(bytes.len()), digest: [0; 32], commit }"
+          "find": "charge: if bytes.is_empty() { 1 } else { bytes.len() as u64 }, digest, commit }",
+          "replace": "charge: if bytes.is_empty() { 1 } else { bytes.len() as u64 }, digest: [0; 32], commit }"
         }
       ],
       "expect": [
@@ -595,28 +587,36 @@
       ]
     },
     "drop_stored_length": {
-      "mutate": [{
-        "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "charge: retained_charge(bytes.len())",
-        "replace": "charge: retained_charge(0)"
-      }],
-      "expect": [{
-        "file": "rust/crates/writer/src/acknowledged.rs",
-        "function": "new",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "charge: if bytes.is_empty() { 1 } else { bytes.len() as u64 }",
+          "replace": "charge: 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "waive_empty_payload": {
-      "mutate": [{
-        "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "charge: retained_charge(bytes.len())",
-        "replace": "charge: bytes.len() as u64"
-      }],
-      "expect": [{
-        "file": "rust/crates/writer/src/acknowledged.rs",
-        "function": "new",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "charge: if bytes.is_empty() { 1 } else { bytes.len() as u64 }",
+          "replace": "charge: bytes.len() as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "apply_an_ack_from_another_log": {
       "mutate": [{
@@ -675,28 +675,30 @@
       }]
     },
     "drop_frame_guarantee": {
-      "mutate": [{
-        "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "out.1@ == self.frame_values(), out.2@ == self.tail_bytes()",
-        "replace": "out.1@.len() == self.frame_values().len(), out.2@ == self.tail_bytes()"
-      }],
-      "expect": [{
-        "file": "verification/verus/retained_watch_ack/proof.rs",
-        "function": "staged_publication",
-        "category": "assertion failed"
-      }, {
-        "file": "verification/verus/retained_watch_ack/proof.rs",
-        "function": "installed_is_acknowledged",
-        "category": "assertion failed"
-      }, {
-        "file": "verification/verus/retained_watch_ack/proof.rs",
-        "function": "drain_and_confirm",
-        "category": "assertion failed"
-      }, {
-        "file": "verification/verus/retained_watch_ack/proof.rs",
-        "function": "publication",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "out.1@ == self.frame_values(), out.2@ == self.tail_bytes()",
+          "replace": "out.1@.len() == self.frame_values().len(), out.2@ == self.tail_bytes()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "staged_publication",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "drain_and_confirm",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "publication",
+          "category": "assertion failed"
+        }
+      ]
     },
     "start_at_predecessor": {
       "mutate": [
@@ -3944,32 +3946,20 @@
       }]
     },
     "publish_kept_contract_any_writer": {
-      "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "find": "(rolled matches Some(r) && fenced_packs(r, self.group(), self.on()))",
-        "replace": "(rolled is Some)"
-      }],
-      "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "function": "kept",
-        "category": "postcondition not satisfied"
-      }, {
-        "file": "verification/verus/retained_watch_ack/proof.rs",
-        "function": "publish_stages",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "publish_due_contract_unbound": {
-      "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "find": "out.obligations() == obligations(before.0, self.group().end().0, segment_base.0),",
-        "replace": "out.obligations().0 == obligations(before.0, self.group().end().0, segment_base.0).0,"
-      }],
-      "expect": [{
-        "file": "verification/verus/retained_watch_ack/proof.rs",
-        "function": "publish_stages",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "(rolled matches Some(r) && fenced_packs(r, self.group(), self.on()))",
+          "replace": "(rolled is Some)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "publish_confirmed_other_group": {
       "mutate": [{
@@ -4458,43 +4448,6 @@
         }
       ]
     },
-    "reply_contract_forgets_the_stated_cut": {
-      "mutate": [
-        {
-          "file": "rust/crates/submit/src/submit/reply_cut.rs",
-          "find": "        out matches Some(cut) ==> (stands matches Stands::At(stated) ==> stated == cut),\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/retained_watch_ack/proof.rs",
-          "function": "the_sent_reply_names_its_own_record",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "reply_without_its_own_pending_decision": {
-      "mutate": [
-        {
-          "file": "verification/verus/retained_watch_ack/proof.rs",
-          "find": "    if !owner.matches_staged(pending, write, &receipt, namespace) { return None; }\n    let answer",
-          "replace": "    let answer"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/retained_watch_ack/proof.rs",
-          "function": "the_sent_reply_names_its_own_record",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/retained_watch_ack/proof.rs",
-          "function": "the_sent_reply_names_its_own_record",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "answer_outside_the_group": {
       "mutate": [
         {
@@ -4681,62 +4634,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
           "function": "acknowledged",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/retained_watch_ack/proof.rs",
-          "function": "answered_is_judged",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "hold_packets_of_another_database": {
-      "defect": "A seat of another database at the same epoch and end owns this group.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seat/held.rs",
-          "find": "self.database.same(database) && self.epoch.0",
-          "replace": "self.epoch.0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seat/held.rs",
-          "function": "holds",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "hold_packets_of_another_writer": {
-      "defect": "A later writer that reached the same end owns the group its predecessor sent.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seat/held.rs",
-          "find": " && self.epoch.0 == epoch.0",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seat/held.rs",
-          "function": "holds",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "hold_packets_of_another_end": {
-      "defect": "A seat that holds other packets settled owns this group.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seat/held.rs",
-          "find": " && self.end.0 == through.0",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seat/held.rs",
-          "function": "holds",
           "category": "postcondition not satisfied"
         }
       ]
@@ -5312,23 +5209,6 @@
           "file": "rust/crates/writer/src/submitted.rs",
           "function": "on_line",
           "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
-    "packets_held_now_checked_loses_the_end": {
-      "defect": "`PacketsHeldNow::checked` answers an end at zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seat/held.rs",
-          "find": "epoch, end }",
-          "replace": "epoch, end: Lsn(0) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seat/held.rs",
-          "function": "checked",
-          "category": "postcondition not satisfied"
         }
       ]
     },

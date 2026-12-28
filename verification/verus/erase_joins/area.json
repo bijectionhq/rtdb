@@ -321,8 +321,8 @@
       "mutate": [
         {
           "file": "rust/crates/erasure/src/joins.rs",
-          "find": "pub(super) fn is_readable(&self, through: u64) -> bool { self.own && self.settled && self.at <= through }",
-          "replace": "pub(super) fn is_readable(&self, through: u64) -> bool { self.settled && self.at <= through }"
+          "find": "pub(crate) fn is_readable(&self, through: u64) -> bool { self.own && self.settled && self.at <= through }",
+          "replace": "pub(crate) fn is_readable(&self, through: u64) -> bool { self.settled && self.at <= through }"
         }
       ],
       "expect": [

@@ -54,12 +54,6 @@ fn receipt_names_do_not_change_visibility(first: u64, second: u64, explicit: u64
     assert(b == Some((Some(second), explicit)));
 }
 
-/// A scoped write without explicit authority must use the scope it was given.
-fn absent_visibility_inherits_the_exact_scope(labels: u64) {
-    let fallback = transaction_step::scoped_visibility(None::<u64>, labels);
-    assert(fallback == transaction_step::ScopedVisibility::<u64, u64>::FromScope(labels));
-}
-
 /// Every place comes first in some turn, so none is always behind one that fails.
 proof fn every_place_comes_first(place: int, places: int)
     requires 0 <= place < places,

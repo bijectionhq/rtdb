@@ -1,6 +1,6 @@
 //! Composition across read tokens, label scopes, ids, submissions and argument memory.
 
-use crate::{id_step, tag_step, submit_step, tokens_step, values_step};
+use crate::{id_step, submit_step, tokens_step, values_step};
 use vstd::prelude::*;
 
 verus! {
@@ -21,14 +21,6 @@ proof fn one_payload_stands_behind_a_domain(bytes: Seq<u8>, domain: Seq<u8>, fir
 
 proof fn scoped_page_names_no_database(first: [u8; 16], second: [u8; 16], namespace: [u8; 16])
     ensures tokens_step::identity(first, Some(namespace)) == tokens_step::identity(second, Some(namespace)),
-{
-}
-
-proof fn readers_of_two_kinds_have_two_tags(everything: bool, scoped: bool, other_everything: bool, other_scoped: bool)
-    requires
-        !(everything && scoped), !(other_everything && other_scoped),
-        tag_step::tag(everything, scoped) == tag_step::tag(other_everything, other_scoped),
-    ensures everything == other_everything, scoped == other_scoped,
 {
 }
 
@@ -66,22 +58,6 @@ proof fn budget_counts_agree(first: Option<usize>, second: Option<usize>, total:
     requires values_step::counted(first, total), values_step::counted(second, total),
     ensures first == second,
 {
-}
-
-fn restricted_reader_asks_for_labels_or_sees_nothing(everything: bool, scoped: bool, governed: bool)
-    requires !(everything && scoped),
-{
-    let restricts = tag_step::restricts(everything, governed);
-    let wants = tag_step::wants_label(scoped, governed);
-    let hides = tag_step::hides(everything, scoped, governed);
-    assert(restricts == (wants || hides));
-    assert(!(wants && hides));
-}
-
-fn only_label_scopes_have_no_kept_digest(everything: bool, scoped: bool) {
-    let tag = tag_step::reader_tag(everything, scoped);
-    let slot = tag_step::kept_slot(tag);
-    assert(slot is None <==> scoped);
 }
 
 fn names_of_a_table_cost_the_same_in_any_order(bytes: usize, schema: usize, table: usize) {

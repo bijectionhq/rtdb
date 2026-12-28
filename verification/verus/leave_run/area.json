@@ -1,5 +1,5 @@
 {
-  "summary": "How a database leaves its source for a move. The head is judged first: one that ended, is elsewhere, is quarantined, is resuming, has no versions left or names the move as refused is never fenced. The pool is held for the database's segments before the fence, and a parked head is settled before it. A retry ends with the fence that stands.",
+  "summary": "How a database leaves its source for a move. The head is judged first: one that ended, is elsewhere, is quarantined, is resuming, has no versions left or names the move as refused is never fenced. A serving head is parked under the fence, and a parked head is settled before it. A retry ends with the fence that stands.",
   "flags": [
     "--edition",
     "2024",
@@ -18,8 +18,8 @@
     "proof::leave_run::LeaveRun::step": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
     "proof::laws::a_retry_finds_its_own_fence": "verification/verus/leave_run/laws.rs",
     "proof::laws::a_retired_move_is_never_fenced": "verification/verus/leave_run/laws.rs",
-    "proof::laws::the_pool_is_held_first": "verification/verus/leave_run/laws.rs",
-    "proof::laws::a_hold_that_failed_fences_nothing": "verification/verus/leave_run/laws.rs"
+    "proof::laws::a_parked_head_is_settled_first": "verification/verus/leave_run/laws.rs",
+    "proof::laws::a_settlement_that_failed_fences_nothing": "verification/verus/leave_run/laws.rs"
   },
   "controls": {
     "leave_run_repeats_without_progress": {
@@ -107,13 +107,13 @@
         }
       ]
     },
-    "the_writer_parks_without_the_hold": {
-      "defect": "The head is fenced before the pool is held, so the pool can retire while its keepers still have the segments.",
+    "a_serving_head_is_settled_as_parked": {
+      "defect": "A serving head is settled as if it were parked, so its writer is never stopped before the fence.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
-          "find": "                None => Next::Ask(Act::Hold(head), LeaveRun { stage: Stage::Holding { hot } }),\n",
-          "replace": "                None => Next::Ask(Act::Park(head), LeaveRun { stage: Stage::Parking }),\n"
+          "find": "None if hot => Next::Ask(Act::Park(head), LeaveRun { stage: Stage::Parking }),",
+          "replace": "None if hot => Next::Ask(Act::Settle(head), LeaveRun { stage: Stage::Settling }),"
         }
       ],
       "expect": [
@@ -129,8 +129,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
-          "find": "                Next::Ask(Act::Settle(head), LeaveRun { stage: Stage::Settling }),",
-          "replace": "                Next::Ask(Act::Fence(head), LeaveRun { stage: Stage::Fencing }),"
+          "find": "                None => Next::Ask(Act::Settle(head), LeaveRun { stage: Stage::Settling }),",
+          "replace": "                None => Next::Ask(Act::Fence(head), LeaveRun { stage: Stage::Fencing }),"
         }
       ],
       "expect": [
@@ -185,8 +185,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
-          "find": "                } else {\n                    stops(out)\n                },\n                (Stage::Holding",
-          "replace": "                } else {\n                    true\n                },\n                (Stage::Holding"
+          "find": "                } else { stops(out) },",
+          "replace": "                } else { true },"
         }
       ],
       "expect": [
@@ -197,19 +197,19 @@
         }
       ]
     },
-    "the_contract_forgets_the_hold": {
-      "defect": "The contract no longer says that the hold comes first.",
+    "the_contract_forgets_the_settlement": {
+      "defect": "The contract no longer says that a parked head is settled before the fence.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
-          "find": "                    out == ask::<O, H, C, F>(Act::Hold(head), Stage::Holding { hot })\n",
-          "replace": "                    true\n"
+          "find": "                        out == ask::<O, H, C, F>(Act::Settle(head), Stage::Settling)\n",
+          "replace": "                        true\n"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/leave_run/laws.rs",
-          "function": "the_pool_is_held_first",
+          "function": "a_parked_head_is_settled_first",
           "category": "postcondition not satisfied"
         }
       ]
@@ -226,7 +226,7 @@
       "expect": [
         {
           "file": "verification/verus/leave_run/laws.rs",
-          "function": "a_hold_that_failed_fences_nothing",
+          "function": "a_settlement_that_failed_fences_nothing",
           "category": "postcondition not satisfied"
         }
       ]

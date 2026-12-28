@@ -8,8 +8,6 @@ mod recovery_envelope_step;
 mod retry_step;
 #[path = "../../../rust/crates/index/src/guard_token_step.rs"]
 mod guard_token_step;
-#[path = "../../../rust/crates/log/src/segment_log/sealed_w37_step.rs"]
-mod sealed_w37_step;
 #[path = "../../../rust/crates/identity-aws/src/registers_step.rs"]
 mod registers_step;
 

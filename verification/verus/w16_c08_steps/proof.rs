@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/log/src/unread/unread_step.rs"]
-mod unread_step;
 #[path = "../../../rust/crates/tx/src/transact/adapter_resolve/witness/witness_step.rs"]
 mod witness_step;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs"]

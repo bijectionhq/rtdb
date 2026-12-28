@@ -2,7 +2,6 @@
   "summary": "Pure decisions for compacted rows, yearly zone changes, access-token headers and keys, idle rounds and the served-log settler.",
   "caller_sources": [
     "rust/crates/auth/src/oidc/jwt.rs",
-    "rust/crates/cell-custody/src/logkeeper_logs/settling.rs",
     "rust/crates/maintenance/src/compact/step.rs",
     "rust/crates/storage-encoding/src/zone/yearly.rs",
     "rust/crates/frame-evidence/src/frame_header/idle.rs"
@@ -49,16 +48,6 @@
     "proof::rounds_step::asked_stands": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
     "proof::rounds_step::digest_follows": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
     "proof::rounds_step::is_whole": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
-    "proof::settling::settling_step::is_waiting": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-    "proof::settling::settling_step::awaits_retry": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-    "proof::settling::settling_step::hears": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-    "proof::settling::settling_step::place": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-    "proof::settling::settling_step::rank": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-    "proof::settling::settling_step::act": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-    "proof::settling::settling_step::idle_posture": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-    "proof::settling::settling_step::posture": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-    "proof::settling::settling_step::a_place_names_one_source": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-    "proof::settling::settling_step::a_retry_only_hides_what_is_owed": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
     "proof::laws::an_erase_hides_every_later_row": "verification/verus/w27_c02_steps/laws.rs",
     "proof::laws::only_a_first_erase_is_marked": "verification/verus/w27_c02_steps/laws.rs",
     "proof::laws::a_named_day_lies_in_its_month": "verification/verus/w27_c02_steps/laws.rs",
@@ -675,176 +664,6 @@
         {
           "file": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
           "function": "is_whole",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c02_settling_source_collision": {
-      "defect": "Assigns the timer and owed work the same priority.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "SettlingSource::Owed => 1, SettlingSource::Timer => 2 }",
-          "replace": "SettlingSource::Owed => 1, SettlingSource::Timer => 1 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-          "function": "a_place_names_one_source",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c02_settling_retry_hides_timer": {
-      "defect": "Suppresses the timer as well as owed work while waiting for a retry.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "!(source is Owed && state == (Settling::Waiting { retry: true }))",
-          "replace": "!(!(source is Stop) && state == (Settling::Waiting { retry: true }))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-          "function": "a_retry_only_hides_what_is_owed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c02_settling_is_waiting": {
-      "defect": "Takes a settler that stopped for one that waits.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "        Settling::Waiting { .. } => true,\n        Settling::Pass | Settling::Reading | Settling::Stopped => false,",
-          "replace": "        Settling::Waiting { .. } | Settling::Stopped => true,\n        Settling::Pass | Settling::Reading => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-          "function": "is_waiting",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c02_settling_awaits_retry": {
-      "defect": "Forgets that the pass failed.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "Settling::Waiting { retry } => retry,",
-          "replace": "Settling::Waiting { .. } => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-          "function": "awaits_retry",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c02_settling_hears": {
-      "defect": "Listens to what is owed right after a failed pass, and spins.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "SettlingSource::Owed => !awaits_retry(state),",
-          "replace": "SettlingSource::Owed => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-          "function": "hears",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c02_settling_place": {
-      "defect": "Puts what is owed before a stop.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "        SettlingSource::Stop => 0,\n        SettlingSource::Owed => 1,\n        SettlingSource::Timer => 2,\n    }\n}\n\n#[",
-          "replace": "        SettlingSource::Stop => 1,\n        SettlingSource::Owed => 0,\n        SettlingSource::Timer => 2,\n    }\n}\n\n#["
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-          "function": "place",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c02_settling_rank": {
-      "defect": "Listens in the middle of a pass.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "    if hears(state, source) { Some(place(source)) } else { None }",
-          "replace": "    Some(place(source))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-          "function": "rank",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c02_settling_act": {
-      "defect": "Settles again instead of reading the heads.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "        Settling::Reading => Some(SettlingAct::ReadHeads),\n        Settling::Waiting { .. } | Settling::Stopped => None,\n    }\n}\n",
-          "replace": "        Settling::Reading => Some(SettlingAct::Settle),\n        Settling::Waiting { .. } | Settling::Stopped => None,\n    }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-          "function": "act",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c02_settling_idle_posture": {
-      "defect": "Never ends.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "    if is_waiting(state) { Posture::Resting } else { Posture::Ended }",
-          "replace": "    Posture::Resting"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-          "function": "idle_posture",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c02_settling_posture": {
-      "defect": "Rests instead of acting.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "        Some(act) => Posture::Acting(act),",
-          "replace": "        Some(_) => Posture::Resting,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
-          "function": "posture",
           "category": "postcondition not satisfied"
         }
       ]

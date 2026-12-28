@@ -1,16 +1,9 @@
 //! Composition laws for the decisions used by the three production callers.
 
-use crate::{database_scope_w31_step, rows_w31_step};
+use crate::rows_w31_step;
 use vstd::prelude::*;
 
 verus! {
-
-/// A handle that moved to a pool of its domain is kept as it is when it is routed there again.
-proof fn a_second_route_to_the_same_pool_moves_nothing(same_domain: bool)
-    requires database_scope_w31_step::route(same_domain, false) is Moved,
-    ensures database_scope_w31_step::route(same_domain, true) is Kept,
-{
-}
 
 /// A version that a later generation of the table still takes was taken by every earlier one.
 proof fn a_current_version_was_current_before(earlier: u64, generation: u64, written: Option<u64>)

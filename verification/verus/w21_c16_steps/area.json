@@ -7,7 +7,6 @@
     "rust/crates/adapter-services/src/admin/commands.rs",
     "rust/crates/storage-encoding/src/diagnostics.rs",
     "rust/crates/adapter-services/src/admin/operator.rs",
-    "rust/crates/log/src/terminal_register.rs",
     "rust/crates/reclaim/src/reach.rs",
     "rust/crates/columnar/src/documents/floats.rs",
     "rust/crates/tx-contract/src/diagnostic.rs"
@@ -49,11 +48,6 @@
     "proof::laws::flush_requires_one_header": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::retirement_is_independent_of_writers": "verification/verus/w21_c16_steps/laws.rs",
     "proof::operator_step::refusal": "rust/crates/adapter-services/src/admin/operator_step.rs",
-    "proof::terminal_register_step::successor_terms": "rust/crates/log/src/terminal_register_step.rs",
-    "proof::terminal_register_step::memo_parts": "rust/crates/log/src/terminal_register_step.rs",
-    "proof::terminal_register_step::matches_decision": "rust/crates/log/src/terminal_register_step.rs",
-    "proof::terminal_register_step::checked_record": "rust/crates/log/src/terminal_register_step.rs",
-    "proof::terminal_register_step::drop_witness": "rust/crates/log/src/terminal_register_step.rs",
     "proof::reach_step::omitted": "rust/crates/reclaim/src/reach_step.rs",
     "proof::reach_step::exclude_member": "rust/crates/reclaim/src/reach_step.rs",
     "proof::reach_step::only_living": "rust/crates/reclaim/src/reach_step.rs",
@@ -86,8 +80,6 @@
     "proof::laws::transit_arity_distinguishes_tagged_values": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::a_node_can_also_name_a_database": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::recording_keeps_the_reply_revision": "verification/verus/w21_c16_steps/laws.rs",
-    "proof::laws::a_successor_binds_the_original_digest": "verification/verus/w21_c16_steps/laws.rs",
-    "proof::laws::inconsistent_retention_is_distinct_from_absence": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::interning_twice_keeps_the_first_number": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::only_the_named_member_is_excluded": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::a_variable_list_never_pads_a_missing_row": "verification/verus/w21_c16_steps/laws.rs",
@@ -155,40 +147,6 @@
       "defect": "A lapsed member is reported as current.",
       "mutate": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "find": "3 => Some(lapsed),", "replace": "3 => Some(current),"}],
       "expect": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "function": "member_standing", "category": "postcondition not satisfied"}]
-    },
-    "terminal_head_accepts_another_position": {
-      "defect": "The same memo at another log position authenticates the decision.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/terminal_register_step.rs",
-          "find": "if through != position || next != successor { return false; }",
-          "replace": "if next != successor { return false; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/terminal_register_step.rs",
-          "function": "matches_decision",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "terminal_head_accepts_another_capture": {
-      "defect": "A different capture digest is accepted for the same successor at the same position.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/terminal_register_step.rs",
-          "find": "if capture != digest { return false; }",
-          "replace": "if capture != digest { return true; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/terminal_register_step.rs",
-          "function": "matches_decision",
-          "category": "postcondition not satisfied"
-        }
-      ]
     },
     "retained_wire_omits_owner": {
       "defect": "A diagnostic copied from JSON omits its second owner.",
@@ -491,74 +449,6 @@
         {
           "file": "rust/crates/adapter-services/src/admin/operator_step.rs",
           "function": "refusal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c16_terminal_register_successor_terms": {
-      "defect": "Introduces an unrequested retention period.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/terminal_register_step.rs",
-          "find": "    (next, cut, digest, 0)\n",
-          "replace": "    (next, cut, digest, 1)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/terminal_register_step.rs",
-          "function": "successor_terms",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c16_terminal_register_memo_parts": {
-      "defect": "Drops the successor memo.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/terminal_register_step.rs",
-          "find": "    match next { Some(db) => Some((db, digest)), None => None }\n",
-          "replace": "    match next { Some(_) => None, None => None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/terminal_register_step.rs",
-          "function": "memo_parts",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c16_terminal_register_checked_record": {
-      "defect": "Releases a record with inconsistent retention.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/terminal_register_step.rs",
-          "find": "        Err(error) => Err(error),\n",
-          "replace": "        Err(_) => Ok(Some(record)),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/terminal_register_step.rs",
-          "function": "checked_record",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c16_terminal_register_drop_witness": {
-      "defect": "Hides a recorded drop from disposal.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/terminal_register_step.rs",
-          "find": "    match record { None => None, Some(witness) => witness }\n",
-          "replace": "    match record { None => None, Some(_) => None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/terminal_register_step.rs",
-          "function": "drop_witness",
           "category": "postcondition not satisfied"
         }
       ]

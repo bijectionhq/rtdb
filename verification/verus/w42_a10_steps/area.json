@@ -1,8 +1,7 @@
 {
   "summary": "When a settlement refusal stops a writer and which refusal an ended node's settlement plan reports.",
   "caller_sources": [
-    "rust/crates/log/src/seat.rs",
-    "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs"
+    "rust/crates/cell-custody/src/pools/ended_nodes.rs"
   ],
   "flags": [
     "--edition",
@@ -12,14 +11,12 @@
     "silent"
   ],
   "required_functions": {
-    "proof::seat_w32_step::terminal_settlement": "rust/crates/log/src/seat/seat_w32_step.rs",
-    "proof::ended_nodes_step::assignment_step": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-    "proof::ended_nodes_step::remember": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-    "proof::ended_nodes_step::settled": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-    "proof::laws::withdrawal_stands": "verification/verus/w42_a10_steps/laws.rs",
+    "proof::ended_nodes_step::assignment_step": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
+    "proof::ended_nodes_step::remember": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
+    "proof::ended_nodes_step::settled": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
     "proof::laws::two_refusals": "verification/verus/w42_a10_steps/laws.rs",
     "proof::laws::completed_after_miss": "verification/verus/w42_a10_steps/laws.rs",
-    "proof::ended_nodes_step::remains_blocked": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+    "proof::ended_nodes_step::remains_blocked": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
     "proof::laws::unread_decision_keeps_the_block": "verification/verus/w42_a10_steps/laws.rs"
   },
   "controls": {
@@ -27,32 +24,15 @@
       "defect": "Treat an unread decision as an explicit refusal to give up.",
       "mutate": [
         {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "file": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
           "find": "        Ok(value) => Some(*value),\n        Err(_) => None,",
           "replace": "        Ok(value) => Some(*value),\n        Err(_) => Some(false),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "file": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
           "function": "assignment_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w42-a10-terminal-settlement": {
-      "defect": "Lets a writer continue after equivocation.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
-          "find": "    unrecorded || denied || equivocated",
-          "replace": "    unrecorded || denied"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
-          "function": "terminal_settlement",
           "category": "postcondition not satisfied"
         }
       ]
@@ -61,14 +41,14 @@
       "defect": "Keeps a transient failure over a permanent refusal.",
       "mutate": [
         {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "file": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
           "find": "Some(first) if !blocked => first,",
           "replace": "Some(first) => first,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "file": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
           "function": "remember",
           "category": "postcondition not satisfied"
         }
@@ -78,14 +58,14 @@
       "defect": "Reports a transient failure after completion.",
       "mutate": [
         {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "file": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
           "find": "(Err(_), Some(error)) => Err(error),",
           "replace": "(_, Some(error)) => Err(error),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "file": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
         }
@@ -95,14 +75,14 @@
       "defect": "An unread decision releases a permanent refusal in the same turn.",
       "mutate": [
         {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "file": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
           "find": "held == turn && match decision {\n        None => true,",
           "replace": "held == turn && match decision {\n        None => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "file": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
           "function": "remains_blocked",
           "category": "postcondition not satisfied"
         }

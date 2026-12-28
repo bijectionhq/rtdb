@@ -1,8 +1,6 @@
 //! Composition laws for the replies of a hosted database, the seat and the records of a served log, and the key of a request.
 
-use crate::{
-    answers_step::{self, Asked, Fate, Ruling, Said}, codec_step::{self, Shape}, idempotency_step, rule_step::{self, Ended, Room, Seat},
-};
+use crate::{answers_step::{self, Asked, Fate, Ruling, Said}, idempotency_step};
 use vstd::prelude::*;
 
 verus! {
@@ -34,39 +32,6 @@ proof fn a_judgement_is_never_lost<T>(judged: T, recorded: bool)
     ensures
         answers_step::ruled(Some(judged), recorded) == Ruling::Recorded(judged)
             || answers_step::ruled(Some(judged), recorded) == Ruling::Unrecorded(judged),
-{
-}
-
-/// Two batches one after the other end where one batch of both ends.
-proof fn batches_leave_no_gap(next: u64, one: u64, other: u64, most: u64)
-    requires
-        one + other <= most,
-        rule_step::placed(next, one, most) matches Room::Next(mid) && rule_step::placed(mid, other, most) is Next,
-    ensures
-        rule_step::placed(next, one, most) matches Room::Next(mid)
-            && rule_step::placed(mid, other, most) == rule_step::placed(next, (one + other) as u64, most),
-{
-}
-
-/// The seat goes past a batch only when a quorum acknowledged it, and an answer that proves nothing ends the seat.
-proof fn only_an_acknowledged_batch_moves_the_seat(ended: Ended)
-    ensures
-        rule_step::left_by(ended) == Seat::Advance ==> ended == Ended::Acknowledged,
-        rule_step::left_by(Ended::Unproved) == Seat::Gone,
-{
-}
-
-/// What was written with the kind and the length of a shape is read as that shape.
-proof fn a_written_shape_is_read_again(shape: Shape)
-    ensures
-        codec_step::shape_of(codec_step::kind_of(shape), codec_step::length_of(shape) as int) == Some(shape),
-{
-}
-
-/// A record that lost or gained a byte has no shape of its kind.
-proof fn a_cut_record_has_no_shape(shape: Shape, len: int)
-    requires len != codec_step::length_of(shape),
-    ensures codec_step::shape_of(codec_step::kind_of(shape), len) is None,
 {
 }
 

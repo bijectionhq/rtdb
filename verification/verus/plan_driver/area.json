@@ -8,8 +8,6 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/log/src/ended.rs",
-    "rust/crates/log/src/unread.rs",
     "rust/crates/writer/src/pipeline/writer/publication.rs"
   ],
   "required_functions": {

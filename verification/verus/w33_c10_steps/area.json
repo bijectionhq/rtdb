@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/crypto/src/local.rs",
     "rust/crates/cell-registers/src/records/routes/transition.rs",
-    "rust/crates/log/src/keeper/tier.rs",
     "rust/crates/log/src/refusal.rs"
   ],
   "flags": [
@@ -18,9 +17,6 @@
     "proof::transition_w33_step::is_proposed": "rust/crates/cell-registers/src/records/routes/transition_w33_step.rs",
     "proof::transition_w33_step::has_next": "rust/crates/cell-registers/src/records/routes/transition_w33_step.rs",
     "proof::transition_w33_step::is_bound": "rust/crates/cell-registers/src/records/routes/transition_w33_step.rs",
-    "proof::tier_w33_step::call_ends_in_time": "rust/crates/log/src/keeper/tier_w33_step.rs",
-    "proof::tier_w33_step::is_own_scope": "rust/crates/log/src/keeper/tier_w33_step.rs",
-    "proof::refusal_w33_step::condemns": "rust/crates/log/src/refusal/refusal_w33_step.rs",
     "proof::phase_step::phase_after": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
     "proof::phase_step::counted": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
     "proof::phase_step::pool_takes": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
@@ -31,8 +27,6 @@
     "proof::phase_step::deliver": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
     "proof::phase_step::take_entry": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
     "proof::phase_step::resume": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
-    "proof::word::may_tell": "rust/crates/log/src/refusal/word.rs",
-    "proof::word::unopened": "rust/crates/log/src/refusal/word.rs",
     "proof::laws::a_domain_names_one_database": "verification/verus/w33_c10_steps/laws.rs",
     "proof::laws::a_proposed_step_applies": "verification/verus/w33_c10_steps/laws.rs",
     "proof::laws::a_settling_route_takes_no_step": "verification/verus/w33_c10_steps/laws.rs"
@@ -102,57 +96,6 @@
         {
           "file": "rust/crates/cell-registers/src/records/routes/transition_w33_step.rs",
           "function": "is_bound",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c10_tier_call_ends_in_time": {
-      "defect": "Refuses the longest call that a tier accepts.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/tier_w33_step.rs",
-          "find": "    call <= longest\n}",
-          "replace": "    call < longest\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/tier_w33_step.rs",
-          "function": "call_ends_in_time",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c10_tier_is_own_scope": {
-      "defect": "Takes a pool of the same name in another cell for its own.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/tier_w33_step.rs",
-          "find": "    cell && pool\n",
-          "replace": "    pool\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/tier_w33_step.rs",
-          "function": "is_own_scope",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c10_refusal_condemns": {
-      "defect": "Tells evidence as damaged that a later read may find whole.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_w33_step.rs",
-          "find": "        Word::NotKnown => false,\n",
-          "replace": "        Word::NotKnown => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_w33_step.rs",
-          "function": "condemns",
           "category": "postcondition not satisfied"
         }
       ]

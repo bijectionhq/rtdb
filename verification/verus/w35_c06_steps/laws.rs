@@ -1,21 +1,9 @@
 //! Composition laws for failed reads of evidence, placed tables, valid times, charged groups and disposals.
 
-use crate::{due_w35_step as due, lowering_w35_step as lowering, query_w35_step as query, refusal_w35_step::{self as refusal, Ground}};
+use crate::{due_w35_step as due, lowering_w35_step as lowering, query_w35_step as query};
 use vstd::prelude::*;
 
 verus! {
-
-/// Whatever else the error says, a denial is told as the denial that it is.
-proof fn a_denial_is_always_told<D>(denial: D, elsewhere: bool)
-    ensures refusal::grounded(Some(denial), elsewhere) == Ground::Denied(denial),
-{
-}
-
-/// Evidence that another node can judge never reaches the row that may tell it as damaged.
-proof fn sound_evidence_is_never_judged_by_category<D>(denial: Option<D>)
-    ensures !(refusal::grounded(denial, true) is Category),
-{
-}
 
 /// No define of a batch takes the place of a table back.
 proof fn a_placed_table_stays_placed(head: bool, defined: bool, later: bool)

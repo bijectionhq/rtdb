@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/local-log/src/site/site_step.rs"]
+#[path = "../../../rust/crates/embedded/src/site/site_step.rs"]
 mod site_step;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs"]
 mod decisions_w32_step;

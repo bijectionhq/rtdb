@@ -1,15 +1,9 @@
 //! Consequences of combining the production decisions.
 
-use crate::{foreign_step, handoff_step, lost_end_step, measurement_step, seal_history_step, status_step};
+use crate::{foreign_step, handoff_step, measurement_step, seal_history_step, status_step};
 use vstd::prelude::*;
 
 verus! {
-
-proof fn different_hex_digits_remain_distinct(a: int, b: int)
-    requires 0 <= a < b < 16,
-    ensures lost_end_step::digit(a) < lost_end_step::digit(b),
-{
-}
 
 /// Feeding a measurement back into an operation preserves its exact canonical encoding.
 fn a_measurement_is_already_an_operation_constant(bits: u64) -> (out: Option<u64>)

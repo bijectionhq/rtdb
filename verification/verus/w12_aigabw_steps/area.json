@@ -866,13 +866,13 @@
         }
       ]
     },
-    "w12_subject_step_pool_tag_from_name_maps_keeper_data": {
-      "defect": "pool_tag_from_name classifies keeper as Data.",
+    "w12_subject_step_pool_tag_from_name_maps_ingress_data": {
+      "defect": "pool_tag_from_name classifies ingress as Data.",
       "mutate": [
         {
           "file": "rust/crates/identity-records/src/subject_step.rs",
-          "find": "    } else if is_keeper {\n        PoolTag::Keeper",
-          "replace": "    } else if is_keeper {\n        PoolTag::Data"
+          "find": "    } else if is_ingress {\n        PoolTag::Ingress",
+          "replace": "    } else if is_ingress {\n        PoolTag::Data"
         }
       ],
       "expect": [

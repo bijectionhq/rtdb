@@ -6,7 +6,6 @@
     "rust/crates/domain/src/retry_key.rs",
     "rust/crates/cell/src/lifecycle/desk/loss.rs",
     "rust/crates/erasure/src/passes/collection/family_points.rs",
-    "rust/crates/log/src/segment_log/scan.rs",
     "rust/crates/pg-codec/src/output/arrow/scalar.rs"
   ],
   "flags": [
@@ -47,15 +46,6 @@
     "proof::family_points_step::validated_bytes": "rust/crates/gc/src/family_points_step.rs",
     "proof::family_points_step::complete_copy": "rust/crates/gc/src/family_points_step.rs",
     "proof::family_points_step::history_answer": "rust/crates/gc/src/family_points_step.rs",
-    "proof::scan_step::ordered": "rust/crates/log/src/segment_log/scan_step.rs",
-    "proof::scan_step::positions": "rust/crates/log/src/segment_log/scan_step.rs",
-    "proof::scan_step::first_position": "rust/crates/log/src/segment_log/scan_step.rs",
-    "proof::scan_step::within": "rust/crates/log/src/segment_log/scan_step.rs",
-    "proof::scan_step::capped": "rust/crates/log/src/segment_log/scan_step.rs",
-    "proof::scan_step::page_width": "rust/crates/log/src/segment_log/scan_step.rs",
-    "proof::scan_step::full_request": "rust/crates/log/src/segment_log/scan_step.rs",
-    "proof::scan_step::request_matches": "rust/crates/log/src/segment_log/scan_step.rs",
-    "proof::scan_step::inclusive_count": "rust/crates/log/src/segment_log/scan_step.rs",
     "proof::scalar_step::seconds": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
     "proof::scalar_step::millis": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
     "proof::scalar_step::micros": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
@@ -573,159 +563,6 @@
         {
           "file": "rust/crates/gc/src/family_points_step.rs",
           "function": "history_answer",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c19_scan_step_ordered": {
-      "defect": "Omits singleton scans.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/scan_step.rs",
-          "find": "    start <= end\n",
-          "replace": "    start < end\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/scan_step.rs",
-          "function": "ordered",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c19_scan_step_positions": {
-      "defect": "Counts one position in an inverted range.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/scan_step.rs",
-          "find": "    if ordered(start, end) { inclusive_count(start, end) } else { 0 }\n",
-          "replace": "    if ordered(start, end) { inclusive_count(start, end) } else { 1 }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/scan_step.rs",
-          "function": "positions",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c19_scan_step_first_position": {
-      "defect": "Starts at the last requested record.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/scan_step.rs",
-          "find": "    if positions(start, end) == 0 { None } else { Some(start) }\n",
-          "replace": "    if positions(start, end) == 0 { None } else { Some(end) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/scan_step.rs",
-          "function": "first_position",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c19_scan_step_within": {
-      "defect": "Excludes the first page.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/scan_step.rs",
-          "find": "    start <= from && ordered(from, end)\n",
-          "replace": "    start < from && ordered(from, end)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/scan_step.rs",
-          "function": "within",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c19_scan_step_capped": {
-      "defect": "Rounds a short final page up to capacity.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/scan_step.rs",
-          "find": "    if left < capacity as u128 { left as usize } else { capacity }\n",
-          "replace": "    if left < capacity as u128 { capacity } else { capacity }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/scan_step.rs",
-          "function": "capped",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c19_scan_step_page_width": {
-      "defect": "Forces every page to be empty.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/scan_step.rs",
-          "find": "    capped(positions(from, end), capacity)\n",
-          "replace": "    capped(positions(from, end), 0)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/scan_step.rs",
-          "function": "page_width",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c19_scan_step_full_request": {
-      "defect": "Accepts a zero-width request.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/scan_step.rs",
-          "find": "    count != 0 && count == page_width(from, end, capacity)\n",
-          "replace": "    count == page_width(from, end, capacity)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/scan_step.rs",
-          "function": "full_request",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c19_scan_step_request_matches": {
-      "defect": "Allows a page before the requested start.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/scan_step.rs",
-          "find": "    within(start, end, from) && full_request(from, end, count, capacity)\n",
-          "replace": "    full_request(from, end, count, capacity)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/scan_step.rs",
-          "function": "request_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c19_scan_step_inclusive_count": {
-      "defect": "Drops the inclusive endpoint.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/scan_step.rs",
-          "find": "    end as u128 - start as u128 + 1\n",
-          "replace": "    end as u128 - start as u128\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/scan_step.rs",
-          "function": "inclusive_count",
           "category": "postcondition not satisfied"
         }
       ]

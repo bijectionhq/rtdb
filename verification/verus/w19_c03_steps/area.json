@@ -646,11 +646,11 @@
       ]
     },
     "w19_c03_plan_page_withheld": {
-      "defect": "Tells the statistics of a governed table.",
+      "defect": "Tells the statistics of a restricted table.",
       "mutate": [
         {
           "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
-          "find": "    if !unrestricted || governed {\n",
+          "find": "    if !unrestricted || restricted {\n",
           "replace": "    if !unrestricted {\n"
         }
       ],

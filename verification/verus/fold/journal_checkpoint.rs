@@ -1,109 +1,18 @@
 use crate::checkpoint::{Announcement, Extent, Image, Opened, Projection, Refused, Scan, last};
-use crate::frame_index::{Admission, Backfill, Index, admit, empty, retain, window};
-use crate::packet;
-use crate::readback::{covered_head, names_publication, representable, same_image, sequence};
+use crate::frame_index::{Backfill, Index, empty, retain, window};
+use crate::readback::names_publication;
 use crate::chain::{FrameChain, Step, frames, linked};
-use crate::replay_order::{admits_entry, following};
 use crate::version_line::{alignment, earlier_cut, position, version};
 use vstd::prelude::*;
 use vstd::std_specs::iter::IteratorSpec;
 
 verus! {
 
-/// The rows of one accepted page. Logkeeper makes a page only from rows
-/// dense from its first position, so the reader never checks them again.
-spec fn dense<T>(records: Seq<(u64, T)>) -> bool {
-    forall |i: int| 0 <= i < records.len() ==> (#[trigger] records[i]).0 == records[0].0 + i
-}
-
-/// Reusing a point read supplies exactly the first bounded request, including at the terminal ordinal.
-fn packet_first_page<T>(previous: u64, last: u64, count: usize, at: u64, end: Option<u64>, page: T) {
-    let fits = packet::within_fence(last, end);
-    let ghost original = page;
-    let held = packet::first_page(previous, at, page);
-    let Ok(Some(request)) = packet::next(previous, last, count, 0) else { return };
-    assert(held == if request.from == at { Some(original) } else { None });
-    if fits {
-        assert(0 < request.from <= last);
-        if let Some(through) = end {
-            assert(request.from + request.limit - 1 <= through);
-        }
-    }
-}
-
-/// A point read can rely only on a singleton at the selected ordinal.
-/// A page from a weaker quorum has priority even over invalid shape.
-fn packet_point<T>(at: u64, last: u64, head: u64, records: &[(u64, T)])
-    requires dense(records@),
-{
-    let from = if records.len() == 0 { at } else { records[0].0 };
-    let result = packet::page(packet::Request { from: at, limit: 1 }, last, head, from, records.len());
-    assert((result == Err(packet::Issue::Weaker)) == (head < last));
-    assert((result is Ok) == (head >= last && 0 < at <= last &&
-        records@.len() == 1 && records@[0].0 == at));
-}
-
-/// The request is derived from the count of completed openings. An
-/// arbitrary short page either fills the span or strictly shrinks the
-/// next request. Completion at the terminal ordinal needs no successor.
-fn packet_progress<T>(
-    previous: u64, last: u64, count: usize, opened: usize,
-    head: u64, records: &[(u64, T)],
-)
-    requires dense(records@),
-{
-    let request = packet::next(previous, last, count, opened);
-    assert((request is Err) == (previous >= last || last != previous + count || opened > count));
-    assert((request == Ok(None)) == (previous < last && last == previous + opened && count == opened));
-    let Ok(Some(r)) = request else { return };
-    assert(r.from == previous + opened + 1 && r.limit == count - opened);
-    let from = if records.len() == 0 { r.from } else { records[0].0 };
-    let accepted = packet::page(r, last, head, from, records.len());
-    let ghost fit = 0 < records@.len() && opened + records@.len() <= count &&
-        forall |i: int| 0 <= i < records@.len() ==>
-            (#[trigger] records@[i]).0 == previous + opened + i + 1;
-    assert((accepted == Err(packet::Issue::Weaker)) == (head < last));
-    assert((accepted is Ok) == (head >= last && fit));
-    proof {
-        if fit { assert(records@[0].0 == previous + opened + 0 + 1); }
-    }
-    if accepted.is_ok() {
-        let page = records;
-        let held = opened + page.len();
-        let next = packet::next(previous, last, count, held);
-        assert(next is Ok);
-        assert((next == Ok(None)) == (page@[page@.len() - 1].0 == last));
-        if let Ok(Some(more)) = next {
-            assert(more.from == page@[page@.len() - 1].0 + 1);
-            assert(0 < more.limit < r.limit && more.limit + page@.len() == r.limit);
-        }
-    }
-}
-
 // The supplied response trace contains exactly the pages fetched. A row
 // carries the result of decoding and projecting its frame, including any
 // failure. No assumption of equal page sizes or identical heads is needed.
 type Row = (u64, Result<[u8; 32], u64>);
 type Response = (u64, Vec<Row>);
-
-/// Later malformed records must never replace the first decode error.
-fn packet_first_failure<T, E>(records: Vec<(u64, Result<T, E>)>, first: usize)
-    requires
-        first < records@.len(),
-        records@[first as int].1 is Err,
-        forall |i: int| 0 <= i < first ==> (#[trigger] records@[i]).1 is Ok,
-{
-    let count = records.len();
-    assert(first < count);
-    let read = |r: Result<T, E>| -> (v: Result<T, E>) ensures v == r { r };
-    let ghost project = |r: Result<T, E>| r;
-    assert(packet::decodes_as(read, project));
-    let output = packet::append(Vec::new(), records, read);
-    proof {
-        assert(project(records@[first as int].1) is Err);
-        assert(output == Err(records@[first as int].1->Err_0));
-    }
-}
 
 spec fn rows(pages: Seq<Response>, n: int) -> Seq<Row>
     decreases n,
@@ -141,129 +50,6 @@ proof fn page_prefix(previous: u64, last: u64, pages: Seq<Response>, n: int, m: 
     if m < n { page_prefix(previous, last, pages, n - 1, m); }
 }
 
-/// Check the exact read trace in both directions. The ordinal, every
-/// byte of its projected digest and its order survive all page splits.
-fn packet_trace(previous: u64, last: u64, count: usize, pages: Vec<Response>)
-    -> (out: Option<Vec<[u8; 32]>>)
-    requires forall |n: int| 0 <= n < pages@.len() ==> dense((#[trigger] pages@[n]).1@),
-    ensures
-        (out is Some) == exact(previous, last, count, pages@),
-        out matches Some(items) ==> items@.len() == count &&
-            forall |i: int| 0 <= i < items@.len() ==> {
-                let row = #[trigger] rows(pages@, pages@.len() as int)[i];
-                row.0 == previous + i + 1 && row.1 == Ok(items@[i])
-            },
-{
-    let total = pages.len();
-    let mut replies = pages.into_iter();
-    let mut opened: Vec<[u8; 32]> = Vec::new();
-    let mut i = 0usize;
-    while i < total
-        invariant
-            i <= total == pages@.len(),
-            forall |n: int| 0 <= n < pages@.len() ==> dense((#[trigger] pages@[n]).1@),
-            replies.remaining() == pages@.skip(i as int),
-            valid(previous, last, pages@, i as int),
-            rows(pages@, i as int).len() == opened@.len() <= count,
-            forall |j: int| 0 <= j < opened@.len() ==> {
-                let row = #[trigger] rows(pages@, i as int)[j];
-                row.0 == previous + j + 1 && row.1 == Ok(opened@[j])
-            },
-        decreases total - i,
-    {
-        let ghost prior = opened@;
-        let ghost prior_rows = rows(pages@, i as int);
-        let Some((head, records)) = replies.next() else { return None };
-        assert((head, records) == pages@[i as int]);
-        assert(replies.remaining() =~= pages@.skip(i + 1));
-        proof {
-            if exact(previous, last, count, pages@) {
-                page_prefix(previous, last, pages@, total as int, i + 1);
-                assert(rows(pages@, i + 1) == prior_rows + records@);
-                assert(0 < records@.len() && prior.len() + records@.len() <= count);
-            }
-        }
-        let Ok(Some(r)) = packet::next(previous, last, count, opened.len()) else { return None };
-        let from = if records.len() == 0 { r.from } else { records[0].0 };
-        let check = packet::page(r, last, head, from, records.len());
-        assert(dense(pages@[i as int].1@));
-        assert(dense(records@));
-        proof {
-            if valid(previous, last, pages@, i + 1) { assert(records@[0].0 == previous + opened@.len() + 1 + 0); }
-        }
-        if check.is_err() { return None; }
-        let decode = |row: Result<[u8; 32], u64>| -> (v: Result<[u8; 32], u64>)
-            ensures v == row { row };
-        let ghost project = |row: Result<[u8; 32], u64>| row;
-        assert(packet::decodes_as(decode, project));
-        let decoded = packet::append(opened, records, decode);
-        let Ok(items) = decoded else { return None };
-        proof {
-            assert(rows(pages@, i + 1) == prior_rows + records@);
-            assert forall |k: int| 0 <= k < records@.len() implies
-                (#[trigger] records@[k]).1 == Ok(items@[prior.len() + k]) by {
-                assert(project(records@[k].1) == Ok(items@[prior.len() + k]));
-            }
-            assert(valid(previous, last, pages@, i + 1));
-            assert forall |j: int| 0 <= j < items@.len() implies {
-                let row = #[trigger] rows(pages@, i + 1)[j];
-                row.0 == previous + j + 1 && row.1 == Ok(items@[j])
-            } by {
-                if j < prior.len() {
-                    assert(prior_rows[j].1 == Ok(prior[j]));
-                    assert(prior[j] == items@[j]);
-                } else {
-                    let k = j - prior.len();
-                    assert(records@[k].1 == Ok(items@[j]));
-                }
-            }
-        }
-        opened = items;
-        i += 1;
-    }
-    let Ok(None) = packet::next(previous, last, count, opened.len()) else { return None };
-    Some(opened)
-}
-
-// The maximum of two physical successors is redundant. A reservation
-// on or above version(head) already covers the physical head. An
-// exhausted physical successor and an unrepresentable next version are
-// separate failures, in that order after the head's version is known.
-fn resume_cursor(head: u64, through: u64, offset: i64)
-    requires offset >= 0,
-{
-    let mapped = crate::version_line::version(head, offset);
-    let Some(current) = mapped else {
-        assert(head + offset > u64::MAX);
-        return;
-    };
-    let decided = through.max(current);
-    let covered = crate::version_line::position(decided, offset);
-    assert(covered is Some);
-    let last = covered.unwrap();
-    assert(last >= head);
-    let head_next = crate::replay_order::following(head);
-    let covered_next = crate::replay_order::following(last);
-    let cursor = crate::cursor::after(head, current, through);
-    assert((cursor is Some) == (head_next is Some && covered_next is Some));
-    let Some((selected, next)) = cursor else {
-        assert(offset == 0 && decided == u64::MAX);
-        return;
-    };
-    assert(selected == decided && head < next);
-    assert(next == covered_next->Some_0 && next >= head_next->Some_0);
-    assert((next as int == head + 1) == (through <= current));
-    let version = crate::version_line::version(next, offset);
-    assert((version is Some) == (head + offset < u64::MAX && through < u64::MAX));
-    let Some(v) = version else {
-        assert(offset > 0 && decided == u64::MAX);
-        return;
-    };
-    assert(v as int == decided + 1);
-    let inverse = crate::version_line::position(v, offset);
-    assert(inverse == Some(next));
-}
-
 // Complete packets and single-frame proofs must address the same member
 // of the signed span. This direction starts with the path index. The reverse
 // starts from any held physical point, including the final u64 position.
@@ -288,40 +74,6 @@ fn birth_identity(database: u128, child: u128, epoch: u64, empty: bool) {
     let created = crate::placement::origin(database, child, Some(epoch), empty);
     assert(fork == (database == child));
     assert(created == (fork && empty && child != 0 && epoch != 0));
-}
-
-// Starting at the physical successor of the checkpoint, read and link
-// each indexed digest through the target. No algebraic property of the
-// chain link is needed, only its specified result on each pair of inputs.
-fn link_resident_suffix<C: Copy, F: Fn(C, [u8; 32]) -> C>(
-    index: &Index, through: u64, target: u64, seed: C, link: F, Ghost(step): Ghost<Step<C>>,
-)
-    requires
-        index.valid(),
-        forall |c: C, d: [u8; 32]| #[trigger] link.requires((c, d)),
-        forall |c: C, d: [u8; 32], next: C| #[trigger] link.ensures((c, d), next)
-            ==> next == step(c, d@),
-{
-    if let Some(first) = following(through) {
-        let resident = index.read(first, target);
-        assert(resident.is_some() == (through < target && (target - through) * 32 <= isize::MAX
-            && forall |p: u64| through < p <= target ==> #[trigger] index.get(p).is_some()));
-        if let Some(bytes) = resident {
-            assert(crate::chain::links_as(link, step));
-            let chain = crate::chain::fold(seed, bytes.as_slice(), link);
-            let ghost n = (target - through) as nat;
-            let ghost expected = Seq::new(n, |i: int| index.get((through + i + 1) as u64).unwrap());
-            assert forall |i: int| 0 <= i < n implies
-                #[trigger] frames(bytes@, n)[i] == expected[i] by {
-                let p = (through + i + 1) as u64;
-                assert(index.get(p) == Some(bytes@.subrange(i * 32, (i + 1) * 32)));
-            }
-            assert(frames(bytes@, n) =~= expected);
-            assert(chain == Some(expected.fold_left(seed, step)));
-        }
-    } else {
-        assert(target <= through);
-    }
 }
 
 /// The chain at `base` linked over the next `count` frames.
@@ -552,42 +304,6 @@ fn takeover_packet(
     resident
 }
 
-/// With an empty resident index, materializing a clipped packet from
-/// arbitrary physical pages succeeds exactly for a complete readable
-/// trace and a representable nonempty clip. Each 32-byte slot comes from
-/// the record bearing its ordinal, even when the clip cuts across pages.
-fn packet_resident(
-    previous: u64, last: u64, count: usize, pages: Vec<Response>, first: u64, through: u64,
-) -> (out: Option<Vec<u8>>)
-    requires forall |n: int| 0 <= n < pages@.len() ==> dense((#[trigger] pages@[n]).1@),
-    ensures
-        (out is Some) == (exact(previous, last, count, pages@) &&
-            previous < first <= end_of_read(last, through) &&
-            (end_of_read(last, through) - first + 1) * 32 <= isize::MAX),
-        out matches Some(bytes) ==> bytes@.len() == (end_of_read(last, through) - first + 1) * 32 &&
-            forall |i: int| 0 <= i <= end_of_read(last, through) - first ==> {
-                let row = rows(pages@, pages@.len() as int)[first - previous - 1 + i];
-                row.0 == first + i && row.1 is Ok &&
-                    #[trigger] bytes@.subrange(i * 32, (i + 1) * 32) == (row.1->Ok_0)@
-            },
-{
-    let Some(items) = packet_trace(previous, last, count, pages) else { return None };
-    let index = empty();
-    let resident = takeover_packet(index, items.as_slice(), previous, last, first, through);
-    if let Some(bytes) = &resident {
-        assert forall |i: int| 0 <= i <= end_of_read(last, through) - first implies {
-            let row = rows(pages@, pages@.len() as int)[first - previous - 1 + i];
-            row.0 == first + i && row.1 is Ok &&
-                #[trigger] bytes@.subrange(i * 32, (i + 1) * 32) == (row.1->Ok_0)@
-        } by {
-            let j = first - previous - 1 + i;
-            let row = rows(pages@, pages@.len() as int)[j];
-            assert(row.1 == Ok(items@[j]));
-        }
-    }
-    resident
-}
-
 // Recovery may fill in the predecessor of an already resident tail.
 // The same two-slot read must succeed in either arrival order.
 fn backfilled_tail(first: u64, a: [u8; 32], b: [u8; 32], changed: [u8; 32]) {
@@ -679,29 +395,6 @@ fn indexed_trim(bytes: &[u8], base: u64, floor: u64, first: u64, last: u64) {
     }
 }
 
-// Each 32-byte slot of the exact post-checkpoint tail is the digest
-// compared on a takeover reread. No in-range position admits a new run.
-fn indexed_tail(
-    bytes: &[u8], base: u64, through: u64, target: u64, at: u64, digest: &[u8; 32],
-) {
-    if let Some(first) = following(through) {
-        if let Some(tail) = window(bytes, base, first, target) {
-            assert(through < target && tail@.len() == (target - through) * 32);
-            if first <= at && at <= target {
-                let decision = admit(bytes, base, at, digest);
-                let ghost slot = at - first;
-                assert(tail@.subrange(slot * 32, (slot + 1) * 32)
-                    =~= bytes@.subrange((at - base) * 32, (at - base + 1) * 32));
-                assert((decision == Admission::Duplicate)
-                    == (tail@.subrange(slot * 32, (slot + 1) * 32) == digest@));
-                assert(decision == Admission::Duplicate || decision == Admission::Conflict);
-            }
-        }
-    } else {
-        assert(target <= through);
-    }
-}
-
 /// The physical name must bind the database separately from the publication cut and digest.
 fn scoped_checkpoint_readback(
     seq: u64, through: u64, database: &[u8; 32], space: &[u8; 32], stored: &[u8; 32], expected: &[u8; 32],
@@ -712,40 +405,6 @@ fn scoped_checkpoint_readback(
     assert(scope ==> !child);
     assert((scope && publication) == (database@ == space@ && stored@ == expected@
         && seq as int == 13_835_058_055_282_163_712u64 + through));
-}
-
-// Hold the database fixed. Even byte-identical images at different cuts
-// must not substitute for each other. Use the actual physical name, wire
-// bound, digest comparisons, publication check and replay successor.
-fn physical_checkpoint_readback(
-    written: u64, through: u64, publication: u64, offset: i64,
-    predecessor: u64, target: u64, applied: u64, frontier: u64, recorded: i64, published: i64,
-    object: &[u8; 32], observed: &[u8; 32], fold: &[u8; 32], expected: &[u8; 32], expected_fold: &[u8; 32],
-) {
-    let seq = sequence(written);
-    let fits = representable(written);
-    let own = names_publication(seq, written, object, object);
-    assert(own == fits);
-    if fits {
-        let address = names_publication(seq, through, object, expected);
-        let image = same_image(observed, fold, expected, expected_fold);
-        let metadata = covered_head(applied, frontier, recorded, published);
-        assert((address && image && metadata) == (
-            written == through && object@ == expected@ && observed@ == expected@ && fold@ == expected_fold@
-                && applied <= frontier && recorded == published
-        ));
-        let placed = earlier_cut(publication, through, frontier, offset);
-        let admitted = crate::replay_order::admits_checkpoint(predecessor, through);
-        if address && image && metadata && placed == Some(true) && admitted && through <= target {
-            let inverse = position(frontier, offset);
-            assert(inverse == Some(written));
-            assert(predecessor <= written <= target && written < publication);
-            if through < target {
-                let next = following(written);
-                assert(next matches Some(n) && n as int == through + 1 && n <= target);
-            }
-        }
-    }
 }
 
 // A publication check is about the image's version at its own cut.
@@ -773,15 +432,6 @@ fn publication_coordinates(publication: u64, through: u64, frontier: u64, offset
     if let Some(d) = alignment(through, frontier) {
         let admitted = earlier_cut(publication, through, frontier, d);
         assert(admitted == Some(through < publication));
-    }
-}
-
-fn admitted_step_is_one_successor(head: u64, position: u64, epoch: u64, entry_epoch: u64) {
-    if let Some(next) = following(head) {
-        if admits_entry(next, position, epoch, entry_epoch) {
-            assert(position as int == head as int + 1);
-            assert(epoch <= entry_epoch);
-        }
     }
 }
 
@@ -817,7 +467,6 @@ fn independent_admission_basis(basis: u64, selected: u64, stale: u64, future: u6
     ), Extent::Complete(3))));
     assert(rows@ =~= seq![(24u64, 25u64, basis), (23, 26, stale), (23, 27, stale)]);
 }
-
 
 /// The newest eligible publication never lies above the target.
 proof fn newest_below_target<F, T, E>(frames: Seq<F>, project: Projection<F, T, E>, n: int, target: u64)

@@ -19,9 +19,7 @@
     "proof::router_step::missing_ingress": "rust/crates/grpc/src/router_step.rs",
     "proof::router_step::cross_pool_path_refused": "rust/crates/grpc/src/router_step.rs",
     "proof::transaction_step::local_admission": "rust/crates/database/src/transaction_step.rs",
-    "proof::transaction_step::scoped_visibility": "rust/crates/database/src/transaction_step.rs",
     "proof::laws::receipt_names_do_not_change_visibility": "verification/verus/w22_c07_steps/laws.rs",
-    "proof::laws::absent_visibility_inherits_the_exact_scope": "verification/verus/w22_c07_steps/laws.rs",
     "proof::deadline_step::stated": "rust/crates/grpc/src/deadline_step.rs",
     "proof::deadline_step::is_digit": "rust/crates/grpc/src/deadline_step.rs",
     "proof::deadline_step::amount": "rust/crates/grpc/src/deadline_step.rs",
@@ -163,23 +161,6 @@
         {
           "file": "rust/crates/database/src/transaction_step.rs",
           "function": "local_admission",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "write_inherits_over_explicit": {
-      "defect": "An explicit decision on a scoped write inherits the entire scope.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/transaction_step.rs",
-          "find": "Some(value) => ScopedVisibility::Admitted(value),",
-          "replace": "Some(_) => ScopedVisibility::FromScope(scope),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/transaction_step.rs",
-          "function": "scoped_visibility",
           "category": "postcondition not satisfied"
         }
       ]

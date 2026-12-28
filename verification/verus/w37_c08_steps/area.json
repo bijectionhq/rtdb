@@ -1,8 +1,6 @@
 {
   "summary": "Pure decisions for a reader's segment keys, the pages of a served log and the effect of a refusal.",
   "caller_sources": [
-    "rust/crates/log/src/keeper/read_keys.rs",
-    "rust/crates/served/src/served/journal.rs",
     "rust/crates/adapter-api/src/status/storage.rs"
   ],
   "flags": [
@@ -13,49 +11,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::read_keys_step::act_of": "rust/crates/log/src/keeper/read_keys/read_keys_step.rs",
-    "proof::journal_step::rows_taken": "rust/crates/served/src/served/journal/journal_step.rs",
     "proof::storage_step::is_unapplied": "rust/crates/adapter-api/src/status/storage/storage_step.rs",
-    "proof::laws::a_write_is_never_told_as_a_read": "verification/verus/w37_c08_steps/laws.rs",
-    "proof::laws::a_replay_goes_on": "verification/verus/w37_c08_steps/laws.rs",
-    "proof::laws::an_answer_within_its_page_is_folded_whole": "verification/verus/w37_c08_steps/laws.rs",
     "proof::laws::one_effect_alone_leaves_nothing_behind": "verification/verus/w37_c08_steps/laws.rs"
   },
   "controls": {
-    "w37_c08_read_keys_act_of": {
-      "defect": "Tells a reader that a refused change was a refused listing.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/read_keys/read_keys_step.rs",
-          "find": "Withheld::Create | Withheld::Follow => Act::Put,",
-          "replace": "Withheld::Create | Withheld::Follow => Act::List,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/read_keys/read_keys_step.rs",
-          "function": "act_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c08_journal_rows_taken": {
-      "defect": "Takes records of the next generation into the replay.",
-      "mutate": [
-        {
-          "file": "rust/crates/served/src/served/journal/journal_step.rs",
-          "find": "fn rows_taken(most: usize, left: usize) -> usize {\n    if most <= left { most } else { left }",
-          "replace": "fn rows_taken(most: usize, left: usize) -> usize {\n    if most <= left { most } else { most }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/served/src/served/journal/journal_step.rs",
-          "function": "rows_taken",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w37_c08_storage_is_unapplied": {
       "defect": "Takes an effect of a later build for one that applied nothing.",
       "mutate": [

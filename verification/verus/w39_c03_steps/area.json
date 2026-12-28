@@ -2,7 +2,6 @@
   "summary": "Pure decisions for failover certificate IDs, join charges, successors of ended logs and terminal submission replies.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/failover.rs",
-    "rust/crates/adapter-feeds/src/feeds/join_read.rs",
     "rust/crates/unit-store/src/lineage/settled_children.rs",
     "rust/crates/adapter-api/src/typed/submit_stream.rs"
   ],
@@ -14,7 +13,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::join_read_step::uncharged": "rust/crates/adapter-feeds/src/feeds/join_read/join_read_step.rs",
     "proof::settled_children_step::standing": "rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs",
     "proof::failover_w40_step::is_named": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs",
     "proof::submit_stream_w40_step::fields_fit": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
@@ -30,23 +28,6 @@
     "proof::laws::an_early_decision_is_not_late": "verification/verus/w39_c03_steps/laws.rs"
   },
   "controls": {
-    "w39_c03_join_uncharged": {
-      "defect": "Charges again what a join has charged before.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/feeds/join_read/join_read_step.rs",
-          "find": "Some(peak - charged)",
-          "replace": "Some(peak)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/feeds/join_read/join_read_step.rs",
-          "function": "uncharged",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w39_c03_settled_standing": {
       "defect": "Keeps the log for a successor that was disposed of.",
       "mutate": [

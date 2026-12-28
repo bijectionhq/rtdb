@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{cell_step as cell, logkeeper_logs_step as logs, template_step as template, unit_step as unit, uri_step as uri};
+use crate::{cell_step as cell, template_step as template, unit_step as unit, uri_step as uri};
 use vstd::prelude::*;
 
 verus! {
@@ -87,18 +87,6 @@ proof fn a_stored_range_keeps_its_place(start: u64, end: u64, length: u64, locat
         unit::stored(start, locator) >= locator,
         unit::stored(start, locator) <= unit::stored(end, locator) <= unit::stored(length, locator),
 {
-}
-
-/// Two owners that report a source in either order leave one delivery vector.
-proof fn delivery_joins_in_any_order(held: Option<u64>, first: u64, second: u64)
-    ensures
-        logs::newest(Some(logs::newest(held, first)), second) == logs::newest(Some(logs::newest(held, second)), first),
-        logs::newest(Some(logs::newest(held, first)), first) == logs::newest(held, first),
-{
-    match held {
-        Some(_) => {},
-        None => {},
-    }
 }
 
 } // verus!

@@ -22,9 +22,6 @@
     "proof::reads_step::end_can_be_forked": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
     "proof::reads_step::next_trace": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
     "proof::loss_step::holds_version": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
-    "proof::loss_step::frontier": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
-    "proof::loss_step::first_given_up": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
-    "proof::loss_step::seal_refusal": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
     "proof::loss_step::terms_stand": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
     "proof::ended_step::time_agrees": "rust/crates/cell/src/head_access/ended/ended_step.rs",
     "proof::ended_step::order_agrees": "rust/crates/cell/src/head_access/ended/ended_step.rs",
@@ -172,57 +169,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
           "function": "holds_version",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c01_loss_frontier": {
-      "defect": "The base of the older segment is passed over.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
-          "find": "        (Some(base), _) => base,",
-          "replace": "        (Some(_), _) => 0,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
-          "function": "frontier",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c01_loss_first_given_up": {
-      "defect": "The last surviving position is given up.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
-          "find": "    if surviving < u64::MAX { Some(surviving + 1) } else { None }",
-          "replace": "    if surviving < u64::MAX { Some(surviving) } else { None }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
-          "function": "first_given_up",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c01_loss_seal_refusal": {
-      "defect": "An answer from a named keeper is told as another failure.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
-          "find": "    } else if unproven {\n        SealRefusal::Contradicted",
-          "replace": "    } else if unproven {\n        SealRefusal::Other"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
-          "function": "seal_refusal",
           "category": "postcondition not satisfied"
         }
       ]

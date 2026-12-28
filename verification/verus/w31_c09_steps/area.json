@@ -1,7 +1,6 @@
 {
   "summary": "Pure decisions for pool routes and segment fences, local journal records, and the stored versions that a guard judges.",
   "caller_sources": [
-    "rust/crates/log/src/database_scope.rs",
     "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
   ],
   "flags": [
@@ -12,18 +11,13 @@
     "silent"
   ],
   "required_functions": {
-    "proof::database_scope_w31_step::rerouted": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-    "proof::database_scope_w31_step::fence_request": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
     "proof::rows_w31_step::same_mask": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
     "proof::rows_w31_step::standing_in": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
     "proof::rows_w31_step::erased_after": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
     "proof::rows_w31_step::window_micros": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
-    "proof::laws::a_second_route_to_the_same_pool_moves_nothing": "verification/verus/w31_c09_steps/laws.rs",
     "proof::laws::a_current_version_was_current_before": "verification/verus/w31_c09_steps/laws.rs",
     "proof::laws::an_erase_after_the_head_is_after_the_basis": "verification/verus/w31_c09_steps/laws.rs",
-    "proof::laws::a_wider_window_reaches_as_far": "verification/verus/w31_c09_steps/laws.rs",
-    "proof::database_scope_w31_step::Selection::standing": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-    "proof::database_scope_w31_step::names_segment": "rust/crates/log/src/database_scope/database_scope_w31_step.rs"
+    "proof::laws::a_wider_window_reaches_as_far": "verification/verus/w31_c09_steps/laws.rs"
   },
   "controls": {
     "tx_same_mask": {
@@ -39,40 +33,6 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
           "function": "same_mask",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c09_database_scope_rerouted": {
-      "defect": "Keeps the authority of the node in another pool.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "find": "        Reroute::Moved\n    }\n}\n",
-          "replace": "        Reroute::Kept\n    }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "function": "rerouted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c09_database_scope_fence_request": {
-      "defect": "Asks for the fence of a segment that contradicts its genesis.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "find": "        FenceRequest::Corrupt\n",
-          "replace": "        FenceRequest::Ask\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "function": "fence_request",
           "category": "postcondition not satisfied"
         }
       ]
@@ -124,108 +84,6 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
           "function": "window_micros",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "holds_group_ignores_domain": {
-      "defect": "Grants a group across domains.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "find": "same_domain && same_group\n}",
-          "replace": "same_group\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "function": "holds_group",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "hot_head_ignores_writer": {
-      "defect": "Matches hot heads with different writers.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "find": "same_log && opened == segment && same_writer\n}",
-          "replace": "same_log && opened == segment\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "function": "hot_identity",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "reserve_an_idle_head": {
-      "defect": "Returns a version for the wrong reservation state.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "find": "if pending { Some(version) } else { None }\n}",
-          "replace": "if pending { None } else { Some(version) }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "function": "reservation_version",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "unscoped_seal_settles_reservation": {
-      "defect": "Settles on an unscoped seal.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "find": "scoped && opening\n}",
-          "replace": "opening\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "function": "settles_on_open",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "classify_kept_as_move": {
-      "defect": "Reports a move when the park kept its selection.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "find": "Self::Kept => None,",
-          "replace": "Self::Kept => Some(false),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "function": "standing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "probe_missing_segment": {
-      "defect": "Allows a reservation probe when no segment is open.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "find": "matches!(open, Some(id) if id == asked)",
-          "replace": "open.is_none() || matches!(open, Some(id) if id == asked)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "function": "names_segment",
           "category": "postcondition not satisfied"
         }
       ]

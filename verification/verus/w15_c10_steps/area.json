@@ -27,14 +27,6 @@
     "proof::tokens_step::export_width": "rust/crates/token-issuer/src/tokens_step.rs",
     "proof::tokens_step::erasure_width": "rust/crates/token-issuer/src/tokens_step.rs",
     "proof::tokens_step::page_width": "rust/crates/token-issuer/src/tokens_step.rs",
-    "proof::tag_step::named": "rust/crates/domain/src/scope/tag_step.rs",
-    "proof::tag_step::admits_write": "rust/crates/domain/src/scope/tag_step.rs",
-    "proof::tag_step::restricts": "rust/crates/domain/src/scope/tag_step.rs",
-    "proof::tag_step::wants_label": "rust/crates/domain/src/scope/tag_step.rs",
-    "proof::tag_step::hides": "rust/crates/domain/src/scope/tag_step.rs",
-    "proof::tag_step::reader_tag": "rust/crates/domain/src/scope/tag_step.rs",
-    "proof::tag_step::kept_slot": "rust/crates/domain/src/scope/tag_step.rs",
-    "proof::tag_step::first_half": "rust/crates/domain/src/scope/tag_step.rs",
     "proof::id_step::name_start": "rust/crates/storage-encoding/src/id/entity_step.rs",
     "proof::id_step::keyword_spelled": "rust/crates/storage-encoding/src/id/entity_step.rs",
     "proof::id_step::at_most_once": "rust/crates/storage-encoding/src/id/entity_step.rs",
@@ -81,13 +73,10 @@
     "proof::laws::joined_payload_begins_with_its_domain": "verification/verus/w15_c10_steps/laws.rs",
     "proof::laws::one_payload_stands_behind_a_domain": "verification/verus/w15_c10_steps/laws.rs",
     "proof::laws::scoped_page_names_no_database": "verification/verus/w15_c10_steps/laws.rs",
-    "proof::laws::readers_of_two_kinds_have_two_tags": "verification/verus/w15_c10_steps/laws.rs",
     "proof::laws::two_spelled_parts_hold_one_mark": "verification/verus/w15_c10_steps/laws.rs",
     "proof::laws::one_word_states_a_count": "verification/verus/w15_c10_steps/laws.rs",
     "proof::laws::vector_dimensions_fit_an_ordinal": "verification/verus/w15_c10_steps/laws.rs",
     "proof::laws::budget_counts_agree": "verification/verus/w15_c10_steps/laws.rs",
-    "proof::laws::restricted_reader_asks_for_labels_or_sees_nothing": "verification/verus/w15_c10_steps/laws.rs",
-    "proof::laws::only_label_scopes_have_no_kept_digest": "verification/verus/w15_c10_steps/laws.rs",
     "proof::laws::names_of_a_table_cost_the_same_in_any_order": "verification/verus/w15_c10_steps/laws.rs",
     "proof::laws::list_with_room_keeps_its_capacity": "verification/verus/w15_c10_steps/laws.rs"
   },
@@ -292,142 +281,6 @@
         {
           "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "function": "page_width",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c10_labels_step_named": {
-      "defect": "Takes an empty label for a name.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/scope/tag_step.rs",
-          "find": "        Some(length) => length > 0,",
-          "replace": "        Some(_) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/scope/tag_step.rs",
-          "function": "named",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c10_labels_step_admits_write": {
-      "defect": "Refuses a label that the scope lists.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/scope/tag_step.rs",
-          "find": "    every || listed\n",
-          "replace": "    every\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/scope/tag_step.rs",
-          "function": "admits_write",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c10_labels_step_restricts": {
-      "defect": "Restricts a reader of everything.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/scope/tag_step.rs",
-          "find": "    governed && !everything\n}",
-          "replace": "    governed\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/scope/tag_step.rs",
-          "function": "restricts",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c10_labels_step_wants_label": {
-      "defect": "Asks for the label of a row without one.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/scope/tag_step.rs",
-          "find": "    scoped && governed\n",
-          "replace": "    scoped\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/scope/tag_step.rs",
-          "function": "wants_label",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c10_labels_step_hides": {
-      "defect": "Hides a table from a reader of some labels.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/scope/tag_step.rs",
-          "find": "    governed && !everything && !scoped\n",
-          "replace": "    governed && !everything\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/scope/tag_step.rs",
-          "function": "hides",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c10_labels_step_reader_tag": {
-      "defect": "Gives two kinds of reader one tag.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/scope/tag_step.rs",
-          "find": "    if scoped {\n        2\n",
-          "replace": "    if scoped {\n        1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/scope/tag_step.rs",
-          "function": "reader_tag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c10_labels_step_kept_slot": {
-      "defect": "Keeps no digest of a reader of everything.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/scope/tag_step.rs",
-          "find": "    if tag < 2 { Some(tag as usize)",
-          "replace": "    if tag < 1 { Some(tag as usize)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/scope/tag_step.rs",
-          "function": "kept_slot",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c10_labels_step_first_half": {
-      "defect": "Gives each digest one identity.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/scope/tag_step.rs",
-          "find": "    half\n}",
-          "replace": "    [0u8; 16]\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/scope/tag_step.rs",
-          "function": "first_half",
           "category": "postcondition not satisfied"
         }
       ]

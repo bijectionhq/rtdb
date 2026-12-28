@@ -1,16 +1,9 @@
 //! Composition of the request bindings, page decisions and publication boundaries.
 
-use crate::{capabilities_step, cold_erasure_step, definitions_step, read_only_step, sent_rows_step};
+use crate::{capabilities_step, cold_erasure_step, definitions_step, sent_rows_step};
 use vstd::prelude::*;
 
 verus! {
-
-proof fn the_validator_does_not_redirect_the_head(key: Seq<u8>, first: Option<u64>, next: Option<u64>)
-    ensures
-        read_only_step::conditional(key, first).0 == read_only_step::conditional(key, next).0,
-        read_only_step::conditional(key, first) == read_only_step::conditional(key, next) ==> first == next,
-{
-}
 
 proof fn an_absent_erase_or_archive_has_no_candidate(archive: Option<u64>, latest: Option<u64>)
     requires archive is None || latest is None,

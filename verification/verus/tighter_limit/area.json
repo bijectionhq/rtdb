@@ -4,7 +4,6 @@
     "rust/crates/storage-encoding/src/tighter_limit.rs",
     "rust/crates/fold-persisted/src/read/capture.rs",
     "rust/crates/typed-plan/src/algebra.rs",
-    "rust/crates/log/src/database_scope.rs",
     "rust/crates/session/src/snapshot_token.rs"
   ],
   "flags": [

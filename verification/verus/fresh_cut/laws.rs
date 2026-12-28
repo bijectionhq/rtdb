@@ -1,9 +1,8 @@
 //! A fresh read holds every commit acknowledged before it was asked.
 
-use super::confirm_step::{confirm, confirm_reader, leased, Confirm, Round};
-use super::joining::{join, Join};
+use super::confirm_step::{confirm, confirm_reader, Confirm, Round};
 use super::turns::Turns;
-use crate::{database::DatabaseId, owned::HeadOwnedNow};
+use crate::database::DatabaseId;
 use vstd::prelude::*;
 
 verus! {
@@ -77,23 +76,6 @@ fn a_prefix_that_holds_the_read_holds_every_earlier_commit(
     }
 }
 
-/// FRESH-CUT-3: the round a read answers from was not sent before the read was invoked, given that neither the round that
-/// waits nor the one opened now was. `Rounds::next` holds a round only until it is sent. `sent` gives the time a round was
-/// sent, if it was. With it the round's head covers every earlier commit, which FRESH-CUT-1 takes.
-fn the_round_of_a_read_is_sent_after_it(
-    waiting: Option<u64>, in_flight: bool, opened: u64, sent: Ghost<spec_fn(u64) -> Option<int>>, invoked: Ghost<int>,
-) -> (round: u64)
-    requires
-        waiting matches Some(open) ==> (sent@(open) matches Some(at) ==> invoked@ <= at),
-        sent@(opened) matches Some(at) ==> invoked@ <= at,
-    ensures sent@(round) matches Some(at) ==> invoked@ <= at,
-{
-    match (join(waiting.is_some(), in_flight), waiting) {
-        (Join::Share, Some(open)) => open,
-        _ => opened,
-    }
-}
-
 /// FRESH-CUT-5: a round that callers join while a refresh runs starts only once that refresh is over, goes to one of them,
 /// and asks for all that they asked for.
 fn a_promoted_round_serves_all_its_joiners(first: bool, second: bool) {
@@ -114,21 +96,6 @@ fn a_promoted_round_serves_all_its_joiners(first: bool, second: bool) {
             assert(again is None);
         }
         _ => { assert(false); }
-    }
-}
-
-/// FRESH-CUT-2: a writer that answers with no round has applied every commit acknowledged before the read was invoked,
-/// given that a held lease means its applied head covers them (`RTDB.Read.HeadLease.held_lease_covers`).
-fn a_leased_answer_holds_every_earlier_commit(
-    head: Option<HeadOwnedNow>, database: DatabaseId, applied: u64,
-    acknowledged: Ghost<spec_fn(int, u64) -> bool>, invoked: Ghost<int>,
-) -> (answered: Option<u64>)
-    requires head is Some ==> covers_acks(acknowledged@, invoked@, applied),
-    ensures answered matches Some(at) ==> covers_acks(acknowledged@, invoked@, at),
-{
-    match leased(head, database, applied) {
-        Some(read) => Some(read.through()),
-        None => None,
     }
 }
 

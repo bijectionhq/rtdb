@@ -4,10 +4,6 @@
 mod rendezvous_step;
 #[path = "../../../rust/crates/geometry/src/binding_step.rs"]
 mod binding_step;
-#[path = "../../../rust/crates/log/src/database_scope/end_step.rs"]
-mod end_step;
-#[path = "../../../rust/crates/log/src/database_scope/head_acts_step.rs"]
-mod head_acts_step;
 #[path = "../../../rust/crates/tx/src/replay/compared_step.rs"]
 mod compared_step;
 #[path = "../../../rust/crates/query/src/judge/removals_step.rs"]

@@ -3,11 +3,8 @@
   "caller_sources": [
     "rust/crates/scalar/src/scalar_key.rs",
     "rust/crates/fold-persisted/src/catalog/pages/series.rs",
-    "rust/crates/log/src/scoped_head/kept_evidence.rs",
     "rust/crates/client/src/capabilities.rs",
-    "rust/crates/log/src/root_basis.rs",
-    "rust/crates/fold-persisted/src/durable_roots/fetch.rs",
-    "rust/crates/log/src/lost_end.rs"
+    "rust/crates/fold-persisted/src/durable_roots/fetch.rs"
   ],
   "flags": [
     "--edition",
@@ -35,18 +32,10 @@
     "proof::series_w40_step::part_of": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
     "proof::series_w40_step::scratch": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
     "proof::series_w40_step::taken": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
-    "proof::kept_evidence_step::last_names": "rust/crates/log/src/scoped_head/kept_evidence_step.rs",
-    "proof::kept_evidence_step::is_disposed": "rust/crates/log/src/scoped_head/kept_evidence_step.rs",
     "proof::capabilities_step::is_name_byte": "rust/crates/client/src/capabilities_step.rs",
     "proof::capabilities_step::has_header": "rust/crates/client/src/capabilities_step.rs",
-    "proof::root_basis_step::own": "rust/crates/log/src/root_basis_step.rs",
-    "proof::root_basis_step::parent": "rust/crates/log/src/root_basis_step.rs",
-    "proof::root_basis_step::cut": "rust/crates/log/src/root_basis_step.rs",
     "proof::fetch_w39_step::confirms": "rust/crates/fold-persisted/src/durable_roots/fetch_w39_step.rs",
     "proof::fetch_w39_step::fault": "rust/crates/fold-persisted/src/durable_roots/fetch_w39_step.rs",
-    "proof::lost_end_w39_step::kept_position": "rust/crates/log/src/lost_end_w39_step.rs",
-    "proof::lost_end_w39_step::is_of_lost": "rust/crates/log/src/lost_end_w39_step.rs",
-    "proof::lost_end_w39_step::may_start": "rust/crates/log/src/lost_end_w39_step.rs",
     "proof::laws::a_tag_names_one_kind": "verification/verus/w39_c04_steps/laws.rs",
     "proof::laws::words_keep_the_order": "verification/verus/w39_c04_steps/laws.rs",
     "proof::laws::an_end_sorts_before_a_zero": "verification/verus/w39_c04_steps/laws.rs",
@@ -54,10 +43,7 @@
     "proof::laws::a_length_has_one_page_count": "verification/verus/w39_c04_steps/laws.rs",
     "proof::laws::every_page_holds_something": "verification/verus/w39_c04_steps/laws.rs",
     "proof::laws::pages_leave_no_gap": "verification/verus/w39_c04_steps/laws.rs",
-    "proof::laws::a_root_has_one_origin": "verification/verus/w39_c04_steps/laws.rs",
-    "proof::laws::a_fork_is_born_at_zero": "verification/verus/w39_c04_steps/laws.rs",
     "proof::laws::the_separator_is_in_no_name": "verification/verus/w39_c04_steps/laws.rs",
-    "proof::laws::a_foreign_start_keeps_nothing": "verification/verus/w39_c04_steps/laws.rs",
     "proof::laws::a_full_page_has_the_declared_width": "verification/verus/w39_c04_steps/laws.rs",
     "proof::laws::a_page_starts_after_its_predecessors": "verification/verus/w39_c04_steps/laws.rs",
     "proof::laws::a_prefix_stops_at_its_bound": "verification/verus/w39_c04_steps/laws.rs",
@@ -302,40 +288,6 @@
         }
       ]
     },
-    "w39_c04_kept_last_names": {
-      "defect": "Takes a damaged annex for one that names no evidence.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/kept_evidence_step.rs",
-          "find": "        None => LastNames::Unreadable,\n",
-          "replace": "        None => LastNames::Names(None),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/kept_evidence_step.rs",
-          "function": "last_names",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c04_kept_is_disposed": {
-      "defect": "Deletes the evidence that the last head names.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/kept_evidence_step.rs",
-          "find": "        Some(named) => !named,\n",
-          "replace": "        Some(_) => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/kept_evidence_step.rs",
-          "function": "is_disposed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w39_c04_feature_is_name_byte": {
       "defect": "Lets a comma into a name.",
       "mutate": [
@@ -370,57 +322,6 @@
         }
       ]
     },
-    "w39_c04_basis_own": {
-      "defect": "Takes the loss of a database for one before any checkpoint.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/root_basis_step.rs",
-          "find": "        Origin::Lost(durable) => durable,\n",
-          "replace": "        Origin::Lost(_) => None,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/root_basis_step.rs",
-          "function": "own",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c04_basis_parent": {
-      "defect": "Forgets the parent of a child.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/root_basis_step.rs",
-          "find": "        Origin::Fork(checkpoint) => Some(checkpoint),\n",
-          "replace": "        Origin::Fork(_) => None,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/root_basis_step.rs",
-          "function": "parent",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c04_basis_cut": {
-      "defect": "Puts a birth at position one.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/root_basis_step.rs",
-          "find": "        None => (0, empty),\n",
-          "replace": "        None => (1, empty),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/root_basis_step.rs",
-          "function": "cut",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w39_c04_fetch_confirms": {
       "defect": "Confirms a checkpoint on the root of another database.",
       "mutate": [
@@ -451,57 +352,6 @@
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/fetch_w39_step.rs",
           "function": "fault",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c04_loss_kept_position": {
-      "defect": "Keeps a position of another database's log.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/lost_end_w39_step.rs",
-          "find": "    if own { position } else { 0 }\n}\n\n#[cfg_attr",
-          "replace": "    position\n}\n\n#[cfg_attr"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/lost_end_w39_step.rs",
-          "function": "kept_position",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c04_loss_is_of_lost": {
-      "defect": "Takes the history of another database for the lost one's.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/lost_end_w39_step.rs",
-          "find": "        Some(same) => same,\n",
-          "replace": "        Some(_) => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/lost_end_w39_step.rs",
-          "function": "is_of_lost",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c04_loss_may_start": {
-      "defect": "Starts a successor elsewhere though a root of the lost database survives.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/lost_end_w39_step.rs",
-          "find": "    own_history || !rooted\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/lost_end_w39_step.rs",
-          "function": "may_start",
           "category": "postcondition not satisfied"
         }
       ]

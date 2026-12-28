@@ -4,7 +4,6 @@
     "rust/crates/telemetry/src/metrics/step.rs",
     "rust/crates/blob/src/object/reading.rs",
     "rust/crates/cell/src/head_access/owner_archive.rs",
-    "rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs",
     "rust/crates/query-scan/src/bound_merge.rs",
     "rust/crates/budget/src/lru.rs"
   ],
@@ -31,12 +30,6 @@
     "proof::head_access_step::archive_owner": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::counter_owner": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::installed_owner_head": "rust/crates/cell/src/head_access/head_access_step.rs",
-    "proof::commit_reads_step::clear_feed_keys": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
-    "proof::commit_reads_step::remaining_seats": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
-    "proof::commit_reads_step::absent_from_pass": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
-    "proof::commit_reads_step::next_flight": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
-    "proof::commit_reads_step::lands": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
-    "proof::commit_reads_step::still_ends": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
     "proof::bound_merge_step::has_ordered_head": "rust/crates/query-scan/src/bound_merge_step.rs",
     "proof::bound_merge_step::reads_exact": "rust/crates/query-scan/src/bound_merge_step.rs",
     "proof::bound_merge_step::is_drained": "rust/crates/query-scan/src/bound_merge_step.rs",
@@ -390,108 +383,6 @@
         {
           "file": "rust/crates/blob/src/object/reading_step.rs",
           "function": "narrowed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c04_commit_reads_clear_feed_keys": {
-      "defect": "Allows a full feed-key cache to grow on insertion.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
-          "find": "    count >= capacity\n",
-          "replace": "    count > capacity\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
-          "function": "clear_feed_keys",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c04_commit_reads_remaining_seats": {
-      "defect": "Drops a keeper that still has one seat after the departure.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
-          "find": "if held <= 1 { None } else { Some(held - 1) }",
-          "replace": "if held <= 2 { None } else { Some(held - 1) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
-          "function": "remaining_seats",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c04_commit_reads_absent_from_pass": {
-      "defect": "Forgets a database seen in the current pass.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
-          "find": "    last_seen < pass\n",
-          "replace": "    last_seen <= pass\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
-          "function": "absent_from_pass",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c04_commit_reads_next_flight": {
-      "defect": "Gives two reads one number.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
-          "find": "{ 0 } else { started + 1 }",
-          "replace": "{ 0 } else { started }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
-          "function": "next_flight",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c04_commit_reads_lands": {
-      "defect": "Takes a later read out of the map.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
-          "find": "        Some(id) => id == own,\n",
-          "replace": "        Some(_) => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
-          "function": "lands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c04_commit_reads_still_ends": {
-      "defect": "Never asks a keeper again once its log ended.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
-          "find": "if end == since { age < period } else { false }",
-          "replace": "if end == since { true } else { false }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
-          "function": "still_ends",
           "category": "postcondition not satisfied"
         }
       ]

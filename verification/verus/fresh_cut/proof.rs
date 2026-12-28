@@ -19,18 +19,9 @@ pub mod coord {
     pub use crate::{cut::{Cut, TimedCut}, database::DatabaseId, line::WriterEpoch, database::Version};
 }
 
-#[path = "../../../rust/crates/log/src/seat/owned.rs"]
-mod owned;
-pub mod seat {
-    pub use crate::owned::HeadOwnedNow;
-}
-
 #[path = "../../../rust/crates/writer/src/pipeline/fresh/confirm_step.rs"]
 pub mod confirm_step;
 
-#[path = "../../../rust/crates/log/src/fresh/joining.rs"]
-pub mod joining;
-pub use joining::{Join as RoundJoin, join as join_round};
 
 #[path = "../../../rust/crates/database/src/view_cache/turns.rs"]
 pub mod turns;

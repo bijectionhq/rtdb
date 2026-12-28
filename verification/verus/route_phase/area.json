@@ -1,7 +1,6 @@
 {
   "summary": "Which route changes a closed pool accepts and when a complete listing rules out segment holds before retirement.",
   "caller_sources": [
-    "rust/crates/cell-registers/src/records/pool_hold.rs",
     "rust/crates/cell-registers/src/records/routes/feed.rs",
     "rust/crates/cell-registers/src/records/routes/transition.rs",
     "rust/crates/cell-registers/src/records/routes.rs"

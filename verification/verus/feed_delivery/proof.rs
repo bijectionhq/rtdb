@@ -59,8 +59,6 @@ mod clear_history;
 #[path = "../../../rust/crates/adapter-feeds/src/feeds/row_commit.rs"]
 mod row_commit;
 
-#[path = "../../../rust/crates/session/src/visibility/page_step.rs"]
-mod page_step;
 
 mod laws;
 

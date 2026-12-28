@@ -1,7 +1,6 @@
 {
   "summary": "Park control, open head identity, inherited row reservations, terminal key sweeps and reachable fallback arms for tagged codecs.",
   "caller_sources": [
-    "rust/crates/log/src/database_scope.rs",
     "rust/crates/codec-derive/src/lib.rs"
   ],
   "flags": [
@@ -12,16 +11,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::database_scope_w31_step::hot_identity": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
     "proof::lib_w42_step::needs_other_variant": "rust/crates/codec-derive/src/lib_w42_step.rs",
     "proof::lib_w42_step::needs_unknown_tag": "rust/crates/codec-derive/src/lib_w42_step.rs",
     "proof::laws::inherited_reservation": "verification/verus/w42_a01_steps/laws.rs",
-    "proof::laws::reservation_names_genesis": "verification/verus/w42_a01_steps/laws.rs",
-    "proof::laws::another_segment_loses_both_checks": "verification/verus/w42_a01_steps/laws.rs",
     "proof::laws::one_variant_leaves_unused_tags": "verification/verus/w42_a01_steps/laws.rs",
-    "proof::laws::all_tags_still_need_variant_fallbacks": "verification/verus/w42_a01_steps/laws.rs",
-    "proof::database_scope_w31_step::Selection::standing": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-    "proof::database_scope_w31_step::names_segment": "rust/crates/log/src/database_scope/database_scope_w31_step.rs"
+    "proof::laws::all_tags_still_need_variant_fallbacks": "verification/verus/w42_a01_steps/laws.rs"
   },
   "controls": {
     "w42-a01-needs-other-variant": {
@@ -54,57 +48,6 @@
         {
           "file": "rust/crates/codec-derive/src/lib_w42_step.rs",
           "function": "needs_unknown_tag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w42-a01-hot-identity": {
-      "defect": "Accepts a segment other than the one opened.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "find": "    same_log && opened == segment && same_writer",
-          "replace": "    same_log && same_writer"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "function": "hot_identity",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w42-a01-selection-standing": {
-      "defect": "Treats Move as a standing when parking a head.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "find": "Self::Move(_) => Some(false),",
-          "replace": "Self::Move(_) => Some(true),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "function": "standing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w42-a01-names-segment": {
-      "defect": "Looks for a reservation on a different open segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "find": "matches!(open, Some(id) if id == asked)",
-          "replace": "open.is_some()"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
-          "function": "names_segment",
           "category": "postcondition not satisfied"
         }
       ]

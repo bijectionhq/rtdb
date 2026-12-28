@@ -8,8 +8,6 @@ mod checkpoint;
 mod opened_step;
 #[path = "../../../rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs"]
 mod witnesses_step;
-#[path = "../../../rust/crates/log/src/fresh_step.rs"]
-mod fresh_step;
 #[path = "../../../rust/crates/session/src/statement_batch_step.rs"]
 mod statement_batch_step;
 #[path = "../../../rust/crates/session/src/inputs/input_step.rs"]

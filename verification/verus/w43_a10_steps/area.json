@@ -1,8 +1,7 @@
 {
   "summary": "Terminal key sweeps retain prior work across pages and catalog series ranges preserve their half-open bounds.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/catalog/pages/root.rs",
-    "rust/crates/log/src/database_scope.rs"
+    "rust/crates/fold-persisted/src/catalog/pages/root.rs"
   ],
   "flags": [
     "--edition",

@@ -6,7 +6,6 @@
     "rust/crates/tx/src/transact/state.rs",
     "rust/crates/cell/src/lifecycle/seats/movement.rs",
     "rust/crates/client-api/src/decision.rs",
-    "rust/crates/local-log/src/log.rs",
     "rust/crates/query/src/client_write.rs"
   ],
   "flags": [
@@ -45,14 +44,11 @@
     "proof::state_w41_step::keeps_grant": "rust/crates/tx/src/transact/state/state_w41_step.rs",
     "proof::movement_w41_step::found_at": "rust/crates/cell/src/lifecycle/seats/movement_w41_step.rs",
     "proof::decision_w41_step::receipt_after": "rust/crates/client-api/src/decision/decision_w41_step.rs",
-    "proof::log_w41_step::is_whole": "rust/crates/local-log/src/log/log_w41_step.rs",
-    "proof::log_w41_step::has_moved": "rust/crates/local-log/src/log/log_w41_step.rs",
     "proof::client_write_w41_step::is_versioned": "rust/crates/bounds/src/client_write_w41_step.rs",
     "proof::laws::a_version_is_read_as_it_was_sent": "verification/verus/w41_c10_steps/laws.rs",
     "proof::laws::a_later_version_stands_on_the_same_restore": "verification/verus/w41_c10_steps/laws.rs",
     "proof::laws::a_move_leaves_only_a_head_of_its_pool": "verification/verus/w41_c10_steps/laws.rs",
     "proof::laws::a_second_verification_changes_nothing": "verification/verus/w41_c10_steps/laws.rs",
-    "proof::laws::a_replay_that_stands_still_is_whole_only_without_decisions": "verification/verus/w41_c10_steps/laws.rs",
     "proof::laws::a_table_has_a_version_where_a_client_puts_rows": "verification/verus/w41_c10_steps/laws.rs"
   },
   "controls": {
@@ -528,40 +524,6 @@
         {
           "file": "rust/crates/client-api/src/decision/decision_w41_step.rs",
           "function": "receipt_after",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c10-log-is-whole": {
-      "defect": "Takes a replay that ended early.",
-      "mutate": [
-        {
-          "file": "rust/crates/local-log/src/log/log_w41_step.rs",
-          "find": "    sequence == expected\n",
-          "replace": "    sequence <= expected\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/local-log/src/log/log_w41_step.rs",
-          "function": "is_whole",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c10-log-has-moved": {
-      "defect": "Tells of no move where the position went back.",
-      "mutate": [
-        {
-          "file": "rust/crates/local-log/src/log/log_w41_step.rs",
-          "find": "    from != at\n",
-          "replace": "    from < at\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/local-log/src/log/log_w41_step.rs",
-          "function": "has_moved",
           "category": "postcondition not satisfied"
         }
       ]

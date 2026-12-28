@@ -4,7 +4,6 @@
     "rust/crates/dr-recovery/src/family_head.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/buckets.rs",
     "rust/crates/identity/src/network_caps/members.rs",
-    "rust/crates/log/src/keeper/tier.rs",
     "rust/crates/query-operators/src/sort/mod.rs",
     "rust/crates/index/src/section/front.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs"
@@ -50,10 +49,6 @@
     "proof::authority_step::fenced": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
     "proof::authority_step::same_head": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
     "proof::authority_step::still_current": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
-    "proof::tier_step::pipeline_depth": "rust/crates/log/src/keeper/tier_step.rs",
-    "proof::tier_step::has_zones": "rust/crates/log/src/keeper/tier_step.rs",
-    "proof::tier_step::initial_members": "rust/crates/log/src/keeper/tier_step.rs",
-    "proof::tier_step::refresh_source": "rust/crates/log/src/keeper/tier_step.rs",
     "proof::sort_step::array_bytes": "rust/crates/query-operators/src/sort/sort_step.rs",
     "proof::sort_step::ordinal_bytes": "rust/crates/query-operators/src/sort/sort_step.rs",
     "proof::sort_step::retained_bytes": "rust/crates/query-operators/src/sort/sort_step.rs",
@@ -66,7 +61,6 @@
     "proof::laws::whole_place_includes_every_id": "verification/verus/w20_c19_steps/laws.rs",
     "proof::laws::an_absent_place_has_neither_rows_nor_summary": "verification/verus/w20_c19_steps/laws.rs",
     "proof::laws::an_offered_protocol_survives_exact_negotiation": "verification/verus/w20_c19_steps/laws.rs",
-    "proof::laws::an_override_survives_inheritance": "verification/verus/w20_c19_steps/laws.rs",
     "proof::laws::the_type_reservation_covers_the_cache": "verification/verus/w20_c19_steps/laws.rs",
     "proof::laws::a_version_of_the_same_row_never_exhausts_the_page": "verification/verus/w20_c19_steps/laws.rs",
     "proof::laws::exhaustion_leaves_the_previous_key": "verification/verus/w20_c19_steps/laws.rs",
@@ -648,74 +642,6 @@
         {
           "file": "rust/crates/index/src/section/front_step.rs",
           "function": "stop_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c19_tier_pipeline_depth": {
-      "defect": "Discards an explicit pipeline override.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/tier_step.rs",
-          "find": "    match configured { Some(n) => n, None => inherited }\n",
-          "replace": "    inherited\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/tier_step.rs",
-          "function": "pipeline_depth",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c19_tier_has_zones": {
-      "defect": "Refuses a single valid zone.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/tier_step.rs",
-          "find": "    count != 0\n",
-          "replace": "    count > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/tier_step.rs",
-          "function": "has_zones",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c19_tier_initial_members": {
-      "defect": "Drops the static keeper set.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/tier_step.rs",
-          "find": "    match placement { Some(members) => members, None => Vec::new() }\n",
-          "replace": "    Vec::new()\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/tier_step.rs",
-          "function": "initial_members",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c19_tier_refresh_source": {
-      "defect": "Refuses refresh even when the tier has discovery.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/tier_step.rs",
-          "find": "    match directory { None => Err(()), Some(source) => Ok(source) }\n",
-          "replace": "    Err(())\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/tier_step.rs",
-          "function": "refresh_source",
           "category": "postcondition not satisfied"
         }
       ]

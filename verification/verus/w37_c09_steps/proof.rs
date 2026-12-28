@@ -10,8 +10,6 @@ mod client_api_step;
 mod retry_step;
 #[path = "../../../rust/crates/client-api/src/lease/pin_step.rs"]
 mod pin_step;
-#[path = "../../../rust/crates/log/src/database_scope/pool_clocks/pool_clocks_step.rs"]
-mod pool_clocks_step;
 
 mod laws;
 

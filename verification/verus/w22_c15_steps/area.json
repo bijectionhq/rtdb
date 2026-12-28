@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/tx/src/transact/opened.rs",
     "rust/crates/adapter-services/src/protocol/interests/witnesses.rs",
-    "rust/crates/log/src/fresh.rs",
     "rust/crates/session/src/statement_batch.rs",
     "rust/crates/session/src/inputs.rs",
     "rust/crates/cell/src/maintenance/asked_dues.rs",
@@ -33,9 +32,6 @@
     "proof::witnesses_step::due_times": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
     "proof::witnesses_step::restore_times": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
     "proof::witnesses_step::next_deadline": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
-    "proof::fresh_step::committed_cut": "rust/crates/log/src/fresh_step.rs",
-    "proof::fresh_step::settled_cut": "rust/crates/log/src/fresh_step.rs",
-    "proof::fresh_step::upgrade_probe": "rust/crates/log/src/fresh_step.rs",
     "proof::statement_batch_step::single": "rust/crates/session/src/statement_batch_step.rs",
     "proof::input_step::bind_one": "rust/crates/session/src/inputs/input_step.rs",
     "proof::input_step::flight_page": "rust/crates/session/src/inputs/input_step.rs",
@@ -341,57 +337,6 @@
         {
           "file": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
           "function": "next_deadline",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c15_fresh_committed_cut": {
-      "defect": "Returns an uncommitted fresh cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/fresh_step.rs",
-          "find": "    if committed { Some(cut) } else { None }\n",
-          "replace": "    if !committed { Some(cut) } else { None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/fresh_step.rs",
-          "function": "committed_cut",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c15_fresh_settled_cut": {
-      "defect": "Reports a database end as a settled hot head.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/fresh_step.rs",
-          "find": "    match reply {\n        Settled::Image(cut) => Ok(cut),\n        Settled::End => Err(Rejection::Ended),\n        Settled::Hot => Err(Rejection::StillHot),\n    }\n",
-          "replace": "    match reply {\n        Settled::Image(cut) => Ok(cut),\n        Settled::End => Err(Rejection::StillHot),\n        Settled::Hot => Err(Rejection::StillHot),\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/fresh_step.rs",
-          "function": "settled_cut",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c15_fresh_upgrade_probe": {
-      "defect": "Loses a live probe during registry lookup.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/fresh_step.rs",
-          "find": "    match inner {\n        Some(live) => Some(wrap(live)),\n        None => None,\n    }\n",
-          "replace": "    match inner {\n        Some(live) => None,\n        None => None,\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/fresh_step.rs",
-          "function": "upgrade_probe",
           "category": "postcondition not satisfied"
         }
       ]

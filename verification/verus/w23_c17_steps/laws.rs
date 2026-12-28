@@ -1,6 +1,6 @@
 //! Composition of allocation bounds, admission decisions and wire forms.
 
-use crate::{allocation_step, funding, head_annex_step, ingress_step};
+use crate::{allocation_step, funding, ingress_step};
 use vstd::prelude::*;
 
 verus! {
@@ -53,37 +53,6 @@ proof fn releasing_a_permit_removes_only_the_last_pool_entry(used: int)
 
 proof fn a_closed_node_has_no_reply()
     ensures !ingress_step::has_reply(0),
-{
-}
-
-/// A nonempty tag keeps even an empty encoded body distinct from the default control.
-fn tagged_standing_round_trip(tag: &[u8], body: &[u8])
-    requires tag@.len() > 0, tag@.len() + body@.len() <= usize::MAX,
-{
-    let mut encoded = Vec::new();
-    encoded.extend_from_slice(tag);
-    encoded.extend_from_slice(body);
-    proof {
-        assert(encoded@ =~= tag@ + body@);
-        assert(encoded@.take(tag@.len() as int) =~= tag@);
-    }
-    let decoded = head_annex_step::standing_payload(encoded.as_slice(), tag);
-    assert(decoded is Some && decoded != Some(None));
-    if let Some(Some(opened)) = decoded {
-        assert(opened@ =~= encoded@.skip(tag@.len() as int));
-        assert(encoded@.skip(tag@.len() as int) =~= body@);
-        assert(opened@ == body@);
-    }
-}
-
-proof fn append_tags_round_trip(present: bool)
-    ensures head_annex_step::parsed(head_annex_step::tag(present)) == Some(present),
-{
-}
-
-proof fn accepted_append_tags_are_canonical(byte: u8, present: bool)
-    requires head_annex_step::parsed(byte) == Some(present),
-    ensures head_annex_step::tag(present) == byte,
 {
 }
 

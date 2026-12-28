@@ -1,8 +1,6 @@
 //! Cross-step invariants over the pure decision modules carved from log release evidence, head-look,
 //! delivery, seal, crypto, and pool-feed.
 
-use crate::account_step;
-
 use crate::feed_step;
 use crate::frame_step;
 use crate::look_step;
@@ -10,18 +8,6 @@ use crate::sign_step;
 use vstd::prelude::*;
 
 verus! {
-
-/// An archive account for another database never covers any record, and a birth lookup exits with
-/// zero only for a signed birth while refusing any unreadable annex on a settled head.
-fn archive_account_and_head_look_keep_their_boundaries(through: u64, held: u64) {
-    let foreign = account_step::covers(false, through, held);
-    let signed_code = look_step::birth_exit_code(look_step::BirthKind::Signed);
-    let unsigned_code = look_step::birth_exit_code(look_step::BirthKind::Unsigned);
-    let unreadable_annex = look_step::annex_order::<u64>(None);
-    assert(!foreign);
-    assert(signed_code == 0 && unsigned_code != 0);
-    assert(unreadable_annex is Err);
-}
 
 /// A creation witness for another database must take the damaged fallback.
 fn a_creation_witness_belongs_to_the_requested_database(created: u128, asked: u128, birth: u64) {

@@ -1,10 +1,7 @@
 //! Composition laws for reservation refusals, the files of a simulated disk, the extensions of an
 //! attachment, the upkeep of a registered writer, the spans of a track and the user settings that a client states.
 
-use crate::{
-    registered_w41_step, reservation_w41_step, settings_w41_step, simplify_w41_step, simulation_w41_step,
-    tenancy_w41_step,
-};
+use crate::{registered_w41_step, reservation_w41_step, settings_w41_step, simplify_w41_step, tenancy_w41_step};
 use vstd::prelude::*;
 
 verus! {
@@ -18,15 +15,6 @@ fn rotation_at_limit(sequence: u64, checkpoint: u64, limit: u64) -> (out: bool)
         Some(count) => registered_w41_step::needs_maintenance(count, limit),
         None => false,
     }
-}
-
-/// Either marker of the requested profile and every image belong to this creation.
-proof fn a_file_of_ours_is_never_foreign(ready: bool, creating: bool, image: bool)
-    ensures
-        !simulation_w41_step::foreign(true, creating, image),
-        !simulation_w41_step::foreign(ready, true, image),
-        !simulation_w41_step::foreign(ready, creating, true),
-{
 }
 
 /// A successor refuses the reservations of its predecessor, and calls no position undone.

@@ -1,6 +1,6 @@
 //! Composition laws for witness replay, sealed points and maintenance replies.
 
-use crate::{failure_step, jobs_step, sealed_frame_step, signed_time_step, time_step};
+use crate::{failure_step, jobs_step};
 use vstd::prelude::*;
 
 verus! {
@@ -11,38 +11,10 @@ proof fn split_frontier_round_trip(frontier: u64, through: u64)
         (jobs_step::encoded(frontier, through) is None) <==> (frontier == through),
 {}
 
-proof fn surviving_commit(at: u64, commit: u64, head: u64)
-    requires sealed_frame_step::covers(at, commit), signed_time_step::survives(commit, head),
-    ensures signed_time_step::survives(at, head),
-{}
-
 proof fn invalid_byte_excludes_label(bytes: Seq<u8>, i: int)
     requires 0 <= i < bytes.len(), !failure_step::allowed(bytes[i]),
     ensures !failure_step::label(bytes),
 {}
-
-fn persisted_witness_agrees(lower: i64, upper: i64, position: u64, head: u64) {
-    let ordered = time_step::interval_ordered(lower, upper);
-    let valid = signed_time_step::persisted_interval(lower, upper);
-    assert(ordered == valid);
-    if valid {
-        let wire = signed_time_step::wire_bounds(lower, Some(upper));
-        assert(wire == Some((lower, upper)));
-        let late = time_step::past_limit(lower, upper, 0);
-        assert(!late);
-    }
-    let kept = signed_time_step::keep_at_head(position, head);
-    let covered = sealed_frame_step::commit_covers(position, head);
-    assert(kept == covered);
-}
-
-fn proof_bounds(count: usize) {
-    if let Some(depth) = sealed_frame_step::wire_depth(count) {
-        let permitted = sealed_frame_step::depth_allowed(depth);
-        let width = sealed_frame_step::hash_bytes(depth);
-        assert(permitted && width == count * 32);
-    }
-}
 
 fn job_reply_coordinates(frontier: u64, through: u64, table: bool, named: usize) {
     let wire = jobs_step::write_frontier(frontier, through);

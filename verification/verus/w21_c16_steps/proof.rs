@@ -4,8 +4,6 @@
 mod diagnostics_step;
 #[path = "../../../rust/crates/adapter-services/src/admin/operator_step.rs"]
 mod operator_step;
-#[path = "../../../rust/crates/log/src/terminal_register_step.rs"]
-mod terminal_register_step;
 #[path = "../../../rust/crates/reclaim/src/reach_step.rs"]
 mod reach_step;
 #[path = "../../../rust/crates/columnar/src/documents/floats_step.rs"]

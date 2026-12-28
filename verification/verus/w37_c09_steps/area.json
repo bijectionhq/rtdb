@@ -7,7 +7,6 @@
     "rust/crates/client-api/src/retry_key.rs",
     "rust/crates/client-api/src/feed.rs",
     "rust/crates/client-api/src/lease.rs",
-    "rust/crates/log/src/database_scope/pool_clocks.rs",
     "rust/crates/history/src/replication/observation.rs"
   ],
   "flags": [
@@ -29,7 +28,6 @@
     "proof::feed_step::shown": "rust/crates/client/src/feed/feed_step.rs",
     "proof::feed_step::asked": "rust/crates/client/src/feed/feed_step.rs",
     "proof::client_api_step::same_log": "rust/crates/client-api/src/client_api_step.rs",
-    "proof::pool_clocks_step::wider": "rust/crates/log/src/database_scope/pool_clocks/pool_clocks_step.rs",
     "proof::laws::every_lane_has_a_connection": "verification/verus/w37_c09_steps/laws.rs",
     "proof::laws::a_second_copy_takes_another_connection": "verification/verus/w37_c09_steps/laws.rs",
     "proof::laws::no_page_counts_before_the_registration": "verification/verus/w37_c09_steps/laws.rs",
@@ -37,8 +35,6 @@
     "proof::laws::a_lapsed_chain_can_be_renewed": "verification/verus/w37_c09_steps/laws.rs",
     "proof::laws::a_shown_page_is_whole": "verification/verus/w37_c09_steps/laws.rs",
     "proof::laws::a_submission_has_one_log": "verification/verus/w37_c09_steps/laws.rs",
-    "proof::laws::a_rate_forgets_the_order_of_pools": "verification/verus/w37_c09_steps/laws.rs",
-    "proof::laws::a_rate_never_narrows": "verification/verus/w37_c09_steps/laws.rs",
     "proof::pin_step::extends": "rust/crates/client-api/src/lease/pin_step.rs",
     "proof::pin_step::Cleanup::handed_off": "rust/crates/client-api/src/lease/pin_step.rs",
     "proof::pin_step::Cleanup::settled": "rust/crates/client-api/src/lease/pin_step.rs",
@@ -232,23 +228,6 @@
         {
           "file": "rust/crates/client-api/src/client_api_step.rs",
           "function": "same_log",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c09_pool_clocks_wider": {
-      "defect": "Forgets a wider rate that a later pool has.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/pool_clocks/pool_clocks_step.rs",
-          "find": "{ held } else { other }\n}\n",
-          "replace": "{ held } else { held }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/pool_clocks/pool_clocks_step.rs",
-          "function": "wider",
           "category": "postcondition not satisfied"
         }
       ]

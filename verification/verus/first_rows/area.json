@@ -159,8 +159,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/first_rows.rs",
-          "find": "    pub(super) fn into_rows(self) -> Vec<T> { self.rows }",
-          "replace": "    pub(super) fn into_rows(self) -> Vec<T> { Vec::new() }"
+          "find": "    pub fn into_rows(self) -> Vec<T> { self.rows }",
+          "replace": "    pub fn into_rows(self) -> Vec<T> { Vec::new() }"
         }
       ],
       "expect": [

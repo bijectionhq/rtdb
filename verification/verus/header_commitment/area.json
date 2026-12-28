@@ -2,7 +2,6 @@
   "summary": "The decision a frame header commits. The writer's header names exactly the commitment of the decision its body records, and an opening accepts no other header, so no header names a decision the record does not hold and no restore or idle evidence passes for a decision. The writer seals one held decision: the header states the commitment to that record's own binding, key and outcome, and the body is the one encoded from it. Given that the transaction codec keeps a decision's statement, the header names the decision that a reader of the body finds.",
   "caller_sources": [
     "rust/crates/frame-evidence/src/frame_header.rs",
-    "rust/crates/log/src/segment_log.rs",
     "rust/crates/tx/src/log_entry.rs",
     "rust/crates/adapter-api/src/evidence/certificate.rs",
     "rust/crates/tx/src/replay.rs",

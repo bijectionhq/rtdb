@@ -3,7 +3,6 @@
 use crate::client_api_step::names_log;
 use crate::connections_step::{beyond_first, next, placed};
 use crate::feed_step::{Act, Loss, Reply, acted, shown_as};
-use crate::pool_clocks_step::widest;
 use vstd::prelude::*;
 
 verus! {
@@ -54,20 +53,6 @@ proof fn a_shown_page_is_whole(whole: bool, advances: bool)
 proof fn a_submission_has_one_log(named: Seq<u8>, one: Seq<u8>, other: Seq<u8>)
     requires names_log(named, one), names_log(named, other),
     ensures one == other,
-{
-}
-
-/// The shared rate does not depend on the order in which pools are met, and meeting one again changes nothing.
-proof fn a_rate_forgets_the_order_of_pools(held: u32, one: u32, other: u32)
-    ensures
-        widest(widest(held, one), other) == widest(widest(held, other), one),
-        widest(widest(held, one), one) == widest(held, one),
-{
-}
-
-/// A rate that covers a pool still covers it after another pool is met.
-proof fn a_rate_never_narrows(held: u32, one: u32, other: u32)
-    ensures widest(widest(held, one), other) >= one, widest(widest(held, one), other) >= held,
 {
 }
 

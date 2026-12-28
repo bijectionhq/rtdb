@@ -1,6 +1,6 @@
 //! Composition laws for the decisions of interest hubs, shared feeds, views, failover orders, upkeep pauses and head annexes.
 
-use crate::{head_annex_w39_step, shared_step, state_step, upkeep_step, view_step};
+use crate::{shared_step, state_step, upkeep_step, view_step};
 use vstd::prelude::*;
 
 verus! {
@@ -61,15 +61,6 @@ proof fn a_view_without_a_fault_can_be_kept(columns: usize, again: bool, limit: 
 proof fn pauses_grow_up_to_the_last(pause: u64, last: u64)
     requires pause <= last,
     ensures pause <= upkeep_step::twice(pause, last) <= last, upkeep_step::twice(last, last) == last,
-{
-}
-
-/// A stamp that was added stands afterwards, also where it filled the set.
-proof fn an_added_stamp_stands(count: usize, limit: usize)
-    requires head_annex_w39_step::stamped(false, count, limit) is Added,
-    ensures
-        count + 1 <= limit,
-        head_annex_w39_step::stamped(true, (count + 1) as usize, limit) is Stands,
 {
 }
 

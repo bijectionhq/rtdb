@@ -10,12 +10,6 @@
     "rust/crates/frame-evidence/src/frame_header.rs",
     "rust/crates/frame-evidence/src/frame_facts.rs",
     "rust/crates/frame-evidence/src/writer_evidence.rs",
-    "rust/crates/log/src/seal_pack.rs",
-    "rust/crates/log/src/sealed_frame.rs",
-    "rust/crates/log/src/segment_log.rs",
-    "rust/crates/log/src/segment_log/commitment.rs",
-    "rust/crates/log/src/segment_log/retained.rs",
-    "rust/crates/log/src/segment_log/scan.rs",
     "rust/crates/tx/src/replay.rs",
     "rust/crates/writer/src/pipeline/cut_evidence.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
@@ -31,20 +25,7 @@
   ],
   "required_functions": {
     "proof::cursor::after": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::journal_checkpoint::resume_cursor": "verification/verus/fold/journal_checkpoint.rs",
-    "proof::packet::first_page": "rust/crates/log/src/segment_log/packet.rs",
-    "proof::packet::within_fence": "rust/crates/log/src/segment_log/packet.rs",
-    "proof::journal_checkpoint::packet_first_page": "verification/verus/fold/journal_checkpoint.rs",
-    "proof::packet::row": "rust/crates/log/src/segment_log/packet.rs",
-    "proof::packet::next": "rust/crates/log/src/segment_log/packet.rs",
-    "proof::packet::page": "rust/crates/log/src/segment_log/packet.rs",
-    "proof::packet::append": "rust/crates/log/src/segment_log/packet.rs",
-    "proof::journal_checkpoint::packet_first_failure": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::page_prefix": "verification/verus/fold/journal_checkpoint.rs",
-    "proof::journal_checkpoint::packet_trace": "verification/verus/fold/journal_checkpoint.rs",
-    "proof::journal_checkpoint::packet_resident": "verification/verus/fold/journal_checkpoint.rs",
-    "proof::journal_checkpoint::packet_point": "verification/verus/fold/journal_checkpoint.rs",
-    "proof::journal_checkpoint::packet_progress": "verification/verus/fold/journal_checkpoint.rs",
     "proof::ack::may_acknowledge": "verification/verus/fold/ack.rs",
     "proof::anchor::readback": "rust/crates/tx/src/replay/anchor.rs",
     "proof::checkpoint::clip": "rust/crates/tx/src/replay/checkpoint.rs",
@@ -72,33 +53,17 @@
     "proof::frame_index::offset": "rust/crates/tx/src/replay/frame_index.rs",
     "proof::frame_index::retain": "rust/crates/tx/src/replay/frame_index.rs",
     "proof::frame_index::window": "rust/crates/tx/src/replay/frame_index.rs",
-    "proof::journal_checkpoint::admitted_step_is_one_successor": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::backfilled_tail": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::birth_identity": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::independent_admission_basis": "verification/verus/fold/journal_checkpoint.rs",
-    "proof::journal_checkpoint::indexed_tail": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::indexed_trim": "verification/verus/fold/journal_checkpoint.rs",
-    "proof::journal_checkpoint::link_resident_suffix": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::linked_is_counted": "verification/verus/fold/journal_checkpoint.rs",
-    "proof::journal_checkpoint::physical_checkpoint_readback": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::scoped_checkpoint_readback": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::publication_coordinates": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::resident_after_trim": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::signed_member": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::takeover_packet": "verification/verus/fold/journal_checkpoint.rs",
-    "proof::journal_pages::admitted_page_extends_the_applied_prefix": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::anchor_readback_is_stable": "verification/verus/fold/journal_pages.rs",
-    "proof::journal_pages::bounded_response": "verification/verus/fold/journal_pages.rs",
-    "proof::journal_pages::clipped_deliveries": "verification/verus/fold/journal_pages.rs",
-    "proof::journal_pages::extension_after_prefix": "verification/verus/fold/journal_pages.rs",
-    "proof::journal_pages::only_unpromised_tail_can_end": "verification/verus/fold/journal_pages.rs",
-    "proof::journal_pages::resume_preserves_the_anchor": "verification/verus/fold/journal_pages.rs",
-    "proof::journal_pages::resumed_page_uses_only_the_captured_prefix": "verification/verus/fold/journal_pages.rs",
-    "proof::journal_pages::retained_range": "verification/verus/fold/journal_pages.rs",
-    "proof::journal_pages::retained_retry_covers_partial_read": "verification/verus/fold/journal_pages.rs",
-    "proof::journal_pages::trim_and_open_leave_no_hole": "verification/verus/fold/journal_pages.rs",
-    "proof::journal_pages::trim_through_the_anchor_preserves_the_applied_cut": "verification/verus/fold/journal_pages.rs",
-    "proof::journal_pages::unchanged_verifies_one_anchor": "verification/verus/fold/journal_pages.rs",
     "proof::laws::a_reader_at_the_head_frontier_is_fresh": "verification/verus/fold/laws.rs",
     "proof::laws::a_version_without_a_record_is_refused": "verification/verus/fold/laws.rs",
     "proof::laws::acknowledged_head_cannot_prove_regression": "verification/verus/fold/laws.rs",
@@ -120,22 +85,6 @@
     "proof::placement::origin": "rust/crates/frame-evidence/src/frame_header/placement.rs",
     "proof::placement::position": "rust/crates/frame-evidence/src/frame_header/placement.rs",
     "proof::ready::readiness": "verification/verus/fold/ready.rs",
-    "proof::replay_order::admits_checkpoint": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::replay_order::admits_entry": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::replay_order::admits_page_position": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::replay_order::after_page": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::replay_order::after_trim": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::replay_order::deliver": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::replay_order::following": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::replay_order::observed_head": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::replay_order::page_limit": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::replay_order::page_start": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::replay_order::refusal": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::replay_order::resume": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::replay_order::unchanged": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::replay_order::retained_next": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::replay_order::retained_retry": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::replay_order::retained_span": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::chain::fold": "rust/crates/tx/src/replay/chain.rs",
     "proof::version_line::alignment": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
     "proof::version_line::earlier_cut": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
@@ -195,25 +144,8 @@
     "proof::foldable_log::a_live_row_dropped_is_decided_again": "verification/verus/fold/foldable_log.rs",
     "proof::value_line::kept_reads": "rust/crates/fold-persisted/src/history/value_line.rs",
     "proof::value_line::entered": "rust/crates/fold-persisted/src/history/value_line.rs",
-    "proof::ends::FreshEnd::answered": "rust/crates/log/src/ends.rs",
-    "proof::ends::FreshEnd::database": "rust/crates/log/src/ends.rs",
-    "proof::ends::FreshEnd::segment": "rust/crates/log/src/ends.rs",
-    "proof::ends::FreshEnd::epoch": "rust/crates/log/src/ends.rs",
-    "proof::ends::FreshEnd::head": "rust/crates/log/src/ends.rs",
-    "proof::ends::SettledEnd::settled": "rust/crates/log/src/ends.rs",
-    "proof::ends::SettledEnd::database": "rust/crates/log/src/ends.rs",
-    "proof::ends::SettledEnd::segment": "rust/crates/log/src/ends.rs",
-    "proof::ends::SettledEnd::end": "rust/crates/log/src/ends.rs",
     "proof::cursor::Serving::segment": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Serving::settled": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::reading::Reading::of": "rust/crates/log/src/segment_log/retained/reading.rs",
-    "proof::reading::Reading::from": "rust/crates/log/src/segment_log/retained/reading.rs",
-    "proof::reading::Reading::span": "rust/crates/log/src/segment_log/retained/reading.rs",
-    "proof::reading::Reading::take": "rust/crates/log/src/segment_log/retained/reading.rs",
-    "proof::reading::Reading::trimmed": "rust/crates/log/src/segment_log/retained/reading.rs",
-    "proof::reading::Reading::stopped": "rust/crates/log/src/segment_log/retained/reading.rs",
-    "proof::reading::Reading::settle": "rust/crates/log/src/segment_log/retained/reading.rs",
-    "proof::journal_pages::any_answers": "verification/verus/fold/journal_pages.rs",
     "proof::roots::names": "rust/crates/tx/src/replay/roots.rs",
     "proof::roots::rotate": "rust/crates/tx/src/replay/roots.rs",
     "proof::roots::publication_slot": "rust/crates/tx/src/replay/roots.rs",
@@ -374,40 +306,6 @@
         }
       ]
     },
-    "every_page_has_a_gap": {
-      "defect": "A page that goes on is told to have a gap.",
-      "mutate": [
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "find": "    verdict\n}",
-          "replace": "    { let _ = verdict; Extent::Gap }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "function": "clipped_deliveries",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_read_starts_at_zero": {
-      "defect": "What was read is told to start at 0.",
-      "mutate": [
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "find": "                let extent = clip(&mut frames, floor - 1, target, Some(*at));\n                return Some((floor, frames, extent));",
-          "replace": "                let extent = clip(&mut frames, floor - 1, target, Some(*at));\n                { let _ = floor; return Some((0, frames, extent)); }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "function": "any_answers",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_seeded_chain_stands_at_zero": {
       "defect": "A new chain stands at position 0 in place of its base.",
       "mutate": [
@@ -510,23 +408,6 @@
         }
       ]
     },
-    "page_row_is_off_by_one": {
-      "defect": "A page of one row gives a row for the position after it.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "find": "at - from >= count as u64",
-          "replace": "at - from > count as u64"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "function": "row",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "cursor_unreserved": {
       "defect": "A durable decision beyond the head is ignored.",
       "mutate": [
@@ -595,267 +476,6 @@
         }
       ]
     },
-    "cursor_bound_contract": {
-      "defect": "Both the cursor and its contract report an exhausted log when only the next version is unrepresentable.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "head < u64::MAX && head + through",
-          "replace": "through < u64::MAX && head < u64::MAX && head + through"
-        },
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "let decided = through.max(current);",
-          "replace": "if through == u64::MAX { return None; }\n    let decided = through.max(current);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
-          "function": "resume_cursor",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "packet_decode_reversed": {
-      "defect": "Consume each page in reverse order.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "find": "iter.next() else { return Ok(items); }",
-          "replace": "iter.next_back() else { return Ok(items); }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "function": "append",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "packet_decode_truncated": {
-      "defect": "Return a partial packet as successful on the first invalid frame.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "find": "let item = decoded?;",
-          "replace": "let Ok(item) = decoded else { return Ok(items); };"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "function": "append",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "packet_decode_error_contract": {
-      "defect": "The decoder is allowed to return any error in the packet, even when it was preceded by another one.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "find": "            && forall |j: int| 0 <= j < i ==> (#[trigger] project(records@[j].1)) is Ok,",
-          "replace": "            ,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
-          "function": "packet_first_failure",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "packet_unfinished": {
-      "defect": "Treat exhaustion of the supplied pages as proof that the packet is complete.",
-      "mutate": [
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
-          "find": "let Ok(None) = packet::next(previous, last, count, opened.len())",
-          "replace": "let Ok(_) = packet::next(previous, last, count, opened.len())"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
-          "function": "packet_trace",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "packet_materializes_wrong_start": {
-      "defect": "Read the resident packet from the requested end instead of the requested beginning.",
-      "mutate": [
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
-          "find": "takeover_packet(index, items.as_slice(), previous, last, first, through)",
-          "replace": "takeover_packet(index, items.as_slice(), previous, last, through, through)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
-          "function": "packet_resident",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
-          "function": "packet_resident",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "packet_accepts_a_short_fence": {
-      "defect": "A point within a sealed packet is accepted when the fence omits the packet suffix.",
-      "mutate": [{"file": "rust/crates/log/src/segment_log/packet.rs", "find": "Some(through) => through >= last", "replace": "Some(through) => through > 0"}],
-      "expect": [{"file": "rust/crates/log/src/segment_log/packet.rs", "function": "within_fence", "category": "postcondition not satisfied"}]
-    },
-    "packet_reuses_an_interior_page": {
-      "defect": "A page starting after the first packet member is kept as the initial page.",
-      "mutate": [{"file": "rust/crates/log/src/segment_log/packet.rs", "find": "if previous.checked_add(1) == Some(at)", "replace": "if previous < at"}],
-      "expect": [{"file": "rust/crates/log/src/segment_log/packet.rs", "function": "first_page", "category": "postcondition not satisfied"}]
-    },
-    "packet_reuse_uses_the_signed_end": {
-      "defect": "A previously fetched page is tested against the packet end instead of its predecessor.",
-      "mutate": [{"file": "verification/verus/fold/journal_checkpoint.rs", "find": "let held = packet::first_page(previous, at, page);", "replace": "let held = packet::first_page(last, at, page);"}],
-      "expect": [{"file": "verification/verus/fold/journal_checkpoint.rs", "function": "packet_first_page", "category": "assertion failed"}]
-    },
-    "packet_final_request": {
-      "defect": "Require a successor after the last packet member.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "find": "Some(count as u64) || opened > count {",
-          "replace": "Some(count as u64) || opened >= count {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "function": "next",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "packet_overrequest": {
-      "defect": "Ask for all packet members again on a short read.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "find": "limit: count - opened",
-          "replace": "limit: count"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "function": "next",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "packet_confuses_weakness": {
-      "defect": "Classify an inconclusive page as an invalid opening.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "find": "if committed < last { return Err(Issue::Weaker); }",
-          "replace": "if committed < last { return Err(Issue::Malformed); }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "function": "page",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "packet_wrong_start": {
-      "defect": "Accept a page that starts at another position than the one asked for.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "find": "if request.from == 0 || from != request.from || count == 0",
-          "replace": "if request.from == 0 || count == 0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "function": "page",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "packet_point_surplus": {
-      "defect": "Accept more rows than the request asked for.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "find": "count > page_limit(from, last, request.limit)",
-          "replace": "count > page_limit(from, last, usize::MAX)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "function": "page",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "packet_point_understates_end": {
-      "defect": "Treat a head covering only the first requested row as confirmation of the signed packet.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "find": "    if committed < last { return Err(Issue::Weaker); }",
-          "replace": "    if committed < request.from { return Err(Issue::Weaker); }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "function": "page",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "packet_weak_contract": {
-      "defect": "Make both the shape contract and its implementation reject an exact packet head as weak.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "find": "    out == if committed < last {",
-          "replace": "    out == if committed <= last {"
-        },
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "find": "    if committed < last { return Err(Issue::Weaker); }",
-          "replace": "    if committed <= last { return Err(Issue::Weaker); }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
-          "function": "packet_point",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
-          "function": "packet_trace",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
-          "function": "packet_progress",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "charge_overflow": {
       "defect": "Accept a replay record whose byte charge exceeds the representable total.",
       "mutate": [
@@ -921,101 +541,6 @@
           "file": "rust/crates/tx/src/replay/charges.rs",
           "function": "trim",
           "category": "invariant not satisfied before loop"
-        }
-      ]
-    },
-    "unchanged_forgets_point": {
-      "defect": "Replace the page member with the position requested.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "deliver(floor, head, applied, applied, point, bytes)",
-          "replace": "deliver(floor, head, applied, applied, applied, bytes)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "unchanged",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "unchanged_refuses_floor": {
-      "defect": "Lose the unchanged anchor exactly at the first retained record.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "floor != held_floor || records.len() != 1",
-          "replace": "floor != held_floor || floor >= applied || records.len() != 1"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "unchanged",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "unchanged_loses_payload": {
-      "defect": "Drop the only accepted record.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "Delivery::Record(payload, None) => Some(payload),",
-          "replace": "Delivery::Record(_, None) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "unchanged",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "unchanged_contract_ignores_trim": {
-      "defect": "Weaken the shortcut and its local contract to accept a different retention floor.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": " || floor != held_floor || records.len() != 1",
-          "replace": " || records.len() != 1"
-        },
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "&& head == applied && floor == held_floor",
-          "replace": "&& head == applied"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "function": "unchanged_verifies_one_anchor",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "unchanged_contract_accepts_newer_head": {
-      "defect": "Treat an older tip as current on a page already witnessing a later commit in both code and contract.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "head != applied || floor != held_floor",
-          "replace": "head < applied || floor != held_floor"
-        },
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "&& head == applied && floor == held_floor",
-          "replace": "&& head >= applied && floor == held_floor"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "function": "unchanged_verifies_one_anchor",
-          "category": "assertion failed"
         }
       ]
     },
@@ -1445,191 +970,6 @@
         }
       ]
     },
-    "retained_sealed_empty": {
-      "defect": "Allow an empty probe before the newest segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "Some(base) if from >= base => Span::Probe,",
-          "replace": "Some(base) => Span::Probe,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "retained_span",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "retained_missed_capture": {
-      "defect": "Complete the target despite a later head evidenced in that pass.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "if !matches!(pass, Pass::Head(_)) && seen > end",
-          "replace": "if matches!(pass, Pass::Probe) && seen > end"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "retained_next",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "retained_short_read": {
-      "defect": "Finish without reaching the promised last position.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "if from == 0 || end < from || end != through || end > seen",
-          "replace": "if from == 0 || end < from || end > seen"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "retained_next",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "retained_keep_following": {
-      "defect": "Continue chasing later writes when draining a captured head.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "if !matches!(pass, Pass::Head(_)) && seen > end",
-          "replace": "if seen > end"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "retained_next",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "retained_forget_partial": {
-      "defect": "Drop the evidence of a partially completed pass on trim.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "Some(observed_head(head, promised))",
-          "replace": "Some(promised)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "retained_retry",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "retained_forget_obligation": {
-      "defect": "Restart at the original target instead of the obligation accumulated over earlier attempts.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "Some(observed_head(head, promised))",
-          "replace": "Some(observed_head(head, target))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "retained_retry",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "retained_trim_at_unread": {
-      "defect": "Accept a trim that still retains the next unread position.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "after_trim(unread, None, target, trimmed)",
-          "replace": "after_trim(last, None, target, trimmed)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "retained_retry",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "retained_trim_at_unread_contract": {
-      "defect": "Accept a nonadvancing trim in both the retry contract and implementation.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "after_trim(unread, None, target, trimmed)",
-          "replace": "after_trim(last, None, target, trimmed)"
-        },
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "last + 1 < trimmed && trimmed - 1 <= target",
-          "replace": "last < trimmed && trimmed - 1 <= target"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
-          "function": "trimmed",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "function": "retained_retry_covers_partial_read",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "retained_retry_stale_cursor": {
-      "defect": "Compare the trim with the beginning of the pass after accepting a partial page.",
-      "mutate": [
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "find": "retained_retry(pass, last, target, trimmed, head)",
-          "replace": "retained_retry(pass, prior, target, trimmed, head)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "function": "retained_retry_covers_partial_read",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "retained_partial_contract": {
-      "defect": "Change the trim implementation and contract together to omit the head of the partial read.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "Some(observed_head(head, promised))",
-          "replace": "Some(promised)"
-        },
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "Some(seen) => if promised < seen { seen } else { promised },",
-          "replace": "Some(seen) => promised,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "function": "retained_retry_covers_partial_read",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "chain_ignores_partial_digest": {
       "defect": "Return a result for a truncated frame digest.",
       "mutate": [
@@ -1700,11 +1040,6 @@
           "file": "rust/crates/tx/src/replay/chain.rs",
           "function": "extended",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
-          "function": "link_resident_suffix",
-          "category": "assertion failed"
         }
       ]
     },
@@ -1804,11 +1139,6 @@
         {
           "file": "verification/verus/fold/journal_checkpoint.rs",
           "function": "takeover_packet",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
-          "function": "link_resident_suffix",
           "category": "assertion failed"
         }
       ]
@@ -1913,11 +1243,6 @@
         }
       ],
       "expect": [
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
-          "function": "indexed_tail",
-          "category": "assertion failed"
-        },
         {
           "file": "rust/crates/tx/src/replay/frame_index.rs",
           "function": "read",
@@ -2078,11 +1403,6 @@
       "expect": [
         {
           "file": "verification/verus/fold/journal_checkpoint.rs",
-          "function": "physical_checkpoint_readback",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
           "function": "scoped_checkpoint_readback",
           "category": "assertion failed"
         }
@@ -2188,318 +1508,6 @@
         }
       ]
     },
-    "regress_at_the_applied_cut": {
-      "defect": "Refuse an exact checkpoint or an anchor at the requested cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "if applied > target {\n        return Resume::Regressed;",
-          "replace": "if applied >= target {\n        return Resume::Regressed;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "resume",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "resume_reapplies_the_checkpoint_record": {
-      "defect": "Start the application suffix on a position that was already folded.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "Resume::Advance(applied + 1)",
-          "replace": "Resume::Advance(applied)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "resume",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "current_contract_skips_terminal_anchor": {
-      "defect": "Change the implementation and contract to bypass the anchor comparison at the cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "else if recorded {\n        Resume::Verify",
-          "replace": "else if recorded && applied < target {\n        Resume::Verify"
-        },
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "if recorded {\n        return Resume::Verify;",
-          "replace": "if recorded && applied < target {\n        return Resume::Verify;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "function": "resume_preserves_the_anchor",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "function": "unchanged_verifies_one_anchor",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "page_limit_excludes_final_position": {
-      "defect": "Request the distance to the final ordinal without the inclusive endpoint.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "distance as usize + 1",
-          "replace": "distance as usize"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "page_limit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "page_limit_short_contract": {
-      "defect": "Drop the inclusive endpoint from the request and its contract, making a valid terminal reply impossible.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "distance as usize + 1",
-          "replace": "distance as usize"
-        },
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "(target - expected + 1) as usize",
-          "replace": "(target - expected) as usize"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/packet.rs",
-          "function": "page",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "function": "bounded_response",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "page_limit_ignores_capacity": {
-      "defect": "Ask for an unbounded page during delivery.",
-      "mutate": [
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "find": "page_limit(expected, target, capacity)",
-          "replace": "page_limit(expected, target, usize::MAX)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "function": "bounded_response",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "empty_page_releases_promised_position": {
-      "defect": "Allow ordinary reads to end early on a lower quorum.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    } else if probe && active && page_head < expected {\n        PageStart::ProbeEnd\n    } else {\n        PageStart::Gap\n    }\n}",
-          "replace": "    } else if active && page_head < expected {\n        PageStart::ProbeEnd\n    } else {\n        PageStart::Gap\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "page_start",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "empty_probe_ignores_a_replacement_seal": {
-      "defect": "Change the guard and its contract to skip positions promised by the serving stand.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    } else if probe && active && page_head < expected {\n        PageStart::ProbeEnd\n    } else {\n        PageStart::Gap\n    },",
-          "replace": "    } else if probe && page_head < expected {\n        PageStart::ProbeEnd\n    } else {\n        PageStart::Gap\n    },"
-        },
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    } else if probe && active && page_head < expected {\n        PageStart::ProbeEnd\n    } else {\n        PageStart::Gap\n    }\n}",
-          "replace": "    } else if probe && page_head < expected {\n        PageStart::ProbeEnd\n    } else {\n        PageStart::Gap\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "function": "retained_range",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "function": "only_unpromised_tail_can_end",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "page_trims_the_floor_itself": {
-      "defect": "Skip the first retained record.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    if expected < floor {\n        return PageStart::Trimmed;",
-          "replace": "    if expected <= floor {\n        return PageStart::Trimmed;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "page_start",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "head_drops_earlier_evidence": {
-      "defect": "A new page from a lower quorum forgets the earlier bound.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "Some(seen) if seen > head => seen,",
-          "replace": "Some(seen) if seen < head => seen,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "observed_head",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "delivery_finishes_early": {
-      "defect": "A non-final record terminates the scan.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "PageProgress::Fetch(from) => Delivery::Record(payload, Some(from)),",
-          "replace": "PageProgress::Fetch(from) => Delivery::Record(payload, None),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "deliver",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "delivery_relabels_regression": {
-      "defect": "A repeated occurrence is misclassified as missing.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "refusal(expected, position, Delivery::Corrupted, Delivery::Regressed, Delivery::Gap)",
-          "replace": "refusal(expected, position, Delivery::Corrupted, Delivery::Gap, Delivery::Gap)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "deliver",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "extension_reuses_an_earlier_position": {
-      "defect": "Trust the reported error even when it precedes the requested position.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    if position < expected { regressed } else if position > expected { gap } else { current }\n}",
-          "replace": "    if position < expected { current } else if position > expected { gap } else { current }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "refusal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "extension_restarts_at_the_floor": {
-      "defect": "Classify an extension against the first retained record after advancing the scan.",
-      "mutate": [
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "find": "refusal(expected, reported, Some(error), None, None)",
-          "replace": "refusal(predecessor + 1, reported, Some(error), None, None)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "function": "extension_after_prefix",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "extension_ignores_publication_anchor": {
-      "defect": "Offer an interrupted prefix before the selected anchor was applied.",
-      "mutate": [
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "find": "resumable(last, reported, target, anchor)",
-          "replace": "resumable(last, reported, target, None)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "function": "extension_after_prefix",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "changed_promise_contract_loses_a_quorum": {
-      "defect": "Use the last response in both the implementation and its contract, losing earlier evidence in the scan and on trim.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "Some(seen) => if head < seen { seen } else { head },",
-          "replace": "Some(seen) => head,"
-        },
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "Some(seen) if seen > head => seen,",
-          "replace": "Some(seen) if seen > head => head,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "retained_retry",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "function": "admitted_page_extends_the_applied_prefix",
-          "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
     "translate_without_offset": {
       "defect": "Use a log position as its own version despite a signed offset.",
       "mutate": [
@@ -2596,11 +1604,6 @@
         {
           "file": "verification/verus/fold/journal_checkpoint.rs",
           "function": "publication_coordinates",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
-          "function": "physical_checkpoint_readback",
           "category": "assertion failed"
         }
       ]
@@ -2788,240 +1791,6 @@
         {
           "file": "verification/verus/fold/ack.rs",
           "function": "may_acknowledge",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "journal_checkpoint_ignore_a_gap": {
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    predecessor <= through\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "admits_checkpoint",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "journal_checkpoint_skip_a_record": {
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    position == next && current_epoch <= entry_epoch\n",
-          "replace": "    position >= next && current_epoch <= entry_epoch\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "admits_entry",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "journal_checkpoint_replay_a_stale_epoch": {
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    position == next && current_epoch <= entry_epoch\n",
-          "replace": "    position == next\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "admits_entry",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "journal_pages_contract_allows_a_gap": {
-      "defect": "The reader and its scalar postcondition both accept an image behind the removed prefix.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    out == (predecessor <= through),\n",
-          "replace": "    out,\n"
-        },
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    predecessor <= through\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fold/journal_pages.rs",
-          "function": "trim_and_open_leave_no_hole",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/fold/journal_checkpoint.rs",
-          "function": "physical_checkpoint_readback",
-          "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "placement",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "journal_pages_accept_a_skipped_position": {
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    floor > 0 && floor <= position && position <= page_head && position <= target && position == expected\n",
-          "replace": "    floor > 0 && floor <= position && position <= page_head && position <= target && position >= expected\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "admits_page_position",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "journal_pages_accept_a_position_above_the_page_head": {
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    floor > 0 && floor <= position && position <= page_head && position <= target && position == expected\n",
-          "replace": "    floor > 0 && floor <= position && position <= target && position == expected\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "admits_page_position",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "journal_pages_accept_a_position_beyond_the_captured_cut": {
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    floor > 0 && floor <= position && position <= page_head && position <= target && position == expected\n",
-          "replace": "    floor > 0 && floor <= position && position <= page_head && position == expected\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "admits_page_position",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "journal_pages_verify_a_trimmed_anchor": {
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    floor > 0 && floor <= position && position <= page_head && position <= target && position == expected\n",
-          "replace": "    floor > 0 && position <= page_head && position <= target && position == expected\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "admits_page_position",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "journal_pages_publish_an_incomplete_prefix": {
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    if applied == target {\n        return PageProgress::Complete;",
-          "replace": "    if applied <= target {\n        return PageProgress::Complete;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "after_page",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "after_page",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "journal_pages_keep_the_prefix_for_a_foreign_anchor": {
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    } else if requested_from == checkpoint && verify == Some(checkpoint) {\n",
-          "replace": "    } else if requested_from == checkpoint && verify.is_some() {\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "after_trim",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "journal_pages_restart_past_the_captured_cut": {
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    if checkpoint > target {\n",
-          "replace": "    if false {\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "after_trim",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "journal_pages_refuse_the_checkpoint_read": {
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    if checkpoint > target {\n",
-          "replace": "    if checkpoint >= target {\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "after_trim",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "journal_pages_retry_a_stalled_page": {
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "if from > requested_from",
-          "replace": "if from >= requested_from"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "after_page",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "after_page",
           "category": "postcondition not satisfied"
         }
       ]
@@ -3285,57 +2054,6 @@
         {
           "file": "verification/verus/fold/laws.rs",
           "function": "visited_fold",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "retained_take_skips": {
-      "defect": "Take a frame past the next position, so a hole in the log passes for a contiguous read.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
-          "find": "if replay_order::following(self.last) != Some(at) { return None; }\n        let mut frames",
-          "replace": "if at <= self.last { return None; }\n        let mut frames"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
-          "function": "take",
-          "category": "constructed value may fail to meet its declared type invariant"
-        }
-      ]
-    },
-    "retained_restart_owes_nothing": {
-      "defect": "Restart after a trim with a probe, which owes no record, so the read can end below its target.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
-          "find": "pass: Pass::Target(required),",
-          "replace": "pass: Pass::Probe,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
-          "function": "trimmed",
-          "category": "constructed value may fail to meet its declared type invariant"
-        }
-      ]
-    },
-    "retained_gap_completes": {
-      "defect": "End a read whose answers left a hole as if it were complete.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
-          "find": "Continuation::Gap => Settled::Gap,",
-          "replace": "Continuation::Gap => Settled::Complete(self.floor, self.frames),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
-          "function": "settle",
           "category": "postcondition not satisfied"
         }
       ]
@@ -3826,23 +2544,6 @@
         }
       ]
     },
-    "following_always_none": {
-      "defect": "`following` always ends with the answer `None`.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "head.checked_add(1)",
-          "replace": "None"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "function": "following",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "framechain_through_always_0": {
       "defect": "`through` always ends with the answer `0`.",
       "mutate": [
@@ -4098,40 +2799,6 @@
         }
       ]
     },
-    "reading_from_always_0": {
-      "defect": "`from` always ends with the answer `0`.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
-          "find": "self.from\n    }",
-          "replace": "0\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
-          "function": "from",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "reading_stopped_omits_replay_order_following_last_some_at": {
-      "defect": "`stopped` omits the check `replay_order::following(self.last) != Some(at)`.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
-          "find": "if replay_order::following(self.last) != Some(at) { return None; }\n        Some((self.floor, self.frames))",
-          "replace": "if false && replay_order::following(self.last) != Some(at) { return None; }\n        Some((self.floor, self.frames))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
-          "function": "stopped",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "leading_removes_nothing": {
       "defect": "`Charges::leading` finds no row to free.",
       "mutate": [
@@ -4162,40 +2829,6 @@
         {
           "file": "rust/crates/tx/src/replay/frame_index.rs",
           "function": "pivot",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "reading_of_loses_the_target": {
-      "defect": "`Reading::of` answers a read of target zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
-          "find": "Self { target, ",
-          "replace": "Self { target: 0, "
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
-          "function": "of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "reading_span_always_probes": {
-      "defect": "`Reading::span` answers a probe for every pass.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
-          "find": "replay_order::retained_span(self.pass, self.from, newest)",
-          "replace": "Span::Probe"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
-          "function": "span",
           "category": "postcondition not satisfied"
         }
       ]

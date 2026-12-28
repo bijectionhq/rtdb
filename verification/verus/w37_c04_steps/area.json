@@ -5,7 +5,6 @@
     "rust/crates/adapter-api/src/evidence/recovery_envelope.rs",
     "rust/crates/client/src/retry.rs",
     "rust/crates/index/src/guard_token.rs",
-    "rust/crates/log/src/segment_log/sealed.rs",
     "rust/crates/identity-aws/src/registers.rs"
   ],
   "flags": [
@@ -30,7 +29,6 @@
     "proof::recovery_envelope_step::is_restorable": "rust/crates/adapter-api/src/evidence/recovery_envelope_step.rs",
     "proof::guard_token_step::token_len": "rust/crates/index/src/guard_token_step.rs",
     "proof::guard_token_step::opens": "rust/crates/index/src/guard_token_step.rs",
-    "proof::sealed_w37_step::joined": "rust/crates/log/src/segment_log/sealed_w37_step.rs",
     "proof::registers_step::declared_len": "rust/crates/identity-aws/src/registers_step.rs",
     "proof::registers_step::arrived_len": "rust/crates/identity-aws/src/registers_step.rs",
     "proof::laws::a_read_names_one_place": "verification/verus/w37_c04_steps/laws.rs",
@@ -39,8 +37,6 @@
     "proof::laws::a_refusal_raises_no_doubt": "verification/verus/w37_c04_steps/laws.rs",
     "proof::laws::sends_run_out": "verification/verus/w37_c04_steps/laws.rs",
     "proof::laws::each_frame_that_recovers_nothing_says_why": "verification/verus/w37_c04_steps/laws.rs",
-    "proof::laws::gathering_ignores_order_and_groups": "verification/verus/w37_c04_steps/laws.rs",
-    "proof::laws::a_mixed_batch_stays_mixed": "verification/verus/w37_c04_steps/laws.rs",
     "proof::session_step::read_plan": "rust/crates/embedded/src/session/session_step.rs",
     "proof::session_step::fault_of": "rust/crates/embedded/src/session/session_step.rs"
   },
@@ -279,23 +275,6 @@
         {
           "file": "rust/crates/index/src/guard_token_step.rs",
           "function": "opens",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c04_sealed_joined": {
-      "defect": "Records of two segments keep the first one.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/sealed_w37_step.rs",
-          "find": "        return Kept::Neither;\n",
-          "replace": "        return Kept::First;\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/sealed_w37_step.rs",
-          "function": "joined",
           "category": "postcondition not satisfied"
         }
       ]

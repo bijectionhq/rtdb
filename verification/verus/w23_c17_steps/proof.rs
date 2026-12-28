@@ -4,8 +4,6 @@
 mod funding;
 #[path = "../../../rust/crates/cell-ingress/src/ingress_step.rs"]
 mod ingress_step;
-#[path = "../../../rust/crates/log/src/head_annex_step.rs"]
-mod head_annex_step;
 #[path = "../../../rust/crates/plan/src/allocation_step.rs"]
 mod allocation_step;
 

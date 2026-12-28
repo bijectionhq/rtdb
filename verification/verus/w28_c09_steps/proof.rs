@@ -18,8 +18,6 @@ mod allocation_step;
 mod due_commit_step;
 #[path = "../../../rust/crates/fold-persisted/src/unread_cell_step.rs"]
 mod unread_cell_step;
-#[path = "../../../rust/crates/log/src/contract_step.rs"]
-mod contract_step;
 
 mod laws;
 

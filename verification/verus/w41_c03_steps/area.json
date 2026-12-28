@@ -2,7 +2,6 @@
   "summary": "Pure decisions for the fixed texts of reservation refusals, the files that a creation may find, the extensions of an attachment, the upkeep of a registered writer, the spans of a track and the names among user settings.",
   "caller_sources": [
     "rust/crates/tx-contract/src/reservation.rs",
-    "rust/crates/local-log/src/simulation.rs",
     "rust/crates/adapter-api/src/typed/append.rs",
     "rust/crates/history/src/attachment/tenancy.rs",
     "rust/crates/embedded/src/registered.rs",
@@ -19,20 +18,17 @@
   "required_functions": {
     "proof::reservation_w41_step::fixed_refusal": "rust/crates/tx-contract/src/reservation/reservation_w41_step.rs",
     "proof::reservation_w41_step::ended_span": "rust/crates/tx-contract/src/reservation/reservation_w41_step.rs",
-    "proof::simulation_w41_step::is_foreign": "rust/crates/local-log/src/simulation/simulation_w41_step.rs",
     "proof::tenancy_w41_step::stated_or_nothing": "rust/crates/history/src/attachment/tenancy/tenancy_w41_step.rs",
     "proof::registered_w41_step::needs_maintenance": "rust/crates/embedded/src/registered/registered_w41_step.rs",
     "proof::simplify_w41_step::turn": "rust/crates/geometry/src/trajectory/simplify/simplify_w41_step.rs",
     "proof::settings_w41_step::standing": "rust/crates/session/src/settings/settings_w41_step.rs",
-    "proof::laws::a_file_of_ours_is_never_foreign": "verification/verus/w41_c03_steps/laws.rs",
     "proof::laws::a_succession_undoes_no_position": "verification/verus/w41_c03_steps/laws.rs",
     "proof::laws::a_split_leaves_shorter_spans": "verification/verus/w41_c03_steps/laws.rs",
     "proof::laws::a_levelled_span_keeps_its_ends": "verification/verus/w41_c03_steps/laws.rs",
     "proof::laws::a_typed_name_is_told_first": "verification/verus/w41_c03_steps/laws.rs",
     "proof::laws::no_statement_is_the_empty_one": "verification/verus/w41_c03_steps/laws.rs",
     "proof::registered_w41_step::since_checkpoint": "rust/crates/embedded/src/registered/registered_w41_step.rs",
-    "proof::laws::rotation_at_limit": "verification/verus/w41_c03_steps/laws.rs",
-    "proof::simulation_w41_step::image": "rust/crates/local-log/src/simulation/simulation_w41_step.rs"
+    "proof::laws::rotation_at_limit": "verification/verus/w41_c03_steps/laws.rs"
   },
   "controls": {
     "w41-c03-reservation-fixed-refusal": {
@@ -65,23 +61,6 @@
         {
           "file": "rust/crates/tx-contract/src/reservation/reservation_w41_step.rs",
           "function": "ended_span",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c03-simulation-is-foreign": {
-      "defect": "Refuses a disk for the images that an earlier database left on it.",
-      "mutate": [
-        {
-          "file": "rust/crates/local-log/src/simulation/simulation_w41_step.rs",
-          "find": "    !ready && !creating && !image\n",
-          "replace": "    !ready && !creating\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/local-log/src/simulation/simulation_w41_step.rs",
-          "function": "is_foreign",
           "category": "postcondition not satisfied"
         }
       ]
@@ -269,23 +248,6 @@
         {
           "file": "verification/verus/w41_c03_steps/laws.rs",
           "function": "rotation_at_limit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c03-simulation-image": {
-      "defect": "Loses the image name and directs every write to the same file.",
-      "mutate": [
-        {
-          "file": "rust/crates/local-log/src/simulation/simulation_w41_step.rs",
-          "find": "path.push_str(name);",
-          "replace": "path.push_str(IMAGE_PREFIX);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/local-log/src/simulation/simulation_w41_step.rs",
-          "function": "image",
           "category": "postcondition not satisfied"
         }
       ]

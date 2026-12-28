@@ -6,7 +6,6 @@
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
     "rust/crates/unit-store/src/lineage/fork_retention.rs",
-    "rust/crates/log/src/ended.rs",
     "rust/crates/schema/src/model.rs"
   ],
   "flags": [

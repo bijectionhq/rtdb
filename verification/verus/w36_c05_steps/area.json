@@ -1,7 +1,6 @@
 {
   "summary": "Pure decisions for bound parameters, shared attachments and projected floors.",
   "caller_sources": [
-    "rust/crates/log/src/release_evidence.rs",
     "rust/crates/pg-codec/src/lib.rs",
     "rust/crates/session/src/connection/attached_session.rs",
     "rust/crates/writer-retention/src/retention.rs"

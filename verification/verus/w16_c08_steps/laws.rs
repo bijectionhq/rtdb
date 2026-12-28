@@ -1,27 +1,9 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{
-    arrow_step::{self, Stored, Wanted},
-    trace_step, unread_step, witness_step,
-};
+use crate::{arrow_step::{self, Stored, Wanted}, trace_step, witness_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// Two reads that meet ask for exactly the positions that one read over both asks for.
-proof fn reads_that_meet_ask_for_what_one_read_asks(position: int, at: int, middle: int, last: int)
-    requires at <= middle <= last,
-    ensures
-        unread_step::asked(position, at, last)
-            <==> unread_step::asked(position, at, middle) || unread_step::asked(position, middle + 1, last),
-{
-}
-
-/// No position is asked for twice by reads that follow each other.
-proof fn reads_that_follow_share_no_position(position: int, at: int, middle: int, last: int)
-    ensures !(unread_step::asked(position, at, middle) && unread_step::asked(position, middle + 1, last)),
-{
-}
 
 /// A predicate that restricts nothing admits each row, and one more restriction never admits a row that was refused.
 proof fn a_restriction_admits_no_more(restriction: Option<bool>)

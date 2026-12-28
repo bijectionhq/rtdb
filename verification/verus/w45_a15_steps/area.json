@@ -12,31 +12,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::laws::report_one_more": "verification/verus/w45_a15_steps/laws.rs",
-    "proof::laws::replay_suppresses_a_reported_claim": "verification/verus/w45_a15_steps/laws.rs",
     "proof::laws::rejection_spends_one_draw": "verification/verus/w45_a15_steps/laws.rs",
     "proof::laws::four_rejections_exhaust_the_budget": "verification/verus/w45_a15_steps/laws.rs",
-    "proof::served_w45_step::differs": "rust/crates/served/src/served/served_w45_step.rs",
     "proof::signing_key_w45_step::next_draw": "rust/crates/crypto/src/signing_key/signing_key_w45_step.rs"
   },
   "controls": {
-    "w45-a15-served-differs": {
-      "defect": "Suppresses a replayed incident whose loss frontier alone changed.",
-      "mutate": [
-        {
-          "file": "rust/crates/served/src/served/served_w45_step.rs",
-          "find": "|| previous.2 != candidate.2 || previous.3 != candidate.3",
-          "replace": "|| previous.2 != candidate.2"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/served/src/served/served_w45_step.rs",
-          "function": "differs",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w45-a15-signing-key-next-draw": {
       "defect": "Stops after three rejected draws and never offers the last attempt.",
       "mutate": [

@@ -693,7 +693,7 @@
       "mutate": [
         {
           "file": "rust/crates/crypto/src/cbor.rs",
-          "find": "        self.0.push(if value { 0xf5 } else { 0xf4 });\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(self.written() =~= old(self).written() + truth(value)); }\n",
+          "find": "        self.0.push(if value { 0xf5 } else { 0xf4 });\n        #[cfg(all(verus_keep_ghost, feature = \"verus\"))]\n        proof! { assert(self.written() =~= old(self).written() + truth(value)); }\n",
           "replace": ""
         }
       ],
@@ -710,7 +710,7 @@
       "mutate": [
         {
           "file": "rust/crates/crypto/src/cbor.rs",
-          "find": "        self.0.push(0xf6);\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(self.written() =~= old(self).written() + null()); }\n",
+          "find": "        self.0.push(0xf6);\n        #[cfg(all(verus_keep_ghost, feature = \"verus\"))]\n        proof! { assert(self.written() =~= old(self).written() + null()); }\n",
           "replace": ""
         }
       ],

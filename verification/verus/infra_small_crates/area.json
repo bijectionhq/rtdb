@@ -9,7 +9,6 @@
     "rust/crates/cli/src/store_admission.rs",
     "rust/crates/scratch/src/lib.rs",
     "rust/crates/scratch/src/local.rs",
-    "rust/crates/identity-aws/src/ec2.rs",
     "rust/crates/identity-aws/src/issuance.rs",
     "rust/crates/identity-aws/src/lib.rs",
     "rust/crates/identity-aws/src/network.rs",
@@ -68,13 +67,9 @@
     "proof::aws_step::task_role_kind": "rust/crates/identity-aws/src/aws_step.rs",
     "proof::aws_step::member_pool_owner_admitted": "rust/crates/identity-aws/src/aws_step.rs",
     "proof::aws_step::member_account_admitted": "rust/crates/identity-aws/src/aws_step.rs",
-    "proof::aws_step::attest_route": "rust/crates/identity-aws/src/aws_step.rs",
     "proof::aws_step::operator_caller_admitted": "rust/crates/identity-aws/src/aws_step.rs",
-    "proof::aws_step::instance_id_len_valid": "rust/crates/identity-aws/src/aws_step.rs",
-    "proof::aws_step::lower_hex_byte": "rust/crates/identity-aws/src/aws_step.rs",
     "proof::aws_step::task_node_len_valid": "rust/crates/identity-aws/src/aws_step.rs",
     "proof::aws_step::issuance_http_status": "rust/crates/identity-aws/src/aws_step.rs",
-    "proof::aws_step::ec2_placement_matches": "rust/crates/identity-aws/src/aws_step.rs",
     "proof::aws_step::cert_parts_present": "rust/crates/identity-aws/src/aws_step.rs",
     "proof::aws_step::function_url_valid": "rust/crates/identity-aws/src/aws_step.rs",
     "proof::aws_step::function_response_action": "rust/crates/identity-aws/src/aws_step.rs",
@@ -654,23 +649,6 @@
         }
       ]
     },
-    "aws_attest_route_allows_non_keeper_zone": {
-      "defect": "Non-keeper caller with a requested zone routes to Task instead of refusing.",
-      "mutate": [
-        {
-          "file": "rust/crates/identity-aws/src/aws_step.rs",
-          "find": "    } else if has_requested_zone {\n        AttestRoute::RejectNonKeeperZone",
-          "replace": "    } else if has_requested_zone {\n        AttestRoute::Task"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/identity-aws/src/aws_step.rs",
-          "function": "attest_route",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "aws_operator_caller_allows_slash_in_session": {
       "defect": "Operator session containing '/' is admitted.",
       "mutate": [
@@ -684,40 +662,6 @@
         {
           "file": "rust/crates/identity-aws/src/aws_step.rs",
           "function": "operator_caller_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "aws_instance_id_len_drops_long_form": {
-      "defect": "17-character EC2 instance IDs are rejected.",
-      "mutate": [
-        {
-          "file": "rust/crates/identity-aws/src/aws_step.rs",
-          "find": "    suffix_len == 8 || suffix_len == 17\n}",
-          "replace": "    suffix_len == 8\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/identity-aws/src/aws_step.rs",
-          "function": "instance_id_len_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "aws_lower_hex_byte_accepts_uppercase": {
-      "defect": "Lowercase hex check accepts uppercase ASCII hex digits.",
-      "mutate": [
-        {
-          "file": "rust/crates/identity-aws/src/aws_step.rs",
-          "find": "    (b'0' <= byte && byte <= b'9') || (b'a' <= byte && byte <= b'f')\n}",
-          "replace": "    (b'0' <= byte && byte <= b'9') || (b'a' <= byte && byte <= b'f') || (b'A' <= byte && byte <= b'F')\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/identity-aws/src/aws_step.rs",
-          "function": "lower_hex_byte",
           "category": "postcondition not satisfied"
         }
       ]
@@ -752,23 +696,6 @@
         {
           "file": "rust/crates/identity-aws/src/aws_step.rs",
           "function": "issuance_http_status",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "aws_ec2_placement_skips_owner_check": {
-      "defect": "EC2 placement verification ignores reservation owner account.",
-      "mutate": [
-        {
-          "file": "rust/crates/identity-aws/src/aws_step.rs",
-          "find": "    reservation_count == 1 && instance_count == 1 && owner_matches && instance_matches\n}",
-          "replace": "    reservation_count == 1 && instance_count == 1 && instance_matches\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/identity-aws/src/aws_step.rs",
-          "function": "ec2_placement_matches",
           "category": "postcondition not satisfied"
         }
       ]

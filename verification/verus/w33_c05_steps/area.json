@@ -15,7 +15,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::recovery_w33_step::unheld": "rust/crates/writer/src/recovery/recovery_w33_step.rs",
     "proof::adapter_changes_w33_step::floor_is_known": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
     "proof::adapter_changes_w33_step::reads_erased_row": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
     "proof::adapter_changes_w33_step::reached": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
@@ -99,23 +98,6 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
           "function": "redefined",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c05_recovery_unheld": {
-      "defect": "A punctured segment counts as a failed read.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/recovery/recovery_w33_step.rs",
-          "find": "punctured || lapsed {",
-          "replace": "lapsed {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/recovery/recovery_w33_step.rs",
-          "function": "unheld",
           "category": "postcondition not satisfied"
         }
       ]

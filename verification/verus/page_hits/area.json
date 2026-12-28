@@ -130,8 +130,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/page_hits.rs",
-          "find": "pub(super) fn no_hits<K, T>() -> PageHits<K, T> { PageHits { kept: Vec::new(), next: None, bytes: 0 } }",
-          "replace": "pub(super) fn no_hits<K, T>() -> PageHits<K, T> { PageHits { kept: Vec::new(), next: None, bytes: 1 } }"
+          "find": "pub fn no_hits<K, T>() -> PageHits<K, T> { PageHits { kept: Vec::new(), next: None, bytes: 0 } }",
+          "replace": "pub fn no_hits<K, T>() -> PageHits<K, T> { PageHits { kept: Vec::new(), next: None, bytes: 1 } }"
         }
       ],
       "expect": [
@@ -198,8 +198,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/page_hits.rs",
-          "find": "    pub(super) fn held(&self) -> &[Hit<K, T>] { self.kept.as_slice() }",
-          "replace": "    pub(super) fn held(&self) -> &[Hit<K, T>] { &[] }"
+          "find": "    pub fn held(&self) -> &[Hit<K, T>] { self.kept.as_slice() }",
+          "replace": "    pub fn held(&self) -> &[Hit<K, T>] { &[] }"
         }
       ],
       "expect": [
@@ -215,8 +215,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/page_hits.rs",
-          "find": "    pub(super) fn next(&self) -> Option<&K> { match &self.next { Some(next) => Some(next), None => None } }",
-          "replace": "    pub(super) fn next(&self) -> Option<&K> { None }"
+          "find": "    pub fn next(&self) -> Option<&K> { match &self.next { Some(next) => Some(next), None => None } }",
+          "replace": "    pub fn next(&self) -> Option<&K> { None }"
         }
       ],
       "expect": [

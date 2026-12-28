@@ -1,6 +1,6 @@
 //! Composition laws for writer turns, keeper identity, spatial reservations and typed reads.
 
-use crate::{expiry_step, keepers_step, on_writer_step, spatial_sought, staged_admission};
+use crate::{expiry_step, on_writer_step, spatial_sought, staged_admission};
 use vstd::prelude::*;
 
 verus! {
@@ -46,12 +46,6 @@ fn spatial_and_staged_reservations_agree_on_overflow(retained: usize) {
             None => { assert(shape == usize::MAX); },
         }
     }
-}
-
-proof fn one_certificate_cannot_name_two_homes(cert: Option<&[u8]>, first: Seq<u8>, second: Seq<u8>)
-    requires keepers_step::in_scope(cert, first), keepers_step::in_scope(cert, second),
-    ensures keepers_step::agrees(first, second),
-{
 }
 
 proof fn only_a_selected_invalid_address_refuses(admitted: Option<bool>, place: usize, id: usize)

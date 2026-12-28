@@ -15,12 +15,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::refusal_step::same_name": "rust/crates/log/src/refusal/refusal_step.rs",
-    "proof::refusal_step::said_by_groups": "rust/crates/log/src/refusal/refusal_step.rs",
-    "proof::refusal_step::carried": "rust/crates/log/src/refusal/refusal_step.rs",
-    "proof::refusal_step::beside_record": "rust/crates/log/src/refusal/refusal_step.rs",
-    "proof::refusal_step::naming": "rust/crates/log/src/refusal/refusal_step.rs",
-    "proof::refusal_step::told_as_damaged": "rust/crates/log/src/refusal/refusal_step.rs",
     "proof::join_spill_step::charge_bytes": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
     "proof::join_spill_step::schema_bytes": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
     "proof::join_spill_step::record_bytes": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
@@ -61,121 +55,11 @@
     "proof::lineage_secrets_step::is_attested": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
     "proof::lineage_secrets_step::bound_to": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
     "proof::laws::a_smaller_batch_charges_no_more": "verification/verus/w16_c07_steps/laws.rs",
-    "proof::laws::a_lost_database_says_lost": "verification/verus/w16_c07_steps/laws.rs",
     "proof::laws::a_predicate_tells_no_unknown": "verification/verus/w16_c07_steps/laws.rs",
     "proof::laws::a_hyphen_is_no_digit": "verification/verus/w16_c07_steps/laws.rs",
-    "proof::laws::another_bucket_is_never_attested": "verification/verus/w16_c07_steps/laws.rs",
-    "proof::word::may_tell": "rust/crates/log/src/refusal/word.rs",
-    "proof::word::unopened": "rust/crates/log/src/refusal/word.rs",
-    "proof::refusal_step::retired_before_birth": "rust/crates/log/src/refusal/refusal_step.rs",
-    "proof::refusal_step::quarantine": "rust/crates/log/src/refusal/refusal_step.rs",
-    "proof::refusal_step::denied_object": "rust/crates/log/src/refusal/refusal_step.rs",
-    "proof::refusal_step::FailedWrite::definite": "rust/crates/log/src/refusal/refusal_step.rs",
-    "proof::refusal_step::FailedWrite::is_unknown": "rust/crates/log/src/refusal/refusal_step.rs"
+    "proof::laws::another_bucket_is_never_attested": "verification/verus/w16_c07_steps/laws.rs"
   },
   "controls": {
-    "w16_c07_refusal_same_name": {
-      "defect": "same_name answers otherwise than its contract says.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "find": "pub(crate) fn same_name(left: &[u8], right: &[u8]) -> bool {\n    if left.len() != right.len() {\n        return false;",
-          "replace": "pub(crate) fn same_name(left: &[u8], right: &[u8]) -> bool {\n    if left.len() != right.len() {\n        return true;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "function": "same_name",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c07_refusal_said_by_groups": {
-      "defect": "said_by_groups answers otherwise than its contract says.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "find": "        Word::Lost",
-          "replace": "        Word::Damaged"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "function": "said_by_groups",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c07_refusal_carried": {
-      "defect": "carried answers otherwise than its contract says.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "find": "if gone { Word::Ended }",
-          "replace": "if !gone { Word::Ended }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "function": "carried",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c07_refusal_beside_record": {
-      "defect": "beside_record answers otherwise than its contract says.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "find": "key_home || inventory || task\n}",
-          "replace": "key_home || inventory\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "function": "beside_record",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c07_refusal_naming": {
-      "defect": "naming answers otherwise than its contract says.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "find": "    if object {",
-          "replace": "    if object && !key {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "function": "naming",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c07_refusal_told_as_damaged": {
-      "defect": "told_as_damaged answers otherwise than its contract says.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "find": "    !read_elsewhere\n}",
-          "replace": "    read_elsewhere\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "function": "told_as_damaged",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w16_c07_spill_charge_bytes": {
       "defect": "charge_bytes answers otherwise than its contract says.",
       "mutate": [
@@ -835,91 +719,6 @@
         {
           "file": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
           "function": "bound_to",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c07_refusal_retired_before_birth": {
-      "defect": "A held batch is ignored when recognizing an unborn retirement.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "find": "!last && !held && same_name(memo, marker)",
-          "replace": "!last && same_name(memo, marker)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "function": "retired_before_birth",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c07_refusal_quarantine": {
-      "defect": "An uncertain write is treated as a definitive quarantine.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "find": "WriteReply::OtherRefusal | WriteReply::Unknown => false,",
-          "replace": "WriteReply::OtherRefusal => false,\n        WriteReply::Unknown => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "function": "quarantine",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c07_refusal_denied_object": {
-      "defect": "A key denial reports a path in place of its key.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "find": "Naming::Key => key,",
-          "replace": "Naming::Key => path,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "function": "denied_object",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "definite_refusal_discarded": {
-      "defect": "A definite failure loses its refusal.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "find": "Self::Definite(refusal) => Some(refusal),",
-          "replace": "Self::Definite(_) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "function": "definite",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "unknown_write_reported_definite": {
-      "defect": "A write with an unknown outcome is reported as definite.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "find": "self.definite().is_none()",
-          "replace": "false"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "function": "is_unknown",
           "category": "postcondition not satisfied"
         }
       ]

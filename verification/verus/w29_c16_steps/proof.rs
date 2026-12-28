@@ -19,12 +19,6 @@ pub mod coord {
     pub use crate::{cut::{Cut, TimedCut}, database::DatabaseId, line::WriterEpoch, database::Version};
 }
 
-#[path = "../../../rust/crates/log/src/seat/owned.rs"]
-mod owned;
-pub mod seat {
-    pub use crate::owned::HeadOwnedNow;
-}
-
 #[path = "../../../rust/crates/writer/src/pipeline/fresh/confirm_step.rs"]
 pub mod confirm_step;
 #[path = "../../../rust/crates/writer/src/pipeline/fresh/fresh_w29_step.rs"]

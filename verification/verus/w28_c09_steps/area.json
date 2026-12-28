@@ -4,8 +4,7 @@
     "rust/crates/changes/src/changes/assembly.rs",
     "rust/crates/unit-store/src/allocation.rs",
     "rust/crates/cell/src/maintenance/due.rs",
-    "rust/crates/fold-persisted/src/unread_cell.rs",
-    "rust/crates/log/src/contract.rs"
+    "rust/crates/fold-persisted/src/unread_cell.rs"
   ],
   "flags": [
     "--edition",
@@ -44,9 +43,6 @@
     "proof::unread_cell_step::as_read": "rust/crates/fold-persisted/src/unread_cell_step.rs",
     "proof::unread_cell_step::ending": "rust/crates/fold-persisted/src/unread_cell_step.rs",
     "proof::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs",
-    "proof::contract_step::lands": "rust/crates/log/src/contract_step.rs",
-    "proof::contract_step::held_after": "rust/crates/log/src/contract_step.rs",
-    "proof::contract_step::read_since": "rust/crates/log/src/contract_step.rs",
     "proof::laws::charges_do_not_depend_on_their_grouping": "verification/verus/w28_c09_steps/laws.rs",
     "proof::laws::a_reader_without_a_tail_gets_only_new_commits": "verification/verus/w28_c09_steps/laws.rs",
     "proof::laws::a_page_that_moves_no_cursor_moves_the_prefix": "verification/verus/w28_c09_steps/laws.rs",
@@ -54,9 +50,7 @@
     "proof::laws::what_does_not_fit_does_not_fit_with_more": "verification/verus/w28_c09_steps/laws.rs",
     "proof::laws::no_timer_fires_before_its_deadline": "verification/verus/w28_c09_steps/laws.rs",
     "proof::laws::a_purpose_without_a_timer_has_no_deadline": "verification/verus/w28_c09_steps/laws.rs",
-    "proof::laws::a_mark_that_is_not_needed_refuses_nothing": "verification/verus/w28_c09_steps/laws.rs",
-    "proof::laws::a_replaced_version_never_lands_again": "verification/verus/w28_c09_steps/laws.rs",
-    "proof::laws::a_writer_finds_its_own_put": "verification/verus/w28_c09_steps/laws.rs"
+    "proof::laws::a_mark_that_is_not_needed_refuses_nothing": "verification/verus/w28_c09_steps/laws.rs"
   },
   "controls": {
     "w28_c09_assembly_page_charge": {
@@ -548,57 +542,6 @@
         {
           "file": "rust/crates/fold-persisted/src/unread_cell_step.rs",
           "function": "on_page_number",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c09_contract_lands": {
-      "defect": "A put over a replaced version takes effect.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/contract_step.rs",
-          "find": "(Some(held), Some(named)) => held == named,",
-          "replace": "(Some(_), Some(_)) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/contract_step.rs",
-          "function": "lands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c09_contract_held_after": {
-      "defect": "A lost put replaces the version.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/contract_step.rs",
-          "find": "if lands(held, named) { Some(written) } else { held }",
-          "replace": "if lands(held, named) { Some(written) } else { Some(written) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/contract_step.rs",
-          "function": "held_after",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c09_contract_read_since": {
-      "defect": "A caller with the current version is told of a change.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/contract_step.rs",
-          "find": "if lands(held, seen) { Found::Unchanged } else",
-          "replace": "if lands(held, seen) { Found::Changed(version) } else"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/contract_step.rs",
-          "function": "read_since",
           "category": "postcondition not satisfied"
         }
       ]

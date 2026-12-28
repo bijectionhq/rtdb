@@ -2,8 +2,7 @@
   "summary": "Pure decisions for the patterns of the key homes, the layout and the claim of an embedded database, frame lookbacks, interest checkpoints, restores in place, slot timers and decoded rows.",
   "caller_sources": [
     "rust/crates/iam/src/key_home.rs",
-    "rust/crates/local-log/src/site.rs",
-    "rust/crates/local-log/src/simulation.rs",
+    "rust/crates/embedded/src/site.rs",
     "rust/crates/typed-model/src/read/series.rs",
     "rust/crates/adapter-services/src/cell/lifecycle/in_place.rs",
     "rust/crates/adapter-api/src/typed/read_admission/materialized.rs"
@@ -21,15 +20,15 @@
     "proof::key_home_w40_step::area_of": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
     "proof::key_home_w40_step::names_domain": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
     "proof::key_home_w40_step::names_purpose": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
-    "proof::site_w40_step::registered_profile": "rust/crates/local-log/src/site/site_w40_step.rs",
-    "proof::site_w40_step::exclusive": "rust/crates/local-log/src/site/site_w40_step.rs",
-    "proof::site_w40_step::is_same": "rust/crates/local-log/src/site/site_w40_step.rs",
-    "proof::site_w40_step::nothing_seen": "rust/crates/local-log/src/site/site_w40_step.rs",
-    "proof::site_w40_step::observe": "rust/crates/local-log/src/site/site_w40_step.rs",
-    "proof::site_w40_step::layout_of": "rust/crates/local-log/src/site/site_w40_step.rs",
-    "proof::site_w40_step::fits": "rust/crates/local-log/src/site/site_w40_step.rs",
-    "proof::site_w40_step::claiming": "rust/crates/local-log/src/site/site_w40_step.rs",
-    "proof::site_w40_step::opening": "rust/crates/local-log/src/site/site_w40_step.rs",
+    "proof::site_w40_step::registered_profile": "rust/crates/embedded/src/site/site_w40_step.rs",
+    "proof::site_w40_step::exclusive": "rust/crates/embedded/src/site/site_w40_step.rs",
+    "proof::site_w40_step::is_same": "rust/crates/embedded/src/site/site_w40_step.rs",
+    "proof::site_w40_step::nothing_seen": "rust/crates/embedded/src/site/site_w40_step.rs",
+    "proof::site_w40_step::observe": "rust/crates/embedded/src/site/site_w40_step.rs",
+    "proof::site_w40_step::layout_of": "rust/crates/embedded/src/site/site_w40_step.rs",
+    "proof::site_w40_step::fits": "rust/crates/embedded/src/site/site_w40_step.rs",
+    "proof::site_w40_step::claiming": "rust/crates/embedded/src/site/site_w40_step.rs",
+    "proof::site_w40_step::opening": "rust/crates/embedded/src/site/site_w40_step.rs",
     "proof::series_w40_step::prior_end": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
     "proof::series_w40_step::meets_window": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
     "proof::series_w40_step::committed_at": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
@@ -53,12 +52,12 @@
     "proof::laws::a_row_that_stands_goes_on_standing": "verification/verus/w40_c03_steps/laws.rs",
     "proof::laws::a_prior_probe_ends_before_the_window": "verification/verus/w40_c03_steps/laws.rs",
     "proof::laws::a_followed_head_is_another": "verification/verus/w40_c03_steps/laws.rs",
-    "proof::site_w40_step::markers": "rust/crates/local-log/src/site/site_w40_step.rs",
-    "proof::site_w40_step::marker_for": "rust/crates/local-log/src/site/site_w40_step.rs",
-    "proof::site_w40_step::marker": "rust/crates/local-log/src/site/site_w40_step.rs",
-    "proof::site_w40_step::is_unfinished": "rust/crates/local-log/src/site/site_w40_step.rs",
-    "proof::site_w40_step::directory_named": "rust/crates/local-log/src/site/site_w40_step.rs",
-    "proof::site_w40_step::file_named": "rust/crates/local-log/src/site/site_w40_step.rs"
+    "proof::site_w40_step::markers": "rust/crates/embedded/src/site/site_w40_step.rs",
+    "proof::site_w40_step::marker_for": "rust/crates/embedded/src/site/site_w40_step.rs",
+    "proof::site_w40_step::marker": "rust/crates/embedded/src/site/site_w40_step.rs",
+    "proof::site_w40_step::is_unfinished": "rust/crates/embedded/src/site/site_w40_step.rs",
+    "proof::site_w40_step::directory_named": "rust/crates/embedded/src/site/site_w40_step.rs",
+    "proof::site_w40_step::file_named": "rust/crates/embedded/src/site/site_w40_step.rs"
   },
   "controls": {
     "adapter_visible_ties": {
@@ -201,14 +200,14 @@
       "defect": "Uses the installation markers for an attachment.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "find": "Kind::Attachment => Profile::Attachment,",
           "replace": "Kind::Attachment => Profile::Installation,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "function": "registered_profile",
           "category": "postcondition not satisfied"
         }
@@ -218,14 +217,14 @@
       "defect": "Lets installations and attachments release the cache lock while their sessions are live.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "find": "Kind::Installation | Kind::Attachment => true,",
           "replace": "Kind::Installation | Kind::Attachment => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "function": "exclusive",
           "category": "postcondition not satisfied"
         }
@@ -235,14 +234,14 @@
       "defect": "Takes the storage of a family for a standalone database.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "find": "        (Profile::Family, Profile::Family) => true,\n",
           "replace": "        (Profile::Family, Profile::Family) => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "function": "is_same",
           "category": "postcondition not satisfied"
         }
@@ -252,14 +251,14 @@
       "defect": "Starts a listing as if contents had been seen.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "find": "    Seen { mark: None, standalone: false, contents: false }\n",
           "replace": "    Seen { mark: None, standalone: false, contents: true }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "function": "nothing_seen",
           "category": "postcondition not satisfied"
         }
@@ -269,14 +268,14 @@
       "defect": "Lets a second marker replace the first.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "find": "            Some(_) => None,\n",
           "replace": "            Some(_) => Some(seen),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "function": "observe",
           "category": "postcondition not satisfied"
         }
@@ -286,14 +285,14 @@
       "defect": "Takes a store without a marker for a free path.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "find": "if seen.standalone || seen.contents { Layout::Foreign } else { Layout::Vacant }",
           "replace": "if seen.standalone && seen.contents { Layout::Foreign } else { Layout::Vacant }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "function": "layout_of",
           "category": "postcondition not satisfied"
         }
@@ -303,14 +302,14 @@
       "defect": "Takes a standalone database for one of another kind.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "find": "        Profile::Standalone => true,\n",
           "replace": "        Profile::Standalone => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "function": "fits",
           "category": "postcondition not satisfied"
         }
@@ -320,14 +319,14 @@
       "defect": "Clears the unfinished creation of another kind.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "find": "Claiming::Resumes } else { Claiming::Occupied },",
           "replace": "Claiming::Resumes } else { Claiming::Resumes },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "function": "claiming",
           "category": "postcondition not satisfied"
         }
@@ -337,14 +336,14 @@
       "defect": "Opens the storage of another kind.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "find": "Opening::Serves } else { Opening::OtherKind },",
           "replace": "Opening::Serves } else { Opening::Serves },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "function": "opening",
           "category": "postcondition not satisfied"
         }
@@ -575,14 +574,14 @@
       "defect": "Publishes an attachment under the installation marker.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "find": "(\"creating.attachment\", \"ready.attachment\")",
           "replace": "(\"creating.attachment\", \"ready.installation\")"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "function": "markers",
           "category": "postcondition not satisfied"
         }
@@ -592,14 +591,14 @@
       "defect": "Treats a published site as an interrupted creation.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "find": "if name == ready { return Some(Mark::Ready(profile)); }",
           "replace": "if name == ready { return Some(Mark::Creating(profile)); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "function": "marker_for",
           "category": "postcondition not satisfied"
         }
@@ -609,14 +608,14 @@
       "defect": "Fails to recognize attachment markers by looking for family markers again.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "find": "marker_for(Profile::Attachment, name)",
           "replace": "marker_for(Profile::Family, name)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "function": "marker",
           "category": "postcondition not satisfied"
         }
@@ -626,14 +625,14 @@
       "defect": "Treats a ready marker as an unfinished creation.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "find": "matches!(marker(name), Some(Mark::Creating(_)))",
           "replace": "matches!(marker(name), Some(Mark::Ready(_)))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "function": "is_unfinished",
           "category": "postcondition not satisfied"
         }
@@ -643,14 +642,14 @@
       "defect": "Rejects the image directory as foreign.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "find": "name == LOG || name == IMAGES",
           "replace": "name == LOG"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "function": "directory_named",
           "category": "postcondition not satisfied"
         }
@@ -660,14 +659,14 @@
       "defect": "Treats a session lock as a file shared by every profile.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "find": "if name == LOCK { return Sighting::Standalone; }",
           "replace": "if name == LOCK { return Sighting::Shared; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "function": "file_named",
           "category": "postcondition not satisfied"
         }

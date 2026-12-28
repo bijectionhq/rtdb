@@ -1,6 +1,6 @@
 //! Composition laws for operator coverage, recovery, cancellation, trimming and S3.
 
-use crate::{assembly_step, cancel_step, operator_cases_step, prefix_step, trim_basis_step};
+use crate::{assembly_step, cancel_step, operator_cases_step, prefix_step};
 use vstd::prelude::*;
 
 verus! {
@@ -23,18 +23,6 @@ proof fn buckets_check_the_interval_used_by_holders<T>(periods: assembly_step::P
 proof fn the_completing_cut_counts_exactly_the_previous_waits(waits: usize)
     requires waits < usize::MAX,
     ensures cancel_step::remaining(cancel_step::successor(waits) as usize) == waits,
-{
-}
-
-proof fn intersecting_prefixes_preserves_the_inclusive_boundary(asked: u64, held: u64)
-    ensures trim_basis_step::meet(trim_basis_step::retained(asked), trim_basis_step::retained(held))
-        == trim_basis_step::retained(trim_basis_step::allowed(asked, held)),
-{
-}
-
-proof fn a_second_trim_cannot_extend_the_first(asked: u64, first: u64, second: u64)
-    ensures trim_basis_step::allowed(trim_basis_step::allowed(asked, first), second)
-        == trim_basis_step::allowed(asked, trim_basis_step::allowed(first, second)),
 {
 }
 

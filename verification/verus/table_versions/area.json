@@ -502,8 +502,8 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/table_versions/mask.rs",
-          "find": "if !self.tables.contains(table) { let _added = self.tables.insert(table.clone()); }",
-          "replace": ""
+          "find": "        if !self.tables.contains(table) {\n            let copy",
+          "replace": "        if self.tables.contains(table) {\n            let copy"
         }
       ],
       "expect": [

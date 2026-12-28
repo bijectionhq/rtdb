@@ -2,7 +2,7 @@
 
 use crate::{
     answers_w40_step::{Versions, met}, budget_step, messages_w40_step::accounted, series_axis::Method,
-    series_query_w40_step::{Cell, reads}, settled_children_step,
+    series_query_w40_step::{Cell, reads},
 };
 use vstd::prelude::*;
 
@@ -43,25 +43,6 @@ proof fn a_longer_value_costs_no_less(full: u64, longer: u64, rest: bool, most: 
     ensures
         budget_step::capped(128 + 96 * budget_step::pages(full, rest), most)
             <= budget_step::capped(128 + 96 * budget_step::pages(longer, false), most),
-{
-}
-
-/// A database that an end names and nobody shows keeps the end unsettled.
-proof fn a_successor_left_out_is_refused(shown: Seq<u128>, named: Seq<u128>, at: int, unsettled: bool)
-    requires 0 <= at < named.len(), !shown.contains(named[at]),
-    ensures settled_children_step::judged(settled_children_step::exact(shown, named), unsettled) is Misnamed,
-{
-    assert(!settled_children_step::exact(shown, named)) by {
-        if settled_children_step::exact(shown, named) {
-            assert(shown.contains(named[at]));
-        }
-    }
-}
-
-/// An end that names no successor waits for nobody.
-proof fn an_end_without_successors_is_settled(shown: Seq<u128>, named: Seq<u128>)
-    requires shown.len() == 0, named.len() == 0,
-    ensures settled_children_step::judged(settled_children_step::exact(shown, named), false) is Settled,
 {
 }
 

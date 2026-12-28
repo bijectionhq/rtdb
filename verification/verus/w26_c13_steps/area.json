@@ -24,14 +24,6 @@
     "proof::on_writer_step::release_after_park": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
     "proof::on_writer_step::park_result": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
     "proof::on_writer_step::finish": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
-    "proof::keepers_step::same_length": "rust/crates/deploy/src/providers/keepers_step.rs",
-    "proof::keepers_step::equal_names": "rust/crates/deploy/src/providers/keepers_step.rs",
-    "proof::keepers_step::domain_matches": "rust/crates/deploy/src/providers/keepers_step.rs",
-    "proof::keepers_step::scope_matches": "rust/crates/deploy/src/providers/keepers_step.rs",
-    "proof::keepers_step::required": "rust/crates/deploy/src/providers/keepers_step.rs",
-    "proof::keepers_step::transport_plan": "rust/crates/deploy/src/providers/keepers_step.rs",
-    "proof::keepers_step::renewable": "rust/crates/deploy/src/providers/keepers_step.rs",
-    "proof::keepers_step::tier_failure": "rust/crates/deploy/src/providers/keepers_step.rs",
     "proof::spatial_sought::point_class": "rust/crates/geometry/src/spatial_index/sought.rs",
     "proof::spatial_sought::class_of": "rust/crates/geometry/src/spatial_index/sought.rs",
     "proof::spatial_sought::shape_bytes": "rust/crates/geometry/src/spatial_index/sought.rs",
@@ -60,7 +52,6 @@
     "proof::staged_admission::sample_fits": "rust/crates/typed-model/src/query/staged/admission.rs",
     "proof::laws::the_act_error_precedes_a_park_error": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::a_released_seat_follows_standing": "verification/verus/w26_c13_steps/laws.rs",
-    "proof::laws::one_certificate_cannot_name_two_homes": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::each_new_level_reserves_two_ranges_per_cell": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::selected_expiry_keeps_its_address_or_refuses": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::only_a_selected_invalid_address_refuses": "verification/verus/w26_c13_steps/laws.rs",
@@ -286,142 +277,6 @@
           "file": "verification/verus/w26_c13_steps/laws.rs",
           "function": "spatial_and_staged_reservations_agree_on_overflow",
           "category": "assertion failed"
-        }
-      ]
-    },
-    "w26_c13_deploy_same_length": {
-      "defect": "Accepts a certificate domain of a different length.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
-          "find": "    cert == home\n",
-          "replace": "    cert != home\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
-          "function": "same_length",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c13_deploy_equal_names": {
-      "defect": "Treats the first different domain byte as a match.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
-          "find": "if cert[i] != home[i] { return false; }",
-          "replace": "if cert[i] != home[i] { return true; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
-          "function": "equal_names",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c13_deploy_domain_matches": {
-      "defect": "Accepts a longer key home.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
-          "find": "if !same_length(cert.len(), home.len()) { return false; }",
-          "replace": "if !same_length(cert.len(), home.len()) { return true; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
-          "function": "domain_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c13_deploy_scope_matches": {
-      "defect": "Accepts a missing certificate domain.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
-          "find": "        None => false,\n",
-          "replace": "        None => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
-          "function": "scope_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c13_deploy_required": {
-      "defect": "Misreports an unavailable clock or zone list as an invalid cell.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
-          "find": "None => Err(missing)",
-          "replace": "None => Err(Missing::Cell)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
-          "function": "required",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c13_deploy_transport_plan": {
-      "defect": "Routes standard replication to the local keeper.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
-          "find": "    if standard { Plan::Connect(identity) } else { Plan::Local(identity) }\n",
-          "replace": "    if !standard { Plan::Connect(identity) } else { Plan::Local(identity) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
-          "function": "transport_plan",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c13_deploy_renewable": {
-      "defect": "Loses the handle for renewing the standard transport.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
-          "find": "    (boundary, Some(transport))\n",
-          "replace": "    (boundary, None)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
-          "function": "renewable",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c13_deploy_tier_failure": {
-      "defect": "Classifies a transport failure as invalid input.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
-          "find": "if invalid_input { Tier::Invalid }",
-          "replace": "if !invalid_input { Tier::Invalid }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
-          "function": "tier_failure",
-          "category": "postcondition not satisfied"
         }
       ]
     },

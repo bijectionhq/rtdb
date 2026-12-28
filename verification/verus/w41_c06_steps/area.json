@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/cell/src/head_access/floors.rs",
-    "rust/crates/log/src/segment_log.rs",
     "rust/crates/storage-encoding/src/column_type.rs",
     "rust/crates/cell/src/lifecycle/acts/reads.rs",
     "rust/crates/deploy/src/providers/key_home.rs",
@@ -18,14 +17,9 @@
   ],
   "required_functions": {
     "proof::floors_w41_step::wrote_nothing": "rust/crates/cell/src/head_access/floors/floors_w41_step.rs",
-    "proof::segment_log_w41_step::is_foreign": "rust/crates/log/src/segment_log/segment_log_w41_step.rs",
     "proof::column_type_w41_step::zone_or": "rust/crates/storage-encoding/src/column_type/column_type_w41_step.rs",
     "proof::reads_w41_step::course": "rust/crates/cell/src/lifecycle/acts/reads/reads_w41_step.rs",
-    "proof::key_home_w41_step::lies_below": "rust/crates/deploy/src/providers/key_home/key_home_w41_step.rs",
-    "proof::summary_witness_w41_step::outcome": "rust/crates/typed-model/src/summary_witness/summary_witness_w41_step.rs",
-    "proof::laws::a_stamp_is_not_before_its_ceiling": "verification/verus/w41_c06_steps/laws.rs",
-    "proof::laws::a_later_keeper_stamps_no_earlier": "verification/verus/w41_c06_steps/laws.rs",
-    "proof::laws::a_latest_stamp_is_a_time": "verification/verus/w41_c06_steps/laws.rs"
+    "proof::summary_witness_w41_step::outcome": "rust/crates/typed-model/src/summary_witness/summary_witness_w41_step.rs"
   },
   "controls": {
     "w41_c06_floors_wrote_nothing": {
@@ -41,23 +35,6 @@
         {
           "file": "rust/crates/cell/src/head_access/floors/floors_w41_step.rs",
           "function": "wrote_nothing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41_c06_segment_log_is_foreign": {
-      "defect": "Takes the packet of another log for one of this.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/segment_log_w41_step.rs",
-          "find": "    !same_writer || !same_log\n",
-          "replace": "    !same_writer\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/segment_log_w41_step.rs",
-          "function": "is_foreign",
           "category": "postcondition not satisfied"
         }
       ]
@@ -92,23 +69,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_w41_step.rs",
           "function": "course",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41_c06_key_home_lies_below": {
-      "defect": "Puts the keys of the log into the home of RTDB.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/key_home/key_home_w41_step.rs",
-          "find": "        Holder::Log => true,\n",
-          "replace": "        Holder::Log => false,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/key_home/key_home_w41_step.rs",
-          "function": "lies_below",
           "category": "postcondition not satisfied"
         }
       ]

@@ -20,10 +20,6 @@ pub mod coord {
 }
 #[path = "../../../rust/crates/fold-persisted/src/sections/catalog/cut.rs"]
 pub mod sections;
-#[path = "../../../rust/crates/log/src/segment_log/replay_order.rs"]
-mod replay_order;
-#[path = "../../../rust/crates/log/src/seat/selection.rs"]
-mod selection;
 #[path = "../../../rust/crates/tx/src/replay/cut.rs"]
 mod cut;
 #[path = "../../../rust/crates/tx/src/replay/visit.rs"]
@@ -32,8 +28,6 @@ pub mod replay {
     pub use crate::cut::{SegmentOpening, SegmentStart};
     pub use crate::visit::Replayed;
 }
-#[path = "../../../rust/crates/log/src/ends.rs"]
-pub mod ends;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"]
 mod cursor;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/inquiry.rs"]

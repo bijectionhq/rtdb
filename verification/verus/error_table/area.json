@@ -439,23 +439,6 @@
         }
       ]
     },
-    "a_cap_and_a_position_are_swapped": {
-      "defect": "A staging that a restore undid is written with its cap as the position and its position as the cap.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "Some(Release { position: *position, cap: Some(*cap), released_bytes",
-          "replace": "Some(Release { position: *cap, cap: Some(*position), released_bytes"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "function": "kind_form",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_floor_is_read_from_its_neighbour": {
       "defect": "The floor of a cut is read from the field of the greatest position.",
       "mutate": [

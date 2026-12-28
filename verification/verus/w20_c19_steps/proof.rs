@@ -5,8 +5,6 @@ mod fork_filter_step;
 mod members_step;
 #[path = "../../../rust/crates/index/src/section/front_step.rs"]
 mod front_step;
-#[path = "../../../rust/crates/log/src/keeper/tier_step.rs"]
-mod tier_step;
 #[path = "../../../rust/crates/query-operators/src/sort/sort_step.rs"]
 mod sort_step;
 

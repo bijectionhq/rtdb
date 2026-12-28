@@ -4,13 +4,6 @@ use vstd::prelude::*;
 
 verus! {
 
-/// Accumulating more evidence cannot undo an observed reason to withdraw.
-fn withdrawal_stands(missing: bool, denied: bool, conflict: bool, later: (bool, bool, bool)) {
-    let stopped = crate::seat_w32_step::terminal_settlement(missing, denied, conflict);
-    let next = crate::seat_w32_step::terminal_settlement(missing || later.0, denied || later.1, conflict || later.2);
-    assert(stopped ==> next);
-}
-
 /// A lost reading cannot unblock a refusal that still applies to the observed decision.
 fn unread_decision_keeps_the_block(held: i64, prior: Option<bool>, turn: i64, decision: bool) {
     let known = crate::ended_nodes_step::remains_blocked(held, prior, turn, Some(decision));

@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/host/src/config/authentication.rs",
     "rust/crates/index/src/section.rs",
-    "rust/crates/session/src/visibility.rs",
     "rust/crates/query/src/sections/text.rs",
     "rust/crates/storage-encoding/src/aligned.rs"
   ],
@@ -21,19 +20,10 @@
     "proof::authentication_w35_step::names_a_client": "rust/crates/host/src/config/authentication_w35_step.rs",
     "proof::authentication_w35_step::trust_is_bounded": "rust/crates/host/src/config/authentication_w35_step.rs",
     "proof::section_w35_step::sums_answer": "rust/crates/index/src/section/section_w35_step.rs",
-    "proof::visibility_w35_step::asked": "rust/crates/session/src/visibility/visibility_w35_step.rs",
-    "proof::visibility_w35_step::capped_at": "rust/crates/session/src/visibility/visibility_w35_step.rs",
-    "proof::visibility_w35_step::page_cap": "rust/crates/session/src/visibility/visibility_w35_step.rs",
-    "proof::visibility_w35_step::past_stop": "rust/crates/session/src/visibility/visibility_w35_step.rs",
-    "proof::visibility_w35_step::is_full": "rust/crates/session/src/visibility/visibility_w35_step.rs",
-    "proof::visibility_w35_step::newest_shown": "rust/crates/session/src/visibility/visibility_w35_step.rs",
     "proof::text_w35_step::document_length": "rust/crates/query/src/sections/text/text_w35_step.rs",
     "proof::text_w35_step::lookup_charge": "rust/crates/query/src/sections/text/text_w35_step.rs",
     "proof::aligned_w35_step::wire_offset": "rust/crates/storage-encoding/src/aligned_w35_step.rs",
     "proof::aligned_w35_step::relocation": "rust/crates/storage-encoding/src/aligned_w35_step.rs",
-    "proof::laws::a_clipped_page_never_ends_before_it_starts": "verification/verus/w35_c09_steps/laws.rs",
-    "proof::laws::a_restore_never_extends_a_page": "verification/verus/w35_c09_steps/laws.rs",
-    "proof::laws::a_feed_stays_ended": "verification/verus/w35_c09_steps/laws.rs",
     "proof::laws::a_proof_age_is_a_positive_day": "verification/verus/w35_c09_steps/laws.rs",
     "proof::laws::a_longer_key_is_never_charged_less": "verification/verus/w35_c09_steps/laws.rs",
     "proof::laws::an_offset_names_one_position": "verification/verus/w35_c09_steps/laws.rs",
@@ -138,108 +128,6 @@
         {
           "file": "rust/crates/index/src/section/section_w35_step.rs",
           "function": "sums_answer",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w35_c09_visibility_asked": {
-      "defect": "A basis ahead of the head starts a page.",
-      "mutate": [
-        {
-          "file": "rust/crates/session/src/visibility/visibility_w35_step.rs",
-          "find": "} else if from > head {\n        Asked::Ahead",
-          "replace": "} else if from > head {\n        Asked::After(from)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/session/src/visibility/visibility_w35_step.rs",
-          "function": "asked",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w35_c09_visibility_capped_at": {
-      "defect": "A limit extends the page.",
-      "mutate": [
-        {
-          "file": "rust/crates/session/src/visibility/visibility_w35_step.rs",
-          "find": "if at < end { at } else { end }",
-          "replace": "if at < end { end } else { at }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/session/src/visibility/visibility_w35_step.rs",
-          "function": "capped_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w35_c09_visibility_page_cap": {
-      "defect": "A page that ends at the record of a restore stays where it started.",
-      "mutate": [
-        {
-          "file": "rust/crates/session/src/visibility/visibility_w35_step.rs",
-          "find": "Some(at) => upper < at,",
-          "replace": "Some(at) => upper <= at,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/session/src/visibility/visibility_w35_step.rs",
-          "function": "page_cap",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w35_c09_visibility_past_stop": {
-      "defect": "The batch that ends the feed is shown.",
-      "mutate": [
-        {
-          "file": "rust/crates/session/src/visibility/visibility_w35_step.rs",
-          "find": "Some(end) => at >= end,",
-          "replace": "Some(end) => at > end,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/session/src/visibility/visibility_w35_step.rs",
-          "function": "past_stop",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w35_c09_visibility_is_full": {
-      "defect": "A page takes one group more than its limit.",
-      "mutate": [
-        {
-          "file": "rust/crates/session/src/visibility/visibility_w35_step.rs",
-          "find": "held >= limit\n}",
-          "replace": "held > limit\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/session/src/visibility/visibility_w35_step.rs",
-          "function": "is_full",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w35_c09_visibility_newest_shown": {
-      "defect": "A descending page is shown as of its lower end.",
-      "mutate": [
-        {
-          "file": "rust/crates/session/src/visibility/visibility_w35_step.rs",
-          "find": "if descending { upper } else { through }",
-          "replace": "if descending { through } else { upper }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/session/src/visibility/visibility_w35_step.rs",
-          "function": "newest_shown",
           "category": "postcondition not satisfied"
         }
       ]

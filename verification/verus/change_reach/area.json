@@ -177,8 +177,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/seek/keys.rs",
-          "find": "(key.to_vec(), after_row(key))",
-          "replace": "(key.to_vec(), key.to_vec())"
+          "find": "    let end = after_row(key);",
+          "replace": "    let end = key.to_vec();"
         }
       ],
       "expect": [
@@ -262,7 +262,7 @@
       "mutate": [
         {
           "file": "rust/crates/schema/src/model/primary_key.rs",
-          "find": "Some(Self { prefix, suffix: suffix.to_vec() })",
+          "find": "Some(Self { prefix, suffix: tail })",
           "replace": "Some(Self { prefix, suffix: Vec::new() })"
         }
       ],
@@ -279,7 +279,7 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/seek/keys.rs",
-          "find": "crate::key_span::unit_entry(digest, key)",
+          "find": "rtdb_storage_encoding::key_span::unit_entry(digest, key)",
           "replace": "key.to_vec()"
         }
       ],
@@ -296,7 +296,7 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/seek/keys.rs",
-          "find": "crate::key_span::entry_row(entry)",
+          "find": "rtdb_storage_encoding::key_span::entry_row(entry)",
           "replace": "Some(entry.to_vec())"
         }
       ],

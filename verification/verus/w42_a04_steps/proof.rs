@@ -57,11 +57,7 @@ mod ended_w42_step;
 #[path = "../../../rust/crates/writer/src/pipeline/seat/seat_w42_step.rs"]
 mod seat_w42_step;
 
-#[path = "../../../rust/crates/log/src/scoped_head/scoped_head_w32_step.rs"]
-mod scoped_head_w32_step;
 
-#[path = "../../../rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs"]
-mod seal_preparations_step;
 
 mod laws;
 

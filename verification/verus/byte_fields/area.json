@@ -3,8 +3,6 @@
   "caller_sources": [
     "rust/crates/domain/src/publication.rs",
     "rust/crates/domain/src/rendezvous.rs",
-    "rust/crates/log/src/head_annex.rs",
-    "rust/crates/log/src/held_votes.rs",
     "rust/crates/format/src/lib.rs",
     "rust/crates/format/src/bloom.rs",
     "rust/crates/format/src/entity_history.rs",
@@ -30,12 +28,6 @@
     "proof::laws::manifest_headers": "verification/verus/byte_fields/laws.rs",
     "proof::prefix::length_prefix": "rust/crates/domain/src/rendezvous/prefix.rs",
     "proof::laws::rendezvous_words": "verification/verus/byte_fields/laws.rs",
-    "proof::entry::append": "rust/crates/log/src/held_votes/entry.rs",
-    "proof::entry::read": "rust/crates/log/src/held_votes/entry.rs",
-    "proof::laws::held_votes_round_trip": "verification/verus/byte_fields/laws.rs",
-    "proof::optional::put_optional": "rust/crates/log/src/head_annex/optional.rs",
-    "proof::optional::read_optional": "rust/crates/log/src/head_annex/optional.rs",
-    "proof::laws::tagged_round_trip": "verification/verus/byte_fields/laws.rs",
     "proof::field::take": "rust/crates/storage-encoding/src/field.rs",
     "proof::field::array": "rust/crates/storage-encoding/src/field.rs",
     "proof::field::u16_le": "rust/crates/storage-encoding/src/field.rs",
@@ -82,31 +74,6 @@
       "defect": "The longer field repeats the prefix of the shorter field.",
       "mutate": [{"file":"verification/verus/byte_fields/laws.rs","find":"crate::prefix::length_prefix(long)","replace":"crate::prefix::length_prefix(short)"}],
       "expect": [{"file":"verification/verus/byte_fields/laws.rs","function":"rendezvous_words","category":"postcondition not satisfied"}]
-    },
-    "votes_lose_their_end": {
-      "defect": "Write zero in place of the last acknowledged position.",
-      "mutate": [{"file": "rust/crates/log/src/held_votes/entry.rs", "find": "field::put(out, &big_endian::encode(last));", "replace": "field::put(out, &big_endian::encode(0));"}],
-      "expect": [{"file": "rust/crates/log/src/held_votes/entry.rs", "function": "append", "category": "postcondition not satisfied"}]
-    },
-    "votes_consume_the_next_entry": {
-      "defect": "Return the payload as the suffix in place of the next entry.",
-      "mutate": [{"file": "rust/crates/log/src/held_votes/entry.rs", "find": "Some((segment, last, votes, rest))\n}", "replace": "Some((segment, last, votes, votes))\n}"}],
-      "expect": [{"file": "rust/crates/log/src/held_votes/entry.rs", "function": "read", "category": "postcondition not satisfied"}]
-    },
-    "votes_round_trip_forgets_segment": {
-      "defect": "Replace the recovered segment with the all-zero identity.",
-      "mutate": [{"file": "verification/verus/byte_fields/laws.rs", "find": "    Some((id, end))", "replace": "    Some(([0u8; 16], end))"}],
-      "expect": [{"file": "verification/verus/byte_fields/laws.rs", "function": "held_votes_round_trip", "category": "postcondition not satisfied"}]
-    },
-    "annex_unknown_tag_is_absent": {
-      "defect": "Read an unknown field tag as an absent field.",
-      "mutate": [{"file": "rust/crates/log/src/head_annex/optional.rs", "find": "        _ => None,", "replace": "        _ => Some(None),"}],
-      "expect": [{"file": "rust/crates/log/src/head_annex/optional.rs", "function": "read_optional", "category": "postcondition not satisfied"}]
-    },
-    "annex_tagged_claims_the_whole_wire": {
-      "defect": "Return the input length instead of the suffix length.",
-      "mutate": [{"file": "verification/verus/byte_fields/laws.rs", "find": "(read, cursor.len())", "replace": "(read, wire.len())"}],
-      "expect": [{"file": "verification/verus/byte_fields/laws.rs", "function": "tagged_round_trip", "category": "postcondition not satisfied"}]
     },
     "cursor_not_advanced": {
       "defect": "A take returns its bytes and leaves them in the input, so the next field reads them again.",
@@ -313,23 +280,6 @@
         {
           "file": "rust/crates/storage-encoding/src/field.rs",
           "function": "put_u64",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "annex_writes_ambiguous_tag": {
-      "defect": "Annex writes ambiguous tag.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/head_annex/optional.rs",
-          "find": "None => bytes.push(0),",
-          "replace": "None => { bytes.push(1); return; },"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/head_annex/optional.rs",
-          "function": "put_optional",
           "category": "postcondition not satisfied"
         }
       ]

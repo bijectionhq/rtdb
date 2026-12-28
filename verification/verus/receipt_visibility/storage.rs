@@ -58,8 +58,8 @@ pub(super) fn kept(origin: recorded::Origin<'_>, answer: &[u8], fields: Fields) 
     fields.encode(n, write)
 }
 
-fn stored<A: Nested, R: Nested, C: Nested>(
-    origin: recorded::Origin<'_>, fields: Fields, value: &Writer<'_, A, R, C>,
+fn stored<A: Nested, R: Nested>(
+    origin: recorded::Origin<'_>, fields: Fields, value: &Writer<'_, A, R>,
 ) -> (out: Option<Vec<u8>>)
     requires crate::answer_writer::decision_measured(value.outcome),
     ensures
@@ -91,8 +91,8 @@ fn stored<A: Nested, R: Nested, C: Nested>(
     fields.encode(n, write)
 }
 
-fn logged<A: Nested, R: Nested, C: Nested>(
-    origin: recorded::Origin<'_>, fields: Fields, value: &Writer<'_, A, R, C>, suffix: &[u8],
+fn logged<A: Nested, R: Nested>(
+    origin: recorded::Origin<'_>, fields: Fields, value: &Writer<'_, A, R>, suffix: &[u8],
 ) -> (out: Option<Vec<u8>>)
     requires crate::answer_writer::decision_measured(value.outcome),
     ensures
@@ -152,7 +152,7 @@ fn recorded_refusal(
     assert(consistent && !unknown);
     let value = Writer::<Vec<u8>, Vec<u8>, Vec<u8>> {
         outcome: Decision::Refused { error: (tag, details) },
-        erasure: None, adapter: None, cancelled_deadlines: Vec::new(),
+        erasure: None, adapter: None,
     };
     let Some(wire) = stored(origin, fields, &value) else {
         assert(fields.intent is Some || tag <= 0 ||
@@ -182,11 +182,11 @@ fn recorded_refusal(
 
 /// Both native projections use the same answer except that the record
 /// restores adapter evidence from its frame. Neither owner can change a
-/// failed guard, refusal code, cancellation payload or origin field.
-fn two_owners<'a, A: Nested, R: Nested, C: Nested, G>(
+/// failed guard, refusal code or origin field.
+fn two_owners<'a, A: Nested, R: Nested, G>(
     origin: recorded::Origin<'_>, fields: Fields, decision: &'a Decision<Vec<u8>, Vec<usize>>,
     replayed: bool, guard: &Option<G>, transient: bool, erasure: Option<i64>,
-    adapter: Option<Adapter<A, R>>, deadlines: Vec<C>, suffix: &[u8],
+    adapter: Option<Adapter<A, R>>, suffix: &[u8],
 ) {
     let local = crate::transaction::request_only(replayed, guard, transient);
     assert(local == (replayed || guard.is_some() || transient));
@@ -224,10 +224,10 @@ fn two_owners<'a, A: Nested, R: Nested, C: Nested, G>(
             (!failed_guards::valid(failed@) || failed_guards::bytes(failed@).len() > usize::MAX));
         return;
     };
-    let value = Writer { outcome, erasure, adapter, cancelled_deadlines: deadlines };
+    let value = Writer { outcome, erasure, adapter };
     let ghost f = value.fields();
     let row = stored(origin, fields, &value);
-    let bare = Writer::<A, R, C> { adapter: None, ..value };
+    let bare = Writer::<A, R> { adapter: None, ..value };
     let tx = logged(origin, fields, &bare, suffix);
     let ghost n = bare.payload(origin.stamp()).len();
     assert(row.is_some() && tx.is_some() <==>
@@ -248,7 +248,6 @@ fn two_owners<'a, A: Nested, R: Nested, C: Nested, G>(
     assert(!replayed && guard.is_none() && !transient && f.erasure == erasure);
     assert(f.adapter == answer_writer::attached(adapter));
     assert(f.agrees());
-    assert(f.cancelled_deadlines == answer_writer::images(deadlines@));
     proof {
         let requested = *decision;
         match requested {

@@ -2,8 +2,7 @@
   "summary": "Pure decisions for publication claims and their settlement, the answers of a retry key, the wire shape of a database bearer token and the replay of a served log.",
   "caller_sources": [
     "rust/crates/client-api/src/decision.rs",
-    "rust/crates/client/src/credentials.rs",
-    "rust/crates/served/src/served/journal/replay.rs"
+    "rust/crates/client/src/credentials.rs"
   ],
   "flags": [
     "--edition",
@@ -17,13 +16,7 @@
     "proof::token_step::token_shape": "rust/crates/client/src/credentials/token_step.rs",
     "proof::decision_step::settles": "rust/crates/client-api/src/decision/decision_step.rs",
     "proof::decision_step::closes": "rust/crates/client-api/src/decision/decision_step.rs",
-    "proof::decision_step::recovery": "rust/crates/client-api/src/decision/decision_step.rs",
-    "proof::replay_step::is_rooted": "rust/crates/served/src/served/journal/replay/replay_step.rs",
-    "proof::replay_step::wants": "rust/crates/served/src/served/journal/replay/replay_step.rs",
-    "proof::replay_step::is_whole": "rust/crates/served/src/served/journal/replay/replay_step.rs",
-    "proof::replay_step::is_next": "rust/crates/served/src/served/journal/replay/replay_step.rs",
-    "proof::replay_step::left": "rust/crates/served/src/served/journal/replay/replay_step.rs",
-    "proof::laws::each_record_leaves_one_fewer": "verification/verus/w37_c05_steps/laws.rs"
+    "proof::decision_step::recovery": "rust/crates/client-api/src/decision/decision_step.rs"
   },
   "controls": {
     "client_token_byte": {
@@ -107,91 +100,6 @@
         {
           "file": "rust/crates/client-api/src/decision/decision_step.rs",
           "function": "recovery",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c05_replay_is_rooted": {
-      "defect": "Takes a base before the first position.",
-      "mutate": [
-        {
-          "file": "rust/crates/served/src/served/journal/replay/replay_step.rs",
-          "find": "    base > 0\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/served/src/served/journal/replay/replay_step.rs",
-          "function": "is_rooted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c05_replay_wants": {
-      "defect": "Asks for the record at the base, which belongs to the new segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/served/src/served/journal/replay/replay_step.rs",
-          "find": "    next < base\n}",
-          "replace": "    next <= base\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/served/src/served/journal/replay/replay_step.rs",
-          "function": "wants",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c05_replay_is_whole": {
-      "defect": "Ends a replay that lacks records.",
-      "mutate": [
-        {
-          "file": "rust/crates/served/src/served/journal/replay/replay_step.rs",
-          "find": "    next == base\n",
-          "replace": "    next <= base\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/served/src/served/journal/replay/replay_step.rs",
-          "function": "is_whole",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c05_replay_is_next": {
-      "defect": "Skips the records of a gap.",
-      "mutate": [
-        {
-          "file": "rust/crates/served/src/served/journal/replay/replay_step.rs",
-          "find": "    at == next\n",
-          "replace": "    at >= next\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/served/src/served/journal/replay/replay_step.rs",
-          "function": "is_next",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c05_replay_left": {
-      "defect": "Reports a replay as whole that lacks records.",
-      "mutate": [
-        {
-          "file": "rust/crates/served/src/served/journal/replay/replay_step.rs",
-          "find": "    base - next\n}",
-          "replace": "    0\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/served/src/served/journal/replay/replay_step.rs",
-          "function": "left",
           "category": "postcondition not satisfied"
         }
       ]

@@ -4,8 +4,6 @@ extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 #[path = "../../../rust/crates/storage-encoding/src/stretch.rs"]
 pub mod stretch;
-#[path = "../../../rust/crates/log/src/recovery_history/ship_step.rs"]
-mod ship_step;
 
 #[path = "../../../rust/crates/query-scan/src/projection_step.rs"]
 mod projection_step;

@@ -9,8 +9,6 @@ mod page_evidence_step;
 mod remedy_step;
 #[path = "../../../rust/crates/flight-sql/src/action_step.rs"]
 mod action_step;
-#[path = "../../../rust/crates/log/src/roll_lead_step.rs"]
-mod roll_lead_step;
 #[path = "../../../rust/crates/fold-persisted/src/read/partition_share/share.rs"]
 mod share;
 

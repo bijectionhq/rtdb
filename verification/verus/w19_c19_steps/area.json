@@ -1,7 +1,6 @@
 {
   "summary": "Declared loss, geometry measurements, gRPC status, seal history and pre-warmed handoff decisions.",
   "caller_sources": [
-    "rust/crates/log/src/lost_end.rs",
     "rust/crates/geometry/src/generator.rs",
     "rust/crates/geometry/src/measure.rs",
     "rust/crates/geometry/src/operations.rs",
@@ -18,14 +17,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::lost_end_step::same_id": "rust/crates/log/src/lost_end_step.rs",
-    "proof::lost_end_step::named_before": "rust/crates/log/src/lost_end_step.rs",
-    "proof::lost_end_step::nibbles": "rust/crates/log/src/lost_end_step.rs",
-    "proof::lost_end_step::hex_digit": "rust/crates/log/src/lost_end_step.rs",
-    "proof::lost_end_step::hex_byte": "rust/crates/log/src/lost_end_step.rs",
-    "proof::lost_end_step::same_end": "rust/crates/log/src/lost_end_step.rs",
-    "proof::lost_end_step::birth": "rust/crates/log/src/lost_end_step.rs",
-    "proof::lost_end_step::given_up_range": "rust/crates/log/src/lost_end_step.rs",
     "proof::measurement_step::canonical_finite": "rust/crates/geometry/src/measurement_step.rs",
     "proof::laws::a_measurement_is_already_an_operation_constant": "verification/verus/w19_c19_steps/laws.rs",
     "proof::measurement_step::geodesic": "rust/crates/geometry/src/measurement_step.rs",
@@ -69,7 +60,6 @@
     "proof::handoff_step::claim": "rust/crates/cell/src/handoff_step.rs",
     "proof::handoff_step::failure": "rust/crates/cell/src/handoff_step.rs",
     "proof::handoff_step::proceed": "rust/crates/cell/src/handoff_step.rs",
-    "proof::laws::different_hex_digits_remain_distinct": "verification/verus/w19_c19_steps/laws.rs",
     "proof::laws::an_empty_panel_set_costs_nothing": "verification/verus/w19_c19_steps/laws.rs",
     "proof::laws::a_point_stays_at_its_first_endpoint": "verification/verus/w19_c19_steps/laws.rs",
     "proof::laws::a_contextual_page_keeps_its_native_detail": "verification/verus/w19_c19_steps/laws.rs",
@@ -501,142 +491,6 @@
         {
           "file": "rust/crates/geometry/src/measurement_step.rs",
           "function": "finite_pair",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c19_lost_end_same_id": {
-      "defect": "Accepts a successor with a different UUID byte.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/lost_end_step.rs",
-          "find": "        if a[i] != b[i] { return false; }\n",
-          "replace": "        if a[i] != b[i] { return true; }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/lost_end_step.rs",
-          "function": "same_id",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c19_lost_end_named_before": {
-      "defect": "Allows a loss chain to revisit an earlier successor.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/lost_end_step.rs",
-          "find": "        if same_id(&ids[i], next) { return true; }\n",
-          "replace": "        if same_id(&ids[i], next) { return false; }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/lost_end_step.rs",
-          "function": "named_before",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c19_lost_end_nibbles": {
-      "defect": "Uses the low digit twice.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/lost_end_step.rs",
-          "find": "    (byte / 16, byte % 16)\n",
-          "replace": "    (byte % 16, byte % 16)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/lost_end_step.rs",
-          "function": "nibbles",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c19_lost_end_hex_digit": {
-      "defect": "Starts hexadecimal letters at the wrong code point.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/lost_end_step.rs",
-          "find": "pub(crate) fn hex_digit(n: u8) -> u8 {\n    if n < 10 { 48 + n } else { 87 + n }\n",
-          "replace": "pub(crate) fn hex_digit(n: u8) -> u8 {\n    if n < 10 { 48 + n } else { 86 + n }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/lost_end_step.rs",
-          "function": "hex_digit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c19_lost_end_hex_byte": {
-      "defect": "Repeats the high digit in a stored identifier.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/lost_end_step.rs",
-          "find": "    (hex_digit(high), hex_digit(low))\n",
-          "replace": "    (hex_digit(high), hex_digit(high))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/lost_end_step.rs",
-          "function": "hex_byte",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c19_lost_end_same_end": {
-      "defect": "Takes evidence for another segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/lost_end_step.rs",
-          "find": "    segment && through == end\n",
-          "replace": "    through == end\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/lost_end_step.rs",
-          "function": "same_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c19_lost_end_birth": {
-      "defect": "Advances an empty successor past zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/lost_end_step.rs",
-          "find": "    if empty { Some((0, initial)) } else { fork }\n",
-          "replace": "    if empty { Some((1, initial)) } else { fork }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/lost_end_step.rs",
-          "function": "birth",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c19_lost_end_given_up_range": {
-      "defect": "Ignores a gap after the survivor.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/lost_end_step.rs",
-          "find": "    segment_end && follows\n",
-          "replace": "    segment_end\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/lost_end_step.rs",
-          "function": "given_up_range",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,9 +1,6 @@
 //! Composition laws for the decisions of votes, order plans, heads, roots, versions and receipts.
 
-use crate::{
-    admission_w41_step, cut_evidence_w41_step, recovery_w41_step, table_versions_w41_step, terminal_segments_w41_step,
-    write_retry_w41_step,
-};
+use crate::{admission_w41_step, cut_evidence_w41_step, table_versions_w41_step, write_retry_w41_step};
 use vstd::prelude::*;
 
 verus! {
@@ -28,22 +25,6 @@ fn a_receipt_without_a_plan_blocks_a_new_choice(proposed: u64) {
 proof fn a_repeated_order_keeps_its_first_plan<D>(first: Option<D>, second: Option<D>, third: Option<D>)
     ensures
         admission_w41_step::standing(Some(admission_w41_step::standing(Some(admission_w41_step::standing(None, first)), second)), third) == first,
-{
-}
-
-/// The entry of an ending and the proof of a root read a refusal alike: absence is an answer, and any other refusal stays one.
-proof fn only_absence_is_an_answer<T, E>(read: Result<T, E>, absent: bool)
-    requires read is Err,
-    ensures
-        terminal_segments_w41_step::shown(read, absent) == recovery_w41_step::proven(read, absent),
-        terminal_segments_w41_step::shown(read, absent) is Ok <==> absent,
-{
-}
-
-/// A walk that a failed read ended never says that the genesis is gone.
-proof fn a_failed_read_is_not_told_as_a_missing_genesis<E>(failed: bool, error: E, missing: E)
-    requires error != missing,
-    ensures recovery_w41_step::ends_walk(failed, error, missing) == missing <==> !failed,
 {
 }
 

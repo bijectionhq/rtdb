@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{seal_preparations_step, decoded_cache_step, geodesy_step, layout_step, outcome_step, spatial_step};
+use crate::{decoded_cache_step, geodesy_step, layout_step, outcome_step, spatial_step};
 use vstd::prelude::*;
 
 verus! {
@@ -38,15 +38,6 @@ proof fn unlinking_undoes_linking(head: Option<usize>, tail: Option<usize>, node
 proof fn an_admitted_entry_stays_admitted_under_a_larger_limit(limit: usize, larger: usize, size: usize)
     requires limit <= larger, decoded_cache_step::fits(limit, size),
     ensures decoded_cache_step::fits(larger, size),
-{
-}
-
-/// Seals follow one another, so a later seal was never made over an earlier version.
-proof fn published_versions_follow_their_seals(earlier: u64, later: u64)
-    requires 0 < earlier < later,
-    ensures
-        seal_preparations_step::published(earlier)->Some_0 < seal_preparations_step::published(later)->Some_0,
-        seal_preparations_step::published(later)->Some_0 >= earlier,
 {
 }
 

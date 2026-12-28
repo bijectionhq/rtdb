@@ -2,7 +2,6 @@
   "summary": "Pure decisions for the application of a schema, the succession of an ended head, unborn receipts, the evidence of a page and the stored basis of a root.",
   "caller_sources": [
     "rust/crates/client-api/src/schema.rs",
-    "rust/crates/log/src/head_annex/succession.rs",
     "rust/crates/frame-evidence/src/unborn.rs",
     "rust/crates/client/src/evidence.rs",
     "rust/crates/fold-persisted/src/durable_roots/basis_codec.rs"
@@ -20,10 +19,6 @@
     "proof::schema_step::rest": "rust/crates/client-api/src/schema/schema_step.rs",
     "proof::schema_step::longer": "rust/crates/client-api/src/schema/schema_step.rs",
     "proof::schema_step::is_each_once": "rust/crates/client-api/src/schema/schema_step.rs",
-    "proof::succession_step::may_split": "rust/crates/log/src/head_annex/succession/succession_step.rs",
-    "proof::succession_step::count_byte": "rust/crates/log/src/head_annex/succession/succession_step.rs",
-    "proof::succession_step::tag_of": "rust/crates/log/src/head_annex/succession/succession_step.rs",
-    "proof::succession_step::told_by": "rust/crates/log/src/head_annex/succession/succession_step.rs",
     "proof::unborn_step::length_bytes": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
     "proof::unborn_step::length_of": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
     "proof::unborn_step::put": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
@@ -34,8 +29,6 @@
     "proof::basis_codec_step::stated_by": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
     "proof::laws::only_silence_ends_a_run": "verification/verus/w39_c09_steps/laws.rs",
     "proof::laws::a_pause_never_shrinks": "verification/verus/w39_c09_steps/laws.rs",
-    "proof::laws::a_succession_is_never_mistaken": "verification/verus/w39_c09_steps/laws.rs",
-    "proof::laws::an_admitted_split_is_counted_whole": "verification/verus/w39_c09_steps/laws.rs",
     "proof::laws::a_length_has_one_form": "verification/verus/w39_c09_steps/laws.rs",
     "proof::laws::a_basis_is_never_mistaken": "verification/verus/w39_c09_steps/laws.rs"
   },
@@ -121,74 +114,6 @@
         {
           "file": "rust/crates/client-api/src/schema/schema_step.rs",
           "function": "is_each_once",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c09_succession_may_split": {
-      "defect": "Admits a split that names one child twice.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/head_annex/succession/succession_step.rs",
-          "find": "    children >= 2 && children <= most && distinct == children\n",
-          "replace": "    children >= 2 && children <= most\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/head_annex/succession/succession_step.rs",
-          "function": "may_split",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c09_succession_count_byte": {
-      "defect": "Counts nothing.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/head_annex/succession/succession_step.rs",
-          "find": "    count as u8\n",
-          "replace": "    0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/head_annex/succession/succession_step.rs",
-          "function": "count_byte",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c09_succession_tag_of": {
-      "defect": "Writes a loss with a successor as one without.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/head_annex/succession/succession_step.rs",
-          "find": "        Told::LostTo => 3,\n    }\n}\n\n/// What a tag",
-          "replace": "        Told::LostTo => 2,\n    }\n}\n\n/// What a tag"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/head_annex/succession/succession_step.rs",
-          "function": "tag_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c09_succession_told_by": {
-      "defect": "Reads an unknown tag as no succession.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/head_annex/succession/succession_step.rs",
-          "find": "        _ => None,\n",
-          "replace": "        _ => Some(Told::Nothing),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/head_annex/succession/succession_step.rs",
-          "function": "told_by",
           "category": "postcondition not satisfied"
         }
       ]

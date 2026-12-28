@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/iam/src/key_home/key_home_w40_step.rs"]
 mod key_home_w40_step;
-#[path = "../../../rust/crates/local-log/src/site/site_w40_step.rs"]
+#[path = "../../../rust/crates/embedded/src/site/site_w40_step.rs"]
 mod site_w40_step;
 #[path = "../../../rust/crates/typed-model/src/read/series/series_w40_step.rs"]
 mod series_w40_step;

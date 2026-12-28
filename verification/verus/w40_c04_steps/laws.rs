@@ -1,6 +1,9 @@
 //! Composition laws for the decisions of registries, submissions, births, pages and refusals.
 
-use crate::{adapter_changes_w40_step, database_w40_step::{self, Failed}, durable_roots_w40_step, rank_windows_w40_step, refusal_w40_step, session_w40_step};
+use crate::{
+    adapter_changes_w40_step, database_w40_step::{self, Failed}, durable_roots_w40_step, rank_windows_w40_step,
+    session_w40_step,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -52,13 +55,6 @@ proof fn a_page_with_room_stays_within_its_limit(held: usize, limit: usize)
         held <= limit,
         !adapter_changes_w40_step::full(held, limit),
     ensures held + 1 <= limit,
-{
-}
-
-/// The refusal of a head is its end only where nothing says that the end is damaged.
-proof fn an_end_is_told_only_undamaged<E>(damage: Option<E>, end: E)
-    requires damage is Some ==> damage->Some_0 != end,
-    ensures refusal_w40_step::heard(damage, end) == end <==> damage is None,
 {
 }
 

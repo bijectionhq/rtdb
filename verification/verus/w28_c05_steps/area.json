@@ -4,7 +4,6 @@
     "rust/crates/changes/src/changes/page.rs",
     "rust/crates/value/src/error/remedy.rs",
     "rust/crates/flight-sql/src/actions.rs",
-    "rust/crates/log/src/limits.rs",
     "rust/crates/fold-persisted/src/read/partition_share.rs"
   ],
   "flags": [
@@ -40,21 +39,12 @@
     "proof::action_step::option_facts": "rust/crates/flight-sql/src/action_step.rs",
     "proof::action_step::may_close": "rust/crates/flight-sql/src/action_step.rs",
     "proof::action_step::is_update": "rust/crates/flight-sql/src/action_step.rs",
-    "proof::roll_lead_step::quarter_seconds": "rust/crates/log/src/roll_lead_step.rs",
-    "proof::roll_lead_step::left_seconds": "rust/crates/log/src/roll_lead_step.rs",
-    "proof::roll_lead_step::left_nanos": "rust/crates/log/src/roll_lead_step.rs",
-    "proof::roll_lead_step::quarter_nanos": "rust/crates/log/src/roll_lead_step.rs",
-    "proof::roll_lead_step::quarter": "rust/crates/log/src/roll_lead_step.rs",
-    "proof::roll_lead_step::is_shorter": "rust/crates/log/src/roll_lead_step.rs",
-    "proof::roll_lead_step::shorter": "rust/crates/log/src/roll_lead_step.rs",
-    "proof::roll_lead_step::lead": "rust/crates/log/src/roll_lead_step.rs",
     "proof::share::PartitionShare::of_table": "rust/crates/fold-persisted/src/read/partition_share/share.rs",
     "proof::laws::a_fresh_put_counts_no_image": "verification/verus/w28_c05_steps/laws.rs",
     "proof::laws::a_shown_put_counts_one_image": "verification/verus/w28_c05_steps/laws.rs",
     "proof::laws::a_delete_states_nothing": "verification/verus/w28_c05_steps/laws.rs",
     "proof::laws::a_written_remedy_is_read_again": "verification/verus/w28_c05_steps/laws.rs",
-    "proof::laws::an_envelope_costs_no_less_than_a_reply": "verification/verus/w28_c05_steps/laws.rs",
-    "proof::laws::a_length_has_one_normal_span": "verification/verus/w28_c05_steps/laws.rs"
+    "proof::laws::an_envelope_costs_no_less_than_a_reply": "verification/verus/w28_c05_steps/laws.rs"
   },
   "controls": {
     "w28_c05_evidence_erase_names_row": {
@@ -478,142 +468,6 @@
         {
           "file": "rust/crates/flight-sql/src/action_step.rs",
           "function": "is_update",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c05_lead_quarter_seconds": {
-      "defect": "Takes the whole seconds for a quarter.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/roll_lead_step.rs",
-          "find": "    seconds / 4\n",
-          "replace": "    seconds\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/roll_lead_step.rs",
-          "function": "quarter_seconds",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c05_lead_left_seconds": {
-      "defect": "Loses the seconds that make no quarter.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/roll_lead_step.rs",
-          "find": "    seconds % 4\n",
-          "replace": "    0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/roll_lead_step.rs",
-          "function": "left_seconds",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c05_lead_left_nanos": {
-      "defect": "Loses the seconds that are left.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/roll_lead_step.rs",
-          "find": "    left * 1_000_000_000 + nanos as u64\n",
-          "replace": "    nanos as u64\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/roll_lead_step.rs",
-          "function": "left_nanos",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c05_lead_quarter_nanos": {
-      "defect": "Takes an eighth for a quarter.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/roll_lead_step.rs",
-          "find": "(left_nanos(left, nanos) / 4) as u32",
-          "replace": "(left_nanos(left, nanos) / 8) as u32"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/roll_lead_step.rs",
-          "function": "quarter_nanos",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c05_lead_quarter": {
-      "defect": "Leaves the remaining seconds out of a quarter.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/roll_lead_step.rs",
-          "find": "quarter_nanos(left_seconds(span.0), span.1))\n",
-          "replace": "quarter_nanos(0, span.1))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/roll_lead_step.rs",
-          "function": "quarter",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c05_lead_is_shorter": {
-      "defect": "Compares the nanoseconds of different seconds.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/roll_lead_step.rs",
-          "find": "(one.0 == other.0 && one.1 < other.1)",
-          "replace": "one.1 < other.1"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/roll_lead_step.rs",
-          "function": "is_shorter",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c05_lead_shorter": {
-      "defect": "Takes the longer span.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/roll_lead_step.rs",
-          "find": "if is_shorter(other, one) { other } else { one }",
-          "replace": "if is_shorter(one, other) { other } else { one }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/roll_lead_step.rs",
-          "function": "shorter",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c05_lead_lead": {
-      "defect": "Rolls a short segment before its last quarter.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/roll_lead_step.rs",
-          "find": "    shorter(margin, quarter(lifetime))\n",
-          "replace": "    margin\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/roll_lead_step.rs",
-          "function": "lead",
           "category": "postcondition not satisfied"
         }
       ]

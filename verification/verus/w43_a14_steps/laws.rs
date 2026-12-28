@@ -1,17 +1,9 @@
 //! Evidence retained across recovery attempts and successive prefixes of a submission.
 
-use crate::ship_step::prior_unknown;
 use crate::sorts::{Ask, Sort, answered};
 use vstd::prelude::*;
 
 verus! {
-
-fn readback_preserves_write_doubt(prior: bool, write: bool, readback: bool) {
-    let after_write = prior_unknown(prior, write);
-    let after_read = prior_unknown(after_write, readback);
-    assert(after_read == (prior || write || readback));
-    assert(!readback ==> after_read == after_write);
-}
 
 spec fn witnessed(ops: Seq<Sort>, ask: Ask, end: int) -> bool {
     exists|i: int| 0 <= i < end && answered(#[trigger] ops[i], ask)

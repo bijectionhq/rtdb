@@ -27,11 +27,7 @@ mod placement;
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
 
-#[path = "../../../rust/crates/log/src/segment_log/record_frame.rs"]
-mod record_frame;
 
-#[path = "../../../rust/crates/log/src/segment_log/charge.rs"]
-mod charge;
 
 #[path = "../../../rust/crates/tx/src/replay/birth.rs"]
 mod birth;

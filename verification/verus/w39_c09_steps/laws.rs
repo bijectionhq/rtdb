@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the production callers.
 
-use crate::{basis_codec_step, schema_step, succession_step, unborn_step};
+use crate::{basis_codec_step, schema_step, unborn_step};
 use vstd::prelude::*;
 
 verus! {
@@ -18,20 +18,6 @@ proof fn only_silence_ends_a_run(moved: bool, lost: u32, most: u32)
 proof fn a_pause_never_shrinks(pause: u64, longest: u64)
     requires pause <= longest,
     ensures pause <= schema_step::doubled(pause, longest) <= longest,
-{
-}
-
-/// No two kinds of succession share a tag.
-proof fn a_succession_is_never_mistaken(one: succession_step::Told, other: succession_step::Told)
-    requires succession_step::tag(one) == succession_step::tag(other),
-    ensures one == other,
-{
-}
-
-/// The children of a split that was admitted can be counted in one byte.
-proof fn an_admitted_split_is_counted_whole(children: usize, distinct: usize, most: usize)
-    requires succession_step::splits(children, distinct, most), most <= 255,
-    ensures (children as u8) as usize == children,
 {
 }
 

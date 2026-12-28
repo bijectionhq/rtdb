@@ -16,7 +16,6 @@
     "proof::path_step::decided": "rust/crates/restore-plan/src/path_step.rs",
     "proof::path_step::left": "rust/crates/restore-plan/src/path_step.rs",
     "proof::path_step::fit": "rust/crates/restore-plan/src/path_step.rs",
-    "proof::laws::a_restore_stands_above_every_position": "verification/verus/restore_path/laws.rs",
     "proof::laws::a_finished_restore_brings_no_erased_value_back": "verification/verus/restore_path/laws.rs",
     "proof::laws::a_given_up_restore_is_only_released": "verification/verus/restore_path/laws.rs"
   },
@@ -221,23 +220,6 @@
         {
           "file": "rust/crates/restore-plan/src/path_step.rs",
           "function": "fit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_position_is_given_again": {
-      "defect": "The head was read below a position that was given already.",
-      "mutate": [
-        {
-          "file": "verification/verus/restore_path/laws.rs",
-          "find": "given@.len() > 0 ==> given@.last() <= recorded,",
-          "replace": "given@.len() > 1 ==> given@.last() <= recorded,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/restore_path/laws.rs",
-          "function": "a_restore_stands_above_every_position",
           "category": "postcondition not satisfied"
         }
       ]

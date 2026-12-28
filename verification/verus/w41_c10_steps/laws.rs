@@ -2,7 +2,7 @@
 
 use crate::client_write_w41_step::is_versioned;
 use crate::gate::{Act, Caller, Owner, may_touch};
-use crate::{decision_w41_step, log_w41_step, movement_w41_step, state_w41_step, table_versions_w41_step};
+use crate::{decision_w41_step, movement_w41_step, state_w41_step, table_versions_w41_step};
 use vstd::prelude::*;
 
 verus! {
@@ -35,12 +35,6 @@ proof fn a_second_verification_changes_nothing<T>(recorded: bool, held: Option<T
         let once = decision_w41_step::held_after(recorded, held, verified);
         decision_w41_step::held_after(recorded, once, verified) == once
     }),
-{
-}
-
-/// A replay that never left its first decision is whole only where the segment holds no other.
-proof fn a_replay_that_stands_still_is_whole_only_without_decisions(first: u64, expected: u64)
-    ensures log_w41_step::whole(first, expected) <==> !log_w41_step::moved(first, expected),
 {
 }
 

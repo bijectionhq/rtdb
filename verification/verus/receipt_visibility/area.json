@@ -10,7 +10,6 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/session/src/visibility.rs",
     "rust/crates/fold-persisted/src/persisted/visible.rs",
     "rust/crates/fold-persisted/src/persisted/mod.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/cells.rs",
@@ -47,10 +46,6 @@
   ],
   "required_functions": {
     "proof::account::room": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
-    "proof::image_step::project_predecessor": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
-    "proof::image_step::image": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
-    "proof::image_step::drop_query": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
-    "proof::image_step::named_drop": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
     "proof::selected": "verification/verus/receipt_visibility/proof.rs",
     "proof::prefix_suffices": "verification/verus/receipt_visibility/proof.rs",
     "proof::exact_stop": "verification/verus/receipt_visibility/proof.rs",
@@ -232,40 +227,6 @@
     "proof::recorded::origin_sized": "rust/crates/tx/src/transact/recorded.rs"
   },
   "controls": {
-    "forget_readable_predecessor": {
-      "defect": "The last denied predecessor hides an earlier readable one.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
-          "find": "    *operation = deletion;\n    seen",
-          "replace": "    *operation = deletion;\n    false"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
-          "function": "project_predecessor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "denied_predecessor_keeps_body": {
-      "defect": "A denied predecessor discloses its operation.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
-          "find": "    *operation = deletion;",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
-          "function": "project_predecessor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "missing_namespace_has_presence_tag": {
       "defect": "The input to the receipt digest claims a namespace even when none was supplied.",
       "mutate": [
@@ -314,57 +275,6 @@
           "file": "verification/verus/receipt_visibility/proof.rs",
           "function": "namespace_frames_identify_the_namespace",
           "category": "assertion failed"
-        }
-      ]
-    },
-    "a_fresh_follower_skips_the_prior_write_search": {
-      "defect": "A labelled table ends the feed of a fresh follower even if it never held a visible row.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
-          "find": "if starts_empty { DropQuery::FindWrite } else { DropQuery::CheckBatch }",
-          "replace": "DropQuery::CheckBatch"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
-          "function": "drop_query",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_unnamed_batch_ends_the_feed": {
-      "defect": "A missing batch name is treated as an affirmative match.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
-          "find": "matches!(named, Some(true))",
-          "replace": "!matches!(named, Some(false))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
-          "function": "named_drop",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "hidden_put_exposes_body": {
-      "defect": "A put leaving the scope discloses its new body to the predecessor reader.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
-          "find": "Operation::Put(_) if visible => Image::Keep,",
-          "replace": "Operation::Put(_) if visible || predecessor => Image::Keep,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
-          "function": "image",
-          "category": "postcondition not satisfied"
         }
       ]
     },

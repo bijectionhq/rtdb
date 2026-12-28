@@ -22,11 +22,6 @@ pub mod coord {
 }
 pub use line::Lsn;
 
-// The serving token, down to the round and the replay that form it.
-#[path = "../../../rust/crates/log/src/ends.rs"]
-pub mod ends;
-#[path = "../../../rust/crates/log/src/segment_log/replay_order.rs"]
-mod replay_order;
 #[path = "../../../rust/crates/tx/src/replay/visit.rs"]
 mod visit;
 pub mod replay {
@@ -41,14 +36,7 @@ use recovery_cause::RecoveryCause;
 #[path = "../../../rust/crates/writer/src/pipeline/seat/mode.rs"]
 mod mode;
 
-#[path = "../../../rust/crates/log/src/seat/owed.rs"]
-mod owed;
-
-#[path = "../../../rust/crates/log/src/seat/owned.rs"]
-mod owned;
-
 pub mod seat {
-    pub use crate::{owed::NoneOwedNow, owned::HeadOwnedNow};
     pub(crate) use crate::mode::ServesNow;
 }
 

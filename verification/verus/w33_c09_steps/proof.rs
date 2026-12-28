@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/local-log/src/simulation/simulation_step.rs"]
-mod simulation_step;
 #[path = "../../../rust/crates/history/src/replication/replication_w33_step.rs"]
 mod replication_w33_step;
 #[path = "../../../rust/crates/cell-registers/src/records/routes/routes_w33_step.rs"]

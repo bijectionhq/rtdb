@@ -12,8 +12,6 @@ mod calendar {
 }
 #[path = "../../../rust/crates/storage-encoding/src/instant_text/iso_step.rs"]
 mod iso_step;
-#[path = "../../../rust/crates/log/src/parked_root/rewind_step.rs"]
-mod rewind_step;
 
 mod laws;
 

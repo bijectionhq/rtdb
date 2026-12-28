@@ -18,8 +18,6 @@
     "proof::prepared_w35_step::exact_route": "rust/crates/geometry/src/predicates/prepared/prepared_w35_step.rs",
     "proof::prepared_w35_step::padded": "rust/crates/geometry/src/predicates/prepared/prepared_w35_step.rs",
     "proof::prepared_w35_step::edge_rounding": "rust/crates/geometry/src/predicates/prepared/prepared_w35_step.rs",
-    "proof::refusal_w35_step::ground": "rust/crates/log/src/refusal/refusal_w35_step.rs",
-    "proof::refusal_w35_step::denied_operation": "rust/crates/log/src/refusal/refusal_w35_step.rs",
     "proof::lowering_w35_step::table_placement": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
     "proof::lowering_w35_step::names_place": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
     "proof::lowering_w35_step::valid_end": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
@@ -28,8 +26,6 @@
     "proof::query_w35_step::key_charge": "rust/crates/typed-model/src/query/query_w35_step.rs",
     "proof::query_w35_step::distinct_charge": "rust/crates/typed-model/src/query/query_w35_step.rs",
     "proof::due_w35_step::disposal_time": "rust/crates/fold-persisted/src/obligations/disposal_step.rs",
-    "proof::laws::a_denial_is_always_told": "verification/verus/w35_c06_steps/laws.rs",
-    "proof::laws::sound_evidence_is_never_judged_by_category": "verification/verus/w35_c06_steps/laws.rs",
     "proof::laws::a_placed_table_stays_placed": "verification/verus/w35_c06_steps/laws.rs",
     "proof::laws::an_open_row_ends_last": "verification/verus/w35_c06_steps/laws.rs",
     "proof::laws::a_charged_key_covers_its_shown_form": "verification/verus/w35_c06_steps/laws.rs",
@@ -101,40 +97,6 @@
         {
           "file": "rust/crates/geometry/src/predicates/prepared/prepared_w35_step.rs",
           "function": "edge_rounding",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w35_c06_refusal_ground": {
-      "defect": "Tells sound evidence by the category of its error.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_w35_step.rs",
-          "find": "if elsewhere { Ground::Elsewhere } else { Ground::Category },\n    }\n}\n\n/// The operation",
-          "replace": "Ground::Category,\n    }\n}\n\n/// The operation"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_w35_step.rs",
-          "function": "ground",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w35_c06_refusal_denied_operation": {
-      "defect": "Names the operation of the port in place of the stated one.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_w35_step.rs",
-          "find": "        Some(operation) => operation,\n",
-          "replace": "        Some(_) => making,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_w35_step.rs",
-          "function": "denied_operation",
           "category": "postcondition not satisfied"
         }
       ]

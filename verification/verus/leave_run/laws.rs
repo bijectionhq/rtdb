@@ -1,11 +1,11 @@
-//! A database leaves its source after a retry, a refusal or a hold that failed.
+//! A database leaves its source after a retry, a refusal or a settlement that failed.
 
 use crate::{contract::Next, leave_run::*};
 use vstd::prelude::*;
 
 verus! {
 
-/// **A retry of a fenced move ends with the fence that stands.** It weighs, holds and fences nothing.
+/// **A retry of a fenced move ends with the fence that stands.** It weighs, settles and fences nothing.
 fn a_retry_finds_its_own_fence<O, H, C, F>(cut: C) -> (out: Turn<O, H, C, F>)
     ensures out == ends::<O, H, C, F>(Ok(cut)),
 {
@@ -26,20 +26,20 @@ fn a_retired_move_is_never_fenced<O, H, C, F>(hot: bool, stance: Stance, head: H
     run.on(Told::Weighed { stance, head })
 }
 
-/// **The hold comes before the fence.** The first act on a head without objections is the hold of this pool.
-fn the_pool_is_held_first<O, H, C, F>(hot: bool, stance: Stance, head: H) -> (out: Turn<O, H, C, F>)
+/// **The settlement comes before the fence.** The first act on a parked head without objections settles what its writer left.
+fn a_parked_head_is_settled_first<O, H, C, F>(stance: Stance, head: H) -> (out: Turn<O, H, C, F>)
     requires free(stance),
-    ensures out == ask::<O, H, C, F>(Act::Hold(head), Stage::Holding { hot }),
+    ensures out == ask::<O, H, C, F>(Act::Settle(head), Stage::Settling),
 {
-    let run = LeaveRun { stage: Stage::Weighing { hot } };
+    let run = LeaveRun { stage: Stage::Weighing { hot: false } };
     run.on(Told::Weighed { stance, head })
 }
 
-/// **No fence without the hold.** A hold that failed ends the attempt, and the head stays with its writer.
-fn a_hold_that_failed_fences_nothing<O, H, C, F>(hot: bool, why: F) -> (out: Turn<O, H, C, F>)
+/// **No fence without the settlement.** A settlement that failed ends the attempt, and the head stays parked.
+fn a_settlement_that_failed_fences_nothing<O, H, C, F>(why: F) -> (out: Turn<O, H, C, F>)
     ensures stops(out),
 {
-    let run = LeaveRun { stage: Stage::Holding { hot } };
+    let run = LeaveRun { stage: Stage::Settling };
     run.on(Told::Failed(why))
 }
 

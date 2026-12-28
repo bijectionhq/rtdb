@@ -4,7 +4,7 @@
 mod taint_step;
 #[path = "../../../rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs"]
 mod asked_passes_step;
-#[path = "../../../rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs"]
+#[path = "../../../rust/crates/cell-custody/src/pools/served_watch/served_watch_step.rs"]
 mod served_watch_step;
 
 extern crate self as rtdb_store;

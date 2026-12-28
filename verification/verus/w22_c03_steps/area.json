@@ -3,8 +3,7 @@
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/staging/objects.rs",
     "rust/crates/wire/src/basis.rs",
-    "rust/crates/storage-encoding/src/instant_text.rs",
-    "rust/crates/log/src/parked_root.rs"
+    "rust/crates/storage-encoding/src/instant_text.rs"
   ],
   "flags": [
     "--edition",
@@ -49,7 +48,6 @@
     "proof::iso_step::full_year": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
     "proof::iso_step::time_of_day": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
     "proof::iso_step::shown_fraction": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
-    "proof::rewind_step::ends_rewind": "rust/crates/log/src/parked_root/rewind_step.rs",
     "proof::laws::an_enabled_step_stays_in_its_table": "verification/verus/w22_c03_steps/laws.rs",
     "proof::laws::a_wider_plan_costs_more": "verification/verus/w22_c03_steps/laws.rs",
     "proof::laws::a_basis_holds_what_has_a_text": "verification/verus/w22_c03_steps/laws.rs",
@@ -649,23 +647,6 @@
         {
           "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "function": "shown_fraction",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c03_rewind_ends_rewind": {
-      "defect": "Ends a rewind with a root that masks less.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/parked_root/rewind_step.rs",
-          "find": "    same_end && last_masking == through\n",
-          "replace": "    same_end\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/parked_root/rewind_step.rs",
-          "function": "ends_rewind",
           "category": "postcondition not satisfied"
         }
       ]

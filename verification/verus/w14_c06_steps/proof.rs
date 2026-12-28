@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/writer/src/recovery/recovery_step.rs"]
-mod recovery_step;
 #[path = "../../../rust/crates/writer/src/opener/opener_step.rs"]
 mod opener_step;
 #[path = "../../../rust/crates/series/src/series_buckets/bucket_step.rs"]

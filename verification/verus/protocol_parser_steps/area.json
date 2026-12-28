@@ -101,9 +101,6 @@
     "proof::flight_step::run_basis_valid": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::transaction_query_valid": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::partition_run_admitted": "rust/crates/flight-sql/src/flight_step.rs",
-    "proof::flight_step::read_filter_label_valid": "rust/crates/flight-sql/src/flight_step.rs",
-    "proof::flight_step::read_filter_set_valid": "rust/crates/flight-sql/src/flight_step.rs",
-    "proof::flight_step::read_filter_hex_segment_valid": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::cut_header_shape_valid": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::lower_hex_nibble": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::valid_time_headers_compatible": "rust/crates/flight-sql/src/flight_step.rs",
@@ -1543,13 +1540,13 @@
         }
       ]
     },
-    "flight_run_basis_allows_missing_digest": {
-      "defect": "Run basis validation accepts member scope without reader scope digest.",
+    "flight_run_basis_ignores_valid_at": {
+      "defect": "Run basis validation accepts a point time that did not parse.",
       "mutate": [
         {
           "file": "rust/crates/flight-sql/src/flight_step.rs",
-          "find": "        && (!has_read_filter || (read_filter_ok && has_reader_scope_digest))\n}",
-          "replace": "        && (!has_read_filter || read_filter_ok)\n}"
+          "find": "        && (!has_valid_at || valid_at_ok)\n}",
+          "replace": "}"
         }
       ],
       "expect": [
@@ -1565,8 +1562,8 @@
       "mutate": [
         {
           "file": "rust/crates/flight-sql/src/flight_step.rs",
-          "find": "    (!has_valid_at || valid_at_ok) && (!has_read_filter || read_filter_ok)\n}",
-          "replace": "    !has_read_filter || read_filter_ok\n}"
+          "find": "    (!has_valid_at || valid_at_ok)\n}",
+          "replace": "    true\n}"
         }
       ],
       "expect": [
@@ -1590,57 +1587,6 @@
         {
           "file": "rust/crates/flight-sql/src/flight_step.rs",
           "function": "partition_run_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "flight_scope_label_allows_empty": {
-      "defect": "Member scope label check allows zero-length label.",
-      "mutate": [
-        {
-          "file": "rust/crates/flight-sql/src/flight_step.rs",
-          "find": "    byte_len != 0 && byte_len <= MAX_SCOPE_LABEL_BYTES\n}",
-          "replace": "    byte_len <= MAX_SCOPE_LABEL_BYTES\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/flight-sql/src/flight_step.rs",
-          "function": "read_filter_label_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "flight_scope_set_allows_empty": {
-      "defect": "Member scope set check allows empty set.",
-      "mutate": [
-        {
-          "file": "rust/crates/flight-sql/src/flight_step.rs",
-          "find": "    len != 0 && len <= MAX_SCOPE_ENTRIES && all_labels_valid\n}",
-          "replace": "    len <= MAX_SCOPE_ENTRIES && all_labels_valid\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/flight-sql/src/flight_step.rs",
-          "function": "read_filter_set_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "flight_scope_hex_allows_odd_len": {
-      "defect": "Member scope hex check allows odd-length hex segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/flight-sql/src/flight_step.rs",
-          "find": "        && hex_len % 2 == 0\n        && all_lower_hex\n}",
-          "replace": "        && all_lower_hex\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/flight-sql/src/flight_step.rs",
-          "function": "read_filter_hex_segment_valid",
           "category": "postcondition not satisfied"
         }
       ]

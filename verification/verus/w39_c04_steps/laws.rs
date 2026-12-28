@@ -1,6 +1,6 @@
 //! Laws of the scalar keys, the pages of a series value, the origin of a root and the start after a loss.
 
-use crate::{capabilities_step, lost_end_w39_step, root_basis_step, scalar_key_step, series_w40_step as pages};
+use crate::{capabilities_step, scalar_key_step, series_w40_step as pages};
 use vstd::prelude::*;
 
 verus! {
@@ -82,28 +82,9 @@ fn a_complete_prefix_takes_no_more(page: usize, wanted: usize) -> (taken: usize)
     pages::taken(page, wanted, wanted)
 }
 
-/// No root stands on a checkpoint of its own log and of its parent's at once.
-proof fn a_root_has_one_origin<T>(origin: root_basis_step::Origin<T>)
-    ensures root_basis_step::own_of(origin) is None || root_basis_step::parent_of(origin) is None,
-{
-}
-
-/// The birth of a child stands at position zero of its own log, whatever it inherits.
-proof fn a_fork_is_born_at_zero<C>(parent: (u64, C), empty: C)
-    ensures root_basis_step::cut_of(root_basis_step::own_of(root_basis_step::Origin::Fork(parent)), empty) == (0u64, empty),
-{
-}
-
 /// The comma that joins the names of a header stands in no name.
 proof fn the_separator_is_in_no_name()
     ensures !capabilities_step::lawful(44),
-{
-}
-
-/// A successor that starts on another database keeps no position of the lost log.
-proof fn a_foreign_start_keeps_nothing(own: bool, position: u64)
-    requires !lost_end_w39_step::of_lost(Some(own)),
-    ensures lost_end_w39_step::kept(own, position) == 0,
 {
 }
 

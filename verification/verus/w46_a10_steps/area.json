@@ -59,8 +59,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/statistics_w46_step.rs",
-          "find": "left.saturating_add(right)",
-          "replace": "left"
+          "find": "{ i64::MAX } else { left + right }",
+          "replace": "{ i64::MAX } else { left }"
         }
       ],
       "expect": [

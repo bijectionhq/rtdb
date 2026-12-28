@@ -1,28 +1,9 @@
 // What a cleared decision can tell its caller (spec/trust.allium `DecisionScopeSupport`).
 
-use crate::support::*;
-use crate::tag_step::named as label_named;
 use crate::places::*;
-use crate::reach::{Reader, admits, narrowed, reach};
 use vstd::prelude::*;
 
 verus! {
-
-/// Membership in a subset implies membership in its parent.
-/// A successful narrowing cannot make a hidden winner readable, even when its label is empty.
-pub fn narrowing_reveals_no_row(
-    reader: Reader, governed: bool, least: Option<usize>, subset: bool,
-    label: Option<usize>, requested: bool, held: bool,
-)
-    requires subset && requested ==> held,
-{
-    let decision = narrowed(reader, label_named(least), subset);
-    let valid = label_named(label);
-    let before = admits(reach(reader, governed), valid, held);
-    let after = admits(reach(Reader::ByLabel, governed), valid, requested);
-    assert(decision is Granted && after ==> before);
-    assert(governed && after ==> (label matches Some(len) && len > 0));
-}
 
 /// A row that an observation can match. Its key is its place and its id.
 pub struct Matched<L, I> {
@@ -65,26 +46,6 @@ pub(crate) fn a_request_says_truly<L, I, Wrote: Fn(&L, &I) -> bool>(
         }
     }
     assert(says_truly(row, written, by_place, closed, places@, writes));
-}
-
-/// A cleared decision matches only rows that its caller reads and rows at keys that its request writes.
-pub fn a_cleared_decision_tells_of_no_other_row<L, I>(
-    written: bool, by_place: bool, closed: bool, whole: bool, readable: bool, Ghost(row): Ghost<Matched<L, I>>,
-    Ghost(places): Ghost<Seq<L>>, Ghost(reads): Ghost<Set<L>>, Ghost(writes): Ghost<Set<(L, I)>>,
-)
-    requires
-        says_truly(row, written, by_place, closed, places, writes),
-        readable ==> forall|place: L| #[trigger] places.contains(place) ==> reads.contains(place),
-{
-    let out = supported(basis(written, by_place, closed), whole, readable);
-    assert(out ==> whole || writes.contains((row.place, row.id)) || (row.label matches Some(label) && reads.contains(label)));
-}
-
-/// A caller who reads every place that it names decides over them, whatever else it writes.
-pub fn a_reader_of_its_places_is_cleared(written: bool, whole: bool)
-{
-    let out = supported(basis(written, true, true), whole, true);
-    assert(out);
 }
 
 }

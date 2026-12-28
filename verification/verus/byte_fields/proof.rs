@@ -16,11 +16,7 @@ mod prefix;
 #[path = "../../../rust/crates/domain/src/publication/header.rs"]
 mod header;
 
-#[path = "../../../rust/crates/log/src/head_annex/optional.rs"]
-mod optional;
 
-#[path = "../../../rust/crates/log/src/held_votes/entry.rs"]
-mod entry;
 
 mod laws;
 

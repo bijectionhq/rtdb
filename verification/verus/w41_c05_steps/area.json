@@ -2,7 +2,6 @@
   "summary": "Pure decisions for the heads that a hold settles and reads, carried restore markers, hashed label lengths, scans of member advertisements, key home counters, index routers and named versions.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/erasure/hold.rs",
-    "rust/crates/log/src/sealed_frame.rs",
     "rust/crates/storage-encoding/src/zone_label.rs",
     "rust/crates/cell-registers/src/records.rs",
     "rust/crates/host/src/meters/key_home.rs",
@@ -18,8 +17,6 @@
   "required_functions": {
     "proof::hold_w41_step::settles_alone": "rust/crates/writer/src/pipeline/erasure/hold/hold_w41_step.rs",
     "proof::hold_w41_step::is_read": "rust/crates/writer/src/pipeline/erasure/hold/hold_w41_step.rs",
-    "proof::sealed_frame_w41_step::covers_marker": "rust/crates/log/src/sealed_frame/sealed_frame_w41_step.rs",
-    "proof::sealed_frame_w41_step::marker_depth": "rust/crates/log/src/sealed_frame/sealed_frame_w41_step.rs",
     "proof::zone_label_w41_step::hashed_length": "rust/crates/storage-encoding/src/zone_label/zone_label_w41_step.rs",
     "proof::records_w41_step::overfills": "rust/crates/cell-registers/src/records/records_w41_step.rs",
     "proof::records_w41_step::known_is_next": "rust/crates/cell-registers/src/records/records_w41_step.rs",
@@ -28,7 +25,6 @@
     "proof::index_derive_w41_step::serves": "rust/crates/tx/src/index_derive/index_derive_w41_step.rs",
     "proof::index_derive_w41_step::is_named": "rust/crates/tx/src/index_derive/index_derive_w41_step.rs",
     "proof::laws::a_head_is_settled_alone_or_read": "verification/verus/w41_c05_steps/laws.rs",
-    "proof::laws::an_admitted_path_is_short": "verification/verus/w41_c05_steps/laws.rs",
     "proof::laws::the_listed_members_keep_half_of_the_reads": "verification/verus/w41_c05_steps/laws.rs",
     "proof::laws::an_erase_leaves_the_next_version": "verification/verus/w41_c05_steps/laws.rs"
   },
@@ -80,40 +76,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_w41_step.rs",
           "function": "is_read",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c05-sealed-frame-covers-marker": {
-      "defect": "Takes a seal whose batch does not hold the marker.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/sealed_frame/sealed_frame_w41_step.rs",
-          "find": "    well_formed && holds\n",
-          "replace": "    well_formed || holds\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/sealed_frame/sealed_frame_w41_step.rs",
-          "function": "covers_marker",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c05-sealed-frame-marker-depth": {
-      "defect": "Takes a path that is one hash deeper than any commitment tree.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/sealed_frame/sealed_frame_w41_step.rs",
-          "find": "if count <= 64 { Some",
-          "replace": "if count <= 65 { Some"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/sealed_frame/sealed_frame_w41_step.rs",
-          "function": "marker_depth",
           "category": "postcondition not satisfied"
         }
       ]
@@ -242,23 +204,6 @@
         {
           "file": "verification/verus/w41_c05_steps/laws.rs",
           "function": "a_head_is_settled_alone_or_read",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c05-laws-an-admitted-path-is-short": {
-      "defect": "Takes 33 bytes for each hash.",
-      "mutate": [
-        {
-          "file": "verification/verus/w41_c05_steps/laws.rs",
-          "find": "Some(depth) => depth * 32,",
-          "replace": "Some(depth) => depth * 33,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w41_c05_steps/laws.rs",
-          "function": "an_admitted_path_is_short",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,6 +1,5 @@
 //! Consistency of segment selection and the two kinds of codec fallback.
 
-use crate::database_scope_w31_step::{hot_identity, names_segment};
 use crate::lib_w42_step as tags;
 use vstd::prelude::*;
 
@@ -13,24 +12,6 @@ fn inherited_reservation(base: u64, position: Option<u64>) {
         None => false,
     };
     assert(inherited <==> position is Some && position->Some_0 < base);
-}
-
-/// A reservation on an authenticated open head belongs to the segment of its genesis.
-fn reservation_names_genesis(log: bool, genesis: u128, segment: u128, writer: bool, asked: u128) {
-    let reserved = names_segment(Some(segment), asked);
-    let accepted = hot_identity(log, genesis, segment, writer);
-    let named = hot_identity(log, genesis, asked, writer);
-    assert(reserved && accepted ==> asked == genesis && named);
-}
-
-/// Changing the segment under an accepted head invalidates both its identity and the old reservation probe.
-fn another_segment_loses_both_checks(genesis: u128, current: u128, other: u128)
-    requires current != other,
-{
-    let accepted = hot_identity(true, genesis, current, true);
-    let changed = hot_identity(true, genesis, other, true);
-    let reserved = names_segment(Some(other), current);
-    assert(accepted ==> !changed && !reserved);
 }
 /// A single variant needs no wildcard on values but must reject every other tag byte.
 proof fn one_variant_leaves_unused_tags(count: usize)

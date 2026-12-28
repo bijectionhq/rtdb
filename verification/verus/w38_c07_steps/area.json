@@ -1,7 +1,6 @@
 {
   "summary": "Pure decisions for the end of a served segment, the envelope that is held of a pool, and the disposal that an ended database owes.",
   "caller_sources": [
-    "rust/crates/served/src/served/ledger/tail_end.rs",
     "rust/crates/domain/src/pool.rs",
     "rust/crates/reclaim/src/due.rs"
   ],
@@ -13,71 +12,15 @@
     "silent"
   ],
   "required_functions": {
-    "proof::tail_end_step::names_served": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
-    "proof::tail_end_step::covers": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
-    "proof::tail_end_step::loss_source": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
     "proof::pool_w38_step::retention": "rust/crates/domain/src/pool/pool_w38_step.rs",
     "proof::pool_w38_step::room": "rust/crates/domain/src/pool/pool_w38_step.rs",
     "proof::due_step::undisposed": "rust/crates/reclaim/src/due/due_step.rs",
-    "proof::laws::a_record_ends_one_segment": "verification/verus/w38_c07_steps/laws.rs",
-    "proof::laws::a_kept_claim_keeps_the_earlier_ones": "verification/verus/w38_c07_steps/laws.rs",
     "proof::laws::another_pool_replaces_nothing": "verification/verus/w38_c07_steps/laws.rs",
     "proof::laws::a_second_offer_changes_nothing": "verification/verus/w38_c07_steps/laws.rs",
     "proof::laws::an_old_summary_gives_no_room": "verification/verus/w38_c07_steps/laws.rs",
     "proof::laws::only_an_ended_database_that_remains_is_disposed": "verification/verus/w38_c07_steps/laws.rs"
   },
   "controls": {
-    "w38_c07_tail_names_served": {
-      "defect": "Takes the end of another segment for that of the served one.",
-      "mutate": [
-        {
-          "file": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
-          "find": "    named == served\n}\n\n/// Whether an end",
-          "replace": "    true\n}\n\n/// Whether an end"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
-          "function": "names_served",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w38_c07_tail_covers": {
-      "defect": "Leaves the claim at the very end open.",
-      "mutate": [
-        {
-          "file": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
-          "find": "pub(super) fn covers(claim: u64, end: u64) -> bool {\n    claim <= end\n",
-          "replace": "pub(super) fn covers(claim: u64, end: u64) -> bool {\n    claim < end\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
-          "function": "covers",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w38_c07_tail_loss_source": {
-      "defect": "Treats a committed checkpoint as a seal of the predecessor.",
-      "mutate": [
-        {
-          "file": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
-          "find": "        Some((true, cp)) => LossSource::InspectSeal(cp),\n        Some((false, _)) | None => LossSource::Walk,",
-          "replace": "        Some((_, cp)) => LossSource::InspectSeal(cp),\n        None => LossSource::Walk,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
-          "function": "loss_source",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w38_c07_pool_retention": {
       "defect": "Lets a late answer put an older envelope back.",
       "mutate": [

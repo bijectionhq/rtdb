@@ -167,8 +167,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/error/anomaly.rs",
-          "find": "self.context.insert(key.to_owned(), value);",
-          "replace": "self.context.insert(String::new(), value);"
+          "find": "let name = key.to_owned();",
+          "replace": "let name = String::new();"
         }
       ],
       "expect": [
@@ -354,8 +354,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/error/report.rs",
-          "find": "let held = self.diagnostics.busy_code.take();",
-          "replace": "self.diagnostics.prior_use_unknown = false;\n        let held = self.diagnostics.busy_code.take();"
+          "find": "let held = self.diagnostics.take_busy_code();",
+          "replace": "self.diagnostics.prior_use_unknown = false;\n        let held = self.diagnostics.take_busy_code();"
         }
       ],
       "expect": [
@@ -541,8 +541,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/error/policy.rs",
-          "find": "self.diagnostics.retry_after = Some(retry_after);",
-          "replace": "self.diagnostics.retry_after = None;"
+          "find": "        self.diagnostics.set_retry_after(retry_after);\n",
+          "replace": ""
         }
       ],
       "expect": [
@@ -558,7 +558,7 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/error/policy.rs",
-          "find": "self.diagnostics.retry_after\n    }",
+          "find": "self.diagnostics.retry_after()\n    }",
           "replace": "None\n    }"
         }
       ],

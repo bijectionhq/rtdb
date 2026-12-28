@@ -31,8 +31,6 @@ mod yearly_step;
 mod jwt_step;
 #[path = "../../../rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs"]
 mod rounds_step;
-#[path = "../../../rust/crates/cell-custody/src/logkeeper_logs/settling.rs"]
-mod settling;
 
 
 mod laws;

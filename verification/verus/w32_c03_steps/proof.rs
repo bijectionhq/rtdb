@@ -8,7 +8,7 @@ mod record_field;
 mod database;
 pub mod coord { pub use crate::database::Version; }
 
-#[path = "../../../rust/crates/frame-evidence/src/decision_log_step.rs"]
+#[path = "../../../rust/crates/embedded/src/decision_log_step.rs"]
 mod decision_log_step;
 
 mod laws;

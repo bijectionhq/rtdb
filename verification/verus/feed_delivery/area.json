@@ -10,7 +10,6 @@
     "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",
     "rust/crates/adapter-feeds/src/feeds/feed.rs",
     "rust/crates/adapter-feeds/src/retained_batches.rs",
-    "rust/crates/session/src/visibility.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/seek.rs",
     "rust/crates/fold-persisted/src/history/address_history.rs",
     "rust/crates/fold-persisted/src/history/named_line.rs",
@@ -26,10 +25,6 @@
     "proof::signed_line::started": "rust/crates/fold-persisted/src/history/signed_line.rs",
     "proof::page_end::group_step": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
     "proof::page_end::before_stop": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
-    "proof::page_step::in_page": "rust/crates/session/src/visibility/page_step.rs",
-    "proof::page_step::erase_at": "rust/crates/session/src/visibility/page_step.rs",
-    "proof::page_step::resume_at": "rust/crates/session/src/visibility/page_step.rs",
-    "proof::laws::scoped_resume_excludes_the_last_group": "verification/verus/feed_delivery/laws.rs",
     "proof::page_end::await_progress": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
     "proof::laws::an_admitted_page_reads_to_the_interval_end": "verification/verus/feed_delivery/laws.rs",
     "proof::page_end::page_bound": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
@@ -507,45 +502,6 @@
         {
           "file": "rust/crates/adapter-feeds/src/feeds/line_point.rs",
           "function": "recorded_version",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "scoped_erase_at_end_ignored": {
-      "defect": "An erase on the projected upper bound is passed in either order.",
-      "mutate": [{"file": "rust/crates/session/src/visibility/page_step.rs", "find": "if projected > upper { return ScopedErase::Beyond; }", "replace": "if projected >= upper { return ScopedErase::Beyond; }"}],
-      "expect": [{"file": "rust/crates/session/src/visibility/page_step.rs", "function": "erase_at", "category": "postcondition not satisfied"}]
-    },
-    "scoped_floor_included": {
-      "defect": "A projected page includes a batch at the raw retention floor.",
-      "mutate": [
-        {
-          "file": "rust/crates/session/src/visibility/page_step.rs",
-          "find": "raw > floor && projected > after",
-          "replace": "raw >= floor && projected > after"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/session/src/visibility/page_step.rs",
-          "function": "in_page",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "descending_repeats_group": {
-      "defect": "A descending page includes the last group again.",
-      "mutate": [
-        {
-          "file": "rust/crates/session/src/visibility/page_step.rs",
-          "find": "if descending && last > 0 { last - 1 } else { last }",
-          "replace": "last"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/session/src/visibility/page_step.rs",
-          "function": "resume_at",
           "category": "postcondition not satisfied"
         }
       ]

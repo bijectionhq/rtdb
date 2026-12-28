@@ -31,8 +31,6 @@ pub mod logical {
 
 #[path = "../../../rust/crates/adapter-api/src/evidence/reply_step.rs"]
 mod reply_step;
-#[path = "../../../rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs"]
-mod scope_filter_step;
 #[path = "../../../rust/crates/index-witness/src/footprint/footprint_step.rs"]
 mod footprint_step;
 #[path = "../../../rust/crates/plan/src/rules/equalities/equality_step.rs"]

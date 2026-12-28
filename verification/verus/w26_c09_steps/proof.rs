@@ -8,8 +8,6 @@ mod errors_step;
 mod plaintext_hold_step;
 #[path = "../../../rust/crates/text/src/score/counts.rs"]
 mod counts;
-#[path = "../../../rust/crates/log/src/segment_log/sealed_step.rs"]
-mod sealed_step;
 #[path = "../../../rust/crates/text-epochs/src/epochs/sources_step.rs"]
 mod sources_step;
 

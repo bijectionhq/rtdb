@@ -1,9 +1,6 @@
 //! Composition laws for the decisions used by the production callers.
 
-use crate::{
-    join_spill_step, lineage_secrets_step, pool_reads_step, refusal_step, selection_step, selection_step::Connective,
-    word::Word,
-};
+use crate::{join_spill_step, lineage_secrets_step, pool_reads_step, selection_step, selection_step::Connective};
 use vstd::prelude::*;
 
 verus! {
@@ -14,14 +11,6 @@ proof fn a_smaller_batch_charges_no_more(parts: usize, list: usize, fewer: usize
     ensures join_spill_step::dealt(parts, list, fewer, row) <= join_spill_step::dealt(parts, list, rows, row),
 {
     assert(fewer * row <= rows * row) by (nonlinear_arith) requires fewer <= rows, row >= 0;
-}
-
-/// A database that is lost says so, whatever else a code says of it.
-proof fn a_lost_database_says_lost(retired: bool, ended: bool, damaged: bool)
-    ensures
-        refusal_step::coded(true, retired, ended, damaged) is Lost,
-        refusal_step::coded(false, false, false, false) == Word::NotKnown,
-{
 }
 
 /// Only AND and OR tell unknown from false. A predicate, and a conjunct of one, do not.

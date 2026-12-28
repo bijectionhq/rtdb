@@ -5,7 +5,6 @@ use crate::head_evidence_w33_step::bound_as;
 use crate::merge_w33_step::{parts_erases, predecessors};
 use crate::replication_w33_step::{Advance, advanced, requested, retention_of, stands};
 use crate::routes_w33_step::rests_at;
-use crate::simulation_step::published;
 use vstd::prelude::*;
 
 verus! {
@@ -67,12 +66,6 @@ proof fn an_own_name_ignores_the_loss(one: bool, other: bool)
 /// No merge that prunes resolves predecessors, and each one notes its erases.
 proof fn a_pruning_merge_notes_and_never_resolves(paired: bool, dated: bool)
     ensures parts_erases(dated, true), !predecessors(paired, true),
-{
-}
-
-/// A disk without a file holds no database.
-proof fn an_empty_disk_holds_nothing(creating: bool)
-    ensures !published(0, creating),
 {
 }
 

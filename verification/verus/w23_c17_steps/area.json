@@ -3,8 +3,6 @@
   "caller_sources": [
     "rust/crates/query-operators/src/result.rs",
     "rust/crates/cell-ingress/src/ingress.rs",
-    "rust/crates/log/src/head_annex/standing.rs",
-    "rust/crates/log/src/head_annex.rs",
     "rust/crates/plan/src/allocation.rs"
   ],
   "flags": [
@@ -33,14 +31,6 @@
     "proof::ingress_step::offer_result": "rust/crates/cell-ingress/src/ingress_step.rs",
     "proof::ingress_step::label_separator": "rust/crates/cell-ingress/src/ingress_step.rs",
     "proof::ingress_step::label_end": "rust/crates/cell-ingress/src/ingress_step.rs",
-    "proof::head_annex_step::standing_payload": "rust/crates/log/src/head_annex_step.rs",
-    "proof::laws::tagged_standing_round_trip": "verification/verus/w23_c17_steps/laws.rs",
-    "proof::head_annex_step::namespace_bytes": "rust/crates/log/src/head_annex_step.rs",
-    "proof::head_annex_step::append_tag": "rust/crates/log/src/head_annex_step.rs",
-    "proof::head_annex_step::read_tag": "rust/crates/log/src/head_annex_step.rs",
-    "proof::head_annex_step::first_difference": "rust/crates/log/src/head_annex_step.rs",
-    "proof::head_annex_step::namespace_before": "rust/crates/log/src/head_annex_step.rs",
-    "proof::head_annex_step::selects": "rust/crates/log/src/head_annex_step.rs",
     "proof::allocation_step::expanded_bytes": "rust/crates/plan/src/allocation_step.rs",
     "proof::allocation_step::owned_bytes": "rust/crates/plan/src/allocation_step.rs",
     "proof::allocation_step::point_bytes": "rust/crates/plan/src/allocation_step.rs",
@@ -53,9 +43,7 @@
     "proof::laws::settling_a_smaller_field_keeps_the_projection": "verification/verus/w23_c17_steps/laws.rs",
     "proof::laws::a_relayout_charges_only_the_source_buffers_it_keeps": "verification/verus/w23_c17_steps/laws.rs",
     "proof::laws::releasing_a_permit_removes_only_the_last_pool_entry": "verification/verus/w23_c17_steps/laws.rs",
-    "proof::laws::a_closed_node_has_no_reply": "verification/verus/w23_c17_steps/laws.rs",
-    "proof::laws::append_tags_round_trip": "verification/verus/w23_c17_steps/laws.rs",
-    "proof::laws::accepted_append_tags_are_canonical": "verification/verus/w23_c17_steps/laws.rs"
+    "proof::laws::a_closed_node_has_no_reply": "verification/verus/w23_c17_steps/laws.rs"
   },
   "controls": {
     "result_conformance_drops_owner": {
@@ -210,101 +198,6 @@
         {
           "file": "rust/crates/cell-ingress/src/ingress_step.rs",
           "function": "label_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c17_head_annex_append_tag": {
-      "defect": "Reverses the neutral append tag.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/head_annex_step.rs",
-          "find": "    if present { 1 } else { 0 }\n",
-          "replace": "    if present { 0 } else { 1 }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/head_annex_step.rs",
-          "function": "append_tag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c17_head_annex_read_tag": {
-      "defect": "Reads an append as absent.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/head_annex_step.rs",
-          "find": "        1 => Some(true),\n",
-          "replace": "        1 => Some(false),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/head_annex_step.rs",
-          "function": "read_tag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c17_head_annex_first_difference": {
-      "defect": "Reports a difference at the start of equal namespaces.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/head_annex_step.rs",
-          "find": "    at\n",
-          "replace": "    0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/head_annex_step.rs",
-          "function": "first_difference",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c17_head_annex_namespace_before": {
-      "defect": "Accepts descending namespace keys.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/head_annex_step.rs",
-          "find": "    at < 32 && left[at] < right[at]\n",
-          "replace": "    at < 32 && left[at] > right[at]\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/head_annex_step.rs",
-          "function": "namespace_before",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c17_standing_body": {
-      "defect": "A wrong tag is mistaken for the default standing.",
-      "mutate": [{"file":"rust/crates/log/src/head_annex_step.rs","find":"if equal { Some(Some(body)) } else { None }","replace":"if equal { Some(Some(body)) } else { Some(None) }"}],
-      "expect": [{"file":"rust/crates/log/src/head_annex_step.rs","function":"standing_payload","category":"postcondition not satisfied"}]
-    },
-    "w23_c17_head_annex_namespace_bytes": {
-      "defect": "Namespaces that reach past the annex are accepted.",
-      "mutate": [{"file":"rust/crates/log/src/head_annex_step.rs","find":"if bytes > available { None }","replace":"if count as usize > available { None }"}],
-      "expect": [{"file":"rust/crates/log/src/head_annex_step.rs","function":"namespace_bytes","category":"postcondition not satisfied"}]
-    },
-    "w23_c17_head_annex_selects": {
-      "defect": "Returns a digest of a different control kind.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/head_annex_step.rs",
-          "find": "    stored == requested\n",
-          "replace": "    stored != requested\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/head_annex_step.rs",
-          "function": "selects",
           "category": "postcondition not satisfied"
         }
       ]

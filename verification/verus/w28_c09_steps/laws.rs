@@ -1,8 +1,6 @@
 //! Composition laws for the decisions used by the five production callers.
 
-use crate::{
-    allocation_step, assembly_page_step, contract_step, due_commit_step, due_commit_step::Owed, unread_cell_step,
-};
+use crate::{allocation_step, assembly_page_step, due_commit_step, due_commit_step::Owed, unread_cell_step};
 use vstd::prelude::*;
 
 verus! {
@@ -59,22 +57,6 @@ proof fn a_purpose_without_a_timer_has_no_deadline(owed: Owed)
 /// A row that does not need its document is judged as one that was read whole.
 proof fn a_mark_that_is_not_needed_refuses_nothing(mark: Option<int>)
     ensures unread_cell_step::read_with::<int, int>(unread_cell_step::kept_mark(mark, false)) is Whole,
-{
-}
-
-/// After a version is replaced, a put that names it changes nothing.
-proof fn a_replaced_version_never_lands_again(old: usize, new: usize, other: usize)
-    requires old != new,
-    ensures ({
-        let held = contract_step::holds_after(Some(old), Some(old), new);
-        contract_step::holds_after(held, Some(old), other) == held
-    }),
-{
-}
-
-/// A caller that knows the version which it just put is told of no change.
-proof fn a_writer_finds_its_own_put(held: Option<usize>, written: usize)
-    ensures contract_step::found_since(contract_step::holds_after(held, held, written), Some(written)) is Unchanged,
 {
 }
 

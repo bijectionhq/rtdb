@@ -1,29 +1,11 @@
 //! Consequences of combining the source, control, custody and posting decisions.
 
-use crate::{ArchiveError, archive::Refusal, ended_w42_step, seat_w42_step, address_history_w42_step::{pruning, Prune}, scoped_head_w32_step::{same_database, source_matches}, seal_preparations_step::same_bytes};
+use crate::{
+    ArchiveError, archive::Refusal, ended_w42_step, seat_w42_step, address_history_w42_step::{pruning, Prune},
+};
 use vstd::prelude::*;
 
 verus! {
-
-/// When a stored observation passes both checks, it has the right database, register and key.
-fn stored_observation_is_bound(same_log: bool, scoped: bool, owner: bool, same_key: bool) {
-    let database = same_database(Some(same_log));
-    let accepted = source_matches(true, scoped, owner, same_key);
-    assert(database && accepted ==> same_log && scoped && owner && same_key);
-}
-
-/// A register cannot supply the source of an unregistered observation.
-fn no_register_for_a_local_head(scoped: bool, owner: bool, key: bool) {
-    let accepted = source_matches(false, scoped, owner, key);
-    assert(accepted ==> !scoped);
-}
-
-/// A single Move input cannot consume two different control digests.
-fn selected_control_is_unique(input: &[u8], first: &[u8], second: &[u8]) {
-    let consumes_first = same_bytes(input, first);
-    let consumes_second = same_bytes(input, second);
-    assert(consumes_first && consumes_second ==> first@ == second@);
-}
 
 /// No other incarnation or audience can corroborate disposal of the hidden child.
 proof fn hidden_drop_identifies_the_reservation(

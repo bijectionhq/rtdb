@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for the site of an embedded database, local log positions and images, ordered pages and replayed changes.",
   "caller_sources": [
-    "rust/crates/local-log/src/site.rs",
+    "rust/crates/embedded/src/site.rs",
     "rust/crates/writer/src/pipeline/writer/decisions.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_read.rs",
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
@@ -14,9 +14,9 @@
     "silent"
   ],
   "required_functions": {
-    "proof::site_step::may_hold": "rust/crates/local-log/src/site/site_step.rs",
-    "proof::site_step::must_stop": "rust/crates/local-log/src/site/site_step.rs",
-    "proof::site_step::missing_part": "rust/crates/local-log/src/site/site_step.rs",
+    "proof::site_step::may_hold": "rust/crates/embedded/src/site/site_step.rs",
+    "proof::site_step::must_stop": "rust/crates/embedded/src/site/site_step.rs",
+    "proof::site_step::missing_part": "rust/crates/embedded/src/site/site_step.rs",
     "proof::decisions_w32_step::lacks_write": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs",
     "proof::adapter_read_w32_step::range_bytes": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w32_step.rs",
     "proof::adapter_read_w32_step::with_lookahead": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w32_step.rs",
@@ -32,14 +32,14 @@
       "defect": "Takes an interrupted creation for a database.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/site/site_step.rs",
+          "file": "rust/crates/embedded/src/site/site_step.rs",
           "find": "    exists && !creating\n",
           "replace": "    exists\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/site/site_step.rs",
+          "file": "rust/crates/embedded/src/site/site_step.rs",
           "function": "may_hold",
           "category": "postcondition not satisfied"
         }
@@ -49,14 +49,14 @@
       "defect": "Goes on behind a failure that nobody expected.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/site/site_step.rs",
+          "file": "rust/crates/embedded/src/site/site_step.rs",
           "find": "        Some(expected) => !expected,\n",
           "replace": "        Some(_) => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/site/site_step.rs",
+          "file": "rust/crates/embedded/src/site/site_step.rs",
           "function": "must_stop",
           "category": "postcondition not satisfied"
         }
@@ -66,14 +66,14 @@
       "defect": "Opens a database that lost its images.",
       "mutate": [
         {
-          "file": "rust/crates/local-log/src/site/site_step.rs",
+          "file": "rust/crates/embedded/src/site/site_step.rs",
           "find": "    } else if !images {\n        Some(Part::Images)\n",
           "replace": "    } else if !images {\n        None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/local-log/src/site/site_step.rs",
+          "file": "rust/crates/embedded/src/site/site_step.rs",
           "function": "missing_part",
           "category": "postcondition not satisfied"
         }

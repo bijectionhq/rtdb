@@ -1550,8 +1550,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/query/answer_admission.rs",
-          "find": "        VectorRouteKind::Router => !recall_is_one,\n    }\n}\n\n///",
-          "replace": "        VectorRouteKind::Router => true,\n    }\n}\n\n///"
+          "find": "        VectorRouteKind::Router => !recall_is_one,\n    }\n}\n\nuse rtdb_schema",
+          "replace": "        VectorRouteKind::Router => true,\n    }\n}\n\nuse rtdb_schema"
         }
       ],
       "expect": [

@@ -6,8 +6,7 @@
     "rust/crates/recovery-proof/src/cell.rs",
     "rust/crates/recovery-proof/src/verified.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs",
-    "rust/crates/unit-store/src/unit.rs",
-    "rust/crates/cell-custody/src/logkeeper_logs.rs"
+    "rust/crates/unit-store/src/unit.rs"
   ],
   "flags": [
     "--edition",
@@ -93,10 +92,6 @@
     "proof::unit_step::cursor_start": "rust/crates/unit-store/src/unit/unit_step.rs",
     "proof::unit_step::body_start": "rust/crates/unit-store/src/unit/unit_step.rs",
     "proof::unit_step::seal_capacity": "rust/crates/unit-store/src/unit/unit_step.rs",
-    "proof::logkeeper_logs_step::append_capacity_step": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
-    "proof::logkeeper_logs_step::claim_plan": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
-    "proof::logkeeper_logs_step::recovery_plan": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
-    "proof::logkeeper_logs_step::settling_pause": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
     "proof::cell_step::opening": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::laws::a_cut_needs_one_opening_at_or_above_its_floor": "verification/verus/w14_c05_steps/laws.rs"
   },
@@ -216,23 +211,6 @@
         {
           "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "function": "opaque_body",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "append_capacity_foreign": {
-      "defect": "Spend local append capacity on a foreign pool.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "    own && member\n}",
-          "replace": "    member\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "function": "append_capacity_step",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1474,57 +1452,6 @@
         {
           "file": "rust/crates/unit-store/src/unit/unit_step.rs",
           "function": "seal_capacity",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c05_logkeeper_logs_claim_plan": {
-      "defect": "Lets a member ask its pool for the claims that it keeps.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "ClaimPlan::Own,\n        (false",
-          "replace": "ClaimPlan::Pool,\n        (false"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "function": "claim_plan",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c05_logkeeper_logs_recovery_plan": {
-      "defect": "Ships recovery history from a single keeper.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "    else { RecoveryPlan::Refused }",
-          "replace": "    else { RecoveryPlan::Ship }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "function": "recovery_plan",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c05_logkeeper_logs_settling_pause": {
-      "defect": "Waits the idle time after a failed pass.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "    if failed { retry } else { idle }\n",
-          "replace": "    if failed { idle } else { idle }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "function": "settling_pause",
           "category": "postcondition not satisfied"
         }
       ]

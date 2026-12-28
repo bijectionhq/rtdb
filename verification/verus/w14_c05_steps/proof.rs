@@ -8,8 +8,6 @@ mod template_step;
 mod cell_step;
 #[path = "../../../rust/crates/unit-store/src/unit/unit_step.rs"]
 mod unit_step;
-#[path = "../../../rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs"]
-mod logkeeper_logs_step;
 
 mod laws;
 

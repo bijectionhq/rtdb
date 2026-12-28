@@ -1,7 +1,6 @@
 {
   "summary": "Pure decisions for unread log history, live witnesses, census pages, Arrow output, retirement passes and span budgets.",
   "caller_sources": [
-    "rust/crates/log/src/unread.rs",
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
     "rust/crates/fold-persisted/src/catalog/pages/census_pages.rs",
     "rust/crates/pg-codec/src/output/arrow.rs",
@@ -16,12 +15,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::unread_step::checkpoint_step": "rust/crates/log/src/unread/unread_step.rs",
-    "proof::unread_step::is_asked": "rust/crates/log/src/unread/unread_step.rs",
-    "proof::unread_step::frame_position": "rust/crates/log/src/unread/unread_step.rs",
-    "proof::unread_step::frames_read": "rust/crates/log/src/unread/unread_step.rs",
-    "proof::unread_step::still_owes": "rust/crates/log/src/unread/unread_step.rs",
-    "proof::unread_step::is_below": "rust/crates/log/src/unread/unread_step.rs",
     "proof::witness_step::unplaced_at": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_step.rs",
     "proof::witness_step::commit_at": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_step.rs",
     "proof::witness_step::unconflicted": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_step.rs",
@@ -77,8 +70,6 @@
     "proof::trace_step::signed": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
     "proof::trace_step::admits": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
     "proof::trace_step::unix_nanos": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
-    "proof::laws::reads_that_meet_ask_for_what_one_read_asks": "verification/verus/w16_c08_steps/laws.rs",
-    "proof::laws::reads_that_follow_share_no_position": "verification/verus/w16_c08_steps/laws.rs",
     "proof::laws::a_restriction_admits_no_more": "verification/verus/w16_c08_steps/laws.rs",
     "proof::laws::a_storage_is_written_as_one_type": "verification/verus/w16_c08_steps/laws.rs",
     "proof::laws::a_uuid_is_not_told_as_bytes": "verification/verus/w16_c08_steps/laws.rs",
@@ -86,112 +77,9 @@
     "proof::laws::a_byte_is_read_back_from_its_digits": "verification/verus/w16_c08_steps/laws.rs",
     "proof::laws::a_larger_charge_is_not_held_either": "verification/verus/w16_c08_steps/laws.rs",
     "proof::laws::a_charge_follows_its_total": "verification/verus/w16_c08_steps/laws.rs",
-    "proof::laws::nanoseconds_keep_the_order_of_times": "verification/verus/w16_c08_steps/laws.rs",
-    "proof::unread_step::is_held": "rust/crates/log/src/unread/unread_step.rs"
+    "proof::laws::nanoseconds_keep_the_order_of_times": "verification/verus/w16_c08_steps/laws.rs"
   },
   "controls": {
-    "unread_foreign_checkpoint": {
-      "defect": "Descends into a checkpoint of another log.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/unread/unread_step.rs",
-          "find": "    if same_log { Some(checkpoint) } else { None }\n",
-          "replace": "    Some(checkpoint)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/unread/unread_step.rs",
-          "function": "checkpoint_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c08_unread_is_asked": {
-      "defect": "Skips the first position that the read asks for.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/unread/unread_step.rs",
-          "find": "{ at <= position && position <= last }",
-          "replace": "{ at < position && position <= last }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/unread/unread_step.rs",
-          "function": "is_asked",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c08_unread_frame_position": {
-      "defect": "Reads every frame of a batch at its first position.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/unread/unread_step.rs",
-          "find": "    first.checked_add(offset)\n",
-          "replace": "    let _ = offset;\n    Some(first)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/unread/unread_step.rs",
-          "function": "frame_position",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c08_unread_frames_read": {
-      "defect": "Looks at the frames of a batch that does not fit.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/unread/unread_step.rs",
-          "find": "{ if fits { frames } else { 0 } }",
-          "replace": "{ let _ = fits; frames }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/unread/unread_step.rs",
-          "function": "frames_read",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c08_unread_still_owes": {
-      "defect": "Forgets an owed erase at a frame that was not asked for.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/unread/unread_step.rs",
-          "find": "{ owed || (asked && may_owe) }",
-          "replace": "{ asked && (owed || may_owe) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/unread/unread_step.rs",
-          "function": "still_owes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c08_unread_is_below": {
-      "defect": "Refuses the first position of the segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/unread/unread_step.rs",
-          "find": "{ from < base }",
-          "replace": "{ from <= base }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/unread/unread_step.rs",
-          "function": "is_below",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w16_c08_witness_unplaced_at": {
       "defect": "An unplaced commit stands at the witness itself.",
       "mutate": [
@@ -1157,23 +1045,6 @@
         {
           "file": "rust/crates/gc/src/collection_step.rs",
           "function": "needs_birth",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "segment_omits_its_base": {
-      "defect": "A held segment loses its opening position.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/unread/unread_step.rs",
-          "find": "{ base <= at && at <= end }",
-          "replace": "{ base < at && at <= end }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/unread/unread_step.rs",
-          "function": "is_held",
           "category": "postcondition not satisfied"
         }
       ]

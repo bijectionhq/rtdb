@@ -6,8 +6,6 @@ mod operator_cases_step;
 mod assembly_step;
 #[path = "../../../rust/crates/effects/src/cancel_step.rs"]
 mod cancel_step;
-#[path = "../../../rust/crates/log/src/trim_basis_step.rs"]
-mod trim_basis_step;
 #[path = "../../../rust/crates/blob/src/key/prefix_step.rs"]
 mod prefix_step;
 

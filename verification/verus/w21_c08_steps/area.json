@@ -29,16 +29,6 @@
     "proof::reply_step::erased_form": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "proof::reply_step::is_unrecorded": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "proof::reply_step::unrecorded_refusal": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::scope_filter_step::missed_floor": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-    "proof::scope_filter_step::undone_floor": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-    "proof::scope_filter_step::reply_basis": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-    "proof::scope_filter_step::sought_publication": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-    "proof::scope_filter_step::row_rule": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-    "proof::laws::a_dropped_row_requires_a_builtin_to_reach_the_image_check": "verification/verus/w21_c08_steps/laws.rs",
-    "proof::scope_filter_step::governing": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-    "proof::scope_filter_step::image_rule": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-    "proof::scope_filter_step::image_candidate": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-    "proof::scope_filter_step::hides_unlabelled": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
     "proof::footprint_step::axes_agree": "rust/crates/index-witness/src/footprint/footprint_step.rs",
     "proof::footprint_step::joins_in_place": "rust/crates/index-witness/src/footprint/footprint_step.rs",
     "proof::footprint_step::joined_any": "rust/crates/index-witness/src/footprint/footprint_step.rs",
@@ -67,10 +57,6 @@
     "proof::equality_step::is_new_constant": "rust/crates/plan/src/rules/equalities/equality_step.rs",
     "proof::laws::an_unsigned_answer_lost_nothing": "verification/verus/w21_c08_steps/laws.rs",
     "proof::laws::a_settled_refusal_does_not_speak_of_appends": "verification/verus/w21_c08_steps/laws.rs",
-    "proof::laws::a_held_floor_stays_held": "verification/verus/w21_c08_steps/laws.rs",
-    "proof::laws::a_dropped_table_shows_no_image": "verification/verus/w21_c08_steps/laws.rs",
-    "proof::laws::scoped_image_keeps_its_cells_and_column": "verification/verus/w21_c08_steps/laws.rs",
-    "proof::laws::events_and_images_have_one_label": "verification/verus/w21_c08_steps/laws.rs",
     "proof::laws::a_lost_sum_is_never_forgotten": "verification/verus/w21_c08_steps/laws.rs",
     "proof::laws::a_seat_is_read_back": "verification/verus/w21_c08_steps/laws.rs",
     "proof::laws::an_ended_range_offers_no_candidate": "verification/verus/w21_c08_steps/laws.rs",
@@ -245,159 +231,6 @@
         {
           "file": "verification/verus/w21_c08_steps/laws.rs",
           "function": "a_settled_refusal_does_not_speak_of_appends",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c08_visibility_missed_floor": {
-      "defect": "Refuses the cut that stands at its floor.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-          "find": "if position < least { Some(at) } else { None },\n        None => None,\n    }\n}\n\n/// The floor that a refusal",
-          "replace": "if position <= least { Some(at) } else { None },\n        None => None,\n    }\n}\n\n/// The floor that a refusal"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-          "function": "missed_floor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c08_visibility_undone_floor": {
-      "defect": "Names a floor in the refusal of another cause.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-          "find": "    if undone { Some(floor) } else { None }\n",
-          "replace": "    Some(floor)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-          "function": "undone_floor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c08_visibility_reply_basis": {
-      "defect": "Names the empty cut for every read.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-          "find": "        Some(cut) => cut,\n",
-          "replace": "        Some(_) => empty,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-          "function": "reply_basis",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c08_visibility_sought_publication": {
-      "defect": "Checks a hold without its publication.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-          "find": "        (Some(held), Some(at)) => Some((held, at)),",
-          "replace": "        (Some(_), Some(_)) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-          "function": "sought_publication",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c08_visibility_row_rule": {
-      "defect": "Shows the rows of a dropped table.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-          "find": "        Some((false, None)) => RowRule::Ungoverned,\n        _ => RowRule::Undeclared,\n    }\n}\n\n/// The label column that an event",
-          "replace": "        Some((_, None)) => RowRule::Ungoverned,\n        _ => RowRule::Undeclared,\n    }\n}\n\n/// The label column that an event"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-          "function": "row_rule",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c08_visibility_governing": {
-      "defect": "Judges an event without its label.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-          "find": "        RowRule::Governed(label) => Some(label),\n        _ => None,\n    }\n}\n\n/// The label column that a row",
-          "replace": "        RowRule::Governed(_) => None,\n        _ => None,\n    }\n}\n\n/// The label column that a row"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-          "function": "governing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c08_visibility_image_candidate": {
-      "defect": "The original cells reach the reader without the declared label column.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-          "find": "(Some(cells), Some(column)) => Some((cells, column)),",
-          "replace": "(Some(cells), Some(_)) => Some((cells, None)),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-          "function": "image_candidate",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c08_visibility_image_rule": {
-      "defect": "Shows the images of a table without a declaration.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-          "find": "        RowRule::Undeclared => None,\n",
-          "replace": "        RowRule::Undeclared => Some(None),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-          "function": "image_rule",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c08_visibility_hides_unlabelled": {
-      "defect": "Shows a table without labels to a reader of some labels.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-          "find": "    scoped && !governed\n",
-          "replace": "    scoped && governed\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-          "function": "hides_unlabelled",
           "category": "postcondition not satisfied"
         }
       ]

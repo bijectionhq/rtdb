@@ -2,8 +2,6 @@
 
 #[path = "../../../rust/crates/client-api/src/schema/schema_step.rs"]
 mod schema_step;
-#[path = "../../../rust/crates/log/src/head_annex/succession/succession_step.rs"]
-mod succession_step;
 extern crate self as rtdb_storage_encoding;
 #[path = "../../../rust/crates/storage-encoding/src/field.rs"]
 mod field;

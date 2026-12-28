@@ -1,11 +1,14 @@
 // What an owner of stored records relies on, for every record whose codec is derived.
 use crate::codec::{CanonicalCodec, Image, Pair, image, image_exact, image_spec, read_image};
 use crate::vector_declaration::{admissible, read_checked, write_checked};
-use crate::{birth_root::BirthRoot, conflict_header::ConflictHeader, edge_page::Page, family_birth::FamilyBirth, payload_custody::Custody, seal_index::Index, terminal_memo::Memo, vector_declaration::Declaration};
+use crate::{
+    birth_root::BirthRoot, conflict_header::ConflictHeader, edge_page::Page, family_birth::FamilyBirth,
+    payload_custody::Custody, seal_index::Index, vector_declaration::Declaration,
+};
 // The records of `each_entry_reads_back`.
 use crate::{answer_handle::Handle, family_header::{First, Later}, page_reference::{Allocation, Header}, stage_expiry::StageExpiry, timeline_entries::{Child, Point}};
 // The records of `each_register_and_token_reads_back`.
-use crate::{restore_pointer::RestorePointer, token_payloads::{Generation, Page as PageToken, ScopedClaim}, witness_fence::Fence};
+use crate::{restore_pointer::RestorePointer, token_payloads::{Generation, Page as PageToken}, witness_fence::Fence};
 use crate::cold_root::{EmptyBirth, ForkBirth, ImportedBirth, OwedErase, Position};
 use crate::tree_records::{DirectoryCommitment, PageLeaf, RowLeaf, TreeRoot};
 use crate::restored_arming::RestoredArming;
@@ -42,51 +45,6 @@ fn vector_declaration_reads_back(written: &Declaration)
             }
         },
         Err(_) => { assert(false); },
-    }
-}
-
-/// M59. A decision always has a nonempty memo, even for an all-zero successor and digest.
-/// The exact field offsets also rule out a reader and writer that swap the fields together.
-proof fn terminal_memo_layout(memo: &Memo)
-    ensures
-        image_spec(memo).len() == 49,
-        image_spec(memo)[0] == 1u8,
-        image_spec(memo) == seq![1u8] + (memo.successor@ + memo.capture_digest@),
-{
-    reveal(Memo::__codec_ahead);
-    reveal(Memo::__codec_pack_0);
-    reveal(Pair::__ahead);
-    let fields = memo.successor@ + (memo.capture_digest@ + Seq::<u8>::empty());
-    assert(image_spec(memo) == crate::codec::tagged(1u8, fields));
-    crate::codec::tagged_first(1u8, fields);
-    assert(seq![1u8].len() == 1);
-    assert(memo.successor@.len() == 16 && memo.capture_digest@.len() == 32);
-    assert(memo.capture_digest@ + Seq::<u8>::empty() =~= memo.capture_digest@);
-}
-
-/// Both identifiers of the terminal decision survive reopening.
-/// A successfully parsed memo can be compared byte for byte with the register's memo.
-fn terminal_memo_round_trip(memo: &Memo, stored: &[u8]) {
-    let written = image(memo);
-    proof { terminal_memo_layout(memo); }
-    assert(written@.len() != 0);
-    let read = read_image::<Memo>(written.as_slice());
-    assert(read is Ok);
-    if let Ok(value) = read {
-        proof {
-            image_exact(memo, &value);
-            reveal(Memo::__codec_same);
-            reveal(Memo::__codec_pack_0);
-            reveal(Pair::__same);
-            assert(value.successor@ == memo.successor@);
-            assert(value.capture_digest@ == memo.capture_digest@);
-        }
-    }
-    if let Ok(value) = read_image::<Memo>(stored) {
-        proof { terminal_memo_layout(&value); }
-        assert(stored@.len() == 49 && stored@[0] == 1u8);
-        let rewritten = image(&value);
-        assert(rewritten@ == stored@);
     }
 }
 
@@ -164,7 +122,7 @@ pub fn each_form_reads_back(act: &Act, phase: &Phase, versioned: &Versioned, wid
 /// Each record that is stored or sealed this way has these laws.
 pub fn each_record_reads_back(
     declaration: &Declaration, custody: &Custody, index: &Index, page: &Page,
-    header: &ConflictHeader, memo: &Memo, root: &BirthRoot, birth: &FamilyBirth,
+    header: &ConflictHeader, root: &BirthRoot, birth: &FamilyBirth,
     posting: &crate::posting_suffix::PostingSuffix,
     decision: &crate::decision_kind::DecisionKind,
 ) {
@@ -175,7 +133,6 @@ pub fn each_record_reads_back(
     a_written_record_reads_back(header);
     a_written_record_reads_back(posting);
     a_written_record_reads_back(decision);
-    a_written_record_reads_back(memo);
     a_written_record_reads_back(root);
     a_written_record_reads_back(birth);
 }
@@ -209,13 +166,12 @@ pub fn successor_fields_read_back(source: &SourcePage, patch: &PatchPage) {
 
 /// The registers of restores and held answers, what a token key wraps and seals, and the head of a sealed session record.
 pub fn each_register_and_token_reads_back(
-    pointer: &RestorePointer, fence: &Fence, generation: &Generation, claim: &ScopedClaim, page: &PageToken,
+    pointer: &RestorePointer, fence: &Fence, generation: &Generation, page: &PageToken,
     portable: &SealedHeader,
 ) {
     a_written_record_reads_back(pointer);
     a_written_record_reads_back(fence);
     a_written_record_reads_back(generation);
-    a_written_record_reads_back(claim);
     a_written_record_reads_back(page);
     a_written_record_reads_back(portable);
 }

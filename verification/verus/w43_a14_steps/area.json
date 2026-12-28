@@ -1,7 +1,6 @@
 {
   "summary": "Recovery failures retain earlier write uncertainty and each operation matching a request in a submission prefix remains a witness in every longer prefix.",
   "caller_sources": [
-    "rust/crates/log/src/recovery_history.rs",
     "rust/crates/submit/src/submit.rs"
   ],
   "flags": [
@@ -12,30 +11,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::laws::readback_preserves_write_doubt": "verification/verus/w43_a14_steps/laws.rs",
     "proof::laws::a_longer_arm_keeps_its_witness": "verification/verus/w43_a14_steps/laws.rs",
     "proof::laws::a_negative_scan_covers_each_prefix": "verification/verus/w43_a14_steps/laws.rs",
-    "proof::ship_step::prior_unknown": "rust/crates/log/src/recovery_history/ship_step.rs",
     "proof::sorts::answers": "rust/crates/submit/src/submit/sorts.rs"
   },
   "controls": {
-    "w43-a14-prior-unknown": {
-      "defect": "A definite readback clears uncertainty about an earlier write.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
-          "find": "    uncertain || ambiguous",
-          "replace": "    ambiguous"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
-          "function": "prior_unknown",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w43-a14-answers": {
       "defect": "Counter settlement no longer asks for authority over all labels.",
       "mutate": [

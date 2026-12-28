@@ -1,6 +1,6 @@
 //! Composition laws for the decisions shared with the callers.
 
-use crate::{diagnostics_step, floats_step, operator_step, reach_step, terminal_register_step};
+use crate::{diagnostics_step, floats_step, operator_step, reach_step};
 use vstd::prelude::*;
 
 verus! {
@@ -89,21 +89,6 @@ proof fn recording_keeps_the_reply_revision(revision: u64)
         operator_step::edited(Ok(revision)).0,
         operator_step::revision_of(operator_step::edited(Ok(revision)).1) == revision,
         operator_step::revision_of(operator_step::edited::<u64>(Err(None)).1) != revision,
-{
-}
-
-proof fn a_successor_binds_the_original_digest(db: u128, cut: u64, digest: u128)
-    ensures
-        terminal_register_step::memo(
-            Some(terminal_register_step::terms(db, cut, digest).0),
-            terminal_register_step::terms(db, cut, digest).2,
-        ) == Some((db, digest)),
-        terminal_register_step::terms(db, cut, digest).3 == 0,
-{
-}
-
-proof fn inconsistent_retention_is_distinct_from_absence(record: u64, error: u64)
-    ensures terminal_register_step::checked::<u64, u64>(record, Err(error)) != Ok(None),
 {
 }
 

@@ -1,7 +1,7 @@
 //! Composition of the admission, sizing and continuation rules used by the callers.
 
 use vstd::prelude::*;
-use crate::{authority_step, fork_filter_step, front_step, members_step, sort_step, tier_step};
+use crate::{authority_step, fork_filter_step, front_step, members_step, sort_step};
 
 verus! {
 
@@ -42,11 +42,6 @@ proof fn an_offered_protocol_survives_exact_negotiation(offers: Seq<&[u8]>, offe
 {
 }
 
-proof fn an_override_survives_inheritance(first: usize, second: usize)
-    ensures tier_step::depth(None, tier_step::depth(Some(second), first)) == second,
-{
-}
-
 proof fn the_type_reservation_covers_the_cache(bytes: int, count: usize)
     requires 0 <= bytes, bytes * 17 <= usize::MAX, sort_step::evicts(count),
     ensures
@@ -66,7 +61,5 @@ proof fn exhaustion_leaves_the_previous_key(left: usize, key: Seq<u8>)
         front_step::stop(Some(key), front_step::page(left, true, None) is None) == Some(key),
 {
 }
-
-
 
 }

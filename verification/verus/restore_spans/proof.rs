@@ -39,20 +39,10 @@ pub(crate) use head_word as big_endian;
 #[path = "../../../rust/crates/history/src/basis/marker_bytes.rs"]
 mod marker_bytes;
 
-#[path = "../../../rust/crates/log/src/scoped_head/revision.rs"]
-mod revision;
 
-#[path = "../../../rust/crates/log/src/scoped_head/evidence.rs"]
-mod evidence;
 
-#[path = "../../../rust/crates/log/src/scoped_head/marks.rs"]
-mod marks;
 
-#[path = "../../../rust/crates/log/src/scoped_head/restore_debt.rs"]
-mod restore_debt;
 
-#[path = "../../../rust/crates/log/src/segment_log/replay_order.rs"]
-mod replay_order;
 
 #[path = "../../../rust/crates/tx/src/replay/visit.rs"]
 mod visit;
@@ -60,8 +50,6 @@ pub mod replay {
     pub use crate::visit::Replayed;
 }
 
-#[path = "../../../rust/crates/log/src/ends.rs"]
-pub mod ends;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"]
 mod cursor;
 

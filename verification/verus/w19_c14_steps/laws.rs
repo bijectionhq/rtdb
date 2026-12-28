@@ -53,11 +53,6 @@ proof fn type_checks_require_a_generation(expired: bool, changes: usize)
 {
 }
 
-proof fn a_decision_never_hides_a_redaction(governed: bool, needs: bool)
-    ensures !visibility::redacted(false, !visibility::label(governed, needs)),
-{
-}
-
 proof fn admitted_guard_round_trip(guard: usize, size: u64, limit: u64)
     requires reservation::encodable(guard, size, limit),
     ensures reservation::restored(guard as u32, size, limit) == Some(guard),

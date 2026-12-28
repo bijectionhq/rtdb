@@ -86,8 +86,8 @@ proof fn oidc_status_bounds_and_device_sound(
 {
 }
 
-/// Identity subject rules deny storage-domain placement on non-data pools, exclude control and
-/// keeper pools from data-pool hostnames, and require all three core URIs before decoding.
+/// Identity subject rules deny storage-domain placement on non-data pools, exclude the
+/// control pool from data-pool hostnames, and require all three core URIs before decoding.
 proof fn subject_pool_and_placement_sound(
     tag: PoolTag,
     has_node: bool,
@@ -95,7 +95,7 @@ proof fn subject_pool_and_placement_sound(
     has_pool: bool,
 )
     requires
-        tag is Control || tag is Keeper,
+        tag is Control,
         !has_node || !has_cell || !has_pool,
     ensures
         !(tag is Data),

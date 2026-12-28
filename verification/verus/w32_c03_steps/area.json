@@ -1,7 +1,7 @@
 {
   "summary": "Decision log tips.",
   "caller_sources": [
-    "rust/crates/frame-evidence/src/decision_log.rs"
+    "rust/crates/embedded/src/decision_log.rs"
   ],
   "flags": [
     "--edition",
@@ -11,10 +11,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::decision_log_step::Tip::birth": "rust/crates/frame-evidence/src/decision_log_step.rs",
-    "proof::decision_log_step::movement": "rust/crates/frame-evidence/src/decision_log_step.rs",
-    "proof::decision_log_step::next_ordinal": "rust/crates/frame-evidence/src/decision_log_step.rs",
-    "proof::decision_log_step::counters_after": "rust/crates/frame-evidence/src/decision_log_step.rs",
+    "proof::decision_log_step::Tip::birth": "rust/crates/embedded/src/decision_log_step.rs",
+    "proof::decision_log_step::movement": "rust/crates/embedded/src/decision_log_step.rs",
+    "proof::decision_log_step::next_ordinal": "rust/crates/embedded/src/decision_log_step.rs",
+    "proof::decision_log_step::counters_after": "rust/crates/embedded/src/decision_log_step.rs",
     "proof::laws::a_decision_takes_the_next_place": "verification/verus/w32_c03_steps/laws.rs",
     "proof::laws::a_later_decision_stands_later": "verification/verus/w32_c03_steps/laws.rs",
     "proof::laws::no_decision_goes_back": "verification/verus/w32_c03_steps/laws.rs",
@@ -25,14 +25,14 @@
       "defect": "The starting image counts as a decision.",
       "mutate": [
         {
-          "file": "rust/crates/frame-evidence/src/decision_log_step.rs",
+          "file": "rust/crates/embedded/src/decision_log_step.rs",
           "find": "Self { sequence: 0, version, ordinal: 0 }",
           "replace": "Self { sequence: 1, version, ordinal: 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/frame-evidence/src/decision_log_step.rs",
+          "file": "rust/crates/embedded/src/decision_log_step.rs",
           "function": "birth",
           "category": "postcondition not satisfied"
         }
@@ -42,14 +42,14 @@
       "defect": "A log over an existing image forgets its version.",
       "mutate": [
         {
-          "file": "rust/crates/frame-evidence/src/decision_log_step.rs",
+          "file": "rust/crates/embedded/src/decision_log_step.rs",
           "find": "Self { sequence: 0, version, ordinal: 0 }",
           "replace": "Self { sequence: 0, version: Version(0), ordinal: 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/frame-evidence/src/decision_log_step.rs",
+          "file": "rust/crates/embedded/src/decision_log_step.rs",
           "function": "birth",
           "category": "postcondition not satisfied"
         }
@@ -59,14 +59,14 @@
       "defect": "A new log claims a stationary decision at birth.",
       "mutate": [
         {
-          "file": "rust/crates/frame-evidence/src/decision_log_step.rs",
+          "file": "rust/crates/embedded/src/decision_log_step.rs",
           "find": "Self { sequence: 0, version, ordinal: 0 }",
           "replace": "Self { sequence: 0, version, ordinal: 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/frame-evidence/src/decision_log_step.rs",
+          "file": "rust/crates/embedded/src/decision_log_step.rs",
           "function": "birth",
           "category": "postcondition not satisfied"
         }
@@ -76,14 +76,14 @@
       "defect": "Takes a decision that leaves the version as it was for one that makes a new one.",
       "mutate": [
         {
-          "file": "rust/crates/frame-evidence/src/decision_log_step.rs",
+          "file": "rust/crates/embedded/src/decision_log_step.rs",
           "find": "        Movement::Stays\n    } else {",
           "replace": "        Movement::Forward\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/frame-evidence/src/decision_log_step.rs",
+          "file": "rust/crates/embedded/src/decision_log_step.rs",
           "function": "movement",
           "category": "postcondition not satisfied"
         }
@@ -93,14 +93,14 @@
       "defect": "Goes on with the count of the version before.",
       "mutate": [
         {
-          "file": "rust/crates/frame-evidence/src/decision_log_step.rs",
+          "file": "rust/crates/embedded/src/decision_log_step.rs",
           "find": "Movement::Forward => Some(0),",
           "replace": "Movement::Forward => Some(ordinal),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/frame-evidence/src/decision_log_step.rs",
+          "file": "rust/crates/embedded/src/decision_log_step.rs",
           "function": "next_ordinal",
           "category": "postcondition not satisfied"
         }
@@ -110,14 +110,14 @@
       "defect": "Gives two decisions one place in the log.",
       "mutate": [
         {
-          "file": "rust/crates/frame-evidence/src/decision_log_step.rs",
+          "file": "rust/crates/embedded/src/decision_log_step.rs",
           "find": "Some((sequence + 1, behind))",
           "replace": "Some((sequence, behind))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/frame-evidence/src/decision_log_step.rs",
+          "file": "rust/crates/embedded/src/decision_log_step.rs",
           "function": "counters_after",
           "category": "postcondition not satisfied"
         }

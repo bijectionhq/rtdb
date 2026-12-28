@@ -39,8 +39,6 @@ pub mod answer_handle;
 pub mod cold_root;
 #[path = "../../../rust/crates/history/src/merkle/stored.rs"]
 pub mod tree_records;
-#[path = "../../../rust/crates/log/src/terminal_memo/stored.rs"]
-pub mod terminal_memo;
 #[path = "../../../rust/crates/bounds/src/bound/timeline/stored.rs"]
 pub mod timeline_entries;
 #[path = "../../../rust/crates/submit/src/submit/stored.rs"]

@@ -11,8 +11,6 @@ pub mod plan {
     pub use crate::contract::{Next, Plan};
 }
 
-#[path = "../../../rust/crates/cell/src/lifecycle/seats/lose_run.rs"]
-mod lose_run;
 
 #[path = "../../../rust/crates/storage-encoding/src/algebra/join.rs"]
 mod join;

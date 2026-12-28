@@ -1,7 +1,6 @@
 {
   "summary": "Pure decisions for the bounds of a wait and the counts of an owner's partial.",
   "caller_sources": [
-    "rust/crates/log/src/wall_gap.rs",
     "rust/crates/text-epochs/src/epochs/partials.rs"
   ],
   "flags": [
@@ -12,66 +11,12 @@
     "silent"
   ],
   "required_functions": {
-    "proof::wall_gap_step::counted_us": "rust/crates/log/src/wall_gap/wall_gap_step.rs",
-    "proof::wall_gap_step::least_passed": "rust/crates/log/src/wall_gap/wall_gap_step.rs",
-    "proof::wall_gap_step::most_passed": "rust/crates/log/src/wall_gap/wall_gap_step.rs",
     "proof::partials_step::narrowed": "rust/crates/text-epochs/src/epochs/partials/partials_step.rs",
     "proof::partials_step::moved": "rust/crates/text-epochs/src/epochs/partials/partials_step.rs",
     "proof::partials_step::whole_count": "rust/crates/text-epochs/src/epochs/partials/partials_step.rs",
     "proof::partials_step::is_within": "rust/crates/text-epochs/src/epochs/partials/partials_step.rs"
   },
   "controls": {
-    "w36_c09_wall_gap_counted_us": {
-      "defect": "Counts a wait that 64 bits cannot hold as no wait.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/wall_gap/wall_gap_step.rs",
-          "find": "micros as u64 } else { u64::MAX }",
-          "replace": "micros as u64 } else { 0 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/wall_gap/wall_gap_step.rs",
-          "function": "counted_us",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w36_c09_wall_gap_least_passed": {
-      "defect": "Takes a wait without a lower bound for the longest one, so an old round vouches for any time.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/wall_gap/wall_gap_step.rs",
-          "find": "        None => 0,\n    }\n}",
-          "replace": "        None => u64::MAX,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/wall_gap/wall_gap_step.rs",
-          "function": "least_passed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w36_c09_wall_gap_most_passed": {
-      "defect": "Takes a wait without an upper bound for none, so a true time is refused.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/wall_gap/wall_gap_step.rs",
-          "find": "        None => u64::MAX,\n    }\n}",
-          "replace": "        None => 0,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/wall_gap/wall_gap_step.rs",
-          "function": "most_passed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w36_c09_partials_narrowed": {
       "defect": "Refuses the least count that an owner can hold.",
       "mutate": [

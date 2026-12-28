@@ -327,8 +327,8 @@
       "mutate": [
         {
           "file": "rust/crates/iam/src/policy_step.rs",
-          "find": "Self::Log | Self::Witness => Root::Cell,",
-          "replace": "Self::Log => Root::Cell,\n            Self::Witness => Root::Pool,"
+          "find": "Self::Witness => Root::Cell,",
+          "replace": "Self::Witness => Root::Pool,"
         }
       ],
       "expect": [

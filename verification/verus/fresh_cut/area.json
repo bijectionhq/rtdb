@@ -18,9 +18,6 @@
     "proof::confirm_step::ReadThrough::held_by": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
     "proof::laws::a_prefix_that_holds_the_read_holds_every_earlier_commit": "verification/verus/fresh_cut/laws.rs",
     "proof::laws::an_answer_holds_every_earlier_commit": "verification/verus/fresh_cut/laws.rs",
-    "proof::laws::a_leased_answer_holds_every_earlier_commit": "verification/verus/fresh_cut/laws.rs",
-    "proof::joining::join": "rust/crates/log/src/fresh/joining.rs",
-    "proof::laws::the_round_of_a_read_is_sent_after_it": "verification/verus/fresh_cut/laws.rs",
     "proof::turns::Turns::idle": "rust/crates/database/src/view_cache/turns.rs",
     "proof::turns::Turns::enter": "rust/crates/database/src/view_cache/turns.rs",
     "proof::turns::Turns::drop_unheard": "rust/crates/database/src/view_cache/turns.rs",
@@ -64,23 +61,6 @@
         }
       ]
     },
-    "a_read_joins_the_first_round": {
-      "defect": "A read that must open a round is given round 0.",
-      "mutate": [
-        {
-          "file": "verification/verus/fresh_cut/laws.rs",
-          "find": "_ => opened,",
-          "replace": "_ => { let _ = opened; 0 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fresh_cut/laws.rs",
-          "function": "the_round_of_a_read_is_sent_after_it",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "an_unconfirmed_read_answers": {
       "defect": "A read that no round confirmed is answered.",
       "mutate": [
@@ -111,23 +91,6 @@
         {
           "file": "verification/verus/fresh_cut/laws.rs",
           "function": "a_prefix_that_holds_the_read_holds_every_earlier_commit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_leased_answer_reads_the_start": {
-      "defect": "A leased answer is told to read version 0.",
-      "mutate": [
-        {
-          "file": "verification/verus/fresh_cut/laws.rs",
-          "find": "Some(read) => Some(read.through()),",
-          "replace": "Some(read) => { let _ = read.through(); Some(0) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/fresh_cut/laws.rs",
-          "function": "a_leased_answer_holds_every_earlier_commit",
           "category": "postcondition not satisfied"
         }
       ]
@@ -213,40 +176,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
           "function": "confirm",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_read_joins_a_sent_round": {
-      "defect": "A read answers from a round that was sent before it asked.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/fresh/joining.rs",
-          "find": "    } else if in_flight {\n        Join::Queue\n",
-          "replace": "    } else if in_flight {\n        Join::Share\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/fresh/joining.rs",
-          "function": "join",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_second_round_overtakes": {
-      "defect": "A read sends its own round while another is in flight, so two rounds hold one place.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/fresh/joining.rs",
-          "find": "    } else if in_flight {\n        Join::Queue\n",
-          "replace": "    } else if in_flight {\n        Join::Send\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/fresh/joining.rs",
-          "function": "join",
           "category": "postcondition not satisfied"
         }
       ]

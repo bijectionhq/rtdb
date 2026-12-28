@@ -1,6 +1,6 @@
 //! Composition laws for the settlement of a hold, carried restore markers, key home counters and erased versions.
 
-use crate::{hold_w41_step, index_derive_w41_step, key_home_w41_step, records_w41_step, sealed_frame_w41_step};
+use crate::{hold_w41_step, index_derive_w41_step, key_home_w41_step, records_w41_step};
 use vstd::prelude::*;
 
 verus! {
@@ -18,16 +18,6 @@ fn a_head_is_settled_alone_or_read(head: hold_w41_step::HeadState) -> (out: (boo
     ensures out.0 != out.1,
 {
     (hold_w41_step::settles_alone(head), hold_w41_step::is_read(head))
-}
-
-/// The hashes of an admitted path take at most 2048 bytes, so their length cannot overflow.
-fn an_admitted_path_is_short(count: u32) -> (out: usize)
-    ensures out <= 2048,
-{
-    match sealed_frame_w41_step::marker_depth(count) {
-        Some(depth) => depth * 32,
-        None => 0,
-    }
 }
 
 /// While the known members may take the next read, at least half of the reads are left for the listed ones.

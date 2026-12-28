@@ -10,7 +10,6 @@
   "caller_sources": [
     "rust/crates/identity-records/src/issuer_records/accounts.rs",
     "rust/crates/adapter-services/src/cell/heads/route/route_feed.rs",
-    "rust/crates/log/src/database_scope.rs",
     "rust/crates/store-fs/src/blob_store.rs",
     "rust/crates/blob/src/memory.rs",
     "rust/crates/store/src/register.rs"

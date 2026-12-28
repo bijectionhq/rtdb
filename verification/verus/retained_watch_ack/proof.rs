@@ -111,14 +111,8 @@ mod delay;
 
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
-#[path = "../../../rust/crates/log/src/segment_log/record_frame.rs"]
-mod record_frame;
-#[path = "../../../rust/crates/log/src/segment_log/charge.rs"]
-mod charge;
 
 mod segment_log {
-    pub use crate::charge::retained_charge;
-    pub use crate::entered::Entry;
     pub type IdleTimeSample = crate::Payload<25>;
 }
 mod log_record {
@@ -127,11 +121,6 @@ mod log_record {
 
 #[path = "../../../rust/crates/writer/src/acknowledged.rs"]
 mod acknowledged;
-// What the sending seat lends the publish path.
-#[path = "../../../rust/crates/log/src/seat/held.rs"]
-mod held;
-mod seat { pub use crate::held::PacketsHeldNow; }
-use held::PacketsHeldNow;
 // Whose decisions this database's history holds.
 #[path = "../../../rust/crates/domain/src/cut_selection.rs"]
 mod cut_selection;
@@ -157,9 +146,6 @@ type FrameCoordinates = Payload<26>;
 type FoldedWitness = Payload<27>;
 mod lineage { pub type ForkedBirth = crate::Payload<28>; }
 use line::WriterEpoch;
-#[path = "../../../rust/crates/log/src/segment_log/entry.rs"]
-mod entered;
-use entered::Entry;
 
 // The writer's Append is checked verbatim. Its log position is
 // copied opaquely using RTDB's local carrier for the physical number.
@@ -175,7 +161,7 @@ mod speculation { pub type HeadDecision = crate::Payload<23>; }
 // The pack rule and the evidence that due packs were kept are checked verbatim.
 #[path = "../../../rust/crates/writer/src/pipeline/cut_evidence/packs.rs"]
 mod packs;
-use packs::{FullEvidence, PackSpan, RolledEvidence, obligations, packs_due};
+use packs::{PackSpan, obligations, packs_due};
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"]
 mod publish_order;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/answer.rs"]
@@ -856,204 +842,6 @@ fn staged_publication<R, Read: Fn(&R) -> (Lsn, [u8; 32]), I: Fn(&InFlight) -> ap
         assert((logical == Some(version.0)) == aligned(q@, rows@, offset, index as int));
         assert(aligned(q@, rows@, offset, 0) && aligned(q@, rows@, offset, rows@.len() - 1)
             ==> logical == Some(version.0) && physical == Some(row.at.0));
-    }
-}
-
-/// For each write inside a group, not only for its last one, the rows promotion installs at position `p` are the rows of
-/// the record the log acknowledged at `p`. `sealed` relates an entry to the commitment of the record sealed from it,
-/// which `encode_one_captured` supplies: its body is `log_entry::encode_continuing` over the entry codec, whose decoding is
-/// `entry::reopen` and `codec::laws::entry_round_trip`. `staged_from` is the contract of the transaction crate's `stage`,
-/// which every decision carries from its construction. Everything between those two boundaries is decided by the functions
-/// called here.
-fn installed_is_acknowledged<R, Read, I, Matches>(
-    cut: Cut, observed: Lsn, frames: Vec<Frame<Append>>, tail: [u8; 32],
-    settled: &[R], read: Read, model: Ghost<spec_fn(R) -> (Lsn, [u8; 32])>,
-    q: &PendingQueue, inspect: I, obs: Ghost<promotion::Observation>,
-    matches: Matches, same: Ghost<spec_fn(StagedBatch, Entry<Record>) -> bool>,
-    sealed: Ghost<spec_fn(Entry<Record>, [u8; 32]) -> bool>,
-)
-    where
-        Read: Fn(&R) -> (Lsn, [u8; 32]), I: Fn(&InFlight) -> applied::Opening<'_> + Copy,
-        Matches: Fn(&StagedFrame<'_>) -> bool,
-    requires
-        order::ordered(q@), obs@.describes(inspect), acknowledged::reads(settled@, read, model@),
-        forall|row: StagedFrame| #[trigger] call_requires(matches, (&row,)),
-        forall|row: StagedFrame, yes: bool| #[trigger] call_ensures(matches, (&row,), yes)
-            ==> yes == (same@)(*row.batch, *row.entry),
-        forall|i: int| 0 <= i < frames@.len() ==> (sealed@)((#[trigger] frames@[i]).write.opened().2, frames@[i].commit),
-{
-    let acknowledged = pipeline::bind_settled(cut, observed, frames, tail, settled, read);
-    let Some(batch) = acknowledged else { return; };
-    let (_, mut records, _) = batch.into_parts();
-    let Some(rows) = promotion::pair(q, records.as_mut_slice(), inspect) else { return; };
-    assert(staged::matches_frames(rows@, matches, same@));
-    let installed = staged::bound(rows.as_slice(), matches);
-    let Some(installed) = installed else { return; };
-    let writes = installed.as_slice();
-    assert(writes@.len() == frames@.len() == settled@.len());
-    assert forall|i: int| 0 <= i < writes@.len() implies {
-        let row = rows@[i];
-        let record = (model@)(settled@[i]);
-        &&& record.0.0 + writes@.len() == observed.0 + i + 1
-        &&& row.at == record.0
-        &&& (sealed@)(*row.entry, record.1)
-        &&& (same@)(*row.batch, *row.entry)
-        &&& *(#[trigger] writes@[i]) == *row.batch.staged()
-        &&& judged::staged_from(row.batch.record(), row.batch.staged())
-    } by {
-        assert(obs@.paired(q@[i], frames@[i], rows@[i]));
-        assert((model@)(settled@[i]) == (frames@[i].write.opened().0, frames@[i].commit));
-        assert(*writes@[i] == *rows@[i].batch.staged());
-    }
-}
-
-/// The publish path's stage order, composed as `publish_staged_with_evidence` threads it. A group is confirmed for
-/// acknowledgement exactly when its sending seat held its own packets before install, the writer at its own epoch is current after
-/// install, the packs its commit from `before` on `segment`, whose records start after `base`, makes due were kept by that
-/// writer for the group's database (those of every segment fenced before `segment`, and the full packs of `segment` through
-/// the group's own end), and the seat held the same packets again afterwards. The due packs are decided by
-/// the shared rule over the group's own end, so no caller chooses which obligations to discharge. The confirmed token
-/// names that group: its database, interval and epoch.
-fn publish_stages(
-    group: &Settled, first: PacketsHeldNow, current: Option<WriterEpoch>, before: Lsn, segment: u128, base: Lsn,
-    rolled: Option<RolledEvidence>, full: Option<FullEvidence>, second: PacketsHeldNow,
-) -> (out: Option<publish_order::ConfirmedNow>)
-    ensures
-        out.is_some() == (publish_order::holds_group(first, *group) && current == Some(group.tenure())
-            && (obligations(before.0, group.end().0, base.0).0 ==>
-                (rolled matches Some(r) && publish_order::fenced_packs(r, *group, segment)))
-            && (obligations(before.0, group.end().0, base.0).1 ==>
-                (full matches Some(f) && f.covers() == publish_order::own_packs(*group, segment)))
-            && publish_order::holds_group(second, *group)),
-        out matches Some(confirmed) ==> confirmed.group() == *group,
-{
-    let owned = match publish_order::owned(group, first) { Some(owned) => owned, None => return None };
-    let installed = owned.installed();
-    let authorized = match installed.authorized(current) { Some(authorized) => authorized, None => return None };
-    let due = authorized.due(before, segment, base);
-    let (rolled_due, full_due) = (due.rolled(), due.full());
-    assert(rolled_due == (before.0 <= base.0));
-    let kept = match due.kept(rolled, full) { Some(kept) => kept, None => return None };
-    let again = match publish_order::owned(group, second) { Some(owned) => owned, None => return None };
-    let confirmed = kept.confirmed(again);
-    if let Some(confirmed) = &confirmed {
-        let end = confirmed.acknowledge(Some(group.epoch()), Lsn(0));
-        assert(end == Some(group.end()));
-    }
-    confirmed
-}
-
-/// From the judged entries to an applied answer, over the production functions in the order the writer calls them.
-/// Whatever the log reports, an original receipt is answered only when the log settled the record sealed from the entry
-/// at the receipt's own position, that entry was granted the receipt's own version, the sending seat held the group's packets
-/// before and after installing it, and the serving writer's acknowledged end is the group's end. The receipt names the
-/// database whose log holds the group. No premise says any of those hold, and the line that maps the receipt's version to its
-/// position is the one the group was appended on.
-fn answered_is_judged<R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
-    cut: Cut, head: Lsn, frames: Vec<Frame<Append>>, tail: [u8; 32],
-    settled: &[R], read: Read, model: Ghost<spec_fn(R) -> (Lsn, [u8; 32])>,
-    first: PacketsHeldNow, current: Option<WriterEpoch>, segment: u128, base: Lsn,
-    rolled: Option<RolledEvidence>, full: Option<FullEvidence>, second: PacketsHeldNow,
-    serving: Option<WriterEpoch>, acknowledged: Lsn,
-    receipt: receipt::Receipt,
-) -> (out: Option<Answer>)
-    requires acknowledged::reads(settled@, read, model@),
-    ensures
-        out matches Some(answer) ==> {
-            let i = receipt.basis.version.0 - cut.offset - (cut.through.0 - frames@.len()) - 1;
-            &&& answer.receipt_value() == receipt && !receipt.request_local()
-            &&& receipt.basis.database == cut.database
-            &&& head == cut.through && sealed_as(frames@, settled@, model@)
-            &&& 0 <= i < frames@.len()
-            &&& frames@[i].write.opened().0.0 + cut.offset == receipt.basis.version.0
-            &&& frames@[i].write.opened().1.0 == receipt.basis.version.0
-            &&& model@(settled@[i]) == (frames@[i].write.opened().0, frames@[i].commit)
-            &&& first.owner() == cut.database && first.tenure() == cut.epoch && first.at() == cut.through
-            &&& second.owner() == cut.database && second.tenure() == cut.epoch && second.at() == cut.through
-            &&& serving == Some(cut.epoch) && acknowledged.0 <= cut.through.0
-        },
-{
-    let ghost cut_v = cut;
-    let ghost receipt_v = receipt;
-    let bound = pipeline::bind_settled(cut, head, frames, tail, settled, read);
-    let batch = match bound { Some(batch) => batch, None => return None };
-    let group = batch.settled();
-    let confirmed = match publish_stages(&group, first, current, group.before(), segment, base, rolled, full, second) {
-        Some(confirmed) => confirmed,
-        None => return None,
-    };
-    let end = match confirmed.acknowledge(serving, acknowledged) { Some(end) => end, None => return None };
-    let released = match confirmed.released(end) {
-        Some(released) => released,
-        None => { assert(false); return None; },
-    };
-    let answer = Answer::acknowledged(&released, receipt);
-    proof {
-        if answer.is_some() {
-            let i = receipt_v.basis.version.0 - cut_v.offset - (cut_v.through.0 - frames@.len()) - 1;
-            assert(0 <= i < frames@.len());
-            assert(frames@[i].write.opened().0.0 + frames@.len() == cut_v.through.0 + i + 1);
-            assert(model@(settled@[i]) == (frames@[i].write.opened().0, frames@[i].commit));
-            assert(pipeline::placed(frames@[i].write, cut_v.offset));
-        }
-    }
-    answer
-}
-
-/// **The reply sent for a first write names the cut of the record that this write appended, and only once that record is
-/// durable.** From the judged entries to the reply, over the production functions in the order they run. The pending decision
-/// owns the receipt, which promotion checks for each row of a group. The log settled the entry at the reply's own position,
-/// the sending seat still held the group and the writer's acknowledged end reached the group's end. The reply then names that
-/// position, never the group's, the time of the staged write, and the cut that the decision's evidence states. The key a SQL
-/// session reports is that of the staged write.
-fn the_sent_reply_names_its_own_record<R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
-    cut: Cut, head: Lsn, frames: Vec<Frame<Append>>, tail: [u8; 32],
-    settled: &[R], read: Read, model: Ghost<spec_fn(R) -> (Lsn, [u8; 32])>,
-    first: PacketsHeldNow, current: Option<WriterEpoch>, segment: u128, base: Lsn,
-    rolled: Option<RolledEvidence>, full: Option<FullEvidence>, second: PacketsHeldNow,
-    serving: Option<WriterEpoch>, acknowledged: Lsn,
-    receipt: receipt::Receipt, owner: &TxKey, pending: coord::TimedCut, write: position::TransactionKey,
-    namespace: Option<[u8; 32]>, stands: reply_cut::Stands<coord::TimedCut>,
-) -> (out: Option<(coord::TimedCut, Option<position::TransactionKey>)>)
-    requires acknowledged::reads(settled@, read, model@),
-    ensures
-        out matches Some((reply, sql)) ==> {
-            let i = reply.basis.version.0 - cut.offset - (cut.through.0 - frames@.len()) - 1;
-            &&& reply.basis.database == cut.database
-            &&& 0 <= i < frames@.len() && head == cut.through
-            &&& frames@[i].write.opened().1.0 == reply.basis.version.0
-            &&& model@(settled@[i]) == (frames@[i].write.opened().0, frames@[i].commit)
-            &&& second.owner() == cut.database && second.tenure() == cut.epoch && second.at() == cut.through
-            &&& serving == Some(cut.epoch)
-            &&& reply == pending && reply.system_time == write.system_time
-            &&& !(stands is Unrecorded) && (stands matches reply_cut::Stands::At(stated) ==> stated == reply)
-            &&& sql == Some(write)
-        },
-{
-    let ghost original = receipt;
-    if !owner.matches_staged(pending, write, &receipt, namespace) { return None; }
-    let answer = match answered_is_judged(cut, head, frames, tail, settled, read, model, first, current, segment, base,
-        rolled, full, second, serving, acknowledged, receipt)
-    {
-        Some(answer) => answer,
-        None => return None,
-    };
-    let sent = answer.into_receipt();
-    assert(sent == original);
-    let same = |a: &coord::TimedCut, b: &coord::TimedCut| -> (yes: bool)
-        ensures yes == (*a == *b),
-    {
-        a.basis.database.same(b.basis.database) && a.basis.version.0 == b.basis.version.0
-            && a.system_time.0 == b.system_time.0
-    };
-    let sql = position::TransactionKey::from_version(sent.basis.version(), sent.system_time);
-    assert(sql == Some(write)) by {
-        assert(sent.basis.version.0 as int == write.tx_id.0 as int);
-        assert(sent.basis.version.0 as i64 == write.tx_id.0);
-    }
-    match reply_cut::named(stands, sent.timed_cut(), same) {
-        Some(reply) => Some((reply, sql)),
-        None => None,
     }
 }
 

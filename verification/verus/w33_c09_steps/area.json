@@ -1,7 +1,6 @@
 {
   "summary": "Retained predecessors, resting routes, bound names, renewed leases, merge columns and simulated sites.",
   "caller_sources": [
-    "rust/crates/local-log/src/simulation.rs",
     "rust/crates/cell-registers/src/records/routes.rs",
     "rust/crates/cell/src/head_evidence.rs",
     "rust/crates/unit-store/src/lineage/fork_fence/gate.rs",
@@ -15,7 +14,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::simulation_step::is_published": "rust/crates/local-log/src/simulation/simulation_step.rs",
     "proof::replication_w33_step::owns": "rust/crates/history/src/replication/replication_w33_step.rs",
     "proof::replication_w33_step::is_span": "rust/crates/history/src/replication/replication_w33_step.rs",
     "proof::replication_w33_step::retention": "rust/crates/history/src/replication/replication_w33_step.rs",
@@ -45,27 +43,9 @@
     "proof::laws::a_lease_that_is_kept_may_stand": "verification/verus/w33_c09_steps/laws.rs",
     "proof::laws::an_own_name_ignores_the_loss": "verification/verus/w33_c09_steps/laws.rs",
     "proof::laws::a_pruning_merge_notes_and_never_resolves": "verification/verus/w33_c09_steps/laws.rs",
-    "proof::laws::an_empty_disk_holds_nothing": "verification/verus/w33_c09_steps/laws.rs",
     "proof::laws::a_pending_write_settles_nothing": "verification/verus/w33_c09_steps/laws.rs"
   },
   "controls": {
-    "w33_c09_simulation_is_published": {
-      "defect": "Opens a database whose creation was interrupted.",
-      "mutate": [
-        {
-          "file": "rust/crates/local-log/src/simulation/simulation_step.rs",
-          "find": "files > 0 && !creating\n",
-          "replace": "files > 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/local-log/src/simulation/simulation_step.rs",
-          "function": "is_published",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w33_c09_replication_owns": {
       "defect": "Takes a predecessor of another birth.",
       "mutate": [

@@ -1,6 +1,6 @@
 //! Composition of the production decisions at their boundary cases.
 
-use crate::{family_points_step, ledger_step, loss_step, scalar_step, scan_step, source_step};
+use crate::{family_points_step, ledger_step, loss_step, scalar_step, source_step};
 use vstd::prelude::*;
 
 verus! {
@@ -46,18 +46,6 @@ proof fn a_whole_unlisted_point_contributes_its_root(root: u64, whole: bool)
 proof fn a_present_object_cannot_be_lost_to_missing_error_handling(root: u64, missing: bool)
     ensures family_points_step::fetched::<u64, u64>(Ok(root), missing)
         == Ok(family_points_step::retained(root, true)),
-{
-}
-
-proof fn a_page_stays_within_the_inclusive_end(start: u64, end: u64, from: u64, count: usize, cap: usize)
-    requires scan_step::request(start, end, from, count, cap),
-    ensures from + count - 1 <= end, count <= cap, count < cap ==> from + count - 1 == end,
-{
-}
-
-proof fn the_last_position_is_a_singleton(start: u64, cap: usize)
-    requires cap > 0,
-    ensures scan_step::request(start, u64::MAX, u64::MAX, 1, cap),
 {
 }
 

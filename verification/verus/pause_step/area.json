@@ -4,8 +4,6 @@
     "rust/crates/domain/src/pause.rs",
     "rust/crates/writer/src/pipeline/writer.rs",
     "rust/crates/writer/src/pipeline/log_pressure.rs",
-    "rust/crates/log/src/retry.rs",
-    "rust/crates/log/src/segment_log.rs",
     "rust/crates/unit-store/src/lineage/fork_fence/gate.rs",
     "rust/crates/cell/src/lifecycle/equivocation.rs",
     "rust/crates/net/src/listen.rs"

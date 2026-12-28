@@ -7,8 +7,7 @@
     "rust/crates/query-operators/src/cross.rs",
     "rust/crates/database/src/delivery.rs",
     "rust/crates/lang/src/series_args_step.rs",
-    "rust/crates/lang/src/series.rs",
-    "rust/crates/deploy/src/providers/evidence.rs"
+    "rust/crates/lang/src/series.rs"
   ],
   "flags": [
     "--edition",

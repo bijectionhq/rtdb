@@ -1,29 +1,9 @@
 //! Composition laws for claimed appends, the misses of a round of reads and the ranks of ordered indexes.
 
-use crate::{adapter_resolve_w35_step, decision_log_w35_step, seek_w35_step};
+use crate::{adapter_resolve_w35_step, seek_w35_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// The positions that are counted up to a last one lead from the genesis to that one.
-proof fn the_count_of_positions_leads_to_the_last(last: u64, base: u64)
-    requires base <= last,
-    ensures
-        decision_log_w35_step::behind(last, base) matches Some(count)
-            && decision_log_w35_step::advanced(base, count) == Some(last),
-{
-}
-
-/// Two barriers reach the sequence that one barrier with all of their decisions reaches.
-proof fn two_barriers_count_as_one(sequence: u64, one: u64, other: u64)
-    requires one + other <= u64::MAX,
-    ensures
-        (match decision_log_w35_step::advanced(sequence, one) {
-            Some(between) => decision_log_w35_step::advanced(between, other),
-            None => None,
-        }) == decision_log_w35_step::advanced(sequence, (one + other) as u64),
-{
-}
 
 /// An unknown erase never hides a miss that the round has, and a read of the write itself always shows.
 proof fn a_read_of_the_write_comes_first(erases_unknown: bool, held: bool)

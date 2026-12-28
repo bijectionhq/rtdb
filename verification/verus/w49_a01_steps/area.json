@@ -1,7 +1,6 @@
 {
   "summary": "Restore mark release and plain put image acceptance during transaction replay.",
   "caller_sources": [
-    "rust/crates/log/src/staging.rs",
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
   ],
   "flags": [
@@ -12,48 +11,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::staging_w49_step::on_mark": "rust/crates/log/src/staging_w49_step.rs",
-    "proof::staging_w49_step::mark_reply_step": "rust/crates/log/src/staging_w49_step.rs",
     "proof::replay_w49_step::accept_put": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w49_step.rs",
-    "proof::laws::release_requires_the_closed_stage": "verification/verus/w49_a01_steps/laws.rs",
-    "proof::laws::only_live_stages_are_shown": "verification/verus/w49_a01_steps/laws.rs",
     "proof::laws::put_requires_the_requested_units": "verification/verus/w49_a01_steps/laws.rs"
   },
   "controls": {
-    "mark_reply_inverts_lost": {
-      "defect": "Retries a definite failure and propagates a lost comparison.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/staging_w49_step.rs",
-          "find": "Err((true, _)) => Ok(None),\n        Err((false, error)) => Err(error),",
-          "replace": "Err((false, _)) => Ok(None),\n        Err((true, error)) => Err(error),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/staging_w49_step.rs",
-          "function": "mark_reply_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w49-a01-show-closed-mark": {
-      "defect": "Shows a closed restore instead of releasing its mark.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/staging_w49_step.rs",
-          "find": "Some((true, stage)) => MarkAction::Release(stage),",
-          "replace": "Some((true, stage)) => MarkAction::Show(stage),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/staging_w49_step.rs",
-          "function": "on_mark",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w49-a01-accept-different-units": {
       "defect": "Accepts a plain put whose first matching image carries different units.",
       "mutate": [

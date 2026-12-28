@@ -3,8 +3,7 @@
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/read_set/aside.rs",
     "rust/crates/submit/src/submit/recorded.rs",
-    "rust/crates/keys/src/pool_keys.rs",
-    "rust/crates/log/src/seal_pack.rs"
+    "rust/crates/keys/src/pool_keys.rs"
   ],
   "flags": [
     "--edition",
@@ -49,62 +48,14 @@
     "proof::pool_keys_step::lookup": "rust/crates/keys/src/pool_keys_step.rs",
     "proof::pool_keys_step::prepare": "rust/crates/keys/src/pool_keys_step.rs",
     "proof::pool_keys_step::resolve": "rust/crates/keys/src/pool_keys_step.rs",
-    "proof::seal_pack_step::pack_source_step": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-    "proof::seal_pack_step::opening_fits": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-    "proof::seal_pack_step::stated": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-    "proof::seal_pack_step::pack_admitted": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-    "proof::seal_pack_step::distance": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-    "proof::seal_pack_step::batch_span": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-    "proof::seal_pack_step::ends_before": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-    "proof::seal_pack_step::owner_at": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-    "proof::seal_pack_step::requested_prefix": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-    "proof::laws::first_cover_ends_the_prefix": "verification/verus/w22_c01_steps/laws.rs",
-    "proof::seal_pack_step::birth_at_base": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-    "proof::seal_pack_step::header_end": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
     "proof::laws::a_read_without_a_cell_left_out_is_refused": "verification/verus/w22_c01_steps/laws.rs",
     "proof::laws::a_read_of_all_columns_shows_each": "verification/verus/w22_c01_steps/laws.rs",
     "proof::laws::a_mark_refuses_only_its_surviving_put": "verification/verus/w22_c01_steps/laws.rs",
     "proof::laws::the_first_put_ignores_the_order_of_rows": "verification/verus/w22_c01_steps/laws.rs",
     "proof::laws::a_named_place_is_in_the_arm": "verification/verus/w22_c01_steps/laws.rs",
-    "proof::laws::a_written_envelope_is_read": "verification/verus/w22_c01_steps/laws.rs",
-    "proof::laws::successive_batches_share_one_boundary": "verification/verus/w22_c01_steps/laws.rs",
-    "proof::laws::an_admitted_pack_is_based": "verification/verus/w22_c01_steps/laws.rs"
+    "proof::laws::a_written_envelope_is_read": "verification/verus/w22_c01_steps/laws.rs"
   },
   "controls": {
-    "pack_source_foreign_database": {
-      "defect": "Admits a signed pack for another database.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "find": "actual == requested && same_database && base <= first && birth_at_base",
-          "replace": "actual == requested && base <= first && birth_at_base"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "function": "pack_source_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "pack_source_before_base": {
-      "defect": "Admits an ordinary pack starting before its genesis.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "find": "base <= first && birth_at_base(birth, base, first)",
-          "replace": "birth_at_base(birth, base, first)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "function": "pack_source_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w22_c01_aside_version_name": {
       "defect": "Two versions of one transaction share the same ordinal.",
       "mutate": [
@@ -628,176 +579,6 @@
         {
           "file": "rust/crates/keys/src/pool_keys_step.rs",
           "function": "resolve",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c01_seal_pack_opening_fits": {
-      "defect": "Refuses the shortest opening of its kind.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "find": "    length as usize >= least\n",
-          "replace": "    length as usize > least\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "function": "opening_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c01_seal_pack_stated": {
-      "defect": "States every length as zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "find": "{ Some(length as u32) }",
-          "replace": "{ Some(0) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "function": "stated",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c01_seal_pack_pack_admitted": {
-      "defect": "Admits a pack without a frame.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "find": "    frames != 0 && frames <= most",
-          "replace": "    frames <= most"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "function": "pack_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c01_seal_pack_distance": {
-      "defect": "Places every batch at the start.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "find": "{ Some((at - start) as usize) }",
-          "replace": "{ Some(0) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "function": "distance",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c01_seal_pack_batch_span": {
-      "defect": "Swaps the two ends of a batch.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "find": "(Some(from), Some(end)) => Some((from, end)),",
-          "replace": "(Some(from), Some(end)) => Some((end, from)),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "function": "batch_span",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c01_seal_pack_ends_before": {
-      "defect": "Passes over bytes that are no seal.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "find": "end < position, None => false",
-          "replace": "end < position, None => true"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "function": "ends_before",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c01_omits_covering_seal": {
-      "defect": "The evidence stops just before the batch covering an interior cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "find": "if reaches(&candidates[at]) { return at + 1; }",
-          "replace": "if reaches(&candidates[at]) { return at; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "function": "requested_prefix",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c01_seal_pack_owner_at": {
-      "defect": "Finds an owner after the last seal.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "find": "    if first < count { Some(first) } else { None }\n",
-          "replace": "    Some(first)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "function": "owner_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c01_seal_pack_birth_at_base": {
-      "defect": "Asks every pack to begin at the base.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "find": "    !birth || base == first\n",
-          "replace": "    base == first\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "function": "birth_at_base",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c01_seal_pack_header_end": {
-      "defect": "Reads a header of no bytes.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "find": "{ Some(header as usize) }",
-          "replace": "{ Some(0) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-          "function": "header_end",
           "category": "postcondition not satisfied"
         }
       ]

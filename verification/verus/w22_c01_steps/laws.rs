@@ -1,39 +1,9 @@
 //! Read selection, recorded submissions, pool keys, row retention and seal packs.
 
-use crate::{aside_step, pool_keys_step, recorded_step, row_fate::RowFate, seal_pack_step, selection_step, time::EventOp};
+use crate::{aside_step, pool_keys_step, recorded_step, row_fate::RowFate, selection_step, time::EventOp};
 use vstd::prelude::*;
 
 verus! {
-
-/// No later seal, even an out-of-order one, changes the prefix for an interior cut.
-fn first_cover_ends_the_prefix(ends: &[u64], through: u64, last: u64, hit: usize)
-    requires
-        through < last,
-        hit < ends@.len(),
-        through <= ends@[hit as int],
-        forall|i: int| 0 <= i < hit ==> #[trigger] ends@[i] < through,
-{
-    let reaches = |end: &u64| -> (yes: bool)
-        ensures yes <==> through <= *end,
-    {
-        !seal_pack_step::ends_before(Some(*end), through)
-    };
-    let ghost rule = reaches;
-    let count = seal_pack_step::requested_prefix(ends, through, last, reaches);
-    proof {
-        if count <= hit {
-            assert(count > 0);
-            assert(rule.ensures((&ends@[count - 1],), true));
-            assert(ends@[count - 1] < through);
-            assert(false);
-        }
-        if hit + 1 < count {
-            assert(rule.ensures((&ends@[hit as int],), false));
-            assert(false);
-        }
-    }
-    assert(count == hit + 1);
-}
 
 fn a_read_without_a_cell_left_out_is_refused<T, C, E>(event: T, refusal: E) {
     let result = aside_step::set_aside(refusal, Some((event, Vec::<C>::new())));
@@ -79,27 +49,6 @@ proof fn a_written_envelope_is_read(format: Seq<u8>, ciphertext: Seq<u8>)
 {
     let wrapped = format + ciphertext;
     assert forall|i: int| 0 <= i < format.len() implies #[trigger] wrapped[i] == format[i] by {}
-}
-
-/// The openings of a batch begin where those of the batch before it end, so none is left out and none is read twice.
-proof fn successive_batches_share_one_boundary(start: u64, previous: u64, middle: u64, last: u64)
-    requires
-        start <= previous <= middle <= last,
-        last - start <= usize::MAX,
-    ensures
-        seal_pack_step::span(start, previous, middle) is Some,
-        seal_pack_step::span(start, middle, last) is Some,
-        seal_pack_step::span(start, previous, middle).unwrap().1 == seal_pack_step::span(start, middle, last).unwrap().0,
-{
-}
-
-/// A pack that the writer admits, with a birth only at the base, is one whose segment the reader admits.
-proof fn an_admitted_pack_is_based(frames: u64, openings: usize, most: u64, first: u64, base: u64, birth: bool)
-    requires
-        seal_pack_step::packs(frames, openings, most, first, base),
-        birth ==> base == first,
-    ensures seal_pack_step::based(birth, base, first), openings > 0,
-{
 }
 
 }

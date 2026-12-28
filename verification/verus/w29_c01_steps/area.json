@@ -2,7 +2,6 @@
   "summary": "Pure decisions for pool journals, record carriage, statistics histories, point guards and SQL time regions.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/routes.rs",
-    "rust/crates/log/src/segment_log.rs",
     "rust/crates/text-epochs/src/epochs.rs",
     "rust/crates/tx/src/transact/decide.rs",
     "rust/crates/storage-encoding/src/sql_time.rs"
@@ -28,9 +27,6 @@
     "proof::routes_step::journal_side": "rust/crates/adapter-api/src/evidence/routes/step.rs",
     "proof::routes_step::movement_valid": "rust/crates/adapter-api/src/evidence/routes/step.rs",
     "proof::routes_step::receipt_valid": "rust/crates/adapter-api/src/evidence/routes/step.rs",
-    "proof::segment_log_w29_step::carriage": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
-    "proof::segment_log_w29_step::folds_twice": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
-    "proof::segment_log_w29_step::same_sender": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
     "proof::epochs_w29_step::runs_ahead": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
     "proof::epochs_w29_step::minimum_moves": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
     "proof::epochs_w29_step::counter_stays": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
@@ -276,57 +272,6 @@
         {
           "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
           "function": "receipt_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c01_segment_log_carriage": {
-      "defect": "Compresses a record that no reader decodes.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
-          "find": "    if length <= stored {\n        Carriage::Whole\n    } else if length > decoded {\n        Carriage::Never",
-          "replace": "    if length <= stored {\n        Carriage::Whole\n    } else if length > decoded {\n        Carriage::Compressed"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
-          "function": "carriage",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c01_segment_log_folds_twice": {
-      "defect": "Refuses a Beacon that folds no witness.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
-          "find": "    beacon && !folds_none\n}",
-          "replace": "    beacon\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
-          "function": "folds_twice",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c01_segment_log_same_sender": {
-      "defect": "Takes a group of another witness for one of the seat.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
-          "find": "-> bool {\n    writer && witness && database\n}",
-          "replace": "-> bool {\n    writer && database\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
-          "function": "same_sender",
           "category": "postcondition not satisfied"
         }
       ]

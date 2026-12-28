@@ -1,26 +1,9 @@
 //! Laws across the steps that recovery, the opener, series windows, served claims, metrics and text use.
 
-use crate::{bucket_step, opener_step, recovery_step, registry_step, served_step, text_step};
+use crate::{bucket_step, opener_step, registry_step, text_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// What a seat looks through is never short of the root that it opens from: a root that covers the look covers the segments below.
-proof fn a_root_over_the_look_covers_the_segments_below(last: Option<u64>, below: u64, through: u64)
-    requires recovery_step::holds(through, recovery_step::looked(last, below)),
-    ensures recovery_step::holds(through, below),
-{
-}
-
-/// A root that does not reach the end of the records below a segment holds no position that needs a claim in that segment.
-proof fn a_root_short_of_a_segment_holds_no_claimed_position(position: u64, base: u64, through: u64)
-    requires
-        base > 0,
-        served_step::unended(position, base),
-        !recovery_step::holds(through, (base - 1) as u64),
-    ensures !recovery_step::holds(through, position),
-{
-}
 
 /// The order in which a walk over a lineage meets two ceilings does not change the allowance that it ends with.
 proof fn lineage_ceilings_commute(current: Option<u128>, first: u128, second: u128)

@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/database/src/replica/last_seen.rs",
     "rust/crates/format/src/errors.rs",
-    "rust/crates/log/src/segment_log/sealed.rs",
     "rust/crates/text/src/score/weights.rs",
     "rust/crates/text-epochs/src/epochs/sources.rs",
     "rust/crates/submit/src/submit/decision.rs"
@@ -23,8 +22,6 @@
     "proof::errors_step::failed_read": "rust/crates/ipc/src/errors_step.rs",
     "proof::errors_step::read_failure": "rust/crates/ipc/src/errors_step.rs",
     "proof::laws::typed_failure_precedes_eof": "verification/verus/w26_c09_steps/laws.rs",
-    "proof::sealed_step::one": "rust/crates/log/src/segment_log/sealed_step.rs",
-    "proof::sealed_step::push": "rust/crates/log/src/segment_log/sealed_step.rs",
     "proof::counts::positive_average": "rust/crates/text/src/score/counts.rs",
     "proof::counts::nonzero_weight": "rust/crates/text/src/score/counts.rs",
     "proof::counts::normalizer": "rust/crates/text/src/score/counts.rs",
@@ -179,40 +176,6 @@
         {
           "file": "rust/crates/ipc/src/errors_step.rs",
           "function": "failed_read",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c09_sealed_one": {
-      "defect": "Drops the only record of a send.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/sealed_step.rs",
-          "find": "    rows\n}",
-          "replace": "    Vec::new()\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/sealed_step.rs",
-          "function": "one",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c09_sealed_push": {
-      "defect": "Puts a later record before the earlier ones.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/sealed_step.rs",
-          "find": "    rows.push((at, record))\n}",
-          "replace": "    rows.insert(0, (at, record))\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/sealed_step.rs",
-          "function": "push",
           "category": "postcondition not satisfied"
         }
       ]

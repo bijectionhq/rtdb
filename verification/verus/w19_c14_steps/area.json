@@ -69,9 +69,7 @@
     "proof::scalar_key_step::bloom_pair": "rust/crates/query-operators/src/scalar_key_step.rs",
     "proof::visibility_step::uses_generation": "rust/crates/query-scan/src/visibility_step.rs",
     "proof::visibility_step::check_types": "rust/crates/query-scan/src/visibility_step.rs",
-    "proof::visibility_step::filter_labels": "rust/crates/query-scan/src/visibility_step.rs",
     "proof::visibility_step::hide_redactions": "rust/crates/query-scan/src/visibility_step.rs",
-    "proof::visibility_step::read_label": "rust/crates/query-scan/src/visibility_step.rs",
     "proof::visibility_step::read_expiry": "rust/crates/query-scan/src/visibility_step.rs",
     "proof::visibility_step::same_column": "rust/crates/query-scan/src/visibility_step.rs",
     "proof::visibility_step::append_column": "rust/crates/query-scan/src/visibility_step.rs",
@@ -94,7 +92,6 @@
     "proof::laws::boolean_statistics_distinguish_values": "verification/verus/w19_c14_steps/laws.rs",
     "proof::laws::nullable_union_keeps_its_value_legs": "verification/verus/w19_c14_steps/laws.rs",
     "proof::laws::type_checks_require_a_generation": "verification/verus/w19_c14_steps/laws.rs",
-    "proof::laws::a_decision_never_hides_a_redaction": "verification/verus/w19_c14_steps/laws.rs",
     "proof::laws::admitted_guard_round_trip": "verification/verus/w19_c14_steps/laws.rs",
     "proof::laws::a_finished_run_has_no_next_byte": "verification/verus/w19_c14_steps/laws.rs",
     "proof::laws::a_possible_zone_has_room_for_both_numbers": "verification/verus/w19_c14_steps/laws.rs"
@@ -801,23 +798,6 @@
         }
       ]
     },
-    "w19_c14_visibility_filter_labels": {
-      "defect": "Drops a scoped label filter.",
-      "mutate": [
-        {
-          "file": "rust/crates/query-scan/src/visibility_step.rs",
-          "find": "    match (column, labels) {\n        (Some(name), Some(read)) => Some((name, read)),\n        (None, _) | (Some(_), None) => None,\n    }\n",
-          "replace": "    match (column, labels) {\n        (Some(_), Some(_)) => None,\n        (None, _) | (Some(_), None) => None,\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/query-scan/src/visibility_step.rs",
-          "function": "filter_labels",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w19_c14_visibility_hide_redactions": {
       "defect": "Hides assertions on unrestricted queries.",
       "mutate": [
@@ -831,23 +811,6 @@
         {
           "file": "rust/crates/query-scan/src/visibility_step.rs",
           "function": "hide_redactions",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c14_visibility_read_label": {
-      "defect": "Requests a label without a governed scope.",
-      "mutate": [
-        {
-          "file": "rust/crates/query-scan/src/visibility_step.rs",
-          "find": "    governed && needs\n",
-          "replace": "    governed || needs\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/query-scan/src/visibility_step.rs",
-          "function": "read_label",
           "category": "postcondition not satisfied"
         }
       ]
