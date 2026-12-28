@@ -4077,7 +4077,7 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(shell, ordered,
             "postings.range((after, Bound::Included(through)))",
             ("postings.range((Bound::Unbounded, Bound::Included(through)))",))
-        self.check_rejected_replacements(shell, ordered, "if self.delivered != Some(position) {", ("if true {",))
+        self.check_rejected_replacements(shell, ordered, "let repeated = self.delivered == Some(position);", ("let repeated = false;",))
         self.check_rejected_replacements(shell, "the hosted owner projects only routed receipts from point histories (R74)",
             "let selected_receipt = |at, key| selected.contains(&EventPosition { at: Version(at), key });",
             ("let selected_receipt = |_, _| true;",))

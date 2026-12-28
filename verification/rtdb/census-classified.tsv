@@ -19751,14 +19751,14 @@ rust/crates/history/src/basis.rs	open_basis_async	shell	Reads the recorded time 
 rust/crates/history/src/basis.rs	retention_version_at	shell	Projects the surviving version or the undoing restore’s cap from select_time.
 rust/crates/history/src/basis.rs	select_basis	shell	Resolves the requested version from the selector and translates History::selection into the corresponding cut or typed refusal.
 rust/crates/history/src/basis.rs	select_time	shell	Passes recorded times to LastSeen and returns its surviving version or the undoing restore.
-rust/crates/history/src/change_positions.rs	cover	shell	imbl::OrdMap and BinaryHeap posting wrapper delegating range cover to prefix::Prefix::widest
+rust/crates/history/src/change_positions.rs	cover	shell	Walks the disjoint blocks returned by Prefix::widest, resuming at each exclusive end.
 rust/crates/history/src/change_positions.rs	insert	shell	posts the position at each prefix of the hash with the count of positions_step::posted
 rust/crates/history/src/change_positions.rs	is_passed	shell	compares the start of a window with the last receipt to read and hands the answer to positions_step::passed
-rust/crates/history/src/change_positions.rs	new	shell	imbl::OrdMap and BinaryHeap posting wrapper delegating range cover to prefix::Prefix::widest
-rust/crates/history/src/change_positions.rs	next	shell	imbl::OrdMap and BinaryHeap posting wrapper delegating range cover to prefix::Prefix::widest
+rust/crates/history/src/change_positions.rs	new	shell	Seeds the heap with the first receipt and stream index of each nonempty iterator.
+rust/crates/history/src/change_positions.rs	next	shell	Advances the least heap entry and passes its equality with the last receipt to positions_step::deliver.
 rust/crates/history/src/change_positions.rs	of	shell	one prefix for each level, with the start and width of positions_step::prefix_at
-rust/crates/history/src/change_positions.rs	read	shell	imbl::OrdMap and BinaryHeap posting wrapper delegating range cover to prefix::Prefix::widest
-rust/crates/history/src/change_positions.rs	read_windows	shell	imbl::OrdMap and BinaryHeap posting wrapper delegating range cover to prefix::Prefix::widest
+rust/crates/history/src/change_positions.rs	read	shell	Supplies one range and lower bound to read_windows.
+rust/crates/history/src/change_positions.rs	read_windows	shell	Skips windows rejected by is_passed and merges the posting ranges for each block of Prefix::cover.
 rust/crates/history/src/change_positions.rs	remove	shell	takes one posting at each prefix of the hash and drops a position or prefix that positions_step::remaining leaves empty
 rust/crates/history/src/entry.rs	all_in	shell	Schema/UTF-8/Anomaly wrapper delegating admission and wire codec to entry::{validation,placement,wire}
 rust/crates/history/src/entry.rs	any_in	shell	Schema/UTF-8/Anomaly wrapper delegating admission and wire codec to entry::{validation,placement,wire}
@@ -19862,7 +19862,7 @@ rust/crates/history/src/identity/restore.rs	try_decode	shell	Reads the restore r
 rust/crates/history/src/identity/restore.rs	try_from	shell	Takes the stored fields in order, each pair through both_stated, and refuses an absent one by name.
 rust/crates/history/src/identity/statement_text.rs	from_slice	shell	Converts the slice to a 32-byte array and passes it to BirthStatement::new for the nonzero check.
 rust/crates/history/src/identity/statement_text.rs	try_from	shell	Maps failures from fixed::decode_bytes and BirthStatement::new to the same statement wording.
-rust/crates/history/src/merkle.rs	collect	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
+rust/crates/history/src/merkle.rs	collect	shell	Writes the side chosen by opening::subtree or visits the children in split order.
 rust/crates/history/src/merkle.rs	default	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
 rust/crates/history/src/merkle.rs	empty	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
 rust/crates/history/src/merkle.rs	empty_root	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
@@ -19870,10 +19870,10 @@ rust/crates/history/src/merkle.rs	end	shell	Delegates the exclusive end and over
 rust/crates/history/src/merkle.rs	leaf_hash	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
 rust/crates/history/src/merkle.rs	node_hash	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
 rust/crates/history/src/merkle.rs	of	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
-rust/crates/history/src/merkle.rs	prove	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
+rust/crates/history/src/merkle.rs	prove	shell	Allocates the proof and walks the interval admitted by range_proof_end.
 rust/crates/history/src/merkle.rs	root	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
-rust/crates/history/src/merkle.rs	take	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
-rust/crates/history/src/merkle.rs	verifies	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
+rust/crates/history/src/merkle.rs	take	shell	Restores the canonical image and advances the slice only after tree_root_valid accepts the size and empty root.
+rust/crates/history/src/merkle.rs	verifies	shell	Passes both proof sides, the run, the committed size and root, and the node hash to opening::opens.
 rust/crates/history/src/proof.rs	encode	shell	appends each borrowed field after its big-endian byte count
 rust/crates/history/src/proof.rs	fields	shell	Checks field_headers_fit, reads each length-prefixed field with Reader::prefixed64_be and requires Reader::finish.
 rust/crates/history/src/proof.rs	into_wire	shell	Writes the kind and payload selected by envelope_fields under their protobuf keys in declaration order.

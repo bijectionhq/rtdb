@@ -15,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::opening::subtree": "rust/crates/history/src/merkle/opening.rs",
     "proof::supervision::supervision_step::is_running": "rust/crates/host/src/driver/supervision_step.rs",
     "proof::supervision::supervision_step::awaits_addresses": "rust/crates/host/src/driver/supervision_step.rs",
     "proof::supervision::supervision_step::is_over": "rust/crates/host/src/driver/supervision_step.rs",
@@ -47,6 +48,40 @@
     "proof::merkle_bounds::merkle_run_end": "rust/crates/history/src/merkle_bounds.rs"
   },
   "controls": {
+    "history_merkle_skips_interior": {
+      "defect": "Skips both children of an intersecting internal node.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/merkle/opening.rs",
+          "find": "        Subtree::Children\n",
+          "replace": "        Subtree::Leaf\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/merkle/opening.rs",
+          "function": "subtree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leaf_is_taken_from_the_proof": {
+      "defect": "Takes the final leaf of the run from the right proof.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/merkle/opening.rs",
+          "find": "} else if lo >= end {",
+          "replace": "} else if lo >= end || (end > 0 && lo == end - 1) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/merkle/opening.rs",
+          "function": "subtree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w27_c01_supervision_is_running": {
       "defect": "Says of a process that runs that it does not.",
       "mutate": [

@@ -129,21 +129,17 @@ impl RangeProof {
 /// Adds the hashes that a proof of `[first, end)` takes from the subtree of `leaves`, whose first leaf has index `lo`.
 fn collect(leaves: &[Hash], lo: u64, first: u64, end: u64, proof: &mut RangeProof) {
     let hi = lo + leaves.len() as u64;
-    if hi <= first {
-        proof.left.push(root(leaves));
-        return;
+    match opening::subtree(lo, hi, first, end) {
+        opening::Subtree::Left => proof.left.push(root(leaves)),
+        opening::Subtree::Right => proof.right.push(root(leaves)),
+        opening::Subtree::Leaf => {}
+        opening::Subtree::Children => {
+            let at = split(hi - lo);
+            let (left, right) = leaves.split_at(at as usize);
+            collect(left, lo, first, end, proof);
+            collect(right, lo + at, first, end, proof);
+        }
     }
-    if lo >= end {
-        proof.right.push(root(leaves));
-        return;
-    }
-    if hi - lo == 1 {
-        return;
-    }
-    let at = split(hi - lo);
-    let (left, right) = leaves.split_at(at as usize);
-    collect(left, lo, first, end, proof);
-    collect(right, lo + at, first, end, proof);
 }
 
 #[cfg(test)]

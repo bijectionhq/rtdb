@@ -18,6 +18,34 @@ mod opening_step;
 /// The most leaves a tree may hold, so a size and every index fit the encodings that carry them.
 pub const MAX_LEAVES: u64 = 1 << 48;
 
+/// The proof producer and the reader visit exactly the same sides of the run.
+pub(super) enum Subtree {
+    Left,
+    Right,
+    Leaf,
+    Children,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires lo < hi,
+    ensures
+        out is Left <==> hi <= first,
+        out is Right <==> first < hi && end <= lo,
+        out is Leaf <==> first < hi && lo < end && hi == lo + 1,
+        out is Children <==> first < hi && lo < end && hi > lo + 1,
+))]
+pub(super) fn subtree(lo: u64, hi: u64, first: u64, end: u64) -> Subtree {
+    if opening_step::is_before(hi, first) {
+        Subtree::Left
+    } else if lo >= end {
+        Subtree::Right
+    } else if opening_step::is_leaf(lo, hi) {
+        Subtree::Leaf
+    } else {
+        Subtree::Children
+    }
+}
+
 /// How many hashes of a proof the walk has taken.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -168,20 +196,20 @@ pub(super) fn opens<N: Fn(Hash, Hash) -> Hash>(
 fn rebuild<N: Fn(Hash, Hash) -> Hash>(
     lo: u64, hi: u64, first: u64, run: &[Hash], left: &[Hash], right: &[Hash], taken: &mut Taken, node: &N,
 ) -> Option<Hash> {
-    if opening_step::is_before(hi, first) {
-        let at = match opening_step::next_unused(taken.left, left.len()) { Some(at) => at, None => return None };
-        taken.left = at + 1;
-        return Some(left[at]);
-    }
-    if lo >= first + run.len() as u64 {
-        let at = match opening_step::next_unused(taken.right, right.len()) { Some(at) => at, None => return None };
-        taken.right = at + 1;
-        return Some(right[at]);
-    }
-    if opening_step::is_leaf(lo, hi) {
-        return Some(run[(lo - first) as usize]);
-    }
-    let at = split(hi - lo);
+    let at = match subtree(lo, hi, first, first + run.len() as u64) {
+        Subtree::Left => {
+            let at = match opening_step::next_unused(taken.left, left.len()) { Some(at) => at, None => return None };
+            taken.left = at + 1;
+            return Some(left[at]);
+        }
+        Subtree::Right => {
+            let at = match opening_step::next_unused(taken.right, right.len()) { Some(at) => at, None => return None };
+            taken.right = at + 1;
+            return Some(right[at]);
+        }
+        Subtree::Leaf => return Some(run[(lo - first) as usize]),
+        Subtree::Children => split(hi - lo),
+    };
     let l = match rebuild(lo, lo + at, first, run, left, right, taken, node) { Some(hash) => hash, None => return None };
     let r = match rebuild(lo + at, hi, first, run, left, right, taken, node) { Some(hash) => hash, None => return None };
     let hash = (*node)(l, r);

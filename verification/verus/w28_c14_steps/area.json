@@ -14,6 +14,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::positions_step::deliver": "rust/crates/history/src/change_positions/positions_step.rs",
     "proof::definition_search_step::opened": "rust/crates/query/src/definition_search_step.rs",
     "proof::definition_search_step::unnamed": "rust/crates/query/src/definition_search_step.rs",
     "proof::definition_search_step::sole": "rust/crates/query/src/definition_search_step.rs",
@@ -56,6 +57,40 @@
     "proof::laws::a_refusal_names_the_pgwire_address_first": "verification/verus/w28_c14_steps/laws.rs"
   },
   "controls": {
+    "history_merge_forgets_receipt": {
+      "defect": "Forgets the receipt before the next posting is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/change_positions/positions_step.rs",
+          "find": "*last = Some(position);",
+          "replace": "*last = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/change_positions/positions_step.rs",
+          "function": "deliver",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_merge_repeats_receipt": {
+      "defect": "Returns a receipt twice when two windows share it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/change_positions/positions_step.rs",
+          "find": "if repeated { return None; }",
+          "replace": "if repeated { return Some(position); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/change_positions/positions_step.rs",
+          "function": "deliver",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w28_c14_search_opened": {
       "defect": "Hides why the catalog could not be read.",
       "mutate": [

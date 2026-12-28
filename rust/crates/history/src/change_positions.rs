@@ -118,9 +118,9 @@ impl<I: Iterator<Item = P>, P: Copy + Ord> Iterator for PostingMerge<I, P> {
             if let Some(next) = self.streams[stream].next() {
                 self.next.push(Reverse((next, stream)));
             }
-            if self.delivered != Some(position) {
-                self.delivered = Some(position);
-                return Some(position);
+            let repeated = self.delivered == Some(position);
+            if let Some(receipt) = positions_step::deliver(&mut self.delivered, position, repeated) {
+                return Some(receipt);
             }
         }
         None

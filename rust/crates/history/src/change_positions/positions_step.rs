@@ -74,3 +74,14 @@ pub(crate) fn passed(beyond: Option<bool>) -> bool {
         None => false,
     }
 }
+
+/// Streams are merged in receipt order, so only the last delivery can repeat.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    repeated ==> out is None && *final(last) == *old(last),
+    !repeated ==> out == Some(position) && *final(last) == Some(position),
+))]
+pub(super) fn deliver<P: Copy>(last: &mut Option<P>, position: P, repeated: bool) -> Option<P> {
+    if repeated { return None; }
+    *last = Some(position);
+    Some(position)
+}
