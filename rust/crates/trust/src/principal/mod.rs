@@ -731,6 +731,15 @@ mod tests {
         assert!(reader.with_control().is_err());
     }
 
+    /// C07-2: a name trusted without proof that the configuration does not list has no incarnation, so it is nobody's
+    /// tenant member.
+    #[test]
+    fn a_local_account_without_an_incarnation_is_no_tenant_member() {
+        let name = UserName::new("alice").unwrap();
+        assert!(account_member(&AccountIdentity::Local { name: name.clone(), incarnation: None }).is_none());
+        assert!(account_member(&AccountIdentity::Local { name, incarnation: Some(AccountIncarnation::ROOT) }).is_some());
+    }
+
     #[test]
     fn embedded_ownership_identifies_a_member_without_proving_credentials() {
         assert!(AccountProof::EmbeddedOwner.identifies_member());

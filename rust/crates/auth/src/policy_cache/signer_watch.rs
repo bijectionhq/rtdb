@@ -154,11 +154,13 @@ mod tests {
         delay: Duration,
     }
 
-    impl PolicyRead for Arc<DelayedRegister> {
+    struct SharedRegister(Arc<DelayedRegister>);
+
+    impl PolicyRead for SharedRegister {
         async fn current(&self) -> Result<PoolPolicy> {
-            self.reads.fetch_add(1, Ordering::SeqCst);
-            self.clock.sleep(self.delay).await;
-            Ok(self.current.lock().unwrap().clone())
+            self.0.reads.fetch_add(1, Ordering::SeqCst);
+            self.0.clock.sleep(self.0.delay).await;
+            Ok(self.0.current.lock().unwrap().clone())
         }
     }
 
@@ -222,7 +224,7 @@ mod tests {
             delay: Duration::from_millis(750),
         });
         let expired = Arc::new(Semaphore::new(0));
-        let follower = SignerWatch::new(Arc::clone(&clock), Arc::clone(&registers), PendingCustody(Arc::clone(&expired)));
+        let follower = SignerWatch::new(Arc::clone(&clock), SharedRegister(Arc::clone(&registers)), PendingCustody(Arc::clone(&expired)));
         let monitor = follower.freshness();
         let cancellation = CancellationToken::new();
         let started = clock.now();
@@ -255,7 +257,7 @@ mod tests {
             clock: Arc::clone(&clock), current: Mutex::new(roots(1)), reads: AtomicUsize::new(0),
             delay: READ_TIMEOUT * 2,
         });
-        let follower = SignerWatch::new(clock, Arc::clone(&registers), PendingCustody(Arc::new(Semaphore::new(0))));
+        let follower = SignerWatch::new(clock, SharedRegister(Arc::clone(&registers)), PendingCustody(Arc::new(Semaphore::new(0))));
         let monitor = follower.freshness();
         let cancellation = CancellationToken::new();
         let task = tokio::spawn(follower.follow(cancellation.clone()));

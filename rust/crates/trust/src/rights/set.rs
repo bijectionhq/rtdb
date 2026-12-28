@@ -250,6 +250,11 @@ impl RightSet {
             if self.covers(needed) && needed.holds(Right::Write) {
                 self.covered_holds(needed, Right::Write);
             }
+            if self.0 == 0 {
+                let wanted = needed.0;
+                assert(0u16 & wanted == wanted ==> wanted == 0) by (bit_vector);
+                assert(0u16 & (1u16 << 0u16) != 1u16 << 0u16) by (bit_vector);
+            }
         }
         if !needed.is_empty() && needed.is_subset_of(self) {
             Grant::Whole

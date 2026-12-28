@@ -815,7 +815,7 @@ pub enum AuthChallenge {
 }
 
 /// Canonical connection-authentication resolution when no explicit request credentials are supplied.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub enum ConnectionAuth {
     /// Authenticated directly from the TLS client certificate carried by [`ConnectionProof`].
     Certificate(Arc<Principal>),
@@ -1096,15 +1096,6 @@ mod tests {
         assert!(!audience.admits(&cell, reassigned.tenant_member().unwrap()));
     }
 
-    /// C07-2: a name trusted without proof that the configuration does not list has no incarnation, so it is nobody's
-    /// tenant member.
-    #[test]
-    fn a_local_account_without_an_incarnation_is_no_tenant_member() {
-        let name = UserName::new("alice").unwrap();
-        assert!(account_member(&AccountIdentity::Local { name: name.clone(), incarnation: None }).is_none());
-        assert!(account_member(&AccountIdentity::Local { name, incarnation: Some(AccountIncarnation::ROOT) }).is_some());
-    }
-
     #[tokio::test]
     async fn a_grant_change_keeps_the_actors_receipt_namespace() {
         let write = RightSet::only(Right::Read).with(Right::Write);
@@ -1321,6 +1312,7 @@ mod tests {
         assert_eq!(
             password_and_mtls
                 .resolve_connection_auth(ListenerAuth::Plain, ConnectionProof::Anonymous, Some("alice"), Some("127.0.0.1"))
+                .map(drop)
                 .unwrap_err()
                 .code,
             errors::PLAIN_LISTENER_SECRET

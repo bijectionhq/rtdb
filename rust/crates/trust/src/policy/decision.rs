@@ -6,9 +6,12 @@ use rtdb_scalar::lex::compare;
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) const ZERO_DIGEST: [u8; 32] = [0; 32];
+pub(super) const ZERO_DIGEST: [u8; 32] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+];
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) const ZERO_INCARNATION: [u8; 16] = [0; 16];
+pub(super) const ZERO_INCARNATION: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 /// The digest of the cell's effective configured access policy and the root-set version that recorded it.
 #[derive(Clone, Copy)]

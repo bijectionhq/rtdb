@@ -12,7 +12,7 @@ use vstd::prelude::*;
 pub const MAX_COVERAGE_RANGES: usize = 16;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const NIL_ID: [u8; 16] = [0; 16];
+pub const NIL_ID: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
