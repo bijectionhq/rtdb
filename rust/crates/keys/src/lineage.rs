@@ -166,7 +166,7 @@ impl LineageKeys {
 
     /// The place of a locality value in a group (SHARD-v1 §7):
     /// `HMAC-SHA256(K_place, domain ‖ len(group) ‖ group ‖ len(handle) ‖ typed handle)[..4]`, every length a big-endian
-    /// `u64`, with `K_place = HKDF(lineage secret, "rtdb/place/v1")` and the empty group for an ungrouped `PLACE BY`.
+    /// `u64`, with `K_place = HKDF(lineage secret, "rtdb/place/v1")` and the empty group for an ungrouped `PARTITION BY`.
     /// No table enters it, so the rows of every table placed under one group with one locality value share a place.
     pub fn place(&self, group: &str, locality: &EntityId) -> [u8; 4] {
         self.0.ids.place_prefix(group, locality)
@@ -430,7 +430,7 @@ mod iid_tests {
         let keys = LineageKeys::derive(&TEST_SECRET).unwrap();
         let orders = keys.table(&TableRef::new("public", "orders"));
         let id = EntityId::String("o-1".into());
-        let class = PlacementClass::PlaceBy { column: "customer".into() };
+        let class = PlacementClass::PartitionBy { column: "customer".into() };
         let place = keys.place_of(&class, &EntityId::String("acme".into()));
         assert_eq!(place, Place::At([0x15, 0xb7, 0x45, 0x9a]));
         assert_eq!(orders.at(place, &id).to_string(), "15b7459a606b835a4b2f1f70871ce2b3");
@@ -453,7 +453,7 @@ mod iid_tests {
         let orders = PlacementClass::Group { name: "accounts".into(), column: "customer".into() };
         let invoices = PlacementClass::Group { name: "accounts".into(), column: "account".into() };
         assert_eq!(keys.place_of(&orders, &customer), keys.place_of(&invoices, &customer));
-        assert_ne!(keys.place_of(&orders, &customer), keys.place_of(&PlacementClass::PlaceBy { column: "customer".into() }, &customer),
+        assert_ne!(keys.place_of(&orders, &customer), keys.place_of(&PlacementClass::PartitionBy { column: "customer".into() }, &customer),
             "an ungrouped placement is its own group");
     }
 
@@ -468,12 +468,12 @@ mod iid_tests {
         assert_eq!(home.of(&id, None), Some(orders.of(&id)));
         assert_eq!(home.of(&id, Some(&acme)), Some(orders.of(&id)), "a home table ignores a locality value");
 
-        let by_id = PlacementClass::PlaceBy { column: "_id".into() };
+        let by_id = PlacementClass::PartitionBy { column: "_id".into() };
         let placed_by_id = RowIids::new(orders.clone(), by_id.clone());
         assert_eq!(placed_by_id.locality_column(), None, "a table placed by id is keyed by _id alone");
         assert_eq!(placed_by_id.of(&id, None), Some(orders.at(keys.place_of(&by_id, &id), &id)));
 
-        let by_customer = PlacementClass::PlaceBy { column: "customer".into() };
+        let by_customer = PlacementClass::PartitionBy { column: "customer".into() };
         let placed = RowIids::new(orders.clone(), by_customer.clone());
         assert_eq!(placed.locality_column(), Some("customer"));
         assert_eq!(placed.of(&id, None), None, "a row placed by another column needs its locality value");
@@ -511,8 +511,8 @@ mod iid_tests {
         let customer = EntityId::String("acme".into());
         let cases = [
             (PlacementClass::Home, &id, "606b835a4b2f1f70871ce2b3ee688910"),
-            (PlacementClass::PlaceBy { column: "_id".into() }, &id, "73d0fe0d606b835a4b2f1f70871ce2b3"),
-            (PlacementClass::PlaceBy { column: "customer".into() }, &customer, "15b7459a606b835a4b2f1f70871ce2b3"),
+            (PlacementClass::PartitionBy { column: "_id".into() }, &id, "73d0fe0d606b835a4b2f1f70871ce2b3"),
+            (PlacementClass::PartitionBy { column: "customer".into() }, &customer, "15b7459a606b835a4b2f1f70871ce2b3"),
             (PlacementClass::Group { name: "customers".into(), column: "customer".into() }, &customer, "4b093819606b835a4b2f1f70871ce2b3"),
         ];
         for (class, locality, expected) in cases {

@@ -182,7 +182,7 @@ fn residual_projects_only_observed_fields_and_matches_scalar_nulls() {
         indexes: vec![IndexDef { name: "by_n".into(), kind: IndexKind::Ordered {
             columns: vec!["unused".into(), "n".into()],
         } }],
-        valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+        valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     };
     let filter = Filter::Not(Box::new(Filter::Compare {
         column: Column::Field("n".into()), op: Compare::Ge, value: Value::Int64(2),

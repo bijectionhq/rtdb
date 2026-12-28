@@ -162,7 +162,7 @@ impl Seats {
         let seat = self.physical_seat(scope).await?;
         let define = Mutation::Define(TableDef {
             table: history_table(), valid_mode: ValidMode::Instant, indexes: Vec::new(),
-            expires: false, primary_key: vec!["_id".into()], place_by: None,
+            expires: false, primary_key: vec!["_id".into()], partition_by: None,
             columns: ["value", "label"].into_iter().map(|name| ColumnDef {
                 name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
             }).collect(),

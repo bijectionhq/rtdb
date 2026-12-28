@@ -1868,9 +1868,9 @@ class ProtocolsShellTests(ShellCase):
 
     def test_r79_span_admission_precedes_ordered_grants_and_last_until_decision(self):
         for law, original, mutants in (
-            ('only Write with explicit SPAN and unrestricted Read admits the epoch-free guard (R79 S4)',
-             'spans: rights.contains(Right::Span),', ('spans: true,', 'spans: rights.contains(Right::Write),')),
-            ('only Write with explicit SPAN and unrestricted Read admits the epoch-free guard (R79 S4)',
+            ('only Write and unrestricted Read admits the epoch-free guard (R79 S4)',
+             'writes: rights.contains(Right::Write),', ('writes: true,', 'writes: rights.contains(Right::Read),')),
+            ('only Write and unrestricted Read admits the epoch-free guard (R79 S4)',
              'match guard(every, self.writer_epoch.is_some(),', ('match guard(every, true,', 'match guard(false, self.writer_epoch.is_some(),')),
         ):
             self.check_rejected_replacements("span-admission", law, original, mutants)

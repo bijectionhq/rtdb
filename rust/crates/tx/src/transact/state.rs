@@ -514,7 +514,7 @@ fn add_adapter_table_to_sets(
     use rtdb_typed_model::seek::Index as TypedIndex;
     let (def, table_ref) = (&defined.def, name.table_ref());
     let eligible = state_step::adapter_table_def_rebind_eligible(
-        def.valid_time(), def.expires, def.place_by.is_some(), defined.staged.is_empty(),
+        def.valid_time(), def.expires, def.partition_by.is_some(), defined.staged.is_empty(),
     );
     if !eligible || !adapter_indexes_rebindable(&def.indexes) || !adapter_meta_def_plain(head, &table_ref) { return false; }
     let generation = head.meta.table(&table_ref).map_or(0, |meta_def| meta_def.generation);

@@ -12184,3 +12184,10 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Rerun the affected areas, their controls and in-place proofs for budget, typed-model and typed-engine, and regenerate census totals after the splits.
   Against this RTDB revision in Bijection run `cargo check --locked --all-targets -p store_client -p store_arrow -p store_publication -p store_conformance`.
   The Python source audit checks public paths only and cannot establish Rust visibility in every configuration, signatures or behaviour.
+
+- `refactor(v1): bind point operations and partitions to ordered primary keys (unverified)` (Wave 29, cut 80).
+  - [ ] Rebuild Prost descriptors, record families and SDKs with `cargo build --locked -p rtdb-adapter-api -p rtdb-wire -p rtdb-tx-contract` and review the resulting field inventory and persisted schema fingerprints against `tools/crate-graph/persisted-names.json`.
+  - [ ] Run `cargo test --locked -p rtdb-typed-model primary_key`, `cargo test --locked -p rtdb-sql create_table`, `cargo test --locked -p rtdb-adapter-api round_trip`, `cargo test --locked -p rtdb-trust rights`, `cargo test --locked -p rtdb-grpc caller`, `cargo test --locked -p rtdb-client caller`, `cargo test --locked -p rtdb-adapter-services epoch_free`, `cargo test --locked -p rtdb-tx atomic_add`, `cargo test --locked -p rtdb-typed-engine ranked`, and `cargo test --locked -p rtdb-host engine_equivalence`.
+  - [ ] Run `dev/check-static.sh`, `dev/lint-vocabulary.sh`, and the affected crate, Verus, Lean, Link and TLA+ checks scheduled by `python3 verification/verify_queue.py --since bfc7211661d88dee450083df20f5c49b40b16009 --emit-commands`.
+    Check replay and failover across encoded key boundaries, partition routing, projection of underscore-prefixed fields, rejection of retired grant bit 5 and wire number 6, and the all-owner guard proofs.
+    No build, test, lint, generation or proof was run during implementation.

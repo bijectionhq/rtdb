@@ -423,15 +423,14 @@ pub(super) fn frame_count(policy: OnExpire, offset: i64) -> u64 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures cloned(def.table, out.table) && out.place@ == place@ && out.id@ == seq![1u8]
+    ensures cloned(def.table, out.table) && out.key.prefix@ == place@ && out.key.suffix@ == seq![1u8]
         && out.column@ == column@ && out.delta == delta
         && out.min == Some(counter_bounds_spec().0) && out.max == Some(counter_bounds_spec().1),
 ))]
 pub(super) fn add(def: &TableDef, place: &[u8], column: &str, delta: i64) -> AtomicAdd {
     AtomicAdd {
         table: def.table.clone(),
-        place: copy_bytes(place),
-        id: vec![1],
+        key: rtdb_typed_model::model::PrimaryKey { prefix: copy_bytes(place), suffix: vec![1] },
         column: column.to_owned(),
         delta,
         min: Some(0), max: Some(10),

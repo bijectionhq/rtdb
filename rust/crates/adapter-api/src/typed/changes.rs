@@ -945,7 +945,7 @@ mod tests {
             table: table.clone(),
             columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
             indexes: Vec::new(), valid_mode: false.into(), expires: false,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         }))]);
         let row = |id: u8, text: &str| Row {
             id: vec![id], place: b"one".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,

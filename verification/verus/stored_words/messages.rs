@@ -89,7 +89,7 @@ pub mod total {
 
 pub mod id {
     pub struct TableRef { pub schema: String, pub table: String }
-    pub enum PlacementClass { Home, PlaceBy { column: String }, Group { name: String, column: String } }
+    pub enum PlacementClass { Home, PartitionBy { column: String }, Group { name: String, column: String } }
 }
 
 pub mod logical {
@@ -151,6 +151,6 @@ pub mod proto {
     pub struct PlacementClass { pub kind: Option<placement_class::Kind> }
     pub mod placement_class {
         use super::{Empty, PlacementGroup};
-        pub enum Kind { Home(Empty), PlaceBy(String), Group(PlacementGroup) }
+        pub enum Kind { Home(Empty), PartitionBy(String), Group(PlacementGroup) }
     }
 }

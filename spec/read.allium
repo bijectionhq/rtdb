@@ -107,6 +107,7 @@
 -- Clients reading columnar buffers separately admit the same footprint, corpus,
 -- index generation and vector route disclosures as clients decoding row answers.
 -- Ranked and ordinary Arrow answers have the same row schema and value admission.
+-- A ranked continuation carries one primary key bound to its generation, cut and ranking.
 -- Arrow _id carries the complete ordered primary key and determines the routing prefix and suffix.
 -- A ranked answer adds one finite nonnegative score per row.
 -- No missing page or null value excuses a different declaration or typed marker.
@@ -2358,7 +2359,7 @@ entity FollowedRead {
 
 -- Historical ownership for ReferenceAnswer and ExactCut (RTDB.Read.CutView.Historical).
 -- The admitted database and surviving version identify the predecessor, including the recorded time when present.
--- The filtered Home read covers Home and all cells exactly once, including when a logical PlaceBy table has no hits.
+-- The filtered Home read covers Home and all cells exactly once, including when a partitioned table has no hits.
 -- A proposed subdivision runs in recorded order from the original start to the original exclusive end, with positive length and exact adjacency at each step.
 -- A geometric cover grants no ownership, transfer or retirement authority.
 -- A retired placement admission in the root or speculative fold refuses before constructing the read.

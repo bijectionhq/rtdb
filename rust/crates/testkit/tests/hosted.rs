@@ -23,7 +23,7 @@ fn hosted_cut_survives_a_keeper_restart_and_a_client_partition() {
                 Mutation::Define(TableDef {
                     table: table.clone(),
                     columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-                    indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+                    indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
                 }),
                 Mutation::Put {
                     table,

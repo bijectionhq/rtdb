@@ -283,13 +283,14 @@ fn primary_keys_keep_declaration_order_and_reject_ambiguous_names() {
 
 #[test]
 fn derived_keys_supply_identity_and_determine_placement() {
-    let sql = "CREATE TABLE orders (item BIGINT NOT NULL, tenant TEXT, PRIMARY KEY (tenant, item)) PLACE BY (tenant)";
+    let sql = "CREATE TABLE orders (item BIGINT NOT NULL, tenant TEXT, PRIMARY KEY (tenant, item)) PARTITION BY (tenant)";
     let Statement::Ddl(rtdb_plan::Ddl::CreateTable { primary_key, columns, .. }) =
         prepare(sql, &Fixture, &PrepareOptions::default()).unwrap().statement else { panic!("table") };
     assert_eq!(primary_key, ["tenant", "item"]);
     assert_eq!(columns.last(), Some(&("_id".into(), LogicalType::Scalar(ScalarType::Utf8))));
     for sql in [
-        "CREATE TABLE orders (item BIGINT, tenant TEXT, PRIMARY KEY (item)) PLACE BY (tenant)",
+        "CREATE TABLE orders (item BIGINT, tenant TEXT, PRIMARY KEY (item)) PARTITION BY (tenant)",
+        "CREATE TABLE orders (item BIGINT, tenant TEXT, PRIMARY KEY (item, tenant)) PARTITION BY (tenant)",
         "CREATE TABLE orders (item BIGINT NULL, PRIMARY KEY (item))",
         "CREATE TABLE orders (_id TEXT, item BIGINT, PRIMARY KEY (item))",
     ] {
@@ -305,22 +306,24 @@ fn create_table_places_a_table_by_a_column_or_in_a_locality_group() {
         else { panic!("Expected a table declaration: {sql}") };
         placement
     };
-    assert_eq!(placement("CREATE TABLE orders (_id, customer TEXT)"), PlacementClass::Home, "a table without PLACE BY stays at home");
-    assert_eq!(placement("CREATE TABLE orders (_id, customer TEXT) PLACE BY (customer)"), PlacementClass::PlaceBy { column: "customer".into() });
-    assert_eq!(placement("CREATE TABLE orders PLACE BY (_id)"), PlacementClass::PlaceBy { column: "_id".into() });
-    assert_eq!(placement("create or alter table orders (_id, Customer) place by (Customer) in group Regions"),
+    assert_eq!(placement("CREATE TABLE orders (_id, customer TEXT)"), PlacementClass::Home, "a table without PARTITION BY stays at home");
+    assert_eq!(placement("CREATE TABLE orders (_id, customer TEXT) PARTITION BY (customer)"), PlacementClass::PartitionBy { column: "customer".into() });
+    assert_eq!(placement("CREATE TABLE events (_place TEXT, seq BIGINT, PRIMARY KEY (_place, seq)) PARTITION BY (_place)"),
+        PlacementClass::PartitionBy { column: "_place".into() });
+    assert_eq!(placement("CREATE TABLE orders PARTITION BY (_id)"), PlacementClass::PartitionBy { column: "_id".into() });
+    assert_eq!(placement("create or alter table orders (_id, Customer) partition by (Customer) in group Regions"),
         PlacementClass::Group { name: "regions".into(), column: "customer".into() });
-    assert_eq!(placement(r#"CREATE TABLE orders PLACE BY ("Customer") IN GROUP "EU""#),
+    assert_eq!(placement(r#"CREATE TABLE orders PARTITION BY ("Customer") IN GROUP "EU""#),
         PlacementClass::Group { name: "EU".into(), column: "Customer".into() });
     for sql in [
         "CREATE TABLE orders PLACE (customer)",
-        "CREATE TABLE orders PLACE BY customer",
-        "CREATE TABLE orders PLACE BY (customer, region)",
-        "CREATE TABLE orders PLACE BY (customer) IN regions",
-        "CREATE TABLE orders PLACE BY (customer) GROUP regions",
-        "CREATE TABLE orders PLACE BY (customer) IN GROUP",
-        "CREATE TABLE orders PLACE BY (_valid_from)",
-        "CREATE TABLE orders PLACE BY (customer) extra",
+        "CREATE TABLE orders PARTITION BY customer",
+        "CREATE TABLE orders PARTITION BY (customer, region)",
+        "CREATE TABLE orders PARTITION BY (customer) IN regions",
+        "CREATE TABLE orders PARTITION BY (customer) GROUP regions",
+        "CREATE TABLE orders PARTITION BY (customer) IN GROUP",
+        "CREATE TABLE orders PARTITION BY (_valid_from)",
+        "CREATE TABLE orders PARTITION BY (customer) extra",
     ] {
         assert!(prepare(sql, &Fixture, &PrepareOptions::default()).is_err(), "{sql}");
     }

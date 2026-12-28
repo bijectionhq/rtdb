@@ -4,7 +4,7 @@ use rtdb_index::total::TotalFrame;
 use rtdb_typed_model::{
     filter::{Column, Compare, Filter, Keyset, KeysetSide, MembershipInterval, MembershipIntervalSet, MembershipRegistry, OrderKey, PlaceSetSelector, PlaceSetUnion, Predicate, ValidSelect},
     instant, interest::Selection,
-    model::{ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, PlaceBy, Row, TableDef, TableName, TotalBound, ValidMode, ValidTime, Value},
+    model::{ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, Row, TableDef, TableName, TotalBound, ValidMode, ValidTime, Value},
     query::{Group, Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
     submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, EraseUnits, AtomicAdd, Guard, HistoryWindow, Instant, Mutation, PutRow, Refusal, Term, UniqueCondition, WindowSide},
 };
@@ -246,7 +246,7 @@ impl Fixture {
             indexes: vec![],
             valid_mode: false.into(),
             expires: false,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         }
     }
 
@@ -295,7 +295,7 @@ impl Fixture {
         let mut expires = base.clone();
         expires.expires = true;
         let mut placed = base.clone();
-        placed.place_by = Some(PlaceBy::place());
+        placed.partition_by = Some("_id".to_owned());
         let mut indexed = base.clone();
         indexed.indexes.push(text_index());
         let other_table = self.def("other_evolution");
@@ -1644,7 +1644,7 @@ impl Fixture {
                 submit(self.batch(17, vec![written(5, None)]), invalid(0)),
                 submit(
                     self.batch(18, vec![Mutation::AtomicAdd(AtomicAdd {
-                        table: def.table.clone(), place: HERE.to_vec(), id: vec![4],
+                        table: def.table.clone(), key: rtdb_typed_model::model::PrimaryKey { prefix: HERE.to_vec(), suffix: vec![4] },
                         column: "n".into(), delta: 1, min: None, max: None,
                     })]),
                     Expected::Applied { mark: "edited", adds: vec![1] },
@@ -1664,10 +1664,10 @@ impl Fixture {
 
     fn placement_declarations(&self) -> Vector {
         let home = self.def("placement_home");
-        let placed = TableDef { place_by: Some(PlaceBy::place()), ..self.def("placement_keyed") };
+        let placed = TableDef { partition_by: Some("_id".to_owned()), ..self.def("placement_keyed") };
         let moved = [
-            TableDef { place_by: Some(PlaceBy::place()), ..home.clone() },
-            TableDef { place_by: None, ..placed.clone() },
+            TableDef { partition_by: Some("_id".to_owned()), ..home.clone() },
+            TableDef { partition_by: None, ..placed.clone() },
         ];
         let drop = |def: &TableDef| Mutation::DropTable { table: def.table.clone(), permit: [1; 32] };
         let incompatible = |mutation, def: &TableDef| {

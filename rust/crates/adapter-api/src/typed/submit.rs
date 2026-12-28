@@ -168,8 +168,7 @@ fn row_op(mutation: &Mutation) -> Option<proto::mutation::Op> {
         Mutation::InstantSeries(edit) => Op::InstantSeries(super::instant_edit_to_wire(edit)),
         Mutation::Delete { table, place, id, units } => Op::DeleteRow(proto::Delete { row: Some(row_id(table, place, id)), scope_keys: units_to_wire(units) }),
         Mutation::AtomicAdd(d) => Op::AtomicAdd(proto::AtomicAdd {
-            table: Some(table_to_wire(&d.table)), place: Bytes::copy_from_slice(&d.place),
-            id: Bytes::copy_from_slice(&d.id), column: d.column.clone(), delta: Some(d.delta),
+            table: Some(table_to_wire(&d.table)), primary_key: d.key.encoded().into(), column: d.column.clone(), delta: Some(d.delta),
             min: d.min, max: d.max,
         }),
         Mutation::Retract { table, place, id, from, to, units } => {
@@ -233,8 +232,7 @@ fn units_to_wire(units: &BTreeSet<Vec<u8>>) -> Vec<Bytes> {
 fn row_id(table: &TableName, place: &[u8], id: &[u8]) -> proto::RowId {
     proto::RowId {
         table: Some(table_to_wire(table)),
-        id: Bytes::copy_from_slice(id),
-        place: Bytes::copy_from_slice(place),
+        primary_key: rtdb_value::place::row_key(place, id).into(),
     }
 }
 
@@ -256,7 +254,7 @@ fn put_columns(row: &PutRow) -> Result<(BTreeMap<String, Value>, Vec<proto::Comm
 
     let (mut columns, mut terms) = (BTreeMap::new(), Vec::new());
     for (column, term) in &row.columns {
-        if !model::declared_identifier(column) {
+        if !model::declared_column(column) {
             return Err(invalid("a put field must have a declared column name"));
         }
         match term {
@@ -299,7 +297,7 @@ pub(super) fn put_rows_to_wire(table: &TableName, puts: Vec<rows::SubmitRow>) ->
         Ok(ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None })
     }).collect::<Result<_, Status>>()?;
     let layout = TableDef {
-        table: table.clone(), columns, indexes: Vec::new(), valid_mode: true.into(), expires: true, primary_key: vec!["_id".into()], place_by: None,
+        table: table.clone(), columns, indexes: Vec::new(), valid_mode: true.into(), expires: true, primary_key: vec!["_id".into()], partition_by: None,
     };
     rows::encode_submit(&layout, puts)
 }
@@ -361,7 +359,7 @@ fn struct_type_of(values: &[&Value]) -> Result<ColumnType, Status> {
         }
     }
     Ok(ColumnType::Struct(members.into_iter().map(|(name, values)| {
-        if !model::declared_identifier(name) {
+        if !model::declared_column(name) {
             return Err(invalid("a struct member must have a declared name"));
         }
         Ok(FieldType { name: name.to_owned(), ty: column_type_of(&values)?, nullable: true })

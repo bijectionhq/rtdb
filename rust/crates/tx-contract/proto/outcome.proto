@@ -176,7 +176,7 @@ message Value {
 message PlacementClass {
   oneof kind {
     Empty home = 1;
-    string place_by = 2;
+    string partition_by = 2;
     PlacementGroup group = 3;
   }
 }
@@ -871,12 +871,11 @@ message TypedTableDef {
     string visibility_column = 6;
     Empty none_named = 12;
   }
-  // True when the table is placed across owners by its key's `_key_prefix` component (SHARD-v2), absent for a table at Home.
-  // `place_by_column = 7` named a column that could only be `_key_prefix` and was never adopted (hard cutover).
-  reserved 7;
-  reserved "place_by_column";
-  // Required, false as well: rows are looked for in the place that it says.
-  optional bool placed_by_key_place = 8;
+  reserved 7, 8;
+  oneof partition {
+    string partition_by = 14;
+    Empty home = 15;
+  }
   repeated string uncovered_fields = 9;
   reserved 10;
   reserved "domain";
@@ -1140,8 +1139,8 @@ enum Overflow {
 // Missing bounds extend to the respective Int64 limit. Overflow refuses.
 message AtomicAdd {
   optional TypedTable table = 1;
-  optional bytes place = 2;
-  optional bytes id = 3;
+  reserved 2, 3;
+  optional bytes primary_key = 13;
   optional string column = 4;
   optional sint64 delta = 5;
   optional sint64 min = 6;

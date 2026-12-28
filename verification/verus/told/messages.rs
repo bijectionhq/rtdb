@@ -66,7 +66,7 @@ pub mod v1 {
             }
         }
         pub struct AtomicAdd {
-            pub table: u8, pub place: u8, pub id: u8, pub column: u8, pub delta: Option<i64>, pub min: Option<i64>,
+            pub table: u8, pub primary_key: u8, pub column: u8, pub delta: Option<i64>, pub min: Option<i64>,
             pub max: Option<i64>,
         }
         /// Carried whole.
@@ -239,7 +239,7 @@ pub mod kept {
         pub expires: Option<Instant>, pub columns: u8,
     }
     pub struct AtomicAdd {
-        pub table: u8, pub place: u8, pub id: u8, pub column: u8, pub delta: Option<i64>, pub min: Option<i64>,
+        pub table: u8, pub primary_key: u8, pub column: u8, pub delta: Option<i64>, pub min: Option<i64>,
         pub max: Option<i64>,
     }
     /// Carried whole.

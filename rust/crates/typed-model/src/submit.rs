@@ -273,7 +273,7 @@ pub struct PutRow {
 impl PutRow {
     /// Derive the address from the declared primary key before routing the write.
     pub fn from_columns(def: &TableDef, columns: BTreeMap<String, TypedValue>) -> Result<Self, String> {
-        let (place, id) = def.primary_address(&columns)?;
+        let crate::model::PrimaryKey { prefix: place, suffix: id } = def.primary_address(&columns)?;
         Ok(Self {
             id, place, units: BTreeSet::new(), valid_from: None, valid_to: None, expires: None,
             columns: columns.into_iter().map(|(name, value)| (name, Term::Value(value))).collect(),
@@ -306,8 +306,7 @@ pub fn erase_requested(ops: &[Mutation]) -> Option<Timestamp> {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct AtomicAdd {
     pub table: TableName,
-    pub place: Vec<u8>,
-    pub id: Vec<u8>,
+    pub key: crate::model::PrimaryKey,
     pub column: String,
     pub delta: i64,
     pub min: Option<i64>,
@@ -550,7 +549,7 @@ fn named_row(op: &Mutation) -> Option<(TableName, Vec<u8>)> {
         Mutation::Put { table, row } => Some((table.clone(), row_key(&row.place, &row.id))),
         Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } => Some((table.clone(), row_key(place, id))),
         Mutation::InstantSeries(edit) => Some((edit.table.clone(), row_key(&edit.place, &edit.series_id))),
-        Mutation::AtomicAdd(d) => Some((d.table.clone(), row_key(&d.place, &d.id))),
+        Mutation::AtomicAdd(d) => Some((d.table.clone(), d.key.encoded())),
         Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
         | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
         | Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_)

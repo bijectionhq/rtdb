@@ -37,7 +37,7 @@ async fn at_the_limit_only_more_samples_are_refused() -> Result<()> {
     let binary = |name: &str| ColumnDef { name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None };
     let define = Mutation::Define(TableDef {
         table: series(), columns: vec![binary("value"), binary("label")], indexes: Vec::new(), valid_mode: ValidMode::Instant,
-        expires: true, primary_key: vec!["_id".into()], place_by: None,
+        expires: true, primary_key: vec!["_id".into()], partition_by: None,
     });
     let first = request(2, vec![define, sample(4), sample(5), sample(6)]);
     assert_eq!(seats.adopt_and_replay(&first, 2).await?.outcome, Outcome::Then);

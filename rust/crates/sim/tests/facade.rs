@@ -19,7 +19,7 @@ fn table() -> TableName { TableName::new("app", "notes").unwrap() }
 fn define() -> Mutation {
     Mutation::Define(TableDef {
         table: table(), columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
-        indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+        indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     })
 }
 

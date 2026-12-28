@@ -52,7 +52,7 @@ impl State {
         let mut placed = BTreeSet::<&TableName>::new();
         for write in writes {
             if let Write::Define { def, .. } = write {
-                self.admit_placement(&def.table, def.place_by.is_some(), &mut placed)?;
+                self.admit_placement(&def.table, def.partition_by.is_some(), &mut placed)?;
             }
             match write {
                 Write::Drop(table) => { dropped.insert(table); }
@@ -70,7 +70,7 @@ impl State {
     }
 
     fn admit_placement<'a>(&self, name: &'a TableName, places: bool, placed: &mut BTreeSet<&'a TableName>) -> Result<(), TableName> {
-        let live = self.tables.get(name).map(|table| table.def.def.place_by.is_some());
+        let live = self.tables.get(name).map(|table| table.def.def.partition_by.is_some());
         let held = state_step::placement(live, self.dropped.get(name).map(|table| table.placed));
         if !memory_step::placement_admitted(placed.contains(name), held, places) {
             return Err(name.clone());
@@ -229,7 +229,7 @@ impl State {
         if let Some(removed) = self.tables.remove(table) {
             Arc::make_mut(&mut self.definitions).remove(table);
             self.dropped.insert(table.clone(), Dropped {
-                visibility: removed.visibility.clone(), placed: removed.def.def.place_by.is_some(),
+                visibility: removed.visibility.clone(), placed: removed.def.def.partition_by.is_some(),
             });
         }
         self.expiries = self.expiries.iter().filter(|(_, name, _)| name != table).cloned().collect();

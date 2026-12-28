@@ -5480,7 +5480,7 @@ async fn ttl_put_to_placed_table(column: Option<&str>) -> (crate::test_support::
     cell.at(500);
     if let Some(column) = column {
         let place = CatalogEffect::Declare { table: table(), change: rtdb_tx::transact::Declaration::Place(
-            rtdb_value::id::PlacementClass::PlaceBy { column: column.into() }) };
+            rtdb_value::id::PlacementClass::PartitionBy { column: column.into() }) };
         writer.apply_transaction(&request(1, place)).await.unwrap();
     }
     writer.apply_transaction(&ttl(2, 1_000_000)).await.unwrap();

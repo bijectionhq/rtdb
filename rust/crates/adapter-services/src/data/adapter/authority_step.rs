@@ -1,7 +1,7 @@
 //! What a data call may ask beyond the right that bound it: every place, a guard over every place, a table's layout, and a change.
 //!
 //! The Verus area `place_authority` proves over these functions that a caller without the writer epoch reads every place
-//! only when it may read every row, and guards every place only when it may also write and span.
+//! only when it may read every row, and guards every place only when it may also write.
 
 #![allow(unexpected_cfgs)]
 
@@ -15,7 +15,6 @@ use vstd::prelude::*;
 pub(super) struct Held {
     pub(super) reads: bool,
     pub(super) writes: bool,
-    pub(super) spans: bool,
     pub(super) hands_off: bool,
     /// No label hides a row from the principal.
     pub(super) every_row: bool,
@@ -99,12 +98,12 @@ pub(super) enum Guard {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Plain == (!every || at_epoch),
-        out is Spanned == (every && !at_epoch && held.writes && held.spans && held.reads && held.every_row),
+        out is Spanned == (every && !at_epoch && held.writes && held.reads && held.every_row),
 ))]
 pub(super) fn guard(every: bool, at_epoch: bool, held: Held) -> Guard {
     if !every || at_epoch {
         Guard::Plain
-    } else if held.writes && held.spans && reads_every_place(false, held) {
+    } else if held.writes && reads_every_place(false, held) {
         Guard::Spanned
     } else {
         Guard::Refused

@@ -624,7 +624,7 @@ pub enum RangeAccess {
 /// Return the actual admitted index even when a different declaration suggested the order.
 pub fn range_access(def: &TableDef, predicate: &Predicate) -> RangeAccess {
     let served = def.table == predicate.table && crate::read::primary_order(predicate, &[]);
-    let restricted = served && primary_is_restricted(predicate, def.place_by.is_some());
+    let restricted = served && primary_is_restricted(predicate, def.partition_by.is_some());
     match seek_w35_step::course(served, restricted) {
         seek_w35_step::Course::Scan => RangeAccess::Scan,
         seek_w35_step::Course::PrimaryKeys => RangeAccess::PrimaryKeys,
@@ -749,7 +749,7 @@ mod tests {
             table: TableName::new("app", "t").unwrap(),
             columns: vec![ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: true, backfill: None }],
             indexes: vec![IndexDef { name: "by_n".into(), kind: IndexKind::Ordered { columns: vec!["n".into()] } }],
-            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         };
         let field = || Column::Field("n".into());
         let decimal = |unscaled, scale| Value::Decimal { scale, unscaled };
@@ -815,7 +815,7 @@ mod tests {
             ],
             valid_mode: false.into(),
             expires: false,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         }
     }
 

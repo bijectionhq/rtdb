@@ -763,7 +763,7 @@ async fn a_sql_put_to_a_placed_table_is_keyed_at_the_place_of_its_locality_value
     let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(1_000_000) };
     let mut tx = OpenTransaction::new(over_bare_snapshot(state.value().snapshot()), key, &options, &resolve)?;
     let (orders, notes) = (TableRef::new("public", "orders"), TableRef::new("public", "notes"));
-    let class = PlacementClass::PlaceBy { column: "customer".into() };
+    let class = PlacementClass::PartitionBy { column: "customer".into() };
     tx.writes.buffer.declare_placement(orders.clone(), class.clone())?;
     tx.sql().execute_sql("INSERT INTO orders (_id, customer) VALUES (1, 'acme')", None).await?;
     tx.sql().execute_sql("INSERT INTO notes (_id, customer) VALUES (1, 'acme')", None).await?;
@@ -799,7 +799,7 @@ async fn an_update_moving_a_placed_row_deletes_it_at_its_old_place() -> Result<(
     let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(1_000_000) };
     let mut tx = OpenTransaction::new(over_bare_snapshot(state.value().snapshot()), key, &options, &resolve)?;
     let orders = TableRef::new("public", "orders");
-    let class = PlacementClass::PlaceBy { column: "customer".into() };
+    let class = PlacementClass::PartitionBy { column: "customer".into() };
     tx.writes.buffer.declare_placement(orders.clone(), class.clone())?;
     tx.sql().execute_sql("INSERT INTO orders (_id, customer, note) VALUES (1, 'acme', 'a'), (2, 'acme', 'b')", None).await?;
     tx.sql().execute_sql("UPDATE orders SET customer = 'zeta' WHERE _id = 1", None).await?;

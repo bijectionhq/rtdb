@@ -12,7 +12,7 @@ use super::place::Place;
 
 /// A table's placement class (SHARD-v1 §7), fixed when the table is declared.
 /// `Home` is the class of every table that declares none, whose rows keep the 16-byte iid at `Home`.
-/// `PlaceBy` places each row at `HMAC(K_place, locality value)[..4]`; `Group` places it the same way under the group's
+/// `PartitionBy` places each row at `HMAC(K_place, locality value)[..4]`; `Group` places it the same way under the group's
 /// name, so the rows of the group's tables with one locality value share one place.
 /// The locality value is part of a placed row's identity: two rows with one `_id` and two locality values are two
 /// entities, so a placed table's writes always carry it.
@@ -22,7 +22,7 @@ use super::place::Place;
 pub enum PlacementClass {
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Home,
-    PlaceBy { column: String },
+    PartitionBy { column: String },
     Group { name: String, column: String },
 }
 
@@ -33,7 +33,7 @@ verus! {
 pub open spec fn placed_under(class: PlacementClass) -> Option<Seq<char>> {
     match class {
         PlacementClass::Home => None,
-        PlacementClass::PlaceBy { .. } => Some(""@),
+        PlacementClass::PartitionBy { .. } => Some(""@),
         PlacementClass::Group { name, .. } => Some(name@),
     }
 }
@@ -42,7 +42,7 @@ pub open spec fn placed_under(class: PlacementClass) -> Option<Seq<char>> {
 pub open spec fn placed_by_column(class: PlacementClass) -> Option<Seq<char>> {
     match class {
         PlacementClass::Home => None,
-        PlacementClass::PlaceBy { column } => Some(column@),
+        PlacementClass::PartitionBy { column } => Some(column@),
         PlacementClass::Group { column, .. } => Some(column@),
     }
 }
@@ -63,19 +63,19 @@ impl PlacementClass {
     pub fn column(&self) -> Option<&str> {
         match self {
             Self::Home => None,
-            Self::PlaceBy { column } => Some(column.as_str()),
+            Self::PartitionBy { column } => Some(column.as_str()),
             Self::Group { column, .. } => Some(column.as_str()),
         }
     }
 
-    /// The name the place digest is taken under: a group's name, or the empty name of an ungrouped `PlaceBy`.
+    /// The name the place digest is taken under: a group's name, or the empty name of an ungrouped `PartitionBy`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out@ == (match placed_under(*self) { Some(name) => name, None => ""@ }),
     ))]
     pub fn group(&self) -> &str {
         match self {
             Self::Group { name, .. } => name.as_str(),
-            Self::Home | Self::PlaceBy { .. } => "",
+            Self::Home | Self::PartitionBy { .. } => "",
         }
     }
 

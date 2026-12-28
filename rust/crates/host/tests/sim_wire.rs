@@ -1784,7 +1784,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
                 indexes: vec![],
                 valid_mode: false.into(),
                 expires: false,
-                primary_key: vec!["_id".into()], place_by: None,
+                primary_key: vec!["_id".into()], partition_by: None,
             })
         };
 

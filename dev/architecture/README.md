@@ -36,6 +36,15 @@ Query semantics (`RTDB.Query`) are hand-written Lean over bridge-translated `rtd
 
 External connectors submit data through RTDB's transaction surface and own upstream ingestion and its cursors.
 
+## Row addressing
+
+The SQL binder and typed table definition check that a partition column leads an explicitly declared composite primary key.
+Application columns such as `_place` have no built-in semantics.
+`rtdb-typed-model::model::PrimaryKey` holds the ordered first field and the remaining encoded fields.
+The adapter and the transaction log carry the full key as one byte string and use the same split as Arrow row admission.
+The catalog routes secondary entries by the materialized first field.
+A whole-table guard outside a writer epoch checks Write and unrestricted Read before acquiring the all-owner turn.
+
 ## Shared terminology
 
 | Type | Meaning |

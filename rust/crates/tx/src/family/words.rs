@@ -139,7 +139,7 @@ pub open spec fn window_says(kind: history_window::Kind, window: HistoryWindow) 
 pub open spec fn placement_says(kind: PlacementKind, class: PlacementClass) -> bool {
     match kind {
         PlacementKind::Home(_) => class is Home,
-        PlacementKind::PlaceBy(by) => class == (PlacementClass::PlaceBy { column: by }),
+        PlacementKind::PartitionBy(by) => class == (PlacementClass::PartitionBy { column: by }),
         PlacementKind::Group(group) => group.name is Some && group.column is Some
             && class == (PlacementClass::Group { name: group.name->0, column: group.column->0 }),
     }
@@ -399,7 +399,7 @@ pub(crate) fn placement(class: &PlacementClass) -> proto::PlacementClass {
     proto::PlacementClass {
         kind: Some(match class {
             PlacementClass::Home => PlacementKind::Home(Empty {}),
-            PlacementClass::PlaceBy { column } => PlacementKind::PlaceBy(column.clone()),
+            PlacementClass::PartitionBy { column } => PlacementKind::PartitionBy(column.clone()),
             PlacementClass::Group { name, column } =>
                 PlacementKind::Group(proto::PlacementGroup { name: Some(name.clone()), column: Some(column.clone()) }),
         }),
@@ -419,7 +419,7 @@ pub(super) fn placement_said<E, F: FnOnce(proto::PlacementGroup) -> Result<Place
 ) -> Result<PlacementClass, E> {
     match kind {
         PlacementKind::Home(_) => Ok(PlacementClass::Home),
-        PlacementKind::PlaceBy(column) => Ok(PlacementClass::PlaceBy { column }),
+        PlacementKind::PartitionBy(column) => Ok(PlacementClass::PartitionBy { column }),
         PlacementKind::Group(wire) => group(wire),
     }
 }

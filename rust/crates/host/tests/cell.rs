@@ -4298,7 +4298,7 @@ async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
         table: table.clone(),
         columns: vec![ColumnDef { name: "value".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
         indexes: vec![], valid_mode: false.into(), expires: false,
-        primary_key: vec!["_id".into()], place_by: None,
+        primary_key: vec!["_id".into()], partition_by: None,
     }), put(1)]).await;
     let (parked, _) = node.fork(parent, "parked", None).await.unwrap();
     let (suspended, _) = node.fork(parent, "suspended", None).await.unwrap();
@@ -4414,7 +4414,7 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
     let define = Mutation::Define(TableDef {
         table: table.clone(),
         columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-        indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+        indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     });
     let rows = [(1, "erased"), (2, "erased too"), (3, "kept")].into_iter().map(|(id, value)| Mutation::Put {
         table: table.clone(),

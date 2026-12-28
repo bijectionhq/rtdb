@@ -1448,10 +1448,11 @@ rule FailSessionTransaction {
 -- The replay that has the turn is refused nothing and waits for no other reservation, so each turn ends and each replay gets one.
 -- A table defined anew starts a generation whose sections hold every version put since, so every index is sought;
 -- dropping the table leaves its sections unread, and an evolving definition that removes an index stops reading it.
--- A table defined with place_by stores rows and indexes at the logical place carried by their keys.
--- Its definition uses the same catalog placement SQL PLACE BY declares, PlaceBy over the key's first component.
--- The presence-only place_by names no column; the key selects the place for the table and each index.
--- A table defined without place_by stores its keys at Home.
+-- A partitioned table names its leading primary key column in PARTITION BY.
+-- Its rows and secondary entries route by the ordered encoding of that field.
+-- A table without a partition declaration stores its keys at Home.
+-- A point deletion, retraction or atomic addition names the whole ordered primary key as carried by Arrow _id.
+-- Missing, malformed and oversized keys are refused before a point operation is judged.
 -- The client opens separate lazy channels for calls and feeds and returns any channel construction refusal to its caller.
 -- Typed tables are served by the gRPC service rtdb.v1.Rtdb on the pool's one listener, routed by path.
 -- R87 R91: Place on a typed base-row storage key derives its cell from the same placer the writer uses.
@@ -1517,7 +1518,7 @@ entity TypedSubmit {
     guards: List<TypedGuard>
     -- The submission is bound to the database's current writer epoch.
     bound_to_writer_epoch: Boolean
-    has_write_and_span: Boolean
+    has_write: Boolean
     unrestricted_read: Boolean
     -- Some guard's predicate names no place and no family.
     guards_every_place: Boolean
@@ -1762,10 +1763,10 @@ rule RefuseUnknownTypedTable {
 
 rule RefuseEveryPlaceGuardWithoutAuthority {
     -- A guard whose predicate names no place and no family reads every place of its table.
-    -- Admission requires the current writer epoch or Write, SPAN and unrestricted Read over the database.
+    -- Admission requires the current writer epoch or Write and unrestricted Read over the database.
     -- A submission refused by admission changes nothing.
     when: TypedSubmitJudged(submit)
-    requires: submit.guards_every_place and not submit.bound_to_writer_epoch and not (submit.has_write_and_span and submit.unrestricted_read)
+    requires: submit.guards_every_place and not submit.bound_to_writer_epoch and not (submit.has_write and submit.unrestricted_read)
     ensures:
         submit.applied = false
 }
@@ -2099,7 +2100,7 @@ rule RefuseDropOfOwnPut {
 rule RefuseIncompatibleDefinition {
     -- Any other change to a defined table, a changed or newly set backfill on a kept column included, refuses the batch
     -- IncompatibleDefinition; a drop and a define reinstall it.
-    -- A table's placement is part of its definition and never changes: a define that adds, changes or drops place_by is
+    -- A table's placement is part of its definition and never changes: a define that adds, changes or drops partition_by is
     -- refused IncompatibleDefinition.
     -- The name keeps its placement across a drop, in the batch of the drop too, so a later define that does not repeat it is refused the same.
     -- A native placement that changes is refused rtdb.place/immutable.

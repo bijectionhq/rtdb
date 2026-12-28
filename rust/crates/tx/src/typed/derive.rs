@@ -1579,7 +1579,7 @@ mod tests {
             indexes: vec![IndexDef { name: "by_part".to_owned(), kind: IndexKind::Ordered { columns: vec!["part".to_owned()] } }],
             valid_mode: false.into(),
             expires: false,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         })
     }
 
@@ -1637,7 +1637,7 @@ mod tests {
             indexes: vec![IndexDef { name: "by_vector".to_owned(), kind: IndexKind::Vector {
                 column: "vector".into(), filter_fields: Vec::new(), model: None, recall: None, router: Default::default(),
             } }],
-            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         });
         let derivation = TypedDerivation { cut_time: Timestamp(100), definitions: [(table, defined.clone())].into() };
         let (_, _, key) = section_keys(&defined.def, 0).next().unwrap();

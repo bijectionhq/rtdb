@@ -19,7 +19,7 @@ fn embedded_replays_a_typed_submit_receipt_at_its_original_cut() {
             indexes: Vec::new(),
             valid_mode: false.into(),
             expires: false,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         })],
     };
     let scope = DecisionScope::unrestricted();

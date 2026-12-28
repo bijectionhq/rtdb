@@ -26,7 +26,7 @@ pub struct ClientWrite {
 }
 
 /// A request's anchor as a client names it: a locality value, under the locality group that places it, or the empty
-/// group of an ungrouped `PLACE BY`. A client cannot derive a place, which is keyed by the lineage's `K_place`, so the
+/// group of an ungrouped `PARTITION BY`. A client cannot derive a place, which is keyed by the lineage's `K_place`, so the
 /// database's writer turns the anchor into its place, which is the place of every row placed under its group with its
 /// locality value.
 #[derive(Clone, Debug, PartialEq, Eq)]

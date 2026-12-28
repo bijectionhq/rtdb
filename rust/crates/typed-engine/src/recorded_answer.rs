@@ -1002,8 +1002,8 @@ fn scored_rows<R>(rows: &[((Row, R), F64)]) -> Vec<(ProjectedRow<'_>, F64)> {
 }
 
 fn logical_position(position: &rtdb_typed_model::query::RankedPosition) -> LogicalPosition<'_> {
-    let rtdb_typed_model::query::RankedPosition { table: _, score, cell, id, place, version: _, ordinal: _, valid_from: _ } = position;
-    (*score, *cell, id, place)
+    let rtdb_typed_model::query::RankedPosition { table: _, score, cell, key, version: _, ordinal: _, valid_from: _ } = position;
+    (*score, *cell, &key.suffix, &key.prefix)
 }
 
 fn value_digest(value: &AnswerValue<'_>) -> Result<Digest> {
@@ -1177,7 +1177,7 @@ mod tests {
             indexes: Vec::new(),
             valid_mode: ValidMode::None,
             expires: false,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         };
         let query = Query {
             predicate: Predicate {

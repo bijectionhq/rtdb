@@ -172,7 +172,7 @@ pub(crate) fn put_times(wire: &PutRow) -> PutTimes {
     out.delta == wire.delta, out.min == wire.min, out.max == wire.max,
 ))]
 pub(crate) fn delta(wire: &AtomicAdd) -> DeltaFields {
-    let AtomicAdd { table: _, place: _, id: _, column: _, delta, min, max } = wire;
+    let AtomicAdd { table: _, primary_key: _, column: _, delta, min, max } = wire;
     DeltaFields { delta: *delta, min: *min, max: *max }
 }
 

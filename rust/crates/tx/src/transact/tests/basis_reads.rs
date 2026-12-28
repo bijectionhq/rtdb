@@ -28,7 +28,7 @@ fn put(note: i64, expires: Option<i64>) -> Mutation {
 
 fn add() -> Mutation {
     Mutation::AtomicAdd(AtomicAdd {
-        table: table(), place: b"home".to_vec(), id: ID.to_vec(), column: "note".into(), delta: 1, min: Some(0), max: None,
+        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: ID.to_vec() }, column: "note".into(), delta: 1, min: Some(0), max: None,
 
     })
 }
@@ -110,7 +110,7 @@ fn request(key: u8, guards: Vec<Guard>, ops: Vec<Mutation>) -> GuardedWrite {
 fn definition() -> TableDef {
     TableDef {
         table: table(), columns: vec![ColumnDef { name: "note".into(), ty: ColumnType::Int64, nullable: true, backfill: None }],
-        indexes: vec![], valid_mode: false.into(), expires: true, primary_key: vec!["_id".into()], place_by: None,
+        indexes: vec![], valid_mode: false.into(), expires: true, primary_key: vec!["_id".into()], partition_by: None,
     }
 }
 

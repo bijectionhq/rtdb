@@ -12,7 +12,7 @@ use rtdb_fold_persisted::history::DbHead;
 use rtdb_typed_model::{
     fence::{FenceActor, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceValue, FenceWrite},
     instant,
-    model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, PlaceBy, TableDef, TableName, TextAnalyzer, TotalBound, ValidMode, Value},
+    model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, TableDef, TableName, TextAnalyzer, TotalBound, ValidMode, Value},
     owner_counter,
     submit::{EraseUnits, AtomicAdd, Key, Mutation, PutRow, Term},
 };
@@ -187,7 +187,7 @@ impl Batches {
         TableDef {
             table: Self::table(), columns, indexes,
             valid_mode: self.has(Feature::Period).into(), expires: self.expires(),
-            primary_key: vec!["_id".into()], place_by: self.has(Feature::Placed).then(PlaceBy::place),
+            primary_key: vec!["_id".into()], partition_by: self.has(Feature::Placed).then(|| "_id".to_owned()),
         }
     }
 
@@ -206,7 +206,7 @@ impl Batches {
         let binary = |name: &str| ColumnDef { name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None };
         let series = Mutation::Define(TableDef {
             table: Self::series(), columns: vec![binary("value"), binary("label")], indexes: Vec::new(), valid_mode: ValidMode::Instant,
-            expires: true, primary_key: vec!["_id".into()], place_by: None,
+            expires: true, primary_key: vec!["_id".into()], partition_by: None,
         });
         vec![series]
     }
@@ -287,7 +287,7 @@ impl Batches {
                 table: table(), place: KEY_PREFIX.to_vec(), id: vec![2], from: None, to: None, units: Default::default(),
             }],
             Batch::AtomicAdd => vec![Mutation::AtomicAdd(AtomicAdd {
-                table: table(), place: KEY_PREFIX.to_vec(), id: vec![2], column: "amount".into(), delta: -1, min: None, max: None,
+                table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![2] }, column: "amount".into(), delta: -1, min: None, max: None,
             })],
             Batch::Erase => vec![erase()],
             Batch::EraseThenPut => vec![erase(), self.put(2, 2, 3, false)],

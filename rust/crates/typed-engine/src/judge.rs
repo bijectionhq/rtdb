@@ -364,7 +364,7 @@ impl WrittenKeys {
             match op {
                 Mutation::Put { table, row } => write(table, row.place.as_slice(), row.id.as_slice(), Some(row)),
                 Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } => write(table, place.as_slice(), id.as_slice(), None),
-                Mutation::AtomicAdd(d) => write(&d.table, d.place.as_slice(), d.id.as_slice(), None),
+                Mutation::AtomicAdd(d) => write(&d.table, d.key.prefix.as_slice(), d.key.suffix.as_slice(), None),
                 _ => {}
             }
         }
@@ -1190,7 +1190,7 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
         let mutation = self.ordinal as usize;
         let def = overlay.defined(&d.table)?;
         if mutation_policy::invalid_delta_address(
-            def.instant_series(), d.place.len(), d.id.len(), rtdb_typed_model::model::MAX_KEY_BYTES,
+            def.instant_series(), d.key.prefix.len(), d.key.suffix.len(), rtdb_typed_model::model::MAX_KEY_BYTES,
         )
         {
             return Err(Refusal::InvalidMutation { mutation });
@@ -1198,10 +1198,10 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
         int64_column(&def, &d.column, mutation)?;
         let governed = overlay.label_column(&d.table);
         if let Some(column) = governed {
-            judged.clear_point(column, &d.place)?;
-            judged.require_place_write(governed, &d.place)?;
+            judged.clear_point(column, &d.key.prefix)?;
+            judged.require_place_write(governed, &d.key.prefix)?;
         }
-        let row = with_row_key(&d.place, &d.id, |key| overlay.row(&d.table, key))?
+        let row = with_row_key(&d.key.prefix, &d.key.suffix, |key| overlay.row(&d.table, key))?
             .ok_or(Refusal::CounterBound { mutation })?;
         judged.require_row_write(governed, &row)?;
         Ok(row)

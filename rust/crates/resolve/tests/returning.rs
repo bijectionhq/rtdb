@@ -124,7 +124,7 @@ async fn a_placed_row_removed_and_put_again_is_removed_at_its_place() {
     let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let key = rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: Timestamp(100) };
     let mut write = rtdb_fold_persisted::live::TransactionBuffer::new(state.value().snapshot(), key, Arc::clone(&memory)).unwrap();
-    write.declare_placement(table.clone(), PlacementClass::PlaceBy { column: "customer".into() }).unwrap();
+    write.declare_placement(table.clone(), PlacementClass::PartitionBy { column: "customer".into() }).unwrap();
     write.put(table.clone(), rtdb_value::ordered::StructFields::from([
         ("_id".into(), Value::I64(1)), ("customer".into(), Value::Utf8("acme".into())),
     ]), rtdb_value::time::Interval::ALL).unwrap();

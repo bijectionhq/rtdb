@@ -585,7 +585,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
         None, DecisionScope::unrestricted(),
     );
     let after = submit(1, Mutation::Define(TableDef {
-        table: table.clone(), columns: vec![], indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+        table: table.clone(), columns: vec![], indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     })).await.unwrap().0.basis.position();
     let receipt = submit(2, Mutation::Put { table: table.clone(), row: PutRow {
         id: b"one".to_vec(), place: b"orders".to_vec(), columns: Default::default(), units: Default::default(),
@@ -1697,7 +1697,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
             indexes: Vec::new(),
             valid_mode: false.into(),
             expires: false,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         }
     }
 
@@ -2327,7 +2327,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         // An erase beside a write is a write: refused whole while suspended, and nothing of it reaches the writer.
         let mut mixed = erase(10, &[ERASED_UNIT]);
         mixed.mutations.push(proto::Mutation { op: Some(proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
-            table: Some(table()), id: b"b".to_vec().into(), place: KEY_PREFIX.to_vec().into(),
+            table: Some(table()), primary_key: rtdb_value::place::row_key(KEY_PREFIX, b"b").into(),
         }), scope_keys: Vec::new() })) });
         match send(&mut client, mixed).await {
             submit_reply::Outcome::Refusal(refusal) => {

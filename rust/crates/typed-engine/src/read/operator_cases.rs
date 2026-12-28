@@ -110,7 +110,7 @@ pub fn definition(table: TableName) -> TableDef {
                 on_expire: Default::default(), bound: None,
             }),
         ],
-        valid_mode: valid_mode.into(), expires, primary_key: vec!["_id".into()], place_by: None,
+        valid_mode: valid_mode.into(), expires, primary_key: vec!["_id".into()], partition_by: None,
     }
 }
 

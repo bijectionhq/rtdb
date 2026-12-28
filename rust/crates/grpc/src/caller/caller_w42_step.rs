@@ -1,4 +1,4 @@
-//! Session wire numbers are contiguous even across the two reserved grant bits.
+//! Session right 6 and grant bits 5, 7 and 8 are reserved.
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
@@ -35,7 +35,6 @@ pub(super) fn told(right: Right) -> i32 {
         Right::HandoffWriter => 3,
         Right::ReadFootprint => 4,
         Right::ReadProtected => 5,
-        Right::Span => 6,
         Right::RetirePool => 7,
         Right::Erase => 8,
         Right::Export => 9,

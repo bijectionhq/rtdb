@@ -420,8 +420,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/family/words.rs",
-          "find": "PlacementKind::PlaceBy(column) => Ok(PlacementClass::PlaceBy { column })",
-          "replace": "PlacementKind::PlaceBy(_) => Ok(PlacementClass::Home)"
+          "find": "PlacementKind::PartitionBy(column) => Ok(PlacementClass::PartitionBy { column })",
+          "replace": "PlacementKind::PartitionBy(_) => Ok(PlacementClass::Home)"
         }
       ],
       "expect": [

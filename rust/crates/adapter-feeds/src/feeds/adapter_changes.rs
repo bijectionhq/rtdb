@@ -3094,7 +3094,7 @@ mod tests {
         for version in [1, 2] {
             let tx = TransactionKey { tx_id: TxId(version), system_time: Timestamp(20) };
             let mut batch = TransactionBuffer::new(rows.snapshot(), tx, rtdb_budget::memory::MemoryBudget::new(8 << 20))?;
-            batch.declare_placement(table.clone(), PlacementClass::PlaceBy { column: KEY_PREFIX_COLUMN.into() })?;
+            batch.declare_placement(table.clone(), PlacementClass::PartitionBy { column: KEY_PREFIX_COLUMN.into() })?;
             let basis = Basis::new(database, version as u64);
             let cut = rtdb_value::coord::TimedCut { basis, system_time: Timestamp(20) };
             let column = if version == 1 { "old_label" } else { "new_label" };
@@ -4213,7 +4213,7 @@ mod tests {
     }
 
     fn placed_rows() -> RowIids {
-        row_iids(PlacementClass::PlaceBy { column: KEY_PREFIX_COLUMN.into() })
+        row_iids(PlacementClass::PartitionBy { column: KEY_PREFIX_COLUMN.into() })
     }
 
     fn iid_at(rows: &RowIids, place: &[u8], id: &[u8]) -> Iid {

@@ -19,7 +19,7 @@ pub(crate) use super::stored_values::value;
 use super::stored_values::{columns, columns_said, value_said, values_said};
 use super::words::{self, column, compare, instant, on_expire, overflow, table, version_at};
 pub(crate) use super::words::window as history_window;
-use rtdb_tx_contract::proto::{typed_index_def::total::Limit, typed_table_def::VisibleBy, write::delete::Valid};
+use rtdb_tx_contract::proto::{typed_index_def::total::Limit, typed_table_def::{Partition, VisibleBy}, write::delete::Valid};
 use rtdb_value::reach::{limit_of, reach, Reach};
 use rtdb_typed_model::submit::{ExpiredEvent, UniqueCondition};
 use rtdb_typed_model::submit::{
@@ -207,7 +207,10 @@ pub(crate) fn table_def(def: &TableDef, visibility: Option<&ScopeTagColumn>) -> 
             None => VisibleBy::NoneNamed(proto::Empty {}),
         }),
         primary_key: def.primary_key.clone(),
-        placed_by_key_place: Some(def.place_by.is_some()),
+        partition: Some(match &def.partition_by {
+            Some(column) => Partition::PartitionBy(column.clone()),
+            None => Partition::Home(proto::Empty {}),
+        }),
         uncovered_fields: Vec::new(),
     }
 }
@@ -229,7 +232,10 @@ pub(crate) fn table_def_of(def: Option<proto::TypedTableDef>) -> Result<TableDef
         valid_mode: required(def.valid_mode, "a definition's valid-time mode")?.try_into().map_err(invalid)?,
         expires: required(def.expires, "a definition's expiry flag")?,
         primary_key: def.primary_key.clone(),
-        place_by: required(def.placed_by_key_place, "whether a definition places by the key")?.then(rtdb_typed_model::model::PlaceBy::place),
+        partition_by: match required(def.partition, "the table partition")? {
+            Partition::PartitionBy(column) => Some(column),
+            Partition::Home(_) => None,
+        },
     })
 }
 
@@ -710,7 +716,7 @@ fn encode_row_mutation(mutation: &Mutation) -> Option<proto::mutation::Kind> {
             from: Some(kept_fields::bound_message(*from)), to: Some(kept_fields::bound_message(*to)), scope_keys: set(units),
         }),
         Mutation::AtomicAdd(d) => Kind::AtomicAdd(proto::AtomicAdd {
-            table: Some(table(&d.table)), place: Some(d.place.clone()), id: Some(d.id.clone()),
+            table: Some(table(&d.table)), primary_key: Some(d.key.encoded()),
             column: Some(d.column.clone()), delta: Some(d.delta), min: d.min, max: d.max,
         }),
         _ => return None,
@@ -802,7 +808,8 @@ fn decode_row_mutation(kind: proto::mutation::Kind) -> Result<Mutation> {
         Kind::AtomicAdd(d) => {
             let DeltaFields { delta, min, max } = kept_fields::delta(&d);
             Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
-                table: table_name_of(d.table)?, place: required(d.place, "delta place")?, id: required(d.id, "delta id")?,
+                table: table_name_of(d.table)?, key: rtdb_typed_model::model::PrimaryKey::decode(&required(d.primary_key, "delta primary key")?)
+                    .ok_or_else(|| invalid("invalid delta primary key"))?,
                 column: required(d.column, "delta column")?, delta: required(delta, "delta amount")?, min, max,
             })
         }
@@ -1387,7 +1394,7 @@ mod tests {
             indexes: vec![IndexDef { name: "by_tags".into(), kind: IndexKind::Ordered { columns: vec!["tags".into()] } }],
             valid_mode: true.into(),
             expires: false,
-            primary_key: vec!["_id".into()], place_by: Some(rtdb_typed_model::model::PlaceBy::place()),
+            primary_key: vec!["_id".into()], partition_by: Some("_id".to_owned()),
         };
         Submit {
             fence_lineage: None, blinding: None,
@@ -1417,7 +1424,7 @@ mod tests {
     fn hot_delta_round_trips_present_zero_and_absent_bounds() {
         let mut sent = submit_value();
         sent.ops = vec![Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
-            table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(),
+            table: notes(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, column: "n".into(),
             delta: -1, min: Some(0), max: None,
         })];
         let bytes = submit(&sent).encode_to_vec();
@@ -1572,7 +1579,7 @@ mod definition_round_trip {
         use rtdb_typed_model::model::ValidMode;
         let mut def = TableDef {
             table: TableName::new("app", "records").unwrap(), columns: Vec::new(), indexes: Vec::new(),
-            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         };
         def.columns = ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
@@ -1604,7 +1611,7 @@ mod definition_round_trip {
     fn a_definition_round_trips_through_the_family_message_with_and_without_column_backfills() {
         let mut def = TableDef {
             table: TableName::new("app", "records").unwrap(), columns: Vec::new(), indexes: Vec::new(),
-            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         };
         def.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: Some(Value::Int64(0)) });
         def.columns.push(ColumnDef { name: "note".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None });
@@ -1615,7 +1622,7 @@ mod definition_round_trip {
         let bytes = table_def(&def, None).encode_to_vec();
         let decoded = table_def_of(Some(rtdb_tx_contract::proto::TypedTableDef::decode(bytes.as_slice()).unwrap())).unwrap();
         assert_eq!(decoded, def);
-        let lost = proto::TypedTableDef { placed_by_key_place: None, ..table_def(&def, None) };
+        let lost = proto::TypedTableDef { partition: None, ..table_def(&def, None) };
         assert!(table_def_of(Some(lost)).is_err(), "a definition says where its rows are");
         let kept = table_def(&def, None);
         let at = kept.indexes.iter().position(|index| index.name.as_deref() == Some("by_note_total")).unwrap();
@@ -1635,7 +1642,7 @@ mod definition_round_trip {
     fn a_decimal_total_round_trips_through_the_family_message() {
         let mut def = TableDef {
             table: TableName::new("app", "records").unwrap(), columns: Vec::new(), indexes: Vec::new(),
-            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         };
         def.columns.push(ColumnDef {
             name: "amount".into(), ty: ColumnType::Decimal { precision: 38, scale: 4 }, nullable: false,

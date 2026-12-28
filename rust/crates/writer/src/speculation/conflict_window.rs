@@ -435,7 +435,7 @@ mod tests {
             &table,
             1,
             2,
-            PlacementClass::PlaceBy { column: "tenant".into() },
+            PlacementClass::PartitionBy { column: "tenant".into() },
             None,
         );
         placed_window.record_written(fp_placed, w_placed);

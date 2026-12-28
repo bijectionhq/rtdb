@@ -38,7 +38,7 @@ fn empty_trim() -> Mutation {
 fn written() -> MemoryDatabase {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let series = Mutation::Define(TableDef {
-        table: samples(), valid_mode: ValidMode::Instant, expires: true, indexes: vec![], primary_key: vec!["_id".into()], place_by: None,
+        table: samples(), valid_mode: ValidMode::Instant, expires: true, indexes: vec![], primary_key: vec!["_id".into()], partition_by: None,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
         }).into(),
@@ -284,7 +284,7 @@ fn an_erase_repeated_over_a_kept_key_is_not_purged_either() {
 fn an_erase_that_reached_only_samples_is_purged_in_every_member() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let series = Mutation::Define(TableDef {
-        table: samples(), valid_mode: ValidMode::Instant, expires: true, indexes: vec![], primary_key: vec!["_id".into()], place_by: None,
+        table: samples(), valid_mode: ValidMode::Instant, expires: true, indexes: vec![], primary_key: vec!["_id".into()], partition_by: None,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
         }).into(),

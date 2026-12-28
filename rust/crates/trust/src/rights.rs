@@ -76,28 +76,18 @@ mod tests {
         assert!(!handoff.is_subset_of(write));
         assert!(!write.is_subset_of(handoff));
         assert_eq!(RightSet::from_bits(write.bits()), Some(write));
-        assert_eq!(RightSet::from_bits(0x7f), Some(RightSet::ALL));
+        assert_eq!(RightSet::from_bits(0x5f), Some(RightSet::ALL));
         let wire = serde_json::to_string(&handoff).unwrap();
         assert_eq!(serde_json::from_str::<RightSet>(&wire).unwrap(), handoff);
         assert!(serde_json::from_str::<RightSet>(r#"["read","read"]"#).is_err());
     }
 
     #[test]
-    fn span_uses_bit_five_and_requires_an_explicit_database_grant() {
-        let span = RightSet::only(Right::Span);
-        assert_eq!(RightSet::from_bits(1 << 5), Some(span));
-        assert_eq!(RightSet::ALL.iter().count(), 7);
-        assert!(!span.is_subset_of(RightSet::DATABASE_ALL));
-        assert_eq!(serde_json::to_string(&span).unwrap(), r#"["span"]"#);
-        assert!(serde_json::from_str::<RightSet>(r#"["read-public-roots"]"#).is_err());
-    }
-
-    #[test]
     fn retired_rights_are_rejected_in_masks_and_names() {
-        for mask in [0x080, 0x100, 0x17f, 0x800] {
+        for mask in [0x020, 0x080, 0x100, 0x17f, 0x800] {
             assert_eq!(RightSet::from_bits(mask), None);
         }
-        for names in [r#"["escrow-hold"]"#, r#"["assert-reader-scope"]"#] {
+        for names in [r#"["span"]"#, r#"["read-public-roots"]"#, r#"["escrow-hold"]"#, r#"["assert-reader-scope"]"#] {
             assert!(serde_json::from_str::<RightSet>(names).is_err());
         }
     }

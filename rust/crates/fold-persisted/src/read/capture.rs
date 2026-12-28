@@ -454,7 +454,7 @@ mod tests {
     fn placed_head() -> (HeadState, Arc<BufferPool>, TableRef) {
         let (head, storage) = empty_head();
         let table = TableRef::new("public", "orders");
-        let placed = std::collections::BTreeMap::from([(table.clone(), rtdb_value::id::PlacementClass::PlaceBy { column: "region".into() })]);
+        let placed = std::collections::BTreeMap::from([(table.clone(), rtdb_value::id::PlacementClass::PartitionBy { column: "region".into() })]);
         (head.with_declared_placements(&placed).unwrap(), storage, table)
     }
 
@@ -520,7 +520,7 @@ mod tests {
             let mut columns = vec![column("n", None)];
             columns.extend(late.map(|late| column("late", Some(late))));
             let mut defined = Defined::fresh(TableDef {
-                table: name.clone(), columns, indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+                table: name.clone(), columns, indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
             });
             defined.added = [("late".to_owned(), version)].into();
             let key = TransactionKey { tx_id: TxId(version as i64), system_time: at(version).system_time };

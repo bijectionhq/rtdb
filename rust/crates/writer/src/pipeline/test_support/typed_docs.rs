@@ -19,7 +19,7 @@ pub fn define() -> Mutation {
     Mutation::Define(TableDef {
         table: name(),
         columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-        indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+        indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     })
 }
 

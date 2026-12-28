@@ -2005,7 +2005,7 @@ fn notes_definition() -> rtdb_typed_model::submit::Mutation {
         indexes: Vec::new(),
         valid_mode: false.into(),
         expires: false,
-        primary_key: vec!["_id".into()], place_by: None,
+        primary_key: vec!["_id".into()], partition_by: None,
     })
 }
 
@@ -2515,7 +2515,7 @@ async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
     let resume = page.resume.as_ref().expect("expected a ranked continuation");
     assert_eq!(page.rows.iter().map(|((row, _), _)| row.id[0]).collect::<Vec<_>>(), (0..128).collect::<Vec<u8>>());
     assert_eq!(resume.cut.position(), before.basis.position());
-    assert_eq!(resume.position.id, vec![127]);
+    assert_eq!(resume.position.key.suffix, vec![127]);
 
     let mut changed = query.clone();
     let replacement = |body: &str| rtdb_typed_model::model::Row {

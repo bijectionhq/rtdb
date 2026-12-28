@@ -921,7 +921,7 @@ mod tests {
     #[async_trait::async_trait]
     impl TypedChangeSource for Recording {
         async fn definition(&self, table: &TableName, _: u64, _: bool) -> Outcome<FeedDefinition> {
-            Ok(standing(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None })))
+            Ok(standing(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None })))
         }
 
         async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
@@ -1137,7 +1137,7 @@ mod tests {
     #[async_trait::async_trait]
     impl TypedChangeSource for Labelled {
         async fn definition(&self, table: &TableName, _: u64, _: bool) -> Outcome<FeedDefinition> {
-            Ok(standing(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None })))
+            Ok(standing(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None })))
         }
 
         async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
@@ -1484,7 +1484,7 @@ mod tests {
             columns: vec![rtdb_typed_model::model::ColumnDef {
                 name: "data".into(), ty: rtdb_typed_model::model::ColumnType::Utf8, nullable: false, backfill: None,
             }],
-            indexes: Vec::new(), valid_mode: true.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+            indexes: Vec::new(), valid_mode: true.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         }))]);
         let event = |interest, text: &str, from, to| {
             let row = |data: &str| Arc::new(Row {

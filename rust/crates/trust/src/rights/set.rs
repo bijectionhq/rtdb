@@ -22,7 +22,7 @@ pub enum Right {
     HandoffWriter = 2,
     ReadFootprint = 3,
     ReadProtected = 4,
-    Span = 5,
+    // Ordinal 5 is reserved.
     RetirePool = 6,
     // Ordinals 7 and 8 are reserved.
     Erase = 9,
@@ -31,13 +31,12 @@ pub enum Right {
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl Right {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 8] = [
         Self::Read,
         Self::Write,
         Self::HandoffWriter,
         Self::ReadFootprint,
         Self::ReadProtected,
-        Self::Span,
         Self::RetirePool,
         Self::Erase,
         Self::Export,
@@ -52,13 +51,13 @@ pub struct RightSet(u16);
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl RightSet {
     pub const NONE: Self = Self(0);
-    pub const ALL: Self = Self(0x7f);
+    pub const ALL: Self = Self(0x5f);
     pub const DATABASE_ALL: Self = Self(0x1b);
 }
 
-/// The bits of all rights that there are: ordinals 0 to 6, 9 and 10.
+/// The bits of all rights that there are: ordinals 0 to 4, 6, 9 and 10.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-const KNOWN_BITS: u16 = 0x67f;
+const KNOWN_BITS: u16 = 0x65f;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 const _: () = {
     assert!(KNOWN_BITS == RightSet::ALL.with(Right::Erase).with(Right::Export).bits());
@@ -83,7 +82,6 @@ impl Right {
             Self::HandoffWriter => 2,
             Self::ReadFootprint => 3,
             Self::ReadProtected => 4,
-            Self::Span => 5,
             Self::RetirePool => 6,
             Self::Erase => 9,
             Self::Export => 10,
@@ -169,7 +167,6 @@ impl Right {
             Self::HandoffWriter => 2,
             Self::ReadFootprint => 3,
             Self::ReadProtected => 4,
-            Self::Span => 5,
             Self::RetirePool => 6,
             Self::Erase => 9,
             Self::Export => 10,
@@ -267,7 +264,7 @@ impl RightSet {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out matches Some(set) ==> set.mask() == bits,
-            out is Some <==> bits & !0x67fu16 == 0,
+            out is Some <==> bits & !0x65fu16 == 0,
     ))]
     pub const fn from_bits(bits: u16) -> Option<Self> {
         if bits & !KNOWN_BITS == 0 { Some(Self(bits)) } else { None }

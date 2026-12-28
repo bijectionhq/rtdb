@@ -54,7 +54,7 @@ pub open spec fn bit_of(right: Right) -> u16 {
         Right::Write | Right::HandoffWriter => 2,
         Right::Erase => 0x10,
         Right::Export => 0x20,
-        Right::Span | Right::RetirePool => 0,
+        Right::RetirePool => 0,
     }
 }
 

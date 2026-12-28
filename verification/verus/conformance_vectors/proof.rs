@@ -63,6 +63,7 @@ pub mod total {
     }
 }
 pub mod model {
+    pub struct PrimaryKey { pub prefix: Vec<u8>, pub suffix: Vec<u8> }
     use super::*;
     #[derive(Clone, Copy)]
     pub enum OnExpire { Drop, Fold }
@@ -98,7 +99,7 @@ pub mod model {
 pub mod submit {
     use super::*;
     pub struct AtomicAdd {
-        pub table: Vec<u8>, pub place: Vec<u8>, pub id: Vec<u8>, pub column: String,
+        pub table: Vec<u8>, pub key: model::PrimaryKey, pub column: String,
         pub delta: i64, pub min: Option<i64>, pub max: Option<i64>,
     }
     pub enum Mutation {

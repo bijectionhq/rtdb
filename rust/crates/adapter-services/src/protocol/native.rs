@@ -371,7 +371,7 @@ fn commit_assignment(term: &proto::CommitTerm) -> Result<native_step::Assignment
         Term::CommitPosition(_) => None,
     };
     let column = term.column.as_str();
-    let target = native_step::commit_target(column == VALID_FROM, column == VALID_TO, column == EXPIRES, column.starts_with('_'));
+    let target = native_step::commit_target(column == VALID_FROM, column == VALID_TO, column == EXPIRES, rtdb_value::id::reserved_column(&column));
     Ok(native_step::assignment(target, plus))
 }
 
@@ -407,10 +407,11 @@ fn scope_keys(wire: &[Bytes]) -> Result<std::collections::BTreeSet<Vec<u8>>, Sta
 fn lower_retract(retract: &proto::Retract) -> Result<tx::Mutation, Status> {
     let carried::Ends { from, to } = carried::retract(retract);
     let row = retract.row.as_ref().ok_or_else(|| invalid_request_status("missing adapter retract row"))?;
+    let key = typed_wire::primary_key(&row.primary_key)?;
     Ok(tx::Mutation::Retract {
         table: typed_wire::table(row.table.as_ref())?,
-        place: row.place.to_vec(),
-        id: row.id.to_vec(),
+        place: key.prefix,
+        id: key.suffix,
         from: limit_of("retract.from", from).map_err(field_refused)?,
         to: limit_of("retract.to", to).map_err(field_refused)?,
         units: scope_keys(&retract.scope_keys)?,
@@ -468,8 +469,9 @@ fn lower_row_op(
         Some(Op::InstantSeries(edit)) => tx::Mutation::InstantSeries(typed_wire::instant_edit(edit)?),
         Some(Op::DeleteRow(delete)) => {
             let row = delete.row.as_ref().ok_or_else(|| invalid_request_status("missing adapter delete row"))?;
+            let key = typed_wire::primary_key(&row.primary_key)?;
             tx::Mutation::Delete {
-                table: typed_wire::table(row.table.as_ref())?, place: row.place.to_vec(), id: row.id.to_vec(),
+                table: typed_wire::table(row.table.as_ref())?, place: key.prefix, id: key.suffix,
                 units: scope_keys(&delete.scope_keys)?,
             }
         }
@@ -485,7 +487,7 @@ fn lower_row_op(
 fn lower_atomic_add(d: &proto::AtomicAdd) -> Result<tx::Mutation, Status> {
     let carried::DeltaForm { delta, min, max } = carried::delta(d);
     Ok(tx::Mutation::AtomicAdd(tx::AtomicAdd {
-        table: typed_wire::table(d.table.as_ref())?, place: d.place.to_vec(), id: d.id.to_vec(),
+        table: typed_wire::table(d.table.as_ref())?, key: typed_wire::primary_key(&d.primary_key)?,
         column: d.column.clone(), delta: present("atomic_add.delta", delta).map_err(field_refused)?, min, max,
     }))
 }
@@ -628,7 +630,7 @@ mod tests {
         let table = TableName::new("app", "records").unwrap();
         let another = TableName::new("app", "other").unwrap();
         let def = TableDef {
-            table: table.clone(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: true, primary_key: vec!["_id".into()], place_by: None,
+            table: table.clone(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: true, primary_key: vec!["_id".into()], partition_by: None,
         };
         let first = vec![0, 128];
         let second = vec![255; 32];
@@ -650,7 +652,7 @@ mod tests {
             valid: ValidSelect::All, filter: None,
         } };
         let delta = tx::Mutation::AtomicAdd(tx::AtomicAdd {
-            table: table.clone(), place: b"home".to_vec(), id: b"counter".to_vec(), column: "counter".into(),
+            table: table.clone(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"counter".to_vec() }, column: "counter".into(),
             delta: -2, min: Some(0), max: None,
         });
         let single = tx::Submit {
@@ -739,7 +741,7 @@ mod tests {
         assert_eq!(HistoryWindow::limits(Some(&endless)).unwrap_err().to_string(), "within.end is missing");
 
         let table = proto::Table { schema: "app".into(), name: "rows".into() };
-        let row = proto::RowId { table: Some(table), place: Bytes::from_static(b"home"), id: Bytes::from_static(b"row") };
+        let row = proto::RowId { table: Some(table), primary_key: rtdb_value::place::row_key(b"home", b"row").into() };
         let bound = |bound| Some(ValidTimeBound { bound });
         let retract = |from, to| lower_retract(&proto::Retract { row: Some(row.clone()), from, to, scope_keys: Vec::new() });
         let open = || bound(Some(Bound::Unbounded(proto::Empty {})));

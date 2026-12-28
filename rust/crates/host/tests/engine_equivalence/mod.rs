@@ -745,7 +745,7 @@ fn define(valid_time: bool) -> Mutation {
     Mutation::Define(TableDef {
         table: table(),
         columns: vec![ColumnDef { name: "seq".into(), ty: ColumnType::Int64, nullable: false, backfill: None }],
-        indexes: vec![], valid_mode: valid_time.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+        indexes: vec![], valid_mode: valid_time.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     })
 }
 
@@ -1152,7 +1152,7 @@ pub fn callers_limited_to_labels_get_one_decision<R: Reference>() {
         records.indexes = vec![IndexDef { name: "by_seq".into(), kind: IndexKind::Ordered { columns: vec!["seq".into()] } }];
         let samples = TableName::new("app", "samples").unwrap();
         let series = TableDef {
-            table: samples.clone(), valid_mode: ValidMode::Instant, indexes: vec![], primary_key: vec!["_id".into()], place_by: None, expires: false,
+            table: samples.clone(), valid_mode: ValidMode::Instant, indexes: vec![], primary_key: vec!["_id".into()], partition_by: None, expires: false,
             columns: ["value", "label"].map(|name| ColumnDef {
                 name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
             }).into(),
@@ -1454,7 +1454,7 @@ pub fn a_follower_keeps_an_exact_copy_of_a_series_through_an_erase<R: Reference>
     for (flushed, restored) in [(false, false), (false, true), (true, false), (true, true)] {
         run(R::create(*ID.as_bytes()), async |mut pair| {
             let def = TableDef {
-                table: table(), valid_mode: ValidMode::Instant, indexes: vec![], primary_key: vec!["_id".into()], place_by: None, expires: false,
+                table: table(), valid_mode: ValidMode::Instant, indexes: vec![], primary_key: vec!["_id".into()], partition_by: None, expires: false,
                 columns: ["value", "label"].map(|name| ColumnDef {
                     name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
                 }).into(),
@@ -1661,7 +1661,7 @@ pub fn an_erase_tells_nothing_of_a_place_without_a_grant<R: Reference>() {
             columns: [("seq", ColumnType::Int64), ("member", ColumnType::Binary)].map(|(name, ty)| ColumnDef {
                 name: name.into(), ty, nullable: false, backfill: None,
             }).into(),
-            indexes: vec![ordered("by_group", &["seq", "member"])], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+            indexes: vec![ordered("by_group", &["seq", "member"])], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         };
         let row = |id, place: &[u8], unit: &[u8]| {
             let Mutation::Put { table, mut row } = put(id, i64::from(id), None) else { unreachable!() };
@@ -1888,7 +1888,7 @@ pub fn a_membership_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>()
             columns: [("seq", ColumnType::Int64), ("member", ColumnType::Binary)].map(|(name, ty)| ColumnDef {
                 name: name.into(), ty, nullable: false, backfill: None,
             }).into(),
-            indexes: vec![ordered("by_group", &["seq", "member"])], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+            indexes: vec![ordered("by_group", &["seq", "member"])], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         };
         let row = |id: u32, place: &[u8], expires: Option<i64>| {
             let Mutation::Put { table, mut row } = put(id, i64::from(id), None) else { unreachable!() };
@@ -2041,7 +2041,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
     run((), async |pair| {
         let key = InstantSeriesKey::new(table().table_ref(), KEY_PREFIX.to_vec(), vec![7]);
         let def = TableDef {
-            table: table(), valid_mode: ValidMode::Instant, indexes: vec![], primary_key: vec!["_id".into()], place_by: None, expires: false,
+            table: table(), valid_mode: ValidMode::Instant, indexes: vec![], primary_key: vec!["_id".into()], partition_by: None, expires: false,
             columns: ["value", "label"].map(|name| ColumnDef {
                 name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
             }).into(),
@@ -2145,7 +2145,7 @@ pub fn hot_delta_ordered_cuts<R: Reference>() {
         pair.apply(vec![define(false)]).await;
         let seed = pair.apply(vec![put(1, 48, None)]).await;
         let delta = |amount| Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
-            table: table(), place: KEY_PREFIX.to_vec(), id: 1u32.to_be_bytes().to_vec(), column: "seq".into(),
+            table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: 1u32.to_be_bytes().to_vec() }, column: "seq".into(),
             delta: amount, min: Some(0), max: None,
         });
         assert_eq!(pair.submit(vec![delta(-1), delta(-48)], vec![]).await,

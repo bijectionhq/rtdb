@@ -14,7 +14,7 @@ fn def(indexes: &[&str]) -> TableDef {
     TableDef {
         table: table(), columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
         indexes: indexes.iter().map(|name| IndexDef { name: (*name).into(), kind: IndexKind::Ordered { columns: vec!["text".into()] } }).collect(),
-        valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+        valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     }
 }
 

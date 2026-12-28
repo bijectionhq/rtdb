@@ -58,16 +58,16 @@ pub(crate) fn a_hidden_row_hides_every_place(held: Held)
     assert(!out);
 }
 
-/// Without the writer epoch, a guard over every place needs Write, Span and a read of every place.
+/// Without the writer epoch, a guard over every place needs Write and a read of every place.
 pub(crate) fn a_spanned_guard_needs_all_its_rights(at_epoch: bool, held: Held) {
     let out = guard(true, at_epoch, held);
     let reads = reads_every_place(false, held);
-    assert(out is Spanned ==> !at_epoch && held.writes && held.spans && reads);
+    assert(out is Spanned ==> !at_epoch && held.writes && reads);
 }
 
-/// Only the right to span admits a guard over every place that names no epoch.
+/// Only a writer can issue a guard over every place that names no epoch.
 pub(crate) fn no_guard_over_every_place_passes_unnoticed(held: Held)
-    requires !held.spans,
+    requires !held.writes,
 {
     let out = guard(true, false, held);
     assert(out is Refused);

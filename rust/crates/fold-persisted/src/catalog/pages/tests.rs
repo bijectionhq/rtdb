@@ -1467,7 +1467,7 @@ fn a_schema_page_that_places_no_table_keeps_its_bytes() {
 async fn a_reopened_catalog_keeps_each_table_s_placement_class() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let class = rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() };
+    let class = rtdb_value::id::PlacementClass::PartitionBy { column: "customer".into() };
     let placed = registry().with_placement(&table(), &class).unwrap();
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), Arc::clone(&cache));
     let first = empty.with_allocations_of(&placed).unwrap().step(Version(2), &flush(0, 1, 100)).unwrap();

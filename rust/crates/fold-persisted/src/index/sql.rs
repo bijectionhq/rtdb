@@ -720,7 +720,7 @@ mod tests {
         let units: Arc<rtdb_unit_store::unit_store::UnitStore> = rtdb_unit_store::memory::writer();
         let database = [1; 16];
         let table = TableRef::new("public", "scores");
-        let class = PlacementClass::PlaceBy { column: "region".into() };
+        let class = PlacementClass::PartitionBy { column: "region".into() };
         let head = HeadState::empty(
             SpaceId([1; 32]), DbHead::genesis(database), &units, PageCache::new(Arc::clone(&memory)),
             Default::default(), rtdb_keys::memory::lineage_keys(),
@@ -948,7 +948,7 @@ mod tests {
         let inputs: Vec<_> = training.iter().map(|vector| vector.as_slice()).collect();
         let model = RouterModel::train(2, &inputs).unwrap().unwrap();
         let key = SectionKey { table: flat.key.table.clone(), identity: router_section_identity(Iid([3; 16])), generation: 0 };
-        let class = PlacementClass::PlaceBy { column: "region".into() };
+        let class = PlacementClass::PartitionBy { column: "region".into() };
         let locality = rtdb_value::id::EntityId::String("east".into()).handle_bytes();
         let router = CommittedRouter {
             generation: RouterGeneration::staged(RouterScope {
@@ -1260,7 +1260,7 @@ mod tests {
             generation: 1,
             spec: vec![1],
         };
-        let class = PlacementClass::PlaceBy { column: "region".into() };
+        let class = PlacementClass::PartitionBy { column: "region".into() };
         let locality = rtdb_value::id::EntityId::String("west".into());
         let target = targets(&declaration, 0).unwrap().pop().unwrap();
         let key = target.key.clone();

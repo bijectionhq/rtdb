@@ -110,7 +110,7 @@ pub(in crate::transact) fn closed_units(ops: &[adapter::Mutation]) -> BTreeSet<V
 /// its indexes. Each put, delete and erase writes its index entries ([`index`]) beside the row. The units `closed` the
 /// batch's erases close are marked first ([`LoweredOp::CloseUnits`]), so no put of the batch carries one.
 ///
-/// A table placed by its key's place (SHARD-v2) declares that placement, the one SQL `PLACE BY` declares, for itself and
+/// A table placed by its key's place (SHARD-v2) declares that placement, the one SQL `PARTITION BY` declares, for itself and
 /// each of its index tables ahead of its storage, and every row and index entry of it is keyed at its place: a put
 /// carries the `_key_prefix` cell its locality is read from, and a delete or erase names the place as its row's locality value
 /// ([`LoweredOp::Delete`], [`RowEffect::ErasePlaced`]). `placed` says which tables the head already places; a table
@@ -178,7 +178,7 @@ impl Lowering<'_> {
         match placement {
             TablePlacement::Unplaced => None,
             TablePlacement::Home => Some(rtdb_value::id::PlacementClass::Home),
-            TablePlacement::ByKey => Some(rtdb_value::id::PlacementClass::PlaceBy {
+            TablePlacement::ByKey => Some(rtdb_value::id::PlacementClass::PartitionBy {
                 column: rtdb_value::id::KEY_PREFIX_COLUMN.into(),
             }),
         }
@@ -193,7 +193,7 @@ impl Lowering<'_> {
         // A table is placed by what it declares and never changes it: a define of a table the head places that
         // does not repeat the declaration is refused as incompatible, because the catalog keeps the class the
         // table was declared with, even across a drop.
-        let declared = def.place_by.is_some();
+        let declared = def.partition_by.is_some();
         let placement = lowering_w35_step::table_placement((self.placed)(&table), declared);
         let class = Self::placement_class(placement);
         let places_entries = class.is_some();

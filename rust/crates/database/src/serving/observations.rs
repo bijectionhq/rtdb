@@ -41,7 +41,7 @@ impl ObservationCapture<'_> {
         if !observations_step::answers_once(rows.cut == cut, rows.answers.len()) { return Err(Refusal::InvalidHistory); }
         let answer = rows.answers.into_iter().next().ok_or(Refusal::InvalidHistory)?;
         let by_place = answer.visibility_column.as_deref().map(|column| column == KEY_PREFIX);
-        if !observations_step::shows_places(by_place, answer.def.place_by.is_some()) {
+        if !observations_step::shows_places(by_place, answer.def.partition_by.is_some()) {
             return Err(Refusal::InvalidHistory);
         }
         Ok(answer)

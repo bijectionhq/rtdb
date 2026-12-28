@@ -186,7 +186,7 @@ fn submission(ops: &[Typed], index: usize) -> rtdb_typed_model::submit::Submit {
         Typed::Define => Mutation::Define(TableDef {
             table: table.clone(), columns: vec![column("value", ColumnType::Utf8), column("count", ColumnType::Int64)],
             indexes: vec![IndexDef { name: "by_value".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } }],
-            valid_mode: true.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+            valid_mode: true.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         }),
         Typed::Put { id, value, unit, valid } => Mutation::Put {
             table: table.clone(),
@@ -198,7 +198,7 @@ fn submission(ops: &[Typed], index: usize) -> rtdb_typed_model::submit::Submit {
             },
         },
         Typed::Add(id, delta) => Mutation::AtomicAdd(AtomicAdd {
-            table: table.clone(), place: KEY_PREFIX.to_vec(), id: id.as_bytes().to_vec(), column: "count".into(),
+            table: table.clone(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.as_bytes().to_vec() }, column: "count".into(),
             delta, min: Some(0), max: Some(100),
         }),
         Typed::Delete(id) => Mutation::Delete { table: table.clone(), place: KEY_PREFIX.to_vec(), id: id.as_bytes().to_vec(), units: Default::default() },

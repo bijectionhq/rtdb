@@ -241,7 +241,7 @@ fn submit(database_id: [u8; 16], key: u8) -> rtdb_typed_model::submit::Submit {
         ops: vec![rtdb_typed_model::submit::Mutation::Define(TableDef {
             table: TableName::new("app", &format!("notes{key}")).unwrap(),
             columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
-            indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+            indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         })],
         within: None,
     }

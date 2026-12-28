@@ -83,7 +83,7 @@ impl Docs {
         } };
         TableDef {
             table: Self::name(), columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
-            indexes: indexed.then_some(index).into_iter().collect(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+            indexes: indexed.then_some(index).into_iter().collect(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         }
     }
 

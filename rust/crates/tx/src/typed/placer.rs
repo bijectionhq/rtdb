@@ -1,8 +1,8 @@
 //! Where a typed row lies (SHARD-v2): the one placer, table-aware.
 //!
-//! A typed row's key carries its logical place (`rtdb_value::place::row_key`), and a table declared with `place_by` is
-//! placed by that place: the catalog holds `Declaration::Place(PlaceBy { column: KEY_PREFIX_COLUMN })` for it and for each of its
-//! index tables, the same declaration SQL `PLACE BY` makes, and a row's physical [`Place`] is the one
+//! A typed row's key carries its logical place (`rtdb_value::place::row_key`), and a table declared with `partition_by` is
+//! placed by that place: the catalog holds `Declaration::Place(PartitionBy { column: KEY_PREFIX_COLUMN })` for it and for each of its
+//! index tables, the same declaration SQL `PARTITION BY` makes, and a row's physical [`Place`] is the one
 //! `LineageKeys::place_of` gives that class for the logical place's bytes. A table with no declaration stays at `Home`,
 //! whatever its rows' logical places are, so every shard locates its rows exactly as it did before placement.
 //!
@@ -161,7 +161,7 @@ mod tests {
     fn a_table_not_placed_locates_every_name_at_home_and_a_placed_one_at_the_hash_of_the_name() {
         let keys = LineageKeys::derive(&KEYS_SECRET).unwrap();
         assert_eq!(place_in(&keys, &PlacementClass::Home, b"alpha"), Place::Home);
-        let class = PlacementClass::PlaceBy { column: KEY_PREFIX_COLUMN.into() };
+        let class = PlacementClass::PartitionBy { column: KEY_PREFIX_COLUMN.into() };
         let alpha = place_in(&keys, &class, b"alpha");
         assert!(matches!(alpha, Place::At(_)));
         assert_eq!(alpha, place_in(&keys, &class, b"alpha"));
@@ -173,7 +173,7 @@ mod tests {
     fn a_typed_row_is_keyed_at_the_iid_prefix_of_the_place_its_key_carries() {
         let keys = LineageKeys::derive(&KEYS_SECRET).unwrap();
         let table = TableRef::new("app", "items");
-        let class = PlacementClass::PlaceBy { column: KEY_PREFIX_COLUMN.into() };
+        let class = PlacementClass::PartitionBy { column: KEY_PREFIX_COLUMN.into() };
         let key = rtdb_value::place::row_key(b"alpha", b"r1");
         let iid = row_iid(&keys, &class, &table, &key).unwrap();
         let Place::At(prefix) = place_in(&keys, &class, b"alpha") else { panic!("a placed table lies at a prefix") };
@@ -187,7 +187,7 @@ mod tests {
     fn a_sql_place_key_is_empty_at_home_and_locates_the_place_the_row_iid_takes() {
         let keys = LineageKeys::derive(&KEYS_SECRET).unwrap();
         let table = TableRef::new("public", "orders");
-        let class = PlacementClass::PlaceBy { column: "region".into() };
+        let class = PlacementClass::PartitionBy { column: "region".into() };
         let id = EntityId::Integer(7);
         let row = |region: &str| StructFields::from([("_id".into(), Value::I64(7)), ("region".into(), Value::Utf8(region.into()))]);
         assert!(sql_place_key(&table, &PlacementClass::Home, &id, Some(&row("eu"))).unwrap().is_empty());
@@ -204,7 +204,7 @@ mod tests {
         use rtdb_fold_persisted::live::{row_iid, sql_cell, sql_placed};
         let keys = LineageKeys::derive(&KEYS_SECRET).unwrap();
         let table = TableRef::new("public", "orders");
-        let class = PlacementClass::PlaceBy { column: "region".into() };
+        let class = PlacementClass::PartitionBy { column: "region".into() };
         let id = EntityId::Integer(7);
         let row = StructFields::from([("_id".into(), Value::I64(7)), ("region".into(), Value::Utf8("eu".into()))]);
         let (key, cell) = sql_placed(&keys, &table, &class, &id, Some(&row)).unwrap();
@@ -222,13 +222,13 @@ mod tests {
     fn a_sql_place_key_is_equal_on_both_sides_of_a_split_and_a_rebuild() {
         let keys = LineageKeys::derive(&KEYS_SECRET).unwrap();
         let table = TableRef::new("public", "orders");
-        let class = PlacementClass::PlaceBy { column: "region".into() };
+        let class = PlacementClass::PartitionBy { column: "region".into() };
         let cells = StructFields::from([("_id".into(), Value::I64(1)), ("region".into(), Value::Utf8("eu".into()))]);
         let kept = sql_place_key(&table, &class, &EntityId::Integer(1), Some(&cells)).unwrap();
         let adopted = sql_place_key(&table, &class, &EntityId::Integer(2), Some(&cells)).unwrap();
         assert_eq!(kept, adopted, "two rows of one locality value share one key");
         assert_eq!(sql_place(&keys, &class, &kept), sql_place(&keys, &class, &adopted));
-        let by_id = PlacementClass::PlaceBy { column: "_id".into() };
+        let by_id = PlacementClass::PartitionBy { column: "_id".into() };
         assert_eq!(sql_place_key(&table, &by_id, &EntityId::Integer(1), None).unwrap(), EntityId::Integer(1).handle_bytes());
         let refused = sql_place_key(&table, &class, &EntityId::Integer(1), None).unwrap_err();
         assert_eq!(refused.code, rtdb_fold_persisted::errors::PLACEMENT_LOCALITY);
@@ -238,7 +238,7 @@ mod tests {
     fn a_typed_row_s_cell_is_its_iid_s_first_eight_bytes_and_a_derived_row_takes_its_base_row_s() {
         let keys = LineageKeys::derive(&KEYS_SECRET).unwrap();
         let table = TableRef::new("app", "items");
-        let class = PlacementClass::PlaceBy { column: KEY_PREFIX_COLUMN.into() };
+        let class = PlacementClass::PartitionBy { column: KEY_PREFIX_COLUMN.into() };
         let key = rtdb_value::place::row_key(b"alpha", b"r1");
         let iid = row_iid(&keys, &class, &table, &key).unwrap();
         let place = place_in(&keys, &class, b"alpha");
@@ -255,7 +255,7 @@ mod tests {
     #[test]
     fn a_placed_table_refuses_a_key_that_names_no_place() {
         let keys = LineageKeys::derive(&KEYS_SECRET).unwrap();
-        let class = PlacementClass::PlaceBy { column: KEY_PREFIX_COLUMN.into() };
+        let class = PlacementClass::PartitionBy { column: KEY_PREFIX_COLUMN.into() };
         let refused = row_iid(&keys, &class, &TableRef::new("app", "items"), &[0]).unwrap_err();
         assert_eq!(refused.code, rtdb_fold_persisted::errors::PLACEMENT_LOCALITY);
     }

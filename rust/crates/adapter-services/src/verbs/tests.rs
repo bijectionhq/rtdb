@@ -1192,7 +1192,7 @@ fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
     let selection = rtdb_adapter_api::typed::selection(&at_home()).unwrap();
     let definition = TableDef {
         table: selection.table.clone(), columns: Vec::new(), indexes: Vec::new(),
-        valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+        valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     };
     let mut interests = InterestIndex::default();
     for id in [1, 2] {
@@ -1909,7 +1909,7 @@ fn submit_with_rows(bodies: &[usize]) -> proto::SubmitRequest {
         indexes: Vec::new(),
         valid_mode: true.into(),
         expires: true,
-        primary_key: vec!["_id".into()], place_by: None,
+        primary_key: vec!["_id".into()], partition_by: None,
     };
     let rows: Vec<Row> = bodies.iter().enumerate().map(|(index, bytes)| Row {
         id: (index as u64).to_be_bytes().to_vec(),
@@ -3336,7 +3336,7 @@ fn a_submit_erases_only_when_nonempty_and_every_mutation_erases() {
     let delete = || proto::Mutation {
 
         op: Some(proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
-            table: Some(items()), id: Bytes::from_static(b"a"), place: Bytes::from_static(b"public"),
+            table: Some(items()), primary_key: rtdb_value::place::row_key(b"public", b"a").into(),
         }), scope_keys: Vec::new() })),
     };
     let asks = |mutations: Vec<proto::Mutation>| {

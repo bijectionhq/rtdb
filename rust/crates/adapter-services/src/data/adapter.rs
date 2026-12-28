@@ -301,7 +301,7 @@ impl Call<()> {
 fn held(principal: &Principal, name: &str) -> Held {
     let rights = principal.capability().map_or_else(|| principal.rights_on(name), |capability| capability.rights());
     Held {
-        reads: rights.contains(Right::Read), writes: rights.contains(Right::Write), spans: rights.contains(Right::Span),
+        reads: rights.contains(Right::Read), writes: rights.contains(Right::Write),
         hands_off: principal.may_handoff_writer(name), every_row: principal.reader_scope(name) == ScopeFilter::Unrestricted,
     }
 }
@@ -1794,14 +1794,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn epoch_free_every_place_guards_require_write_span_and_unrestricted_read() {
-        let rights = RightSet::DATABASE_ALL.with(Right::Span);
+    async fn epoch_free_every_place_guards_require_write_and_unrestricted_read() {
         for (effective, admitted) in [
-            (rights, true),
-            (RightSet::DATABASE_ALL, false),
-            (RightSet::only(Right::Span).with(Right::Read).with(Right::ReadProtected), false),
-            (RightSet::only(Right::Span).with(Right::Write).with(Right::Read), false),
-            (RightSet::only(Right::Span).with(Right::Write).with(Right::ReadProtected), false),
+            (RightSet::DATABASE_ALL, true),
+            (RightSet::only(Right::Read).with(Right::ReadProtected), false),
+            (RightSet::only(Right::Write).with(Right::Read), false),
+            (RightSet::only(Right::Write).with(Right::ReadProtected), false),
         ] {
             let principal = configured_for_orders("background", effective, &MemoryBudget::new(1 << 20)).await;
             assert_eq!(guard(true, false, held(&principal, "orders")), if admitted { Guard::Spanned } else { Guard::Refused });
@@ -1983,7 +1981,7 @@ mod tests {
                 indexes: vec![IndexDef { name: "words".into(), kind: IndexKind::Text {
                     column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new(),
                 } }],
-                valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+                valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
             });
             let submit = typed::Submit {
                 fence_lineage: None, blinding: None,
@@ -2043,7 +2041,7 @@ mod tests {
             use rtdb_database::DatabaseHandle;
             use rtdb_typed_model::{
                 filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion, Predicate, ValidSelect},
-                model::{ColumnDef, ColumnType, IndexDef, IndexKind, PlaceBy, TableDef, TableName, Value},
+                model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value},
                 query::{FuseComponent, FuseRank, Projection, Query, Shape}, submit as typed,
             };
 
@@ -2070,12 +2068,12 @@ mod tests {
                 }, IndexDef { name: "words".into(), kind: IndexKind::Text {
                     column: "category".into(), analyzer: Default::default(), filter_fields: Vec::new(),
                 } }],
-                valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: Some(PlaceBy::place()),
+                valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: Some("_id".to_owned()),
             }), typed::Mutation::Define(TableDef {
                 table: registry.clone(),
                 columns: vec![column("member", ColumnType::Binary)],
                 indexes: vec![IndexDef { name: "by_member".into(), kind: IndexKind::Ordered { columns: vec!["member".into()] } }],
-                valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: Some(PlaceBy::place()),
+                valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: Some("_id".to_owned()),
             })], Vec::new()).await.unwrap();
             let membership = |member: &[u8]| IndexedMembership {
                 registry: MembershipRegistry {
@@ -2334,7 +2332,7 @@ mod tests {
                     kind: IndexKind::Total { group_by: vec!["group".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None, },
                 }],
                 valid_mode: false.into(), expires: false,
-                primary_key: vec!["_id".into()], place_by: None,
+                primary_key: vec!["_id".into()], partition_by: None,
             })), None::<typed::Guard>).await;
             let query = proto::Query {
                 predicate: Some(proto::Predicate {
@@ -2450,7 +2448,7 @@ mod tests {
                     kind: IndexKind::Total { group_by: vec!["group".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None, },
                 }],
                 valid_mode: false.into(), expires: false,
-                primary_key: vec!["_id".into()], place_by: None,
+                primary_key: vec!["_id".into()], partition_by: None,
             });
             decide(1, define(None)).await;
             let query = proto::Query {
@@ -2845,7 +2843,7 @@ mod tests {
                 }
             };
             let define = |table| typed::Mutation::Define(TableDef {
-                table, columns: vec![], indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+                table, columns: vec![], indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
             });
             let after = order(1, vec![define(watched.clone()), define(other.clone())]).await;
             let port = feed(&writer).await;

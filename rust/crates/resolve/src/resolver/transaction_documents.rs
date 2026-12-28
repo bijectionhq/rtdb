@@ -175,7 +175,7 @@ pub(super) fn validate_document_operation(operation: &TxOp) -> Result<()> {
 
 fn validate_document_columns(table: &TableRef, columns: &[String], verb: &str, permitted: &[&str]) -> Result<()> {
     let forbidden: Vec<_> = columns.iter().map(String::as_str)
-        .filter(|name| step::forbidden(name.starts_with('_'), permitted.contains(name))).collect();
+        .filter(|name| step::forbidden(rtdb_value::id::reserved_column(&name), permitted.contains(name))).collect();
     if forbidden.is_empty() { return Ok(()); }
     Err(Anomaly::from_code(crate::errors::FORBIDDEN_COLUMNS, format!("Cannot {verb} documents with columns: [{}]", forbidden.join(", ")))
         .with_context("table", table_ref_context(table))

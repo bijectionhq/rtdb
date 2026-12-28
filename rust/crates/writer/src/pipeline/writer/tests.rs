@@ -581,7 +581,7 @@ async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
 async fn a_publication_installs_a_home_global_and_placed_rows_at_one_version() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed_model::{model::{ColumnDef, ColumnType, PlaceBy, TableDef}, submit::{Evidence, Mutation, Submit}};
+    use rtdb_typed_model::{model::{ColumnDef, ColumnType, TableDef}, submit::{Evidence, Mutation, Submit}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -596,7 +596,7 @@ async fn a_publication_installs_a_home_global_and_placed_rows_at_one_version() {
         ops: vec![Mutation::Define(TableDef {
             table: table(), columns: vec![ColumnDef {
                 name: "n".into(), ty: ColumnType::Int64, nullable: true, backfill: None,
-            }], indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: Some(PlaceBy::place()),
+            }], indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: Some("_id".to_owned()),
         })], within: None,
     })).await.unwrap();
     let before = writer.head().cut().basis.version();
@@ -610,8 +610,8 @@ async fn a_publication_installs_a_home_global_and_placed_rows_at_one_version() {
         let snapshot = head.snapshot();
         let table = add.table.table_ref();
         let keys = snapshot.lineage_keys();
-        let place = rtdb_tx::typed::placer::place_in(keys, snapshot.placement(&table), &add.place);
-        rtdb_tx::typed::placer::cell_in(keys, &table, place, &rtdb_value::place::row_key(&add.place, &add.id))
+        let place = rtdb_tx::typed::placer::place_in(keys, snapshot.placement(&table), &add.key.prefix);
+        rtdb_tx::typed::placer::cell_in(keys, &table, place, &rtdb_value::place::row_key(&add.key.prefix, &add.key.suffix))
     };
     let placed = PartKey { cell: PartCell::at(row_cell), name: b"placed".to_vec() };
     assert_ne!(placed.cell, PartCell::HOME);
@@ -1472,7 +1472,7 @@ async fn staged_unchanged_guards_survive_reopen_and_conflict_only_on_their_cover
         },
     };
     let before = writer.apply_transaction(&write(3, vec![adapter::Mutation::Define(TableDef {
-        table: table(), columns: vec![], indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+        table: table(), columns: vec![], indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     })])).await.unwrap().basis.position();
     writer.apply_transaction(&write(4, vec![row(b"earlier-unrelated")])).await.unwrap();
     let part = Part::new(vec![adapter::Guard::Unchanged {

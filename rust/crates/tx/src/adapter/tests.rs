@@ -157,7 +157,7 @@ fn def() -> TableDef {
         indexes: Vec::new(),
         valid_mode: false.into(),
         expires: false,
-        primary_key: vec!["_id".into()], place_by: None,
+        primary_key: vec!["_id".into()], partition_by: None,
     }
 }
 
@@ -526,7 +526,7 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
         }],
         valid_mode: false.into(),
         expires: false,
-        primary_key: vec!["_id".into()], place_by: None,
+        primary_key: vec!["_id".into()], partition_by: None,
     };
     let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(vec![Mutation::Define(parts.clone())])) else { panic!("writes") };
     assert!(matches!(&writes[0], Write::Define { lineage: Lineage::Fresh, .. }));
@@ -741,13 +741,13 @@ fn a_redefine_changing_a_backfill_is_refused_and_one_omitting_it_keeps_it() {
 }
 
 fn placed_view() -> View {
-    let placed = TableDef { place_by: Some(rtdb_typed_model::model::PlaceBy::place()), ..def() };
+    let placed = TableDef { partition_by: Some("_id".to_owned()), ..def() };
     View { definitions: [(table(), Defined::fresh(placed))].into(), ..View::default() }
 }
 
 #[test]
 fn a_define_cannot_add_or_drop_a_tables_placement() {
-    let placed = TableDef { place_by: Some(rtdb_typed_model::model::PlaceBy::place()), ..def() };
+    let placed = TableDef { partition_by: Some("_id".to_owned()), ..def() };
     assert_eq!(decide(&defined(), &submit(vec![Mutation::Define(placed.clone())])).unwrap_err(),
         Refusal::IncompatibleDefinition { mutation: 0, table: table() }, "an unplaced table cannot be placed later");
     assert_eq!(decide(&placed_view(), &submit(vec![Mutation::Define(def())])).unwrap_err(),
@@ -757,7 +757,7 @@ fn a_define_cannot_add_or_drop_a_tables_placement() {
 
 #[test]
 fn a_fresh_define_may_place_its_table_by_its_keys_place() {
-    let placed = TableDef { place_by: Some(rtdb_typed_model::model::PlaceBy::place()), ..def() };
+    let placed = TableDef { partition_by: Some("_id".to_owned()), ..def() };
     let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(vec![Mutation::Define(placed.clone())])) else { panic!("writes") };
     assert!(matches!(writes.as_slice(), [Write::Define { def, lineage: Lineage::Fresh, .. }] if *def == placed));
 }
@@ -1008,7 +1008,7 @@ fn a_write_needs_a_label_that_the_caller_may_write() {
     assert!(matches!(judged(&versioned, b"other", retract), Ok(Resolution::Append(_))));
 
     let by_place = view("_key_prefix");
-    for op in [put(b"new", "ada"), removed(b"absent"), Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd { table: table(), place: b"home".to_vec(), id: b"absent".to_vec(), column: "balance".into(), delta: 1, min: None, max: None })] {
+    for op in [put(b"new", "ada"), removed(b"absent"), Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"absent".to_vec() }, column: "balance".into(), delta: 1, min: None, max: None })] {
         assert_eq!(judged(&by_place, b"team", op).unwrap_err(), Refusal::ProtectedRowUnreadable);
     }
     assert!(matches!(judged(&by_place, b"home", put(b"new", "ada")), Ok(Resolution::Append(_))));
@@ -1464,7 +1464,7 @@ fn hot_delta_requires_read_clearance_before_testing_bounds_and_preserves_the_car
     let mut view = holding(row.clone());
     view.label_columns.insert(table(), "_key_prefix".into());
     let request = |delta| submit(vec![Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
-        table: table(), place: row.place.clone(), id: row.id.clone(), column: "balance".into(),
+        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: row.place.clone(), suffix: row.id.clone() }, column: "balance".into(),
         delta, min: Some(0), max: None,
     })]);
     assert_eq!(judge_scoped(&view, &scoped(b"home", b"other"), &request(-1)).unwrap_err(),
@@ -1491,7 +1491,7 @@ fn hot_delta_requires_read_clearance_before_testing_bounds_and_preserves_the_car
 
 fn balance_delta(delta: i64) -> Mutation {
     Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
-        table: table(), place: b"home".to_vec(), id: b"c".to_vec(), column: "balance".into(),
+        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"c".to_vec() }, column: "balance".into(),
         delta, min: None, max: None,
     })
 }
@@ -1534,7 +1534,7 @@ fn an_overflowing_prefix_refuses_before_compensation_and_charges_only_reached_ch
 #[test]
 fn atomic_add_enforces_both_endpoints_in_order_and_never_revives_an_expired_row() {
     let add = |delta| Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
-        table: table(), place: b"home".to_vec(), id: b"c".to_vec(), column: "balance".into(),
+        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"c".to_vec() }, column: "balance".into(),
         delta, min: Some(0), max: Some(10),
     });
     let view = holding(counter_row(5, Some(121)));

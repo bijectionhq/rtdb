@@ -1160,7 +1160,7 @@ mod tests {
             Effect::CensusIndex { table: table.clone(), rows: vec![(Iid([3; 16]), Vec::new()), (Iid([3; 16]), vec![(empty, 0), (Interval::ALL, u64::MAX)])] },
         ];
         effects.extend([
-            PlacementClass::Home, PlacementClass::PlaceBy { column: String::new() },
+            PlacementClass::Home, PlacementClass::PartitionBy { column: String::new() },
             PlacementClass::Group { name: String::new(), column: "c".into() },
         ].map(|placement| Effect::Place { table: table.clone(), placement }));
         for id in ids {

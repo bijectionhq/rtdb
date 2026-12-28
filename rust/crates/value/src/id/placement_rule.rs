@@ -15,6 +15,16 @@ pub const KEY_PREFIX_COLUMN: &str = "_key_prefix";
 
 pub const ID_COLUMN: &str = "_id";
 
+/// Only kernel columns and the engine namespace are reserved.
+/// An application column can start with an underscore.
+pub fn reserved_column(column: &str) -> bool {
+    column.starts_with("_rtdb_") || matches!(column,
+        "_id" | "_iid" | "_key_prefix" | "_units" | "_valid_from" | "_valid_to" | "_valid_time"
+        | "_system_from" | "_system_to" | "_system_time" | "_expires" | "_origin" | "_origin_database"
+        | "_score" | "_fn"
+    )
+}
+
 /// Why a table can't declare a class.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -44,9 +54,24 @@ impl ClassFault {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// A column that only the engine writes: its name starts with an underscore, and it is not the id.
+/// Reserved columns other than the row identity.
 pub open spec fn is_internal(column: Seq<char>) -> bool {
-    encode_utf8(column).len() > 0 && encode_utf8(column)[0] == 95 && column != ID_COLUMN@
+    column == "_iid"@
+    || column == "_key_prefix"@
+    || column == "_units"@
+    || column == "_valid_from"@
+    || column == "_valid_to"@
+    || column == "_valid_time"@
+    || column == "_system_from"@
+    || column == "_system_to"@
+    || column == "_system_time"@
+    || column == "_expires"@
+    || column == "_origin"@
+    || column == "_origin_database"@
+    || column == "_score"@
+    || column == "_fn"@
+    || column == "_rtdb_written_basis"@
+    || column == "_rtdb_range_event_position"@ || (column.len() >= 6 && column.take(6) == "_rtdb_"@)
 }
 
 pub open spec fn may_be_declared(class: PlacementClass) -> bool {
@@ -74,8 +99,7 @@ impl PlacementClass {
     pub fn placed_by_id(&self) -> bool { matches!(self.placed_by(), PlacedBy::Id) }
 
     /// Whether a typed table's rows are placed by the place their keys carry (SHARD-v2): the catalog's own declaration for
-    /// a typed table that is placed, which no client names. A typed definition's `place_by` is a presence marker that
-    /// lowers to this class; only that lowering constructs it.
+    /// a typed table that is placed, which no client names. The ordered leading field is materialized in this column.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (placed_by_column(*self) == Some(KEY_PREFIX_COLUMN@))))]
     pub fn placed_by_key_place(&self) -> bool {
         match self.column() {
@@ -97,7 +121,7 @@ impl PlacementClass {
         }
     }
 
-    /// Checks a class that a SQL `PLACE BY` states: no empty locality column, no internal one other than `_id`, and no
+    /// Checks a class that a SQL `PARTITION BY` states: no empty locality column, no internal one other than `_id`, and no
     /// group without a name.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Ok <==> may_be_declared(*self),
@@ -111,17 +135,17 @@ impl PlacementClass {
         let Some(column) = self.column() else { return Ok(()); };
         let bytes = column.as_bytes();
         if bytes.is_empty() { return Err(ClassFault::NoColumn); }
-        if bytes[0] == b'_' && column != ID_COLUMN { return Err(ClassFault::InternalColumn); }
+        if reserved_column(column) && column != ID_COLUMN { return Err(ClassFault::InternalColumn); }
         Ok(())
     }
 
     /// Checks a class of the catalog, which may also be the one that a typed definition lowers to.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Ok <==> may_be_declared(*self)
-            || (*self matches PlacementClass::PlaceBy { column } && column@ == KEY_PREFIX_COLUMN@),
+            || (*self matches PlacementClass::PartitionBy { column } && column@ == KEY_PREFIX_COLUMN@),
     ))]
     pub(super) fn declarable_in_catalog(&self) -> Result<(), ClassFault> {
-        if let Self::PlaceBy { column } = self {
+        if let Self::PartitionBy { column } = self {
             if column.as_str() == KEY_PREFIX_COLUMN { return Ok(()); }
         }
         self.declarable()

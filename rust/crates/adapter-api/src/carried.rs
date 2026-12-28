@@ -388,7 +388,7 @@ pub fn total(wire: &Total) -> TotalForm<'_> {
     out.delta == wire.delta, out.min == wire.min, out.max == wire.max,
 ))]
 pub fn delta(wire: &AtomicAdd) -> DeltaForm {
-    let AtomicAdd { table: _, place: _, id: _, column: _, delta, min, max } = wire;
+    let AtomicAdd { table: _, primary_key: _, column: _, delta, min, max } = wire;
     DeltaForm { delta: *delta, min: *min, max: *max }
 }
 

@@ -2,7 +2,7 @@
 //! A [`Predicate`] always names its table and its places: explicit places and place families, or none of either, which
 //! selects every place.
 //! Every-place reads and feeds require the current writer epoch or unrestricted Read over the database.
-//! An epoch-free Submit using an every-place guard also needs Write and an explicit SPAN grant.
+//! An epoch-free Submit using an every-place guard also needs Write.
 //!
 //! Evaluation follows SQL: a comparison, membership, prefix, containment or spatial test with a `Null` side is unknown, `Not`
 //! keeps it unknown, and a row is selected only when the whole predicate is true. `IsNull` is the only test that asks
@@ -1058,7 +1058,7 @@ mod tests {
     fn a_selection_an_index_cannot_hold_is_refused() {
         use crate::model::ValidMode;
         let def = |valid_mode| TableDef {
-            table: TableName::new("app", "t").unwrap(), columns: vec![], indexes: vec![], valid_mode, expires: false, primary_key: vec!["_id".into()], place_by: None,
+            table: TableName::new("app", "t").unwrap(), columns: vec![], indexes: vec![], valid_mode, expires: false, primary_key: vec!["_id".into()], partition_by: None,
         };
         let predicate = |valid| Predicate {
             table: TableName::new("app", "t").unwrap(), places: BTreeSet::from([b"p".to_vec()]), families: BTreeSet::new(), valid, filter: None,
@@ -1419,7 +1419,7 @@ mod spatial_tests {
         let mut def = TableDef {
             table: TableName::new("app", "places").unwrap(),
             columns: vec![ColumnDef { name: "location".into(), ty: ColumnType::Int64, nullable: true, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+            indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         };
         let test = |area| Filter::Spatial { column: "location".into(), area };
         let near = test(SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(10.0) });

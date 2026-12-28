@@ -2510,7 +2510,7 @@ mod tests {
         let mut mixed = erase();
         mixed.mutations.push(proto::Mutation { op: Some(proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
             table: Some(proto::Table { schema: "app".into(), name: "notes".into() }),
-            id: bytes::Bytes::from_static(b"a"), place: bytes::Bytes::from_static(b"tenant"),
+            primary_key: rtdb_value::place::row_key(b"tenant", b"a").into(),
         }), scope_keys: Vec::new() })) });
         assert!(!erases_only(&mixed), "an erase beside a delete is a write");
         let write = SubmitRequest { mutations: vec![mixed.mutations[1].clone()], ..erase() };
@@ -2721,7 +2721,7 @@ mod tests {
         let definition = Mutation::Define(TableDef {
             table: grants_table.clone(),
             columns: vec![rtdb_typed_model::model::ColumnDef { name: "holder".into(), ty: rtdb_typed_model::model::ColumnType::Utf8, nullable: true, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+            indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         });
         match submitted(&mut client, body(&submit(1, vec![definition]))).await {
             proto::submit_reply::Outcome::Applied(_) => {}
@@ -2967,7 +2967,7 @@ mod tests {
         let definition = Mutation::Define(TableDef {
             table: grants_table.clone(),
             columns: vec![rtdb_typed_model::model::ColumnDef { name: "holder".into(), ty: rtdb_typed_model::model::ColumnType::Utf8, nullable: true, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+            indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         });
         let put = Mutation::Put {
             table: grants_table.clone(),
@@ -3228,7 +3228,7 @@ mod tests {
         let definition = Mutation::Define(TableDef {
             table: items_table.clone(),
             columns: vec![rtdb_typed_model::model::ColumnDef { name: "holder".into(), ty: rtdb_typed_model::model::ColumnType::Utf8, nullable: true, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+            indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         });
         let ops = vec![
             definition,

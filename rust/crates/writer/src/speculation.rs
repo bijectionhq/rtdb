@@ -1971,7 +1971,7 @@ mod tests {
             indexes,
             valid_mode: valid_time.into(),
             expires,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         }
     }
 
@@ -1983,7 +1983,7 @@ mod tests {
             indexes: Vec::new(),
             valid_mode: false.into(),
             expires: false,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         }
     }
 
@@ -2217,8 +2217,7 @@ mod tests {
             vec![],
             vec![Mutation::AtomicAdd(AtomicAdd {
                 table: adapter_items_table(),
-                place: b"p1".to_vec(),
-                id: b"counter".to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"counter".to_vec() },
                 column: "count".into(),
                 delta: 15,
                 min: Some(0),

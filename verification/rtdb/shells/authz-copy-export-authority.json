@@ -5,7 +5,7 @@
         "rust/crates/trust/src/rights/set.rs"
       ],
       "require": {
-        "Export is explicit and aggregate rights exclude it": "(?s)Export = 10,.*?pub const ALL: Self = Self\\(0x7f\\);.*?const KNOWN_BITS: u16 = 0x67f;"
+        "Export is explicit and aggregate rights exclude it": "(?s)Export = 10,.*?pub const ALL: Self = Self\\(0x5f\\);.*?const KNOWN_BITS: u16 = 0x65f;"
       }
     },
     {

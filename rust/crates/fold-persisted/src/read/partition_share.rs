@@ -9,7 +9,7 @@ pub use share::PartitionShare;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod extension_step;
 
-/// Only the aligned log has a producer for historical ownership. Logical PlaceBy
+/// Only the aligned log has a producer for historical ownership. Logical PartitionBy
 /// columns do not change that authority. Retired admissions include inherited ones.
 pub fn require_single_log_meta(meta: &DbHead) -> Result<()> {
     if meta.placed() {
@@ -52,7 +52,7 @@ mod tests {
 
     #[test]
     fn a_partition_reads_a_home_table_only_at_home_and_a_placed_table_only_in_its_range() {
-        let placed = PlacementClass::PlaceBy { column: "customer".into() };
+        let placed = PlacementClass::PartitionBy { column: "customer".into() };
         let range = (iid([0x40, 0, 0, 0], 0), iid([0x7f, 0xff, 0xff, 0xff], 0xff));
         let shard = PartitionShare::Shard { placed: Some(range), home: false };
         assert_eq!(shard.of_table(&PlacementClass::Home), None, "a shard's stale copy of a home table is never read");

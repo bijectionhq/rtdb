@@ -16,7 +16,7 @@ use bytes::Bytes;
 use prost::Message;
 use rtdb_typed_model::{
     filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect},
-    model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, PlaceBy, Row, TableDef, TableName, ValidTime, Value},
+    model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, Row, TableDef, TableName, ValidTime, Value},
     query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, SpatialRelation, Staged, FuseComponent, FuseRank, JoinRight, MAX_FUSE_COMPONENTS, VectorServed},
 };
 use {rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, id::Iid}, rtdb_domain::scope::ScopeTagColumn};
@@ -464,8 +464,8 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
         valid_mode: present("definition.valid_mode", def.valid_mode).map_err(field_refused)?.try_into().map_err(invalid)?,
         expires: present("definition.expires", def.expires).map_err(field_refused)?,
         primary_key: def.primary_key.clone(),
-        place_by: match present("definition.placement", def.placement.as_ref()).map_err(field_refused)? {
-            Placement::PlaceBy(_) => Some(PlaceBy::place()),
+        partition_by: match present("definition.placement", def.placement.as_ref()).map_err(field_refused)? {
+            Placement::PartitionBy(column) => Some(column.clone()),
             Placement::Home(_) => None,
         },
     };
@@ -551,8 +551,8 @@ pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>
             None => VisibleBy::NoneNamed(proto::Empty {}),
         }),
         primary_key: def.primary_key.clone(),
-        placement: Some(match &def.place_by {
-            Some(_) => Placement::PlaceBy(proto::table_def::PlaceBy::default()),
+        placement: Some(match &def.partition_by {
+            Some(column) => Placement::PartitionBy(column.clone()),
             None => Placement::Home(proto::Empty {}),
         }),
         uncovered_fields: uncovered_fields.iter().cloned().collect(),
@@ -1229,14 +1229,19 @@ fn nearness(near: Option<&proto::query::vector::Nearness>) -> Result<Option<Near
     })
 }
 
+pub fn primary_key(bytes: &[u8]) -> Result<rtdb_typed_model::model::PrimaryKey, Status> {
+    rtdb_typed_model::model::PrimaryKey::decode(bytes).ok_or_else(|| invalid("invalid primary key"))
+}
+
 pub fn ranked_cursor(cursor: &proto::RankedCursor) -> Result<RankedCursor, Status> {
     let cut = cursor.cut.as_ref().ok_or_else(|| invalid("a ranked cursor must name its cut"))?;
     let cut = cut.told().map_err(|refused| invalid_request_status(format!("the cut of a ranked cursor: {refused}")))?;
     let (Some(score), Some(cell), Some(ordinal), Some(valid_from)) = (cursor.score, cursor.cell, cursor.ordinal, cursor.valid_from_micros) else {
         return Err(invalid("a ranked cursor must name each part of its position"));
     };
-    if !step::ranked_cursor_bounds_valid(score.is_finite(), score >= 0.0, cursor.id.len(), cursor.place.len(), MAX_KEY_BYTES) {
-        return Err(invalid("a ranked cursor must name a finite score, id and place"));
+    let key = primary_key(&cursor.primary_key)?;
+    if !step::ranked_cursor_bounds_valid(score.is_finite(), score >= 0.0, key.suffix.len(), key.prefix.len(), MAX_KEY_BYTES) {
+        return Err(invalid("a ranked cursor must name a finite score and primary key"));
     }
     Ok(RankedCursor {
         cut: Cut::new(cut.database, cut.position),
@@ -1246,8 +1251,7 @@ pub fn ranked_cursor(cursor: &proto::RankedCursor) -> Result<RankedCursor, Statu
             table: cursor.table.as_ref().map(|name| table(Some(name))).transpose()?,
             score: F64(score),
             cell,
-            id: cursor.id.to_vec(),
-            place: cursor.place.to_vec(),
+            key,
             version: rtdb_value::coord::Version(cursor.version
                 .ok_or_else(|| invalid("a ranked cursor must name its row version"))?),
             ordinal,
@@ -1386,8 +1390,7 @@ pub fn ranked_cursor_to_wire(cursor: &RankedCursor) -> proto::RankedCursor {
         table: cursor.position.table.as_ref().map(table_to_wire),
         score: Some(cursor.position.score.0),
         cell: Some(cursor.position.cell),
-        id: Bytes::copy_from_slice(&cursor.position.id),
-        place: Bytes::copy_from_slice(&cursor.position.place),
+        primary_key: cursor.position.key.encoded().into(),
         version: Some(cursor.position.version.0),
         ordinal: Some(cursor.position.ordinal),
         valid_from_micros: Some(cursor.position.valid_from),
@@ -1611,16 +1614,16 @@ mod tests {
     }
 
     #[test]
-    fn a_public_definition_round_trips_its_presence_only_placement() {
+    fn a_public_definition_round_trips_its_partition_column() {
         let table = TableName::new("app", "placed").unwrap();
         let wire = proto::TableDef {
-            placement: Some(proto::table_def::Placement::PlaceBy(proto::table_def::PlaceBy::default())),
+            placement: Some(proto::table_def::Placement::PartitionBy("_id".into())),
             ..bare(&table)
         };
         let DecodedDefinition { def, .. } = definition(&wire).unwrap();
-        assert_eq!(def.place_by, Some(PlaceBy::place()));
+        assert_eq!(def.partition_by, Some("_id".to_owned()));
         assert_eq!(definition_to_wire(&def, None), wire);
-        assert_eq!(definition(&bare(&table)).unwrap().def.place_by, None);
+        assert_eq!(definition(&bare(&table)).unwrap().def.partition_by, None);
         for (field, lost) in [
             ("definition.placement", proto::TableDef { placement: None, ..wire.clone() }),
             ("definition.visible_by", proto::TableDef { visible_by: None, ..wire.clone() }),
@@ -1692,7 +1695,7 @@ mod tests {
             ranking: [3; 32],
             position: RankedPosition {
                 table: None,
-                score: F64(0.75), cell: 5, id: b"a".to_vec(), place: b"tenant".to_vec(),
+                score: F64(0.75), cell: 5, key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() },
                 version: rtdb_value::coord::Version(20), ordinal: 7, valid_from: -10,
             },
         };
@@ -1790,7 +1793,7 @@ pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {
 pub fn change_projection(selection: &proto::Selection) -> Result<ChangeProjection, Status> {
     let valid_cols = selection.columns.as_ref().is_some_and(|cols| {
         cols.names.is_sorted_by(|before, after| before < after)
-            && cols.names.iter().all(|name| rtdb_typed_model::model::declared_identifier(name))
+            && cols.names.iter().all(|name| rtdb_typed_model::model::declared_column(name))
     });
     match step::change_projection_kind(selection.ids_only, selection.columns.is_some(), valid_cols) {
         step::ChangeProjectionKind::Full => Ok(ChangeProjection::Full),

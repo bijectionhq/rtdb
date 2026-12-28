@@ -46,7 +46,7 @@ impl AssignmentRoot {
     /// The default assignment authority for the cell, narrowed by each link's access.
     pub fn ceiling() -> RootCeiling {
         let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::HandoffWriter)
-            .with(Right::ReadFootprint).with(Right::ReadProtected).with(Right::Span).with(Right::Erase).with(Right::Export);
+            .with(Right::ReadFootprint).with(Right::ReadProtected).with(Right::Erase).with(Right::Export);
         RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights }
     }
 

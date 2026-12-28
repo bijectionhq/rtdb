@@ -39,6 +39,12 @@ pub const WRITTEN_BASIS: &str = "_rtdb_written_basis";
 
 /// The most declared columns one table holds.
 pub const MAX_COLUMNS: usize = 1024;
+
+/// A top-level field can start with an underscore outside the system namespace.
+pub fn declared_column(name: &str) -> bool {
+    declared_identifier(name) || (name.len() <= MAX_NAME_BYTES && !rtdb_value::id::reserved_column(name)
+        && name.strip_prefix('_').is_some_and(declared_identifier))
+}
 /// The most indexes one table declares.
 pub const MAX_INDEXES: usize = 64;
 /// The largest vector width a column declaration and its projection admit.
@@ -654,15 +660,6 @@ impl StagedIndex {
     }
 }
 
-/// A typed table whose keys determine its placement.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PlaceBy {}
-
-impl PlaceBy {
-    pub fn place() -> Self { Self {} }
-}
-
 /// The immutable valid-time representation of a table.
 /// Wire values zero and one retain the original boolean interpretation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -710,11 +707,8 @@ pub struct TableDef {
     pub valid_mode: ValidMode,
     /// The table uses `_expires`.
     pub expires: bool,
-    /// The table is placed across owners by its key's place; absent, it stays at Home, unplaced. A definition keeps
-    /// the placement it was made with: a later define that adds, changes or drops it is refused
-    /// ([`TableDef::evolution`]). A definition stored before placement existed holds none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub place_by: Option<PlaceBy>,
+    /// When present, partition rows and secondary entries by the leading primary key column.
+    pub partition_by: Option<String>,
 }
 
 impl TableDef {
@@ -734,7 +728,7 @@ impl TableDef {
     /// Whether a reader of the rows sees the same under either definition of the table. An index and a
     /// placement change how rows are stored and found, and no row that a reader is shown.
     pub fn shows_rows_as(&self, other: &TableDef) -> bool {
-        let TableDef { primary_key, table, columns, indexes: _, valid_mode, expires, place_by: _ } = self;
+        let TableDef { primary_key, table, columns, indexes: _, valid_mode, expires, partition_by: _ } = self;
         *primary_key == other.primary_key && *table == other.table && *columns == other.columns && *valid_mode == other.valid_mode && *expires == other.expires
     }
 
@@ -743,7 +737,7 @@ impl TableDef {
         if self.primary_key != current.primary_key {
             return Err(format!("Table {table} cannot change its primary key"));
         }
-        if self.place_by != current.place_by {
+        if self.partition_by != current.partition_by {
             return Err(format!("Table {table} cannot change how it is placed"));
         }
         match model_step::table_evolution_header_verdict(
@@ -876,7 +870,7 @@ impl TableDef {
         if !model_step::table_bounds_within_limits(self.columns.len(), self.indexes.len()) {
             return Err(format!("Table {} declares too many columns or indexes", self.table));
         }
-        if self.columns.iter().any(|column| !declared_identifier(&column.name))
+        if self.columns.iter().any(|column| !declared_column(&column.name))
             || self.indexes.iter().any(|index| !declared_identifier(&index.name))
         {
             return Err(format!("Table {} declares a name that is not an identifier", self.table));
@@ -955,6 +949,9 @@ impl TableDef {
     }
 
     fn validate_primary_key(&self) -> Result<(), String> {
+        if self.partition_by.is_some() && self.partition_by.as_ref() != self.primary_key.first() {
+            return Err(format!("Partition column must lead the primary key of {}", self.table));
+        }
         if self.primary_key == ["_id"] { return Ok(()); }
         let mut seen = BTreeSet::new();
         if self.primary_key.is_empty() || !self.primary_key.iter().all(|name| {
@@ -966,7 +963,7 @@ impl TableDef {
     }
 
     /// The first component routes the row. The remaining fields form a self-delimiting sort key.
-    pub fn primary_address(&self, columns: &BTreeMap<String, Value>) -> Result<(Vec<u8>, Vec<u8>), String> {
+    pub fn primary_address(&self, columns: &BTreeMap<String, Value>) -> Result<PrimaryKey, String> {
         self.validate_primary_key()?;
         let mut prefix = Vec::new();
         let mut suffix = Vec::new();
@@ -980,7 +977,10 @@ impl TableDef {
             }
         }
         if suffix.is_empty() { suffix.push(0); }
-        Ok((prefix, suffix))
+        if !model_step::row_key_sizes_valid(suffix.len(), prefix.len()) {
+            return Err(format!("Primary key of {} exceeds the key limit", self.table));
+        }
+        Ok(PrimaryKey { prefix, suffix })
     }
 
     /// Distinct names, valid types, and indexes over existing columns of a fitting type.
@@ -1067,6 +1067,26 @@ impl Default for ValidTime {
     fn default() -> Self { Self::ALWAYS }
 }
 
+/// Ordered primary key. The first field determines the partition and the remaining
+/// fields form a self-delimiting suffix within it.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+pub struct PrimaryKey {
+    pub prefix: Vec<u8>,
+    pub suffix: Vec<u8>,
+}
+
+impl PrimaryKey {
+    pub fn encoded(&self) -> Vec<u8> { row_key(&self.prefix, &self.suffix) }
+
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() > MAX_KEY_BYTES * 3 + 2 { return None; }
+        let (prefix, suffix) = rtdb_value::place::split_key(bytes)?;
+        if !model_step::row_key_sizes_valid(suffix.len(), prefix.len()) { return None; }
+        Some(Self { prefix, suffix: suffix.to_vec() })
+    }
+}
+
 /// One row version: its system cells and its declared columns. An absent declared column reads as `Null`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Row {
@@ -1138,7 +1158,7 @@ impl Row {
     pub fn conforms(&self, def: &TableDef) -> Result<(), String> {
         self.check_row_identity(&def.table)?;
         if def.primary_key != ["_id"] {
-            let (prefix, suffix) = def.primary_address(&self.columns)?;
+            let PrimaryKey { prefix, suffix } = def.primary_address(&self.columns)?;
             if self.place != prefix || self.id != suffix {
                 return Err(format!("Row address disagrees with the primary key of {}", def.table));
             }
@@ -1255,7 +1275,7 @@ mod tests {
     fn backfilled(backfill: Option<Value>) -> TableDef {
         let mut def = TableDef {
             table: TableName::new("app", "records").unwrap(), columns: Vec::new(), indexes: Vec::new(),
-            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         };
         def.table = TableName::new("app", "t").unwrap();
         def.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: true, backfill });
@@ -1282,7 +1302,9 @@ mod tests {
                 ("tenant".into(), Value::Binary(tenant.to_vec())), ("sequence".into(), Value::Int64(sequence)),
                 ("tag".into(), Value::Utf8(tag.into())),
             ]);
-            let (place, id) = def.primary_address(&columns).unwrap();
+            let key = def.primary_address(&columns).unwrap();
+            assert_eq!(PrimaryKey::decode(&key.encoded()).as_ref(), Some(&key));
+            let PrimaryKey { prefix: place, suffix: id } = key;
             Row { id, place, columns, valid: ValidTime::ALWAYS, expires: None, units: [b"unit".to_vec()].into() }
         };
         let mut first = row(b"a\0", -1, "z");
@@ -1303,19 +1325,19 @@ mod tests {
         assert!(def.validate().is_err());
     }
 
-    fn placed(place_by: Option<PlaceBy>) -> TableDef {
+    fn placed(partition_by: Option<String>) -> TableDef {
         let mut def = TableDef {
             table: TableName::new("app", "records").unwrap(), columns: Vec::new(), indexes: Vec::new(),
-            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         };
         def.table = TableName::new("app", "t").unwrap();
-        def.place_by = place_by;
+        def.partition_by = partition_by;
         def
     }
 
     #[test]
     fn a_define_cannot_add_change_or_drop_a_tables_placement() {
-        let placed_by_place = placed(Some(PlaceBy::place()));
+        let placed_by_place = placed(Some("_id".to_owned()));
         assert_eq!(placed_by_place.evolution(&placed_by_place).unwrap(), placed_by_place, "repeating the placement changes nothing");
         assert!(placed(None).evolution(&placed(None)).is_ok(), "an unplaced table stays unplaced");
         assert!(placed_by_place.evolution(&placed(None)).is_err(), "a placement cannot be added");
@@ -1323,18 +1345,17 @@ mod tests {
     }
 
     #[test]
-    fn a_placement_names_no_column_so_only_a_tables_own_place_can_place_it() {
-        assert!(placed(Some(PlaceBy::place())).validate().is_ok());
-        assert_eq!(serde_json::to_string(&PlaceBy::place()).unwrap(), "{}", "the marker carries no column to name");
-    }
-
-    #[test]
-    fn a_definition_stored_before_placement_decodes_unplaced_and_an_unplaced_one_encodes_no_placement() {
-        let json = serde_json::to_string(&placed(None)).unwrap();
-        assert!(!json.contains("place_by"), "{json}");
-        assert_eq!(serde_json::from_str::<TableDef>(&json).unwrap().place_by, None);
-        let placed_json = serde_json::to_string(&placed(Some(PlaceBy::place()))).unwrap();
-        assert_eq!(serde_json::from_str::<TableDef>(&placed_json).unwrap().place_by, Some(PlaceBy::place()));
+    fn only_the_leading_primary_column_can_partition_a_table() {
+        let mut def = placed(None);
+        def.primary_key = vec!["_place".into(), "sequence".into()];
+        def.columns = def.primary_key.iter().map(|name| ColumnDef {
+            name: name.clone(), ty: ColumnType::Int64, nullable: false, backfill: None,
+        }).collect();
+        def.partition_by = Some("sequence".into());
+        assert!(def.validate().is_err());
+        def.partition_by = Some("_place".into());
+        def.validate().unwrap();
+        assert_eq!(serde_json::from_str::<TableDef>(&serde_json::to_string(&def).unwrap()).unwrap(), def);
     }
 
     #[test]
@@ -1358,7 +1379,7 @@ mod tests {
     fn an_added_required_column_needs_a_backfill() {
         let current = TableDef {
             table: TableName::new("app", "records").unwrap(), columns: Vec::new(), indexes: Vec::new(),
-            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         };
         let mut next = current.clone();
         next.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: None });
@@ -1444,15 +1465,15 @@ mod tests {
     /// SHARD-v2 R44 (unrun): a grouped kept total is admitted on a placed table as on a Home one, and never under a bound.
     #[test]
     fn a_grouped_kept_total_is_admitted_placed_or_at_home_and_never_bounded() {
-        let grouped = |place_by: Option<PlaceBy>, bound: Option<TotalBound>| {
+        let grouped = |partition_by: Option<String>, bound: Option<TotalBound>| {
             let mut def = bounded(&["count"], bound);
-            def.place_by = place_by;
+            def.partition_by = partition_by;
             if let IndexKind::Total { keeps_erased, .. } = &mut def.indexes[0].kind { *keeps_erased = true; }
             def
         };
         assert!(grouped(None, None).validate().is_ok(), "a Home table");
-        assert!(grouped(Some(PlaceBy::place()), None).validate().is_ok(), "a placed table");
-        assert!(grouped(Some(PlaceBy::place()), bound("count", 100, &[])).validate().is_err(), "a bounded grouped kept total");
+        assert!(grouped(Some("_id".to_owned()), None).validate().is_ok(), "a placed table");
+        assert!(grouped(Some("_id".to_owned()), bound("count", 100, &[])).validate().is_err(), "a bounded grouped kept total");
     }
 
     #[test]

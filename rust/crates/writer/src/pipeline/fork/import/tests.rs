@@ -441,7 +441,7 @@ async fn a_replacement_of_a_restored_source_keeps_undone_rows_gone_and_undone_ke
 async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
     use crate::pipeline::writer::{Planned, TransactionOrder};
     use rtdb_fold_persisted::sections::{CatalogPublish, FlushCut, RootPublish};
-    use rtdb_typed_model::model::{ColumnDef, ColumnType, PlaceBy, TableDef, TableName};
+    use rtdb_typed_model::model::{ColumnDef, ColumnType, TableDef, TableName};
     use rtdb_typed_model::submit::{self as adapter, Mutation, Submit};
     use rtdb_value::coord::{DatabaseId, LogId};
 
@@ -457,7 +457,7 @@ async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
     let definition = typed(DATABASE, 1, vec![Mutation::Define(TableDef {
         table: table.clone(),
         columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: false, backfill: None }],
-        indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: Some(PlaceBy::place()),
+        indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: Some("_id".to_owned()),
     })]);
     issuer.apply_transaction(&definition).await.unwrap();
     issuer.flush_writer().flush().await.unwrap().unwrap();
@@ -1196,7 +1196,7 @@ async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
     let definition = || Mutation::Define(TableDef {
         table: table.clone(),
         columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-        indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+        indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     });
     let note = |key: u8, unit: &[u8]| typed(key, Mutation::Put {
         table: table.clone(),

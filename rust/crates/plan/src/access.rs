@@ -696,7 +696,7 @@ mod tests {
             .table(&table.name.table);
         let placed = RowIids::new(
             iids.clone(),
-            rtdb_value::id::PlacementClass::PlaceBy {
+            rtdb_value::id::PlacementClass::PartitionBy {
                 column: "tenant".into(),
             },
         );
@@ -889,7 +889,7 @@ mod tests {
             }
         );
 
-        let class = PlacementClass::PlaceBy {
+        let class = PlacementClass::PartitionBy {
             column: "customer".into(),
         };
         let placed = RowIids::new(iids.clone(), class.clone());
@@ -934,7 +934,7 @@ mod tests {
             )
         );
 
-        let by_id_class = PlacementClass::PlaceBy {
+        let by_id_class = PlacementClass::PartitionBy {
             column: "_id".into(),
         };
         let placed_by_id = RowIids::new(iids.clone(), by_id_class.clone());
@@ -974,7 +974,7 @@ mod tests {
         let keys = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap();
         let rows = RowIids::new(
             keys.table(&table.name.table),
-            rtdb_value::id::PlacementClass::PlaceBy {
+            rtdb_value::id::PlacementClass::PartitionBy {
                 column: "tenant".into(),
             },
         );

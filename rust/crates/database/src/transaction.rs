@@ -200,7 +200,7 @@ fn a_native_anchor_is_placed_at_its_locality_value_and_no_anchor_keeps_home() {
     assert!(anchored.encode_peer().is_err(), "an unplaced anchor does not travel");
     let placed = anchored.anchored(&keys);
     assert_eq!(placed.anchor, Place::At(keys.place("", &EntityId::String("acme".into()))));
-    assert_eq!(placed.anchor, keys.place_of(&rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() }, &EntityId::String("acme".into())),
+    assert_eq!(placed.anchor, keys.place_of(&rtdb_value::id::PlacementClass::PartitionBy { column: "customer".into() }, &EntityId::String("acme".into())),
         "the anchor names the place of the rows its locality value places");
 
     let grouped = wire::Anchor { group: "accounts".into(), ..anchor };

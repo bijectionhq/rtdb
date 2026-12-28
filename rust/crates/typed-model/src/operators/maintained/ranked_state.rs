@@ -4316,8 +4316,7 @@ mod tests {
                 table: None,
                 score,
                 cell: 0,
-                id: id.to_vec(),
-                place: place.to_vec(),
+                key: crate::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() },
                 version: Version(10),
                 ordinal: 0,
                 valid_from: i64::MIN,
@@ -5078,7 +5077,7 @@ mod tests {
             }],
             valid_mode: false.into(),
             expires: false,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         };
         describe(
                 &mut session,
@@ -5830,7 +5829,7 @@ mod tests {
                 columns: vec![ColumnDef {
                     name: "reference".into(), ty: ColumnType::Utf8, nullable: true, backfill: None,
                 }],
-                indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+                indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
             },
             uncovered_fields: BTreeSet::new(), added: BTreeMap::new(), staged: Vec::new(),
         }
@@ -6258,7 +6257,7 @@ mod tests {
             }],
             valid_mode: false.into(),
             expires: false,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         };
         let described = Described {
             def: partner_def,
@@ -6652,7 +6651,7 @@ mod tests {
                         indexes: vec![],
                         valid_mode: false.into(),
                         expires: false,
-                        primary_key: vec!["_id".into()], place_by: None,
+                        primary_key: vec!["_id".into()], partition_by: None,
                     },
                     uncovered_fields: BTreeSet::new(),
                     added: BTreeMap::new(),
@@ -6682,7 +6681,7 @@ mod tests {
             indexes: vec![],
             valid_mode: false.into(),
             expires: false,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         };
         let described = Described {
             def: partner_def,

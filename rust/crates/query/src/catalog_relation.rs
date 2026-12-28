@@ -1162,9 +1162,8 @@ fn column_bindings<'a>(
 type CatalogField<'a> = (&'a str, &'a LogicalType);
 
 fn ordinal_order(left: &str, right: &str) -> std::cmp::Ordering {
-    right
-        .starts_with('_')
-        .cmp(&left.starts_with('_'))
+    rtdb_value::id::reserved_column(right)
+        .cmp(&rtdb_value::id::reserved_column(&left))
         .then_with(|| catalog_name_order(left, right))
 }
 
@@ -1176,7 +1175,7 @@ fn column_order<'a>(
         binding
             .columns
             .keys()
-            .filter(|name| name.starts_with('_') == system)
+            .filter(|name| rtdb_value::id::reserved_column(&name) == system)
             .is_sorted_by(|left, right| !catalog_name_order(left, right).is_gt())
     }) {
         return Ok(None);
@@ -1206,7 +1205,7 @@ fn exposed_column(name: &str, stored: bool) -> bool {
 fn explicit_columns(binding: &TableBinding) -> impl Iterator<Item = CatalogField<'_>> {
     let by_prefix = |system| {
         binding.columns.iter()
-            .filter(move |(name, _)| name.starts_with('_') == system)
+            .filter(move |(name, _)| rtdb_value::id::reserved_column(&name) == system)
             .map(|(name, ty)| (name.as_str(), ty))
     };
     by_prefix(true).chain(by_prefix(false))

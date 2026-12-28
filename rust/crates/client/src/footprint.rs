@@ -111,7 +111,7 @@ impl Footprint {
             Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } => {
                 self.row(table.table_ref(), row_key(place, id));
             }
-            Mutation::AtomicAdd(delta) => self.row(delta.table.table_ref(), row_key(&delta.place, &delta.id)),
+            Mutation::AtomicAdd(delta) => self.row(delta.table.table_ref(), delta.key.encoded()),
             Mutation::InstantSeries(edit) => self.row(edit.table.table_ref(), row_key(&edit.place, &edit.series_id)),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
             | Mutation::DropTable { .. } | Mutation::RequireUnique(_) | Mutation::Erase(_)

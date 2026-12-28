@@ -44,8 +44,8 @@ pub fn checked_cursor_bytes_for_position(position: &RankedPosition) -> Option<u6
     };
     ranked_step::cursor_position_bytes(
         size_of::<RankedCursor>(),
-        position.id.len(),
-        position.place.len(),
+        position.key.suffix.len(),
+        position.key.prefix.len(),
         schema_len,
         name_len,
     )
@@ -139,7 +139,7 @@ pub fn position_heap_bytes(table: Option<&TableName>, id: &[u8], place: &[u8]) -
 }
 
 pub fn held_key_bytes(position: &RankedPosition) -> u64 {
-    position_heap_bytes(position.table.as_ref(), &position.id, &position.place)
+    position_heap_bytes(position.table.as_ref(), &position.key.suffix, &position.key.prefix)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,8 +149,7 @@ pub struct RankedPosition {
     pub score: F64,
     /// The leaf cell that orders a spatial region's hits, or zero.
     pub cell: u64,
-    pub id: Vec<u8>,
-    pub place: Vec<u8>,
+    pub key: crate::model::PrimaryKey,
     pub version: Version,
     pub ordinal: u64,
     pub valid_from: i64,
@@ -363,12 +362,12 @@ impl RankOrder {
 
     pub fn compare_positions(self, left: &RankedPosition, right: &RankedPosition) -> Ordering {
         self.compare_position(
-            left.rank(), left.table.as_ref(), (&left.id, &left.place), (left.version, left.ordinal, left.valid_from), right,
+            left.rank(), left.table.as_ref(), (&left.key.suffix, &left.key.prefix), (left.version, left.ordinal, left.valid_from), right,
         )
     }
 
     pub fn compare_prefix(self, score: Rank, table: Option<&TableName>, id: &[u8], place: &[u8], other: &RankedPosition) -> Ordering {
-        self.compare_keys((score, table, id, place), (other.rank(), other.table.as_ref(), &other.id, &other.place))
+        self.compare_keys((score, table, id, place), (other.rank(), other.table.as_ref(), &other.key.suffix, &other.key.prefix))
     }
 
     fn compare_keys(self, left: RankKey<'_>, right: RankKey<'_>) -> Ordering {
@@ -417,8 +416,8 @@ pub struct RankedHitKey<'a> {
 impl<'a> RankedHitKey<'a> {
     fn of(position: &'a RankedPosition) -> Self {
         Self {
-            score: position.score, table: position.table.as_ref(), id: &position.id,
-            place: &position.place, valid_from: position.valid_from,
+            score: position.score, table: position.table.as_ref(), id: &position.key.suffix,
+            place: &position.key.prefix, valid_from: position.valid_from,
         }
     }
 
@@ -562,7 +561,7 @@ mod tests {
     fn projected_region_pages_require_progress_even_when_every_candidate_is_filtered() {
         let cursor = |cell, id: u8| {
             let position = RankedPosition {
-                table: None, score: F64(0.0), cell, id: vec![id], place: vec![1],
+                table: None, score: F64(0.0), cell, key: crate::model::PrimaryKey { prefix: vec![1], suffix: vec![id] },
                 version: Version(u64::MAX), ordinal: u64::MAX, valid_from: i64::MAX,
             };
             RankedCursor {
@@ -587,7 +586,7 @@ mod tests {
     #[test]
     fn projected_resumption_requires_the_last_slice_except_for_filtered_regions() {
         let position = RankedPosition {
-            table: None, score: F64(0.0), cell: 0, id: vec![1], place: vec![2],
+            table: None, score: F64(0.0), cell: 0, key: crate::model::PrimaryKey { prefix: vec![2], suffix: vec![1] },
             version: Version(1), ordinal: 0, valid_from: 7,
         };
         let resume = RankedCursor {
@@ -638,7 +637,7 @@ mod tests {
             assert!(!RankedPageOrder::SpatialRegion.admits_key(RankedHitKey { score: F64(score), ..hit }));
         }
         let at = RankedPosition {
-            table: None, score: F64(0.0), cell: 1, id: vec![1], place: vec![2],
+            table: None, score: F64(0.0), cell: 1, key: crate::model::PrimaryKey { prefix: vec![2], suffix: vec![1] },
             version: Version(1), ordinal: 0, valid_from: 0,
         };
         assert!(RankedPageOrder::SpatialRegion.admits_position(&at));

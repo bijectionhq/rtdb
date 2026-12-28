@@ -175,7 +175,7 @@ mod tests {
         TableDef {
             table: TableName::new("app", "sales").unwrap(),
             columns: vec![column("shop", ColumnType::Utf8), column("color", ColumnType::Utf8), column("price", ColumnType::Int64)],
-            indexes: vec![view.index()], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+            indexes: vec![view.index()], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         }
     }
 

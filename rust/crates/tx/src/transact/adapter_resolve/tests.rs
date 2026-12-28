@@ -431,7 +431,7 @@ fn placed_table() -> TableName { TableName::new("app", "placed").unwrap() }
 fn placed_def() -> TableDef {
     TableDef {
         table: placed_table(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: true,
-        primary_key: vec!["_id".into()], place_by: Some(typed::PlaceBy::place()),
+        primary_key: vec!["_id".into()], partition_by: Some(typed::"_id".to_owned()),
     }
 }
 
@@ -439,7 +439,7 @@ fn locality(place: &[u8]) -> EntityId { EntityId::Binary(place.to_vec()) }
 
 #[test]
 fn a_placed_define_declares_its_placement_for_the_table_and_each_index_table_ahead_of_their_storage() {
-    let class = rtdb_value::id::PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PREFIX_COLUMN.into() };
+    let class = rtdb_value::id::PlacementClass::PartitionBy { column: rtdb_value::id::KEY_PREFIX_COLUMN.into() };
     let ops = lower(
         &[adapter::Write::Define { def: placed_def(), lineage: adapter::Lineage::Fresh, visibility: None, uncovered_fields: Default::default() }],
         &BTreeSet::new(), 3, Timestamp(20), &|_| false,
@@ -450,7 +450,7 @@ fn a_placed_define_declares_its_placement_for_the_table_and_each_index_table_ahe
     }).collect();
     let tables: BTreeSet<TableRef> = Index::ALL.iter().map(|kind| kind.of(&placed_table())).chain([placed_table().table_ref()]).collect();
     assert_eq!(declared.iter().map(|(table, _)| table.clone()).collect::<BTreeSet<_>>(), tables);
-    assert!(declared.iter().all(|(_, placed)| *placed == class), "every table declares the one placement SQL PLACE BY declares");
+    assert!(declared.iter().all(|(_, placed)| *placed == class), "every table declares the one placement SQL PARTITION BY declares");
     let storage: Vec<_> = ops.iter().filter_map(|op| match op {
         LoweredOp::TypedStorage { table, columns, .. } => Some((table.clone(), columns.contains_key(typed::KEY_PREFIX))),
         _ => None,
@@ -460,8 +460,8 @@ fn a_placed_define_declares_its_placement_for_the_table_and_each_index_table_ahe
 }
 
 #[test]
-fn a_table_without_place_by_declares_no_placement_and_lowers_as_before() {
-    let def = TableDef { place_by: None, ..placed_def() };
+fn a_table_without_partition_by_declares_no_placement_and_lowers_as_before() {
+    let def = TableDef { partition_by: None, ..placed_def() };
     let ops = lower(
         &[adapter::Write::Define { def, lineage: adapter::Lineage::Fresh, visibility: None, uncovered_fields: Default::default() }], &BTreeSet::new(), 3, Timestamp(20), &|_| false,
     ).unwrap();
@@ -472,7 +472,7 @@ fn a_table_without_place_by_declares_no_placement_and_lowers_as_before() {
 
 #[test]
 fn a_define_that_drops_the_placement_the_head_holds_declares_home_so_the_catalog_refuses_it() {
-    let unplaced = TableDef { place_by: None, ..placed_def() };
+    let unplaced = TableDef { partition_by: None, ..placed_def() };
     let ops = lower(
         &[adapter::Write::Define { def: unplaced, lineage: adapter::Lineage::Fresh, visibility: None, uncovered_fields: Default::default() }],
         &BTreeSet::new(), 3, Timestamp(20), &|table| *table == placed_table().table_ref(),
@@ -535,7 +535,7 @@ fn a_table_defined_in_the_same_batch_is_placed_from_its_define_on() {
 #[test]
 fn a_decision_reads_a_placed_typed_row_at_the_iid_of_the_place_its_key_carries() {
     let keys = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap();
-    let class = rtdb_value::id::PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PREFIX_COLUMN.into() };
+    let class = rtdb_value::id::PlacementClass::PartitionBy { column: rtdb_value::id::KEY_PREFIX_COLUMN.into() };
     let key = rtdb_value::place::row_key(b"tenant", b"a");
     let read = |class: &rtdb_value::id::PlacementClass| match typed_row(&keys, class, &placed_table().table_ref(), &key, Timestamp::MIN) {
         ReadKey::Believed { iid, .. } => iid,
@@ -752,7 +752,7 @@ fn a_guard_requiring_a_unit_seeks_that_unit_s_entries_instead_of_its_places() {
 #[test]
 fn an_evolving_definition_records_the_position_of_the_define_that_added_each_column() {
     let column = |name: &str| typed::ColumnDef { name: name.to_owned(), ty: typed::ColumnType::Int64, nullable: true, backfill: Some(typed::Value::Int64(0)) };
-    let def = TableDef { table: table(), columns: vec![column("a"), column("b")], indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None };
+    let def = TableDef { table: table(), columns: vec![column("a"), column("b")], indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None };
     let lineage = adapter::Lineage::Evolves { added: BTreeMap::from([("a".to_owned(), 2)]), adds: BTreeSet::from(["b".to_owned()]), staged: Vec::new(), bounds: Default::default() };
     let registry = cells::definitions();
     let stored = lower(&[adapter::Write::Define { def: def.clone(), lineage, visibility: None, uncovered_fields: Default::default() }], &BTreeSet::new(), 4, Timestamp(20), &|_| false).unwrap().into_iter().find_map(|op| match op {
@@ -767,7 +767,7 @@ fn a_typed_visibility_declaration_lowers_to_the_native_catalog_effect() {
     let visibility = ScopeTagColumn { column: typed::KEY_PREFIX.into() };
     let def = TableDef {
         table: table(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false,
-        primary_key: vec!["_id".into()], place_by: None,
+        primary_key: vec!["_id".into()], partition_by: None,
     };
     let writes = [adapter::Write::Define {
         def, lineage: adapter::Lineage::Fresh, visibility: Some(visibility.clone()), uncovered_fields: Default::default(),
@@ -786,7 +786,7 @@ fn a_definition_with_an_ordered_index_declares_no_table_for_it_and_writes_no_ent
         indexes: vec![typed::IndexDef { name: "by_part".to_owned(), kind: typed::IndexKind::Ordered { columns: vec!["part".to_owned()] } }],
         valid_mode: false.into(),
         expires: false,
-        primary_key: vec!["_id".into()], place_by: None,
+        primary_key: vec!["_id".into()], partition_by: None,
     };
     let fixed: BTreeSet<TableRef> = Index::ALL.iter().map(|kind| kind.of(&table())).chain([table().table_ref()]).collect();
     let fresh = lower(&[adapter::Write::Define { def, lineage: adapter::Lineage::Fresh, visibility: None, uncovered_fields: Default::default() }], &BTreeSet::new(), 3, Timestamp(20), &|_| false).unwrap();
@@ -914,7 +914,7 @@ async fn a_mask_that_the_ledger_does_not_explain_retires_the_basis() -> Result<(
         valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(to)), expires: None,
     } };
     let define = Mutation::Define(TableDef {
-        table: table(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+        table: table(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     });
     for (at, op) in [(1, define), (2, put(10, 40)), (3, put(50, 60))] {
         let request = GuardedWrite::adapter_admitted([8; 32], adapter::Submit {
@@ -1006,7 +1006,7 @@ async fn an_unchanged_guard_reads_only_the_rows_that_ended_since_its_basis() -> 
         valid_from: None, valid_to: None, expires: Some(Instant::At(expires)),
     } };
     let define = Mutation::Define(TableDef {
-        table: table(), columns: vec![], indexes: vec![], valid_mode: false.into(), expires: true, primary_key: vec!["_id".into()], place_by: None,
+        table: table(), columns: vec![], indexes: vec![], valid_mode: false.into(), expires: true, primary_key: vec!["_id".into()], partition_by: None,
     });
     // The basis is the third commit, at 60, and the guards ask at 80 and around it.
     let soon: Vec<(u8, i64)> = [60, 61, 79, 80, 81].into_iter().chain((0..40).map(|row| 41 + row * 37 % 60))
@@ -1091,7 +1091,7 @@ async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories
         let op = match any(8) {
             _ if at == DROPPED => { carried.clear(); Mutation::DropTable { table: table(), permit: [7; 32] } }
             _ if at == 1 || at == DROPPED + 1 => Mutation::Define(TableDef {
-                table: table(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+                table: table(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
             }),
             _ if at == LAST => delete(9),
             0 if at < LAST - 1 => delete(id),

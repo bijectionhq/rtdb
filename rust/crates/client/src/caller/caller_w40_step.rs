@@ -18,7 +18,6 @@ pub(super) enum ToldRight {
     HandoffWriter,
     ReadFootprint,
     ReadProtected,
-    Span,
     RetirePool,
     Erase,
     Export,
@@ -50,7 +49,6 @@ pub(super) open spec fn right_number(right: ToldRight) -> i32 {
         ToldRight::HandoffWriter => 3,
         ToldRight::ReadFootprint => 4,
         ToldRight::ReadProtected => 5,
-        ToldRight::Span => 6,
         ToldRight::RetirePool => 7,
         ToldRight::Erase => 8,
         ToldRight::Export => 9,
@@ -76,7 +74,7 @@ pub(super) open spec fn order_number(order: ToldOrder) -> i32 {
 /// None for a number that names no right, zero included.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(told) ==> right_number(told) == number,
-    out is None <==> number < 1 || 9 < number,
+    out is None <==> number < 1 || number == 6 || 9 < number,
 ))]
 pub(super) fn right_of(number: i32) -> Option<ToldRight> {
     match number {
@@ -85,7 +83,6 @@ pub(super) fn right_of(number: i32) -> Option<ToldRight> {
         3 => Some(ToldRight::HandoffWriter),
         4 => Some(ToldRight::ReadFootprint),
         5 => Some(ToldRight::ReadProtected),
-        6 => Some(ToldRight::Span),
         7 => Some(ToldRight::RetirePool),
         8 => Some(ToldRight::Erase),
         9 => Some(ToldRight::Export),

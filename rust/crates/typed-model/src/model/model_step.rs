@@ -137,15 +137,15 @@ pub enum EvolutionHeaderVerdict {
         out is DifferentTable <==> !same_table,
         out is ValidModeChanged <==> (same_table && !same_valid_mode),
         out is LifetimeRemoved <==> (same_table && same_valid_mode && current_expires && !next_expires),
-        out is PlacementChanged <==> (same_table && same_valid_mode && !(current_expires && !next_expires) && !same_place_by),
-        out is Ok <==> (same_table && same_valid_mode && !(current_expires && !next_expires) && same_place_by),
+        out is PlacementChanged <==> (same_table && same_valid_mode && !(current_expires && !next_expires) && !same_partition_by),
+        out is Ok <==> (same_table && same_valid_mode && !(current_expires && !next_expires) && same_partition_by),
 ))]
 pub fn table_evolution_header_verdict(
     same_table: bool,
     same_valid_mode: bool,
     current_expires: bool,
     next_expires: bool,
-    same_place_by: bool,
+    same_partition_by: bool,
 ) -> EvolutionHeaderVerdict {
     if !same_table {
         EvolutionHeaderVerdict::DifferentTable
@@ -153,7 +153,7 @@ pub fn table_evolution_header_verdict(
         EvolutionHeaderVerdict::ValidModeChanged
     } else if current_expires && !next_expires {
         EvolutionHeaderVerdict::LifetimeRemoved
-    } else if !same_place_by {
+    } else if !same_partition_by {
         EvolutionHeaderVerdict::PlacementChanged
     } else {
         EvolutionHeaderVerdict::Ok

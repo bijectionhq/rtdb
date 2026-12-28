@@ -96,7 +96,7 @@ mod tests {
     #[test]
     fn typed_keys_place_the_decoded_value_and_unreadable_keys_place_all_the_bytes() {
         let keys = rtdb_keys::lineage::LineageKeys::derive(&[7; 32]).unwrap();
-        let class = PlacementClass::PlaceBy { column: "region".into() };
+        let class = PlacementClass::PartitionBy { column: "region".into() };
         for id in [EntityId::Integer(i64::MIN), EntityId::String(String::new()), EntityId::Binary(vec![0, 1])] {
             let key = id.handle_bytes();
             assert_eq!(sql_place(&keys, &class, &key), keys.place_of(&class, &id));

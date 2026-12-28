@@ -934,7 +934,7 @@ mod tests {
     #[test]
     fn placed_sql_text_deltas_keep_corpora_and_deadlines_under_the_signed_locality() {
         let table = TableRef::new("public", "docs");
-        let class = PlacementClass::PlaceBy { column: "region".into() };
+        let class = PlacementClass::PartitionBy { column: "region".into() };
         let declaration = IndexDeclaration {
             table, name: "by_body".into(), kind: rtdb_schema_vocab::index_declaration::SEARCH_KIND, columns: vec!["body".into()],
             partition_columns: vec![], generation: 1,

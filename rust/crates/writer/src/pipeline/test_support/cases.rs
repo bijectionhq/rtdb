@@ -167,7 +167,7 @@ macro_rules! writer_case_helpers {
                 indexes: Vec::new(),
                 valid_mode: false.into(),
                 expires: false,
-                primary_key: vec!["_id".into()], place_by: None,
+                primary_key: vec!["_id".into()], partition_by: None,
             }
         }
 
@@ -303,8 +303,7 @@ macro_rules! typed_submission_fixture {
         fn add(id: &[u8], delta: i64, min: i64, max: i64) -> adapter::Mutation {
             adapter::Mutation::AtomicAdd(adapter::AtomicAdd {
                 table: adapter_table(),
-                place: ADAPTER_PLACE.to_vec(),
-                id: id.to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: ADAPTER_PLACE.to_vec(), suffix: id.to_vec() },
                 column: rtdb_typed_model::model::COUNT.to_owned(),
                 delta,
                 min: Some(min),

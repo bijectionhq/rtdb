@@ -3704,12 +3704,12 @@ class TransactionShellTests(ShellCase):
 
     def test_a_typed_table_is_placed_by_one_declaration_one_placer_and_never_changes_its_placement(self):
         shell = "typed-place"
-        v = "SHARD-v2 typed place_by"
+        v = "SHARD-v2 typed partition_by"
         for law, original, mutants in (
             (f"a table's placement is part of its definition and never changes: a define that adds, changes or drops it is refused ({v})",
-             'if self.place_by != current.place_by { return Err(format!("Table {table} cannot change how it is placed")); }',
+             'if self.partition_by != current.partition_by { return Err(format!("Table {table} cannot change how it is placed")); }',
              ("", 'if false { return Err(format!("Table {table} cannot change how it is placed")); }')),
-            (f"a placed table declares the one catalog placement SQL PLACE BY declares, for itself and each index table ahead of their storage ({v})",
+            (f"a placed table declares the one catalog placement SQL PARTITION BY declares, for itself and each index table ahead of their storage ({v})",
              "lowering_w35_step::table_placement((self.placed)(&table), declared)",
              ("lowering_w35_step::table_placement(false, declared)", "lowering_w35_step::table_placement((self.placed)(&table), false)")),
             (f"a delete of a row of a placed table names its key's place as its locality value ({v})",
@@ -5953,7 +5953,7 @@ class TransactionShellTests(ShellCase):
     def test_r87_escrow_parent_placement(self):
         for shell, law, original, mutants in (
             ("bounds-parents-placed-iid", "the system definition places parent IIDs from creation (R87 §2.7.2)",
-             "def.place_by = Some(PlaceBy::place());", ("def.place_by = None;",)),
+             "def.partition_by = Some(\"_id\".to_owned());", ("def.partition_by = None;",)),
             ("bounds-parents-placed-iid", "the catalog applies the intrinsic parent placement before reading an ordinary definition (R87 §2.7.2)",
              "return &BOUND_PARENT;", ("return &HOME;",)),
         ):

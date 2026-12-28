@@ -487,7 +487,7 @@ fn typed_definition(name: &str, visibility: TypedVisibility) -> TableDef {
         }).into_iter().collect(),
         valid_mode: false.into(),
         expires: false,
-        primary_key: vec!["_id".into()], place_by: None,
+        primary_key: vec!["_id".into()], partition_by: None,
     }
 }
 

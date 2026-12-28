@@ -604,7 +604,7 @@ mod typed_notes {
         let mut columns = vec![column("n", None)];
         columns.extend(late.map(|late| column("late", Some(Value::Int64(late)))));
         Mutation::Define(TableDef {
-            table: name(), columns, indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+            table: name(), columns, indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         })
     }
 
@@ -1070,7 +1070,7 @@ async fn pgwire_returns_inserted_updated_and_deleted_rows_and_resumes_a_returnin
 async fn placed_sql_indexes_activate_with_complete_coverage_on_an_empty_table() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
-    let create = client.query("CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PLACE BY (customer)").await;
+    let create = client.query("CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PARTITION BY (customer)").await;
     assert_eq!(tags(&create), b"CZ");
     let index = client.query("CREATE SEARCH INDEX orders_note ON orders (note)").await;
     assert_eq!(tags(&index), b"CZ");
@@ -1085,7 +1085,7 @@ async fn placed_sql_indexes_activate_with_complete_coverage_on_an_empty_table() 
 async fn update_returning_moves_each_placed_row_from_its_own_iid() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
-    let create = client.query("CREATE TABLE orders (_id BIGINT, customer BIGINT) PLACE BY (customer)").await;
+    let create = client.query("CREATE TABLE orders (_id BIGINT, customer BIGINT) PARTITION BY (customer)").await;
     assert_eq!(tags(&create), b"CZ");
     let insert = client.query("INSERT INTO orders (_id, customer) VALUES (1, 10), (2, 20)").await;
     assert_eq!(tags(&insert), b"CZ");
@@ -1146,7 +1146,7 @@ async fn a_transaction_deletes_a_placed_row_and_puts_it_again() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
     for sql in [
-        "CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PLACE BY (customer)",
+        "CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PARTITION BY (customer)",
         "INSERT INTO orders (_id, customer, note) VALUES (1, 10, 'old')",
         "BEGIN READ WRITE",
         "DELETE FROM orders WHERE _id = 1",

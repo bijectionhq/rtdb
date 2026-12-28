@@ -279,14 +279,7 @@ message TableDef {
   // Nonempty, ordered, distinct key columns. The intrinsic _id names an opaque address.
   repeated string primary_key = 13;
   message Visibility { string column = 1; }
-  // Route rows and index entries by the first component of their ordered key.
-  message PlaceBy {
-    reserved 1;
-    reserved "column";
-    reserved 2, 3;
-    reserved "slice", "tenancy_namespace";
-  }
-
+  reserved 7;
   Table table = 1;
   repeated ColumnDef columns = 2;
   repeated IndexDef indexes = 3;
@@ -312,7 +305,8 @@ message TableDef {
   // Placement is part of the table's definition and never changes: a define that adds, changes or drops it is refused.
   // Required. `home` leaves the table unplaced.
   oneof placement {
-    PlaceBy place_by = 7;
+    // The leading primary key column, shared by rows and secondary indexes.
+    string partition_by = 14;
     Empty home = 12;
   }
   // Fields outside unit coverage for kept summaries, fixed by the first define.

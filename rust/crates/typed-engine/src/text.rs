@@ -106,7 +106,7 @@ impl<'r> ScoredText<'r> {
     /// Keep the entire equal prefix for logical slice and hydrated origin comparison.
     #[allow(clippy::indexing_slicing, reason = "`index` counts the hits, and `resumed` never passes it.")]
     pub fn rank(self, after: Option<&RankedPosition>) -> RankedText<'r> {
-        let cursor = after.map(|p| rank_prefix(p.score, &p.id, &p.place));
+        let cursor = after.map(|p| rank_prefix(p.score, &p.key.suffix, &p.key.prefix));
         let Self { mut hits, statistics } = self;
         let mut resumed = 0;
         for index in 0..hits.len() {
@@ -1041,7 +1041,7 @@ mod tests {
         }
 
         let position = |(id, place, bits): &Ranked| RankedPosition {
-            table: None, score: F64(f64::from_bits(*bits)), cell: 0, id: id.clone(), place: place.clone(),
+            table: None, score: F64(f64::from_bits(*bits)), cell: 0, key: rtdb_typed_model::model::PrimaryKey { prefix: place.clone(), suffix: id.clone() },
             version: rtdb_value::coord::Version(9), ordinal: 7, valid_from: 99,
         };
         for resume in 0..=reference.len() {
@@ -1081,7 +1081,7 @@ mod tests {
         reordered.hits.sort_unstable_by(|a, b| rank_order(b, a));
         let best = &reference[0];
         let boundary = position(best);
-        let beyond = |hit: &Hit<'_>| hit.prefix() > rank_prefix(boundary.score, &boundary.id, &boundary.place);
+        let beyond = |hit: &Hit<'_>| hit.prefix() > rank_prefix(boundary.score, &boundary.key.suffix, &boundary.key.prefix);
         let mut ranked = reordered.rank(Some(&boundary));
         assert_eq!(ranked_key(&ranked.take_chunk(1, beyond)[0]), *best);
         assert!(ranked.take_chunk(1, beyond).is_empty());

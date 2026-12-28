@@ -2191,7 +2191,7 @@ fn section_places(
 }
 
 fn table_allow_cost_alternatives(def: &TableDef, has_visibility: bool, access: RowAccess<'_>) -> bool {
-    access == RowAccess::All && !has_visibility && def.place_by.is_none() && !def.expires
+    access == RowAccess::All && !has_visibility && def.partition_by.is_none() && !def.expires
 }
 
 fn table_admission(def: &TableDef, access: RowAccess<'_>) -> rtdb_typed_model::algebra::AccessPredicate {
@@ -5015,7 +5015,7 @@ mod ranked_access_tests {
             columns: ["label", "body"].map(|name| ColumnDef {
                 name: name.into(), ty: ColumnType::Binary, nullable: true, backfill: None,
             }).into(),
-            valid_mode: ValidMode::Period, expires: false, indexes: vec![], primary_key: vec!["_id".into()], place_by: None,
+            valid_mode: ValidMode::Period, expires: false, indexes: vec![], primary_key: vec!["_id".into()], partition_by: None,
         };
         let row = |label| Row {
             id: vec![1], place: vec![2], valid: ValidTime { from: 4, to: Some(9) },

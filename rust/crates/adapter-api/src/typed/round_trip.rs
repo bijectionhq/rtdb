@@ -33,7 +33,7 @@ fn schema() -> TableDef {
         indexes: Vec::new(),
         valid_mode: true.into(),
         expires: true,
-        primary_key: vec!["_id".into()], place_by: None,
+        primary_key: vec!["_id".into()], partition_by: None,
     }
 }
 
@@ -109,8 +109,7 @@ fn ranked() -> RankedCursor {
             table: None,
             score: F64(0.5),
             cell: 6,
-            id: b"id".to_vec(),
-            place: b"place".to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"place".to_vec(), suffix: b"id".to_vec() },
             version: rtdb_value::coord::Version(7),
             ordinal: 8,
             valid_from: -10,
@@ -969,7 +968,7 @@ fn columnar_decode_submit_matches_row_decode_bit_for_bit_across_all_types() {
         indexes: Vec::new(),
         valid_mode: true.into(),
         expires: true,
-        primary_key: vec!["_id".into()], place_by: None,
+        primary_key: vec!["_id".into()], partition_by: None,
     };
 
     let r1 = Row {
@@ -1035,7 +1034,7 @@ fn compressed_rows_of_a_submit_are_charged_by_what_they_hold() {
         indexes: Vec::new(),
         valid_mode: true.into(),
         expires: true,
-        primary_key: vec!["_id".into()], place_by: None,
+        primary_key: vec!["_id".into()], partition_by: None,
     };
     let row = Row {
         id: b"row-1".to_vec(),
@@ -1369,6 +1368,8 @@ fn a_lost_number_of_a_request_is_refused_and_never_read_as_zero() {
     let kept = protobuf(ranked_cursor_to_wire(&ranked()));
     assert_eq!(ranked_cursor(&kept).unwrap(), ranked());
     for lost in [
+        proto::RankedCursor { primary_key: Default::default(), ..kept.clone() },
+        proto::RankedCursor { primary_key: vec![1, 0].into(), ..kept.clone() },
         proto::RankedCursor { score: None, ..kept.clone() },
         proto::RankedCursor { cell: None, ..kept.clone() },
         proto::RankedCursor { ordinal: None, ..kept.clone() },

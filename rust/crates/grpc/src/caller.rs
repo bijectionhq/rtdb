@@ -90,7 +90,6 @@ mod tests {
             (Right::HandoffWriter, wire::Right::HandoffWriter),
             (Right::ReadFootprint, wire::Right::ReadFootprint),
             (Right::ReadProtected, wire::Right::ReadProtected),
-            (Right::Span, wire::Right::Span),
             (Right::RetirePool, wire::Right::RetirePool),
             (Right::Erase, wire::Right::Erase),
             (Right::Export, wire::Right::Export),

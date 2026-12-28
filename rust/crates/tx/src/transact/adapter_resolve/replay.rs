@@ -877,7 +877,7 @@ fn check_put_images(ops: &[adapter::Mutation], writes: &[adapter::Write], time: 
                 }
             }
             adapter::Mutation::AtomicAdd(add) => {
-                let row = next_put_image(&mut puts, &add.table, &add.place, &add.id).ok_or_else(invalid_record)?;
+                let row = next_put_image(&mut puts, &add.table, &add.key.prefix, &add.key.suffix).ok_or_else(invalid_record)?;
                 check_added_row(add, row, time)?;
             }
             _ => {}
@@ -1078,7 +1078,7 @@ mod tests {
     fn replay_needs_a_live_in_bounds_image_for_each_atomic_add() {
         let table = TableName::new("app", "stock").unwrap();
         let add = Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
-            table: table.clone(), place: vec![1], id: vec![2], column: "count".into(),
+            table: table.clone(), key: rtdb_typed_model::model::PrimaryKey { prefix: vec![1], suffix: vec![2] }, column: "count".into(),
             delta: 1, min: Some(0), max: Some(5),
         });
         let put = Mutation::Put { table: table.clone(), row: rtdb_typed_model::submit::PutRow {

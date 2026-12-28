@@ -143,7 +143,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
 
     /// Where the page of a region ends, once it is full. Every hit of one scores zero, so its leaf order is its rank order.
     pub(crate) fn last_place(&self) -> Option<LeafPlace<'_>> {
-        self.page_boundary().map(|last| (last.cell, last.id.as_slice(), last.place.as_slice()))
+        self.page_boundary().map(|last| (last.cell, last.key.suffix.as_slice(), last.key.prefix.as_slice()))
     }
 
     /// A text posting knows the logical slice on temporal tables, but its
@@ -287,7 +287,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
     }
 
     fn position(&self, table: Option<&TableName>, row: &Row, score: Rank, (version, ordinal): (Version, u64)) -> RankedPosition {
-        RankedPosition { table: table.cloned(), score: score.score, cell: score.cell, id: row.id.clone(), place: row.place.clone(), version, ordinal, valid_from: row.valid.from }
+        RankedPosition { table: table.cloned(), score: score.score, cell: score.cell, key: rtdb_typed_model::model::PrimaryKey { prefix: row.place.clone(), suffix: row.id.clone() }, version, ordinal, valid_from: row.valid.from }
     }
 
     /// Whether the row ranks after the cursor and before the first exclusion.
@@ -506,7 +506,7 @@ mod tests {
             derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let position = RankedPosition {
-            table: None, score: F64(2.0), cell: 0, id: b"id".to_vec(), place: b"p".to_vec(),
+            table: None, score: F64(2.0), cell: 0, key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"id".to_vec() },
             version: Version(7), ordinal: 1, valid_from: 5,
         };
         let cursor = RankedCursor {
@@ -573,7 +573,7 @@ mod tests {
             derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let cut = |cell: u64, id: &str| RankedPosition {
-            table: None, score: F64(0.0), cell, id: id.as_bytes().to_vec(), place: b"p".to_vec(),
+            table: None, score: F64(0.0), cell, key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: id.as_bytes().to_vec() },
             version: Version(u64::MAX), ordinal: u64::MAX, valid_from: i64::MAX,
         };
         // A staged hit at cell 9 ranks after the cut and waits for the next page.
@@ -588,14 +588,14 @@ mod tests {
         let first = page(10, cut(5, "x"), None);
         assert_eq!(first.rows.iter().map(|((row, _), _)| row.id.clone()).collect::<Vec<_>>(), [b"a".to_vec(), b"b".to_vec()]);
         let resume = first.resume.unwrap();
-        assert_eq!((resume.position.cell, resume.position.id.as_slice()), (5, &b"x"[..]));
+        assert_eq!((resume.position.cell, resume.position.key.suffix.as_slice()), (5, &b"x"[..]));
         // The next page starts after the cut, whatever the version of the entry it names.
         let next = page(10, cut(9, "z"), Some(&resume));
         assert_eq!(next.rows.iter().map(|((row, _), _)| row.id.clone()).collect::<Vec<_>>(), [b"staged".to_vec()]);
         // A page that fills before its cut resumes at its last hit.
         let full = page(1, cut(5, "x"), None);
         assert_eq!(full.rows.len(), 1);
-        assert_eq!(full.resume.unwrap().position.id, b"a");
+        assert_eq!(full.resume.unwrap().position.key.suffix, b"a");
         // An empty cut page still names where the read stopped.
         let empty = page(10, cut(1, "a"), None);
         assert!(empty.rows.is_empty() && empty.resume.is_some_and(|cursor| cursor.position.cell == 1));
@@ -621,7 +621,7 @@ mod tests {
         };
         let before = page("a").unwrap();
         assert!(before.rows.is_empty());
-        assert_eq!(before.resume.unwrap().position.id, b"a");
+        assert_eq!(before.resume.unwrap().position.key.suffix, b"a");
         assert_eq!(page("z").unwrap_err().code, rtdb_typed_model::errors::READ_PAGE_BYTES);
     }
 
@@ -750,7 +750,7 @@ mod tests {
         window.add(&last, &(), F64(0.0), &mut budget).unwrap();
         assert_eq!(budget.charged(), held + 2);
         assert!(window.add(&row("p", "b", 0), &(), F64(0.0), &mut budget).is_err());
-        assert_eq!(window.page_boundary().unwrap().id, b"z");
+        assert_eq!(window.page_boundary().unwrap().key.suffix, b"z");
         assert_eq!(budget.charged(), held + 2);
     }
 
@@ -777,10 +777,10 @@ mod tests {
             }
             assert!(window.beyond_page(score, b"c", b"p"));
             assert!(!window.beyond_page(score, b"b", b"p"));
-            assert_eq!(window.page_boundary().unwrap().id, b"b");
+            assert_eq!(window.page_boundary().unwrap().key.suffix, b"b");
             let page = window.finish_bounded(None, None, None, 0).unwrap();
             assert_eq!(page.rows[0].0.0.id, b"a");
-            assert_eq!(page.resume.unwrap().position.id, b"a");
+            assert_eq!(page.resume.unwrap().position.key.suffix, b"a");
         }
     }
 
@@ -802,10 +802,10 @@ mod tests {
                 hit.columns.insert("body".into(), Value::Utf8("x".repeat(bytes)));
                 window.add(&hit, &(), F64(1.0), &mut budget).unwrap();
             }
-            assert_eq!(window.page_boundary().unwrap().id, b"b");
+            assert_eq!(window.page_boundary().unwrap().key.suffix, b"b");
             let page = window.finish_bounded(None, None, None, 0).unwrap();
             assert_eq!(page.rows.len(), 1);
-            assert_eq!(page.resume.unwrap().position.id, b"a");
+            assert_eq!(page.resume.unwrap().position.key.suffix, b"a");
         }
     }
 
@@ -868,7 +868,7 @@ mod tests {
         let cursor = one.resume.clone().expect("rows remain on both owners");
         assert_eq!((cursor.generation, cursor.ranking), (GENERATION, cursor.position.binding(GENERATION, RANKING)), "the cursor binds both component ranks");
         assert_eq!(
-            (cursor.position.place.as_slice(), cursor.position.id.as_slice(), cursor.position.valid_from),
+            (cursor.position.key.prefix.as_slice(), cursor.position.key.suffix.as_slice(), cursor.position.valid_from),
             (b"a".as_slice(), b"x".as_slice(), 5),
         );
         let two = page(&[&second, &first], Some(&cursor), 3);
@@ -1094,7 +1094,7 @@ mod tests {
             for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -f64::MIN_POSITIVE] {
                 assert!(window.add(&row("p", "z", 0), &(), F64(bad), &mut budget).is_err());
             }
-            assert_eq!(window.page_boundary().unwrap().id, b"b");
+            assert_eq!(window.page_boundary().unwrap().key.suffix, b"b");
             assert_eq!(window.finish_bounded(None, None, None, u64::MAX).unwrap_err().code,
                 rtdb_typed_model::errors::READ_PAGE_BYTES);
         }

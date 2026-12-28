@@ -11,7 +11,7 @@ use rtdb_trust::{
     rights::{Right, RightSet},
     trust_roots::TrustRootFreshness,
 };
-use rtdb_typed_model::{model::{PlaceBy, TableDef, TableName}, query::Answer, submit::{Mutation, PutRow, Submit}};
+use rtdb_typed_model::{model::{TableDef, TableName}, query::Answer, submit::{Mutation, PutRow, Submit}};
 use rtdb_value::{coord::LogId, timestamp::Timestamp};
 use rtdb_domain::{cell::CellRange, names::{CellName, PoolName, RootId}};
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -101,7 +101,7 @@ impl ScanFixture {
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         let definition = TableDef {
             table: TableName::new("app", "scan_rows").unwrap(), columns: vec![], indexes: vec![],
-            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: (shards > 1).then(PlaceBy::place),
+            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: (shards > 1).then(|| "_id".to_owned()),
         };
         let send = |retry: u8, ops| writer.adapter_submit(
             epoch, [7; 32], Submit { fence_lineage: None, blinding: None, database_id: LogId::of(TENANT).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),

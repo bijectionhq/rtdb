@@ -83,7 +83,7 @@ mod tests {
     fn a_part_that_shares_its_bytes_with_another_has_no_stored_body() {
         let def = TableDef {
             table: TableName::new("app", "notes").unwrap(), columns: Vec::new(), indexes: Vec::new(), valid_mode: ValidMode::None,
-            expires: false, primary_key: vec!["_id".into()], place_by: None,
+            expires: false, primary_key: vec!["_id".into()], partition_by: None,
         };
         let define = Part::new(Vec::new(), vec![Mutation::Define(def.clone())]).unwrap();
         let covered = Part::new(Vec::new(), vec![Mutation::DefineWithCoverage {

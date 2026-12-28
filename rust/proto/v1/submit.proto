@@ -16,7 +16,7 @@ import "v1/types.proto";
 // Otherwise, empty places and families select every place of the table. RTDB admits an
 // every-place read to a request under the current writer epoch or with
 // unrestricted Read over the database. A Submit using an every-place guard
-// without an epoch also needs Write and an explicit SPAN grant.
+// without an epoch also needs Write.
 message Predicate {
   Table table = 1;
   repeated bytes places = 2;
@@ -74,11 +74,11 @@ message Put {
   repeated bytes scope_keys = 6;
 }
 
-// A row is its table, place and id: the same id at two places names two rows.
+// The complete ordered tuple in TableDef.primary_key order, encoded as one storage key.
 message RowId {
   Table table = 1;
-  bytes id = 2;
-  bytes place = 3;
+  reserved 2, 3;
+  bytes primary_key = 4;
 }
 
 message ValidTimeBound {
@@ -112,8 +112,8 @@ message Delete {
 // Missing bounds extend to the respective Int64 limit. Overflow refuses.
 message AtomicAdd {
   Table table = 1;
-  bytes place = 2;
-  bytes id = 3;
+  reserved 2, 3;
+  bytes primary_key = 13;
   string column = 4;
   optional sint64 delta = 5;
   optional sint64 min = 6;

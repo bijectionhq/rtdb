@@ -666,7 +666,7 @@ mod tests {
         page.resume = Some(RankedCursor {
             cut: cut.basis, generation: [1; 32], ranking: [2; 32],
             position: RankedPosition {
-                table: None, score: F64(1.0), cell: 0, id: b"x".to_vec(), place: b"one".to_vec(),
+                table: None, score: F64(1.0), cell: 0, key: crate::model::PrimaryKey { prefix: b"one".to_vec(), suffix: b"x".to_vec() },
                 version: rtdb_value::coord::Version(0), ordinal: 0, valid_from: 0,
             },
         });

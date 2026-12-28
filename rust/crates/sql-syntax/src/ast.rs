@@ -676,7 +676,7 @@ pub struct CreateTable {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlacementSpec {
-    PlaceBy { column: Ident },
+    PartitionBy { column: Ident },
     Group { name: Ident, column: Ident },
 }
 

@@ -90,7 +90,7 @@ impl ColumnarSubmitBatch {
             indexes: Vec::new(),
             valid_mode: true.into(),
             expires: true,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         })
     }
 

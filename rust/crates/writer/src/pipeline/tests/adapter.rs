@@ -7682,7 +7682,7 @@ async fn an_erase_names_the_labels_of_the_samples_that_it_removes() {
         table: samples.clone(), valid_mode: ValidMode::Instant, expires: true,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
-        }).into(), indexes: vec![], primary_key: vec!["_id".into()], place_by: None,
+        }).into(), indexes: vec![], primary_key: vec!["_id".into()], partition_by: None,
     });
     let put = |series: &[u8], label: &[u8], unit: &[u8]| adapter::Mutation::InstantSeries(Edit {
         table: samples.clone(), place: ADAPTER_PLACE.to_vec(), series_id: series.to_vec(), label: label.to_vec(), key_payload: vec![],

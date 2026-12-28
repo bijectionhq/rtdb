@@ -14,7 +14,7 @@ fn delete() -> adapter::Mutation {
 
 pub(super) fn add() -> AtomicAdd {
     AtomicAdd {
-        table: table(), place: b"tenant".to_vec(), id: b"a".to_vec(), column: "n".into(),
+        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() }, column: "n".into(),
         delta: 1, min: Some(0), max: Some(10),
     }
 }

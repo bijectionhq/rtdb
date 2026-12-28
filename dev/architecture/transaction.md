@@ -831,10 +831,10 @@ The client forms its submit using separate `Read` calls of at most 64 queries at
 A guard predicate naming no place and no family selects every place.
 `Absent` seeks the whole table and `Unchanged` the whole `changes` index, each as one range.
 A Submit under the current writer epoch may use either guard.
-An epoch-free Submit requires Write, unrestricted Read and an explicit SPAN grant for its background-turn principal.
+An epoch-free Submit requires Write and unrestricted Read.
 At home, these turns wait in FIFO order before entering an owner write queue.
 The database grants one such all-owner transaction at a time, releases its slot when home learns the decision, and allows one outstanding turn per principal.
-Ordinary grants remain independent of SPAN capacity.
+Ordinary grants remain independent of all-owner capacity.
 An `Absent` guard whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries instead of the rows at its places.
 An erase by unit masks each reached row whole and puts back the visible versions that carry no erased unit.
 The erase ledger carries the mask to forks.
@@ -954,7 +954,7 @@ Readers need the origin position and the origin database of the row to move with
 
 **Recommendation: leave it.**
 Neither way below changes how Bijection's commits are decided today, because another rule stops them first.
-`into_rebindable_adapter` in `tx/src/transact/state.rs` declines every commit that names a table with `place_by`.
+`into_rebindable_adapter` in `tx/src/transact/state.rs` declines every commit that names a table with `partition_by`.
 All of Bijection's record spaces have it, `sys.version_frontiers` included, and so do its fact tables apart from those with grouped expiry.
 It also declines expiry, valid time and most index kinds.
 So these commits are decided in order whatever their footprints say.

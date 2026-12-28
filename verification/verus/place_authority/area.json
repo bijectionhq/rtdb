@@ -1,5 +1,5 @@
 {
-  "summary": "What a data call may ask beyond the right that bound it. Without the writer epoch, only a caller that may read every row reads every place, and only one that may also write and span guards every place. The writer epoch alone describes no table. A change runs only under a verb that changes, and a lineage swap also needs Write over every label. Both need a permit that only these functions make. That the epoch is current is confirmed at delivery, and what the principal holds is read from the source. A submission without Write only erases, and a client tag is recorded beside a grant or refused. A renewed credential of a feed names the same epoch and caller and gains no place, and the authority of an interest has lapsed exactly when the wait for its end is over. A page leaves only while the account of its caller holds, and only an account that nobody could judge is asked for again, within the patience of its caller.",
+  "summary": "What a data call may ask beyond the right that bound it. Without the writer epoch, only a caller that may read every row reads every place, and only one that may also write guards every place. The writer epoch alone describes no table. A change runs only under a verb that changes, and a lineage swap also needs Write over every label. Both need a permit that only these functions make. That the epoch is current is confirmed at delivery, and what the principal holds is read from the source. A submission without Write only erases, and a client tag is recorded beside a grant or refused. A renewed credential of a feed names the same epoch and caller and gains no place, and the authority of an interest has lapsed exactly when the wait for its end is over. A page leaves only while the account of its caller holds, and only an account that nobody could judge is asked for again, within the patience of its caller.",
   "caller_sources": [
     "rust/crates/adapter-services/src/data/adapter.rs",
     "rust/crates/adapter-services/src/data/adapter/change_feed.rs",
@@ -96,13 +96,13 @@
         }
       ]
     },
-    "a_guard_without_span": {
-      "defect": "A guard over every place is spanned without the right to span.",
+    "a_guard_without_write": {
+      "defect": "A guard over every place is spanned without the right to write.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/data/adapter/authority_step.rs",
-          "find": "} else if held.writes && held.spans &&",
-          "replace": "} else if held.writes &&"
+          "find": "} else if held.writes &&",
+          "replace": "} else if"
         }
       ],
       "expect": [

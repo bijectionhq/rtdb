@@ -3167,7 +3167,7 @@ fn fast_path_plan_receipt(
     let allow_cost = unrestricted_scope
         && access == RowAccess::All
         && !has_visibility
-        && def.place_by.is_none()
+        && def.partition_by.is_none()
         && !def.expires;
     rtdb_typed_model::planning::PlanReceipt::new(domain, chosen, basis)
         .sanitize_for_scope(&access_predicate, allow_cost)
@@ -3466,7 +3466,7 @@ mod columnar_read_tests {
             indexes: Vec::new(),
             valid_mode: true.into(),
             expires: true,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         };
         def.columns.push(ColumnDef {
             name: "tier".into(),
@@ -3765,7 +3765,7 @@ mod columnar_read_tests {
             indexes: Vec::new(),
             valid_mode: true.into(),
             expires: false,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();
@@ -4231,7 +4231,7 @@ mod covering_scan_tests {
             }).chain(total).collect(),
             valid_mode: true.into(),
             expires: true,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();
@@ -5240,7 +5240,7 @@ mod covering_scan_tests {
             }],
             valid_mode: false.into(),
             expires: false,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();
@@ -5563,7 +5563,7 @@ mod covering_scan_tests {
             }],
             valid_mode: false.into(),
             expires: false,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();
@@ -5970,7 +5970,7 @@ mod covering_scan_tests {
                 }],
                 valid_mode: valid_time.into(),
                 expires: false,
-                primary_key: vec!["_id".into()], place_by: None,
+                primary_key: vec!["_id".into()], partition_by: None,
             })
         };
         let defs = BTreeMap::from([
@@ -6183,7 +6183,7 @@ mod covering_scan_tests {
             indexes: Vec::new(),
             valid_mode: false.into(),
             expires: false,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();
@@ -6858,7 +6858,7 @@ mod covering_scan_tests {
             indexes: vec![],
             valid_mode: false.into(),
             expires: false,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();

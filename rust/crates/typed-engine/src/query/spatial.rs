@@ -126,7 +126,7 @@ impl<'a> SpatialProbe<'a> {
         };
         let action = match after {
             Some(at) => spatial_step::leaf_continuation_action(
-                true, leaves.first, at.cell, place < at.place.as_slice(), place == at.place.as_slice(), at.version.0,
+                true, leaves.first, at.cell, place < at.key.prefix.as_slice(), place == at.key.prefix.as_slice(), at.version.0,
             ),
             None => LeafContinuationAction::Unclipped,
         };
@@ -138,9 +138,9 @@ impl<'a> SpatialProbe<'a> {
             if let Some(at) = after {
                 match action {
                     LeafContinuationAction::Unclipped => {}
-                    LeafContinuationAction::KeepAtId => ordered_bytes(&at.id, &mut range.0),
+                    LeafContinuationAction::KeepAtId => ordered_bytes(&at.key.suffix, &mut range.0),
                     LeafContinuationAction::AdvanceSuccessor => {
-                        ordered_bytes(&at.id, &mut range.0);
+                        ordered_bytes(&at.key.suffix, &mut range.0);
                         range.0 = successor(&range.0);
                     }
                 }
@@ -186,7 +186,7 @@ impl<'a> SpatialProbe<'a> {
             return spatial_step::resumes_at_order(false, OrderCmp::Equal, 0);
         };
         let at = &after.position;
-        let cmp = match (*cell, id, place).cmp(&(at.cell, &at.id, &at.place)) {
+        let cmp = match (*cell, id, place).cmp(&(at.cell, &at.key.suffix, &at.key.prefix)) {
             std::cmp::Ordering::Less => OrderCmp::Less,
             std::cmp::Ordering::Equal => OrderCmp::Equal,
             std::cmp::Ordering::Greater => OrderCmp::Greater,
@@ -197,7 +197,7 @@ impl<'a> SpatialProbe<'a> {
     /// The continuation of a region page that ends after the entry at `order`, whatever its version and valid slice.
     pub fn region_cut(&self, (cell, id, place): (u64, &[u8], &[u8])) -> RankedPosition {
         RankedPosition {
-            table: None, score: F64(0.0), cell, id: id.to_vec(), place: place.to_vec(),
+            table: None, score: F64(0.0), cell, key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() },
             version: Version(u64::MAX), ordinal: u64::MAX, valid_from: i64::MAX,
         }
     }

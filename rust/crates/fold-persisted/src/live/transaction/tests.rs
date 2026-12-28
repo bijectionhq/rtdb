@@ -197,7 +197,7 @@ fn a_placed_table_keys_its_rows_at_the_place_of_their_locality_value() {
     let memory = MemoryBudget::new(1 << 20);
     let orders = TableRef::new("public", "orders");
     let keys = rtdb_keys::memory::lineage_keys();
-    let class = PlacementClass::PlaceBy { column: "customer".into() };
+    let class = PlacementClass::PartitionBy { column: "customer".into() };
     let key = TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp(10) };
     let mut transaction = TransactionBuffer::new(TestBase::empty(), key, Arc::clone(&memory)).unwrap();
     let valid = Interval::new(Timestamp(10), Timestamp::MAX).unwrap();
@@ -206,7 +206,7 @@ fn a_placed_table_keys_its_rows_at_the_place_of_their_locality_value() {
 
     transaction.declare_placement(orders.clone(), class.clone()).unwrap();
     assert_eq!(transaction.declare_placement(orders.clone(), class.clone()), Ok(()), "redeclaring the class it holds changes nothing");
-    let other = PlacementClass::PlaceBy { column: "region".into() };
+    let other = PlacementClass::PartitionBy { column: "region".into() };
     assert_eq!(transaction.declare_placement(orders.clone(), other).unwrap_err().code.name, PLACEMENT_IMMUTABLE);
     transaction.put(orders.clone(), order, valid).unwrap();
     let unplaced = StructFields::from([("_id".into(), Value::Utf8("o-2".into()))]);
@@ -229,7 +229,7 @@ fn a_table_placed_by_id_keys_deletes_by_id_and_a_home_table_keeps_its_iids() {
     let memory = MemoryBudget::new(1 << 20);
     let (docs, people) = (TableRef::new("public", "docs"), TableRef::new("public", "people"));
     let keys = rtdb_keys::memory::lineage_keys();
-    let class = PlacementClass::PlaceBy { column: "_id".into() };
+    let class = PlacementClass::PartitionBy { column: "_id".into() };
     let key = TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp(10) };
     let mut transaction = TransactionBuffer::new(TestBase::empty(), key, Arc::clone(&memory)).unwrap();
     let valid = Interval::new(Timestamp(10), Timestamp::MAX).unwrap();

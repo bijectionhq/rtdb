@@ -1181,7 +1181,7 @@ impl<'b> Parser<'b> {
     }
 
     fn parse_optional_table_placement(&mut self) -> Result<Option<PlacementSpec>, ParseError> {
-        if !self.eat_kw("PLACE") { return Ok(None); }
+        if !self.eat_kw("PARTITION") { return Ok(None); }
         self.expect_kw("BY")?;
         self.expect_punct(Punct::LParen)?;
         let column = self.parse_ident()?;
@@ -1191,7 +1191,7 @@ impl<'b> Parser<'b> {
             let group = self.parse_ident()?;
             Ok(Some(PlacementSpec::Group { name: group, column }))
         } else {
-            Ok(Some(PlacementSpec::PlaceBy { column }))
+            Ok(Some(PlacementSpec::PartitionBy { column }))
         }
     }
 
@@ -2954,7 +2954,7 @@ mod tests {
         assert_eq!(t1.columns.len(), 3);
 
         let ct2 = parse_statement(
-            "CREATE TABLE t1 (a1 INTEGER PRIMARY KEY, b1 INTEGER NOT NULL, x1 VARCHAR) PLACE BY (a1)",
+            "CREATE TABLE t1 (a1 INTEGER PRIMARY KEY, b1 INTEGER NOT NULL, x1 VARCHAR) PARTITION BY (a1)",
             &mut budget(),
         )
         .unwrap();

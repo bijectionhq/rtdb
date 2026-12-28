@@ -424,7 +424,7 @@ mod tests {
             valid_mode: true.into(),
             expires: true,
             indexes: Vec::new(),
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         }
     }
 

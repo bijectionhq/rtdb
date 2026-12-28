@@ -948,7 +948,7 @@ mod tests {
                 indexes: Vec::new(),
                 valid_mode: false.into(),
                 expires: false,
-                primary_key: vec!["_id".into()], place_by: None,
+                primary_key: vec!["_id".into()], partition_by: None,
             }.into(),
             answer: Answer::Nearest {
                 page: RankedPage {
@@ -1047,7 +1047,7 @@ mod tests {
             indexes: Vec::new(),
             valid_mode: true.into(),
             expires: true,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         };
         let row = Row {
             id: b"item-1".to_vec(),
@@ -1167,7 +1167,7 @@ mod tests {
             indexes: Vec::new(),
             valid_mode: false.into(),
             expires: false,
-            primary_key: vec!["_id".into()], place_by: None,
+            primary_key: vec!["_id".into()], partition_by: None,
         };
         let footprint = ReadFootprint {
             table: def.table.clone(),

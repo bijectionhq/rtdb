@@ -82,7 +82,7 @@ fn definition() -> TableDef {
     TableDef {
         table: TableName::new("app", "rows").unwrap(),
         columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
-        indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
+        indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     }
 }
 

@@ -67,14 +67,14 @@ message Measure {
 }
 
 // A ranked page resumes strictly after this position at the same retained cut.
-// Fuse uses descending score, then ascending table, place bytes, id bytes and valid_from_micros.
-// Other ranked reads break score ties by id, place, version and valid-time start.
+// Fuse uses descending score, then ascending table, primary key and valid_from_micros.
+// Other ranked reads break score ties by key suffix, partition prefix, version and valid-time start.
 message RankedCursor {
   Cut cut = 1;
   bytes generation = 2;
   optional double score = 3;
-  bytes id = 4;
-  bytes place = 5;
+  reserved 4, 5;
+  bytes primary_key = 13;
   reserved 6;
   reserved "system_from_micros";
   optional uint64 ordinal = 7;

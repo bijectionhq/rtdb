@@ -198,7 +198,7 @@ impl Part {
 
     /// Validate all operations before admitting durable bytes.
     pub fn validate_cell(&self, snapshot: &Snapshot, scope: PartCell) -> Result<(), PartError> {
-        let placed = PlacementClass::PlaceBy { column: KEY_PREFIX_COLUMN.into() };
+        let placed = PlacementClass::PartitionBy { column: KEY_PREFIX_COLUMN.into() };
         Self::check_cell(snapshot, scope, self.ops(), |table| stage_class(snapshot, scope, table, &placed))
     }
 
@@ -270,8 +270,8 @@ impl PublicationPlacements {
     pub fn new(submit: &Submit) -> Self {
         let primary = submit.ops.iter().filter_map(|op| {
             match op {
-                Mutation::Define(definition) | Mutation::DefineGoverned { def: definition, .. } | Mutation::DefineWithCoverage { def: definition, .. } if definition.place_by.is_some() => {
-                    Some((definition.table.table_ref(), PlacementClass::PlaceBy { column: KEY_PREFIX_COLUMN.into() }))
+                Mutation::Define(definition) | Mutation::DefineGoverned { def: definition, .. } | Mutation::DefineWithCoverage { def: definition, .. } if definition.partition_by.is_some() => {
+                    Some((definition.table.table_ref(), PlacementClass::PartitionBy { column: KEY_PREFIX_COLUMN.into() }))
                 }
                 _ => None,
             }

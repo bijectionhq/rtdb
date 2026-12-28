@@ -1075,7 +1075,7 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
         valid_mode: true.into(),
         expires: true,
         indexes: Vec::new(),
-        primary_key: vec!["_id".into()], place_by: None,
+        primary_key: vec!["_id".into()], partition_by: None,
     };
     let schema = arrow_read_schema(&def);
     let mut units_builder = ListBuilder::new(BinaryBuilder::new())

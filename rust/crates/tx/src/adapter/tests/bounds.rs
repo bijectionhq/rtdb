@@ -50,7 +50,7 @@ fn bounded(max: u64, sum: &str) -> TableDef {
         }],
         valid_mode: false.into(),
         expires: false,
-        primary_key: vec!["_id".into()], place_by: None,
+        primary_key: vec!["_id".into()], partition_by: None,
     }
 }
 
@@ -283,7 +283,7 @@ fn an_atomic_add_spends_its_delta_on_a_sum_bound() {
     with_parent(&mut view, &key(10, "amount"), &BoundRow { mode: Mode::Lending, max: 10, free: 5, debt: 0, credits: BTreeMap::new(), blocks: [(0, 5)].into() });
     with_block(&mut view, &key(10, "amount"), 0, &BlockRow { spent: 3, headroom: 2, lease_until: ALIVE, lent_under: 10 });
     let add = |delta| Mutation::AtomicAdd(AtomicAdd {
-        table: seats(), place: b"home".to_vec(), id: b"a".to_vec(), column: "amount".to_owned(), delta, min: None, max: None,
+        table: seats(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, column: "amount".to_owned(), delta, min: None, max: None,
     });
     let (parent, blocks) = moved(&writes(&view, vec![add(2)]));
     assert_eq!((parent, blocks[&0].spent, blocks[&0].headroom), (None, 5, 0), "within the block: a local add");

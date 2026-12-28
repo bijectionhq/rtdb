@@ -308,7 +308,7 @@ mod tests {
     fn a_placed_declaration_precedes_the_schema_and_the_rows_it_keys() {
         let now = Timestamp(1_000);
         let orders = TableRef::new("public", "orders");
-        let class = rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() };
+        let class = rtdb_value::id::PlacementClass::PartitionBy { column: "customer".into() };
         let mut buffer = buffer(now);
         buffer.declare_table(orders.clone(), ["_id".to_owned(), "customer".to_owned()]).unwrap();
         buffer.create_sql_table(&orders, &[("customer".into(), rtdb_value::logical::LogicalType::Nothing)], Vec::new(), class.clone()).unwrap();
@@ -333,7 +333,7 @@ mod tests {
         let now = Timestamp(1_000);
         let orders = TableRef::new("public", "orders");
         let keys = rtdb_keys::memory::lineage_keys();
-        let class = rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() };
+        let class = rtdb_value::id::PlacementClass::PartitionBy { column: "customer".into() };
         let placed = keys.table(&orders).at(keys.place_of(&class, &EntityId::String("acme".into())), &EntityId::Integer(1));
         let mut buffer = buffer(now);
         buffer.append_to(&orders, rtdb_format::event::StoredEvent {
@@ -361,7 +361,7 @@ mod tests {
         let now = Timestamp(1_000);
         let orders = TableRef::new("public", "orders");
         let keys = rtdb_keys::memory::lineage_keys();
-        let class = rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() };
+        let class = rtdb_value::id::PlacementClass::PartitionBy { column: "customer".into() };
         let placed = keys.table(&orders).at(keys.place_of(&class, &EntityId::String("acme".into())), &EntityId::Integer(1));
         let valid = Interval::new(Timestamp(10), Timestamp::MAX).unwrap();
         let mut buffer = buffer(now);

@@ -19,7 +19,7 @@ use caller_w40_step as step;
 pub enum AccessVerb { Create, Fork, Suspend, Resume, Restore, Drop, Split, RaiseFloor }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Right { Read, Write, ReadFootprint, ReadProtected, Span, RetirePool, Erase, Export }
+pub enum Right { Read, Write, ReadFootprint, ReadProtected, RetirePool, Erase, Export }
 
 impl Right {
     fn granted(self) -> trust::Right {
@@ -28,7 +28,6 @@ impl Right {
             Self::Write => trust::Right::Write,
             Self::ReadFootprint => trust::Right::ReadFootprint,
             Self::ReadProtected => trust::Right::ReadProtected,
-            Self::Span => trust::Right::Span,
             Self::RetirePool => trust::Right::RetirePool,
             Self::Erase => trust::Right::Erase,
             Self::Export => trust::Right::Export,
@@ -130,7 +129,7 @@ fn right(told: i32) -> Result<Option<Right>, Anomaly> {
     Ok(Some(match step::right_of(told).ok_or_else(malformed)? {
         step::ToldRight::Read => Right::Read, step::ToldRight::Write => Right::Write,
         step::ToldRight::HandoffWriter => return Ok(None), step::ToldRight::ReadFootprint => Right::ReadFootprint,
-        step::ToldRight::ReadProtected => Right::ReadProtected, step::ToldRight::Span => Right::Span,
+        step::ToldRight::ReadProtected => Right::ReadProtected,
         step::ToldRight::RetirePool => Right::RetirePool, step::ToldRight::Erase => Right::Erase,
         step::ToldRight::Export => Right::Export,
     }))

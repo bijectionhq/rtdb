@@ -203,7 +203,7 @@ impl GuardedWrite {
         }
     }
 
-    /// Carries the trusted adapter's authorization to request a SPAN turn.
+    /// Carries the trusted adapter's authorization to request an all-owner turn.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == self.submitting(match self.adapter { Some(held) => Some(held.spanning(span)), None => None }),
     ))]

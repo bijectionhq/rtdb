@@ -607,7 +607,7 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 
 | Prior law of `every-place-authority` and `span-admission` | What enforces it now |
 | --- | --- |
-| The rights and the scope that `the live every-place read requires the current writer epoch or unrestricted Read over the database (R79 §3.6)` and `only Write with explicit SPAN and unrestricted Read admits the epoch-free guard (R79 S4)` combine | Verus `place_authority` over `reads_every_place` and `guard`. The rules still bind which facts of the principal the functions get, and the refusal. |
+| The rights and the scope that `the live every-place read requires the current writer epoch or unrestricted Read over the database (R79 §3.6)` and `only Write and unrestricted Read admits the epoch-free guard (R79 S4)` combine | Verus `place_authority` over `reads_every_place` and `guard`. The rules still bind which facts of the principal the functions get, and the refusal. |
 
 | Prior law of `cell-ingress` and `authz-read-release` | What enforces it now |
 | --- | --- |
