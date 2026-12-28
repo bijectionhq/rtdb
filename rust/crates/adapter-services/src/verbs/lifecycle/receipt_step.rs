@@ -194,9 +194,22 @@ pub(super) fn restore_proof<M, C, E>(
     }
 }
 
+/// The record must name this opening and the source must already include it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same_digest && at <= through))]
+pub(super) fn source_frame(same_digest: bool, at: u64, through: u64) -> bool {
+    same_digest && at <= through
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_source_binds_both_the_digest_and_the_inclusive_end() {
+        assert!(source_frame(true, 52, 52));
+        assert!(!source_frame(true, 53, 52));
+        assert!(!source_frame(false, 51, 52));
+    }
 
     #[test]
     fn rewind_separates_the_physical_successor_from_the_logical_marker() {

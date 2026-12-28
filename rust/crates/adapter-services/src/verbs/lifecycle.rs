@@ -154,31 +154,42 @@ pub(crate) fn restore_done(
     }
 }
 
-fn cold_restore_marker(
-    marker: &proto::ChangesRestored,
-    evidence: &proto::RestoreCutEvidence,
-    marker_evidence: &proto::RestoreMarkerEvidence,
-    cut: &proto::Cut,
-    successor: &proto::ServingScope,
-    database: &[u8],
-    facts: &dyn FrameFacts,
-) -> Result<(), Status> {
-    use proto::{read_cut_evidence::Anchor, restore_cut_evidence::Proof};
+fn invalid_restore_evidence() -> Status {
+    internal("adapter restore's marker or surviving cut evidence is invalid")
+}
 
-    let invalid = || internal("adapter restore's marker or surviving cut evidence is invalid");
+fn exact_restore_source(
+    exact: &proto::ReadCutEvidence, frame: Option<&proto::FrameEvidence>, cut: &proto::Cut, version: Version,
+    database: &[u8], source_through: Lsn, facts: &dyn FrameFacts,
+) -> Result<(), Status> {
+    use proto::read_cut_evidence::Anchor;
+    let invalid = invalid_restore_evidence;
+    if !receipt_step::proof_fits(version.0, exact.sealed.is_some(), frame.is_some()) {
+        return Err(invalid());
+    }
+    let Some(frame) = frame else { return read_provenance(cut, Some(exact), true); };
+    let sealed = exact.sealed.as_ref().ok_or_else(invalid)?;
+    let Some(Anchor::Record(record)) = &exact.anchor else { return Err(invalid()); };
+    let opened = seal_evidence::exact_version_frame(database, version, sealed, frame, facts).map_err(|_| invalid())?;
+    if !receipt_step::source_frame(
+        record.frame_digest.as_ref() == opened.opening().header.digest().as_slice(), opened.at().0, source_through.0,
+    ) {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+fn restore_source(
+    evidence: &proto::RestoreCutEvidence, cut: &proto::Cut, successor: &proto::ServingScope, database: &[u8],
+    facts: &dyn FrameFacts,
+) -> Result<(Version, Lsn), Status> {
+    use proto::restore_cut_evidence::Proof;
+    let invalid = invalid_restore_evidence;
     let version = Version(cut.told().map_err(|_| invalid())?.position);
     let source_through = Lsn(evidence.source_through);
     match (evidence.proof.as_ref(), evidence.exact_frame.as_ref()) {
-        (Some(Proof::Exact(exact)), Some(frame)) if receipt_step::proof_fits(version.0, exact.sealed.is_some(), true) => {
-            let sealed = exact.sealed.as_ref().ok_or_else(invalid)?;
-            let Some(Anchor::Record(record)) = &exact.anchor else { return Err(invalid()); };
-            let opened = seal_evidence::exact_version_frame(database, version, sealed, frame, facts).map_err(|_| invalid())?;
-            if record.frame_digest.as_ref() != opened.opening().header.digest().as_slice() || opened.at() > source_through {
-                return Err(invalid());
-            }
-        }
-        (Some(Proof::Exact(exact)), None) if receipt_step::proof_fits(version.0, exact.sealed.is_some(), false) => {
-            read_provenance(cut, Some(exact), true)?;
+        (Some(Proof::Exact(exact)), frame) => {
+            exact_restore_source(exact, frame, cut, version, database, source_through, facts)?;
         }
         (Some(Proof::DeclaredLossBirth(proof)), None) => {
             let birth = rtdb_adapter_api::evidence::recovery_certificate::decode_birth(proof).map_err(|_| invalid())?;
@@ -197,6 +208,21 @@ fn cold_restore_marker(
         }
         _ => return Err(invalid()),
     }
+    Ok((version, source_through))
+}
+
+fn cold_restore_marker(
+    marker: &proto::ChangesRestored,
+    evidence: &proto::RestoreCutEvidence,
+    marker_evidence: &proto::RestoreMarkerEvidence,
+    cut: &proto::Cut,
+    successor: &proto::ServingScope,
+    database: &[u8],
+    facts: &dyn FrameFacts,
+) -> Result<(), Status> {
+    use proto::read_cut_evidence::Anchor;
+    let invalid = invalid_restore_evidence;
+    let (version, source_through) = restore_source(evidence, cut, successor, database, facts)?;
     let restored = carried::restored(marker).ok_or_else(invalid)?;
     let marker_cut = marker_evidence.cut.as_ref().ok_or_else(invalid)?;
     outcome_cut(Some(marker_cut), database)?;

@@ -2919,12 +2919,14 @@ rust/crates/adapter-services/src/verbs/directory.rs	scoped_cell	shell	takes the 
 rust/crates/adapter-services/src/verbs/directory.rs	sealed_change_page	shell	Checks the requested page and owner or seal evidence, then calls admit_page on the whole-commit window before change_groups.
 rust/crates/adapter-services/src/verbs/directory.rs	sealed_read_page	shell	exact_cut and anchoring decide; the verifiers of the seal and of the birth follow
 rust/crates/adapter-services/src/verbs/directory.rs	sealed_registry_changed	shell	checks the prefix and comparison origin, passes follows and is_new_pin to replacement_fits, then dispatches the cut proof
-rust/crates/adapter-services/src/verbs/lifecycle.rs	cold_restore_marker	shell	opens the chosen source proof and marker seal, then hands the authenticated batch and version fields to marker_batch and marker_versions
+rust/crates/adapter-services/src/verbs/lifecycle.rs	cold_restore_marker	shell	Opens the surviving source, verifies custody of the signed marker and supplies physical and logical coordinates to marker_batch and marker_versions.
 rust/crates/adapter-services/src/verbs/lifecycle.rs	exact_custody_seal	shell	verifies an exact seal and asks it for its position
+rust/crates/adapter-services/src/verbs/lifecycle.rs	exact_restore_source	shell	Uses proof_fits to admit the anchor shape and checks the verified opening with source_frame or delegates to read_provenance.
 rust/crates/adapter-services/src/verbs/lifecycle.rs	is_anchored	shell	compares the frame digest of an anchor and asks receipt_step::anchor_fits
 rust/crates/adapter-services/src/verbs/lifecycle.rs	matching_scope	shell	compares the served scope with the one asked
 rust/crates/adapter-services/src/verbs/lifecycle.rs	names_cut	shell	hands the fields of two cuts to receipt_step::cut_matches
 rust/crates/adapter-services/src/verbs/lifecycle.rs	restore_done	shell	decodes both scopes for one database, projects placement and kept identity to restore_scope and passes restore_proof's cold evidence through restores_cut to cold_restore_marker
+rust/crates/adapter-services/src/verbs/lifecycle.rs	restore_source	shell	Opens the exact, declared-loss or fork evidence and returns the surviving version and retained log end.
 rust/crates/adapter-services/src/verbs/lifecycle.rs	resumption_receipt	shell	asks receipt_step::succeeds and reaches_fence and proves the cut through sealed_version
 rust/crates/adapter-services/src/verbs/lifecycle.rs	sealed_version	shell	asks receipt_step::proof_fits and opens the frame under its exact seal
 rust/crates/adapter-services/src/verbs/lifecycle.rs	suspension_receipt	shell	asks receipt_step::key_answers and fence_stands and proves the fence through sealed_version

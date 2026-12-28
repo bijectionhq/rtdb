@@ -51,6 +51,7 @@
     "proof::receipt_step::restore_scope": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
     "proof::receipt_step::restores_cut": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
     "proof::receipt_step::loss_source": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::source_frame": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
     "proof::receipt_step::marker_batch": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
     "proof::receipt_step::marker_versions": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
     "proof::laws::restore_coordinates": "verification/verus/w20_c03_steps/laws.rs",
@@ -93,6 +94,23 @@
     "proof::backfill_step::span_step": "rust/crates/plan/src/backfill/backfill_step.rs"
   },
   "controls": {
+    "restore_source_future_frame": {
+      "defect": "Accept a matching opening after the retained source end.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "find": "same_digest && at <= through\n}",
+          "replace": "same_digest\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "function": "source_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_requested_basis_is_allocated_twice": {
       "defect": "A scan adds a hidden written basis even though the query requested it.",
       "mutate": [

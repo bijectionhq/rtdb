@@ -4240,6 +4240,7 @@
         "rtdb_adapter_services::verbs::lifecycle::receipt_step::fence_stands": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_services::verbs::lifecycle::receipt_step::key_answers": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_services::verbs::lifecycle::receipt_step::loss_source": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+        "rtdb_adapter_services::verbs::lifecycle::receipt_step::source_frame": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_services::verbs::lifecycle::receipt_step::marker_batch": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_services::verbs::lifecycle::receipt_step::marker_versions": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_services::verbs::lifecycle::receipt_step::names_birth": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
@@ -4265,6 +4266,12 @@
         "rtdb_adapter_services::verbs::verbs_step::watch_event_valid": "rust/crates/adapter-services/src/verbs/verbs_step.rs"
       },
       "controls": {
+        "restore_source_future_frame": {
+          "function": "rtdb_adapter_services::verbs::lifecycle::receipt_step::source_frame",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "find": "same_digest && at <= through\n}",
+          "replace": "same_digest\n}"
+        },
         "delegation_selects_peer_codec": {
           "function": "rtdb_adapter_services::data::service::service_step::change_delivery",
           "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
