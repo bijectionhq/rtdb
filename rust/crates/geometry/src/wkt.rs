@@ -116,16 +116,23 @@ impl Parser<'_> {
 
     fn line(&mut self) -> Result<Gv> { self.list(Self::position) }
 
+    fn point_member(&mut self) -> Result<Gv> {
+        use admission_step::PointForm;
+        let empty = self.word("EMPTY");
+        match admission_step::point_form_step(empty, self.rest.starts_with('(')) {
+            PointForm::Empty => Ok(Gv::Array(Vec::new())),
+            PointForm::Wrapped => self.point(),
+            PointForm::Bare => self.position(),
+        }
+    }
+
     fn body(&mut self, kind: Kind, depth: usize) -> Result<Gv> {
         if self.word("EMPTY") { return Ok(Gv::Array(Vec::new())); }
         match kind {
             Kind::Point => self.point(),
             Kind::LineString => self.line(),
             Kind::Polygon => self.list(Self::line),
-            Kind::MultiPoint => self.list(|p| {
-                if p.word("EMPTY") { return Ok(Gv::Array(Vec::new())); }
-                if p.rest.starts_with('(') { p.point() } else { p.position() }
-            }),
+            Kind::MultiPoint => self.list(Self::point_member),
             Kind::MultiLineString => self.list(|p| p.body(Kind::LineString, depth)),
             Kind::MultiPolygon => self.list(|p| p.body(Kind::Polygon, depth)),
             Kind::GeometryCollection => self.list(|p| p.geometry(depth + 1)),
@@ -173,9 +180,13 @@ impl Writer<'_> {
         Ok(())
     }
 
-    fn list<T>(&mut self, items: &[T], mut member: impl FnMut(&mut Self, &T) -> Result<()>) -> Result<()> {
-        if items.is_empty() { return self.write("EMPTY"); }
-        self.write("(")?;
+    fn list<T>(&mut self, site: admission_step::ListSite, items: &[T], mut member: impl FnMut(&mut Self, &T) -> Result<()>) -> Result<()> {
+        use admission_step::ListForm;
+        match admission_step::list_form_step(site, items.len()) {
+            ListForm::EmptyBody => return self.write(" EMPTY"),
+            ListForm::EmptyMember => return self.write("EMPTY"),
+            ListForm::Delimited => self.write("(")?,
+        }
         for (i, item) in items.iter().enumerate() {
             if i != 0 { self.write(",")?; }
             member(self, item)?;
@@ -183,31 +194,32 @@ impl Writer<'_> {
         self.write(")")
     }
 
+    fn write_position(&mut self, &[x, y]: &Pos, height: Option<f64>) -> Result<()> {
+        self.write(&json::number(x))?;
+        self.write(" ")?;
+        self.write(&json::number(y))?;
+        if let Some(height) = height {
+            self.write(" ")?;
+            self.write(&json::number(height))?;
+        }
+        Ok(())
+    }
+
     fn geometry(&mut self, geometry: &Geometry) -> Result<()> {
+        use admission_step::ListSite::{Body, Member};
         self.write(&geometry.kind.name().to_ascii_uppercase())?;
         if !geometry.space.is_ground() { self.write(" Z")?; }
         let mut heights = geometry.heights.iter().flatten();
-        let mut position = |writer: &mut Self, &[x, y]: &Pos| {
-            writer.write(&json::number(x))?;
-            writer.write(" ")?;
-            writer.write(&json::number(y))?;
-            if let Some(&height) = heights.next() {
-                writer.write(" ")?;
-                writer.write(&json::number(height))?;
-            }
-            Ok(())
-        };
+        let mut position = |writer: &mut Self, p: &Pos| writer.write_position(p, heights.next().copied());
         match &geometry.coords {
-            Coords::Point(p) => self.list(std::slice::from_ref(p), position),
-            Coords::MultiPoint(points) if !points.is_empty() =>
-                self.list(points, |w, p| w.list(p.as_slice(), &mut position)),
-            Coords::Points(points) if !points.is_empty() => self.list(points, position),
-            Coords::Lines(lines) if !lines.is_empty() => self.list(lines, |w, line| w.list(line, &mut position)),
-            Coords::Polygons(parts) if !parts.is_empty() =>
-                self.list(parts, |w, rings| w.list(rings, |w, line| w.list(line, &mut position))),
-            Coords::Collection(members) if !members.is_empty() => self.list(members, Self::geometry),
-            Coords::Empty | Coords::MultiPoint(_) | Coords::Points(_) | Coords::Lines(_)
-            | Coords::Polygons(_) | Coords::Collection(_) => self.write(" EMPTY"),
+            Coords::Point(p) => self.list(Body, std::slice::from_ref(p), position),
+            Coords::MultiPoint(points) => self.list(Body, points, |w, p| w.list(Member, p.as_slice(), &mut position)),
+            Coords::Points(points) => self.list(Body, points, position),
+            Coords::Lines(lines) => self.list(Body, lines, |w, line| w.list(Member, line, &mut position)),
+            Coords::Polygons(parts) => self.list(Body, parts, |w, rings|
+                w.list(Member, rings, |w, line| w.list(Member, line, &mut position))),
+            Coords::Collection(members) => self.list(Body, members, Self::geometry),
+            Coords::Empty => self.write(" EMPTY"),
         }
     }
 }
@@ -325,6 +337,8 @@ mod tests {
         }
         let g = decode(" \tmUlTiPoInT ( +1e0 -0, .5 2. ) \n").unwrap();
         assert_eq!(encode_with_work(&g, &mut GeometryWork::default()).unwrap(), "MULTIPOINT((1 0),(0.5 2))");
+        let mixed = decode("MULTIPOINT(EMPTY,1 2,(3 4))").unwrap();
+        assert_eq!(encode_with_work(&mixed, &mut GeometryWork::default()).unwrap(), "MULTIPOINT(EMPTY,(1 2),(3 4))");
         let text = "POINT Z(1 2 3)";
         let g = decode_with_work(text, &GeometrySpace::wgs84_xyz(), &STANDARD, &mut GeometryWork::default()).unwrap();
         assert_eq!(encode_with_work(&g, &mut GeometryWork::default()).unwrap(), text);

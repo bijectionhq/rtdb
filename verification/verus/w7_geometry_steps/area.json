@@ -1,6 +1,7 @@
 {
   "summary": "Pure verified admission, work-budget accounting, WKB sizing, JSON escaping/number sizing, and arc/ring index/parity step decisions for rtdb-geometry.",
   "caller_sources": [
+    "rust/crates/geometry/src/wkt.rs",
     "rust/crates/geometry/src/lib.rs",
     "rust/crates/geometry/src/operations.rs",
     "rust/crates/geometry/src/union.rs",
@@ -41,6 +42,8 @@
     "proof::laws::encounter_time_cover": "verification/verus/w7_geometry_steps/laws.rs",
     "proof::laws::encounter_pair_once": "verification/verus/w7_geometry_steps/laws.rs",
     "proof::admission_step::resource_char": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::point_form_step": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::list_form_step": "rust/crates/geometry/src/admission_step.rs",
     "proof::admission_step::resource_name": "rust/crates/geometry/src/admission_step.rs",
     "proof::admission_step::digest_char": "rust/crates/geometry/src/admission_step.rs",
     "proof::admission_step::resource_digest": "rust/crates/geometry/src/admission_step.rs",
@@ -325,6 +328,57 @@
         {
           "file": "rust/crates/geometry/src/admission_step.rs",
           "function": "resource_char",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wkt_bare_point_wrapped": {
+      "defect": "Requires parentheses around a bare point.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "else if parenthesized { PointForm::Wrapped }",
+          "replace": "else if !parenthesized { PointForm::Wrapped }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "point_form_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wkt_empty_member_space": {
+      "defect": "Separates an empty member as though it followed a geometry type.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "ListSite::Member => ListForm::EmptyMember",
+          "replace": "ListSite::Member => ListForm::EmptyBody"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "list_form_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wkt_skip_single_member": {
+      "defect": "Emits EMPTY for a singleton coordinate list.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "if count != 0 { return ListForm::Delimited; }",
+          "replace": "if count > 1 { return ListForm::Delimited; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "list_form_step",
           "category": "postcondition not satisfied"
         }
       ]

@@ -19264,7 +19264,7 @@ rust/crates/geometry/src/wkb.rs	view	shell	gives each value its view
 rust/crates/geometry/src/wkb.rs	wkb	shell	makes room for wkb_len and calls append_wkb
 rust/crates/geometry/src/wkb.rs	wkb_error	shell	constructs the typed refusal
 rust/crates/geometry/src/wkb.rs	wkb_len	shell	sums the parts; wkb_step decides the bytes of each
-rust/crates/geometry/src/wkt.rs	body	shell	maps the WKT syntax of each geometry kind into native admission arrays
+rust/crates/geometry/src/wkt.rs	body	shell	Reads empty or typed geometry bodies and delegates MultiPoint member syntax to point_member.
 rust/crates/geometry/src/wkt.rs	decode_with_work	shell	reads one complete WKT geometry and supplies the native admission tree
 rust/crates/geometry/src/wkt.rs	deserialize	shell	directs JSON tokens to the budgeted admission visitor
 rust/crates/geometry/src/wkt.rs	encode_with_work	shell	formats a geometry under the caller’s allocation and step limits
@@ -19272,10 +19272,11 @@ rust/crates/geometry/src/wkt.rs	expecting	shell	describes the GeoJSON token doma
 rust/crates/geometry/src/wkt.rs	from_geojson_with_work	shell	decodes one complete JSON object and delegates to shared geometry admission
 rust/crates/geometry/src/wkt.rs	geometry	shell	checks collection depth and dimensions on input and propagates output refusals including the XYZ marker
 rust/crates/geometry/src/wkt.rs	line	shell	reads one position list for line or ring admission
-rust/crates/geometry/src/wkt.rs	list	shell	reads and writes delimited member sequences including empty members
+rust/crates/geometry/src/wkt.rs	list	shell	Reads delimited sequences or emits the empty spelling or delimiters selected by list_form_step.
 rust/crates/geometry/src/wkt.rs	ordinate	shell	reads one finite WKT number and requires separation between ordinates
 rust/crates/geometry/src/wkt.rs	point	shell	reads a parenthesized WKT position
-rust/crates/geometry/src/wkt.rs	position	shell	allocates the declared number of ordinates and reads a position
+rust/crates/geometry/src/wkt.rs	point_member	shell	Consumes EMPTY and delegates the choice of bare or wrapped point to point_form_step.
+rust/crates/geometry/src/wkt.rs	position	shell	Allocates the declared number of ordinates and reads a position.
 rust/crates/geometry/src/wkt.rs	push	shell	bounds each input array and reserves its growth before allocation
 rust/crates/geometry/src/wkt.rs	refuse	shell	retains the original geometry work refusal across the serde error boundary
 rust/crates/geometry/src/wkt.rs	require	shell	reports a missing WKT delimiter through the geometry refusal type
@@ -19290,6 +19291,7 @@ rust/crates/geometry/src/wkt.rs	visit_u64	shell	converts nonnegative JSON intege
 rust/crates/geometry/src/wkt.rs	whitespace	shell	skips ASCII whitespace between WKT tokens
 rust/crates/geometry/src/wkt.rs	word	shell	matches one complete case-insensitive WKT keyword
 rust/crates/geometry/src/wkt.rs	write	shell	charges each emitted token and bounds output buffer growth
+rust/crates/geometry/src/wkt.rs	write_position	shell	Writes two ordinates and the next height when supplied.
 rust/crates/grpc-flight/src/arrow.rs	add	shell	maps checked Flight addition to the allocation status
 rust/crates/grpc-flight/src/arrow.rs	admit_arguments	shell	binds the funded batch and calls column validation under a schema reservation
 rust/crates/grpc-flight/src/arrow.rs	allocation	shell	renders an unrepresentable bound as the Flight allocation error

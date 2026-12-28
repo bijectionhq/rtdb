@@ -4907,6 +4907,7 @@ rust/crates/geometry/src/utm/utm_step.rs	w23_c05_steps	verus	keep	r-w1-core	W23-
 rust/crates/geometry/src/vector.rs	w25_c08_steps	verus	keep	r-w1-core	Cyclic coordinates select both rounded products of each minor and scalar sums round in order (w25_c08_steps)	design	active
 rust/crates/geometry/src/wkb.rs	w16_c04_steps	verus	keep	r-w1-core	W16-C04: Pure decisions for WKB layouts, births, keyed searches, witnessed times, native calls and restores. (w16_c04_steps)	inferred	active
 rust/crates/geometry/src/wkb_step.rs	w16_c04_steps	verus	keep	r-w1-core	W16-C04: Pure decisions for WKB layouts, births, keyed searches, witnessed times, native calls and restores. (w16_c04_steps)	design	active
+rust/crates/geometry/src/wkt.rs	w7_geometry_steps	verus	keep	r-w4-query	WKT point syntax and empty list formatting.	inferred	active
 rust/crates/grpc-flight/src/arrow.rs	w19_c17_steps	verus	keep	r-w1-core	W19-C17: Flight allocations, refusal tracking, receipt attachments, renewal jitter, blob admission and regional partner recovery. (w19_c17_steps)	inferred	active
 rust/crates/grpc-flight/src/arrow_step.rs	w19_c17_steps	verus	keep	r-w1-core	W19-C17: Flight allocations, refusal tracking, receipt attachments, renewal jitter, blob admission and regional partner recovery. (w19_c17_steps)	design	active
 rust/crates/grpc-flight/src/flight.rs	buffer_layout	verus	keep	r-w1-core	Arrow buffer layout (no Lean rule): a buffer that a message states lies whole in its body, and decodes to the length in front of it (buffer_layout)	design	active

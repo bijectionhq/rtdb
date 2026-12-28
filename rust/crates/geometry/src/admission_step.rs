@@ -337,6 +337,50 @@ pub(crate) fn tier_bound_limit(
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum PointForm {
+    Empty,
+    Wrapped,
+    Bare,
+}
+
+/// MultiPoint permits both coordinate syntaxes and an explicit empty member.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Empty <==> empty,
+    out is Wrapped <==> (!empty && parenthesized),
+    out is Bare <==> (!empty && !parenthesized),
+))]
+pub(crate) fn point_form_step(empty: bool, parenthesized: bool) -> PointForm {
+    if empty { PointForm::Empty } else if parenthesized { PointForm::Wrapped } else { PointForm::Bare }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ListSite {
+    Body,
+    Member,
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ListForm {
+    EmptyBody,
+    EmptyMember,
+    Delimited,
+}
+
+/// Only a geometry body needs a separator between its type and EMPTY.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is EmptyBody <==> (count == 0 && site is Body),
+    out is EmptyMember <==> (count == 0 && site is Member),
+    out is Delimited <==> count > 0,
+))]
+pub(crate) fn list_form_step(site: ListSite, count: usize) -> ListForm {
+    if count != 0 { return ListForm::Delimited; }
+    match site {
+        ListSite::Body => ListForm::EmptyBody,
+        ListSite::Member => ListForm::EmptyMember,
+    }
+}
+
 /// A GeoJSON geometry type, in the profile's canonical order.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
