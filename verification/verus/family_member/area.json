@@ -39,7 +39,10 @@
     "proof::family_step::same_family_cut": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::laws::sealing_needs_the_entire_cut": "verification/verus/family_member/laws.rs",
     "proof::family_step::settlement_time": "rust/crates/typed-memory/src/memory/family_step.rs",
-    "proof::laws::one_child_needs_a_source": "verification/verus/family_member/laws.rs",
+    "proof::transition_w30_step::is_direct": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+    "proof::transition_w30_step::hold_state": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+    "proof::transition_w30_step::is_forkable": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+    "proof::laws::sealed_fork_requires_a_live_hold": "verification/verus/family_member/laws.rs",
     "proof::family_step::fork_needs_birth": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::carry_in_cut": "rust/crates/typed-memory/src/memory/family_step.rs"
   },
@@ -78,13 +81,13 @@
         }
       ]
     },
-    "birth_at_another_source": {
-      "defect": "The child was born at the right position but the reserved reading need not agree.",
+    "sealed_child_can_succeed": {
+      "defect": "A sealed child still qualifies as a direct successor.",
       "mutate": [
         {
           "file": "verification/verus/family_member/laws.rs",
-          "find": "split_child(published, direct && same, !whole && matching_filter)",
-          "replace": "split_child(published, direct, !whole && matching_filter)"
+          "find": "is_direct(same_root, same_source, descends, sealed)",
+          "replace": "is_direct(same_root, same_source, descends, false)"
         }
       ],
       "expect": [
@@ -94,6 +97,11 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "fork_ignores_recorded_expiry": {
+      "defect": "A clock reading below the deadline revives a hold whose expiry was already published.",
+      "mutate": [{"file": "verification/verus/family_member/laws.rs", "find": "hold_state(kept, expired, deadline.is_some(), held)", "replace": "hold_state(kept, false, deadline.is_some(), held)"}],
+      "expect": [{"file": "verification/verus/family_member/laws.rs", "function": "sealed_fork_requires_a_live_hold", "category": "assertion failed"}]
     },
     "exclude_intake_turn": {
       "defect": "The last observation made at intake disappears.",

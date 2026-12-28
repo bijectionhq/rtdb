@@ -307,10 +307,22 @@ pub(super) fn terminal_held(deadline: Option<i64>, now: i64) -> bool {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: family_member = RTDB.Read.FamilyIntake.forkAdmitted
+pub open spec fn fork_access_spec(cap: u64, terminal: Option<u64>, held: bool) -> bool {
+    match terminal {
+        None => true,
+        Some(ceiling) => held && cap <= ceiling,
+    }
+}
+}
+
 /// A seal is a ceiling while its hold lasts. Expiry takes priority over history evidence.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    (out is Open) <==> (terminal is None || (held && cap <= terminal->0)),
+    (out is Open) <==> fork_access_spec(cap, terminal, held),
     (out is HoldEnded) <==> (terminal is Some && !held),
+    (out is PastSeal) <==> (terminal is Some && held && cap > terminal->0),
 ))]
 pub(super) fn fork_access(cap: u64, terminal: Option<u64>, held: bool) -> ForkAccess {
     if let Some(position) = terminal {

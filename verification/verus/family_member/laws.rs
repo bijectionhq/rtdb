@@ -44,39 +44,31 @@ fn no_backwards_ancestry(born: u64, epoch: u64, observed: u64, ancestor: u64) {
 }
 
 fn sealing_needs_the_entire_cut(
-    database: u128, position: u64, time: Option<i64>,
-    other: u128, through: u64, reading: Option<i64>, direct: bool, published: bool, whole: bool, matching_filter: bool,
-    suspended: bool, at_birth: bool, continues: bool, deadlines: bool,
+    database: u128, position: u64, time: Option<i64>, other: u128, through: u64, reading: Option<i64>,
+    same_root: bool, same_source: bool, descends: bool, sealed: bool,
+    published: bool, suspended: bool, at_birth: bool,
 ) {
     let same = crate::family_step::same_family_cut(database, position, time, other, through, reading);
-    let successor = crate::family_step::seal(same, direct, published, whole, suspended, at_birth, continues, deadlines);
-    let child = crate::family_step::split_child(published, direct && same, !whole && matching_filter);
-    assert((successor is Admit) == (published && whole && direct && same
-        && !suspended && at_birth && (continues || !deadlines)));
-    assert((successor is WrongParent) == (same && !(published && whole && direct)));
-    assert((successor is ChildSuspended) == (published && whole && direct && same && suspended));
-    if published && whole && direct && same && !suspended {
-        assert((successor is ChildAdvanced) == !at_birth);
-        assert((successor is OutstandingWork) == (at_birth && deadlines && !continues));
-    }
-    assert((child is Admit) == (published && !whole && matching_filter && direct && same));
-    assert(!((successor is Admit) && (child is Admit)));
+    let direct = crate::transition_w30_step::is_direct(same_root, same_source, descends, sealed);
+    let successor = crate::family_step::seal(same, direct, published, suspended, at_birth);
+    let eligible = same_root && same_source && descends && !sealed && published;
     assert((successor is HeadMoved) == (database != other || position != through || time != reading));
-    assert((child is WrongCut) == (published && (!direct || database != other || position != through || time != reading)));
+    assert((successor is WrongParent) == (same && !eligible));
+    assert((successor is ChildSuspended) == (same && eligible && suspended));
+    assert((successor is ChildAdvanced) == (same && eligible && !suspended && !at_birth));
+    assert((successor is Admit) == (same && eligible && !suspended && at_birth));
 }
 
-/// One child is possible only for an attached replacement at an explicit inherited cut.
-fn one_child_needs_a_source(
-    explicit_source: bool, closing: u64, closing_timed: bool, source: u64, source_timed: bool,
-    inherited: bool, own: bool, reserved: bool, at_source: bool, same_filter: bool,
-) {
-    let shape = crate::family_step::split_shape(explicit_source, 1, closing, closing_timed, source, source_timed);
-    let lineage = crate::family_step::split_lineage(inherited, own, source, closing);
-    let child = crate::family_step::split_child(reserved, at_source, same_filter);
-    assert((shape && lineage && child is Admit) == (
-        explicit_source && closing > 0 && closing_timed && source > 0 && source_timed
-        && inherited && (!own || source <= closing) && reserved && at_source && same_filter
-    ));
+/// A freeze allows reads but no fork. Expiry overrides even a request beyond the seal.
+fn sealed_fork_requires_a_live_hold(cap: u64, ceiling: u64, kept: bool, expired: bool, deadline: Option<i64>, now: i64) {
+    let held = crate::family_step::terminal_held(deadline, now);
+    let state = crate::transition_w30_step::hold_state(kept, expired, deadline.is_some(), held);
+    let forkable = crate::transition_w30_step::is_forkable(state);
+    let access = crate::family_step::fork_access(cap, Some(ceiling), forkable);
+    let live = kept && !expired && held;
+    assert((access is HoldEnded) == !live);
+    assert((access is PastSeal) == (live && cap > ceiling));
+    assert((access is Open) == (live && cap <= ceiling));
 }
 
 /// Appending produces an edge admitted on reopen. A second edit of that

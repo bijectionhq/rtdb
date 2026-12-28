@@ -159,6 +159,22 @@ a fork from a sealed parent with a stationary ordered clock. -/
 def terminalHeld (deadline : Option Int) (now : Int) : Prop :=
   ∃ untilTime, deadline = some untilTime ∧ now < untilTime
 
+def forkAdmitted (cap : Nat) (terminal : Option Nat) (held : Bool) : Prop :=
+  ∀ ceiling, terminal = some ceiling → held = true ∧ cap ≤ ceiling
+
+theorem sealed_fork_boundaries (ceiling cap : Nat) :
+    forkAdmitted ceiling (some ceiling) true ∧
+    ¬ forkAdmitted cap (some ceiling) false ∧
+    (ceiling < cap → ¬ forkAdmitted cap (some ceiling) true) := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro bound equal
+    cases equal
+    exact ⟨rfl, Nat.le_refl _⟩
+  · intro admit
+    exact Bool.false_ne_true (admit ceiling rfl).1
+  · intro beyond admit
+    exact Nat.not_le.mpr beyond (admit ceiling rfl).2
+
 theorem terminal_expiry_stable {deadline : Option Int} {now later : Int}
     (ended : ¬ terminalHeld deadline now) (advances : now ≤ later) :
     ¬ terminalHeld deadline later := by

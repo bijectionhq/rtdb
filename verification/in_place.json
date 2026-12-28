@@ -108939,6 +108939,55 @@
           "find": "same_database(stored, requested) && local && metadata == 0",
           "replace": "same_database(stored, requested) && (local || metadata == 0)",
           "defect": "Accepts a hosted checkpoint with empty metadata or a standalone key with foreign metadata."
+        },
+        "seal_excludes_last_fork_cut": {
+          "function": "rtdb_typed_memory::memory::family_step::fork_access",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "if cap > position { return ForkAccess::PastSeal; }",
+          "replace": "if cap >= position { return ForkAccess::PastSeal; }",
+          "defect": "Rejects a fork at the inclusive terminal position during a live hold."
+        },
+        "seal_admits_suspended_birth": {
+          "function": "rtdb_typed_memory::memory::family_step::seal",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "else if suspended { Seal::ChildSuspended }",
+          "replace": "else if suspended && !at_birth { Seal::ChildSuspended }",
+          "defect": "Admits a suspended successor that is still at its first frame."
+        },
+        "restore_excludes_floor": {
+          "function": "rtdb_typed_memory::memory::family_step::restore_target",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "} else if cap < floor || undone {",
+          "replace": "} else if cap <= floor || undone {",
+          "defect": "Retires a restore target at the first retained cut."
+        },
+        "settlement_ignores_first_debt": {
+          "function": "rtdb_typed_memory::memory::family_step::settlement_time",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "let Some(last) = previous else { return Settlement::At(required) };",
+          "replace": "let Some(last) = previous else { return Settlement::Idle };",
+          "defect": "Loses outstanding erase debt before the first timestamp."
+        },
+        "missing_terminal_deadline_allows_fork": {
+          "function": "rtdb_typed_memory::memory::family_step::terminal_held",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "Some(end) => now < end,\n        None => false,",
+          "replace": "Some(end) => now < end,\n        None => true,",
+          "defect": "Treats the absence of a hold deadline as an unlimited lease."
+        },
+        "batch_placement_overrides_stored_mismatch": {
+          "function": "rtdb_typed_memory::memory::memory_step::placement_admitted",
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "Some(placed) => placed == requested,",
+          "replace": "Some(placed) => placed || requested,",
+          "defect": "Allows a stored placement declaration to change in either direction."
+        },
+        "fresh_visibility_skips_empty_check": {
+          "function": "rtdb_typed_memory::memory::memory_step::visibility_admission",
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "None => VisibilityAdmission::RequireEmpty,",
+          "replace": "None => VisibilityAdmission::Admit,",
+          "defect": "Installs a new visibility declaration without checking the retained rows."
         }
       }
     },

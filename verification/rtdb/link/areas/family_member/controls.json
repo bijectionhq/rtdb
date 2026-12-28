@@ -14,6 +14,13 @@
     "theorem": "link_carry_in_cut"
   },
   {
+    "name": "seal_admits_a_fork_after_expiry",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "Some(ceiling) => held && cap <= ceiling,",
+    "replace": "Some(ceiling) => cap <= ceiling,",
+    "theorem": "link_fork_access_spec"
+  },
+  {
     "name": "terminal_hold_at_expiry",
     "file": "rust/crates/typed-memory/src/memory/family_step.rs",
     "find": "None => false, Some(bound) => now < bound",

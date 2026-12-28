@@ -73,6 +73,13 @@ theorem link_terminal_held (deadline : Option Int) (now : Int) :
 #print axioms link_terminal_held
 #print axioms RTDB.Read.FamilyIntake.terminal_expiry_stable
 
+theorem link_fork_access_spec (cap : Nat) (terminal : Option Nat) (held : Bool) :
+    fork_access_spec cap terminal held ↔ RTDB.Read.FamilyIntake.forkAdmitted cap terminal held := by
+  cases terminal <;> simp [fork_access_spec, RTDB.Read.FamilyIntake.forkAdmitted]
+
+#print axioms link_fork_access_spec
+#print axioms RTDB.Read.FamilyIntake.sealed_fork_boundaries
+
 theorem link_retirement_base (dropped : Int) (hold : Option Int) :
     retirement_base dropped hold = RTDB.Read.FamilyIntake.retirementBase dropped hold := by
   cases hold with
