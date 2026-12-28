@@ -130,7 +130,7 @@ impl Footprint {
 #[cfg(test)]
 pub(crate) mod tests {
     use rtdb_typed_model::{
-        filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{TableName, Value}, submit::EraseUnits,
+        filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{TableName, Value}, submit::EraseScope,
     };
 
     use super::*;
@@ -193,7 +193,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_erase_meets_everything() {
-        let erase = Mutation::Erase(EraseUnits { units: [vec![1; 16]].into(), permit: [1; 32], requested_at: None });
+        let erase = Mutation::Erase(EraseScope { scope_keys: [vec![1; 16]].into() });
         assert!(meet(request(vec![], vec![erase]), request(vec![], vec![delete("a", 1)])));
     }
 }

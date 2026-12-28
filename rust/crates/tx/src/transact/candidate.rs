@@ -1628,7 +1628,7 @@ fn read_valid_from_keeps_complete_history_unless_the_decision_bounds_it() {
     assert_eq!(read_valid_from(&meta, &request(vec![], put(relative, false)), cut), Timestamp(700));
 
     // Erase and visibility declarations require complete history (Timestamp::MIN).
-    let erase = Effects::rows(vec![RowEffect::Erase { table: table.clone(), ids: vec![EntityId::Integer(1)], permit_digest: None }]);
+    let erase = Effects::rows(vec![RowEffect::Erase { table: table.clone(), ids: vec![EntityId::Integer(1)] }]);
     assert_eq!(read_valid_from(&meta, &request(vec![], erase), cut), Timestamp::MIN);
     let declare_vis = Effects::catalog(vec![CatalogEffect::Declare {
         table: table.clone(),

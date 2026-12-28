@@ -70,15 +70,6 @@ impl ResolvedTransact {
         })
     }
 
-    /// The earliest time an erase of the record was asked for, where its request says one ([`rtdb_typed_model::submit::erase_requested`]).
-    pub(crate) fn erase_requested(&self) -> Result<Option<rtdb_value::timestamp::Timestamp>> {
-        // Only a typed submit has a frame, and only its erases say when they were asked for.
-        let Some(request) = opened_step::erase_source(self.adapter_frame.is_some(), || self.decoded_request()) else {
-            return Ok(None);
-        };
-        Ok(request?.submission().and_then(|submission| rtdb_typed_model::submit::erase_requested(submission.kept_ops())))
-    }
-
     /// Whether the record is one of RTDB's own expiry sweeps, read from the record alone: its sole submission is a sweep page
     /// under the principal that no client can submit as. [`check_sweep`](super::adapter_resolve) holds such a record to
     /// the removal of rows that had expired at its time. Its request is opened only where every write has a sweep's form.

@@ -307,15 +307,6 @@ pub open spec fn drop_writer_of(named: u64, current: u64, suspended: Option<u64>
     suspended == Some(named) || (barred && named == current)
 }
 
-/// `dropFence`: a decision that read a list of holds carries the fence of the suspension that stands, and reaches it where the
-/// holds were read in the dropped database. Only over a head that nothing can suspend may it carry none.
-pub open spec fn drop_fence_of(told: Option<u64>, fence: Option<u64>, barred: bool) -> bool {
-    match told {
-        Some(told) => fence == Some(told),
-        None => barred,
-    }
-}
-
 /// `suspendWriter`: an epoch is frozen unless a resume retired it or no writer has had it yet.
 pub open spec fn suspend_writer_of(named: u64, current: u64, retired: u64) -> SuspendWriter {
     if named <= retired {
@@ -327,56 +318,12 @@ pub open spec fn suspend_writer_of(named: u64, current: u64, retired: u64) -> Su
     }
 }
 
-/// `originalDroppedFirst`: the parent founded the family, was itself forked from nothing, and was dropped over a frozen writer
-/// under the same statement as the branch.
-pub open spec fn original_dropped_first_of(parent: u128, founder: u128, ruling: StatementDigest, original: DroppedOriginal) -> bool {
-    &&& original.database == parent
-    &&& founder == parent
-    &&& original.founder == Some(parent)
-    &&& original.parent is None
-    &&& original.writer_epoch is Some
-    &&& original.fence is Some
-    &&& ruling == original.ruling
-}
-
-/// `laterHolds`: an order that ends a branch is judged only as that. It must name this database and the parent it was
-/// forked from. Every other order must name a writer epoch, and is final for a founder without a parent, or for a branch
-/// whose original was dropped first ([`original_dropped_first_of`]). A decision about another database settles nothing.
-pub open spec fn later_holds_of(origin: HoldOrigin) -> LaterHolds {
-    if origin.listed { listed_holds_of(origin) } else { LaterHolds::Possible }
-}
-
-/// [`later_holds_of`] for a decision that was taken for this database.
-pub open spec fn listed_holds_of(origin: HoldOrigin) -> LaterHolds {
-    match (origin.ended, origin.parent, origin.founder, origin.writer_epoch) {
-        (Some(ended), Some(parent), _, _) => if ended.branch == origin.database && ended.original == parent {
-            LaterHolds::BranchEndedFirst
-        } else {
-            LaterHolds::Possible
-        },
-        (None, None, Some(founder), Some(_)) => if founder == origin.database {
-            LaterHolds::ClosedBeforeOrder
-        } else {
-            LaterHolds::Possible
-        },
-        (None, Some(parent), Some(founder), Some(_)) => match (origin.ruling, origin.original) {
-            (Some(ruling), Some(original)) => if original_dropped_first_of(parent, founder, ruling, original) {
-                LaterHolds::OriginalDroppedFirst
-            } else {
-                LaterHolds::Possible
-            },
-            _ => LaterHolds::Possible,
-        },
-        _ => LaterHolds::Possible,
-    }
-}
-
-/// `unreadStep`: only a drop is ever excused from coverage, and only while no hold applies and
+/// `unreadStep`: only a drop is ever excused from coverage, and only with a selected order and closed masking mark and
 /// the living readers of the family are known. What an outage could hide from them or from the incident must be accounted for.
 /// The incident is recorded before anything is excused.
 pub open spec fn unread_of<H, S>(facts: DisposalFacts<H, S>) -> UnreadStep {
-    if !(facts.ending is Dropped) || !facts.unread.no_hold
-        || !facts.unread.hold_current || facts.unread.readers is Unknown || !facts.unread.accounted
+    if !(facts.ending is Dropped) || !facts.unread.selected
+        || !facts.unread.mark_closed || facts.unread.readers is Unknown || !facts.unread.accounted
     {
         UnreadStep::Keep
     } else if facts.unread.recorded {
@@ -1165,172 +1112,13 @@ pub struct UnreadFacts {
     /// The incident naming the uncovered range is durable. If part of the range can never be read, so is the flag of every
     /// living reader.
     pub recorded: bool,
-    /// The drop's order carried a decision that no legal hold applies, and the masking mark is closed.
-    pub no_hold: bool,
-    /// No hold acknowledged after that decision was read can cover the database ([`later_holds_step`]).
-    pub hold_current: bool,
+    pub selected: bool,
+    pub mark_closed: bool,
     pub readers: FamilyReaders,
     /// Each uncovered generation that was asked about was read whole and owes no erase, is proven unreadable for good, or was
     /// never this log's. With a living reader all of them are asked about. Without one only those of the last segment are, which
     /// this pass could have certified, and one that still opens is not accounted for.
     pub accounted: bool,
-}
-
-/// Whether a legal hold acknowledged after the decision that a drop's order carries can cover the dropped database.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum LaterHolds {
-    /// It can, or nothing is known.
-    Possible,
-    /// The database is an original, and its order names a writer epoch. The premise is about the owner of the holds, and
-    /// nothing here checks it. The read saw every hold committed before it that covers the dropped database. No hold that
-    /// covers that database can be committed after the read, unless no attempt of this drop order is ever sent. Bijection
-    /// meets it with a frozen writer when an installation retires, and with the closing record for the members of a lost
-    /// ledger's lineage. The epoch does not show the premise, but a frozen writer needs it: `drop_selected` refuses the drop
-    /// if that writer was resumed or replaced ([`drop_writer_step`]). Every order must name one, and one without it would
-    /// arrive also after a live writer committed a hold.
-    ClosedBeforeOrder,
-    /// The database is a branch, and its original recorded the end of the branch before the drop was ordered. A hold placed
-    /// after that record does not cover the branch, and one placed before it stops the record. This excuses the wait for
-    /// later holds, so the drop is safe only if Bijection's recorded end is: it states that as its law `BranchEnd.order`.
-    BranchEndedFirst,
-    /// The database is a branch, and the original it was forked from was dropped under the same statement of its owner over a frozen
-    /// writer. RTDB's own records show that drop, and nothing can commit in the original after it. The rest is a premise about
-    /// the owner of the holds, and nothing here checks it. It places a hold only by a commit of the original and refuses one in
-    /// a branch and in what continues a lost branch, whose holds are copies of the original's. It decided after it froze the
-    /// original, over the whole list of holds there. No copy of the original in another cell takes a hold that covers this branch.
-    /// A database that takes holds of its own can be forked like a branch: Bijection's Copy is the original of another
-    /// installation. The same statement tells them apart ([`StatementDigest`]), because a Copy is decided about by itself.
-    OriginalDroppedFirst,
-    /// The disposal was admitted under one of the three answers above, and is not judged again.
-    SettledAtAdmission,
-}
-
-/// The branch that a drop's order says had ended, and the database that recorded the end.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct EndedBranch {
-    pub branch: u128,
-    pub original: u128,
-}
-
-/// The two halves of the digest of the owner's statement that an order rests on. The orders of an original and of its branches
-/// carry one statement, so equal digests mean one owner and one decision. What it says is the owner's, and nothing here reads it.
-/// The fence is no part of it: each database has a suspension of its own.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct StatementDigest {
-    pub high: u128,
-    pub low: u128,
-}
-
-/// The recorded drop of the database that a branch was forked from, and where that database comes from.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct DroppedOriginal {
-    pub database: u128,
-    /// As in [`HoldOrigin`]. The original founded its own family.
-    pub founder: Option<u128>,
-    pub parent: Option<u128>,
-    pub ruling: StatementDigest,
-    /// The writer epoch that its order named, and the fence of the suspension that its decision was taken over. A quarantined
-    /// database has no suspension, and then nothing says that its writer was frozen.
-    pub writer_epoch: Option<u64>,
-    pub fence: Option<u64>,
-}
-
-/// Where a dropped database comes from, by RTDB's own records, and the branch that its order says had ended.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct HoldOrigin {
-    pub database: u128,
-    /// The founder of its family that its birth record names. `None` if the record is missing or unreadable.
-    pub founder: Option<u128>,
-    /// The database that its lineage says its line was forked from. The successor of a declared loss continues the line of the
-    /// lost database.
-    pub parent: Option<u128>,
-    pub ended: Option<EndedBranch>,
-    /// The writer epoch that the order names. The drop was refused if it had moved ([`drop_writer_step`]).
-    pub writer_epoch: Option<u64>,
-    pub ruling: Option<StatementDigest>,
-    /// The drop of `parent`. `None` if that database was not dropped, or if anything about it cannot be read.
-    pub original: Option<DroppedOriginal>,
-    /// RTDB's lineage shows that this database is the one that the owner of the holds listed for the decision, or continues it
-    /// after declared losses. `false` if the lineage cannot be read or the order lists nothing.
-    pub listed: bool,
-}
-
-/// Whether the drop of `original` settles that no hold can follow the order of a branch of `parent`. A branch of a branch, of the
-/// successor of a lost original or of an imported family does not have the founder of its family as its parent.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == original_dropped_first_of(parent, founder, ruling, *original),
-))]
-pub fn original_dropped_first(parent: u128, founder: u128, ruling: StatementDigest, original: &DroppedOriginal) -> bool {
-    if original.database != parent {
-        return false;
-    }
-    if founder != parent {
-        return false;
-    }
-    let own = match original.founder {
-        Some(own) => own == parent,
-        None => false,
-    };
-    if !own {
-        return false;
-    }
-    if matches!(original.parent, Some(_)) {
-        return false;
-    }
-    if matches!(original.writer_epoch, None) {
-        return false;
-    }
-    if matches!(original.fence, None) {
-        return false;
-    }
-    ruling.high == original.ruling.high && ruling.low == original.ruling.low
-}
-
-/// The one decision that the statement of a drop's order is still true. A missing answer means that it may not be.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == later_holds_of(*origin),
-))]
-pub fn later_holds_step(origin: &HoldOrigin) -> LaterHolds {
-    if !origin.listed {
-        return LaterHolds::Possible;
-    }
-    match (origin.ended, origin.parent, origin.founder, origin.writer_epoch) {
-        (Some(ended), Some(parent), _, _) => {
-            if ended.branch == origin.database && ended.original == parent {
-                LaterHolds::BranchEndedFirst
-            } else {
-                LaterHolds::Possible
-            }
-        }
-        (None, None, Some(founder), Some(_)) => {
-            if founder == origin.database {
-                LaterHolds::ClosedBeforeOrder
-            } else {
-                LaterHolds::Possible
-            }
-        }
-        (None, Some(parent), Some(founder), Some(_)) => match (origin.ruling, origin.original) {
-            (Some(ruling), Some(original)) => {
-                if original_dropped_first(parent, founder, ruling, &original) {
-                    LaterHolds::OriginalDroppedFirst
-                } else {
-                    LaterHolds::Possible
-                }
-            }
-            _ => LaterHolds::Possible,
-        },
-        _ => LaterHolds::Possible,
-    }
 }
 
 /// Whether the writer epoch that a drop's order names is still the last one that could commit. `current` is the epoch of the
@@ -1349,24 +1137,6 @@ pub fn drop_writer_step(named: u64, current: u64, suspended: Option<u64>, barred
     }
     match suspended {
         Some(epoch) => epoch == named,
-        None => false,
-    }
-}
-
-/// Whether the statement of a drop's order was made over the suspension that stands. `told` is the fence that the statement
-/// carries, and `fence` the one that the suspension keeps, also over erases.
-///
-/// The epoch alone lets a statement from an earlier suspension through, if its order names the new epoch. An issuer that
-/// decides first and copies the fence afterwards still passes: only who may order a drop stops that one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == drop_fence_of(told, fence, barred),
-))]
-pub fn drop_fence_step(told: Option<u64>, fence: Option<u64>, barred: bool) -> bool {
-    let Some(told) = told else {
-        return barred;
-    };
-    match fence {
-        Some(fence) => fence == told,
         None => false,
     }
 }
@@ -1418,10 +1188,10 @@ pub fn unread_step<H, S>(facts: &DisposalFacts<H, S>) -> UnreadStep {
     if !matches!(facts.ending, EndingStep::Dropped) {
         return UnreadStep::Keep;
     }
-    if !facts.unread.no_hold {
+    if !facts.unread.selected {
         return UnreadStep::Keep;
     }
-    if !facts.unread.hold_current {
+    if !facts.unread.mark_closed {
         return UnreadStep::Keep;
     }
     if matches!(facts.unread.readers, FamilyReaders::Unknown) {
@@ -1596,12 +1366,12 @@ mod tests {
             lineage_holds: false,
             inventory_empty: false,
             issued_instance: false,
-            unread: UnreadFacts { recorded: false, no_hold: false, hold_current: false, readers: FamilyReaders::Unknown, accounted: false },
+            unread: UnreadFacts { recorded: false, selected: false, mark_closed: false, readers: FamilyReaders::Unknown, accounted: false },
         }
     }
 
     const EXCUSED: UnreadFacts =
-        UnreadFacts { recorded: true, no_hold: true, hold_current: true, readers: FamilyReaders::Living, accounted: true };
+        UnreadFacts { recorded: true, selected: true, mark_closed: true, readers: FamilyReaders::Living, accounted: true };
 
     #[test]
     fn a_drop_names_the_writer_that_the_suspension_froze() {
@@ -1616,17 +1386,6 @@ mod tests {
     }
 
     #[test]
-    fn a_statement_belongs_to_the_suspension_that_stands() {
-        assert!(drop_fence_step(Some(40), Some(40), false));
-        assert!(!drop_fence_step(Some(30), Some(40), false), "it was resumed since, and its owner can be obliged since");
-        assert!(!drop_fence_step(None, Some(40), false), "the statement says nothing about a suspension");
-        assert!(!drop_fence_step(Some(40), None, false), "no suspension stands");
-        assert!(drop_fence_step(None, None, true), "nothing can suspend a quarantined head");
-        assert!(drop_fence_step(Some(40), Some(40), true), "it was quarantined while suspended");
-        assert!(!drop_fence_step(Some(30), Some(40), true));
-    }
-
-    #[test]
     fn a_suspension_names_any_writer_that_no_resume_retired() {
         assert_eq!(suspend_writer_step(4, 4, 0), SuspendWriter::Frozen);
         assert_eq!(suspend_writer_step(4, 9, 3), SuspendWriter::Frozen, "it was parked and woken since");
@@ -1636,72 +1395,14 @@ mod tests {
     }
 
     #[test]
-    fn an_order_stays_true_only_for_an_original_or_for_the_branch_whose_end_it_names() {
-        let original = HoldOrigin { database: 1, founder: Some(1), parent: None, ended: None, writer_epoch: Some(3), ruling: None, original: None, listed: true };
-        assert_eq!(later_holds_step(&original), LaterHolds::ClosedBeforeOrder);
-        assert_eq!(later_holds_step(&HoldOrigin { writer_epoch: None, ..original }), LaterHolds::Possible,
-            "the live writer can commit a hold before an order that names no writer arrives");
-        assert_eq!(later_holds_step(&HoldOrigin { founder: None, ..original }), LaterHolds::Possible, "no birth record");
-        assert_eq!(later_holds_step(&HoldOrigin { listed: false, ..original }), LaterHolds::Possible, "the decision was taken for another database");
-        assert_eq!(later_holds_step(&HoldOrigin { founder: Some(9), ..original }), LaterHolds::Possible, "another founder");
-        assert_eq!(later_holds_step(&HoldOrigin { ended: Some(EndedBranch { branch: 1, original: 1 }), ..original }), LaterHolds::Possible,
-            "an original has no parent that could record its end");
-
-        let branch = HoldOrigin { database: 2, founder: Some(1), parent: Some(1), ended: None, writer_epoch: Some(3), ruling: None, original: None, listed: true };
-        let ended = |branch, original| Some(EndedBranch { branch, original });
-        assert_eq!(later_holds_step(&branch), LaterHolds::Possible, "a hold can follow the order of a branch");
-        assert_eq!(later_holds_step(&HoldOrigin { ended: ended(2, 1), ..branch }), LaterHolds::BranchEndedFirst);
-        assert_eq!(later_holds_step(&HoldOrigin { ended: ended(2, 1), writer_epoch: None, ..branch }), LaterHolds::BranchEndedFirst,
-            "the end was recorded in another database, so the branch's own writer does not matter");
-        assert_eq!(later_holds_step(&HoldOrigin { ended: ended(3, 1), ..branch }), LaterHolds::Possible, "the end of a sibling");
-        assert_eq!(later_holds_step(&HoldOrigin { ended: ended(2, 9), ..branch }), LaterHolds::Possible, "not recorded in its parent");
-        assert_eq!(later_holds_step(&HoldOrigin { parent: None, ended: ended(2, 1), ..branch }), LaterHolds::Possible, "no known parent");
-    }
-
-    #[test]
-    fn the_drop_of_its_original_settles_a_branch_only_under_the_same_statement_and_a_frozen_writer() {
-        let stated = StatementDigest { high: 6, low: 9 };
-        let dropped = DroppedOriginal { database: 1, founder: Some(1), parent: None, ruling: stated, writer_epoch: Some(3), fence: Some(7) };
-        let branch = HoldOrigin {
-            database: 2, founder: Some(1), parent: Some(1), ended: None, writer_epoch: Some(4), ruling: Some(stated), original: Some(dropped),
-            listed: true,
-        };
-        assert_eq!(later_holds_step(&branch), LaterHolds::OriginalDroppedFirst);
-        let under = |own, original| HoldOrigin { ruling: Some(own), original: Some(DroppedOriginal { ruling: original, ..dropped }), ..branch };
-        for (own, why) in [
-            (StatementDigest { high: 6, low: 8 }, "a Copy is decided about by itself"),
-            (StatementDigest { high: 5, low: 9 }, "a Copy is decided about by itself"),
-        ] {
-            assert_eq!(later_holds_step(&under(own, stated)), LaterHolds::Possible, "{why}");
-        }
-        for (original, why) in [
-            (DroppedOriginal { database: 9, ..dropped }, "the drop of another database"),
-            (DroppedOriginal { founder: Some(9), ..dropped }, "a parent that another database founded"),
-            (DroppedOriginal { founder: None, ..dropped }, "a parent without a readable birth record"),
-            (DroppedOriginal { parent: Some(9), ..dropped }, "a parent that is a branch itself"),
-            (DroppedOriginal { writer_epoch: None, ..dropped }, "an order that names no writer"),
-            (DroppedOriginal { fence: None, ..dropped }, "a quarantined parent"),
-        ] {
-            assert_eq!(later_holds_step(&HoldOrigin { original: Some(original), ..branch }), LaterHolds::Possible, "{why}");
-        }
-        assert_eq!(later_holds_step(&HoldOrigin { original: None, ..branch }), LaterHolds::Possible, "the parent was not dropped");
-        assert_eq!(later_holds_step(&HoldOrigin { ruling: None, ..branch }), LaterHolds::Possible, "the branch has no such decision");
-        assert_eq!(later_holds_step(&HoldOrigin { founder: Some(9), ..branch }), LaterHolds::Possible, "a branch of another family");
-        assert_eq!(later_holds_step(&HoldOrigin { founder: None, ..branch }), LaterHolds::Possible, "no birth record");
-        assert_eq!(later_holds_step(&HoldOrigin { writer_epoch: None, ..branch }), LaterHolds::Possible, "its order names no writer");
-        let ended = Some(EndedBranch { branch: 3, original: 1 });
-        assert_eq!(later_holds_step(&HoldOrigin { ended, ..branch }), LaterHolds::Possible, "an order that names an end is judged as that");
-    }
-
-    #[test]
     fn an_uncovered_drop_retires_only_once_every_condition_of_its_exemption_holds() {
         let uncovered = DisposalFacts { coverage_known: false, unread: EXCUSED, ..facts(EndingStep::Dropped) };
         assert!(matches!(disposal_step(uncovered), Disposal::Retire { .. }));
         fn step(unread: UnreadFacts) -> Disposal<i64, u8> {
             disposal_step(DisposalFacts { coverage_known: false, unread, ..facts(EndingStep::Dropped) })
         }
-        assert_eq!(step(UnreadFacts { no_hold: false, ..EXCUSED }), Disposal::AwaitCoverage);
-        assert_eq!(step(UnreadFacts { hold_current: false, ..EXCUSED }), Disposal::AwaitCoverage, "a hold placed after the order");
+        assert_eq!(step(UnreadFacts { selected: false, ..EXCUSED }), Disposal::AwaitCoverage);
+        assert_eq!(step(UnreadFacts { mark_closed: false, ..EXCUSED }), Disposal::AwaitCoverage, "the masking mark is open");
         assert_eq!(step(UnreadFacts { recorded: false, ..EXCUSED }), Disposal::RecordUnread);
         assert_eq!(step(UnreadFacts { accounted: false, ..EXCUSED }), Disposal::AwaitCoverage);
         assert_eq!(step(UnreadFacts { readers: FamilyReaders::Unknown, ..EXCUSED }), Disposal::AwaitCoverage);

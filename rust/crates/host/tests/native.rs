@@ -675,7 +675,7 @@ async fn bitemporal_sql_matches_ordered_history_through_flush_compaction_and_res
                     RowEffect::Put { table, rows: vec![placed::row(document, valid)], if_absent: false }
                 }
                 Mutation::Delete => RowEffect::Delete { table, ids, valid },
-                Mutation::Erase => RowEffect::Erase { table, ids, permit_digest: None },
+                Mutation::Erase => RowEffect::Erase { table, ids },
             }
         }
     }

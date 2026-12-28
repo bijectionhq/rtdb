@@ -17,7 +17,7 @@ pub(crate) struct CellMembers {
 /// A pool that joins meanwhile is not read: the answer then says that the list of pools did not settle.
 pub(crate) async fn read(dialer: &OperatorDialer, control: &str) -> Result<CellMembers> {
     use rtdb_cli::cli_step::{MembersSettlement, members_pool_matches, members_settlement};
-    let ask = |pool| dialer.request_admin(control, Request::Members { pool });
+    let ask = |pool| dialer.execute_operator(control, Request::Members { pool });
     let Reply::MemberPools { cell, pools: listed } = ask(None).await? else { return Err(unexpected()) };
     let mut pools = Vec::with_capacity(listed.len());
     for pool in &listed {

@@ -1007,7 +1007,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
         erase_seal::{SealPoint, activation_for_test},
         recovery::{RegionalFamilyRead, check_recovery_image_for_test, family_state::{FamilyHeads, RegionalMedium}, witness::{RecoveryWitness, WitnessTime, memory::MemoryWitnessTable}},
     };
-    use rtdb_typed_model::submit::{EraseUnits, Evidence, Mutation, Submit};
+    use rtdb_typed_model::submit::{EraseScope, Evidence, Mutation, Submit};
     use rtdb_storage_encoding::{coord::{DatabaseId, LogId, WriterEpoch}, key_id::KeyId};
 
     let (source_cell, _, _) = source().await;
@@ -1037,7 +1037,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     source_cell.reach(issuer.head().cut().system_time.0.max(0) + 1);
     let receipt = issuer.writes().adapter_submit(epoch, [4; 32], Submit {
         blinding: None, database_id: log.bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![],
-        ops: vec![Mutation::Erase(EraseUnits { units: raw_units.into(), permit: [7; 32], requested_at: None })],
+        ops: vec![Mutation::Erase(EraseScope { scope_keys: raw_units.into() })],
         within: None,
     }, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
@@ -1122,7 +1122,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
 /// root that covers the erase changes nothing, because the image names it as open.
 #[tokio::test]
 async fn an_image_whose_newest_erase_the_family_head_does_not_hold_bears_no_replacement() {
-    use rtdb_typed_model::submit::{EraseUnits, Evidence, Mutation, Submit};
+    use rtdb_typed_model::submit::{EraseScope, Evidence, Mutation, Submit};
     use rtdb_storage_encoding::{coord::{DatabaseId, LogId}, key_id::KeyId};
 
     let (source_cell, _, _) = source().await;
@@ -1134,7 +1134,7 @@ async fn an_image_whose_newest_erase_the_family_head_does_not_hold_bears_no_repl
     let receipt = issuer.writes().adapter_submit(epoch, [4; 32], Submit {
         blinding: None, database_id: LogId::of(DatabaseId::from(DATABASE)).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![],
-        ops: vec![Mutation::Erase(EraseUnits { units: raw.into(), permit: [7; 32], requested_at: None })],
+        ops: vec![Mutation::Erase(EraseScope { scope_keys: raw.into() })],
         within: None,
     }, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
@@ -1602,7 +1602,7 @@ async fn an_erase_of_a_lost_replacement_reaches_every_unflushed_successor_and_it
         cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
         let mut lost = cell.writer(REPLACEMENT, 1).await;
         if erased {
-            let erase = RowEffect::Erase { table: docs(), ids: vec![EntityId::Integer(1)], permit_digest: None };
+            let erase = RowEffect::Erase { table: docs(), ids: vec![EntityId::Integer(1)] };
             cell.erase(&mut lost, &GuardedWrite { then: Effects::from(erase), ..put(4, 1, "") }).await.unwrap();
         }
         drop(lost);
@@ -1721,7 +1721,7 @@ async fn a_replacement_whose_birth_root_retired_enters_its_erases_and_opens_agai
     writer.apply_transaction(&put(4, 4, "own")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     cell.lose(rtdb_fold_persisted::durable_roots::birth_object_path(REPLACEMENT).unwrap().key()).await;
-    let erase = RowEffect::Erase { table: docs(), ids: vec![EntityId::Integer(1)], permit_digest: None };
+    let erase = RowEffect::Erase { table: docs(), ids: vec![EntityId::Integer(1)] };
     cell.erase(&mut writer, &GuardedWrite { then: Effects::from(erase), ..put(5, 1, "") }).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     drop(writer);

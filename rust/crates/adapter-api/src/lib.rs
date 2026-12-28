@@ -139,10 +139,6 @@ pub mod v1 {
         use rtdb_wire::told::field::Refused;
         use rtdb_storage_encoding::reach::{Reach, limit_of, reach};
 
-        listed! {
-            EraseUnits { units }, "erase.listed";
-        }
-
         impl super::TransactRequest {
             /// The sender states this count after adding the last guard.
             pub fn held_conditions(&self) -> u64 { crate::message_step::guard_count(&self.guards) }
@@ -321,7 +317,6 @@ pub mod carried;
 pub mod client;
 #[cfg(feature = "grpc")]
 pub mod rpc;
-pub mod disposal;
 pub mod evidence;
 pub mod founder;
 pub mod status;

@@ -79,7 +79,7 @@ impl Fixture {
         self.transact(vec![RowEffect::Delete { table: TableRef::new("public", table), ids: ids.into_iter().map(entity_id).collect(), valid: None }]).await;
     }
     async fn erase(&self, table: &str, ids: Vec<Value>) {
-        self.transact(vec![RowEffect::Erase { table: TableRef::new("public", table), ids: ids.into_iter().map(entity_id).collect(), permit_digest: None }]).await;
+        self.transact(vec![RowEffect::Erase { table: TableRef::new("public", table), ids: ids.into_iter().map(entity_id).collect() }]).await;
     }
     async fn flush(&self) {
         self.placed.flush("rtdb").await;

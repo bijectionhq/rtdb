@@ -43,7 +43,7 @@ fn kind_of(change: Change) -> crate::unexplained::Kind {
 }
 
 type Removals<'a> = BTreeMap<(&'a TableName, Vec<u8>), Vec<&'a adapter::Mutation>>;
-type Erases<'a> = BTreeMap<[u8; 32], BTreeMap<&'a [u8], Vec<&'a adapter::EraseUnits>>>;
+type Erases<'a> = BTreeMap<&'a [u8], Vec<&'a adapter::EraseScope>>;
 
 fn removals_of(ops: &[adapter::Mutation]) -> Removals<'_> {
     let mut removals = Removals::new();
@@ -59,8 +59,7 @@ fn erases_of(ops: &[adapter::Mutation]) -> Erases<'_> {
     let mut erases = Erases::new();
     for op in ops {
         if let adapter::Mutation::Erase(erase) = op {
-            let named = erases.entry(erase.permit).or_default();
-            for unit in &erase.units { named.entry(unit.as_slice()).or_default().push(erase); }
+            for unit in &erase.scope_keys { erases.entry(unit.as_slice()).or_default().push(erase); }
         }
     }
     erases
@@ -72,7 +71,7 @@ struct Asked<'a> {
     /// The deletes and retracts, by the row that each names.
     removals: Removals<'a>,
     dropped: BTreeSet<&'a TableName>,
-    /// The erases by their permit and by each unit that they name, since an erase writes any number of rows.
+    /// The erases by each unit that they name, since an erase writes any number of rows.
     erases: Erases<'a>,
 }
 
@@ -120,10 +119,9 @@ impl<'a> Asked<'a> {
         self.removals.get(&(table, key.to_vec())).into_iter().flatten().copied()
     }
 
-    fn erases(&self, permit: &[u8; 32], units: &BTreeSet<Vec<u8>>) -> bool {
-        let Some(named) = self.erases.get(permit) else { return false };
+    fn erases(&self, units: &BTreeSet<Vec<u8>>) -> bool {
         // One erase names every unit of the write, so each erase that names the first of them is asked.
-        units.first().is_none_or(|unit| named.get(unit.as_slice()).into_iter().flatten().any(|erase| units.is_subset(&erase.units)))
+        units.first().is_some_and(|unit| self.erases.get(unit.as_slice()).into_iter().flatten().any(|erase| units.is_subset(&erase.scope_keys)))
     }
 }
 
@@ -755,7 +753,7 @@ fn asks_of<'w>(write: &'w adapter::Write, asked: &Asked<'_>, ended: &Ended<'w>, 
         }
         adapter::Write::Put { table, row } => (asked.puts(table, row.key()), row.units.is_empty()),
         adapter::Write::Drop(table) => (Asks { table: asked.drops(table), ..Asks::default() }, true),
-        adapter::Write::Erase { permit, units, .. } => (Asks { units: asked.erases(permit, units), ..Asks::default() }, units.is_empty()),
+        adapter::Write::Erase { units, .. } => (Asks { units: asked.erases(units), ..Asks::default() }, units.is_empty()),
         adapter::Write::Delete { table, key, valid, units } =>
             (Asks { row: asked.ends(table, key, units, valid, time), ..Asks::default() }, units.is_empty()),
         adapter::Write::Define { .. } | adapter::Write::InstantSeries(_) | adapter::Write::EndExpiries { .. }
@@ -1051,13 +1049,12 @@ mod tests {
         let other = TableName::new("app", "orders").unwrap();
         let key = |id: &[u8]| rtdb_storage_encoding::row_key::row_key(b"place", id);
         let none = BTreeSet::new();
-        let erase = || Mutation::Erase(adapter::EraseUnits {
-            units: [b"unit".to_vec()].into(), permit: [7; 32], requested_at: None,
-        });
+        let erase = || Mutation::Erase(adapter::EraseScope { scope_keys: [b"unit".to_vec()].into() });
         let ops = [
             Mutation::Delete { table: table.clone(), place: b"place".to_vec(), id: b"one".to_vec(), units: BTreeSet::new() },
             Mutation::DropTable { table: other.clone(), permit: [7; 32] },
             erase(),
+            Mutation::Erase(adapter::EraseScope { scope_keys: [b"other".to_vec()].into() }),
         ];
         let asked = Asked::by(&ops);
         let unasked = Asks::default();
@@ -1067,8 +1064,9 @@ mod tests {
         assert!(!names(Change::Put, unasked) && !names(Change::Erase, Asks { row: true, ..unasked }));
         assert!(asked.deletes(&table, &key(b"one"), &none) && !asked.deletes(&table, &key(b"two"), &none));
         assert!(asked.drops(&other) && !asked.drops(&table));
-        assert!(asked.erases(&[7; 32], &[b"unit".to_vec()].into()));
-        assert!(!asked.erases(&[8; 32], &[b"unit".to_vec()].into()) && !asked.erases(&[7; 32], &[b"else".to_vec()].into()));
+        assert!(asked.erases(&[b"unit".to_vec()].into()));
+        assert!(!asked.erases(&[b"unit".to_vec(), b"other".to_vec()].into()));
+        assert!(!asked.erases(&BTreeSet::new()) && !asked.erases(&[b"else".to_vec()].into()));
 
         let bounds = rtdb_typed_model::bound::bounds_table().table;
         for change in [Change::Put, Change::Erase, Change::Drop, Change::RemoveFromCommit] {

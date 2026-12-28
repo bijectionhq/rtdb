@@ -2194,7 +2194,7 @@ fn rejected_erase_after_a_catalog_step_keeps_the_predecessor_and_notice() -> Res
         vec![(TableRef::new("public", "docs"), rtdb_storage_encoding::id::Iid([1; 16]), 0)]);
     let mut edits = vec![(Position(1), CatalogEvent::Advance)];
     edits.extend(events.into_iter().map(|event| (Position(2), event)));
-    let notice = notice.map(|rows| rows.due(Timestamp(60), None));
+    let notice = notice.map(|rows| rows.due(Timestamp(60)));
     let mut owed = state.owed.clone();
     fold_owed(&mut owed, state.head.meta.newest_own_erase(), notice)?;
     assert!(state.install_head(records(), next.clone(), edits, owed).is_err());
@@ -2310,7 +2310,7 @@ fn finish_owed_notice(
     let owed = attach_family_erasure_units(owed, effects, at, t_e, part_of);
     let rows_owed = effects.iter().any(|effect| matches!(effect, Effect::RowsOwed { .. }));
     let Some(rows) = owed else { return Ok(None) };
-    let notice = rows.due(tx.receipt.erasure.ok_or_else(invalid_record)?, tx.erase_requested()?)
+    let notice = rows.due(tx.receipt.erasure.ok_or_else(invalid_record)?)
         .in_parts(rows_owed, part_of)
         .with_kept_totals(kept_totals_from_effects(after, effects));
     attach_notice_metadata(notice, tx, effects, at, keys).map(Some)

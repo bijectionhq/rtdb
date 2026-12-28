@@ -5,35 +5,10 @@ package rtdb.v1.tables;
 import "v1/outcome.proto";
 import "v1/types.proto";
 
-// Erase every row version carrying any of units, in every typed table, in all
-// history and in every database forked from this one. A reached row whose
-// versions do not all carry an erased unit keeps its visible versions that
-// carry none.
-// A version from before the row carried the unit is not reached: it stays in
-// the history, readable at its own time.
-message EraseUnits {
-  // The names of the units. A name must not be guessable: no e-mail address and
-  // no phone number, nor a plain digest of one (see _units of a typed row).
-  // The labels of the erased rows stay stored: they decide which readers are
-  // told of the erase.
-  repeated bytes units = 1;
-  // 32 bytes. Stored in the erase record for audit; RTDB does not judge it.
-  bytes permit_digest = 2;
-  reserved 3, 4, 6;
-  // When the erasure was asked for. The legal deadline runs from the earlier
-  // of this time and the commit, so an erase that was asked for too long ago is
-  // late when it commits. RTDB takes the caller's word for it. A time after the commit is refused.
-  // One batch has one deadline: the earliest time of its erases counts.
-  optional sint64 requested_micros = 5;
-  // How many entries units has. Required, zero too: a list that got lost would read as
-  // an empty one, and the erase would leave a subject in place unsaid.
-  optional uint64 listed = 7;
-}
-
+// Erase every version carrying any of these opaque keys throughout the fork family.
+// Submit at the root with a nonempty scope. The transaction key identifies a retry.
 message EraseScope {
-  Table table = 1;
-  // The union of these half-open ranges in this table.
-  repeated ByteRange ranges = 2;
+  repeated bytes scope_keys = 1;
 }
 
 message Floor {

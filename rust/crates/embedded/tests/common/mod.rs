@@ -6,7 +6,7 @@ use bijection_effects::{WallClock, WallTime};
 use super::EmbeddedConfig;
 use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-    submit::{EraseUnits, Instant, Mutation, PutRow, Submit, Term},
+    submit::{EraseScope, Instant, Mutation, PutRow, Submit, Term},
 };
 use {rtdb_storage_encoding::{coord::{DatabaseId, LogId}, hash::Digest}, rtdb_domain::{retry_identity::RetryIdentity}};
 
@@ -76,7 +76,7 @@ pub fn put_of(id: u8, text: &str, unit: &[u8]) -> Mutation {
 }
 
 pub fn erase(unit: &[u8]) -> Mutation {
-    Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [1; 32], requested_at: None })
+    Mutation::Erase(EraseScope { scope_keys: [unit.to_vec()].into() })
 }
 
 pub fn request(tag: u8, ops: Vec<Mutation>) -> Submit {

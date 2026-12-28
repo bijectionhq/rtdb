@@ -24,9 +24,9 @@ service Admin {
   // a database under another name or one that ended. An interrupted call with a database id is repeated as it was, for
   // 7 days. One without an id is ordered again; if the name is then taken, an earlier call made the database.
   rpc CreateDatabase(CreateDatabaseRequest) returns (NamedDatabase);
-  // Afterwards the name serves nothing, and disposal deletes what no live root reaches. A retry answers the same
-  // ErasureProof for 24 hours; after that, a deleted database is refused NOT_FOUND. Only a principal the host's
-  // database administration grant admits may delete. Independent forks retain their snapshots.
+  // End exactly the named database at the revision read by DatabaseStatus.
+  // A retry while the selected record stands returns the same opaque proof.
+  // Requires database administration and erasure grants. Independent forks retain their snapshots.
   rpc DeleteDatabase(DeleteDatabaseRequest) returns (ErasureProof);
   // Branches a database at one of its versions, under a name and an id of its own. The child inherits every row, the
   // audience and the birth statement of its parent. The parent goes on unchanged.
@@ -38,8 +38,8 @@ service Admin {
   // request again: it goes on where the last attempt stopped, or answers what that one came to.
   // Refused Suspended while a suspension of another order stands, which is left as it is.
   rpc RestoreDatabase(RestoreDatabaseRequest) returns (RestoredDatabase);
-  // Stops every commit but an erase until a resume or a delete. Reads go on. The answer names what a ResumeDatabase and the
-  // statement of a DeleteDatabase are ordered over. A RestoreDatabase needs no suspension.
+  // Stops every commit but an erase until a resume or a delete. Reads go on. The answer names the suspension
+  // that ResumeDatabase can lift. A RestoreDatabase needs no suspension.
   // Refused Suspended while another suspension stands.
   rpc SuspendDatabase(SuspendDatabaseRequest) returns (Suspension);
   // Lifts exactly the suspension that the request names, and resumes writes at the head.

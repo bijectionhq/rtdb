@@ -6,10 +6,10 @@
 
 use rtdb_adapter_server::unary_route;
 use crate::verbs;
-use prost::Message;
 
 pub mod root_admin;
 mod operator;
+mod commands;
 mod region_admin;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admin_step;
@@ -73,9 +73,6 @@ impl AdminService {
         let realm = lifecycle.realm().map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
         let actor = principal.stable_actor(&realm).ok_or_else(deny)?;
         authority.authorize(&actor, action).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
-        if let DatabaseAdminAction::Delete { name } = action {
-            principal.require_erasure(name).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
-        }
         Ok((lifecycle, actor))
     }
 
@@ -111,8 +108,13 @@ impl AdminService {
         let before = |status| WriteStatus::before(Verb::DeleteDatabase, status);
         let admitted = Admitted::of(&request).map_err(before)?;
         let request = request.into_inner();
-        let (lifecycle, actor) = self.admit(&admitted, DatabaseAdminAction::Delete { name: &request.name }).map_err(before)?;
-        let proof = admitted.cancellation().run_until_cancelled(lifecycle.delete_database(request, &actor)).await;
+        let database = rtdb_cell_registers::records::Db(uuid::Uuid::from_bytes(database_id(&request.database_id).map_err(before)?));
+        let (lifecycle, actor) = self.admit(&admitted, DatabaseAdminAction::Delete { database }).map_err(before)?;
+        let version = request.expected_version.ok_or_else(|| before(rtdb_adapter_api::status::invalid_request_status("Missing expected head version")))?;
+        let denied = |error| before(status_from_anomaly(error, RefusalEffect::NotApplied));
+        let name = lifecycle.delete_name(database).await.map_err(denied)?;
+        admitted.principal().require_erasure(name.as_str()).map_err(denied)?;
+        let proof = admitted.cancellation().run_until_cancelled(lifecycle.delete_database(database, name, version, &actor)).await;
         written(Verb::DeleteDatabase, proof)
     }
 

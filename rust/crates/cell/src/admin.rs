@@ -11,7 +11,6 @@ pub use rtdb_domain::revision::RevisionSet;
 use serde::{Deserialize, Serialize};
 
 use rtdb_cell_records::restore_points::RestorePoints;
-use rtdb_cell_registers::extension::ExtensionPayload;
 pub use rtdb_cell_membership::membership::{AdvertisedMember, PoolPopulation};
 
 #[path = "admin_step.rs"]
@@ -35,21 +34,13 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stale_work_bound_micros: Option<u64>,
     },
-    /// End the database `name` binds, a quarantined one included; disposal follows from its timer.
-    /// `statement` is what the owner of the database states, with the id of the database it decided about. It is refused if
-    /// `name` binds another one. It never comes from RTDB.
-    /// `writer_epoch` is the writer that was suspended before the owner decided. The drop is refused if that epoch
-    /// has moved. A quarantined database has no writer to suspend, and `ReadQuarantine` answers its epoch.
-    /// `holds_read_after_quarantine` is the `digest` that `ReadQuarantine` answered before the holds were read. A quarantined
-    /// database is dropped only by an order that names it, and an order that names one where none stands is refused.
-    /// `owed_counters_abandoned` gives up the owner counters that the database still owes. Without it the drop is refused while
-    /// one is owed.
+    /// End the exact database at this head revision, checking any observed quarantine.
     Drop {
         name: String,
-        writer_epoch: NonZeroU64,
-        statement: rtdb_cell_registers::records::DropStatement,
+        database_id: Db,
+        expected_version: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        holds_read_after_quarantine: Option<[u8; 32]>,
+        quarantine_digest: Option<[u8; 32]>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         owed_counters_abandoned: bool,
     },
@@ -170,8 +161,6 @@ pub enum Request {
     /// Repeating the edit moves the floor toward its generation. One that names an older generation answers
     /// `StoreAdmissionMoved` and records nothing.
     SetStoreAdmission { expected_generation: u64, revisions: RevisionSet },
-    /// A critical operation interpreted by the installed operator extension.
-    Extension(ExtensionPayload),
 }
 
 impl Request {
@@ -187,7 +176,6 @@ impl Request {
             | Self::SetHistoryWindow { .. } | Self::AcceptQuarantine { .. }
             | Self::RotateFounderTrust { .. } | Self::RaiseStaleWorkBound { .. } | Self::SettleMember { .. }
             | Self::RotatePoolKek { .. } | Self::SetStoreAdmission { .. } | Self::SetAccount { .. } => Effect::Decides,
-            Self::Extension(_) => Effect::Unknown,
         }
     }
 }
@@ -223,9 +211,10 @@ pub enum Reply {
     FounderTrustRotated { revision: NonZeroU64 },
     Quarantine {
         db: Db,
-        /// The writer epoch of the head. A drop of the quarantined database names it.
+        /// The revision to supply as expected_version when dropping this database.
+        head_version: u64,
         writer_epoch: u64,
-        /// The quarantine that stands, which a drop names (`holds_read_after_quarantine`). It is read from the head.
+        /// The quarantine that stands, which a drop names (`quarantine_digest`). It is read from the head.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         digest: Option<[u8; 32]>,
         /// Absent beside a `digest` when the evidence could not be read.
@@ -266,7 +255,6 @@ pub enum Reply {
     StoreAdmission { cell: String, admission: Option<rtdb_cell_registers::records::StoreAdmissionRecord> },
     /// Another edit was first. `admission` is what stands, and nothing was recorded.
     StoreAdmissionMoved { cell: String, admission: Option<rtdb_cell_registers::records::StoreAdmissionRecord> },
-    Extension(ExtensionPayload),
 }
 
 impl From<FounderAuthority> for Reply {
@@ -357,15 +345,7 @@ mod tests {
     }
 
     #[test]
-    fn extension_envelopes_preserve_opaque_bytes_and_refuse_retired_operations() {
-        let payload = ExtensionPayload::new("example/v1", vec![0, 255]);
-        let request = r#"{"operation":"extension","family":"example/v1","payload":"AP8="}"#;
-        let reply = r#"{"outcome":"extension","family":"example/v1","payload":"AP8="}"#;
-        assert_eq!(serde_json::to_string(&Request::Extension(payload.clone())).unwrap(), request);
-        assert_eq!(serde_json::from_str::<Request>(request).unwrap(), Request::Extension(payload.clone()));
-        assert_eq!(serde_json::to_string(&Reply::Extension(payload.clone())).unwrap(), reply);
-        assert_eq!(serde_json::from_str::<Reply>(reply).unwrap(), Reply::Extension(payload));
-
+    fn unknown_operations_are_refused() {
         for retired in [
             r#"{"operation":"split","name":"orders","receiver":1,"ranges":[]}"#,
             r#"{"operation":"merge","name":"orders","shard":1}"#,

@@ -17,9 +17,6 @@ pub(super) open spec fn seed_position(seeded: Option<u64>, position: u64) -> u64
     match seeded { None => position, Some(prior) => prior }
 }
 
-pub(super) open spec fn timely(requested: Option<i64>, commit: i64) -> bool {
-    match requested { None => true, Some(at) => at <= commit }
-}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same_stage(digest, definition, held, ordinal)))]
@@ -32,12 +29,6 @@ pub(super) fn reuse_stage(digest: bool, definition: bool, held: u32, ordinal: us
 ))]
 pub(super) fn generation(seeded: Option<u64>, position: u64) -> u64 {
     match seeded { Some(prior) => prior, None => position }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !ancestor && timely(requested, commit)))]
-pub(super) fn erase_allowed(ancestor: bool, requested: Option<i64>, commit: i64) -> bool {
-    if ancestor { return false; }
-    match requested { Some(at) => at <= commit, None => true }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

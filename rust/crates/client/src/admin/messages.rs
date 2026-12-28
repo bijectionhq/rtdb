@@ -5,10 +5,9 @@
 use rtdb_domain::names::CellName;
 use rtdb_storage_encoding::coord::{DatabaseId, Version};
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
-use rtdb_wire::disposal::v1 as disposal;
 
 use super::{
-    CreateDatabase, DeleteDatabase, DropCoverage, DropStatement, ErasureProof, FailoverRegion, ForkDatabase, Restored,
+    CreateDatabase, DeleteDatabase, DatabaseHead, ErasureProof, FailoverRegion, ForkDatabase, Restored,
     RestoreDatabase, ResumeDatabase, Resumed, Rewind, Standing, SuspendDatabase, Suspension, proto,
 };
 use crate::answers::malformed;
@@ -19,8 +18,9 @@ mod messages_w40_step;
 use messages_w40_step as step;
 pub use messages_w40_step::DatabaseStatus;
 
-pub(super) fn status(database: DatabaseId, told: proto::DatabaseStatus) -> Result<DatabaseStatus, Anomaly> {
-    step::status_for(&told.database_id, &database.0, told.state).ok_or_else(malformed)
+pub(super) fn status(database: DatabaseId, told: proto::DatabaseStatus) -> Result<DatabaseHead, Anomaly> {
+    let state = step::status_for(&told.database_id, &database.0, told.state).ok_or_else(malformed)?;
+    Ok(DatabaseHead { state, head_version: told.head_version.ok_or_else(malformed)? })
 }
 
 pub(super) fn create(order: &CreateDatabase) -> proto::CreateDatabaseRequest {
@@ -59,14 +59,8 @@ pub(super) fn restore(order: &RestoreDatabase) -> proto::RestoreDatabaseRequest 
     }
 }
 
-pub(super) fn delete(order: &DeleteDatabase) -> Result<proto::DeleteDatabaseRequest, Anomaly> {
-    if order.statement.dropped != order.suspension.database {
-        return Err(crate::answers::invalid("The suspension belongs to another database"));
-    }
-    Ok(proto::DeleteDatabaseRequest {
-        name: order.name.clone(), statement: Some(statement(&order.statement)), suspension_token: order.suspension.token.clone(),
-        owed_counters_abandoned: order.owed_counters_abandoned,
-    })
+pub(super) fn delete(order: &DeleteDatabase) -> proto::DeleteDatabaseRequest {
+    proto::DeleteDatabaseRequest { database_id: order.database_id.0.to_vec(), expected_version: Some(order.expected_version) }
 }
 
 pub(super) fn read_cut(order: &FailoverRegion) -> proto::FailoverRegionRequest {
@@ -91,21 +85,6 @@ pub(super) fn failover(order: &FailoverRegion, digest: [u8; 32]) -> proto::Failo
                 lost_database_id: order.lost.0.to_vec(), replacement_database_id: order.replacement.0.to_vec(),
             }],
         })),
-    }
-}
-
-fn statement(stated: &DropStatement) -> disposal::DropStatement {
-    use disposal::drop_statement::{Coverage, EndedBranch, Family, TargetOnly};
-    let coverage = match &stated.coverage {
-        DropCoverage::Family { statement, fence } => Coverage::Family(Family {
-            statement_digest: statement.to_vec(), fence_version: fence.map(|version| version.0),
-        }),
-        DropCoverage::TargetOnly => Coverage::TargetOnly(TargetOnly {}),
-        DropCoverage::EndedBranch { parent } => Coverage::EndedBranch(EndedBranch { parent_database_id: parent.0.to_vec() }),
-    };
-    disposal::DropStatement {
-        dropped_database_id: stated.dropped.0.to_vec(), listed_database_id: stated.listed.0.to_vec(),
-        hidden_restore_id: stated.hidden_restore.map(|id| id.to_vec()), coverage: Some(coverage),
     }
 }
 
@@ -148,8 +127,8 @@ pub(super) fn restored(order: &RestoreDatabase, told: proto::RestoredDatabase) -
 }
 
 pub(super) fn deleted(order: &DeleteDatabase, told: proto::ErasureProof) -> Result<ErasureProof, Anomaly> {
-    if !step::is_proof(told.name.as_bytes(), order.name.as_bytes(), told.proof.len()) { return Err(malformed()); }
-    Ok(ErasureProof { record: told.proof, unreadable_by: told.unreadable_by_micros.map(Timestamp) })
+    if !step::is_proof(&told.database_id, &order.database_id.0, told.proof.len()) { return Err(malformed()); }
+    Ok(ErasureProof(told.proof))
 }
 
 /// The certificate that answers this order. Its signature is not checked yet.
@@ -195,14 +174,13 @@ mod tests {
     }
 
     #[test]
-    fn delete_uses_only_the_suspension_of_the_database_being_deleted() {
-        let mut order = DeleteDatabase {
-            name: "app".into(), suspension: suspended(&order(), answer()).unwrap(), owed_counters_abandoned: false,
-            statement: DropStatement { dropped: DB, listed: DB, hidden_restore: None, coverage: DropCoverage::TargetOnly },
-        };
-        assert_eq!(delete(&order).unwrap().suspension_token, vec![42]);
-        order.statement.dropped = DatabaseId([6; 16]);
-        assert!(delete(&order).is_err());
+    fn delete_carries_the_exact_database_and_revision() {
+        let order = DeleteDatabase { database_id: DB, expected_version: 4 };
+        assert_eq!(delete(&order), proto::DeleteDatabaseRequest { database_id: DB.0.to_vec(), expected_version: Some(4) });
+        let proof = |id: DatabaseId, proof| proto::ErasureProof { database_id: id.0.to_vec(), proof };
+        assert!(deleted(&order, proof(DB, vec![])).is_err());
+        assert!(deleted(&order, proof(DatabaseId([8; 16]), vec![1])).is_err());
+        assert_eq!(deleted(&order, proof(DB, vec![1])).unwrap().as_bytes(), &[1]);
     }
 
     #[test]
@@ -226,7 +204,7 @@ mod tests {
     fn status_requires_a_known_state_of_the_requested_database() {
         use proto::database_status::State;
 
-        let reply = |state| proto::DatabaseStatus { database_id: DB.0.to_vec(), state };
+        let reply = |state| proto::DatabaseStatus { database_id: DB.0.to_vec(), state, head_version: Some(4) };
         for (wire, expected) in [
             (State::Serving, DatabaseStatus::Serving),
             (State::Suspending, DatabaseStatus::Suspending),
@@ -235,7 +213,8 @@ mod tests {
             (State::Quarantined, DatabaseStatus::Quarantined),
             (State::Ended, DatabaseStatus::Ended),
         ] {
-            assert_eq!(status(DB, reply(wire as i32)), Ok(expected));
+            assert_eq!(status(DB, reply(wire as i32)), Ok(DatabaseHead { state: expected, head_version: 4 }));
+            assert_eq!(status(DB, proto::DatabaseStatus { head_version: None, ..reply(wire as i32) }), Err(malformed()));
             assert_eq!(status(DatabaseId([8; 16]), reply(wire as i32)), Err(malformed()));
         }
         for state in [State::Unspecified as i32, -1, 7, i32::MAX] {
@@ -270,12 +249,4 @@ mod tests {
         assert!(failed_over(&order, digest, certificate(proto::FailoverCertificate { databases: vec![], ..told })).is_err());
     }
 
-    #[test]
-    fn a_drop_statement_names_the_version_zero() {
-        use rtdb_wire::disposal::v1::drop_statement::{Coverage, Family};
-        let stated = |coverage| super::statement(&DropStatement { dropped: DB, listed: DB, hidden_restore: None, coverage });
-        let family = stated(DropCoverage::Family { statement: [5; 32], fence: Some(Version(0)) });
-        assert!(matches!(family.coverage, Some(Coverage::Family(Family { fence_version: Some(0), statement_digest })) if statement_digest == [5; 32]));
-        assert!(matches!(stated(DropCoverage::TargetOnly).coverage, Some(Coverage::TargetOnly(_))));
-    }
 }

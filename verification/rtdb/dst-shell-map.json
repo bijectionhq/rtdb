@@ -100,7 +100,7 @@
   {"class": "key_erasure", "pattern": "\\.with_refuse\\([^;]{0,80}\\bkey_scale\\b", "what": "the segment keys and the key service refuse calls"},
   {"class": "key_erasure", "pattern": "\\breturn\\s+Op::Erase\\s*\\{|&Op::Erase\\s*\\{\\s*key:", "what": "clients erase rows between other writes, flushes and restarts"},
   {"class": "key_erasure", "pattern": "\\berased_ephemeral_keys\\.insert\\(", "what": "a branch erases a row after the partition or crash that it drew"},
-  {"class": "key_erasure", "pattern": "\\bMutation::Erase\\(EraseUnits\\b", "what": "units are erased between forks, pins and writes"},
+  {"class": "key_erasure", "pattern": "\\bMutation::Erase\\(EraseScope\\b", "what": "units are erased between forks, pins and writes"},
   {"class": "key_erasure", "pattern": "\\bWrite\\(Edit::Erase\\)", "what": "keys are erased between forks, replays and merges"},
   {"class": "key_erasure", "pattern": "\\bkeys\\.retire\\(ring\\)", "what": "a keyring is retired, retired again and asked for again"},
   {"class": "key_erasure", "pattern": "\\.run_erasures\\(db\\)", "what": "erase passes after an archive, a restore, a fork or a compaction"},

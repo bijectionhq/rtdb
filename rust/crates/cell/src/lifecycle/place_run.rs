@@ -90,7 +90,7 @@ verus! {
 pub uninterp spec fn corroborated<H>(held: H) -> bool;
 /// The segment is fenced, and `tail` ends it.
 pub uninterp spec fn last<B>(tail: Option<B>) -> bool;
-/// Nothing was committed after the order read the legal holds.
+/// Nothing was committed after the revision selected by the order.
 pub uninterp spec fn in_order() -> bool;
 /// The fence of the disputed segment found nothing in it.
 pub uninterp spec fn bare() -> bool;

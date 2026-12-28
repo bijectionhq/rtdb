@@ -53,7 +53,6 @@ fn malformed(message: &'static str) -> Anomaly { Anomaly::from_code(CARRIED_ERAS
 pub struct CarriedErase {
     pub position: u64,
     pub t_e: Timestamp,
-    pub requested_at: Option<Timestamp>,
     pub erase_by: Timestamp,
     /// Never empty.
     pub erase_ordinals: BTreeSet<u32>,
@@ -93,7 +92,7 @@ impl ImagedErase {
         let removal_due = entry.removal_due();
         Self {
             erase: CarriedErase {
-                position, t_e: entry.t_e, requested_at: entry.requested_at, erase_by: entry.erase_by, erase_ordinals: entry.erase_ordinals,
+                position, t_e: entry.t_e, erase_by: entry.erase_by, erase_ordinals: entry.erase_ordinals,
             },
             removal_due, units: units_digest(&entry.units.into_iter().collect()),
         }
@@ -318,17 +317,16 @@ mod tests {
         assert_eq!(named().answered(ISSUER, &[closure(ancestor, 4, [[1; 32]].into())]), Ok(Vec::new()), "its issuer answers for it");
     }
 
-    /// Unrun. The second erase was asked for 30 days before its commit, so its files are due a day after its legal deadline.
     #[test]
     fn a_replacement_answers_only_for_the_exact_erase_that_it_was_born_masked_under() {
         let answered = |open: ImagedErase, source, closures: &[AppliedClosure]| ImageErases { own: vec![open], resolved: BTreeSet::new() }.answered(source, closures);
         let refused = |issuer, position| Err(Unmasked { issuer, position });
-        for (requested_at, erase_by, late) in [(None, 60 * DAY, false), (Some(Timestamp(DAY)), 31 * DAY, true)] {
+        for erase_by in [60 * DAY, 31 * DAY] {
             let mut entry = crate::purge_archive::tests::entry(ISSUER);
-            (entry.t_e, entry.requested_at, entry.erase_by) = (Timestamp(31 * DAY), requested_at, Timestamp(erase_by));
+            (entry.t_e, entry.erase_by) = (Timestamp(31 * DAY), Timestamp(erase_by));
             entry.units = vec![[1; 32], [2; 32]];
             let effect = entry.family_erase(Version(3)).unwrap().expect("an erase by unit has a family effect").effect;
-            assert_eq!(effect.erase_by != entry.erase_by, late);
+            assert_eq!(effect.erase_by, entry.erase_by);
             let erase = |position| ImagedErase::of(position, entry.clone());
             let closure = AppliedClosure { issuer: ISSUER, position: 3, erase: effect };
             assert_eq!(answered(erase(3), ISSUER, std::slice::from_ref(&closure)), Ok(vec![erase(3).erase]));

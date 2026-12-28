@@ -1327,8 +1327,8 @@ impl WriteCall {
         use rtdb_typed_model::purge::ErasureState;
         let (erased, status) = match state {
             ErasureState::Pending { erased, .. } | ErasureState::Unproven { erased, .. } => (erased, Status::Pending),
-            ErasureState::Purged { erased, requested_at, observed, evidence, .. } => {
-                let destroyed = evidence.attests_destruction(erased, requested_at, observed);
+            ErasureState::Purged { erased, observed, evidence, .. } => {
+                let destroyed = evidence.attests_destruction(erased, observed);
                 (erased, if destroyed { Status::Destroyed } else { Status::Pending })
             }
         };
@@ -2288,10 +2288,7 @@ mod tests {
             let current_handle = &current.answers[1].recorded_answer;
             let current_recipe = &current.answers[1].answer_recipe;
             let guard = || typed::Guard::Answer { sealed: current_handle.to_vec(), recipe: current_recipe.to_vec() };
-            let erase = |unit| typed::Mutation::Erase(typed::EraseUnits {
-                units: [unit_id(unit)].into(), permit: [7; 32],
-                requested_at: None,
-            });
+            let erase = |unit| typed::Mutation::Erase(typed::EraseScope { scope_keys: [unit_id(unit)].into() });
             cell.pass_writes();
             let (outside, _) = send(6, vec![erase(3)], Vec::new()).await.unwrap();
             assert!(matches!(outside.adapter, Some(typed::Evidence::Applied { .. })));
@@ -2535,9 +2532,7 @@ mod tests {
             interests.register_target(12, Target::Witnessed(witness), 1, None).unwrap();
             decide(8, put("other")).await;
             cell.pass_writes();
-            let erased = decide(9, typed::Mutation::Erase(typed::EraseUnits {
-                units: [b"unit/subject".to_vec()].into(), permit: [7; 32], requested_at: None,
-            })).await;
+            let erased = decide(9, typed::Mutation::Erase(typed::EraseScope { scope_keys: [b"unit/subject".to_vec()].into() })).await;
             assert!(matches!(erased.adapter, Some(typed::Evidence::Applied { .. })));
             let erased = erased.basis.position();
             let head = decide(10, put("another")).await.basis.position();

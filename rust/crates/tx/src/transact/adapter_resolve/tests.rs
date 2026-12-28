@@ -409,7 +409,7 @@ fn a_delete_records_its_change_and_an_erase_ends_the_erased_units_entries_only()
     assert!(carrying.iter().any(|op| matches!(op, LoweredOp::Delete { units, .. } if units.contains(b"u1".as_slice()))));
     let version = adapter::VersionAt { system_from: Timestamp(5), version: 0, ordinal: 2 };
     let erase = adapter::Write::Erase {
-        table: table(), key: key.clone(), permit: [1; 32], units: [b"u1".to_vec()].into(), versions: vec![version], ends_visible: true,
+        table: table(), key: key.clone(), units: [b"u1".to_vec()].into(), versions: vec![version], ends_visible: true,
         expiries: [900].into(),
     };
     let lowered = lower(&[erase], &BTreeSet::new(), 9, Timestamp(20), &|_| false).unwrap();
@@ -506,7 +506,7 @@ fn a_placed_table_keys_its_rows_and_entries_at_the_place_its_key_carries() {
         "a placed row is never deleted by its _id alone");
     let version = adapter::VersionAt { system_from: Timestamp(5), version: 0, ordinal: 2 };
     let erase = adapter::Write::Erase {
-        table: table.clone(), key: key.clone(), permit: [1; 32], units: [b"u1".to_vec()].into(), versions: vec![version], ends_visible: true,
+        table: table.clone(), key: key.clone(), units: [b"u1".to_vec()].into(), versions: vec![version], ends_visible: true,
         expiries: [900].into(),
     };
     let erased = lower(&[erase], &BTreeSet::new(), 9, Timestamp(20), &placed).unwrap();
@@ -1060,7 +1060,7 @@ async fn an_unchanged_guard_reads_only_the_rows_that_ended_since_its_basis() -> 
 
 #[tokio::test]
 async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories_show() -> Result<()> {
-    use adapter::{EraseUnits, Instant, Mutation, PutRow};
+    use adapter::{EraseScope, Instant, Mutation, PutRow};
     use rtdb_fold_core::erasure::LineageErasures;
     use rtdb_fold_persisted::persisted::read_admission;
     use rtdb_unit_store::cache::BufferPool;
@@ -1097,7 +1097,7 @@ async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories
             0 if at < LAST - 1 => delete(id),
             1 if at < LAST - 1 && !carried.is_empty() => {
                 let erased = carried.swap_remove(any(carried.len() as u64) as usize);
-                Mutation::Erase(EraseUnits { units: [unit(erased)].into(), permit: [7; 32], requested_at: None })
+                Mutation::Erase(EraseScope { scope_keys: [unit(erased)].into() })
             }
             kind => {
                 // The last put lies after every commit, so the delete ends all of it.

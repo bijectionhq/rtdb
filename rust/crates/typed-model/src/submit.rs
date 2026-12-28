@@ -303,25 +303,11 @@ impl PutRow {
     }
 }
 
-/// Erase every row version that carries any of `units`, in every typed table, in all history and in every fork.
+/// Erase every row version that carries any of `scope_keys`, in every typed table, in all history and in every fork.
 /// Submitted only at the root of a fork family: a database with an ancestor refuses it `InvalidMutation`.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct EraseUnits {
-    pub units: BTreeSet<Vec<u8>>,
-    pub permit: [u8; 32],
-    /// When the erasure was asked for. The legal deadline runs from it where it lies before the commit, so an erase that
-    /// was asked for too long ago is late from the start. A time after the commit is refused `InvalidMutation`. What the
-    /// erase answers states it beside the commit's time. RTDB takes the caller's word for it.
-    pub requested_at: Option<Timestamp>,
-}
-
-/// The time the legal deadline of the erases in `ops` runs from where it lies before their commit: the earliest any of
-/// them was asked for. One batch has one deadline.
-pub fn erase_requested(ops: &[Mutation]) -> Option<Timestamp> {
-    ops.iter().filter_map(|op| match op {
-        Mutation::Erase(erase) => erase.requested_at,
-        _ => None,
-    }).min()
+pub struct EraseScope {
+    pub scope_keys: BTreeSet<Vec<u8>>,
 }
 
 /// Checked addition to an existing live Int64 field. Missing endpoints span the i64 domain.
@@ -347,7 +333,7 @@ pub enum Mutation {
     Put { table: TableName, row: PutRow },
     /// Ends the live row. `units` are what the removal depends on, judged whether or not the row is there.
     Delete { table: TableName, place: Vec<u8>, id: Vec<u8>, units: BTreeSet<Vec<u8>> },
-    Erase(EraseUnits),
+    Erase(EraseScope),
     /// A page of the writer's expiry sweep (transaction.allium `SweepExpiredRows`).
     SweepExpired(Vec<ExpiryEntry>),
     /// A page of the writer's reclamation of ended bound generations (transaction.allium `ReclaimEndedBound`).
@@ -661,7 +647,7 @@ pub fn supplied_units(op: &Mutation) -> Option<&BTreeSet<Vec<u8>>> {
         Mutation::Put { row, .. } => Some(&row.units),
         Mutation::Delete { units, .. } | Mutation::Retract { units, .. } => Some(units),
         Mutation::InstantSeries(edit) => edit.units(),
-        Mutation::Erase(erase) => Some(&erase.units),
+        Mutation::Erase(erase) => Some(&erase.scope_keys),
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
         | Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. }
         | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::RequireUnique(_)
@@ -752,7 +738,7 @@ impl Submit {
     /// The units the batch erases.
     pub fn erased_units(&self) -> BTreeSet<Vec<u8>> {
         self.all_ops().filter_map(|op| match op {
-            Mutation::Erase(erase) => Some(erase.units.iter().cloned()),
+            Mutation::Erase(erase) => Some(erase.scope_keys.iter().cloned()),
             _ => None,
         }).flatten().collect()
     }
@@ -1332,7 +1318,7 @@ pub enum Write {
     /// `expiries` are the ends that no version left has ([`RowEnds::taken`]). Their `expires` entries name the row's key, so
     /// the erase takes them like those of its units.
     Erase {
-        table: TableName, key: Vec<u8>, permit: [u8; 32], units: BTreeSet<Vec<u8>>, versions: Vec<VersionAt>, ends_visible: bool,
+        table: TableName, key: Vec<u8>, units: BTreeSet<Vec<u8>>, versions: Vec<VersionAt>, ends_visible: bool,
         expiries: BTreeSet<i64>,
     },
     SetGlobal { key: Vec<u8>, value_digest: Digest },
@@ -1404,7 +1390,7 @@ mod tests {
             columns: BTreeMap::new(),
         };
         assert!(!Mutation::Put { table: table.clone(), row: row.clone() }.needs_round());
-        assert!(Mutation::Erase(EraseUnits { units: BTreeSet::new(), permit: [0; 32], requested_at: None }).needs_round());
+        assert!(Mutation::Erase(EraseScope { scope_keys: BTreeSet::new() }).needs_round());
     }
 
     /// ix-placeset SHARD handoff (R43, R57 §3): the owners' parts of one indexed guard fold into one deduplicated destination set,

@@ -42,7 +42,7 @@ use rtdb_store::register::{Db, Pool};
 use rtdb_tx_contract::values::TxOp;
 use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue},
-    submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term},
+    submit::{EraseScope, Evidence, Mutation, PutRow, Submit, Term},
 };
 use rtdb_embedded::reference::Model;
 use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_value::{error::{Anomaly, Code, ConflictKind, Kind, OutcomeEffect, UnavailableKind}, timestamp::Timestamp, value::Value}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
@@ -407,11 +407,7 @@ fn shadow_erase(db: &mut Model, seq: u64, unit_tag: &str, ts: i64) {
         guards: Vec::new(),
 
         within: None,
-        ops: vec![Mutation::Erase(EraseUnits {
-            units: BTreeSet::from([unit_tag.as_bytes().to_vec()]),
-            permit: [1; 32],
-            requested_at: None,
-        })],
+        ops: vec![Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([unit_tag.as_bytes().to_vec()]) })],
     };
     let ev = db
         .submit(

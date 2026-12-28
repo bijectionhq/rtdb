@@ -52,15 +52,6 @@ pub(crate) fn request_body<T>(body: Option<T>) -> Result<T, ()> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires framed ==> call_requires(read, ()),
-    ensures out is Some <==> framed,
-        framed ==> call_ensures(read, (), out->Some_0),
-))]
-pub(crate) fn erase_source<T, F: FnOnce() -> T>(framed: bool, read: F) -> Option<T> {
-    if framed { Some(read()) } else { None }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (delete || end || fold),
 ))]
 pub(crate) fn sweep_write(delete: bool, end: bool, fold: bool) -> bool {

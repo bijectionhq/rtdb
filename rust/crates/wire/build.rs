@@ -11,7 +11,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         protoc_bin_vendored::include_path()?,
     ];
     let core_protos = [
-        "../../proto/rtdb.disposal.v1.proto",
         "../../proto/rtdb.error.v1.proto",
         "../../proto/rtdb.session.v1.proto",
         "../../proto/rtdb.gateway.v1.proto",

@@ -6,7 +6,6 @@ use super::*;
 use crate::lifecycle::receipt_step::{ForkReplay, attach_abandoned, attach_recovery, fork_replay_step, preparation_matches};
 use rtdb_store::register::NodeId;
 use rtdb_cell_registers::records::check_receipt_admission;
-use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::{AfterApply, OutcomeEffect};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -62,7 +61,7 @@ impl ReceiptClaim {
 pub enum OwnOrder<'a> {
     Request(&'a LifecycleRequest),
     SuspendDatabase(Db),
-    /// Any Drop of this database: its receipt keeps the name and the statement of the first one.
+    /// Any Drop of this database: its receipt keeps the first name and revision.
     Drop(Db),
     /// The fork whose reservation the key holds.
     Fork { parent: Db, child: Db },
@@ -107,26 +106,24 @@ impl LifecycleDesk {
         Ok(step::expired_through(watermark.map(|watermark| watermark.value)))
     }
 
-    /// Opens an authenticated scope's original Drop before resolving a fresh name or deadline. A replay keeps the
-    /// original's statement. The statement must name `database`, also in a replay. A repeat that says something else about the
-    /// owner counters is another order, and needs a key of its own.
+    /// A retry uses the original name and deadline and must agree on the database and revision.
     #[allow(clippy::too_many_arguments)]
     pub async fn admit_scoped_drop(
         &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64,
-        pool: Pool, database: Db, writer_epoch: u64, caller_label: Vec<u8>, statement: rtdb_cell_registers::records::DropStatement,
+        pool: Pool, database: Db, writer_epoch: u64, caller_label: Vec<u8>, expected_version: u64,
         counters_abandoned: bool,
     ) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         let budget = &DispatchBudget::standard(&self.monotonic);
         if caller.in_pool(&pool, Some(receipt_key)) != CallerStep::Held {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::ACCESS_DENIED, "Caller does not own this Drop receipt").into());
         }
-        let basis = rtdb_cell_registers::records::DropBasis::ordered(statement, database)?;
+        let basis = rtdb_cell_registers::records::DropBasis::Ordered { expected_version };
         let key = self.records.receipt_key(&pool, receipt_key)?;
         let original = self.records.receipts().read(&key).await?.and_then(|record| record.value.drop_plan);
         let origin = rtdb_cell_registers::records::DropOrigin { caller_label, retry: None, scope_epoch: Some(writer_epoch) };
         let counters = rtdb_cell_registers::records::DropCounters::ordered(counters_abandoned);
         let (name, record) = match original {
-            Some(plan) if plan.database == database => (plan.name, DropRecord { origin, counters, ..plan.record }),
+            Some(plan) if plan.database == database => (plan.name, DropRecord { origin, counters, basis, ..plan.record }),
             Some(_) => return Err(Anomaly::from_code(rtdb_cell_registers::errors::RETRY_CONFLICT, "The original Drop names another database").into()),
             None => {
                 let name = self.recorded_name(database).await?;
@@ -186,52 +183,6 @@ impl LifecycleDesk {
             _ => return Err(Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER, "The pool did not answer the head")),
         };
         Ok(SuspensionId { database_id: db.0, writer_epoch, retry_key, began_by })
-    }
-
-    /// Suspends `identity`'s database before its owner decides, and answers the writer epoch that
-    /// the Drop must name and the version of the fence that its statement must carry. A database that another caller has
-    /// suspended is frozen already, and its suspension is answered. It carries the mark that keeps that caller from resuming it.
-    pub(crate) async fn freeze_for_drop(
-        &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64, pool: Pool,
-        identity: rtdb_cell_registers::standing::SuspensionId,
-    ) -> Result<(u64, Version)> {
-        let db = Db(identity.database_id);
-        let budget = &DispatchBudget::standard(&self.monotonic);
-        match self.admit_until(caller, receipt_key, now_millis, LifecycleRequest::Suspend { pool, db, identity }, budget).await.map_err(Anomaly::from) {
-            Ok(LifecycleOutcome::Suspended { identity, cut, .. }) => Ok((identity.writer_epoch, cut.cut_version)),
-            Ok(_) => Err(Anomaly::from_code(rtdb_cell_registers::errors::ACT_ANSWER, "The pool did not answer the suspension")),
-            // The refusal carries the fence only once the suspension is decided. Before that nothing is frozen.
-            Err(error) if error.has_detail(public::SUSPENDED) => {
-                let told = error.held_scope().zip(error.suspension_fence());
-                told.map(|(scope, (version, _))| (scope.writer_epoch, Version(version))).ok_or(error)
-            }
-            Err(error) => Err(error),
-        }
-    }
-
-    /// Refuses a drop whose statement names the end of a branch that another database than its parent recorded. The
-    /// successor of a declared loss continues the lost branch, so the parent of the first database of its line counts. A retry
-    /// can come after the birth record was forgotten. Then nothing is compared here and nothing is at risk: the disposal
-    /// compares both ids itself before it uses the statement (`rtdb_reclaim::later_holds_step`).
-    async fn refuse_foreign_branch_end(&self, db: Db, basis: &rtdb_cell_registers::records::DropBasis) -> Result<()> {
-        let rtdb_cell_registers::records::DropBasis::Ordered(statement) = basis else { return Ok(()) };
-        self.refuse_foreign_branch(db, statement).await
-    }
-
-    async fn refuse_foreign_branch(&self, db: Db, statement: &rtdb_cell_registers::records::DropStatement) -> Result<()> {
-        let Some(database) = statement.required_parent() else { return Ok(()) };
-        let Some(mut born) = self.records.named(&self.cell, db).await?.map(|named| named.value) else { return Ok(()) };
-        // A lost database keeps its record while its successor is linked to it.
-        let mut line = std::collections::BTreeSet::from([db]);
-        while let Some(lost) = born.succeeds && line.insert(lost) {
-            let Some(continued) = self.records.named(&self.cell, lost).await? else { break };
-            born = continued.value;
-        }
-        if born.fork_source.is_none_or(|source| source.parent != database) {
-            return Err(Anomaly::from_code(rtdb_cell_registers::errors::FORK,
-                "The statement must name the database that the dropped branch was forked from"));
-        }
-        Ok(())
     }
 
     /// Refuses an order in a pool or under a receipt that is not its caller's, and a retired order.
@@ -370,8 +321,9 @@ impl LifecycleDesk {
     ) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         let Publication { caller, receipt_key, now_millis, budget, pool_ref, fingerprint, .. } = publication;
         if let LifecycleRequest::Drop { name, db, record, scope, .. } = &request {
-            record.require_writer()?;
-            self.refuse_foreign_branch_end(*db, &record.basis).await?;
+            if !matches!(record.basis, rtdb_cell_registers::records::DropBasis::Ordered { .. }) {
+                return Err(Anomaly::from_code(rtdb_cell_registers::errors::ACCESS_DENIED, "A named delete requires a head revision").into());
+            }
             let mut selected = record.clone();
             selected.origin.retry = Some(rtdb_cell_registers::records::RetryId::new(
                 caller.principal(), receipt_key.key.as_bytes(),

@@ -40,9 +40,6 @@ pub struct ArchivedPurge {
     pub recovery_bucket: Option<String>,
     pub erase_ordinals: std::collections::BTreeSet<u32>,
     pub erased: TimedCut,
-    /// When the erasure was asked for, as its ledger entry said.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requested_at: Option<Timestamp>,
     pub observed: Timestamp,
     pub target: Timestamp,
     pub erase_by: Timestamp,
@@ -57,7 +54,7 @@ impl ArchivedPurge {
             same_erase: self.erased.basis.database_id() == database.0 && self.erased.basis.position() == position,
             replica_matches: !replica_mismatch,
             not_retired: self.evidence.retired.is_none(),
-            durable: matches!(self.evidence.report_at(self.erased, self.requested_at, self.observed), Some(PurgeReport::Durable(_))),
+            durable: matches!(self.evidence.report_at(self.erased, self.observed), Some(PurgeReport::Durable(_))),
         });
         if !valid {
             return Err(Anomaly::from_code(PURGE_ARCHIVE, "The receipt does not settle the archived erase"));
@@ -74,8 +71,7 @@ impl ArchivedPurge {
     pub(crate) fn covers(&self, entry: &Entry) -> bool {
         let same_ops_and_times = crate::operations::same(self.erased.system_time, &self.erase_ordinals, entry.t_e, &entry.erase_ordinals)
             && self.erase_by == entry.erase_by;
-        let same_metadata = self.requested_at == entry.requested_at
-            && self.evidence.kept_totals == entry.kept_totals
+        let same_metadata = self.evidence.kept_totals == entry.kept_totals
             && self.recovery_bucket == entry.recovery_bucket;
         let discharged = self.evidence.durable_settlement.as_ref().is_some_and(|settlement| {
             entry.discharged_by(self.erased.basis.database_id(), settlement)
@@ -304,7 +300,7 @@ pub(crate) mod tests {
             number: 1, erase_ordinals: [2, 7].into(), tables: vec![], t_e: Timestamp(10), erase_by: Timestamp(200),
             scope: vec![issuer.into_bytes()], recovery_bucket: None, inflight_micros: 3_600_000_000,
             units: vec![], resolves: vec![], rows_owed: false, part_of: None, kept_totals: Default::default(),
-            page_set: 0, requested_at: None,
+            page_set: 0,
         }
     }
 
@@ -312,7 +308,7 @@ pub(crate) mod tests {
         let database = DatabaseId::from_uuid(issuer);
         let erased = TimedCut { basis: Cut::new(database.0, position), system_time: Timestamp(10) };
         ArchivedPurge {
-            requested_at: None, recovery_bucket: None, erase_ordinals: [2, 7].into(), erased,
+            recovery_bucket: None, erase_ordinals: [2, 7].into(), erased,
             observed: Timestamp(90), target: Timestamp(100), erase_by: Timestamp(200),
             evidence: PurgeEvidence {
                 surfaces: StoreSurface::BASE.into_iter().map(|surface| if surface == StoreSurface::Log {
@@ -342,9 +338,6 @@ pub(crate) mod tests {
             let child = DatabaseId::from_uuid(Uuid::from_u128(2));
             let mut original = receipt(issuer, 8);
             let mut malformed = original.clone();
-            malformed.requested_at = Some(Timestamp(11));
-            assert!(!malformed.is_settled());
-            malformed.requested_at = None;
             malformed.evidence.retired = Some(rtdb_typed_model::purge::Retirement { floor: 9, digest: [3; 32] });
             assert!(!malformed.is_settled());
             original.evidence.databases.push(child);

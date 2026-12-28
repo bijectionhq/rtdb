@@ -24,7 +24,7 @@ use rtdb_tx_contract::proto::{typed_index_def::total::Limit, typed_table_def::{P
 use rtdb_storage_encoding::reach::{limit_of, reach, Reach};
 use rtdb_typed_model::submit::{ExpiredEvent, UniqueCondition};
 use rtdb_typed_model::submit::{
-    AddResult, Blinding, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Instant, Lineage,
+    AddResult, Blinding, DeleteValidTime, EraseScope, Guard, HistoryWindow, Instant, Lineage,
     Mutation, PutRow, Submit, Term, VersionAt, Write,
 };
 use rtdb_typed_model::filter::{
@@ -653,12 +653,8 @@ fn valid_global_key(key: Vec<u8>) -> Result<Vec<u8>> {
     Ok(key)
 }
 
-fn encode_erase_units(erase: &EraseUnits) -> proto::EraseUnits {
-    proto::EraseUnits {
-        units: set(&erase.units),
-        permit: Some(erase.permit.to_vec()),
-        requested_at: erase.requested_at.map(|at| at.0),
-    }
+fn encode_erase_scope(erase: &EraseScope) -> proto::EraseScope {
+    proto::EraseScope { scope_keys: set(&erase.scope_keys) }
 }
 
 fn encode_schema_mutation(mutation: &Mutation) -> Option<proto::mutation::Kind> {
@@ -703,7 +699,7 @@ fn encode_control_mutation(mutation: &Mutation) -> Option<proto::mutation::Kind>
     use proto::mutation::Kind;
     Some(match mutation {
         Mutation::SetGlobal { key, value_digest } => Kind::SetGlobal(proto::SetGlobal { key: Some(key.clone()), value_digest: Some(value_digest.to_vec()) }),
-        Mutation::Erase(erase) => Kind::Erase(encode_erase_units(erase)),
+        Mutation::Erase(erase) => Kind::Erase(encode_erase_scope(erase)),
         Mutation::RequireUnique(condition) => Kind::RequireUnique(unique(condition)),
         _ => return None,
     })
@@ -753,12 +749,9 @@ fn decode_define_mutation(mut def: proto::TypedTableDef) -> Result<Mutation> {
     })
 }
 
-fn decode_erase_mutation(erase: proto::EraseUnits) -> Result<Mutation> {
-    Ok(Mutation::Erase(EraseUnits {
-        units: set_of(erase.units, "an erase's units")?,
-        permit: array(required(erase.permit, "an erase's permit")?, "erase permit")?,
-        requested_at: erase.requested_at.map(Timestamp),
-    }))
+fn decode_erase_mutation(erase: proto::EraseScope) -> Result<Mutation> {
+    if erase.scope_keys.is_empty() { return Err(invalid("An erase needs at least one scope key")); }
+    Ok(Mutation::Erase(EraseScope { scope_keys: set_of(erase.scope_keys, "an erase's scope keys")? }))
 }
 
 fn decode_retract_mutation(retract: proto::mutation::Retract) -> Result<Mutation> {
@@ -1083,11 +1076,11 @@ fn encode_delete_write(written: &TableName, key: &[u8], valid: DeleteValidTime, 
 
 #[allow(clippy::too_many_arguments)]
 fn encode_erase_write(
-    written: &TableName, key: &[u8], permit: &[u8; 32], units: &BTreeSet<Vec<u8>>,
+    written: &TableName, key: &[u8], units: &BTreeSet<Vec<u8>>,
     versions: &[VersionAt], ends_visible: bool, expiries: &BTreeSet<i64>,
 ) -> proto::write::Erase {
     proto::write::Erase {
-        table: Some(table(written)), key: Some(key.to_vec()), permit: Some(permit.to_vec()),
+        table: Some(table(written)), key: Some(key.to_vec()),
         units: set(units), versions: versions.iter().map(version_at).collect(), ends_visible: Some(ends_visible),
         expiries: expiries.iter().copied().collect(), units_count: Some(units.len() as u64),
         versions_count: Some(versions.len() as u64), expiries_count: Some(expiries.len() as u64),
@@ -1118,8 +1111,8 @@ pub(crate) fn write(write: &Write) -> proto::Write {
         Write::Drop(dropped) => Some(Kind::Drop(table(dropped))),
         Write::Put { table: written, row: version } => Some(Kind::Put(Put { table: Some(table(written)), row: Some(row(version)) })),
         Write::Delete { table: written, key, valid, units } => Some(Kind::Delete(encode_delete_write(written, key, *valid, units))),
-        Write::Erase { table: written, key, permit, units, versions, ends_visible, expiries } =>
-            Some(Kind::Erase(encode_erase_write(written, key, permit, units, versions, *ends_visible, expiries))),
+        Write::Erase { table: written, key, units, versions, ends_visible, expiries } =>
+            Some(Kind::Erase(encode_erase_write(written, key, units, versions, *ends_visible, expiries))),
         other => encode_meta_write(other),
     };
     proto::Write { kind }
@@ -1165,7 +1158,6 @@ fn decode_delete_write(delete: proto::write::Delete) -> Result<Write> {
 fn decode_erase_write(erase: proto::write::Erase) -> Result<Write> {
     Ok(Write::Erase {
         table: table_name_of(erase.table)?, key: required(erase.key, "an erase's key")?,
-        permit: array(required(erase.permit, "an erase's permit")?, "erase permit")?,
         units: set_of(listed(erase.units_count, erase.units, "an erase's units")?, "an erase's units")?,
         versions: listed(erase.versions_count, erase.versions, "an erase's versions")?.into_iter().map(version_at_of).collect::<Result<_>>()?,
         ends_visible: required(erase.ends_visible, "an erase's visibility flag")?,
@@ -1385,7 +1377,7 @@ mod tests {
                 } },
                 Mutation::Retract { table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), units: BTreeSet::from([b"unit/removal".to_vec()]),
                     from: Some(Instant::At(6)), to: Some(Instant::CommitTime { plus_micros: 10 }) },
-                Mutation::Erase(EraseUnits { units: [b"u".to_vec()].into(), permit: [7; 32], requested_at: None }),
+                Mutation::Erase(EraseScope { scope_keys: [b"u".to_vec()].into() }),
             ],
             within: HistoryWindow::between(Timestamp(1), Timestamp(2)),
         }

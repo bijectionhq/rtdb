@@ -160,20 +160,6 @@ pub fn reflect_mask_applies(same_db: bool, erase_seq: usize, reflected_erases: u
     !same_db && erase_seq > reflected_erases
 }
 
-/// Chooses the timestamp origin of an erase's legal deadline (`min(requested_at, system_time)`).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <= system_time,
-        requested_at matches Some(r) ==> (out <= r && (out == r || out == system_time)),
-        requested_at is None ==> out == system_time,
-))]
-pub fn erase_deadline_origin(requested_at: Option<i64>, system_time: i64) -> i64 {
-    match requested_at {
-        Some(req) => if req < system_time { req } else { system_time },
-        None => system_time,
-    }
-}
-
 /// A standalone issuer settles its copy in the issuing turn.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (members > 1)))]
 // lean-link: family_member = RTDB.Read.FamilyIntake.scanPeers

@@ -24,11 +24,9 @@ pub enum ErasureState {
     /// while any region still holds a copy, the recovery region's included, and while any member of the issuer's fork
     /// family has not purged its own resolution of an erase by unit. The embedded engine keeps the key of an erased row until
     /// its retained floor reaches the erase, and an erase that reached a row stays pending there until then. `family_masked` acknowledges the issuer's
-    /// committed family mask. Physical settlement continues to require each member's purge evidence. `requested_at` is
-    /// when the erasure was asked for, where the submit said so: `erase_by` runs from it, and an erase past `erase_by` is
-    /// late.
+    /// committed family mask. Physical settlement continues to require each member's purge evidence.
     Pending {
-        erased: Cut, requested_at: Option<Timestamp>, target: Timestamp, erase_by: Timestamp, family_masked: bool,
+        erased: Cut, target: Timestamp, erase_by: Timestamp, family_masked: bool,
         replica_unavailable_regions: BTreeMap<String, Timestamp>,
     },
     /// The database's erase job covered the erase at `erased` and found every regional copy of its punctured keyrings
@@ -36,14 +34,14 @@ pub enum ErasureState {
     /// record's time: the latest settlement of its lines ([`PurgeEvidence::record_at`]), never earlier than any line's
     /// own evidence.
     Purged {
-        erased: Cut, requested_at: Option<Timestamp>, observed: Timestamp, target: Timestamp, erase_by: Timestamp,
+        erased: Cut, observed: Timestamp, target: Timestamp, erase_by: Timestamp,
         evidence: PurgeEvidence,
     },
     /// The issuer ended before destruction could be proved.
     /// A relative that `may_remain` names published a root since then whose files can still hold erased content. While it names
     /// one, nobody may say that the content is destroyed.
     Unproven {
-        erased: Cut, requested_at: Option<Timestamp>, target: Timestamp, erase_by: Timestamp,
+        erased: Cut, target: Timestamp, erase_by: Timestamp,
         missing: BTreeSet<MissingLine>, may_remain: BTreeMap<DatabaseId, Timestamp>,
     },
 }
@@ -349,18 +347,18 @@ pub enum PurgeReport {
 
 impl PurgeEvidence {
     /// A destruction certificate requires a complete durable report and distributed attestation.
-    pub fn attests_destruction(&self, erased: Cut, requested: Option<Timestamp>, observed: Timestamp) -> bool {
+    pub fn attests_destruction(&self, erased: Cut, observed: Timestamp) -> bool {
         let attested = self.erasure_assurance == Some(rtdb_domain::erasure_assurance::ErasureAssurance::DistributedAttested);
-        let report = attested.then(|| self.report_at(erased, requested, observed)).flatten();
+        let report = attested.then(|| self.report_at(erased, observed)).flatten();
         let durable = matches!(report, Some(PurgeReport::Durable(_)));
         step::attests_destruction(attested, durable)
     }
 
     /// Admit a report after transport or reconstruction. Missing lines and undated terminal claims
     /// are malformed. Only an explicit pending line can keep an otherwise valid report open.
-    pub fn report_at(&self, erased: Cut, requested: Option<Timestamp>, observed: Timestamp) -> Option<PurgeReport> {
+    pub fn report_at(&self, erased: Cut, observed: Timestamp) -> Option<PurgeReport> {
         let issuer = DatabaseId(erased.basis.database_id());
-        if !self.receipt_stands(issuer, erased, requested, observed)
+        if !self.receipt_stands(issuer, erased, observed)
             || self.retired.is_some_and(|retired| !step::is_retired(erased.basis.position(), retired.floor))
             || !self.holds_stand(observed)
             || !self.settlement_stands(issuer, erased)
@@ -380,10 +378,10 @@ impl PurgeEvidence {
     }
 
     /// Whether the report has its shape, is of the erase of `issuer`, and states no time after `observed`.
-    fn receipt_stands(&self, issuer: DatabaseId, erased: Cut, requested: Option<Timestamp>, observed: Timestamp) -> bool {
+    fn receipt_stands(&self, issuer: DatabaseId, erased: Cut, observed: Timestamp) -> bool {
         step::receipt_stands(
             self.well_formed() && self.databases.first() == Some(&issuer),
-            step::times_in_order(requested.map(|at| at.0), erased.system_time.0, observed.0),
+            step::times_in_order(erased.system_time.0, observed.0),
             self.surfaces.iter().all(|line| report_step::line_dated(
                 line.state == SurfaceState::Pending, line.settled.map(|at| at.0), observed.0,
             )),
@@ -491,7 +489,6 @@ impl PurgeEvidence {
 pub struct PurgeOutcome {
     pub erasure: [u8; 16],
     pub erased: Cut,
-    pub requested_at: Option<Timestamp>,
     pub observed: Timestamp,
     pub target: Timestamp,
     pub erase_by: Timestamp,
@@ -818,12 +815,11 @@ mod tests {
         let mut bad = value;
         bad["kept_totals"] = serde_json::json!([total, total]);
         assert!(serde_json::from_value::<PurgeEvidence>(bad).is_err());
-        assert_eq!(evidence.report_at(erased, Some(Timestamp(11)), Timestamp(95)), None);
         evidence.retired.as_mut().unwrap().floor = 7;
-        assert_eq!(evidence.report_at(erased, None, Timestamp(95)), None);
+        assert_eq!(evidence.report_at(erased, Timestamp(95)), None);
         evidence.retired = None;
         evidence.kept_totals.insert(KeptTotalIdentity { generation: 0, ..total });
-        assert_eq!(evidence.report_at(erased, None, Timestamp(95)), None);
+        assert_eq!(evidence.report_at(erased, Timestamp(95)), None);
     }
 
     #[test]
@@ -833,7 +829,7 @@ mod tests {
         let routers = BTreeSet::new();
         let purge = |frames| facts(&none, &routers, 2, frames, 2, Some(Timestamp(85)), Some(Timestamp(95)));
         let erased = purge(2).erased;
-        let destroyed = |report: &PurgeEvidence| report.attests_destruction(erased, None, Timestamp(100));
+        let destroyed = |report: &PurgeEvidence| report.attests_destruction(erased, Timestamp(100));
         let mut complete = purge(2).evidence();
         assert!(!destroyed(&complete));
         complete.erasure_assurance = Some(ErasureAssurance::Local);
@@ -855,26 +851,26 @@ mod tests {
         let erased = purge(2).erased;
         let observed = Timestamp(100);
         let mut open = purge(1).evidence();
-        assert_eq!(open.report_at(erased, None, observed), Some(PurgeReport::Pending));
+        assert_eq!(open.report_at(erased, observed), Some(PurgeReport::Pending));
         open.family_mask_digest = None;
-        assert_eq!(open.report_at(erased, None, observed), None);
+        assert_eq!(open.report_at(erased, observed), None);
         let mut evidence = purge(2).evidence();
-        assert_eq!(evidence.report_at(erased, None, observed), Some(PurgeReport::Durable(Timestamp(95))));
+        assert_eq!(evidence.report_at(erased, observed), Some(PurgeReport::Durable(Timestamp(95))));
         evidence.lost_regions.push(DestroyedLostRegion {
             cell: "cell".into(), region: "west".into(), loss: [3; 16], recorded_at: observed, statement: [4; 32],
         });
-        assert_eq!(evidence.report_at(erased, None, observed), Some(PurgeReport::Durable(observed)));
-        assert_eq!(evidence.report_at(erased, None, Timestamp(99)), None);
+        assert_eq!(evidence.report_at(erased, observed), Some(PurgeReport::Durable(observed)));
+        assert_eq!(evidence.report_at(erased, Timestamp(99)), None);
         evidence.audit = [7; 32];
-        assert_eq!(evidence.report_at(erased, None, observed), None);
+        assert_eq!(evidence.report_at(erased, observed), None);
 
         let mut local = purge(2);
         local.durable = None;
         local.family_mask_digest = None;
         let mut volatile = local.evidence();
-        assert_eq!(volatile.report_at(erased, None, observed), Some(PurgeReport::Volatile(Timestamp(80))));
+        assert_eq!(volatile.report_at(erased, observed), Some(PurgeReport::Volatile(Timestamp(80))));
         volatile.lost_regions = evidence.lost_regions;
-        assert_eq!(volatile.report_at(erased, None, observed), None);
+        assert_eq!(volatile.report_at(erased, observed), None);
     }
 
     #[test]

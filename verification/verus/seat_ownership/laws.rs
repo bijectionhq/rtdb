@@ -5,7 +5,6 @@
 // decisions with the register's tenures.
 use crate::absence::{Advertised, ExactNegative, covers, exact_negative};
 use crate::control::{ControlKind, WriteFence, selects_transfer, write_fence};
-use crate::choice::{Basis as OrderBasis, Coverage, Scope, Source, Statement, source};
 use crate::ownership::{install_order, order_matches};
 use crate::ownership::{HeldTenure, HotHead, Leave, Named, SeatName, held_back, leave, names_its_order, sealed_epoch, unsealed};
 use crate::tenure::{Basis, Decision, Permit, SealOver, SealedTenure, Serving, Tenure, authorizes, begins_after, floor};
@@ -13,14 +12,6 @@ use crate::succession::{KeyAct, KeyQuestion, Landing, LossCall, LossRecord, Lost
 use vstd::prelude::*;
 
 verus! {
-
-pub fn a_quarantined_statement_keeps_its_own_restore_and_scope(
-    statement: [u8; 32], restore: Option<[u8; 32]>, evidence_digest: [u8; 32],
-) {
-    let order = Statement { restore, coverage: Coverage::Family { statement } };
-    let named = source(OrderBasis::Ordered(order), Scope::Quarantined { evidence_digest });
-    assert(named == (Source::Statement { statement, restore, quarantine: Some(evidence_digest) }));
-}
 
 // The epoch an installed wake serves at is its own seal's version, above every retired epoch.
 pub fn an_installed_wake_serves_above_every_retired_epoch(

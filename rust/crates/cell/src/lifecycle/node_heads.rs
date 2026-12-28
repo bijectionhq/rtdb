@@ -254,7 +254,6 @@ impl HeadAuthority for NodeHeads {
         self.seats.signed_source(child).await
     }
 
-    async fn signed_predecessor(&self, successor: Db) -> Result<Option<Db>> { self.seats.signed_predecessor(successor).await }
 
     async fn database_end(&self, db: Db) -> Result<Option<rtdb_cell_registers::records::DatabaseEnd>> {
         self.heads.database_end(db).await

@@ -491,12 +491,10 @@ fn lower_upkeep_op(mutation: &proto::Mutation) -> Result<Option<tx::Mutation>, D
 
     Ok(Some(match &mutation.op {
         Some(Op::Erase(erase)) => {
-            erase.whole().map_err(field_refused)?;
-            tx::Mutation::Erase(tx::EraseUnits {
-                units: erase.units.iter().map(|unit| unit.to_vec()).collect(),
-                permit: permit(&erase.permit_digest)?,
-                requested_at: erase.requested_micros.map(rtdb_value::timestamp::Timestamp),
-            })
+            if erase.scope_keys.is_empty() {
+                return Err(DataSubmitError::Malformed(invalid_request_status("An erase needs at least one scope key")));
+            }
+            tx::Mutation::Erase(tx::EraseScope { scope_keys: erase.scope_keys.iter().map(|unit| unit.to_vec()).collect() })
         }
         Some(Op::Floor(_)) => return Err(DataSubmitError::RequiresOrderedControl),
         None | Some(
@@ -555,7 +553,7 @@ mod tests {
         let database = DatabaseId([7; 16]);
         let old = vec![0, 255];
         let ops = vec![
-            tx::Mutation::Erase(tx::EraseUnits { units: [old].into(), permit: [9; 32], requested_at: None }),
+            tx::Mutation::Erase(tx::EraseScope { scope_keys: [old].into() }),
         ];
         let submit = tx::Submit { blinding: None, database_id: LogId::of(database).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![],
             ops: ops.clone(), within: None };
@@ -585,10 +583,7 @@ mod tests {
             database_id: to_wire(database),
             retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[8; 16]))) }),
             basis_generation: Some(typed_wire::speculative_generation_to_wire(basis)),
-            mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
-                units: vec![Bytes::from_static(b"tenant-unit")], permit_digest: Bytes::from_static(&[9; 32]),
-                requested_micros: None, listed: Some(1),
-            })) }],
+            mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::Erase(proto::EraseScope { scope_keys: vec![Bytes::from_static(b"tenant-unit")] })) }],
             within: Some(proto::HistoryWindow::open()), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(None)), incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..Default::default()
         };
         let decoded = DecodedSubmit::decode(&request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
@@ -683,7 +678,7 @@ mod tests {
                         to: None, units: [first.clone(), second.clone()].into(),
                     },
                     delta.clone(),
-                    tx::Mutation::Erase(tx::EraseUnits { units: [first.clone(), second.clone()].into(), permit: [9; 32], requested_at: None }),
+                    tx::Mutation::Erase(tx::EraseScope { scope_keys: [first.clone(), second.clone()].into() }),
                     tx::Mutation::RequireUnique(tx::UniqueCondition {
                         table: table.clone(), index: "by_data".into(), place: b"home".to_vec(), values: vec![Value::Int64(42)],
                     }),

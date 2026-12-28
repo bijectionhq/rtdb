@@ -1,11 +1,9 @@
 {
-  "summary": "Pure decisions for hold evidence at a drop, the publication that a family turn owes, the timer of a fork, the paces of a domain and the markers of failed index sections.",
+  "summary": "Pure decisions for head selection at a drop, the publication that a family turn owes, the timer of a fork, the paces of a domain and the markers of failed index sections.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/acts/terminal.rs",
-    "rust/crates/history/src/disposal.rs",
     "rust/crates/host/src/config/domain.rs",
-    "rust/crates/maintenance/src/jobs/domain.rs",
-    "rust/crates/typed-memory/src/memory/family/transaction.rs"
+    "rust/crates/maintenance/src/jobs/domain.rs"
   ],
   "flags": [
     "--edition",
@@ -15,14 +13,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::disposal_step::covers_member": "rust/crates/history/src/disposal_step.rs",
-    "proof::disposal_step::is_restore": "rust/crates/history/src/disposal_step.rs",
-    "proof::disposal_step::is_drop": "rust/crates/history/src/disposal_step.rs",
-    "proof::disposal_step::admits": "rust/crates/history/src/disposal_step.rs",
-    "proof::disposal_step::is_current_fence": "rust/crates/history/src/disposal_step.rs",
-    "proof::disposal_step::answers_fence": "rust/crates/history/src/disposal_step.rs",
-    "proof::disposal_step::has_required_parent": "rust/crates/history/src/disposal_step.rs",
-    "proof::disposal_step::local_refusal": "rust/crates/history/src/disposal_step.rs",
+    "proof::terminal_w29_step::selects_head": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w29_step.rs",
     "proof::terminal_w29_step::owes_loss_finish": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w29_step.rs",
     "proof::terminal_w29_step::timer_end": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w29_step.rs",
     "proof::host_domain_w29_step::unpaced": "rust/crates/host/src/config/domain_w29_step.rs",
@@ -31,147 +22,13 @@
     "proof::domain_w29_step::failure_marker": "rust/crates/maintenance/src/jobs/domain/domain_w29_step.rs",
     "proof::domain_w29_step::is_settled_history": "rust/crates/maintenance/src/jobs/domain/domain_w29_step.rs",
     "proof::domain_w29_step::judges_rate": "rust/crates/maintenance/src/jobs/domain/domain_w29_step.rs",
-    "proof::laws::what_covers_a_relative_only_drops": "verification/verus/w29_c04_steps/laws.rs",
-    "proof::laws::only_its_owner_rewinds_a_managed_database": "verification/verus/w29_c04_steps/laws.rs",
-    "proof::laws::custody_only_takes_away": "verification/verus/w29_c04_steps/laws.rs",
-    "proof::laws::an_order_answers_one_fence": "verification/verus/w29_c04_steps/laws.rs"
+    "proof::laws::an_order_selects_at_most_one_revision": "verification/verus/w29_c04_steps/laws.rs"
   },
   "controls": {
-    "w29_c04_disposal_covers_member": {
-      "defect": "Refuses the end of a fork that its parent recorded.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "find": "        Evidence::Family | Evidence::EndedBranch => true,\n",
-          "replace": "        Evidence::Family => true,\n        Evidence::EndedBranch => false,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "function": "covers_member",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c04_disposal_is_restore": {
-      "defect": "Takes a drop for a restore.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "find": "        Operation::Drop => false,\n",
-          "replace": "        Operation::Drop => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "function": "is_restore",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c04_disposal_is_drop": {
-      "defect": "Takes a restore for a drop.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "find": "        Operation::Restore => false,\n",
-          "replace": "        Operation::Restore => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "function": "is_drop",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c04_disposal_admits": {
-      "defect": "Lets a statement about the end of data authorize a rewind.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "find": "        Evidence::Family | Evidence::EndedBranch => is_drop(operation),\n",
-          "replace": "        Evidence::Family | Evidence::EndedBranch => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "function": "admits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c04_disposal_is_current_fence": {
-      "defect": "Takes an order that names a later fence than the head has.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "find": "        Some(stands) => stands == at,\n",
-          "replace": "        Some(stands) => stands <= at,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "function": "is_current_fence",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c04_disposal_answers_fence": {
-      "defect": "Drops a head on an order that states no fence.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "find": "        Some(at) => is_current_fence(at, head),\n        None => false,\n",
-          "replace": "        Some(at) => is_current_fence(at, head),\n        None => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "function": "answers_fence",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c04_disposal_has_required_parent": {
-      "defect": "Takes the end that a strange parent recorded.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "find": "        Some(same) => same,\n        None => true,\n    }\n}\n\n/// The first reason",
-          "replace": "        Some(_) => true,\n        None => true,\n    }\n}\n\n/// The first reason"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "function": "has_required_parent",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c04_disposal_local_refusal": {
-      "defect": "Drops a fork under the end of a strange parent.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "find": "        Some(LocalRefusal::Parent)\n    } else {",
-          "replace": "        None\n    } else {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "function": "local_refusal",
-          "category": "postcondition not satisfied"
-        }
-      ]
+    "delete_a_later_revision": {
+      "defect": "A stale order can delete a later revision.",
+      "mutate": [{"file":"rust/crates/cell/src/lifecycle/acts/terminal/terminal_w29_step.rs","find":"    expected == current","replace":"    expected <= current"}],
+      "expect": [{"file":"rust/crates/cell/src/lifecycle/acts/terminal/terminal_w29_step.rs","function":"selects_head","category":"postcondition not satisfied"}]
     },
     "w29_c04_terminal_w29_owes_loss_finish": {
       "defect": "Finishes a loss whose database was disposed of.",

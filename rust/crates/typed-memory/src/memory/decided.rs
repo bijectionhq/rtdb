@@ -316,7 +316,7 @@ impl MemoryDatabase {
             add_fed_series(&mut reached, entry, &own_closed);
             add_held_series(&mut reached, entry, &own_closed);
         }
-        family.record(self.timed_cut(position.0, state), decided.arm.erase_requested, erasures, own_closed.clone(), reached,
+        family.record(self.timed_cut(position.0, state), erasures, own_closed.clone(), reached,
             std::mem::take(&mut effects.kept_totals),
         ).map_err(|_| Refusal::EvidenceUnavailable)?;
         Ok(own_closed)

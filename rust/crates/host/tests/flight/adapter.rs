@@ -1123,6 +1123,8 @@ mod pool_desk {
             self.acts.lock().unwrap().push(act.clone());
             match act {
                 LifecycleAct::Create { name, db, .. } => {
+                    let birth = rtdb_cell_registers::records::NamedRecord::new(name.as_str(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
+                    self.records.create_named(&Cell::new("c"), db, &birth).await?;
                     self.records.bind_name(&Cell::new("c"), pool, name.as_str(), db, RouteClaim::Claim).await?;
                     Ok(LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: pool.clone(), birth_bytes: created_birth(db.0) })
                 }
@@ -1275,7 +1277,7 @@ impl rtdb_adapter_services::admin::database::DatabaseAdminAuthority for Administ
             if realm.as_str() == "c" && subject == "rtdb" && *incarnation == rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16])));
         assert!(matches!(action,
             rtdb_adapter_services::admin::database::DatabaseAdminAction::Create { name: "ledger" }
-                | rtdb_adapter_services::admin::database::DatabaseAdminAction::Delete { name: "ledger" }
+                | rtdb_adapter_services::admin::database::DatabaseAdminAction::Delete { .. }
                 | rtdb_adapter_services::admin::database::DatabaseAdminAction::Status { .. }
                 | rtdb_adapter_services::admin::database::DatabaseAdminAction::Suspend { .. }));
         Ok(())
@@ -1329,16 +1331,13 @@ async fn databases_are_administered_through_the_lifecycle_desk_over_admin_grpc()
         fence: Some(admin::Cut { database_id: TENANT.0.to_vec(), position: Some(0), time_micros: None }),
     });
     assert_eq!(client.suspend_database(cell.request(suspend)).await.unwrap().into_inner(), suspension, "a repeat answers the first receipt");
-    let unnamed = client.delete_database(cell.request(admin::DeleteDatabaseRequest { name: "ledger".into(), ..Default::default() }))
-        .await.unwrap_err();
-    assert_eq!(unnamed.code(), tonic::Code::InvalidArgument, "a drop names the writer it suspended");
-    let deleted = client.delete_database(cell.request(admin::DeleteDatabaseRequest { name: "ledger".into(), suspension_token: suspension.token.clone(), owed_counters_abandoned: true, statement: Some(rtdb_wire::disposal::v1::DropStatement { dropped_database_id: TENANT.0.to_vec(), listed_database_id: TENANT.0.to_vec(), hidden_restore_id: None, coverage: Some(rtdb_wire::disposal::v1::drop_statement::Coverage::TargetOnly(Default::default())) }) }))
-        .await.unwrap().into_inner();
-    assert_eq!(deleted.name, "ledger");
-    let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
-    assert_eq!(deleted.unreadable_by_micros, Some(1_000 + bound), "the erasure deadline is the fork-time floor plus the legal bound");
+    let order = |expected_version| admin::DeleteDatabaseRequest { database_id: TENANT.0.to_vec(), expected_version };
+    let unnamed = client.delete_database(cell.request(order(None))).await.unwrap_err();
+    assert_eq!(unnamed.code(), tonic::Code::InvalidArgument);
+    let deleted = client.delete_database(cell.request(order(Some(status.head_version.unwrap())))).await.unwrap().into_inner();
     let proof = proto::Dropped::decode(deleted.proof.as_slice()).unwrap();
-    assert_eq!((proof.database_id, proof.unreadable_by_micros), (Bytes::from_static(&TENANT.0), deleted.unreadable_by_micros));
+    let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
+    assert_eq!((proof.database_id, proof.unreadable_by_micros), (Bytes::from_static(&TENANT.0), Some(1_000 + bound)));
     let acts = pool.acts.lock().unwrap().clone();
     assert!(matches!(acts.as_slice(), [LifecycleAct::Create { .. }, LifecycleAct::Suspend { .. }, LifecycleAct::Drop { .. }]), "{acts:?}");
 
@@ -1677,11 +1676,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
     }
 
     fn erase(retry: u8, units: &[&[u8]]) -> rtdb_adapter_api::v1::TransactRequest {
-        submit(retry, vec![proto::mutation::Op::Erase(proto::EraseUnits {
-            units: units.iter().map(|unit| Bytes::copy_from_slice(unit)).collect(),
-            permit_digest: vec![7; 32].into(),
-            requested_micros: None, listed: Some(units.len() as u64),
-        })], vec![])
+        submit(retry, vec![proto::mutation::Op::Erase(proto::EraseScope { scope_keys: units.iter().map(|unit| Bytes::copy_from_slice(unit)).collect() })], vec![])
     }
 
     /// One submit session of `request` on `tenant`, bound to the writer epoch `epoch` when given.

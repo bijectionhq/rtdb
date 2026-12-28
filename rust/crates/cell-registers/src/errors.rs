@@ -23,14 +23,8 @@ pub const BIRTH_UNRECORDED: Code = Code::new("rtdb.multi/birth-unrecorded", Kind
 pub const CONFIGURATION: Code = Code::new("rtdb.multi/configuration", Kind::Incorrect(IncorrectKind::Invalid));
 pub const CONTROL_CERTIFICATE: Code = Code::new("rtdb.multi/control-certificate", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const CONTROL_POOL: Code = Code::new("rtdb.multi/control-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));
-/// A drop order whose statement allows the drop of another database.
-pub use rtdb_history::errors::DROP_STATEMENT;
 /// A drop cannot promise a time outside the keeper's timestamp range.
 pub const DROP_DEADLINE: Code = Code::new("rtdb.cell/drop-deadline", Kind::Incorrect(IncorrectKind::Invalid));
-/// A drop order whose statement does not name the restore that hides the head, or names one that no longer does.
-pub const DROP_RESTORE: Code = Code::new("rtdb.cell/drop-restore", Kind::Incorrect(IncorrectKind::Invalid));
-/// A drop order that names no writer epoch.
-pub const DROP_WRITER: Code = Code::new("rtdb.cell/drop-writer", Kind::Incorrect(IncorrectKind::Invalid));
 /// An operator's drop that does not name the quarantine over which its holds were read, or that names one where none stands.
 pub const DROP_QUARANTINE: Code = Code::new("rtdb.cell/drop-quarantine", Kind::Incorrect(IncorrectKind::Invalid));
 /// A drop of a whole fork tree met a member whose state its pool cannot tell. Another pool may serve it.

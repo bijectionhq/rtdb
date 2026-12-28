@@ -2,7 +2,7 @@
 
 use rtdb_typed_model::{
     instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode},
-    submit::{EraseUnits, Mutation},
+    submit::{EraseScope, Mutation},
 };
 
 use super::*;
@@ -51,7 +51,7 @@ async fn at_the_limit_only_more_samples_are_refused() -> Result<()> {
     assert_eq!(refused.code, rtdb_fold_persisted::errors::INSTANT_SERIES_FULL);
     assert_eq!(seats.author.cut(), before);
 
-    let erase = Mutation::Erase(EraseUnits { units: [vec![5; 8]].into(), permit: [7; 32], requested_at: None });
+    let erase = Mutation::Erase(EraseScope { scope_keys: [vec![5; 8]].into() });
     let passing = [vec![BoundedSeats::put(2, None, 10)], vec![edit(Op::Point(4))], vec![edit(Op::Span { from: 0, to: Some(5) })], vec![erase]];
     for (position, ops) in (3u64..).zip(passing) {
         let applied = seats.adopt_and_replay(&request(position as u8 + 1, ops), position).await?;

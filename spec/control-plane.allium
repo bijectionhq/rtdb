@@ -99,7 +99,8 @@
 -- Only decisions at or below the confirmed receipt watermark can be removed.
 -- A key at or below that watermark cannot be admitted again, and an expiry refusal leaves prior use indeterminate.
 -- An admitted raise returns the outcome saved by its successful CAS even if the watermark overtakes the key before reply.
--- The Operator.Admin founder client binds the reply to its requested founder, and a raise to its bound and unchanged or successor revision.
+-- Control admits each operator RPC under mutual TLS and binds its typed request to the authenticated actor and required effect.
+-- ReadStaleWorkBound and RaiseStaleWorkBound bind their replies to the requested founder and the raise to its proposed bound and revision.
 -- The same cell and operator name retain the retry namespace across leaf renewal.
 -- An equal stale-work bound keeps the entry revision.
 -- An attempted decrease returns the typed StaleWorkBoundLowered outcome without changing the declaration or its revision.
@@ -1296,9 +1297,9 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- Directory storage or routing failures while resolving a footprint target carry Unavailable without target evidence.
 -- The pool feed and feed position are bound to no writer epoch, and naming one is refused Forbidden.
 -- Admin serves CreateDatabase, ForkDatabase, RestoreDatabase, SuspendDatabase, ResumeDatabase, DeleteDatabase, AdvanceRetentionFloor and DatabaseStatus.
--- DatabaseStatus requires the database administration grant and discloses only the requested identity and lifecycle state.
+-- DatabaseStatus requires the database administration grant and returns the requested identity, lifecycle state and head revision used by DeleteDatabase.
 -- Quarantine takes precedence over the live service state and an ended database reports Ended.
--- SuspendDatabase returns an opaque token bound to the stopped database. Resume and delete return it unchanged.
+-- SuspendDatabase returns an opaque token bound to the stopped database. Resume returns it unchanged.
 -- No administration call publishes writer epochs, placement, physical positions or seal chains.
 -- The router polls the pool feed with PeerPort.PoolWatch.
 -- A parked head and an ended change carry the chain digest at their cut, the digest of the root reference and the proof that the head register holds.
@@ -1352,13 +1353,11 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- An administrator that knows a suspension lifts it whoever began it, unless a Drop was ordered over it.
 -- An account credential carries no public cell lifecycle authority.
 -- An admitted Drop decodes its serving scope and checks its retry key and caller label length before lifecycle dispatch.
--- The owner of a named or census database states that it may be dropped, and what that covers. RTDB asks for no reason: the statement names the owner's own record by an opaque digest.
--- A statement covers the family of the database, or the database alone, which only a standalone one takes, or one branch whose end its parent recorded.
--- Each order carries exactly one authority: a complete register read at a position, a signed release digest, a target-only exemption or the end of a fork recorded by its parent.
--- Target-only authority requires a standalone birth. It cannot clear an unreadable range or settle a relative.
--- A loss decision is judged against the lost birth and the exact database, successor and surviving version.
--- A declaration of loss grants no permission to destroy the remains. Only a reading or release covers a lost region.
--- Only a read of the target itself is compared with the suspension fence. The issuer guarantees completeness and ordering for a read of another register.
+-- DeleteDatabase requires database_id and expected_version.
+-- Control resolves the exact binding and checks the caller's erasure grant.
+-- The terminal seal compares the head revision under the database lifecycle lock and ends just this database.
+-- A stale revision cannot seal an open head.
+-- Each fork has its own head and needs its own order.
 -- A fresh Drop arms its configured bound from the keeper lower bound under the same checked rule as an erase.
 -- The duration rounds up to whole microseconds and an unrepresentable deadline refuses the order before any End is sealed.
 -- An operator's act on a name reads the route of the name and its binding in that pool from the registers, never from a cache.
@@ -1387,35 +1386,21 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A Gone that names a scope leads to an end in one step while the head stays as it is: the receipt of the suspension, the serving writer, or the refusal of a quarantined writer. The named epoch is always a later one. The end of a database is told for every epoch.
 -- While a suspension stands or its resume is under way, only the suspended epoch reads the receipt. Another epoch that no resume retired is refused Suspended.
 -- An erase under a suspension writes with an epoch of its own and ends no suspension. That epoch and every other later than the suspended one is refused Suspended with the scope and the fence that stand.
--- An order without a statement is refused before it reads or changes the database: the scoped Drop, DeleteDatabase and the operator's drop.
--- An order also names the writer epoch that was suspended before its owner decided, and one without it is refused in the same places. The drop is refused unless the epoch is the one that the suspension names. Only a quarantined head, and one without a version left for a park, may be named by its own epoch: nothing can suspend them.
--- That refusal is WriterEpochStale with the suspended scope, or the head's scope if nothing suspends it.
--- A quarantine requires evidence that covers the unreadable head. An owner that cannot establish clearance orders no Drop.
+-- A scoped Drop additionally compares its writer epoch against the standing suspension or the barred writer.
+-- A stale epoch is refused with WriterEpochStale.
 -- Only an operator's order ends a quarantined head. It names the digest of the quarantine that stands, which ReadQuarantine answers from the head, and any other order for that head is refused.
--- An order that names a quarantine where none stands is refused too. An order over a head that ended is a repetition, whatever it names.
--- The digest shows that the order was written after the quarantine. That its owner decided after it is a premise that RTDB does not check.
--- A head without a version left for a park, and one that lost an erase entry, take an order without a fence. That nothing obliged the owner after it decided is a premise there.
+-- A quarantine digest is refused when no quarantine stands.
 -- A read of the head that names no writer epoch is served while a suspension stands, unless it needs the writer's own view. A quorum confirms the parked head, the answer holds every commit up to the fence, and its cut is a version.
 -- The caller of such a read is admitted as for a serving database, and the read is refused once the suspension is lifted.
--- A retry may carry a later statement and keeps the one the first order recorded.
--- The statement also names the database that the owner's own records list. The drop is refused unless the dropped database is that one or continues it. A database continues another one only if the signed birth of each successor, from the last back to the listed one, says that it succeeds the declared loss of the one before it. A birth that cannot be read shows nothing.
--- An order that names the end of a branch must name the dropped database and the parent in its birth record. After disposal forgot that record, only the database is compared.
--- The successor of a declared loss continues the lost branch, so its order names the successor and the parent of the first database of its line.
--- RTDB ends a database that no name serves without an order, and its drop record says unbound instead of a statement.
--- The drop record binds the caller label, the decoded writer epoch and the statement of its order.
+-- A retry of a selected drop matches the original head revision and returns the recorded outcome.
+-- RTDB can retire an unpublished birth without a caller order.
+-- The drop record binds the caller label, scoped writer epoch when present and compared revision.
 -- It also keeps the keepers' witnessed time at which the drop was admitted at the earliest. A record from before that has none, and nobody calculates it from the deadline.
 -- The head shows the order that made the End of an ordered drop, in the write that ends the database. The register refuses an End that names another order than the record it selects, or that omits it, and it refuses every later write to an ended head. So an End names exactly the order that made it, and a second order for the same database does not change it.
--- The order is a digest that tells nothing by itself. For a statement that covers the family it is computed from the digest of that statement, the restore over which it was made and the quarantine that the order named. For every other order it is a digest of the whole kept record. Whoever has the digest of the statement can tell that the End was made on it, and nobody else learns anything from it.
+-- The order digest covers the selected named record.
 -- Cell/DatabaseEnd states the same digest, and rtdb head-look prints it. An End of an ordered drop that shows no order is not signed.
 -- What is kept of a disposed database says that time, and whether its drop was ordered or RTDB ended a database that no name served.
--- DeleteDatabase returns an ErasureProof containing the encoded Dropped reply and that same reply's recorded unreadability deadline.
--- DeleteDatabase with cascade_forks ends the database and every database that descends from it, under the one statement of its order.
--- The End of the root selects a drop record that says so, in one write. So the whole tree is decided or nothing is, and a repeat finds the same statement.
--- The order is refused before that write while the pool of the root cannot answer for some member of the tree. Nothing has ended then.
--- Each descendant is dropped after its parent, under a record that names the root and its statement. A dropped database admits no fork, so no fork is missed.
--- The call answers only when every descendant has ended. If it stops before, its repeat goes on, and otherwise the due disposal of the root does, which waits for every fork of it anyway.
--- An order for the tree of a root that was already dropped alone is refused, and so nobody widens a drop afterwards.
--- The unpaid counters of a descendant are given up with it. A quarantined descendant, and one that another pool took over after the decision, keep the call and the disposal of the root waiting.
+-- DeleteDatabase returns an opaque ErasureProof for the selected database.
 
 -- Control opens cell accounts in the cell's region and residency regime as quota headroom requires.
 -- A member pool shares the cell's storage domain and runs in its own account's private VPC and ECS cluster in the cell region.
@@ -1502,7 +1487,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A provider account id occupies one register segment of 1 to 63 lowercase ASCII letters, digits or hyphens.
 -- AWS attestation additionally requires exactly twelve decimal digits.
 rule SetCellAccount {
-    -- An operator orders it as the request set_account of Operator.Admin, and no RPC of its own carries it.
+    -- An operator edits the account through Operator.SetAccount.
     -- Control requires a live permit from a same-cell operator mTLS connection before dispatch to the lifecycle desk.
     -- The home account is outside the member family.
     -- One permanent register per account carries its positive revision and Open or Closed state.
@@ -1513,7 +1498,7 @@ rule SetCellAccount {
 }
 
 rule ListCellAccounts {
-    -- An operator asks for it as the request list_accounts of Operator.Admin.
+    -- An operator lists accounts through Operator.ListAccounts.
     -- Control requires the same operator authority as SetCellAccount.
     -- The page contains both Open and Closed accounts in ascending account-id order, strictly after the requested id when one is supplied.
     -- The page defaults to 100 and admits at most 256 records.
@@ -1666,11 +1651,11 @@ rule DropAndLossSelectOriginalEvidence {
     -- A Hot head with only its terminal reserve of two versions left admits no roll, wake or takeover, so an expired segment or a lost writer leaves it no Park.
     -- When such a head has no writer on this node, or its writer needs a roll that does not fit, the Drop fences the segment and seals End from Hot at the recovered end.
     -- A Hot head has no Park either when an erase ledger that every writer of the database reads lost an entry, because no writer opens. Its Drop ends it in the same way.
-    -- Over a standing suspension such a Drop names the suspended epoch and the version of its fence. Without one it names the head's own epoch and no fence, and nothing may have been committed under that epoch: the segment that began it is the last one, and it is empty.
-    -- Otherwise the node seals an empty segment over the gone writer, opens no writer, and refuses the order with the new epoch. The next order reads the holds after the last commit.
+    -- A scoped order checks the suspended epoch or the barred head's epoch.
+    -- When an unsuspended epoch may have committed since the scoped order, the node seals an empty segment and refuses the stale epoch.
     -- A ledger that cannot be read, or whose masking mark was lost, admits no such End.
     -- A committed restore that is not finished hides the parked head, and only a writer finishes it. If such a ledger lost an entry, a Drop ends the parked base under the restore, at the end of that base, and the restore ends with it.
-    -- The End replaces the very object that the base, its standing and the ledgers were judged on. Without a suspension its order names the writer epoch of the base, which nobody could read before the base was parked.
+    -- The End replaces the exact base whose standing and ledgers were judged.
     -- The restore may have stored its one record at the position after the end. The disposal accepts evidence there and nowhere further.
     -- At that reserve a Park whose seal fails temporarily repeats the seal with the root it already cut, a bounded number of times, before it releases its writer.
     -- Its envelope binds the predecessor, database, cut and the last segment's final batch, or no batch when that segment is empty.
@@ -3164,7 +3149,7 @@ entity ScopeDueAdvance {
 -- Tenant lifecycle under configured account or capability authority stays on the client plane, including every call of rtdb.admin.v1.Admin.
 -- Operator JSON administration, grant-root edits and reads, terminal revocations, cell accounts, region failover and recovery reads, retirement, reservation limits and store admission require operator authority.
 -- StoreAdmission: Control alone records which RTDB commits may write in a cell, as a generation, a set of one to eight commits and a floor.
--- Only the operator administration of the cell reads or edits the record, as requests of Operator.Admin.
+-- Only Operator.ReadStoreAdmission and Operator.SetStoreAdmission expose the record.
 -- An absent record is generation 0 and admits every build; a build that states no commit is in no set.
 -- An edit is the next generation by compare-and-set; repeating it answers its record, and an edit naming an older generation changes nothing.
 -- A rollback is a later generation that lists the earlier commit again.

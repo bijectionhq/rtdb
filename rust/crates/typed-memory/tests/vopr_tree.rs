@@ -18,7 +18,7 @@ use rtdb_typed_model::{
     filter::{Predicate, ValidSelect},
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value},
     purge::ErasureState, query::{Answer, Projection, Query, Shape},
-    submit::{EraseUnits, Evidence, Instant, Mutation, PutRow, Refusal, Submit, Term},
+    submit::{EraseScope, Evidence, Instant, Mutation, PutRow, Refusal, Submit, Term},
 };
 use rtdb_typed_engine::read::AnswerWitness;
 use rtdb_typed_memory::memory::{MemoryDatabase, ReadOptions};
@@ -1997,11 +1997,7 @@ impl Universe {
                 guards: Vec::new(),
 
                 within: None,
-                ops: vec![Mutation::Erase(EraseUnits {
-                    units: BTreeSet::from([UNITS[unit as usize].to_vec()]),
-                    permit: [7; 32],
-                    requested_at: None,
-                })],
+                ops: vec![Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([UNITS[unit as usize].to_vec()]) })],
             };
             let res = slot.db.submit(
                 &req,

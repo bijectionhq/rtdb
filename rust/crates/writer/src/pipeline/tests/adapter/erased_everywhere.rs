@@ -556,7 +556,7 @@ impl Written {
     /// Erases the unit and parks every database. Answers the position of the erase.
     async fn erase(&mut self) -> u64 {
         if let Some(fork) = &self.fork { end_idle_hold(fork).await; }
-        let erase = adapter::Mutation::Erase(adapter::EraseUnits { units: self.erased.clone(), permit: [7; 32], requested_at: None });
+        let erase = adapter::Mutation::Erase(adapter::EraseScope { scope_keys: self.erased.clone() });
         applied(&self.world, &mut self.root, self.epoch, 9, vec![erase]).await;
         newest_erase(&self.root, DATABASE).await
     }

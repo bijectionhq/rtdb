@@ -57,7 +57,7 @@ pub use cold_erasure::{
 pub use condemned::CondemnedSeries;
 pub use disposal::{
     AwaitReason, DisposalAdmission, DisposalEvidence, DisposalObservation,
-    DisposalRead, DisposalVerdict, FinalRetirementPlan, OrderedHolds, RecordedEnding,
+    DisposalRead, DisposalVerdict, FinalRetirementPlan, RecordedEnding,
     UnreadEvidence, disposal_verdict, retention_hold_active,
 };
 pub use due::{DueEvidence, DueItem, due_items};
@@ -67,7 +67,7 @@ pub use evidence::{
 };
 pub use family_end::{CondemnedFamily, FamilyEvidence, FamilyKept, ImportWindow, MemberSeen, NobodyElse, OtherMember};
 pub use history::{Refusal, check_history_floor};
-pub use kernel_step::{DroppedOriginal, EndedBranch, FamilyReaders, HoldOrigin, StatementDigest, LaterHolds, OwedFacts, RootDecision, later_holds_step};
+pub use kernel_step::{FamilyReaders, OwedFacts, RootDecision};
 pub use outside::{BirthUnderWay, OutsideMember, OutsideStep, OutsideWalk, PunctureScope, Visited};
 pub use physical::{
     DeadlineVerdict, IncidentKind, PuncturePlan,

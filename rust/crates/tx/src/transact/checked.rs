@@ -162,13 +162,9 @@ fn check(before: &HeadState, position: u64, tx: &ResolvedTransact, reports: Opti
 
 fn erasure_statement(tx: &ResolvedTransact) -> Result<bool> {
     let receipt = &tx.receipt;
-    // An erase's receipt states the deadline of the bound in force at its commit, which a follower holds no configuration to
-    // recompute and never needs to: it checks that an erase states one, no other record does, and that it lies at or after
-    // the time it runs from, which is the commit's or the earlier one the erase was asked for at.
     let records_erasure = tx.effects.iter().any(Effect::records_erasure);
-    let asked = if step::needs_erase_request(records_erasure, receipt.erasure.is_some()) { tx.erase_requested()? } else { None };
     let erasure_stated = record_shape::is_erasure_stated(
-        receipt.erasure.map(|deadline| deadline.0), records_erasure, receipt.system_time.0, asked.map(|asked| asked.0),
+        receipt.erasure.map(|deadline| deadline.0), records_erasure, receipt.system_time.0,
     );
     Ok(erasure_stated)
 }

@@ -4,7 +4,7 @@ use rtdb_typed_model::{
     changes::{FeedEnd, HeldFeed}, filter::ValidSelect, interest::ChangeProjection,
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, Value},
     query::{AggregateFragment, Answer, Projection, Shape},
-    submit::{EraseUnits, Instant, PutRow, SWEEP_PRINCIPAL, Term},
+    submit::{EraseScope, Instant, PutRow, SWEEP_PRINCIPAL, Term},
 };
 use rtdb_index::total::TotalFrame;
 use rtdb_domain::scope::ScopeGrant;
@@ -72,9 +72,8 @@ fn retained_window_follows_the_surviving_prefix_and_never_uses_a_marker_as_a_clo
 mod managed_writers {
     use super::{MemoryDatabase, Timestamp, Version, apply, definition};
     use super::family::{self, ManagedFamilies, register::WriterRegister, transition::{
-        DropOrder, LifecycleWriter, MemberWriter, SealError, SealWriter, TerminalRetention,
+        LifecycleWriter, MemberWriter, SealError, SealWriter, TerminalRetention,
     }};
-    use rtdb_history::disposal::{Coverage, Custody, Statement};
     use rtdb_typed_engine::suspension::{Lift, Standing, Writer, WriterImage};
 
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -236,20 +235,12 @@ mod managed_writers {
         assert_eq!(register.held(), Some(&Version(1)));
         assert!(families.fresh([3; 16]));
 
-        let target = uuid::Uuid::from_bytes(id);
-        let order = |coverage| DropOrder {
-            custody: Custody::Managed, fence: Some(Version(1)),
-            statement: Statement { dropped: target, listed: target, restore: None, coverage },
-        };
-        let family = |at| Coverage::Family { statement: [7; 32], fence_version: Some(Version(at)) };
-        for coverage in [Coverage::TargetOnly, family(0), family(2), Coverage::EndedBranch { parent: target }] {
-            let writer = LifecycleWriter::from_standing(&mut db, &mut register, last).unwrap();
-            assert!(families.drop_registered(writer, order(coverage), |at| *at).is_err());
-            assert_eq!(families.epoch(), epoch);
-            assert!(families.published(id));
-        }
         let writer = LifecycleWriter::from_standing(&mut db, &mut register, last).unwrap();
-        families.drop_registered(writer, order(family(1)), |at| *at).unwrap();
+        assert!(families.drop_registered(writer, genesis).is_err());
+        assert_eq!(families.epoch(), epoch);
+        assert!(families.published(id));
+        let writer = LifecycleWriter::from_standing(&mut db, &mut register, last).unwrap();
+        families.drop_registered(writer, head).unwrap();
         assert_eq!(families.epoch(), epoch + 1);
         assert!(families.retired_birth(id).is_some());
         assert!(db.require_live().is_err());
@@ -782,7 +773,7 @@ fn unchanged_guard(db: &mut MemoryDatabase, time: u8, predicate: &Predicate, sin
 }
 
 fn erase_unit(unit: &[u8]) -> Mutation {
-    Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [1; 32], requested_at: None })
+    Mutation::Erase(EraseScope { scope_keys: [unit.to_vec()].into() })
 }
 
 fn filtered_at(place: &[u8], body: &str) -> Predicate {
@@ -1788,10 +1779,7 @@ fn closing_an_opaque_key_preserves_a_replacement_with_the_same_prefix() {
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![scoped(&old)]);
     apply(&mut db, 3, vec![scoped(&successor)]);
-    apply(&mut db, 4, vec![Mutation::Erase(EraseUnits {
-        units: [old.clone()].into(), permit: [1; 32],
-        requested_at: None,
-    })]);
+    apply(&mut db, 4, vec![Mutation::Erase(EraseScope { scope_keys: [old.clone()].into() })]);
     let read = |key: Vec<u8>, at| {
         let mut query = Query { shape: Shape::Count, ..text() };
         query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(key) });
@@ -2832,10 +2820,7 @@ fn report_work_counts_distinct_admitted_key_in_roots_without_matching_rows() {
     assert_eq!(read(&ScopeFilter::Unrestricted).work[0].member_roots, 4);
     assert_eq!(read(&scope).work[0].member_roots, 3);
 
-    apply(&mut root, 4, vec![Mutation::Erase(EraseUnits {
-        units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32],
-        requested_at: None,
-    })]);
+    apply(&mut root, 4, vec![Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([b"unit/erase".to_vec()]) })]);
     let masked = read(&scope);
     assert_eq!(masked.answers[0].answer, Answer::Count(1));
     assert_eq!(masked.work[0].member_roots, 2);
@@ -2979,10 +2964,7 @@ fn a_held_answer_lapses_only_when_erasure_reaches_its_admitted_units() {
     let query = Query { shape: Shape::Count, ..text() };
     let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
     let guard = read.recorded_answers.into_iter().next().flatten().unwrap().guard();
-    let erase = |unit: &[u8]| Mutation::Erase(EraseUnits {
-        units: BTreeSet::from([unit.to_vec()]), permit: [1; 32],
-        requested_at: None,
-    });
+    let erase = |unit: &[u8]| Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([unit.to_vec()]) });
     let submit = |db: &mut MemoryDatabase, time: u8| {
         let request = Submit {
             blinding: None,
@@ -4009,7 +3991,7 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
     let erase = Submit {
         blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(4),
         guards: Vec::new(), within: None,
-        ops: vec![Mutation::Erase(EraseUnits { units: [b"unit/right".to_vec()].into(), permit: [1; 32], requested_at: None })],
+        ops: vec![Mutation::Erase(EraseScope { scope_keys: [b"unit/right".to_vec()].into() })],
     };
     assert!(matches!(db.submit_ordered(
         &erase, [4; 32], &DecisionScope::unrestricted(), Timestamp(4), &reservation::Order { attempt: None },
@@ -5425,10 +5407,7 @@ fn held_count_redemption_binds_scope_recipe_and_only_committed_occurrences() {
     *request.answer_recipe.last_mut().unwrap() ^= 1;
     assert!(read(&db, tampered, at, &scope).is_err());
 
-    let erase = |unit: &[u8]| Mutation::Erase(EraseUnits {
-        units: [unit.to_vec()].into(), permit: [1; 32],
-        requested_at: None,
-    });
+    let erase = |unit: &[u8]| Mutation::Erase(EraseScope { scope_keys: [unit.to_vec()].into() });
     apply(&mut db, 3, vec![erase(b"unit/secret")]);
     assert!(read(&db, query.clone(), at, &scope).is_ok());
     apply(&mut db, 4, vec![erase(b"unit/subject")]);
@@ -6004,7 +5983,7 @@ fn a_closed_interval_retraction_returns_neither_its_slice_nor_a_later_change_s_a
     };
     let slices = |db: &MemoryDatabase| [5, 8, 11, 12].map(|at| rows(db, at));
     assert_eq!(slices(&db), [1, 0, 0, 1]);
-    let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [9; 32], requested_at: None });
+    let erase = |unit: &[u8]| Mutation::Erase(EraseScope { scope_keys: [unit.to_vec()].into() });
     let markers = |db: &MemoryDatabase, after| {
         let selection = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
         let Changes::Page { groups, .. } = db.changes(
@@ -6252,10 +6231,7 @@ fn a_masked_prior_cannot_prove_a_projected_insertion_even_after_purge() {
         ChangeLimits::default(), &selection, &ScopeFilter::Unrestricted);
     let Changes::Page { groups, .. } = read(&db).unwrap() else { panic!("projected update") };
     assert_eq!(groups[0].events[0].change.before.len(), 1);
-    apply(&mut db, 4, vec![Mutation::Erase(EraseUnits {
-        units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32],
-        requested_at: None,
-    })]);
+    apply(&mut db, 4, vec![Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([b"unit/erase".to_vec()]) })]);
     let missing = public::INCOMPLETE_HISTORY;
     assert!(read(&db).unwrap_err().has_detail(missing));
     db.purge(Timestamp(5)).unwrap();
@@ -6294,7 +6270,7 @@ fn a_removal_over_a_masked_and_a_readable_slice_names_its_row_to_the_reader_of_t
             (event.change.action.clone(), event.change.id.clone(), bodies)
         })).collect::<Vec<_>>()
     };
-    let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [9; 32], requested_at: None });
+    let erase = |unit: &[u8]| Mutation::Erase(EraseScope { scope_keys: [unit.to_vec()].into() });
 
     apply(&mut db, 5, vec![erase(b"unit/erase")]);
     for purged in [false, true] {
@@ -6345,7 +6321,7 @@ fn an_embedded_put_says_what_it_replaced() {
     assert_eq!(told(&db, &all), [(2, 0, Replaced::Nothing), (3, 1, Replaced::Shown), (4, 1, Replaced::Shown)]);
     assert!(told(&db, &one).iter().all(|(.., replaced)| *replaced == Replaced::NotStated));
 
-    apply(&mut db, 5, vec![Mutation::Erase(EraseUnits { units: [b"unit/erase".to_vec()].into(), permit: [9; 32], requested_at: None })]);
+    apply(&mut db, 5, vec![Mutation::Erase(EraseScope { scope_keys: [b"unit/erase".to_vec()].into() })]);
     for purged in [false, true] {
         if purged { db.purge(Timestamp(6)).unwrap(); }
         assert_eq!(told(&db, &all), [(3, 0, Replaced::Masked), (4, 1, Replaced::Shown), (5, 0, Replaced::PutAgain)]);
@@ -6396,7 +6372,7 @@ fn an_embedded_erase_puts_every_surviving_slice_of_a_row_again() {
             assert_eq!(held, rows.len(), "the follower and the read disagree at {at}");
         }
     };
-    apply(&mut db, 5, vec![Mutation::Erase(EraseUnits { units: [b"unit/erase".to_vec()].into(), permit: [9; 32], requested_at: None })]);
+    apply(&mut db, 5, vec![Mutation::Erase(EraseScope { scope_keys: [b"unit/erase".to_vec()].into() })]);
     check(&db, 4);
     let birth = fork.cut().basis.position();
     fork.purge(Timestamp(6)).unwrap();
@@ -6451,10 +6427,7 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
     assert_eq!(deleted.change.before[0].columns["body"], Value::Utf8("last".into()));
     assert!(deleted.change.before[0].units.is_empty());
 
-    apply(&mut root, 5, vec![Mutation::Erase(EraseUnits {
-        units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32],
-        requested_at: None,
-    })]);
+    apply(&mut root, 5, vec![Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([b"unit/erase".to_vec()]) })]);
     assert_eq!(keys(&db), ordinary_removal, "the event tells a restricted reader of no erase");
     let restricted = read(&db, &scoped);
     let [silent] = restricted[0].events.as_slice() else { panic!("the delete without its image") };
@@ -6655,10 +6628,7 @@ fn memory_changes_resume_inside_a_commit_after_erasure() {
     assert_eq!(indivisible, cursor);
     assert_eq!(alone, groups);
 
-    apply(&mut db, 3, vec![Mutation::Erase(EraseUnits {
-        units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32],
-        requested_at: None,
-    })]);
+    apply(&mut db, 3, vec![Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([b"unit/erase".to_vec()]) })]);
     let Changes::Page { groups, .. } = db.changes(start, Some(2), one, &selection, &scope).unwrap()
         else { panic!("redacted first event") };
     let redacted = &groups[0].events[0];
@@ -7138,10 +7108,7 @@ fn memory_fork_can_erase_after_its_last_open_ancestor_ends() {
     let mut descendant = promoted.fork([5; 16], at, [5; 32]).unwrap();
     parent.seal().unwrap();
 
-    let erase = Mutation::Erase(EraseUnits {
-        units: BTreeSet::from([b"unit/subject".to_vec()]), permit: [9; 32],
-        requested_at: None,
-    });
+    let erase = Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([b"unit/subject".to_vec()]) });
     let request = Submit {
         blinding: None,
         database_id: LogId::of(DatabaseId(promoted.id)).bytes(), retry_key: perpetual_key(3),
@@ -7179,10 +7146,7 @@ fn memory_linked_purge_publishes_one_ordered_invalidation() {
     let read = complete(fork.read(&[text()], None, &scope, 1 << 20, Timestamp(3), None)).unwrap();
     let witness = fork.register_witness(read.witnesses[0].as_ref().unwrap(), &scope).unwrap();
 
-    apply(&mut root, 4, vec![Mutation::Erase(EraseUnits {
-        units: BTreeSet::from([b"unit/subject".to_vec()]), permit: [9; 32],
-        requested_at: None,
-    })]);
+    apply(&mut root, 4, vec![Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([b"unit/subject".to_vec()]) })]);
     let before = fork.cut();
     assert_eq!(fork.witness_changes(&witness, &scope, Timestamp(4)).unwrap(), None);
 
@@ -7216,10 +7180,7 @@ fn memory_purge_waits_for_each_fork_and_removes_retained_change_images() {
     let original = root.cut().basis.position();
     let mut fork = root.fork([2; 16], original, [8; 32]).unwrap();
     apply(&mut root, 3, vec![put(1, "new fox", b"unit/other")]);
-    let Evidence::Applied { erasures, .. } = apply(&mut root, 4, vec![Mutation::Erase(EraseUnits {
-        units: BTreeSet::from([b"unit/subject".to_vec()]), permit: [9; 32],
-        requested_at: None,
-    })]) else { panic!("applied erase") };
+    let Evidence::Applied { erasures, .. } = apply(&mut root, 4, vec![Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([b"unit/subject".to_vec()]) })]) else { panic!("applied erase") };
 
     let id = &erasures[0];
     let erased_at = root.cut();
@@ -7245,32 +7206,15 @@ fn memory_purge_waits_for_each_fork_and_removes_retained_change_images() {
 }
 
 #[test]
-fn an_erasure_asked_for_before_its_commit_is_due_from_then_and_one_asked_for_later_is_refused() {
+fn a_scope_erase_is_due_from_its_commit() {
     use rtdb_typed_model::purge::ErasureState;
 
-    const MONTH: i64 = 30 * 24 * 60 * 60 * 1_000_000;
-    let erase = |requested| Mutation::Erase(EraseUnits {
-        units: BTreeSet::from([b"unit/subject".to_vec()]), permit: [9; 32], requested_at: Some(Timestamp(requested)),
-    });
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
-    let before = db.cut();
-    let foreseen = Submit {
-        blinding: None,
-        database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
-        guards: Vec::new(), within: None, ops: vec![erase(3)],
-    };
-    assert_eq!(db.submit(&foreseen, [4; 32], &DecisionScope::unrestricted(), Timestamp(2)), Err(Refusal::InvalidMutation { mutation: 0 }));
-    assert_eq!(db.cut(), before, "nothing is erased");
-
-    // The earliest request of the batch counts, and a deadline that has passed is stated as it is.
-    let asked = -MONTH - 5;
-    let Evidence::Applied { erasures, .. } = apply(&mut db, 4, vec![erase(4), erase(asked)]) else { panic!("applied erase") };
-    for id in &erasures {
-        let ErasureState::Purged { erased, requested_at, observed, erase_by, .. } = db.erase_status(id).unwrap() else { panic!("purged") };
-        assert_eq!((requested_at, erased.system_time, erase_by), (Some(Timestamp(asked)), Timestamp(4), Timestamp(-5)));
-        assert!(observed > erase_by, "the receipt shows that the erase was late");
-    }
+    let erase = Mutation::Erase(EraseScope { scope_keys: [b"unit/subject".to_vec()].into() });
+    let Evidence::Applied { erasures, .. } = apply(&mut db, 4, vec![erase]) else { panic!("applied erase") };
+    let ErasureState::Purged { erased, erase_by, .. } = db.erase_status(&erasures[0]).unwrap() else { panic!("purged") };
+    assert_eq!(erase_by.0, erased.system_time.0 + 30 * 24 * 60 * 60 * 1_000_000);
 }
 
 #[test]
@@ -7279,10 +7223,7 @@ fn memory_erase_removes_ranked_hits_and_corpus_statistics_at_its_cut() {
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![put(1, "fox", b"unit/kept"), put(2, "fox fox fox", b"unit/removed"), put(3, "owl", b"unit/kept")]);
     let before = hits(&db, None);
-    let Evidence::Applied { erasures, .. } = apply(&mut db, 3, vec![Mutation::Erase(EraseUnits {
-        units: BTreeSet::from([b"unit/removed".to_vec()]), permit: [9; 32],
-        requested_at: None,
-    })]) else { panic!("applied erase") };
+    let Evidence::Applied { erasures, .. } = apply(&mut db, 3, vec![Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([b"unit/removed".to_vec()]) })]) else { panic!("applied erase") };
     let rtdb_typed_model::purge::ErasureState::Pending { erased, .. } = db.erase_status(&erasures[0]).unwrap()
         else { panic!("the key of the row stays") };
     let at = erased.basis.position();
@@ -8306,10 +8247,7 @@ fn inherited_grouped_carries_use_the_ancestor_clock_and_survive_purge() {
     apply(&mut member, 6, vec![row(2, "x", 11, 9, b"unit/unit")]);
     apply(&mut member, 10, vec![row(3, "x", 100, 50, b"unit/unit"), row(4, "other", 30, 50, b"unit/open")]);
     let captured = member.head;
-    apply(&mut root, 8, vec![Mutation::Erase(EraseUnits {
-        units: [b"unit/unit".to_vec()].into(), permit: [8; 32],
-        requested_at: None,
-    })]);
+    apply(&mut root, 8, vec![Mutation::Erase(EraseScope { scope_keys: [b"unit/unit".to_vec()].into() })]);
 
     let queries = ["live", "expiry", "both"].map(|index| Query {
         shape: Shape::Total { index: index.into(), group: vec![Value::Utf8("x".into())], frame: None },
@@ -8367,10 +8305,7 @@ fn an_inherited_mask_does_not_repeat_a_group_already_transferred_by_a_sweep() {
     let expired = member.expired_keys(basis, Timestamp(12), None).unwrap();
     let sweep = Submit::sweep(LogId::of(DatabaseId(member.id)).bytes(), perpetual_key(200), expired);
     member.submit(&sweep, SWEEP_PRINCIPAL, &DecisionScope::unrestricted(), Timestamp(12)).unwrap();
-    apply(&mut root, 8, vec![Mutation::Erase(EraseUnits {
-        units: [b"unit/subject".to_vec()].into(), permit: [8; 32],
-        requested_at: None,
-    })]);
+    apply(&mut root, 8, vec![Mutation::Erase(EraseScope { scope_keys: [b"unit/subject".to_vec()].into() })]);
     let query = Query {
         shape: Shape::Total { index: "events".into(), group: vec![Value::Utf8("x".into())], frame: None },
         ..text()
@@ -8402,7 +8337,7 @@ fn grouped_live_erase_keeps_the_uncovered_group_and_sum_once() {
     };
     apply(&mut db, 2, vec![row(1, "a", -10, b"unit/secret"), row(2, "b", 50, b"unit/other")]);
     apply(&mut db, 3, vec![row(1, "a", -3, b"unit/secret")]);
-    let erase = Mutation::Erase(EraseUnits { units: [b"unit/secret".to_vec()].into(), permit: [8; 32], requested_at: None });
+    let erase = Mutation::Erase(EraseScope { scope_keys: [b"unit/secret".to_vec()].into() });
     assert!(matches!(apply(&mut db, 4, vec![erase.clone()]), Evidence::Applied { .. }));
     apply(&mut db, 5, vec![erase]);
     let queries = ["a", "b"].map(|group| Query {

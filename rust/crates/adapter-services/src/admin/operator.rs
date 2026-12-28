@@ -6,7 +6,6 @@ use operator_step as step;
 
 use prost::Message;
 use rtdb_adapter_api::{operator::v1 as proto, operator_paths as path, status::invalid_request_status};
-use rtdb_cell_registers::records::{Db};
 use rtdb_value::error::MayStand;
 use rtdb_trust::operator::{OperatorEffect, OperatorOperation, OperatorTarget as Target, Permit};
 use sha2::{Digest, Sha256};
@@ -101,12 +100,81 @@ impl OperatorService {
                 })
             };
         }
+        use super::commands::{self, Answer};
+        use rtdb_cell::admin::Request as Command;
+        macro_rules! command {
+            ($input:ident, $output:ident, |$body:ident| $convert:expr) => {
+                unary!($input, |s, r, peer| {
+                    let $body = r.into_inner();
+                    let request = (|| -> Option<Command> { Some($convert) })()
+                        .ok_or_else(|| invalid_request_status("Invalid operator request"))?;
+                    let reply = s.cell.plane.execute_operator(peer.actor, request).await.map_err(WriteStatus::edited)?;
+                    proto::$output::encode_reply(reply).ok_or_else(|| {
+                        WriteStatus::unsettled(Status::internal("Unexpected operator outcome")).into_status()
+                    })
+                })
+            };
+        }
         match http.uri().path() {
-            path::ADMIN => unary!(AdminRequest, |s, r, peer| {
-                let request = serde_json::from_slice(&r.into_inner().json).map_err(|_| invalid_request_status("Malformed administrative request"))?;
-                let reply = s.cell.plane.handle_admin(peer.actor, request).await.map_err(WriteStatus::edited)?;
-                serde_json::to_vec(&reply).map(|json| proto::AdminReply { json })
-                    .map_err(|e| WriteStatus::unsettled(Status::internal(e.to_string())).into_status())
+            path::CREATE => command!(CreateRequest, Creation, |b| Command::Create {
+                name: b.name, pool: commands::pool(b.pool), statement: rtdb_history::lineage::BirthStatement::from_slice(&b.birth_statement)?,
+                window_secs: b.window_secs, stale_work_bound_micros: b.stale_work_bound_micros,
+            }),
+            path::DROP => command!(DropRequest, Completed, |b| Command::Drop {
+                name: b.name, database_id: commands::db(b.database_id)?, expected_version: b.expected_version?,
+                quarantine_digest: b.quarantine_digest.map(TryInto::try_into).transpose().ok()?,
+                owed_counters_abandoned: b.owed_counters_abandoned,
+            }),
+            path::FORK => command!(ForkRequest, Creation, |b| Command::Fork {
+                parent: b.parent, child: b.child, as_of_micros: b.as_of_micros, valid_time_micros: None, window_secs: b.window_secs,
+            }),
+            path::RESTORE => command!(RestoreRequest, Restoration, |b| commands::restore(b)?),
+            path::MOVE_POOL => command!(MovePoolRequest, RouteResult, |b| Command::Move { name: b.name, to_pool: commands::pool(b.to_pool) }),
+            path::DECLARE_LOSS => command!(DeclareLossRequest, Creation, |b| {
+                let loss = b.loss?;
+                Command::DeclareLoss {
+                    name: b.name, keepers: loss.keepers, replaced: b.replaced, terminated: loss.terminated,
+                    statement: loss.statement, confirmed: loss.confirmed, retry_key: b.retry_key.try_into().ok()?,
+                }
+            }),
+            path::ROUTE => command!(RouteRequest, RouteResult, |b| Command::Route { name: b.name, pool: commands::pool(b.pool) }),
+            path::SET_HISTORY_WINDOW => command!(SetHistoryWindowRequest, HistoryResult, |b| Command::SetHistoryWindow {
+                name: b.name, window_secs: b.window_secs,
+            }),
+            path::RESTORE_POINTS => command!(NameRequest, PointsResult, |b| Command::RestorePoints { name: b.name }),
+            path::RESOLVE => command!(NameRequest, Resolved, |b| Command::Resolve { name: b.name }),
+            path::READ_STALE_WORK_BOUND => command!(FounderRequest, StaleWorkBound, |b| Command::ReadStaleWorkBound {
+                founder: commands::db(b.founder)?,
+            }),
+            path::RAISE_STALE_WORK_BOUND => command!(RaiseBoundRequest, StaleWorkBound, |b| Command::RaiseStaleWorkBound {
+                founder: commands::db(b.founder)?, expected_revision: b.expected_revision.try_into().ok()?,
+                bound_micros: b.bound_micros, retry_key: b.retry_key.try_into().ok()?,
+            }),
+            path::ROTATE_FOUNDER_TRUST => command!(RotateTrustRequest, TrustRotated, |b| Command::RotateFounderTrust {
+                expected_revision: b.expected_revision.try_into().ok()?, roots_der: b.roots_der,
+            }),
+            path::READ_QUARANTINE => command!(NameRequest, QuarantineResult, |b| Command::ReadQuarantine { name: b.name }),
+            path::READ_LOST_ERASES => command!(NameRequest, LostErasesResult, |b| Command::ReadLostErases { name: b.name }),
+            path::ACCEPT_QUARANTINE => command!(AcceptQuarantineRequest, Completed, |b| Command::AcceptQuarantine {
+                name: b.name, db: commands::db(b.database_id)?, seal: b.seal,
+            }),
+            path::POOL_SIGNER => command!(PoolSignerRequest, Signer, |b| Command::PoolSigner { name: b.name, pool: commands::pool(b.pool) }),
+            path::MEMBERS => command!(MembersRequest, Membership, |b| Command::Members { pool: b.pool.map(commands::pool) }),
+            path::SETTLE_MEMBER => command!(SettleMemberRequest, SettledMember, |b| Command::SettleMember {
+                pool: commands::pool(b.pool), node: rtdb_cell_registers::records::NodeId::new(b.node),
+                instance: commands::uuid(b.instance)?, because: b.because,
+            }),
+            path::READ_POOL_KEK => command!(PoolRequest, PoolKek, |b| Command::ReadPoolKek { pool: commands::pool(b.pool) }),
+            path::ROTATE_POOL_KEK => command!(RotatePoolKekRequest, KekOrder, |b| Command::RotatePoolKek {
+                pool: commands::pool(b.pool), replaces: b.replaces,
+            }),
+            path::SET_ACCOUNT => command!(SetAccountRequest, AccountEdit, |b| Command::SetAccount {
+                account: b.account, expected_revision: b.expected_revision, state: commands::state(b.open?),
+            }),
+            path::LIST_ACCOUNTS => command!(ListAccountsRequest, Accounts, |b| Command::ListAccounts { after: b.after, limit: b.limit }),
+            path::READ_STORE_ADMISSION => command!(Empty, StoreAdmission, |_b| Command::ReadStoreAdmission {}),
+            path::SET_STORE_ADMISSION => command!(SetStoreAdmissionRequest, StoreAdmission, |b| Command::SetStoreAdmission {
+                expected_generation: b.expected_generation, revisions: rtdb_domain::revision::RevisionSet::new(b.revisions)?,
             }),
             path::RETIRE_POOL => authorized!(RetirePoolRequest, Write, |b| Target::RetirePool { pool: b.pool.clone() },
                 |s, r, permit, peer| s.retire(&permit, r).await),
@@ -194,7 +262,6 @@ mod tests {
 fn founder_client_speaks_controls_admin_contract() {
     use std::num::NonZeroU64;
     use rtdb_adapter_api::founder::FounderRequest;
-    use rtdb_cell::admin::{Reply, Request};
     use uuid::Uuid;
 
     let founder = Uuid::from_bytes([4; 16]);
@@ -204,15 +271,8 @@ fn founder_client_speaks_controls_admin_contract() {
     let raise = FounderRequest::RaiseStaleWorkBound {
         founder, expected_revision: revision, bound_micros: NonZeroU64::new(40).unwrap(), retry_key,
     };
-    let request = |order: FounderRequest| serde_json::from_slice::<Request>(&order.encode().unwrap().json).unwrap();
-    assert_eq!(request(read), Request::ReadStaleWorkBound { founder: Db(founder) });
-    assert_eq!(request(raise), Request::RaiseStaleWorkBound {
-        founder: Db(founder), expected_revision: revision, bound_micros: 40, retry_key,
-    });
-    let answer = |id, rev, bound_micros| proto::AdminReply {
-        json: serde_json::to_vec(&Reply::StaleWorkBound {
-            founder: Db(id), revision: NonZeroU64::new(rev).unwrap(), bound_micros,
-        }).unwrap(),
+    let answer = |id: Uuid, revision, bound_micros| proto::StaleWorkBound {
+        founder: id.as_bytes().to_vec(), revision, bound_micros,
     };
     assert_eq!(read.decode(answer(founder, 1, None)).unwrap().bound_micros, None);
     assert!(read.decode(answer(Uuid::nil(), 1, None)).is_err());
@@ -225,6 +285,6 @@ fn founder_client_speaks_controls_admin_contract() {
     for retry_key in [[0; 32], [255; 32]] {
         assert!(FounderRequest::RaiseStaleWorkBound {
             founder, expected_revision: revision, bound_micros: NonZeroU64::MIN, retry_key,
-        }.encode().is_err());
+        }.validate().is_err());
     }
 }

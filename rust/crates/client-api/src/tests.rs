@@ -53,8 +53,8 @@ pub(crate) fn wait<F: Future>(future: F) -> F::Output {
     }
 }
 
-fn units() -> EraseUnits {
-    EraseUnits { units: [b"subject".to_vec()].into(), permit: [1; 32], requested_at: None }
+fn units() -> EraseScope {
+    EraseScope { scope_keys: [b"subject".to_vec()].into() }
 }
 
 fn request() -> Submit {

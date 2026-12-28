@@ -878,72 +878,9 @@ Part of a log can be lost for good, and then that never happens.
 `kernel_step::unread_step` is the one decision that lets such a database go, and `disposal_verdict` reaches it through `disposal_step`.
 It needs all of these:
 
-- The stored drop order carries a decision about legal holds, which its owner read from a complete list.
-  The End must have selected that exact record.
-  RTDB cannot check that the list was complete, and it does not read the holds again.
-  A hold placed after the order does not stop the disposal of a certified database, so whoever orders a drop must keep such a hold from being promised over the dropped data.
-- No hold placed after that decision can cover the database (`kernel_step::later_holds_step`).
-  This rests on a premise about the owner of the holds.
-  The read saw every hold committed before it that covers the dropped database.
-  No hold that covers that database can be committed after the read, unless no attempt of this drop order is ever sent.
-  Bijection meets it in two ways: it freezes the writer when an installation retires, and it writes the closing record for the members of a lost ledger's lineage.
-  The proof assumes the premise, RTDB cannot check it, and nothing here depends on which of the two carries it.
-  Every order names the writer epoch that was frozen before the holds were read (`DropOrigin::scope_epoch`), and an order without one is refused at once (`rtdb.cell/drop-writer`).
-  Whoever orders the drop of an original does three things in this order: suspend the database, look at the holds, then order the drop with the suspended epoch.
-  Bijection does so when an installation retires, and an operator's `Drop` and `DeleteDatabase` need the same.
-  `drop_selected` refuses the drop if that epoch has moved (`kernel_step::drop_writer_step`).
-  A statement over the family also carries the version of the suspension's fence (`DropStatement.Family`), and the drop is refused if another suspension stands (`kernel_step::drop_fence_step`).
-  Without it a statement from an earlier suspension would pass if its order named the new epoch.
-  The order does not say where the holds were read, so an owner that reads them in the dropped database itself has to read through the fence.
-  An issuer that reads the holds first and copies the fence afterwards still passes, and only the right to order a drop stops it.
-  A suspension parks the head, and an erase seats it again for a moment, so the head's own epoch moves while the writer stays frozen.
-  The drop therefore compares its epoch with the one the suspension names.
-  A database that is only parked is not frozen, because a wake can commit a hold, so a drop that names its head's epoch is refused.
-  A suspension may name an older epoch than the head's until a resume retires it, and it freezes the head as it is then, serving or parked (`kernel_step::suspend_writer_step`).
-  A drop parks a serving database before it compares, so an order that names a serving writer is refused.
-  After a resume the frozen epoch is gone, and the holds have to be looked at again.
-  A quarantined database has no writer to suspend, and its order names the epoch of its head. So does the order for a head that has no version left for a park.
-  The epoch and the fence do not show the premise: a hold can commit after the read and before the suspension, and RTDB cannot see that order of events.
-  A branch needs more, because a hold placed on its original can cover it.
-  Two things settle it.
-  The first is an order that carries `DropStatement.EndedBranch`: the original recorded the end of the branch before the drop was sent, and a hold placed after that record does not cover the branch.
-  `LaterHolds::BranchEndedFirst` excuses the wait for later holds, so the safety of that drop rests on the end that Bijection recorded.
-  The order must name this branch, and as original the parent in the branch's own lineage.
-  A database that continues the branch after a declared loss is dropped by the same end: the order names that database, and as original the parent of the first database of its line (`lineage::forked_from`).
-  Whoever orders the drop suspends that database first, as for an original. It has no hold of its own, because what continues a lost branch refuses one.
-  This is a premise too, which Bijection states as its law `BranchEnd.order`.
-  The second is the drop of its original (`LaterHolds::OriginalDroppedFirst`), which is how an installation goes that deletes itself with its branches.
-  RTDB reads that drop in its own records: the End of the original selected the stored order, and the order names the frozen writer epoch and the fence of its suspension.
-  Nothing can commit in the original after it, so no later hold can stand there.
-  The original must be the founder of the family and forked from nothing, and the branch, or the first database of its line after losses, must be its direct child.
-  Both orders must carry the same statement, compared by its digest. The owner gives both one digest only where one decision covers both.
-  RTDB cannot tell whether that decision found no hold or released them.
-  A drop that an earlier version of RTDB recorded counts, and so does the drop of an original that was restored in place, because a restore keeps the id, the birth record and the lineage.
-  The record of that drop cannot disappear too early: the disposal of the original waits for every linked child, and a branch is unlinked only after its own disposal was admitted.
-  That the drop of the original settles the branch rests on premises about Bijection, which RTDB cannot check:
-  every hold over an installation or its branches is a commit of the original;
-  a branch, and what continues a lost branch, refuses holds of its own (`admit_retain_hold` in Bijection), so the rows of holds in it are copies of the original's as of the fork;
-  the decision is taken after the original was frozen, over its whole list of holds;
-  a release is signed over exactly the holds that still stood;
-  the branches are dropped after the original and carry its decision unchanged.
-  The equality of the two decisions is there for the Copy, which is the original of another installation and takes holds of its own, but was made by an ordinary fork.
-  Its order was decided over its own ledger, so it never equals that of its source.
-  A branch with any other decision waits (`LaterHolds::Possible`), and so does a database that its birth record does not prove to be the founder of its family.
-  The successor of a lost branch continues that branch, also after a second loss, so the drop of the original settles it too (`lineage::forked_from`).
-  RTDB cannot see for itself whether a database took a hold of its own.
-  A hold of Bijection is an ordinary row, which RTDB does not interpret.
-  A fence instance stands only while an erase copies versions under a hold, and is removed after it; the family's `gating_gen` counts every instance of the family and names no issuer.
-  So no recorded fact can catch a wrong premise here, and only the owner of the holds keeps it.
-  A branch of a branch, a branch of a Copy, of a successor of a lost original or of an imported family waits too, and so does one whose original was quarantined, declared lost, sealed or split instead of dropped over a suspension.
-  A repeated order keeps the first decision and the first epoch, so the wait ends by certified coverage or by the drop of the original.
-  A Copy itself has no such way out: its source is its parent, so one range that nothing certifies keeps it for ever.
-  To repair that, RTDB would need a readable proof that the Copy takes holds of its own and that no hold of its source covers it, for example a purpose recorded beside its birth record when it is made.
-  Its order could then be judged as that of an original.
-  The birth terms are no such proof, because RTDB keeps only their digest.
-  One limit remains when the original is restored.
-  The drop of a branch can be admitted, and the original then restored in place to a position below its record of the branch's end.
-  The restored original has no such record, so a hold placed after the restore can cover the branch again.
-  The admitted drop still finishes under that hold, because its decision is stored and RTDB does not read the holds again.
+- The End selected the exact stored drop record for this database.
+  The incident records the head revision compared by the order.
+  No relative supplies an order for another database.
 - `MaskingMarkRegisters::close` closed the masking mark after the End, so no erase of the database can still be published.
   The section below says what has to happen first.
 - The database is closed to new readers, no fork of it is under way, and the family's permanent register names every relative. The section below has the order of these reads.
@@ -1197,20 +1134,14 @@ These cases still have no way out, unless a copy of the entry is found:
 
 - A resume had begun when the entry was lost. Only its own seat finishes it.
 - The keepers of the last segment have no quorum. Then only a declared loss ends the database.
-- The drop decided on `TargetOnly`, and frames that no root covers are unread. Its disposal waits.
 
 The drop settles no erase. The outstanding erases stay pending until the disposal has destroyed the keys and files of the database.
 
 ### Where the legal deadline starts
 
-The deadline is a promise to the person who asked, so it runs from the request where the submit names one (`EraseUnits.requested_at`), and from the commit otherwise.
-
-- The earliest request of a batch counts for the whole batch, because a batch has one ledger entry and one deadline.
-- A deadline that has passed at the commit is accepted and stated as it is. The work starts at once and raises the incidents of a late erase. A refusal would leave the data in place.
-- A time after the commit is refused, or an erase could buy itself a longer deadline.
-- The status and the receipt give the request, the commit and the deadline. RTDB cannot know when somebody asked: the first is the caller's word and the second is RTDB's.
-- Writes are never held back for a time before the erase existed. The throttle of a removal that falls behind counts such an erase from 24 hours after its commit (`Entry::removal_due`), or one late request would stop every write of its database.
-- `target` stays 24 hours from the commit, because it is an aim for work that cannot start earlier.
+The target and the configured deadline run from the erase commit.
+The ledger keeps that commit time and the deadline.
+The transaction idempotency key identifies retries of the same scope keys.
 
 ### An erase that passes its deadline
 
@@ -1326,7 +1257,7 @@ A key identifies the versions that carry exactly those bytes anywhere in the for
 The writer checks every key at the deciding predecessor and refuses a closed key even on a removal with no matching row.
 The key bytes participate in the retry commitment and the stored version carries the same set.
 Row placement depends only on the ordinary row address.
-The caller retains its keys and names them directly in EraseUnits at the family root.
+The caller retains its keys and names them directly in EraseScope at the family root.
 
 ## Family-head proof preparation
 

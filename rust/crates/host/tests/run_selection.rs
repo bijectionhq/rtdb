@@ -303,7 +303,7 @@ async fn aged_compacted_runs_are_read_by_past_guards_if_absent_label_writers_and
         Outcome::Refused { error } => assert_eq!(error.code, rtdb_tx::errors::WRITE_SCOPE),
         other => panic!("label-limited past overwrite over aged `top` row must be refused WRITE_SCOPE, got {other:?}"),
     }
-    let erase_aged = RowEffect::Erase { table: table("secret"), ids: vec![EntityId::Integer(1)], permit_digest: None };
+    let erase_aged = RowEffect::Erase { table: table("secret"), ids: vec![EntityId::Integer(1)] };
     placed.cell.pass_writes();
     match placed.serving("rtdb").write()
         .transact_scoped(scoped_write(14, erase_aged.into()).into(), public_scope, &CancellationToken::new())

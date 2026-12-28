@@ -312,7 +312,7 @@ Keep the slot's provider on that account until the apply that removes the entry 
 
 === Admission of an account
 
-After provisioning a cell account in the OU and its private VPC, and applying its entry in `member_accounts`, order `set_account` through `rtdb.operator.v1.Operator/Admin` with the same twelve-digit AWS account id, the state `open`, and its expected revision (zero for a new account).
+After provisioning a cell account in the OU and its private VPC, and applying its entry in `member_accounts`, order `set_account` through `rtdb.operator.v1.Operator/SetAccount` with the same twelve-digit AWS account id, the state `open`, and its expected revision (zero for a new account).
 The executor presents a same-cell operator certificate on Control's operator listener.
 A repeated applied request returns its recorded revision while that state holds, and a conflicting request returns the current record to let Control reconcile.
 If the reply is lost, send the same order again over the same operator listener, and reconcile the revision and state in the answer with the intended edit.

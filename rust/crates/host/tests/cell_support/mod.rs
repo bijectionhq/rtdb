@@ -527,7 +527,7 @@ impl Cell {
             .ok_or_else(|| Anomaly::from_code(CREATE, "The test Control process has no operator address"))?;
         let addr = peer::advertised(&endpoint, None)?;
         let pool = owner.pool();
-        let reply = control.operator.request_admin(&addr, Request::Create {
+        let reply = control.operator.execute_operator(&addr, Request::Create {
             name: name.to_owned(),
             pool: pool.clone(),
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
@@ -545,7 +545,7 @@ impl Cell {
     pub async fn admin(&self, request: rtdb_cell::admin::Request) -> Result<rtdb_cell::admin::Reply> {
         let control = self.control.get().expect("a node started");
         let endpoint = control.process.lifecycle().serving().await?.operator.expect("Control serves operators");
-        control.operator.request_admin(&peer::advertised(&endpoint, None)?, request).await
+        control.operator.execute_operator(&peer::advertised(&endpoint, None)?, request).await
     }
 
     pub async fn fork_desk(&self, node: &Node) -> Result<ForkDesk> {
@@ -578,7 +578,7 @@ impl Cell {
         let addr = peer::advertised(&endpoint, None)?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         let reply = loop {
-            match control.operator.request_admin(&addr, Request::Move { name: name.to_owned(), to_pool: to.pool() }).await {
+            match control.operator.execute_operator(&addr, Request::Move { name: name.to_owned(), to_pool: to.pool() }).await {
                 Err(error) if matches!(error.kind, rtdb_value::error::Kind::Busy(_)) && tokio::time::Instant::now() < deadline => {
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
@@ -1662,7 +1662,7 @@ impl Node {
     /// Erases the `docs` entities `ids`, every version of them, as one transaction.
     pub async fn erase(&self, db: Db, ids: &[i64]) -> Result<()> {
         pass_writes().await;
-        self.transact(db, RowEffect::Erase { table: docs(), ids: ids.iter().copied().map(EntityId::Integer).collect(), permit_digest: None },
+        self.transact(db, RowEffect::Erase { table: docs(), ids: ids.iter().copied().map(EntityId::Integer).collect() },
             uuid::Uuid::new_v4().into_bytes()).await.map(drop)
     }
 
@@ -1671,7 +1671,7 @@ impl Node {
     /// on the writer reached, held in use for it.
     pub async fn erase_through_ingress(&self, db: Db, unit: Vec<u8>) -> Result<()> {
         use rtdb_cell::agent::mover::{AdapterOrigin, AdapterWriter};
-        use rtdb_typed_model::submit::{EraseUnits, Evidence, Mutation, Submit};
+        use rtdb_typed_model::submit::{EraseScope, Evidence, Mutation, Submit};
         let db_id = DatabaseId::from(db.0);
         let client = || AdapterOrigin::Client { proof: rtdb_crypto::ConnectionProof::Anonymous, remote: None };
         let mover = self.agent.mover();
@@ -1691,7 +1691,7 @@ impl Node {
             database_id: rtdb_storage_encoding::coord::LogId::of(db_id).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(uuid::Uuid::new_v4().into_bytes()).unwrap(),
             guards: vec![],
-            ops: vec![Mutation::Erase(EraseUnits { units: [unit].into(), permit: [8; 32], requested_at: None })],
+            ops: vec![Mutation::Erase(EraseScope { scope_keys: [unit].into() })],
 
             within: None,
         }, None, rtdb_domain::scope::DecisionScope::unrestricted(),

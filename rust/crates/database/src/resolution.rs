@@ -72,7 +72,6 @@ mod tests {
         let rows = vec![RowEffect::Erase {
             table,
             ids: vec![EntityId::Integer(1)],
-            permit_digest: None,
         }];
         let claim = ClaimEvidence {
             basis: Cut::new([1; 16], 1),

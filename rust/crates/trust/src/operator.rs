@@ -87,7 +87,6 @@ pub enum OperatorTarget {
     PoolSigner { name: String, pool: String },
     /// The key-encryption key generations of one pool.
     PoolKek { pool: String },
-    Extension { family: String },
 }
 
 /// Hash the compact UTF-8 administrative wire value with every object recursively sorted by key.
@@ -140,7 +139,7 @@ fn operator_grant(operation: &OperatorOperation) -> bool {
         | OperatorTarget::FounderTrust | OperatorTarget::Founder { .. }
         | OperatorTarget::Create { .. } | OperatorTarget::Fork { .. } | OperatorTarget::Database { .. }
         | OperatorTarget::Quarantine { .. } | OperatorTarget::Move { .. } | OperatorTarget::Route { .. }
-        | OperatorTarget::PoolSigner { .. } | OperatorTarget::PoolKek { .. } | OperatorTarget::Extension { .. } => true,
+        | OperatorTarget::PoolSigner { .. } | OperatorTarget::PoolKek { .. } => true,
     }
 }
 

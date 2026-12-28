@@ -14,11 +14,6 @@ use vstd::prelude::*;
 use bytes::Bytes;
 use rtdb_typed_model::submit::Instant;
 use rtdb_storage_encoding::reach::{reach, Reach};
-use rtdb_wire::{
-    disposal::v1::{drop_statement::{Coverage, EndedBranch, Family, TargetOnly}, DropStatement},
-    told::disposal::{CoverageForm, StatementForm},
-};
-
 use crate::{
     peer::observation::v1::{RegionLoss, RestoreRequest},
     v1::tables::{
@@ -180,35 +175,6 @@ pub open spec fn window_says(window: HistoryWindow) -> Ends<i64> {
     }
 }
 
-}
-
-/// The statement over a drop. The dropped database and the one that the owner lists are never each other.
-#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
-    out.dropped@ == wire.dropped_database_id@, out.listed@ == wire.listed_database_id@,
-    match wire.hidden_restore_id { Some(id) => out.restore matches Some(restore) && restore@ == id@, None => out.restore is None },
-    out.coverage is None <==> wire.coverage is None,
-    wire.coverage matches Some(Coverage::Family(family)) ==> (out.coverage matches Some(CoverageForm::Family {
-        statement, fence_version,
-    }) && statement@ == family.statement_digest@ && fence_version == family.fence_version),
-    wire.coverage matches Some(Coverage::TargetOnly(_)) ==> (out.coverage matches Some(CoverageForm::TargetOnly)),
-    wire.coverage matches Some(Coverage::EndedBranch(ended)) ==> (out.coverage matches Some(CoverageForm::EndedBranch { parent })
-        && parent@ == ended.parent_database_id@),
-))]
-pub fn statement(wire: &DropStatement) -> StatementForm<'_> {
-    let DropStatement { dropped_database_id, listed_database_id, hidden_restore_id, coverage } = wire;
-    StatementForm {
-        dropped: dropped_database_id,
-        listed: listed_database_id,
-        restore: match hidden_restore_id { Some(id) => Some(id.as_slice()), None => None },
-        coverage: match coverage {
-            Some(Coverage::Family(Family { statement_digest, fence_version })) => Some(CoverageForm::Family {
-                statement: statement_digest, fence_version: *fence_version,
-            }),
-            Some(Coverage::TargetOnly(TargetOnly {})) => Some(CoverageForm::TargetOnly),
-            Some(Coverage::EndedBranch(EndedBranch { parent_database_id })) => Some(CoverageForm::EndedBranch { parent: parent_database_id }),
-            None => None,
-        },
-    }
 }
 
 /// The cut that a restore goes back to and the cut of the fence of its suspension.

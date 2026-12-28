@@ -46,8 +46,8 @@ pub struct DisposedUnread {
     pub not_asked: Vec<(u64, u64)>,
     /// The parts of `uncertified` that are proven lost for good. The parts in neither list opened, or were never this log's.
     pub unreadable: Vec<UnreadableRange>,
-    /// The decision about retention holds that the drop's order carried.
-    pub holds: String,
+    /// The head revision compared by the selected drop.
+    pub expected_version: u64,
     /// The last erase the database published to its relatives. Its mark is closed, so no later one can follow.
     pub erased_through: Option<u64>,
     /// The last masking record of the log. An unpublished erase stood there if this is past `erased_through`.
@@ -142,7 +142,7 @@ mod tests {
         DisposedUnread {
             database: Uuid::from_u128(1), end: 9, uncertified: vec![(3, 6)], not_asked: Vec::new(),
             unreadable: vec![UnreadableRange { from: 3, through: 6, proof: UnreadableProof::Attested { at_ms: 7 } }],
-            holds: "none".into(), erased_through: Some(2), last_masking: 5, relatives: BTreeSet::from([Uuid::from_u128(2)]),
+            expected_version: 4, erased_through: Some(2), last_masking: 5, relatives: BTreeSet::from([Uuid::from_u128(2)]),
         }
     }
 

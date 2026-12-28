@@ -1238,24 +1238,24 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
     }
 
     fn emit_erase(
-        &self, erase: &rtdb_typed_model::submit::EraseUnits, effects: &mut BatchEffects<'v>, emitted: &mut Vec<Write>,
+        &self, erase: &rtdb_typed_model::submit::EraseScope, effects: &mut BatchEffects<'v>, emitted: &mut Vec<Write>,
     ) -> Result<(), Refusal> {
         let overlay = self.overlay;
         let judged = overlay.view;
         let view = judged.view;
         let BatchEffects { erased, named, erasures, .. } = effects;
         // An erase is issued at the root of its fork family, whence its ledger entry reaches every descendant.
-        if !judge_w50_step::erase_allowed(view.has_open_ancestor(), erase.requested_at.map(|at| at.0), self.identity.time.0) {
+        if view.has_open_ancestor() || erase.scope_keys.is_empty() {
             return Err(Refusal::InvalidMutation { mutation: self.ordinal as usize });
         }
         // Exactly the versions that carry an erased unit are erased, each as a tombstone over its own valid-time
         // slice; every other version of their rows stays as it was, history included.
         let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
         // A delete among them stays a delete: closing what it depended on never uncovers what it removed.
-        for source in erased.carrying(view, &erase.units)? {
+        for source in erased.carrying(view, &erase.scope_keys)? {
             let (versions, units) = rows.entry((source.table.clone(), source.key.clone())).or_default();
             versions.insert(source.version);
-            units.extend(source.units.intersection(&erase.units).cloned());
+            units.extend(source.units.intersection(&erase.scope_keys).cloned());
         }
         for ((table, key), (versions, units)) in rows {
             let current = overlay.stored(&table, &key)?;
@@ -1263,9 +1263,9 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
                 judged.require_visible(&table, row)?;
             }
             if !named.adds(&table, &key, &versions, &units) { continue; }
-            let ends_visible = current.as_ref().is_some_and(|row| !row.units.is_disjoint(&erase.units));
+            let ends_visible = current.as_ref().is_some_and(|row| !row.units.is_disjoint(&erase.scope_keys));
             emitted.push(Write::Erase {
-                table, key, permit: erase.permit, units, versions: versions.into_iter().collect(), ends_visible,
+                table, key, units, versions: versions.into_iter().collect(), ends_visible,
                 expiries: BTreeSet::new(),
             });
         }
@@ -1356,7 +1356,7 @@ fn emit_request<'v, V: Predecessor>(
 
 fn closing_units(ops: &[Mutation]) -> BTreeSet<Vec<u8>> {
     ops.iter().filter_map(|op| match op {
-        Mutation::Erase(erase) => Some(erase.units.iter().cloned()),
+        Mutation::Erase(erase) => Some(erase.scope_keys.iter().cloned()),
         _ => None,
     }).flatten().collect()
 }

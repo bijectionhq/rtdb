@@ -113,7 +113,7 @@ mod tests {
 
     fn erase(id: &[u8], versions: usize) -> Write {
         let versions = (0..versions).map(|at| VersionAt { system_from: Timestamp(at as i64), version: at as u64, ordinal: 0 }).collect();
-        Write::Erase { table: docs(), key: rtdb_storage_encoding::row_key::row_key(b"p", id), permit: [7; 32], units: [b"gone".to_vec()].into(), versions, ends_visible: true, expiries: BTreeSet::new() }
+        Write::Erase { table: docs(), key: rtdb_storage_encoding::row_key::row_key(b"p", id), units: [b"gone".to_vec()].into(), versions, ends_visible: true, expiries: BTreeSet::new() }
     }
 
     fn put(id: &[u8]) -> Write {

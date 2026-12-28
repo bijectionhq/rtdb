@@ -180,7 +180,7 @@ fn delete(id: &[u8]) -> adapter::Mutation {
 }
 
 fn erase(unit: &[u8]) -> adapter::Mutation {
-    adapter::Mutation::Erase(adapter::EraseUnits { units: [unit.to_vec()].into(), permit: [5; 32], requested_at: None })
+    adapter::Mutation::Erase(adapter::EraseScope { scope_keys: [unit.to_vec()].into() })
 }
 
 /// Each event of the page as (position, id, kind).

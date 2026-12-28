@@ -158,21 +158,6 @@ pub mod peer {
     }
 }
 
-pub mod disposal {
-    pub mod v1 {
-        pub struct DropStatement {
-            pub dropped_database_id: Vec<u8>, pub listed_database_id: Vec<u8>, pub hidden_restore_id: Option<Vec<u8>>,
-            pub coverage: Option<drop_statement::Coverage>,
-        }
-        pub mod drop_statement {
-            pub struct Family { pub statement_digest: Vec<u8>, pub fence_version: Option<u64> }
-            pub struct TargetOnly {}
-            pub struct EndedBranch { pub parent_database_id: Vec<u8> }
-            pub enum Coverage { Family(Family), TargetOnly(TargetOnly), EndedBranch(EndedBranch) }
-        }
-    }
-}
-
 pub mod submit {
     /// `rtdb_typed_model::submit::Instant`. The area `valid_selection` proves what it means.
     #[derive(Clone, Copy)]
@@ -217,11 +202,7 @@ pub mod kept {
     }
     /// Carried whole.
     pub struct LegalHold { pub id: Option<Vec<u8>> }
-    pub struct EraseUnits { pub units: u8, pub permit: u8, pub requested_at: u8, pub spared: Option<erase_units::Spared> }
-    pub mod erase_units {
-        use super::{Empty, LegalHold};
-        pub enum Spared { Hold(LegalHold), NoHold(Empty) }
-    }
+    pub struct EraseScope { pub scope_keys: Vec<Vec<u8>> }
     pub mod mutation {
         use super::RetractBound;
         pub struct Retract {

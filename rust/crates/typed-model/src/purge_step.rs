@@ -212,12 +212,12 @@ pub(super) fn happened_by(at: Option<i64>, observed: i64) -> bool {
     }
 }
 
-/// Whether the times of a receipt are in order: asked for, then erased, then observed.
+/// Whether the times of a receipt are in order: erased, then observed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> dated_by(requested, erased) && dated_by(Some(erased), observed),
+    out <==> dated_by(Some(erased), observed),
 ))]
-pub(super) fn times_in_order(requested: Option<i64>, erased: i64, observed: i64) -> bool {
-    happened_by(requested, erased) && erased <= observed
+pub(super) fn times_in_order(erased: i64, observed: i64) -> bool {
+    erased <= observed
 }
 
 /// Whether a decoded receipt stands.

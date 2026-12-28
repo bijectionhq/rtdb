@@ -24,7 +24,7 @@ macro_rules! writer_case_helpers {
         }
 
         pub(crate) fn erase(key: u8, id: i64) -> GuardedWrite {
-            request(key, RowEffect::Erase { table: table(), ids: vec![EntityId::Integer(id)], permit_digest: None })
+            request(key, RowEffect::Erase { table: table(), ids: vec![EntityId::Integer(id)] })
         }
 
         /// How many `docs` rows `writer`'s head reads, resolved through the same reads a transaction makes.

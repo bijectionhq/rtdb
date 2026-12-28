@@ -6,7 +6,6 @@
 //! what was written is what is read, and that a form without a field that matters is read as nothing.
 
 pub mod cut;
-pub mod disposal;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod table;
 

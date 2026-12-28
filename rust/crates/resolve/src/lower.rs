@@ -204,15 +204,15 @@ fn push_delete(rows: &mut Vec<RowEffect>, table: &TableRef, id: EntityId, valid:
 
 fn push_placed_erase(rows: &mut Vec<RowEffect>, table: &TableRef, row: PlacedEntity) {
     match rows.last_mut() {
-        Some(RowEffect::ErasePlaced { table: last, rows: batch, permit_digest: None }) if last == table => batch.push(row),
-        _ => rows.push(RowEffect::ErasePlaced { table: table.clone(), rows: vec![row], permit_digest: None }),
+        Some(RowEffect::ErasePlaced { table: last, rows: batch }) if last == table => batch.push(row),
+        _ => rows.push(RowEffect::ErasePlaced { table: table.clone(), rows: vec![row] }),
     }
 }
 
 fn push_erase(rows: &mut Vec<RowEffect>, table: &TableRef, id: EntityId) {
     match rows.last_mut() {
-        Some(RowEffect::Erase { table: last, ids, permit_digest: None }) if last == table => ids.push(id),
-        _ => rows.push(RowEffect::Erase { table: table.clone(), ids: vec![id], permit_digest: None }),
+        Some(RowEffect::Erase { table: last, ids }) if last == table => ids.push(id),
+        _ => rows.push(RowEffect::Erase { table: table.clone(), ids: vec![id] }),
     }
 }
 
@@ -358,9 +358,9 @@ mod tests {
         let localities = BTreeMap::from([(orders.clone(), BTreeMap::from([(placed, EntityId::String("acme".into()))]))]);
         let (catalog, ops) = session_ops(&staged, &ids, &localities).unwrap();
         assert!(catalog.is_empty(), "{catalog:?}");
-        assert!(ops.iter().any(|op| matches!(op, RowEffect::ErasePlaced { table, rows, permit_digest: None }
+        assert!(ops.iter().any(|op| matches!(op, RowEffect::ErasePlaced { table, rows }
             if *table == orders && rows == &[PlacedEntity { id: EntityId::Integer(1), locality: EntityId::String("acme".into()) }])), "{ops:?}");
-        assert!(ops.iter().any(|op| matches!(op, RowEffect::Erase { table, ids, permit_digest: None } if *table == docs() && ids == &[EntityId::Integer(2)])),
+        assert!(ops.iter().any(|op| matches!(op, RowEffect::Erase { table, ids } if *table == docs() && ids == &[EntityId::Integer(2)])),
             "a home table's erase names its id: {ops:?}");
     }
 

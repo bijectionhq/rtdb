@@ -302,15 +302,12 @@ CreateDatabase bears the database the request's `database_id` names, or one the 
 The control process keeps its decision under a retry key derived from the database id, or from the name when the request names none, so a resent request answers the first one's `NamedDatabase`; once that record has expired after 24 hours, a name that already binds the id answers it too.
 A name that binds another database refuses `rtdb/name-taken`, an id something already holds (a head or a birth root) refuses `rtdb.multi/database-forbidden`, an id whose database ended or was disposed refuses `rtdb.multi/database-gone`, and an id first asked for under another name refuses `rtdb.multi/retry-key-reused`.
 Whether an id may be born is judged only from its head, birth root and tombstone, read fresh by the node that creates it, so of two creates racing for one id exactly one is born.
-DeleteDatabase drops the database the name binds; afterwards the name serves nothing, and disposal deletes what no live root reaches.
-It replies with an `ErasureProof` whose `proof` is the encoded `rtdb.adapter.v1.Dropped`, and whose `unreadable_by_micros` is the drop's legal deadline: the keepers' witnessed time the drop was admitted plus 30 days, as the database's first drop recorded it.
-A resent delete answers the same proof for 24 hours, and refuses `rtdb.multi/database-gone` after that.
+DeleteDatabase takes `database_id` and `expected_version` and ends just that database at the compared head revision.
+It returns an opaque `ErasureProof`.
+A stale revision cannot delete a newer head.
 Every drop records that deadline before its seal, whether the lifecycle API, an operator or a timer asked for it, and every disposal pass left unfinished within seven days of it raises `rtdb_erasure_drop_unreadable_late_total`.
 DeleteDatabase needs the database administration grant, even when the caller created the database.
-It also needs `holds`, what the owner of the database's legal holds decided, and is refused `INVALID_ARGUMENT` without it: RTDB does not know which holds are in force.
-It needs `writer_epoch` as well, and is refused `INVALID_ARGUMENT` without it.
-First suspend the database with `SuspendDatabase`, then look at its legal holds, then delete the database with the epoch in the suspension.
-If the database was resumed meanwhile the drop is refused: suspend it and look at the holds again.
+The caller needs erasure rights for the bound name.
 
 [cols="1,3"]
 |===

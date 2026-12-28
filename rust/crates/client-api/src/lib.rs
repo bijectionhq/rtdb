@@ -56,7 +56,7 @@ pub mod series_resample {
 
 pub use rtdb_domain::{scope, table_versions, typed_tables};
 pub use {rtdb_storage_encoding::hash::Digest, rtdb_value::key_range::KeyRange};
-pub use rtdb_typed_model::submit::{EraseUnits, Mutation, Submit};
+pub use rtdb_typed_model::submit::{EraseScope, Mutation, Submit};
 pub use rtdb_value::error::ErrorClass;
 pub use {rtdb_storage_encoding::coord::{DatabaseId, LogId, Version}, rtdb_value::{error::{Anomaly, IncorrectKind, Kind}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
 
@@ -183,7 +183,7 @@ pub trait Database: Send + Sync {
     ///
     /// A scope is the set of erasure units that its rows were written under. The bytes are removed afterwards, under the
     /// deadline of the erase, and the decision does not wait for that.
-    async fn retire_scope(&self, retry_key: RetryIdentity, scope: EraseUnits) -> Result<Decision, SubmitError> {
+    async fn retire_scope(&self, retry_key: RetryIdentity, scope: EraseScope) -> Result<Decision, SubmitError> {
         self.submit(&Submit {
             database_id: LogId::of(self.id()).bytes(), retry_key, guards: Vec::new(), ops: vec![Mutation::Erase(scope)],
             within: None, blinding: None,

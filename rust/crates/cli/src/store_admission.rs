@@ -26,7 +26,7 @@ pub(crate) async fn store_admission(action: &str, arguments: &Arguments, effects
         },
         _ => return Err(usage(format!("Unknown store-admission action {action}"))),
     };
-    match dialer.request_admin(arguments.required("control")?, request).await? {
+    match dialer.execute_operator(arguments.required("control")?, request).await? {
         Reply::StoreAdmission { cell, admission } => crate::print(&Published::new(cell, admission, effects.wall().now().as_millis())),
         Reply::StoreAdmissionMoved { admission, .. } => Err(Anomaly::from_code(crate::errors::STORE_ADMISSION_MOVED, format!(
             "The cell's store admission is at generation {}; nothing was recorded", admission.map_or(0, |record| record.generation),

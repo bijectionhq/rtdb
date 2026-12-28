@@ -90,7 +90,7 @@ message Change {
     rtdb.v1.tables.TableDef define = 1;
     rtdb.v1.tables.DropTable drop_table = 2;
     rtdb.v1.tables.Delete delete_row = 3;
-    rtdb.v1.tables.EraseUnits erase = 4;
+    rtdb.v1.tables.EraseScope erase = 4;
   }
 }
 

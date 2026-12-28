@@ -153,7 +153,7 @@ async fn full_evidence_holds_back_a_new_write_until_a_measure_finds_room() {
 /// stored row. An erase that selects nothing carries no other write through. Erases stop at their reserve.
 #[tokio::test]
 async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
-    use rtdb_typed_model::submit::{EraseUnits, Mutation, Submit};
+    use rtdb_typed_model::submit::{EraseScope, Mutation, Submit};
     let cell = small(QUOTA);
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -161,7 +161,7 @@ async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
     let erase = |key: u8, more: Option<Mutation>| rtdb_tx::transact::GuardedWrite::adapter([4; 32], Submit {
         blinding: None, database_id, guards: vec![], within: None,
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
-        ops: [Mutation::Erase(EraseUnits { units: [vec![key; 8]].into(), permit: [7; 32], requested_at: None })].into_iter().chain(more).collect(),
+        ops: [Mutation::Erase(EraseScope { scope_keys: [vec![key; 8]].into() })].into_iter().chain(more).collect(),
     });
     let table = rtdb_typed_model::model::TableName { schema: "public".into(), name: "notes".into() };
     let def = rtdb_typed_model::model::TableDef {

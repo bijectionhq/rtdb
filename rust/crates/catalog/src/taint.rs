@@ -50,8 +50,6 @@ pub struct OwedNotice {
     rows: ErasedRows,
     /// The legal deadline its receipt stated.
     erase_by: Timestamp,
-    /// When it was asked for, where its submit said so.
-    requested_at: Option<Timestamp>,
     /// Whether later records name the rows of the units it closes.
     rows_owed: bool,
     /// The erase by unit whose rows it names in part, by its issuer and position.
@@ -63,10 +61,10 @@ pub struct OwedNotice {
 }
 
 impl ErasedRows {
-    /// The notice of this erase, whose receipt stated the legal deadline `erase_by`, asked for at `requested_at`.
-    pub fn due(self, erase_by: Timestamp, requested_at: Option<Timestamp>) -> OwedNotice {
+    /// The notice of this erase, whose receipt stated the legal deadline `erase_by`.
+    pub fn due(self, erase_by: Timestamp) -> OwedNotice {
         OwedNotice {
-            rows: self, erase_by, requested_at, rows_owed: taint_step::leaves_rows_at_first(), part_of: None,
+            rows: self, erase_by, rows_owed: taint_step::leaves_rows_at_first(), part_of: None,
             kept_totals: BTreeSet::new(),
             erase_ordinals: BTreeSet::new(), places: BTreeSet::new(),
         }
@@ -131,7 +129,6 @@ impl OwedNotice {
 
     pub fn t_e(&self) -> Timestamp { self.rows.t_e }
     pub fn erase_by(&self) -> Timestamp { self.erase_by }
-    pub fn requested_at(&self) -> Option<Timestamp> { self.requested_at }
 
     pub fn erased(&self) -> &[(TableRef, Iid, u64)] { &self.rows.erased }
     pub fn versions(&self) -> &[(TableRef, Iid, EraseMark)] { &self.rows.versions }
@@ -209,7 +206,7 @@ mod tests {
         assert_eq!(exact.unwrap().versions.len(), 2);
         assert_eq!(Taint::erased(Version(7), Timestamp(70), Vec::new()), (Vec::new(), None));
 
-        let notice = |at| ErasedRows::empty(Version(at), Timestamp(70)).due(Timestamp(100), None);
+        let notice = |at| ErasedRows::empty(Version(at), Timestamp(70)).due(Timestamp(100));
         let mut owed = OwedErase::none();
         assert!(owed.apply(7, None, notice(7)));
         assert!(owed.apply(9, Some(7), notice(9)));

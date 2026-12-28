@@ -784,7 +784,7 @@ fn point(id: u32) -> Query {
 
 pub fn transition_observations<R: Reference>() {
     use rtdb_typed_model::replication::{Continuation, observation::{self, Observation, Request}};
-    use rtdb_typed_model::submit::EraseUnits;
+    use rtdb_typed_model::submit::EraseScope;
 
     async fn hosted(db: &HostedDatabase, request: Request) -> Observation {
         let cancel = CancellationToken::new();
@@ -835,9 +835,7 @@ pub fn transition_observations<R: Reference>() {
             else { panic!("embedded suffix") };
         assert!(edits.iter().any(|turn| !turn.edits.is_empty()));
         assert_eq!(observation::encode(&edits).unwrap(), observation::encode(&expected).unwrap());
-        pair.apply(vec![Mutation::Erase(EraseUnits {
-            units: [b"unit/gone".to_vec()].into(), permit: [8; 32], requested_at: None,
-        })]).await;
+        pair.apply(vec![Mutation::Erase(EraseScope { scope_keys: [b"unit/gone".to_vec()].into() })]).await;
         let affected = BTreeSet::from([observation::unit_id(b"unit/gone")]);
         for answer in [
             hosted(&pair.hosted, resume(remote.clone())).await,
@@ -860,9 +858,7 @@ pub fn transition_observations<R: Reference>() {
         let scope = observation::ClosureBasis::new(&remote);
         let unrelated = (0..256).map(|id| format!("outside/{id}").into_bytes())
             .find(|unit| !scope.scope().contains(&observation::unit_id(unit))).unwrap();
-        pair.apply(vec![Mutation::Erase(EraseUnits {
-            units: [unrelated].into(), permit: [9; 32], requested_at: None,
-        })]).await;
+        pair.apply(vec![Mutation::Erase(EraseScope { scope_keys: [unrelated].into() })]).await;
         let Observation::ReconciledPage { revision: changed, coverage: retained, closed, .. } =
             hosted(&pair.hosted, page(&remote)).await else { panic!("lost inventory") };
         assert_ne!(revision, changed);
@@ -967,7 +963,7 @@ pub fn valid_slices_and_transaction_cuts<R: Reference>() {
 /// A NaN equals nothing, and a row that holds one is written, read and erased all the same, also where a count keeps what is
 /// erased.
 pub fn a_row_that_holds_a_nan_is_written_read_and_erased<R: Reference>() {
-    use rtdb_typed_model::{model::{F32, F64, IndexDef, IndexKind}, submit::EraseUnits};
+    use rtdb_typed_model::{model::{F32, F64, IndexDef, IndexKind}, submit::EraseScope};
 
     run(R::create(*ID.as_bytes()), async |mut pair| {
         let Mutation::Define(mut def) = define(false) else { unreachable!() };
@@ -985,9 +981,7 @@ pub fn a_row_that_holds_a_nan_is_written_read_and_erased<R: Reference>() {
         pair.apply(vec![Mutation::Put { table, row }]).await;
         let Answer::Rows { rows, .. } = pair.page(scan(5, None, false), None, false).await.unwrap() else { panic!() };
         assert_eq!(rows[0].0.columns["reading"], Value::Float64(F64(f64::NAN)));
-        pair.apply(vec![Mutation::Erase(EraseUnits {
-            units: [b"unit/gone".to_vec()].into(), permit: [8; 32], requested_at: None,
-        })]).await;
+        pair.apply(vec![Mutation::Erase(EraseScope { scope_keys: [b"unit/gone".to_vec()].into() })]).await;
         let Answer::Rows { rows, .. } = pair.page(scan(5, None, false), None, false).await.unwrap() else { panic!() };
         assert!(rows.is_empty());
     });
@@ -1381,7 +1375,7 @@ pub fn a_follower_keeps_an_exact_copy_through_changes_of_labels<R: Reference>() 
 
 /// An erase by unit takes the newest image of one row and the only one of another.
 pub fn a_follower_keeps_an_exact_copy_through_an_erase<R: Reference>() {
-    use rtdb_typed_model::submit::EraseUnits;
+    use rtdb_typed_model::submit::EraseScope;
 
     const OTHER: &[u8] = b"two";
     for flushed in [false, true] {
@@ -1391,7 +1385,7 @@ pub fn a_follower_keeps_an_exact_copy_through_an_erase<R: Reference>() {
                 row.units = [b"unit/gone".to_vec()].into();
                 Mutation::Put { table, row }
             };
-            let erase = Mutation::Erase(EraseUnits { units: [b"unit/gone".to_vec()].into(), permit: [8; 32], requested_at: None });
+            let erase = Mutation::Erase(EraseScope { scope_keys: [b"unit/gone".to_vec()].into() });
             let script = vec![
                 Step::Write(vec![governed(labelled(), "label")]), Step::Write(vec![put_labelled(1, 10, KEY_PREFIX), put_labelled(3, 30, OTHER)]),
                 Step::Write(vec![held(1, 11, KEY_PREFIX), held(2, 20, OTHER)]), Step::Write(vec![put_labelled(4, 40, KEY_PREFIX)]),
@@ -1421,14 +1415,14 @@ pub fn a_follower_keeps_an_exact_copy_through_a_drop<R: Reference>() {
 /// A reader at the cap of a restore keeps what he holds, unless an erase that the restore keeps took a row of it. A reader of an
 /// undone commit reads again.
 pub fn a_follower_keeps_an_exact_copy_through_a_restore<R: Reference>() {
-    use rtdb_typed_model::submit::EraseUnits;
+    use rtdb_typed_model::submit::EraseScope;
 
     for (flushed, erased) in [(false, false), (false, true), (true, false), (true, true)] {
         run(R::create(*ID.as_bytes()), async |mut pair| {
             let Mutation::Put { table: name, mut row } = put(2, 20, None) else { unreachable!() };
             row.units = [b"unit/gone".to_vec()].into();
             let undone = if erased {
-                Mutation::Erase(EraseUnits { units: [b"unit/gone".to_vec()].into(), permit: [8; 32], requested_at: None })
+                Mutation::Erase(EraseScope { scope_keys: [b"unit/gone".to_vec()].into() })
             } else {
                 Mutation::Delete { table: table(), place: KEY_PREFIX.to_vec(), id: 2_u32.to_be_bytes().to_vec(), units: BTreeSet::new() }
             };
@@ -1450,7 +1444,7 @@ pub fn a_follower_keeps_an_exact_copy_through_a_restore<R: Reference>() {
 
 /// An erase takes a sample that stands and one that an edit had removed before. A restore can undo its commit.
 pub fn a_follower_keeps_an_exact_copy_of_a_series_through_an_erase<R: Reference>() {
-    use rtdb_typed_model::{instant::{Edit, Op, Sample}, model::ValidMode, submit::EraseUnits};
+    use rtdb_typed_model::{instant::{Edit, Op, Sample}, model::ValidMode, submit::EraseScope};
 
     for (flushed, restored) in [(false, false), (false, true), (true, false), (true, true)] {
         run(R::create(*ID.as_bytes()), async |mut pair| {
@@ -1467,7 +1461,7 @@ pub fn a_follower_keeps_an_exact_copy_of_a_series_through_an_erase<R: Reference>
                 at_micros, value: vec![value], label: KEY_PREFIX.to_vec(), units: [unit.to_vec()].into(),
                 expires_micros: None, expires_after_micros: None, accepted_micros: None,
             }));
-            let erase = Mutation::Erase(EraseUnits { units: [b"unit/gone".to_vec()].into(), permit: [8; 32], requested_at: None });
+            let erase = Mutation::Erase(EraseScope { scope_keys: [b"unit/gone".to_vec()].into() });
             let mut script = vec![
                 Step::Write(vec![Mutation::Define(def)]),
                 Step::Write(vec![put(10, 1, b"unit/kept"), put(20, 2, b"unit/gone"), put(30, 3, b"unit/gone")]),
@@ -1607,7 +1601,7 @@ pub fn a_new_place_outside_the_valid_time_ends_nothing<R: Reference>() {
 
 /// An erase of a row in a place that the reader does not read ends no watched answer. One of a row that it read does.
 pub fn an_erase_tells_nothing_of_a_hidden_place<R: Reference>() {
-    use rtdb_typed_model::{model::{IndexDef, IndexKind, KEY_PREFIX as BY_PLACE}, submit::EraseUnits};
+    use rtdb_typed_model::{model::{IndexDef, IndexKind, KEY_PREFIX as BY_PLACE}, submit::EraseScope};
 
     const OTHER: &[u8] = b"two";
     run(R::create(*ID.as_bytes()), async |mut pair| {
@@ -1621,7 +1615,7 @@ pub fn an_erase_tells_nothing_of_a_hidden_place<R: Reference>() {
             row.units = [unit.to_vec()].into();
             Mutation::Put { table, row }
         };
-        let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [8; 32], requested_at: None });
+        let erase = |unit: &[u8]| Mutation::Erase(EraseScope { scope_keys: [unit.to_vec()].into() });
         pair.apply(vec![governed(def, BY_PLACE)]).await;
         pair.apply(vec![event(1, KEY_PREFIX, b"unit/kept"), event(2, KEY_PREFIX, b"unit/shown"), event(3, OTHER, b"unit/hidden")]).await;
 
@@ -1644,7 +1638,7 @@ pub fn an_erase_tells_nothing_of_a_hidden_place<R: Reference>() {
 pub fn an_erase_tells_nothing_of_a_place_without_a_grant<R: Reference>() {
     use rtdb_typed_model::{
         filter::{IndexedMembership, MembershipRegistry, MembershipSelector}, model::{IndexDef, IndexKind},
-        submit::EraseUnits,
+        submit::EraseScope,
     };
 
     const GRANTED: &[u8] = b"tenant\0one";
@@ -1676,7 +1670,7 @@ pub fn an_erase_tells_nothing_of_a_place_without_a_grant<R: Reference>() {
             row.columns.insert("member".into(), Term::Value(Value::Binary(member.to_vec())));
             Mutation::Put { table: grants.clone(), row }
         };
-        let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [8; 32], requested_at: None });
+        let erase = |unit: &[u8]| Mutation::Erase(EraseScope { scope_keys: [unit.to_vec()].into() });
         pair.apply(vec![Mutation::Define(data), Mutation::Define(registry)]).await;
         pair.apply(vec![
             row(1, GRANTED, b"unit/kept"), row(2, GRANTED, b"unit/shown"), row(3, WITHHELD, b"unit/hidden"), grant(GRANTED),
@@ -1716,7 +1710,7 @@ pub fn an_erase_tells_nothing_of_a_place_without_a_grant<R: Reference>() {
 /// An erase of a row under a label that the reader does not read ends no answer of it, also in a place that it reads. A flush
 /// moves the labels of the erase to a file.
 pub fn an_erase_tells_nothing_of_a_hidden_label<R: Reference>() {
-    use rtdb_typed_model::submit::EraseUnits;
+    use rtdb_typed_model::submit::EraseScope;
 
     const OTHER: &[u8] = b"two";
     run(R::create(*ID.as_bytes()), async |mut pair| {
@@ -1725,7 +1719,7 @@ pub fn an_erase_tells_nothing_of_a_hidden_label<R: Reference>() {
             row.units = [unit.to_vec()].into();
             Mutation::Put { table, row }
         };
-        let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [8; 32], requested_at: None });
+        let erase = |unit: &[u8]| Mutation::Erase(EraseScope { scope_keys: [unit.to_vec()].into() });
         pair.apply(vec![governed(labelled(), "label")]).await;
         pair.apply(vec![
             row(1, KEY_PREFIX, b"unit/kept"), row(2, KEY_PREFIX, b"unit/shown"), row(3, OTHER, b"unit/hidden"), row(4, OTHER, b"unit/later"),

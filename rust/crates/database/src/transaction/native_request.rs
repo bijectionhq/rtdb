@@ -34,7 +34,7 @@ fn effects(branch: wire::Branch) -> tx::Effects {
                 table, rows: rows.into_iter().map(row).collect(), if_absent,
             },
             wire::RowWrite::Delete { table, ids, valid } => tx::RowEffect::Delete { table, ids, valid },
-            wire::RowWrite::Erase { table, ids } => tx::RowEffect::Erase { table, ids, permit_digest: None },
+            wire::RowWrite::Erase { table, ids } => tx::RowEffect::Erase { table, ids },
         }).collect(),
     }
 }
@@ -147,7 +147,7 @@ fn native_request_preserves_erase_and_alternate_operations() {
     request.then.write(wire::RowWrite::Erase { table: table.clone(), ids: vec![rtdb_value::id::EntityId::Integer(9)] });
     request.otherwise.declare(table.clone(), wire::Declaration::Erasable).unwrap();
     let transaction = native_transaction(request, reservation.clone());
-    assert!(matches!(&transaction.then.rows[..], [tx::RowEffect::Erase { table: target, ids, permit_digest: None }]
+    assert!(matches!(&transaction.then.rows[..], [tx::RowEffect::Erase { table: target, ids }]
         if *target == table && ids.as_slice() == [rtdb_value::id::EntityId::Integer(9)]));
     assert!(transaction.then.catalog.is_empty());
     assert!(matches!(&transaction.otherwise.catalog[..], [tx::CatalogEffect::Declare { table: target, change: tx::Declaration::Erasable }]

@@ -112,15 +112,11 @@ pub struct Commitments {
 pub struct ArmEffects {
     /// The digests of the units it closes, those no stored row carries included.
     pub closed: BTreeSet<KeyId>,
-    /// The earliest time its erases were asked for ([`super::erase_requested`]).
-    pub erase_requested: Option<Timestamp>,
 }
 
 impl ArmEffects {
     pub fn of(ops: &[Mutation]) -> Self {
-        let mut effects = Self {
-            erase_requested: super::erase_requested(ops), ..Self::default()
-        };
+        let mut effects = Self::default();
         for op in ops { effects.note(op); }
         effects
     }
@@ -128,7 +124,7 @@ impl ArmEffects {
     /// Adds what the writes of `op` do not show.
     fn note(&mut self, op: &Mutation) {
         match op {
-            Mutation::Erase(erase) => self.closed.extend(erase.units.iter().map(|unit| KeyId::of(unit))),
+            Mutation::Erase(erase) => self.closed.extend(erase.scope_keys.iter().map(|unit| KeyId::of(unit))),
             _ => {}
         }
     }
@@ -149,7 +145,7 @@ impl Submit {
 mod tests {
     use super::*;
     use crate::model::TableName;
-    use super::super::{EraseUnits};
+    use super::super::{EraseScope};
 
     const PARTS: [Part; 2] = [Part::Premises, Part::Primary];
 
@@ -203,7 +199,7 @@ mod tests {
     fn an_arm_records_closed_units_and_leaves_schema_changes_to_the_writes() {
         let unit = b"unit/of-no-row".to_vec();
         let effects = ArmEffects::of(&[
-            Mutation::Erase(EraseUnits { units: [unit.clone()].into(), permit: [7; 32], requested_at: None }),
+            Mutation::Erase(EraseScope { scope_keys: [unit.clone()].into() }),
             Mutation::DropTable { table: TableName::new("app", "gone").unwrap(), permit: [7; 32] },
         ]);
         assert_eq!(effects.closed, [KeyId::of(&unit)].into());

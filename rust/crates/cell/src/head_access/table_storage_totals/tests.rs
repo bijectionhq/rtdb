@@ -158,7 +158,7 @@ async fn table_totals_read_a_parked_root_and_return_new_totals_after_an_erase() 
     let mut writer = fixture.cell.writer(database, 1).await;
     fixture.cell.pass_writes();
     writer.transact(request(4, RowEffect::Erase {
-        table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)], permit_digest: None,
+        table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)],
     })).await.unwrap();
     let after = fixture.park(&mut writer).await;
     assert!(matches!(fixture.census(before.version).await,
@@ -221,7 +221,7 @@ async fn table_totals_match_a_recount_through_restore_and_quarantine() {
     writer.transact(put(5, 3, "erased")).await.unwrap();
     fixture.cell.pass_writes();
     writer.transact(request(6, RowEffect::Erase {
-        table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(3)], permit_digest: None,
+        table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(3)],
     })).await.unwrap();
     let before = fixture.park(&mut writer).await;
     let first = recount_parked_docs(&fixture, &before, &[1, 2, 3]).await;
@@ -316,7 +316,7 @@ async fn an_awake_census_waits_for_the_writer_to_commit_an_inherited_erase() {
     let child_writer = fixture.cell.writer(child, 1).await;
     fixture.cell.pass_writes();
     parent_writer.transact(request(3, RowEffect::Erase {
-        table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)], permit_digest: None,
+        table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)],
     })).await.unwrap();
     fixture.cell.past_lease();
 
@@ -364,7 +364,7 @@ async fn table_totals_replace_a_floor_raise_and_erase_during_sealing_under_the_s
     let mut writer = fixture.cell.writer(database, 1).await;
     fixture.cell.pass_writes();
     writer.transact(request(3, RowEffect::Erase {
-        table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)], permit_digest: None,
+        table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)],
     })).await.unwrap();
     let after = fixture.park(&mut writer).await;
     let after_cut = recorded_cut(&fixture.log.observe_head().await.unwrap());
@@ -660,7 +660,7 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
 
     fixture.cell.pass_writes();
     parent_writer.transact(request(3, RowEffect::Erase {
-        table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)], permit_digest: None,
+        table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)],
     })).await.unwrap();
     fixture.cell.past_lease();
 
