@@ -6,6 +6,25 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum LateRoot {
+    Retire,
+    UnlistedBirth,
+    Held,
+}
+
+/// Only the birth name is probed even when absent from the listing.
+/// A failed close for any listed root leaves the birth record in place.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Retire <==> closed,
+    out is UnlistedBirth <==> (!closed && is_birth && !birth_listed),
+    out is Held <==> (!closed && (!is_birth || birth_listed)),
+))]
+pub(super) fn late_root_step(closed: bool, is_birth: bool, birth_listed: bool) -> LateRoot {
+    if closed { return LateRoot::Retire; }
+    if is_birth && !birth_listed { LateRoot::UnlistedBirth } else { LateRoot::Held }
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "snake_case", deny_unknown_fields))]

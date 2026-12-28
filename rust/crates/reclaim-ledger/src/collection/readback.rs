@@ -54,6 +54,15 @@ pub(super) fn settle(predecessor: Option<&[u8]>, proposal: &[u8], observed: Opti
     settle_tagged_mutation(predecessor.is_none(), true, true, observed.is_some(), own, stands)
 }
 
+/// The outer option records a lost reply.
+/// Only a write without a predecessor was a create.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> pending == Some(None),
+))]
+pub(super) fn unanswered_create_step<T>(pending: Option<Option<T>>) -> bool {
+    matches!(pending, Some(None))
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) enum Resume<A> {
     Landed(A),

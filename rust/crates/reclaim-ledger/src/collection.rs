@@ -880,7 +880,7 @@ use create_doubt::{CREATES, CreateDoubt};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod disposal_step;
 pub use disposal_step::DisposalEnd;
-use disposal_step::{Completion, Receipt};
+use disposal_step::{Completion, LateRoot, Receipt};
 use object_names::Joined;
 mod ending;
 pub use ending::StoredEnding;
@@ -1024,7 +1024,7 @@ impl<'a> CollectionRecords<'a> {
                 error
             }
         })?;
-        let unanswered = in_doubt.as_ref().is_some_and(|(write, _)| write.predecessor.is_none());
+        let unanswered = readback::unanswered_create_step(in_doubt.as_ref().map(|(write, _)| write.predecessor.as_ref()));
         let next = creates.read(observed.is_some(), unanswered);
         let prior = in_doubt.map(|(write, answer)| (write.settle(observed.as_ref()), answer));
         match readback::resume(prior, next) {
@@ -1794,10 +1794,11 @@ impl<'a> CollectionRecords<'a> {
             let probe = RetirementProbe::begin(self.store, object).await?;
             let completed = Dated::read(self.disposal_completed(database)).await?;
             let unneeded = decide_late_birth(database, object, &completed).ok_or_else(malformed_disposal)?;
-            if probe.close_after(self.store, unneeded).await? {
-                retirement.retire(self.store, object).await?;
-            } else if listed || object != birth.key() {
-                return Err(Anomaly::from_code(OBJECT_HELD, format!("The late root {object} was written again while its name closed")));
+            let closed = probe.close_after(self.store, unneeded).await?;
+            match disposal_step::late_root_step(closed, object == birth.key(), listed) {
+                LateRoot::Retire => { retirement.retire(self.store, object).await?; }
+                LateRoot::UnlistedBirth => {}
+                LateRoot::Held => return Err(Anomaly::from_code(OBJECT_HELD, format!("The late root {object} was written again while its name closed"))),
             }
         }
         birth_records::forget_birth(self.store, database).await?;

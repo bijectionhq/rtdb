@@ -87163,6 +87163,7 @@
         "rtdb_reclaim_ledger::collection::disposal_step::DisposalEnd::loss_end": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::agreed": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::completion": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+        "rtdb_reclaim_ledger::collection::disposal_step::late_root_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::publication_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::publishable": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::drop_step::retirement_cas_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
@@ -87239,6 +87240,7 @@
         "rtdb_reclaim_ledger::collection::readback::resume": "rust/crates/reclaim-ledger/src/collection/readback.rs",
         "rtdb_reclaim_ledger::collection::readback::same_bytes": "rust/crates/reclaim-ledger/src/collection/readback.rs",
         "rtdb_reclaim_ledger::collection::readback::settle": "rust/crates/reclaim-ledger/src/collection/readback.rs",
+        "rtdb_reclaim_ledger::collection::readback::unanswered_create_step": "rust/crates/reclaim-ledger/src/collection/readback.rs",
         "rtdb_reclaim_ledger::collection::register::CoveredRoot::clone": "rust/crates/reclaim-ledger/src/collection/register.rs",
         "rtdb_reclaim_ledger::collection::register::CoveredRoot::coverage_visible_at": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::collection::register::CoveredRoot::from_checkpoint": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
@@ -87354,6 +87356,41 @@
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::valid_pack_name": "rust/crates/reclaim-ledger/src/seal_archive_step.rs"
       },
       "controls": {
+        "late_root_ignores_listed_birth": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::late_root_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "if is_birth && !birth_listed { LateRoot::UnlistedBirth }",
+          "replace": "if is_birth { LateRoot::UnlistedBirth }",
+          "defect": "Forgets a listed birth after its root failed to close."
+        },
+        "late_root_ignores_other_roots": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::late_root_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "if is_birth && !birth_listed { LateRoot::UnlistedBirth }",
+          "replace": "if !birth_listed { LateRoot::UnlistedBirth }",
+          "defect": "Excuses another listed root when the birth name alone was absent."
+        },
+        "late_root_retires_without_close": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::late_root_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "if closed { return LateRoot::Retire; }",
+          "replace": "if !closed { return LateRoot::Retire; }",
+          "defect": "Retires a root whose probe failed to close its name."
+        },
+        "readback_counts_replacement_as_create": {
+          "function": "rtdb_reclaim_ledger::collection::readback::unanswered_create_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/readback.rs",
+          "find": "matches!(pending, Some(None))",
+          "replace": "pending.is_some()",
+          "defect": "Charges a lost replacement reply against the create budget."
+        },
+        "readback_misses_pending_create": {
+          "function": "rtdb_reclaim_ledger::collection::readback::unanswered_create_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/readback.rs",
+          "find": "matches!(pending, Some(None))",
+          "replace": "pending.is_none()",
+          "defect": "Charges an idle read and misses the create with no reply."
+        },
         "a_failed_marker_fill_counts_as_held": {
           "function": "rtdb_reclaim_ledger::held_answers::hold_run::HoldRun::step",
           "file": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
