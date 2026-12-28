@@ -350,7 +350,9 @@ impl Identity {
 }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Default for Identity {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == Seq::<u8>::empty()))]
     fn default() -> Self { Self::new() }
 }
 
@@ -386,4 +388,10 @@ impl Identity {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self@))]
     pub fn into_bytes(self) -> Vec<u8> { self.0.into_bytes() }
+}
+
+#[cfg(test)]
+#[test]
+fn default_identity_has_no_prefix() {
+    assert!(Identity::default().into_bytes().is_empty());
 }

@@ -1862,7 +1862,7 @@ The table says what is registered. A run record says what passed.
 | [`valid_selection`](../verus/valid_selection/area.json) | 28 | 29 | `rust/crates/typed-model/src/filter/valid.rs`, `rust/crates/typed-model/src/model/valid_time.rs`, `rust/crates/typed-model/src/submit/edit_time.rs`, `rust/crates/typed-model/src/submit/instant.rs` |
 | [`value_bytes`](../verus/value_bytes/area.json) | 25 | 30 | `rust/crates/scalar/src/big_endian.rs`, `rust/crates/typed-model/src/count_contributors/value_bytes.rs` |
 | [`value_columns`](../verus/value_columns/area.json) | 14 | 12 | `rust/crates/columnar/src/run_ends.rs`, `rust/crates/columnar/src/union_places.rs` |
-| [`value_identity`](../verus/value_identity/area.json) | 24 | 20 | `rust/crates/value/src/canonical.rs`, `rust/crates/value/src/identity.rs`, `rust/crates/value/src/same_value.rs`, `rust/crates/value/src/tree.rs`, `rust/crates/value/src/value/pairs.rs` |
+| [`value_identity`](../verus/value_identity/area.json) | 25 | 21 | `rust/crates/value/src/canonical.rs`, `rust/crates/storage-encoding/src/identity.rs`, `rust/crates/value/src/same_value.rs`, `rust/crates/value/src/tree.rs`, `rust/crates/value/src/value/pairs.rs` |
 | [`value_line`](../verus/value_line/area.json) | 34 | 27 | `rust/crates/fold-persisted/src/history/value_line.rs` |
 | [`variance_places`](../verus/variance_places/area.json) | 3 | 4 | `rust/crates/query-operators/src/variance_places.rs` |
 | [`varint`](../verus/varint/area.json) | 32 | 23 | `rust/crates/scalar/src/varint.rs` |

@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::identity::Identity::default": "rust/crates/storage-encoding/src/identity.rs",
     "proof::canonical::is_encoding": "rust/crates/value/src/canonical.rs",
     "proof::identity::parts": "rust/crates/storage-encoding/src/identity.rs",
     "proof::identity::flag": "rust/crates/storage-encoding/src/identity.rs",
@@ -34,6 +35,23 @@
     "proof::laws::map_entry_keeps_both_halves": "verification/verus/value_identity/laws.rs"
   },
   "controls": {
+    "identity_default_starts_with_a_tag": {
+      "defect": "The default identity includes a byte before the first head.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/identity.rs",
+          "find": "fn default() -> Self { Self::new() }",
+          "replace": "fn default() -> Self { Self(Framing::new(&[1])) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/identity.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_timestamp_loses_its_zone_presence": {
       "defect": "A timestamp with an explicitly empty zone and a timestamp without one acquire identical parts.",
       "mutate": [
