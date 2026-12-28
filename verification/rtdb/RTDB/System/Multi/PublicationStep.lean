@@ -20,6 +20,26 @@ namespace RTDB.System.Multi.PublicationStep
 
 open RecoveredImage
 
+/-- The append must use the physical position at which replay admitted the publication. -/
+def sameSlot (admitted requested : Nat) : Bool := admitted == requested
+
+theorem slot_unique {admitted first second : Nat}
+    (a : sameSlot admitted first = true) (b : sameSlot admitted second = true) : first = second := by
+  simp [sameSlot] at a b
+  exact a.symm.trans b
+
+/-- Metadata newer than the image survives installation at its logical frontier. -/
+def pendingMetadata (change : Option Nat) (frontier : Nat) : Option Nat :=
+  change.filter fun version => decide (frontier < version)
+
+theorem pending_iff (change : Option Nat) (frontier version : Nat) :
+    pendingMetadata change frontier = some version ↔ change = some version ∧ frontier < version := by
+  cases change with
+  | none => simp [pendingMetadata]
+  | some edited =>
+    by_cases newer : frontier < edited <;>
+      simp [pendingMetadata, Option.filter, newer] <;> omega
+
 /-- Whether a publication of `through` met at `applied` covers what replay folded: with no cut open, the record right
 before it; inside a cut at `cut`, the cut's position is the publication's `frontier`. -/
 def positioned (applied through frontier : Nat) (cut : Option Nat) : Bool :=

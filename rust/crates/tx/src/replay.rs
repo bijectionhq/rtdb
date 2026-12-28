@@ -787,7 +787,9 @@ pub struct AdmittedRoot {
 
 impl AdmittedRoot {
     /// The publication to record, for the record at `at` alone.
-    pub fn record_at(self, at: Lsn) -> Option<RootPublish> { (self.at == at).then_some(self.publish) }
+    pub fn record_at(self, at: Lsn) -> Option<RootPublish> {
+        roots::publication_slot(self.at.0, at.0, self.publish)
+    }
 }
 
 /// The image a publication names, held by the prefix that admitted it.
@@ -833,7 +835,7 @@ struct SinceRoot {
 
 impl PendingCut {
     /// The committed tip `T` the cut's root covers: the record its `FlushCut` follows.
-    pub fn through(&self) -> u64 { self.at - 1 }
+    pub fn through(&self) -> u64 { Version(self.at).previous_or_first().0 }
 }
 
 
@@ -1108,7 +1110,7 @@ impl Committed {
         self.unrooted_publication = None;
         self.since_root = SinceRoot {
             delta_base: Some(Arc::clone(self.transactions.head().catalog())),
-            metadata: self.since_root.metadata.filter(|at| *at > publish.frontier),
+            metadata: roots::pending_metadata(self.since_root.metadata.map(|at| at.0), publish.frontier.0).map(Version),
         };
         let newest = RootPublished { at: lsn, root, root_publish: publish, cover };
         let renames = self.root_publishes.as_ref().is_some_and(|(_, current)| current.names_root_of(&newest.root_publish));
@@ -2976,6 +2978,19 @@ fn require_base_entry(entry: &Entry<Record>) -> Result<()> {
 
 pub(crate) fn invalid(message: &str) -> Anomaly {
     Anomaly::from_code(rtdb_tx_contract::errors::MULTI_REPLAY, message)
+}
+
+#[test]
+fn publication_uses_its_physical_slot_and_covers_metadata_through_its_logical_frontier() {
+    let release = |at| roots::publication_slot(7, at, String::from("image"));
+    assert_eq!(release(6), None);
+    assert_eq!(release(7).as_deref(), Some("image"));
+    assert_eq!(release(8), None);
+    assert_eq!(roots::pending_metadata(None, 42), None);
+    assert_eq!(roots::pending_metadata(Some(41), 42), None);
+    assert_eq!(roots::pending_metadata(Some(42), 42), None);
+    assert_eq!(roots::pending_metadata(Some(43), 42), Some(43));
+    assert_eq!(roots::pending_metadata(Some(u64::MAX), u64::MAX), None);
 }
 
 #[cfg(test)]

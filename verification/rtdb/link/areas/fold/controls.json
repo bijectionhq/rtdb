@@ -166,6 +166,20 @@
     "theorem": "link_after_page"
   },
   {
+    "name": "release_in_a_later_slot",
+    "file": "rust/crates/tx/src/replay/roots.rs",
+    "find": "    admitted == requested",
+    "replace": "    admitted <= requested",
+    "theorem": "link_publication_slot_spec"
+  },
+  {
+    "name": "retain_covered_metadata",
+    "file": "rust/crates/tx/src/replay/roots.rs",
+    "find": "Some(version) => if frontier < version { Some(version) } else { None },",
+    "replace": "Some(version) => if frontier <= version { Some(version) } else { None },",
+    "theorem": "link_pending_metadata_spec"
+  },
+  {
     "name": "publication_positioned_ignores_the_record",
     "file": "rust/crates/tx/src/replay/roots.rs",
     "find": "        None => through + 1 == applied,",

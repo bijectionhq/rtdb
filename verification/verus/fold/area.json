@@ -216,6 +216,8 @@
     "proof::journal_pages::any_answers": "verification/verus/fold/journal_pages.rs",
     "proof::roots::names": "rust/crates/tx/src/replay/roots.rs",
     "proof::roots::rotate": "rust/crates/tx/src/replay/roots.rs",
+    "proof::roots::publication_slot": "rust/crates/tx/src/replay/roots.rs",
+    "proof::roots::pending_metadata": "rust/crates/tx/src/replay/roots.rs",
     "proof::roots::positioned": "rust/crates/tx/src/replay/roots.rs",
     "proof::roots::on_stream": "rust/crates/tx/src/replay/roots.rs",
     "proof::roots::keeps_older": "rust/crates/tx/src/replay/roots.rs",
@@ -3385,6 +3387,40 @@
         {
           "file": "rust/crates/tx/src/replay/roots.rs",
           "function": "lease_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roots_release_in_a_later_slot": {
+      "defect": "A publication admitted at one position can be appended at a later position.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "find": "    if requested == admitted { Some(publication) } else { None }",
+          "replace": "    if requested >= admitted { Some(publication) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "function": "publication_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roots_retain_covered_metadata": {
+      "defect": "Installing an image leaves its last covered edit pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "find": "Some(version) if version > frontier => Some(version),",
+          "replace": "Some(version) if version >= frontier => Some(version),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "function": "pending_metadata",
           "category": "postcondition not satisfied"
         }
       ]

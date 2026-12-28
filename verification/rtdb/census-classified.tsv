@@ -33999,7 +33999,7 @@ rust/crates/tx/src/replay.rs	index_retained_batch	shell	thin orchestration shell
 rust/crates/tx/src/replay.rs	inherit_roots	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	install_checkpoint	shell	Carries authenticated schemas, stream coordinates and digest evidence through the covered prefix.
 rust/crates/tx/src/replay.rs	install_lineage_mask	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	install_publication	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	install_publication	shell	Installs the admitted image, retains edits beyond its frontier with roots::pending_metadata and rotates the journal with roots::rotate.
 rust/crates/tx/src/replay.rs	install_restore_census	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	into_anomaly	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	invalid	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
@@ -34043,7 +34043,6 @@ rust/crates/tx/src/replay.rs	read_retained	shell	Carries authenticated schemas, 
 rust/crates/tx/src/replay.rs	read_stream	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	read_through	shell	Passes the requested end and previous state to read_prefix.
 rust/crates/tx/src/replay.rs	read_warm	shell	Drives the retained log reader, propagating trim, anchor and extension outcomes through the replay order checks.
-rust/crates/tx/src/replay.rs	record_at	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	refused_at	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	refused_publication	shell	reads each fact of a publication off the applied head for roots::refused
 rust/crates/tx/src/replay.rs	releases_log	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
@@ -34075,7 +34074,6 @@ rust/crates/tx/src/replay.rs	stand_on_restore	shell	thin orchestration shell del
 rust/crates/tx/src/replay.rs	step_catalog	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	take_prepared_census	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	take_prepared_fold	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	through	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	trim_to	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	undecided_through_head	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	validate_publication	shell	Applies catalog events against the rooted prefix, retry floor and compaction horizon.

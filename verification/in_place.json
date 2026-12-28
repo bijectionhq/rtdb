@@ -99951,6 +99951,8 @@
         "rtdb_tx::replay::roots::lease_within": "rust/crates/tx/src/replay/roots.rs",
         "rtdb_tx::replay::roots::names": "rust/crates/tx/src/replay/roots.rs",
         "rtdb_tx::replay::roots::on_stream": "rust/crates/tx/src/replay/roots.rs",
+        "rtdb_tx::replay::roots::publication_slot": "rust/crates/tx/src/replay/roots.rs",
+        "rtdb_tx::replay::roots::pending_metadata": "rust/crates/tx/src/replay/roots.rs",
         "rtdb_tx::replay::roots::positioned": "rust/crates/tx/src/replay/roots.rs",
         "rtdb_tx::replay::roots::refused": "rust/crates/tx/src/replay/roots.rs",
         "rtdb_tx::replay::roots::rotate": "rust/crates/tx/src/replay/roots.rs",
@@ -101292,6 +101294,18 @@
           "file": "rust/crates/tx/src/replay/evidence.rs",
           "find": "        self.section(\n            Lsn(seal.previous_last.0), Lsn(seal.last.0), Lsn(seal.commit.0),\n            MAX_APPEND_RECORDS, seal.bytes(),\n        )",
           "replace": "        let _ = (self, seal);\n        None"
+        },
+        "tx_roots_release_in_a_later_slot": {
+          "function": "rtdb_tx::replay::roots::publication_slot",
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "find": "    if requested == admitted { Some(publication) } else { None }",
+          "replace": "    if requested >= admitted { Some(publication) } else { None }"
+        },
+        "tx_roots_retain_covered_metadata": {
+          "function": "rtdb_tx::replay::roots::pending_metadata",
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "find": "Some(version) if version > frontier => Some(version),",
+          "replace": "Some(version) if version >= frontier => Some(version),"
         },
         "replay_visit_opened_accepts_image_below_start": {
           "function": "rtdb_tx::replay::visit::Visited::opened",

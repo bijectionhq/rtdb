@@ -97,6 +97,20 @@ theorem link_anchor_matches (applied position : Nat) (digest : Option Bool)
   have same : (position = applied) ↔ applied = position := eq_comm
   cases digest <;> simp [anchor_matches, and_assoc, same]
 
+theorem link_publication_slot_spec (admitted requested : Nat) :
+    publication_slot_spec admitted requested ↔
+      RTDB.System.Multi.PublicationStep.sameSlot admitted requested = true := by
+  simp [publication_slot_spec, RTDB.System.Multi.PublicationStep.sameSlot]
+
+theorem link_pending_metadata_spec (change : Option Nat) (frontier : Nat) :
+    pending_metadata_spec change frontier =
+      RTDB.System.Multi.PublicationStep.pendingMetadata change frontier := by
+  cases change with
+  | none => rfl
+  | some version =>
+    by_cases newer : frontier < version <;>
+      simp [pending_metadata_spec, RTDB.System.Multi.PublicationStep.pendingMetadata, Option.filter, newer]
+
 theorem link_publication_positioned (applied through frontier : Nat) (cut : Option Nat) :
     publication_positioned applied through frontier cut ↔
       RTDB.System.Multi.PublicationStep.positioned applied through frontier cut = true := by

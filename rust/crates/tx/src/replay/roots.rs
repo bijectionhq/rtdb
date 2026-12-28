@@ -39,6 +39,19 @@ pub open spec fn rotated<R>(held: Option<(Option<R>, R)>, newest: R, renames: bo
     }
 }
 
+// lean-link: fold = RTDB.System.Multi.PublicationStep.sameSlot
+pub open spec fn publication_slot_spec(admitted: u64, requested: u64) -> bool {
+    admitted == requested
+}
+
+// lean-link: fold = RTDB.System.Multi.PublicationStep.pendingMetadata
+pub open spec fn pending_metadata_spec(change: Option<u64>, frontier: u64) -> Option<u64> {
+    match change {
+        Some(version) => if frontier < version { Some(version) } else { None },
+        None => None,
+    }
+}
+
 /// Whether a publication of `through` met at `applied` covers what replay folded: with no cut open, the record right
 /// before it; inside a cut at `cut`, the cut's position is the publication's `frontier`.
 // lean-link: fold = RTDB.System.Multi.PublicationStep.positioned
@@ -108,6 +121,25 @@ pub(crate) fn rotate<R>(held: Option<(Option<R>, R)>, newest: R, renames: bool) 
     match held {
         None => (None, newest),
         Some((older, current)) => (if renames { older } else { Some(current) }, newest),
+    }
+}
+
+/// Release the admitted publication unchanged only for its own physical record.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if publication_slot_spec(admitted, requested) { Some(publication) } else { None },
+))]
+pub(crate) fn publication_slot<R>(admitted: u64, requested: u64, publication: R) -> Option<R> {
+    if requested == admitted { Some(publication) } else { None }
+}
+
+/// Keep a metadata edit made while the image was uploading if the image does not cover it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == pending_metadata_spec(change, frontier),
+))]
+pub(crate) fn pending_metadata(change: Option<u64>, frontier: u64) -> Option<u64> {
+    match change {
+        Some(version) if version > frontier => Some(version),
+        _ => None,
     }
 }
 
