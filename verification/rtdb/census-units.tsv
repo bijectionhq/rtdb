@@ -126,8 +126,8 @@ rust/crates/writer	kernel	6483	963	147	225	0	153	27	1856	2801	311	39.60	1088	32.
 rust/crates/writer-index	kernel	121	44	0	2	0	0	0	49	21	5	48.42	44	46.32	0
 rust/crates/writer-retention	kernel	70	12	7	17	0	4	0	13	13	4	67.92	19	35.85	0
 rust/crates/xtql	kernel	594	80	0	0	0	19	0	200	267	28	26.76	80	26.76	0
-TOTAL	-	109768	23644	2283	5869	978	2555	410	39660	28132	6237	42.17	25801	34.22	22
-# RTDB: covered 31796/75399 in scope = 42.17% [contract with a planted error 25801/75399 = 34.22%; decisions covered 31796/35739 = 88.97%; shells reviewed 39660/75399 = 52.60%] (verified 23644, linked 2283, glue 5869; trusted 978, open 2555, schedule 410, reviewed shell 39660; out of scope 28132; types 6237); kernel tier 31796/74422 = 42.72%; assumed of our own code 22; beside the total, in packages that a rule keeps out of every production build (rust/crates/conformance, rust/crates/sim): 255 functions, covered 109, open 0
+TOTAL	-	109771	23646	2283	5869	978	2555	410	39660	28133	6237	42.17	25803	34.22	22
+# RTDB: covered 31798/75401 in scope = 42.17% [contract with a planted error 25803/75401 = 34.22%; decisions covered 31798/35741 = 88.97%; shells reviewed 39660/75401 = 52.60%] (verified 23646, linked 2283, glue 5869; trusted 978, open 2555, schedule 410, reviewed shell 39660; out of scope 28133; types 6237); kernel tier 31798/74424 = 42.73%; assumed of our own code 22; beside the total, in packages that a rule keeps out of every production build (rust/crates/conformance, rust/crates/sim): 255 functions, covered 109, open 0
 # Unit totals aggregate the checked-in census.tsv snapshot.
 # This partial refresh reconciles file moves and direct step contracts with their controls. It records no new proof runs.
 # Previous full census, trust that is in no row: axioms 2 (in shipped files 2, in files of the proofs 0); external bodies in stand-ins 22, in 4 files; assumed contracts of library functions 1
