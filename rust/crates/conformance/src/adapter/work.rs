@@ -11,7 +11,7 @@ use rtdb_value::coord::{DatabaseId, LogId};
 
 use super::{Adapter, Result, rules, submit::SubmitTerminal, typed, wire};
 use crate::{Batch, checks};
-use wire::{query_work::AccessPath, Reason};
+use wire::query_work::AccessPath;
 
 const PLACE: &[u8] = b"tenant\0work";
 
@@ -62,7 +62,7 @@ impl Adapter {
     }
 
     fn missing_reports(requested: bool, missing: &TableName, refusal: &wire::Refusal) -> Result<()> {
-        if !matches!(refusal.reason(), Some(Reason::UnknownTable(unknown)) if unknown.table == Some(typed::table_to_wire(missing))) {
+        if !rules::missing_table(refusal.reason(), &missing.schema, &missing.name) {
             return Err(format!("expected the missing table's refusal, received {refusal:?}").into());
         }
         if !rules::work_count(requested, 2, refusal.work.len()) || !refusal.work.iter().all(|work|
@@ -101,7 +101,7 @@ impl Adapter {
             Self::same_count(&page, &witnessed, unwitnessed)?;
         }
         let refusal = self.read_refusal(wire::ReadRequest { unwitnessed: true, record_answers: true, ..named }).await?;
-        assert!(matches!(refusal.reason(), Some(Reason::InvalidRequest(_))), "received {refusal:?}");
+        assert!(rules::invalid_request(refusal.reason()), "received {refusal:?}");
         Ok(())
     }
 
@@ -148,7 +148,7 @@ impl Adapter {
         let begun = answer(self, &query).await?;
         assert_eq!(begun, typed::join_answer(&query, first.join.as_ref().ok_or("the read page lacks its join")?)?);
         let rest = answer(self, &JoinQuery { skip: 3, ..query.clone() }).await?;
-        assert_eq!((begun.rows.len(), begun.more, rest.rows.len(), rest.more), (3, true, 1, false));
+        assert!(rules::join_pages(begun.rows.len(), begun.more, rest.rows.len(), rest.more));
         let rows: Vec<_> = begun.rows.into_iter().chain(rest.rows).collect();
         assert!(rows.is_sorted_by(|one, next| rules::join_order(next[1] < one[1], next[1] == one[1], one[0] < next[0])));
 
@@ -157,7 +157,7 @@ impl Adapter {
         assert_eq!(groups.rows.iter().map(|row| &row[1]).collect::<Vec<_>>(), [&Value::Int64(2), &Value::Int64(2)]);
 
         let refusal = self.read_refusal(wire::ReadRequest { record_answers: true, unwitnessed: false, ..named.clone() }).await?;
-        assert!(matches!(refusal.reason(), Some(Reason::InvalidRequest(_))), "received {refusal:?}");
+        assert!(rules::invalid_request(refusal.reason()), "received {refusal:?}");
         Ok(())
     }
 
@@ -202,7 +202,7 @@ impl Adapter {
     }
 
     fn submit_reports(requested: bool, refusal: &wire::Refusal) -> Result<()> {
-        if !matches!(refusal.reason(), Some(Reason::AssertFailed(failed)) if failed.guard_index == Some(0)) {
+        if !rules::absent_guard_failed(refusal.reason()) {
             return Err(format!("expected the absent guard to fail, received {refusal:?}").into());
         }
         if !rules::work_count(requested, 1, refusal.work.len()) || !refusal.work.iter().all(|work|

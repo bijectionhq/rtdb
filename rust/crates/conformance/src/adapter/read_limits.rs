@@ -19,9 +19,9 @@ impl Adapter {
         let oversized = wire::ReadRequest { queries: vec![query.clone(), query], ..base };
         assert!(rules::request_crossing(single, oversized.encoded_len(), READ_ENVELOPE_BYTES));
         let refusal = self.read_refusal(oversized).await?;
-        assert_eq!(refusal.effect(), Effect::NotApplied);
         assert!(matches!(refusal.reason(), Some(Reason::LimitExceeded(limit))
-            if rules::byte_refusal(limit.kind() == LimitKind::ReadRequestBytes, limit.limit, READ_ENVELOPE_BYTES as u64)));
+            if rules::byte_refusal(refusal.effect() == Effect::NotApplied,
+                limit.kind() == LimitKind::ReadRequestBytes, limit.limit, READ_ENVELOPE_BYTES as u64)));
         Ok(())
     }
 
@@ -34,7 +34,7 @@ impl Adapter {
         };
         assert!(request.encoded_len() < READ_ENVELOPE_BYTES);
         let refusal = self.read_refusal(request).await?;
-        assert!(matches!(refusal.reason(), Some(Reason::UnknownTable(unknown)) if unknown.table == Some(table)));
+        assert!(rules::missing_table(refusal.reason(), &table.schema, &table.name));
         Ok(())
     }
 
@@ -60,7 +60,7 @@ impl Adapter {
         let failure = match self.data.read(request).await {
             Ok(response) => match response.into_inner().message().await {
                 Ok(Some(reply)) => {
-                    assert_eq!(reply.database_id.as_ref(), self.target.id);
+                    assert!(super::same_bytes(&reply.database_id, &self.target.id));
                     return match reply.outcome {
                         Some(wire::read_reply::Outcome::Refusal(refusal)) => Ok(refusal),
                         _ => Err("expected a typed read refusal".into()),

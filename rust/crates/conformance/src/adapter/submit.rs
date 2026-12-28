@@ -32,7 +32,7 @@ impl Adapter {
             rules::publication(progress.position).ok_or_else(|| "invalid publication position".into())
         }).transpose()?;
         let reply = receipt.terminal.ok_or("missing terminal decision")?;
-        if reply.database_id.as_ref() != self.target.id { return Err("receipt for another database".into()); }
+        if !super::same_bytes(&reply.database_id, &self.target.id) { return Err("receipt for another database".into()); }
         Ok(SubmitTerminal::Reply(reply, decided))
     }
 
@@ -72,7 +72,7 @@ impl Adapter {
     fn applied_receipt(&mut self, applied: wire::Applied, decided: Option<u64>, batch: &Batch) -> Result<Decision> {
         let cut = applied.cut.ok_or("applied receipt lacks its cut")?;
         let seal = applied.sealed.ok_or("applied receipt lacks its exact seal")?;
-        if !rules::receipt(applied.frame.is_some(), cut.database_id.as_ref() == self.target.id, decided, cut.position) {
+        if !rules::receipt(applied.frame.is_some(), super::same_bytes(&cut.database_id, &self.target.id), decided, cut.position) {
             return Err("invalid applied receipt".into());
         }
         let position = cut.told().map_err(|refused| refused.to_string())?.position;

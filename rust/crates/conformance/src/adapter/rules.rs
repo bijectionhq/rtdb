@@ -193,6 +193,17 @@ pub(super) fn follow<P, I>(notice: Notice<P, I>, after: u64, retiring: bool, inv
     }
 }
 
+/// An ordinary selection cannot return even a prefix after an invalidation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if invalidated.is_none() { Some(events) } else { None },
+))]
+pub(super) fn ordinary_events<T>(events: Vec<T>, invalidated: Option<u64>) -> Option<Vec<T>> {
+    match invalidated {
+        None => Some(events),
+        Some(_) => None,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out >= old, out == old || out <= through,
         out == if complete < through { if old > complete { old } else { complete } }
@@ -281,6 +292,42 @@ pub(super) fn delay(target: i64, now: i64) -> Option<u64> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> match reason {
+        Some(Reason::UnknownTable(unknown)) => match unknown.table {
+            Some(table) => table.schema@ == schema@ && table.name@ == name@,
+            None => false,
+        },
+        _ => false,
+    },
+))]
+pub(super) fn missing_table(reason: Option<Reason>, schema: &str, name: &str) -> bool {
+    match reason {
+        Some(Reason::UnknownTable(unknown)) => match unknown.table {
+            Some(table) => same_table(table.schema.as_str() == schema, table.name.as_str() == name),
+            None => false,
+        },
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> match reason {
+        Some(Reason::AssertFailed(failed)) => failed.guard_index == Some(0u32),
+        _ => false,
+    },
+))]
+pub(super) fn absent_guard_failed(reason: Option<Reason>) -> bool {
+    matches!(reason, Some(Reason::AssertFailed(failed)) if failed.guard_index == Some(0))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> match reason { Some(cause) => cause is InvalidRequest, None => false },
+))]
+pub(super) fn invalid_request(reason: Option<Reason>) -> bool {
+    matches!(reason, Some(Reason::InvalidRequest(_)))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> count == if requested { queries } else { 0usize },
 ))]
 pub(super) fn work_count(requested: bool, queries: usize, count: usize) -> bool {
@@ -330,6 +377,14 @@ pub(super) fn join_only(answers: usize, definitions: usize) -> bool {
     answers == 0 && definitions == 0
 }
 
+/// The two-by-two self join exhausts its four pairs across a full page and a final singleton.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> first == 3 && first + rest == 4 && more && !continued,
+))]
+pub(super) fn join_pages(first: usize, more: bool, rest: usize, continued: bool) -> bool {
+    more && first == 3 && !continued && rest == 1
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> descending || (tied && ascending),
 ))]
@@ -338,10 +393,10 @@ pub(super) fn join_order(descending: bool, tied: bool, ascending: bool) -> bool 
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> kind && limit == Some(budget),
+    ensures out <==> not_applied && kind && limit == Some(budget),
 ))]
-pub(super) fn byte_refusal(kind: bool, limit: Option<u64>, budget: u64) -> bool {
-    match limit { Some(n) => kind && n == budget, None => false }
+pub(super) fn byte_refusal(not_applied: bool, kind: bool, limit: Option<u64>, budget: u64) -> bool {
+    match limit { Some(n) => not_applied && kind && n == budget, None => false }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

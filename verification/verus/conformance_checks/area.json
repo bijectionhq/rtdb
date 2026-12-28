@@ -74,7 +74,12 @@
     "proof::checks::refusal_payload": "rust/crates/conformance/src/checks.rs",
     "proof::checks::stage_identity": "rust/crates/conformance/src/checks.rs",
     "proof::checks::count_origin": "rust/crates/conformance/src/checks.rs",
-    "proof::checks::pinned_floor": "rust/crates/conformance/src/checks.rs"
+    "proof::checks::pinned_floor": "rust/crates/conformance/src/checks.rs",
+    "proof::rules::ordinary_events": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::missing_table": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::absent_guard_failed": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::invalid_request": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::join_pages": "rust/crates/conformance/src/adapter/rules.rs"
   },
   "controls": {
     "conformance_checks_writes_fence": {
@@ -1110,6 +1115,108 @@
         {
           "file": "rust/crates/conformance/src/checks.rs",
           "function": "pinned_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_ordinary_events": {
+      "defect": "Delivers events from an invalidated selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "None => Some(events),\n        Some(_) => None,",
+          "replace": "None => Some(events),\n        Some(_) => Some(events),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "ordinary_events",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_missing_table": {
+      "defect": "Accepts a missing table from another schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "same_table(table.schema.as_str() == schema, table.name.as_str() == name)",
+          "replace": "same_table(true, table.name.as_str() == name)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "missing_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_absent_guard_failed": {
+      "defect": "Accepts failure of the second guard instead of the only guard.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "failed.guard_index == Some(0))",
+          "replace": "failed.guard_index == Some(1))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "absent_guard_failed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_invalid_request": {
+      "defect": "Mistakes a size refusal for an invalid request.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "matches!(reason, Some(Reason::InvalidRequest(_)))",
+          "replace": "matches!(reason, Some(Reason::LimitExceeded(_)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "invalid_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_join_pages": {
+      "defect": "Allows an unconsumed continuation after the final pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "first == 3 && !continued && rest == 1",
+          "replace": "first == 3 && rest == 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "join_pages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_byte_effect": {
+      "defect": "Allows a request-size refusal that does not attest non-application.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "Some(n) => not_applied && kind && n == budget",
+          "replace": "Some(n) => kind && n == budget"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "byte_refusal",
           "category": "postcondition not satisfied"
         }
       ]

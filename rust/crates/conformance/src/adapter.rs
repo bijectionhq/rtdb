@@ -19,6 +19,7 @@ use rtdb_adapter_api::{
     v1::tables::{self as wire, Reason},
     typed,
 };
+use rtdb_typed_model::filter::byte_match::same_bytes;
 use rtdb_typed_model::{interest::{ChangeProjection, Selection}, model::{Defined, TableName}, query::{Answer, Query}};
 use rtdb_value::{
     coord::DatabaseId,
@@ -83,7 +84,7 @@ impl Adapter {
     pub async fn require_revision(&mut self, expected: &str) -> Result<()> {
         let request = self.request(rtdb_adapter_api::v1::CapabilitiesRequest {});
         let actual = self.data.capabilities(request).await?.into_inner().revision;
-        if actual != expected {
+        if !same_bytes(actual.as_bytes(), expected.as_bytes()) {
             return Err(
                 format!("expected deployed RTDB revision {expected}, got {actual:?}").into(),
             );
@@ -107,8 +108,8 @@ impl Adapter {
         let reference = scope
             .r#ref
             .ok_or("adapter omitted the fixture's serving reference")?;
-        if !rules::commissioned(reply.database_id.as_ref() == self.target.id,
-            reference.database_id.as_ref() == self.target.id, expected.map(|pool| scope.pool == pool)) {
+        if !rules::commissioned(same_bytes(&reply.database_id, &self.target.id),
+            same_bytes(&reference.database_id, &self.target.id), expected.map(|pool| scope.pool == pool)) {
             return Err(
                 "adapter serves a different database or pool than Atlas commissioned".into(),
             );
@@ -273,7 +274,7 @@ impl Adapter {
             Ok(reply) => reply.ok_or("empty adapter read stream")?,
             Err(status) => return refused_read(status_reason(&status)?, query, at),
         };
-        if reply.database_id.as_ref() != database {
+        if !same_bytes(&reply.database_id, &database) {
             return Err("adapter read names another database".into());
         }
         Self::read_outcome(reply, stream, query, at).await
@@ -458,10 +459,9 @@ impl Runner for Adapter {
     ) -> Result<Vec<Change>> {
         let target = wire::interest::Target::Selection(typed::selection_to_wire(selection));
         let observed = self.feed(after, through, target, false).await?;
-        if observed.invalidated.is_some() {
-            return Err("an ordinary selection was invalidated".into());
-        }
-        Ok(observed.events.into_iter().map(|(_, change)| change).collect())
+        let events = rules::ordinary_events(observed.events, observed.invalidated)
+            .ok_or("an ordinary selection was invalidated")?;
+        Ok(events.into_iter().map(|(_, change)| change).collect())
     }
 
     async fn interest_events(&mut self, after: u64, through: u64, interest: &Interest) -> Result<InterestEvents> {

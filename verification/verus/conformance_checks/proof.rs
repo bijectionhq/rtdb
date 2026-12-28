@@ -6,7 +6,13 @@ extern crate self as rtdb_adapter_api;
 
 pub mod v1 {
     pub mod tables {
-        pub enum Reason { AppendEnvelopeExceeded(u64), LimitExceeded(u64), Other(u64) }
+        pub struct Table { pub schema: String, pub name: String }
+        pub struct UnknownTable { pub table: Option<Table> }
+        pub struct AssertFailed { pub guard_index: Option<u32> }
+        pub enum Reason {
+            AppendEnvelopeExceeded(u64), LimitExceeded(u64), Other(u64),
+            UnknownTable(UnknownTable), AssertFailed(AssertFailed), InvalidRequest(u64),
+        }
     }
 }
 
