@@ -17804,7 +17804,9 @@ rust/crates/format/src/ipc/prepared.rs	encode_padded_page	shell	thin Arrow IPC w
 rust/crates/format/src/ipc/prepared.rs	write_prepared_file	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
 rust/crates/format/src/ipc/projection.rs	append	shell	copies the descriptors of one span and refuses a batch that has none
 rust/crates/format/src/ipc/projection.rs	arrow_reads	shell	layout_step::arrow_projects decides; also asks that the message has the parts that the reader of Arrow needs
+rust/crates/format/src/ipc/projection.rs	bound	shell	Applies copies_body and projection_bound to the retained inventory and the Arrow alignment charge.
 rust/crates/format/src/ipc/projection.rs	check_buffers	shell	decoded_buffer_span decides; keeps the first refusal of a buffer
+rust/crates/format/src/ipc/projection.rs	check_nodes	shell	Converts Arrow node lengths and folds null_count_is_invalid over the stored counts.
 rust/crates/format/src/ipc/projection.rs	child	shell	child_step decides the step of a child; reads a configured child by its index; layout_step::narrows decides whether the page is nested
 rust/crates/format/src/ipc/projection.rs	children	shell	passes each child of a nested type on
 rust/crates/format/src/ipc/projection.rs	column_bound	shell	adds the checked bounds of the descriptors and the metadata of a column
@@ -17825,10 +17827,12 @@ rust/crates/format/src/ipc/projection.rs	names	shell	reads the names of a put pr
 rust/crates/format/src/ipc/projection.rs	new	shell	copies its arguments into the layout
 rust/crates/format/src/ipc/projection.rs	output_leg	shell	child_step decides; rebuilds the fields of one leg
 rust/crates/format/src/ipc/projection.rs	output_schema	shell	layout_step::keeps_schema and root_step decide; rebuilds the fields of the schema
+rust/crates/format/src/ipc/projection.rs	prepare	shell	Reserves scratch on first growth and builds the plan using tracks_lz4, walk, copies_body, projection_bound and codec_room.
 rust/crates/format/src/ipc/projection.rs	push	shell	writes into the next free place, or into the overflow where the budget allows it
 rust/crates/format/src/ipc/projection.rs	read	shell	passes the call on to the reader of Arrow
 rust/crates/format/src/ipc/projection.rs	reusable	shell	allocates descriptors of a fixed size
 rust/crates/format/src/ipc/projection.rs	rewrite	shell	layout_step::fits decides whether the scratch has room; takes it where its lock is free
+rust/crates/format/src/ipc/projection.rs	scratch_bytes	shell	Reads Arrow descriptor counts and uses allocation_mul and allocation_add for concurrent vector allocations.
 rust/crates/format/src/ipc/projection.rs	selection	shell	one arm for each form of a configured field
 rust/crates/format/src/ipc/projection.rs	skips	shell	reads whether the field is skipped whole
 rust/crates/format/src/ipc/projection.rs	step	shell	root_step decides; reads the kind of the column
@@ -17836,7 +17840,9 @@ rust/crates/format/src/ipc/projection.rs	steps	shell	reads the step of each fiel
 rust/crates/format/src/ipc/projection.rs	take_buffers	shell	layout_step::buffer_end and has_buffers decide; passes the buffers of a column
 rust/crates/format/src/ipc/projection.rs	take_node	shell	has_descriptor, null_count_is_invalid and null_count_is_unknown of layout_step decide; reads the next node
 rust/crates/format/src/ipc/projection.rs	take_variadic	shell	layout_step::has_descriptor decides; reads the next count
+rust/crates/format/src/ipc/projection.rs	tracks_frames	shell	Passes the preparation mode and Arrow compression tag to tracks_lz4.
 rust/crates/format/src/ipc/projection.rs	view_overflow	shell	builds one fixed refusal
+rust/crates/format/src/ipc/projection.rs	walk	shell	Walks projected fields, reports descriptor faults before fallback and delegates acceptance to layout_step::projects.
 rust/crates/format/src/keyed_page.rs	memory_bytes	shell	page_bytes adds the sizes; reads the capacity of each key
 rust/crates/format/src/keyed_page.rs	only_row	shell	sole decides; compares the two bounds
 rust/crates/format/src/log_record.rs	encode	shell	writes the payload after the proved operation and agrees admit it

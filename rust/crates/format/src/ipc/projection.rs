@@ -122,6 +122,15 @@ pub(super) enum Preparation {
     ReadPreparedFile,
 }
 
+impl Preparation {
+    fn tracks_frames(self, batch: rtdb_arrow_ipc::RecordBatch<'_>) -> bool {
+        step::tracks_lz4(
+            matches!(self, Self::ReadPreparedFile),
+            batch.compression().is_some_and(|compression| compression.codec() == rtdb_arrow_ipc::CompressionType::LZ4_FRAME),
+        )
+    }
+}
+
 /// Copies the descriptors of one span. A batch without a vector has none of its descriptors.
 fn append<'a, T: flatbuffers::Follow<'a> + 'a, U>(
     out: &mut Vec<U>, source: Option<flatbuffers::Vector<'a, T>>, span: Range<usize>, read: impl Fn(T::Inner) -> U,
@@ -132,37 +141,41 @@ fn append<'a, T: flatbuffers::Follow<'a> + 'a, U>(
     Ok(())
 }
 
-pub(super) fn prepare<'a, 'selection, G>(
-    body: &'a Buffer,
-    batch: rtdb_arrow_ipc::RecordBatch<'a>,
-    schema: &Schema,
-    version: MetadataVersion,
-    mut select: impl FnMut(usize, &FieldRef) -> Selection<'selection>,
-    preparation: Preparation,
-    reserve_scratch: impl FnOnce(usize) -> Result<G>,
-) -> Result<Option<Plan<'a, G>>> {
-    let measure = matches!(preparation, Preparation::Measure);
-    let workspace = codec_workspace(batch)?;
+fn check_nodes(batch: rtdb_arrow_ipc::RecordBatch<'_>) -> Result<bool> {
     let mut invalid_null_count = false;
     for node in batch.nodes().into_iter().flatten() {
         usize::try_from(node.length()).map_err(invalid)?;
         invalid_null_count |= step::null_count_is_invalid(node.null_count());
     }
+    Ok(invalid_null_count)
+}
 
-    let lz4 = !matches!(preparation, Preparation::ReadPreparedFile)
-        && batch.compression().is_some_and(|compression| compression.codec() == rtdb_arrow_ipc::CompressionType::LZ4_FRAME);
+fn scratch_bytes(batch: rtdb_arrow_ipc::RecordBatch<'_>, lz4: bool) -> Result<usize> {
+    let nodes = batch.nodes().map_or(0, |nodes| nodes.len());
+    let frames = if lz4 { batch.buffers().map_or(0, |buffers| buffers.len()) } else { 0 };
+    // A growing Vec can briefly own both allocations during reallocation.
+    let spans = allocation_mul(nodes, 3 * size_of::<DescriptorSpan>())?;
+    allocation_add(spans, allocation_mul(frames, 3 * size_of::<Lz4Frame<'_>>())?)
+}
+
+pub(super) fn prepare<'a, 'selection, G>(
+    body: &'a Buffer,
+    batch: rtdb_arrow_ipc::RecordBatch<'a>,
+    schema: &Schema,
+    version: MetadataVersion,
+    mut project_field: impl FnMut(usize, &FieldRef) -> Selection<'selection>,
+    preparation: Preparation,
+    reserve_scratch: impl FnOnce(usize) -> Result<G>,
+) -> Result<Option<Plan<'a, G>>> {
+    let measure = matches!(preparation, Preparation::Measure);
+    let workspace = codec_workspace(batch)?;
+    let invalid_null_count = check_nodes(batch)?;
+    let lz4 = preparation.tracks_frames(batch);
     let mut reserve_scratch = Some(reserve_scratch);
     let mut scratch = None;
     let mut allow_growth = || {
         if let Some(reserve) = reserve_scratch.take() {
-            let nodes = batch.nodes().map_or(0, |nodes| nodes.len());
-            let frames = if lz4 { batch.buffers().map_or(0, |buffers| buffers.len()) } else { 0 };
-            // A growing Vec can briefly own both allocations during reallocation.
-            scratch = Some(
-                allocation_mul(nodes, 3 * size_of::<DescriptorSpan>())
-                    .and_then(|nodes| allocation_add(nodes, allocation_mul(frames, 3 * size_of::<Lz4Frame<'_>>())?))
-                    .and_then(reserve),
-            );
+            scratch = Some(scratch_bytes(batch, lz4).and_then(reserve));
         }
         scratch.as_ref().is_some_and(|grant| grant.is_ok())
     };
@@ -172,33 +185,9 @@ pub(super) fn prepare<'a, 'selection, G>(
     } else {
         Ok(0)
     };
-    let selection = schema.fields().iter().enumerate().try_for_each(|(index, field)| {
-        let selection = select(index, field);
-        layout.retained.top_level += usize::from(selection.keeps());
-        layout.field(field, selection)
-    });
-    let inventory = layout.inventory();
-    // Descriptor errors precede layout fallback, including buffers beyond a failed layout walk.
-    layout.check_buffers(inventory.buffer, false)?;
-    if let Some(error) = layout.wire_error {
-        return Err(error);
-    }
-    let base = base?;
-    if !step::projects(
-        selection.is_ok(), layout.position, inventory, layout.retained.unknown_null_counts, invalid_null_count,
-        layout.retained.requires_full_decoder,
-    ) {
-        return Ok(None);
-    }
+    let projects = layout.walk(schema, &mut project_field, invalid_null_count)?;
+    let Some(bound) = layout.bound(base?, projects) else { return Ok(None); };
     let inventory = layout.retained;
-    let alignment_copy = if step::copies_body(measure, inventory.dense_union, ipc_body_aligned(body)) {
-        round_upto_multiple_of_64(body.len()) + BLOCK_ALIGNMENT
-    } else {
-        0
-    };
-    let Ok(bound) = allocation_add(base, inventory.bound).and_then(|bound| allocation_add(bound, alignment_copy)) else {
-        return Ok(None);
-    };
     let workspace = step::codec_room(layout.decompresses, workspace);
     Ok(Some(Plan { body, batch, version, inventory, bound, workspace, _scratch: scratch.transpose()? }))
 }
@@ -461,6 +450,35 @@ impl<'a, 'b> Layout<'a, 'b> {
             decompresses: false,
             retained: Inventory::default(),
         }
+    }
+
+    fn walk<'selection>(
+        &mut self, schema: &Schema, mut project_field: impl FnMut(usize, &FieldRef) -> Selection<'selection>,
+        invalid_null_count: bool,
+    ) -> Result<bool> {
+        let selection = schema.fields().iter().enumerate().try_for_each(|(index, field)| {
+            let selection = project_field(index, field);
+            self.retained.top_level += usize::from(selection.keeps());
+            self.field(field, selection)
+        });
+        let inventory = self.inventory();
+        // Descriptor errors precede layout fallback, including buffers beyond a failed layout walk.
+        self.check_buffers(inventory.buffer, false)?;
+        if let Some(error) = self.wire_error.take() { return Err(error); }
+        Ok(step::projects(
+            selection.is_ok(), self.position, inventory, self.retained.unknown_null_counts, invalid_null_count,
+            self.retained.requires_full_decoder,
+        ))
+    }
+
+    fn bound(&self, base: usize, projects: bool) -> Option<usize> {
+        if !projects { return None; }
+        let alignment_copy = if step::copies_body(self.measure, self.retained.dense_union, ipc_body_aligned(self.body)) {
+            round_upto_multiple_of_64(self.body.len()) + BLOCK_ALIGNMENT
+        } else {
+            0
+        };
+        step::projection_bound(base, self.retained.bound, alignment_copy)
     }
 
     fn inventory(&self) -> Position {
@@ -777,6 +795,18 @@ mod tests {
             );
             assert_eq!(result.err(), Some(expected));
         }
+    }
+
+    #[test]
+    fn projection_charges_alignment_and_tracks_frames_only_until_prepared() {
+        let descriptors = metadata(&[], &[], true);
+        let batch = flatbuffers::root::<rtdb_arrow_ipc::RecordBatch<'_>>(&descriptors).unwrap();
+        assert!(Preparation::Measure.tracks_frames(batch));
+        assert!(Preparation::ReadPage.tracks_frames(batch));
+        assert!(!Preparation::ReadPreparedFile.tracks_frames(batch));
+        assert_eq!(step::projection_bound(7, 9, usize::MAX - 16), Some(usize::MAX));
+        assert_eq!(step::projection_bound(7, 9, usize::MAX - 15), None);
+        assert_eq!(step::projection_bound(usize::MAX, 1, 0), None);
     }
 
     #[test]

@@ -63,6 +63,8 @@
     "proof::layout_step::continues": "rust/crates/format/src/ipc/projection/layout_step.rs",
     "proof::layout_step::kept_with": "rust/crates/format/src/ipc/projection/layout_step.rs",
     "proof::layout_step::fits": "rust/crates/format/src/ipc/projection/layout_step.rs",
+    "proof::layout_step::projection_bound": "rust/crates/format/src/ipc/projection/layout_step.rs",
+    "proof::layout_step::tracks_lz4": "rust/crates/format/src/ipc/projection/layout_step.rs",
     "proof::layout_step::versions_differ": "rust/crates/format/src/ipc/projection/layout_step.rs",
     "proof::layout_step::arrow_projects": "rust/crates/format/src/ipc/projection/layout_step.rs",
     "proof::layout_step::keeps_schema": "rust/crates/format/src/ipc/projection/layout_step.rs",

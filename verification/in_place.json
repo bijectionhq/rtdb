@@ -44620,7 +44620,9 @@
         "rtdb_format::ipc::projection::layout_step::narrows": "rust/crates/format/src/ipc/projection/layout_step.rs",
         "rtdb_format::ipc::projection::layout_step::null_count_is_invalid": "rust/crates/format/src/ipc/projection/layout_step.rs",
         "rtdb_format::ipc::projection::layout_step::null_count_is_unknown": "rust/crates/format/src/ipc/projection/layout_step.rs",
+        "rtdb_format::ipc::projection::layout_step::projection_bound": "rust/crates/format/src/ipc/projection/layout_step.rs",
         "rtdb_format::ipc::projection::layout_step::projects": "rust/crates/format/src/ipc/projection/layout_step.rs",
+        "rtdb_format::ipc::projection::layout_step::tracks_lz4": "rust/crates/format/src/ipc/projection/layout_step.rs",
         "rtdb_format::ipc::projection::layout_step::versions_differ": "rust/crates/format/src/ipc/projection/layout_step.rs",
         "rtdb_format::ipc::projection_step::a_kept_column_is_found": "rust/crates/format/src/ipc/projection_step.rs",
         "rtdb_format::ipc::projection_step::asked": "rust/crates/format/src/ipc/projection_step.rs",
@@ -45441,6 +45443,20 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "format_layout_step_projection_bound": {
+          "function": "rtdb_format::ipc::projection::layout_step::projection_bound",
+          "file": "rust/crates/format/src/ipc/projection/layout_step.rs",
+          "find": "Some(bytes) => bytes.checked_add(copy),",
+          "replace": "Some(bytes) => Some(bytes),",
+          "defect": "Omits the alignment copy from the projected allocation."
+        },
+        "format_layout_step_tracks_lz4": {
+          "function": "rtdb_format::ipc::projection::layout_step::tracks_lz4",
+          "file": "rust/crates/format/src/ipc/projection/layout_step.rs",
+          "find": "    !prepared && compressed_lz4",
+          "replace": "    compressed_lz4",
+          "defect": "Charges LZ4 frames a second time for prepared files."
+        },
         "a_block_out_of_order_is_accepted": {
           "function": "rtdb_format::timeseries::block_shape::fits",
           "file": "rust/crates/format/src/timeseries/block_shape.rs",

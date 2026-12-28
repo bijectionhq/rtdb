@@ -141,3 +141,22 @@ pub(crate) fn copies_body(measure: bool, dense_union: bool, aligned: bool) -> bo
     out == if decompresses { workspace } else { 0 },
 ))]
 pub(crate) fn codec_room(decompresses: bool, workspace: usize) -> usize { if decompresses { workspace } else { 0 } }
+
+/// Prepared files have already had their frames checked.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> compressed_lz4 && !prepared))]
+pub(crate) fn tracks_lz4(prepared: bool, compressed_lz4: bool) -> bool {
+    !prepared && compressed_lz4
+}
+
+/// The projection must fit the schema, the kept descriptors and any alignment copy together.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> base + retained + copy > usize::MAX,
+        out matches Some(bytes) ==> bytes == base + retained + copy,
+))]
+pub(crate) fn projection_bound(base: usize, retained: usize, copy: usize) -> Option<usize> {
+    match base.checked_add(retained) {
+        Some(bytes) => bytes.checked_add(copy),
+        None => None,
+    }
+}
