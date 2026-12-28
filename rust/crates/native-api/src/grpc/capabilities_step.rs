@@ -67,7 +67,3 @@ pub(super) fn key_bytes(bytes: usize) -> u32 {
 pub(super) fn key_bounds(minimum: usize, maximum: usize) -> (u32, u32) {
     (key_bytes(minimum), key_bytes(maximum))
 }
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == 0,
-))]
