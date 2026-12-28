@@ -34,10 +34,14 @@ macro_rules! listed {
 pub mod v1 {
     include!(concat!(env!("OUT_DIR"), "/rtdb.v1.rs"));
 
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum QueryProgram {
-        Statement,
-        Structured,
+    pub use crate::message_step::{QueryProgram, TransactionProgram};
+    use crate::message_step::{self, Operation, Programs, QueryFields, TransactionFields};
+
+    // Keep the oneof projection exhaustive and preserve each variant's name.
+    macro_rules! tag {
+        ($value:expr, $wire:ident => $tag:ident, $($arm:ident),+ $(,)?) => {
+            match $value { $($wire::$arm(_) => $tag::$arm,)+ }
+        };
     }
 
     impl QueryRequest {
@@ -49,21 +53,21 @@ pub mod v1 {
                 join, expect_versions, lookup, sql, params_ipc, track, page, require_clear_rank_input,
                 observe_applied_position, verify_ranked_artefacts, ranked_ivf, scoped_hold,
             } = self;
-            let structured = !queries.is_empty() || *require_cut_evidence
-                || writer_epoch.is_some() || *wait_millis != 0 || *report_work || *require_audit_proof
-                || max_page_bytes.is_some() || *request_query_witnesses || signed_cut.is_some() || *unwitnessed
-                || join.is_some() || expect_versions.is_some() || lookup.is_some();
-            let statement = !sql.is_empty() || params_ipc.is_some() || *track || page.is_some()
-                || require_clear_rank_input.is_some() || *observe_applied_position || verify_ranked_artefacts.is_some()
-                || ranked_ivf.is_some() || scoped_hold.is_some();
             use query_request::Selector;
-            match (structured, statement, selector) {
-                (true, true, _) | (_, true, Some(Selector::Speculative(_))) => None,
-                (_, false, Some(Selector::Latest(_) | Selector::AsOfMicros(_))) => None,
-                (false, true, _) => Some(QueryProgram::Statement),
-                (false, false, None) if identity.is_none() => None,
-                (_, false, _) => Some(QueryProgram::Structured),
-            }
+            use message_step::Selector as CutSelector;
+            message_step::query_program(QueryFields {
+                identity: identity.is_some(),
+                selector: selector.as_ref().map(|cut| tag!(cut, Selector => CutSelector, At, MinCut, Speculative, Latest, AsOfMicros)),
+                queries: !queries.is_empty(), require_cut_evidence: *require_cut_evidence,
+                writer_epoch: writer_epoch.is_some(), wait_millis: *wait_millis, report_work: *report_work,
+                require_audit_proof: *require_audit_proof, max_page_bytes: max_page_bytes.is_some(),
+                request_query_witnesses: *request_query_witnesses, signed_cut: signed_cut.is_some(),
+                unwitnessed: *unwitnessed, join: join.is_some(), expect_versions: expect_versions.is_some(),
+                lookup: lookup.is_some(), sql: !sql.is_empty(), params_ipc: params_ipc.is_some(),
+                track: *track, page: page.is_some(), require_clear_rank_input: require_clear_rank_input.is_some(),
+                observe_applied_position: *observe_applied_position, verify_ranked_artefacts: verify_ranked_artefacts.is_some(),
+                ranked_ivf: ranked_ivf.is_some(), scoped_hold: scoped_hold.is_some(),
+            })
         }
     }
 
@@ -77,6 +81,10 @@ pub mod v1 {
         assert_eq!(query.program(), None);
         query.sql = "select 1".into();
         assert_eq!(query.program(), Some(QueryProgram::Statement));
+        query.selector = Some(query_request::Selector::Speculative(tables::Empty {}));
+        assert_eq!(query.program(), None);
+        query.selector = Some(query_request::Selector::MinCut(0));
+        assert_eq!(query.program(), Some(QueryProgram::Statement));
         query.queries.push(tables::Query::default());
         assert_eq!(query.program(), None);
         query.selector = Some(query_request::Selector::At(4));
@@ -86,19 +94,10 @@ pub mod v1 {
         assert_eq!(query.program(), None);
     }
 
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum TransactionProgram {
-        Statement,
-        Structured,
-        HistoryPin,
-    }
-
     impl TransactRequest {
         /// Check the submitted count before deduplicating prerequisites.
         pub fn held_conditions(&self) -> u64 {
-            crate::message_step::guard_count(&self.guards)
-                + crate::message_step::guard_count(&self.requires)
-                + crate::message_step::guard_count(&self.require)
+            [self.guards.len(), self.requires.len(), self.require.len()].into_iter().fold(0, message_step::with_list)
         }
 
         /// Check every field before routing, including options that would otherwise be ignored.
@@ -109,31 +108,26 @@ pub mod v1 {
                 expect_versions, require, otherwise, requires, anchor, history_pin,
             } = self;
             use tables::{guard::Guard, mutation::Op};
-            let mut structured = !database_id.is_empty() || !rows.is_empty() || bound.is_some()
-                || basis_generation.is_some() || *report_work || incarnation.is_some() || blinding.is_some()
-                || *require_keeper_quorum || expect_versions.is_some();
-            let mut statement = !require.is_empty() || !otherwise.is_empty() || !requires.is_empty() || anchor.is_some();
+            let mut seen = Programs { structured: false, statement: false };
             for condition in guards.iter().chain(requires) {
-                match condition.guard.as_ref()? {
-                    Guard::Unchanged(_) | Guard::Absent(_) | Guard::Witnessed(_) | Guard::Query(_) => structured = true,
-                    Guard::Claim(_) | Guard::Version(_) | Guard::CountAtMost(_) => statement = true,
-                }
+                let op = tag!(condition.guard.as_ref()?, Guard => Operation,
+                    Unchanged, Absent, Witnessed, Query, Claim, Version, CountAtMost);
+                seen = message_step::include_operation(seen, op);
             }
             for mutation in mutations.iter().chain(otherwise) {
-                match mutation.op.as_ref()? {
-                    Op::Define(_) | Op::DropTable(_) | Op::Put(_) | Op::AtomicAdd(_) | Op::Erase(_) | Op::Floor(_)
-                    | Op::Retract(_) | Op::RequireUnique(_) | Op::DeleteRow(_) | Op::InstantSeries(_) => structured = true,
-                    Op::PutRows(_) | Op::DeleteRows(_) | Op::EraseRows(_) | Op::Declare(_) => statement = true,
-                }
+                let op = tag!(mutation.op.as_ref()?, Op => Operation,
+                    Define, DropTable, Put, AtomicAdd, Erase, Floor, Retract, RequireUnique, DeleteRow, InstantSeries,
+                    PutRows, DeleteRows, EraseRows, Declare);
+                seen = message_step::include_operation(seen, op);
             }
-            let common = !database.is_empty() || within.is_some() || retry_identity.is_some() || *conditions != 0;
-            match (structured, statement, history_pin.is_some()) {
-                (false, false, true) if !common => Some(TransactionProgram::HistoryPin),
-                (true, false, false) => Some(TransactionProgram::Structured),
-                (false, true, false) => Some(TransactionProgram::Statement),
-                (false, false, false) if common => Some(TransactionProgram::Statement),
-                _ => None,
-            }
+            message_step::transaction_program(TransactionFields {
+                database: !database.is_empty(), database_id: !database_id.is_empty(), within: within.is_some(),
+                rows: !rows.is_empty(), bound: bound.is_some(), basis_generation: basis_generation.is_some(),
+                report_work: *report_work, incarnation: incarnation.is_some(), retry_identity: retry_identity.is_some(),
+                blinding: blinding.is_some(), conditions: *conditions, require_keeper_quorum: *require_keeper_quorum,
+                expect_versions: expect_versions.is_some(), require: !require.is_empty(), otherwise: !otherwise.is_empty(),
+                requires: !requires.is_empty(), anchor: anchor.is_some(), history_pin: history_pin.is_some(),
+            }, seen)
         }
     }
 
@@ -146,6 +140,10 @@ pub mod v1 {
         request.within = Some(tables::HistoryWindow::open());
         assert_eq!(request.program(), None);
         request.history_pin = None;
+        assert_eq!(request.program(), Some(TransactionProgram::Statement));
+        request.guards.push(tables::Guard::default());
+        assert_eq!(request.program(), None);
+        request.guards.clear();
         use tables::{guard::Guard, mutation::Op};
         request.mutations.push(tables::Mutation { op: Some(Op::PutRows(Default::default())) });
         assert_eq!(request.program(), Some(TransactionProgram::Statement));

@@ -60,6 +60,9 @@
     "proof::retired_wire_step::request_memory": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
     "proof::retired_wire_step::admit_evidence": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
     "proof::retired_wire_step::unread_effect_unknown": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+    "proof::message_step::query_program": "rust/crates/adapter-api/src/message_step.rs",
+    "proof::message_step::include_operation": "rust/crates/adapter-api/src/message_step.rs",
+    "proof::message_step::transaction_program": "rust/crates/adapter-api/src/message_step.rs",
     "proof::message_step::guard_count": "rust/crates/adapter-api/src/message_step.rs",
     "proof::message_step::with_list": "rust/crates/adapter-api/src/message_step.rs",
     "proof::message_step::may_have_applied": "rust/crates/adapter-api/src/message_step.rs",
@@ -96,6 +99,57 @@
     "proof::laws::a_hash_goes_on_from_its_beginning": "verification/verus/w17_c05_steps/laws.rs"
   },
   "controls": {
+    "adapter_query_program": {
+      "defect": "Admits a statement on a speculative cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "(true, true, _) | (_, true, Some(Selector::Speculative)) => None,",
+          "replace": "(true, true, _) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "function": "query_program",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_include_operation": {
+      "defect": "Forgets a previous statement when a structured operation follows it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "Programs { structured: true, statement: seen.statement }",
+          "replace": "Programs { structured: true, statement: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "function": "include_operation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_transaction_program": {
+      "defect": "Lets a history pin discard shared transaction fields.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "(false, false, true) if !common =>",
+          "replace": "(false, false, true) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "function": "transaction_program",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w17_c05_census_holds_rows": {
       "defect": "A table without a live row keeps its totals.",
       "mutate": [

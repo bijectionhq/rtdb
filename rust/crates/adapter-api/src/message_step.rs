@@ -1,4 +1,4 @@
-//! What the messages count of their own lists, and what a refusal says of durable state.
+//! Message routing, list counts and the durable effect of a refusal.
 //!
 //! `verification/verus/w17_c05_steps` mounts this file.
 
@@ -59,6 +59,191 @@ pub(crate) fn status_effect(reason: bool, tag: i32) -> Option<bool> {
     match (reason, tag) {
         (true, 1) => Some(false),
         (true, 2) => Some(true),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum QueryProgram {
+    Statement,
+    Structured,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Selector {
+    At, MinCut, Speculative, Latest, AsOfMicros,
+}
+
+/// Presence of every query field that affects routing, including explicitly supplied defaults.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct QueryFields {
+    pub identity: bool,
+    pub selector: Option<Selector>,
+    pub queries: bool,
+    pub require_cut_evidence: bool,
+    pub writer_epoch: bool,
+    pub wait_millis: u32,
+    pub report_work: bool,
+    pub require_audit_proof: bool,
+    pub max_page_bytes: bool,
+    pub request_query_witnesses: bool,
+    pub signed_cut: bool,
+    pub unwitnessed: bool,
+    pub join: bool,
+    pub expect_versions: bool,
+    pub lookup: bool,
+    pub sql: bool,
+    pub params_ipc: bool,
+    pub track: bool,
+    pub page: bool,
+    pub require_clear_rank_input: bool,
+    pub observe_applied_position: bool,
+    pub verify_ranked_artefacts: bool,
+    pub ranked_ivf: bool,
+    pub scoped_hold: bool,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(crate) open spec fn structured_query(q: QueryFields) -> bool {
+    q.queries || q.require_cut_evidence || q.writer_epoch || q.wait_millis != 0 || q.report_work
+        || q.require_audit_proof || q.max_page_bytes || q.request_query_witnesses || q.signed_cut
+        || q.unwitnessed || q.join || q.expect_versions || q.lookup
+}
+
+pub(crate) open spec fn statement_query(q: QueryFields) -> bool {
+    q.sql || q.params_ipc || q.track || q.page || q.require_clear_rank_input
+        || q.observe_applied_position || q.verify_ranked_artefacts || q.ranked_ivf || q.scoped_hold
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(QueryProgram::Statement) <==> (statement_query(q) && !structured_query(q)
+        && q.selector != Some(Selector::Speculative)),
+    out == Some(QueryProgram::Structured) <==> (!statement_query(q)
+        && (structured_query(q) || q.identity || q.selector is Some)
+        && q.selector != Some(Selector::Latest) && q.selector != Some(Selector::AsOfMicros)),
+))]
+pub(crate) fn query_program(q: QueryFields) -> Option<QueryProgram> {
+    let structured = q.queries || q.require_cut_evidence || q.writer_epoch || q.wait_millis != 0
+        || q.report_work || q.require_audit_proof || q.max_page_bytes || q.request_query_witnesses
+        || q.signed_cut || q.unwitnessed || q.join || q.expect_versions || q.lookup;
+    let statement = q.sql || q.params_ipc || q.track || q.page || q.require_clear_rank_input
+        || q.observe_applied_position || q.verify_ranked_artefacts || q.ranked_ivf || q.scoped_hold;
+    match (structured, statement, q.selector) {
+        (true, true, _) | (_, true, Some(Selector::Speculative)) => None,
+        (_, false, Some(Selector::Latest | Selector::AsOfMicros)) => None,
+        (false, true, _) => Some(QueryProgram::Statement),
+        (false, false, None) if !q.identity => None,
+        (_, false, _) => Some(QueryProgram::Structured),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum TransactionProgram {
+    Statement,
+    Structured,
+    HistoryPin,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Operation {
+    Unchanged, Absent, Witnessed, Query, Claim, Version, CountAtMost,
+    Define, DropTable, Put, AtomicAdd, Erase, Floor, Retract, RequireUnique, DeleteRow, InstantSeries,
+    PutRows, DeleteRows, EraseRows, Declare,
+}
+
+/// Both bits may be set. A later operation cannot erase an earlier conflict.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct Programs {
+    pub structured: bool,
+    pub statement: bool,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(crate) open spec fn statement_operation(op: Operation) -> bool {
+    op is Claim || op is Version || op is CountAtMost || op is PutRows
+        || op is DeleteRows || op is EraseRows || op is Declare
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.structured == (seen.structured || !statement_operation(op)),
+    out.statement == (seen.statement || statement_operation(op)),
+))]
+pub(crate) fn include_operation(seen: Programs, op: Operation) -> Programs {
+    use Operation::*;
+    match op {
+        Unchanged | Absent | Witnessed | Query | Define | DropTable | Put | AtomicAdd | Erase
+        | Floor | Retract | RequireUnique | DeleteRow | InstantSeries =>
+            Programs { structured: true, statement: seen.statement },
+        Claim | Version | CountAtMost | PutRows | DeleteRows | EraseRows | Declare =>
+            Programs { structured: seen.structured, statement: true },
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct TransactionFields {
+    pub database: bool,
+    pub database_id: bool,
+    pub within: bool,
+    pub rows: bool,
+    pub bound: bool,
+    pub basis_generation: bool,
+    pub report_work: bool,
+    pub incarnation: bool,
+    pub retry_identity: bool,
+    pub blinding: bool,
+    pub conditions: u64,
+    pub require_keeper_quorum: bool,
+    pub expect_versions: bool,
+    pub require: bool,
+    pub otherwise: bool,
+    pub requires: bool,
+    pub anchor: bool,
+    pub history_pin: bool,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(crate) open spec fn structured_write(t: TransactionFields, seen: Programs) -> bool {
+    seen.structured || t.database_id || t.rows || t.bound || t.basis_generation || t.report_work
+        || t.incarnation || t.blinding || t.require_keeper_quorum || t.expect_versions
+}
+
+pub(crate) open spec fn statement_write(t: TransactionFields, seen: Programs) -> bool {
+    seen.statement || t.require || t.otherwise || t.requires || t.anchor
+}
+
+pub(crate) open spec fn common_write(t: TransactionFields) -> bool {
+    t.database || t.within || t.retry_identity || t.conditions != 0
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(TransactionProgram::HistoryPin) <==> (t.history_pin && !common_write(t)
+        && !structured_write(t, seen) && !statement_write(t, seen)),
+    out == Some(TransactionProgram::Structured) <==> (!t.history_pin && structured_write(t, seen)
+        && !statement_write(t, seen)),
+    out == Some(TransactionProgram::Statement) <==> (!t.history_pin && !structured_write(t, seen)
+        && (statement_write(t, seen) || common_write(t))),
+))]
+pub(crate) fn transaction_program(t: TransactionFields, seen: Programs) -> Option<TransactionProgram> {
+    let structured = seen.structured || t.database_id || t.rows || t.bound || t.basis_generation
+        || t.report_work || t.incarnation || t.blinding || t.require_keeper_quorum || t.expect_versions;
+    let statement = seen.statement || t.require || t.otherwise || t.requires || t.anchor;
+    let common = t.database || t.within || t.retry_identity || t.conditions != 0;
+    match (structured, statement, t.history_pin) {
+        (false, false, true) if !common => Some(TransactionProgram::HistoryPin),
+        (true, false, false) => Some(TransactionProgram::Structured),
+        (false, true, false) => Some(TransactionProgram::Statement),
+        (false, false, false) if common => Some(TransactionProgram::Statement),
         _ => None,
     }
 }

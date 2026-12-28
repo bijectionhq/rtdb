@@ -188,6 +188,9 @@
         "rtdb_adapter_api::evidence::seal_step::seal_items": "rust/crates/adapter-api/src/evidence/seal_step.rs",
         "rtdb_adapter_api::founder::step::answers_raise": "rust/crates/adapter-api/src/founder/step.rs",
         "rtdb_adapter_api::founder::step::valid_key": "rust/crates/adapter-api/src/founder/step.rs",
+        "rtdb_adapter_api::message_step::query_program": "rust/crates/adapter-api/src/message_step.rs",
+        "rtdb_adapter_api::message_step::include_operation": "rust/crates/adapter-api/src/message_step.rs",
+        "rtdb_adapter_api::message_step::transaction_program": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::effect_tag": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::guard_count": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::may_have_applied": "rust/crates/adapter-api/src/message_step.rs",
@@ -460,6 +463,27 @@
         "rtdb_adapter_api::v1::tables::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs"
       },
       "controls": {
+        "adapter_query_program": {
+          "function": "rtdb_adapter_api::message_step::query_program",
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "(true, true, _) | (_, true, Some(Selector::Speculative)) => None,",
+          "replace": "(true, true, _) => None,",
+          "defect": "Admits a statement on a speculative cut."
+        },
+        "adapter_include_operation": {
+          "function": "rtdb_adapter_api::message_step::include_operation",
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "Programs { structured: true, statement: seen.statement }",
+          "replace": "Programs { structured: true, statement: false }",
+          "defect": "Forgets a previous statement when a structured operation follows it."
+        },
+        "adapter_transaction_program": {
+          "function": "rtdb_adapter_api::message_step::transaction_program",
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "(false, false, true) if !common =>",
+          "replace": "(false, false, true) =>",
+          "defect": "Lets a history pin discard shared transaction fields."
+        },
         "occupied_key_ends_retry_authority": {
           "function": "rtdb_adapter_api::v1::tables::causes_w50_step::key_closed",
           "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
