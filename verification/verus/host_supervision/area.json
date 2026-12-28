@@ -11,7 +11,8 @@
   ],
   "required_functions": {
     "proof::supervision::Supervising::turn": "rust/crates/host/src/driver/supervision.rs",
-    "proof::laws::a_stopped_process_stays_stopped": "verification/verus/host_supervision/laws.rs"
+    "proof::laws::a_stopped_process_stays_stopped": "verification/verus/host_supervision/laws.rs",
+    "proof::supervision::Supervising::cause": "rust/crates/host/src/driver/supervision.rs"
   },
   "controls": {
     "a_stopped_process_starts_again": {

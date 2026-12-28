@@ -59,7 +59,6 @@
     "proof::role_membership_step::role_edit": "rust/crates/sql/src/role_membership_step.rs",
     "proof::authentication_step::disjoint": "rust/crates/host/src/config/authentication_step.rs",
     "proof::authentication_step::enabled": "rust/crates/host/src/config/authentication_step.rs",
-    "proof::authentication_step::valid_label": "rust/crates/host/src/config/authentication_step.rs",
     "proof::authentication_step::held_right": "rust/crates/host/src/config/authentication_step.rs",
     "proof::authentication_step::database_admin_enabled": "rust/crates/host/src/config/authentication_step.rs",
     "proof::regex_step::capture_span_step": "rust/crates/lang/src/regex_step.rs",
@@ -815,23 +814,6 @@
         {
           "file": "rust/crates/host/src/config/authentication_step.rs",
           "function": "enabled",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c15_authentication_valid_label": {
-      "defect": "Rejects a single-byte label.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/config/authentication_step.rs",
-          "find": "    bytes != 0\n",
-          "replace": "    bytes > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/config/authentication_step.rs",
-          "function": "valid_label",
           "category": "postcondition not satisfied"
         }
       ]

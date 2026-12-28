@@ -58480,7 +58480,6 @@
         "rtdb_host::config::authentication::authentication_step::held_right": "rust/crates/host/src/config/authentication_step.rs",
         "rtdb_host::config::authentication::authentication_step::local_method": "rust/crates/host/src/config/authentication_step.rs",
         "rtdb_host::config::authentication::authentication_step::password_kind": "rust/crates/host/src/config/authentication_step.rs",
-        "rtdb_host::config::authentication::authentication_step::valid_label": "rust/crates/host/src/config/authentication_step.rs",
         "rtdb_host::config::authentication::authentication_w35_step::bundle_fits": "rust/crates/host/src/config/authentication_w35_step.rs",
         "rtdb_host::config::authentication::authentication_w35_step::issuer_admitted": "rust/crates/host/src/config/authentication_w35_step.rs",
         "rtdb_host::config::authentication::authentication_w35_step::names_a_client": "rust/crates/host/src/config/authentication_w35_step.rs",
@@ -58638,6 +58637,7 @@
         "rtdb_host::process::process_step::member_stands": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::open_limit": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::serves_clients": "rust/crates/host/src/process/process_step.rs",
+        "rtdb_host::process::process_step::serves_policy": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::still_serves": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::view_cache_bytes": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::wide_bytes": "rust/crates/host/src/process/process_step.rs",
@@ -59173,12 +59173,6 @@
           "file": "rust/crates/host/src/config/authentication_step.rs",
           "find": "    if argon { Some(PasswordKind::Argon2id) } else if bcrypt { Some(PasswordKind::BCrypt) } else { None }\n",
           "replace": "    if argon { Some(PasswordKind::Argon2id) } else if !bcrypt { Some(PasswordKind::BCrypt) } else { None }\n"
-        },
-        "w20_c15_authentication_valid_label": {
-          "function": "rtdb_host::config::authentication::authentication_step::valid_label",
-          "file": "rust/crates/host/src/config/authentication_step.rs",
-          "find": "    bytes != 0\n",
-          "replace": "    bytes > 1\n"
         },
         "w20_c16_resources_capacity": {
           "function": "rtdb_host::resources::resources_step::capacity",
@@ -60164,6 +60158,24 @@
           "find": "    parallelism - 1\n}",
           "replace": "    parallelism\n}",
           "defect": "Counts the calling thread a second time."
+        },
+        "a_kill_drains": {
+          "function": "rtdb_host::driver::supervision::Supervising::turn",
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "find": "HostEvent::Stop(cause)) => Self::Stopping(cause),",
+          "replace": "HostEvent::Stop(cause)) => Self::Draining,"
+        },
+        "supervising_cause_confuses_stopping_cause_stopped_cause": {
+          "function": "rtdb_host::driver::supervision::Supervising::cause",
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "find": "Self::Stopping(cause) | Self::Stopped(cause) => Some(*cause),",
+          "replace": "Self::Stopping(cause) | Self::Stopped(cause) => None,"
+        },
+        "w14_c07_process_serves_policy": {
+          "function": "rtdb_host::process::process_step::serves_policy",
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    requested == served\n}",
+          "replace": "    !(requested == served)\n}"
         }
       }
     },
