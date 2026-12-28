@@ -18,6 +18,7 @@
     "rust/crates/pg-codec/src/output.rs",
     "rust/crates/flight-sql/src/ingest.rs",
     "rust/crates/flight-sql/src/config.rs",
+    "rust/crates/flight-sql/src/execute.rs",
     "rust/crates/flight-sql/src/ticket.rs",
     "rust/crates/flight-sql/src/sessions.rs",
     "rust/crates/flight-sql/src/actions.rs",
@@ -98,12 +99,14 @@
     "proof::flight_step::decode_ingest_mode": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::effective_parallel_slices": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::transport_config_valid": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::flight_step::ticket_statement": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::ticket_tag_kind": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::ticket_has_announced_columns": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::run_basis_valid": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::transaction_query_valid": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::partition_run_admitted": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::cut_header_shape_valid": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::flight_step::header_values": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::lower_hex_nibble": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::valid_time_headers_compatible": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::session_route_allowed": "rust/crates/flight-sql/src/flight_step.rs",
@@ -1454,6 +1457,40 @@
         {
           "file": "rust/crates/pg-codec/src/codec_step.rs",
           "function": "float_array_bounds_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flight_header_reads_first_of_two": {
+      "defect": "Refuses a single header value and reads the first of two.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "        Some(_) if second => HeaderValues::Repeated,",
+          "replace": "        Some(_) if !second => HeaderValues::Repeated,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "function": "header_values",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flight_reader_run_takes_a_session": {
+      "defect": "Redeems the run of a stateless reader under a session that the node does not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "            if stateless { TicketStatement::Reader } else { TicketStatement::Session }",
+          "replace": "            TicketStatement::Session"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "function": "ticket_statement",
           "category": "postcondition not satisfied"
         }
       ]

@@ -6,8 +6,29 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// What a client reads for a gRPC status with which a step ended after its statement's time had run out.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Retelling<T> {
+    /// The typed error that the status carries, which may leave a write unsettled.
+    Typed(T),
+    /// A cancellation without a typed error.
+    Cancelled,
+    /// The status as it is.
+    Kept,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+pub(crate) open spec fn told_late<T>(typed: Option<T>, cancelled: bool) -> Retelling<T> {
+    if typed is Some {
+        Retelling::Typed(typed->0)
+    } else if cancelled {
+        Retelling::Cancelled
+    } else {
+        Retelling::Kept
+    }
+}
+
 pub open spec fn slices(confined: bool, parallelism: u32) -> u32 {
     if confined { parallelism } else { 1 }
 }
@@ -115,5 +136,17 @@ pub(crate) fn scope_allowed(matches_scope: Option<bool>) -> bool {
     match matches_scope {
         None => true,
         Some(equal) => equal,
+    }
+}
+
+/// A typed error decides before the code of its status does.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == told_late(typed, cancelled),
+))]
+pub(crate) fn retelling<T>(typed: Option<T>, cancelled: bool) -> Retelling<T> {
+    match typed {
+        Some(error) => Retelling::Typed(error),
+        None if cancelled => Retelling::Cancelled,
+        None => Retelling::Kept,
     }
 }

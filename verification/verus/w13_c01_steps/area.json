@@ -26,6 +26,7 @@
     "proof::execute_step::stateless_fallback": "rust/crates/flight-sql/src/execute_step.rs",
     "proof::execute_step::has_arguments": "rust/crates/flight-sql/src/execute_step.rs",
     "proof::execute_step::database_matches": "rust/crates/flight-sql/src/execute_step.rs",
+    "proof::execute_step::retelling": "rust/crates/flight-sql/src/execute_step.rs",
     "proof::execute_step::scope_allowed": "rust/crates/flight-sql/src/execute_step.rs",
     "proof::mutation_encoding_step::single_document": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
     "proof::mutation_encoding_step::gather_run": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
@@ -276,6 +277,23 @@
         {
           "file": "rust/crates/flight-sql/src/execute_step.rs",
           "function": "database_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_execute_retelling": {
+      "defect": "Retells an untyped cancellation as it is and any other untyped status as the timeout.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "find": "        None if cancelled => Retelling::Cancelled,",
+          "replace": "        None if !cancelled => Retelling::Cancelled,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "function": "retelling",
           "category": "postcondition not satisfied"
         }
       ]

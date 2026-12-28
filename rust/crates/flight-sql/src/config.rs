@@ -1,5 +1,5 @@
 use std::{net::IpAddr, sync::Arc, time::Duration};
-use crate::flight_step;
+use crate::flight_step::{self, HeaderValues};
 use rtdb_wire::analytical::AnalyticalSettings;
 use rtdb_session::node_runtime::Database;
 use rtdb_value::error::{Anomaly, Result};
@@ -40,19 +40,16 @@ pub(crate) fn single_ascii_header<'a>(
     code: rtdb_value::error::Code,
 ) -> std::result::Result<Option<&'a str>, tonic::Status> {
     let mut values = metadata.get_all(name).iter();
-    let Some(first) = values.next() else {
-        return Ok(None);
-    };
-    if values.next().is_some() {
-        return Err(rtdb_wire::grpc::anomaly(Anomaly::from_code(
+    let first = values.next();
+    match flight_step::header_values(first, values.next().is_some()) {
+        HeaderValues::Absent => Ok(None),
+        HeaderValues::Single(value) => value.to_str().map(Some)
+            .map_err(|_| rtdb_wire::grpc::anomaly(Anomaly::from_code(code, format!("Non-ASCII {name} header value")))),
+        HeaderValues::Repeated => Err(rtdb_wire::grpc::anomaly(Anomaly::from_code(
             code,
             format!("Duplicate {name} header is not permitted"),
-        )));
+        ))),
     }
-    let text = first
-        .to_str()
-        .map_err(|_| rtdb_wire::grpc::anomaly(Anomaly::from_code(code, format!("Non-ASCII {name} header value"))))?;
-    Ok(Some(text))
 }
 
 /// Dynamic live router selecting stateless analytical reader endpoint URIs for one `GetFlightInfo` plan.

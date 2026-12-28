@@ -18,14 +18,14 @@ use tonic::{Response, Status};
 use rtdb_grpc::{attempt::AttemptError, status::{cancelled, invalid, page_status}};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc_flight::arrow as wire;
-use crate::{service::{Call, Output, Service, query_ticket}, state::{ConnectionResource, placement_changed}, ticket::{Cut, FlightReadHints, Inspection, PartitionSlice, QueryRun, Ticket, TicketBasis, TransactionQuery, invalid_ticket}};
+use crate::{flight_step::{self, TicketStatement}, service::{Call, Output, Service, query_ticket}, state::{ConnectionResource, placement_changed}, ticket::{Cut, FlightReadHints, Inspection, PartitionSlice, QueryRun, Ticket, TicketBasis, TransactionQuery, invalid_ticket}};
 #[path = "execute_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod execute_step;
 #[path = "execute_w46_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod execute_w46_step;
-use execute_step as step;
+use execute_step::{self as step, Retelling};
 
 pub(crate) struct Shape { pub schema: Option<wire::OwnedSchema>, pub parameters: usize, pub plan: Option<PreparedSql> }
 
@@ -51,21 +51,18 @@ struct Redemption {
     time: StatementTime,
 }
 
-/// Retells a cancelled gRPC status as a statement timeout when `elapsed`, preserving any unsettled write error.
-fn retold_status(error: Status, elapsed: bool) -> Status {
-    if !elapsed {
-        return error;
-    }
-    if let Some(anomaly) = rtdb_wire::grpc::decode_status_anomaly(&error) {
-        return status(StatementTime::retold(anomaly));
-    }
-    if error.code() == tonic::Code::Cancelled {
-        return status(StatementTime::retold(Anomaly::from_code(
+/// The status of a step that ended after its statement's time had run out: a cancellation is told as the timeout, and an
+/// unsettled write as it is.
+fn retold_status(error: Status) -> Status {
+    let cancelled = error.code() == tonic::Code::Cancelled;
+    match step::retelling(rtdb_wire::grpc::decode_status_anomaly(&error), cancelled) {
+        Retelling::Typed(anomaly) => status(StatementTime::retold(anomaly)),
+        Retelling::Cancelled => status(StatementTime::retold(Anomaly::from_code(
             rtdb_session::errors::CONNECTION_CANCELLED,
             error.message(),
-        )));
+        ))),
+        Retelling::Kept => error,
     }
-    error
 }
 
 async fn timed_attempt<T>(
@@ -74,7 +71,7 @@ async fn timed_attempt<T>(
 ) -> Result<T, AttemptError> {
     match time.run(step).await {
         (Err(AttemptError::Anomaly(error)), true) => Err(AttemptError::Anomaly(StatementTime::retold(error))),
-        (Err(AttemptError::Status(error)), true) => Err(AttemptError::Status(retold_status(error, true))),
+        (Err(AttemptError::Status(error)), true) => Err(AttemptError::Status(retold_status(error))),
         (result, _) => result,
     }
 }
@@ -84,7 +81,7 @@ pub(crate) async fn timed_status<T>(
     step: impl Future<Output = Result<T, Status>>,
 ) -> Result<T, Status> {
     match time.run(step).await {
-        (Err(error), true) => Err(retold_status(error, true)),
+        (Err(error), true) => Err(retold_status(error)),
         (result, _) => result,
     }
 }
@@ -1018,35 +1015,45 @@ impl Service {
     /// Redeems `ticket` and pulls its first batch. The caller gets the answer's schema only after that, so a restart
     /// never shows it part of an answer.
     async fn redeem_first_batch(&self, call: &Call, ticket: &Ticket) -> Result<Option<FirstBatch>, Status> {
-        if matches!(ticket, Ticket::Empty) {
-            return Ok(None);
-        }
-        let stateless = match ticket {
-            Ticket::Run(run) | Ticket::PartitionRun(run) => self.route_stateless(call, run),
-            _ => false,
-        };
-        let (transaction, time) = if stateless {
-            (None, self.begin_stateless_statement(call))
-        } else {
-            let (_, _, connection) = self.ticket_connection(call, ticket).await?;
-            let time = connection.begin_statement().await?;
-            let transaction = matches!(ticket, Ticket::Transaction(_)).then_some(connection);
-            (transaction, time)
-        };
+        let Some((transaction, time)) = self.begin_ticket_statement(call, ticket).await? else { return Ok(None) };
         let time = &time;
         before_an_answer(transaction.as_ref().map(|connection| connection.watch()), || Box::pin(async move {
             time.check()?;
-            timed_attempt(time, async {
-                let Some((mut cursor, read)) = Box::pin(self.redeem(call, ticket, time)).await? else { return Ok(None) };
-                read.admit(self, call).await?;
-                let schema = announced_schema(ticket, &cursor, read.analytical_memory.as_ref().unwrap_or_else(|| self.memory()))?;
-                let first = match cursor.next_batch().await {
-                    Ok(first) => first,
-                    Err(lost) => return Err(AttemptError::from(judged_loss(lost, &cursor.statement_read()).await)),
-                };
-                Ok(Some(FirstBatch { cursor, read, schema, first }))
-            }).await
+            timed_attempt(time, self.first_batch(call, ticket, time)).await
         })).await
+    }
+
+    /// Starts the statement that redeems `ticket`, with the connection of the transaction whose kept read it uses. An empty
+    /// ticket needs none.
+    async fn begin_ticket_statement(
+        &self, call: &Call, ticket: &Ticket,
+    ) -> Result<Option<(Option<Arc<ConnectionResource>>, StatementTime)>, Status> {
+        let stateless = matches!(ticket, Ticket::Run(run) | Ticket::PartitionRun(run) if self.route_stateless(call, run));
+        match flight_step::ticket_statement(ticket.kind(), stateless) {
+            TicketStatement::Nothing => Ok(None),
+            TicketStatement::Reader => Ok(Some((None, self.begin_stateless_statement(call)))),
+            TicketStatement::Session => {
+                let (_, _, connection) = self.ticket_connection(call, ticket).await?;
+                Ok(Some((None, connection.begin_statement().await?)))
+            }
+            TicketStatement::Transaction => {
+                let (_, _, connection) = self.ticket_connection(call, ticket).await?;
+                let time = connection.begin_statement().await?;
+                Ok(Some((Some(connection), time)))
+            }
+        }
+    }
+
+    /// One attempt to redeem `ticket` and to pull its first batch.
+    async fn first_batch(&self, call: &Call, ticket: &Ticket, time: &StatementTime) -> Result<Option<FirstBatch>, AttemptError> {
+        let Some((mut cursor, read)) = Box::pin(self.redeem(call, ticket, time)).await? else { return Ok(None) };
+        read.admit(self, call).await?;
+        let schema = announced_schema(ticket, &cursor, read.analytical_memory.as_ref().unwrap_or_else(|| self.memory()))?;
+        let first = match cursor.next_batch().await {
+            Ok(first) => first,
+            Err(lost) => return Err(AttemptError::from(judged_loss(lost, &cursor.statement_read()).await)),
+        };
+        Ok(Some(FirstBatch { cursor, read, schema, first }))
     }
 
     pub async fn query_stream(&self, call: Call, encoded: Bytes) -> Result<Response<Output<FlightData>>, Status> {
@@ -1434,7 +1441,7 @@ mod tests {
 
         // Unsettled write errors survive timeout retelling unchanged.
         let unsettled = status(Anomaly::from_code(rtdb_session::errors::CONNECTION_CANCELLED, "cancelled").with_prior_use_unknown());
-        let kept = retold_status(unsettled, true);
+        let kept = retold_status(unsettled);
         assert!(rtdb_wire::grpc::decode_status_anomaly(&kept).unwrap().prior_use_unknown());
     }
 

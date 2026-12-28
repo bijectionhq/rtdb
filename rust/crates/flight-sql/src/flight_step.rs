@@ -60,6 +60,28 @@ pub(crate) enum EndTxAction {
     Rollback,
 }
 
+/// The values that a call gives for a header that it may name once.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum HeaderValues<T> {
+    Absent,
+    Single(T),
+    Repeated,
+}
+
+/// Judges a header by its first value and by whether a second one follows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Absent <==> first is None,
+    out is Repeated <==> (first is Some && second),
+    first is Some && !second ==> out == HeaderValues::Single(first->0),
+))]
+pub(crate) fn header_values<T>(first: Option<T>, second: bool) -> HeaderValues<T> {
+    match first {
+        None => HeaderValues::Absent,
+        Some(_) if second => HeaderValues::Repeated,
+        Some(value) => HeaderValues::Single(value),
+    }
+}
+
 /// Decodes Flight SQL `TableDefinitionOptions` `(if_exists, if_not_exist)` into a supported [`IngestDecision`].
 /// Protocol codes: `if_exists`: `0` = Unspecified, `2` = Append; `if_not_exist`: `0` = Unspecified, `1` = Create.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -147,6 +169,39 @@ pub(crate) fn ticket_tag_kind(tag: u8) -> Option<TicketKind> {
 ))]
 pub(crate) fn ticket_has_announced_columns(kind: TicketKind) -> bool {
     matches!(kind, TicketKind::Run | TicketKind::PartitionRun | TicketKind::Transaction)
+}
+
+/// The statement that a ticket is redeemed under.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum TicketStatement {
+    /// The answer of an empty ticket reads nothing.
+    Nothing,
+    /// One of the node, for a reader that holds no session of the database.
+    Reader,
+    /// One of the session, whose attempts share no read.
+    Session,
+    /// One of the open transaction, whose kept read every attempt uses.
+    Transaction,
+}
+
+/// Which statement redeems a ticket of `kind`. Only a run is `stateless`, since the other tickets name what a session holds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Nothing <==> kind is Empty,
+    out is Reader <==> (stateless && (kind is Run || kind is PartitionRun)),
+    out is Session <==> (kind is Inspect || (!stateless && (kind is Run || kind is PartitionRun))),
+    out is Transaction <==> kind is Transaction,
+))]
+pub(crate) fn ticket_statement(kind: TicketKind, stateless: bool) -> TicketStatement {
+    match kind {
+        TicketKind::Empty => TicketStatement::Nothing,
+        TicketKind::Transaction => TicketStatement::Transaction,
+        TicketKind::Inspect => TicketStatement::Session,
+        TicketKind::Run | TicketKind::PartitionRun => {
+            if stateless { TicketStatement::Reader } else { TicketStatement::Session }
+        }
+    }
 }
 
 /// Validates the mutual-exclusion invariants of a Flight SQL `Run`/`PartitionRun` ticket basis.

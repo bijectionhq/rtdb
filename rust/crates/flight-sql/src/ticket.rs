@@ -308,7 +308,7 @@ const TAG_PARTITION_RUN: u8 = 4;
 struct EmptyPayload;
 
 impl Ticket {
-    fn kind(&self) -> TicketKind {
+    pub(crate) fn kind(&self) -> TicketKind {
         match self {
             Self::Empty => TicketKind::Empty,
             Self::Run(_) => TicketKind::Run,
