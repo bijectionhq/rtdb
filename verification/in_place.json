@@ -45589,6 +45589,7 @@
         "rtdb_format::trie::node::stored": "rust/crates/format/src/trie/node.rs",
         "rtdb_format::trie::page_cut::PageLimit::first_page": "rust/crates/format/src/trie/page_cut.rs",
         "rtdb_format::trie::page_cut::PageLimit::fits": "rust/crates/format/src/trie/page_cut.rs",
+        "rtdb_format::trie::page_cut::PageLimit::of_rows": "rust/crates/format/src/trie/page_cut.rs",
         "rtdb_format::trie::page_cut::bucket_end": "rust/crates/format/src/trie/page_cut.rs",
         "rtdb_format::trie::page_cut::cut_between": "rust/crates/format/src/trie/page_cut.rs",
         "rtdb_format::trie::page_cut::cut_pages": "rust/crates/format/src/trie/page_cut.rs",
@@ -45718,6 +45719,13 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "format_page_cut_of_rows": {
+          "function": "rtdb_format::trie::page_cut::PageLimit::of_rows",
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "find": "Self { rows, bytes: PAGE_BYTES }",
+          "replace": "Self { rows, bytes: SMALLEST_READ_BUDGET }",
+          "defect": "A page consumes the whole read budget, leaving no room for decoding."
+        },
         "format_reach_step_prune_temporally": {
           "function": "rtdb_format::trie::reach_step::prune_temporally",
           "file": "rust/crates/format/src/trie/reach_step.rs",

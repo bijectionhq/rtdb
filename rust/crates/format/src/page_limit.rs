@@ -13,30 +13,17 @@ use arrow_buffer::ArrowNativeType;
 use arrow_schema::{DataType, UnionMode};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::trie::PageLimit;
+pub use crate::trie::page_cut::{PAGE_BYTES, SMALLEST_READ_BUDGET};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod footprint;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_limit_step;
 
-/// The smallest budget that a read of files has: the views of a cut on a placed node share it.
-pub const SMALLEST_READ_BUDGET: usize = 64 << 20;
-/// A read of an uncompressed page reserves twice its bytes and an overhead, and of a compressed one at most about nine times.
-/// The rest is for what the read holds beside.
-const PAGES_IN_A_READ_BUDGET: usize = 16;
-/// The bytes at which a page ends.
-pub const PAGE_BYTES: usize = SMALLEST_READ_BUDGET / PAGES_IN_A_READ_BUDGET;
-
 /// What a row has on a page beside its document, its key and its evidence: its id, times, positions and marks.
 pub(crate) const HEADER_BYTES: usize = 160;
 /// The type id and the offset of an entry of a dense union.
 const UNION_ENTRY_BYTES: usize = size_of::<i8>() + size_of::<i32>();
-
-impl PageLimit {
-    /// Pages of at most `rows` rows and [`PAGE_BYTES`] bytes.
-    pub const fn of_rows(rows: usize) -> Self { Self { rows, bytes: PAGE_BYTES } }
-}
 
 /// The bytes that row `row` of `page` takes on a page.
 pub fn row_bytes(page: &RecordBatch, row: usize) -> Result<usize> {
@@ -176,7 +163,10 @@ mod tests {
 
     #[test]
     fn a_page_can_be_read_within_the_smallest_budget() {
-        assert_eq!(PAGE_BYTES, 4 << 20);
+        for rows in [0, 1, 1024, usize::MAX] {
+            let limit = crate::trie::PageLimit::of_rows(rows);
+            assert_eq!((limit.rows, limit.bytes), (rows, 4 << 20));
+        }
         assert!(9 * PAGE_BYTES < SMALLEST_READ_BUDGET);
     }
 

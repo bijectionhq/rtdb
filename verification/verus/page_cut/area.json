@@ -13,6 +13,7 @@
   ],
   "required_functions": {
     "proof::page_cut::PageLimit::fits": "rust/crates/format/src/trie/page_cut.rs",
+    "proof::page_cut::PageLimit::of_rows": "rust/crates/format/src/trie/page_cut.rs",
     "proof::page_cut::PageLimit::first_page": "rust/crates/format/src/trie/page_cut.rs",
     "proof::page_cut::fits_between": "rust/crates/format/src/trie/page_cut.rs",
     "proof::page_cut::same_id": "rust/crates/format/src/trie/page_cut.rs",
@@ -26,6 +27,23 @@
     "proof::laws::every_row_is_on_a_page": "verification/verus/page_cut/laws.rs"
   },
   "controls": {
+    "format_page_cut_of_rows": {
+      "defect": "A page consumes the whole read budget, leaving no room for decoding.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "find": "Self { rows, bytes: PAGE_BYTES }",
+          "replace": "Self { rows, bytes: SMALLEST_READ_BUDGET }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "function": "of_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_bytes_are_not_asked": {
       "defect": "A page ends at its rows alone, so large rows make one that no read can hold.",
       "mutate": [

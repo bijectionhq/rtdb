@@ -12,6 +12,14 @@ use super::partition_step::digit;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// The smallest budget that a read of files has: the views of a cut on a placed node share it.
+pub const SMALLEST_READ_BUDGET: usize = 64 * 1024 * 1024;
+/// A read of an uncompressed page reserves twice its bytes and an overhead, and of a compressed one at most about nine times.
+/// The rest is for what the read holds beside.
+const PAGES_IN_A_READ_BUDGET: usize = 16;
+/// The bytes at which a page ends.
+pub const PAGE_BYTES: usize = SMALLEST_READ_BUDGET / PAGES_IN_A_READ_BUDGET;
+
 /// The most that a page holds.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
@@ -99,6 +107,16 @@ pub proof fn cuts_go_on(ids: Seq<[u8; 16]>, weights: Seq<usize>, limit: PageLimi
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PageLimit {
+    /// Pages of at most `rows` rows and [`PAGE_BYTES`] bytes.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.rows == rows,
+            out.bytes == PAGE_BYTES,
+            out.bytes as int * 16 == SMALLEST_READ_BUDGET as int,
+            9 * (out.bytes as int) < SMALLEST_READ_BUDGET as int,
+    ))]
+    pub const fn of_rows(rows: usize) -> Self { Self { rows, bytes: PAGE_BYTES } }
+
     /// Whether one page holds `rows` rows of `bytes` bytes.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == holds(*self, rows as int, bytes as int)))]
     pub fn fits(&self, rows: usize, bytes: usize) -> bool {
