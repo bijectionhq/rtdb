@@ -1505,7 +1505,7 @@ mod audited_page {
         typed::rows::{ReadExtra, ReadExtras, encode},
     };
     use {rtdb_frame_evidence::{audit::{AuditScope, PUBLICATION_DIR_COMMITMENT_PREFIX, audit_dir_commitment, audit_page_leaf, audit_row_leaf, catalog_page_digest}, frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, audit_row_salt, hiding_digest, record_leaf}}, rtdb_history::merkle::{RangeProof, TreeRoot}};
-    use rtdb_typed_model::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
+    use rtdb_schema::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
     use rtdb_value::timestamp::Timestamp;
 
     use super::*;
@@ -1554,7 +1554,7 @@ mod audited_page {
             valid_mode: true.into(), expires: true, indexes: Vec::new(), primary_key: vec!["_id".into()], partition_by: None,
         };
         let row = Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: Vec::new(), suffix: vec![origin as u8] }, units: Default::default(), valid: ValidTime { from: 1, to: None }, expires: None,
+            key: rtdb_schema::model::PrimaryKey { prefix: Vec::new(), suffix: vec![origin as u8] }, units: Default::default(), valid: ValidTime { from: 1, to: None }, expires: None,
             columns: [("n".to_owned(), Value::Int64(42))].into(),
         };
         let bytes = canonical_row_bytes(&row, origin);

@@ -7,9 +7,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_model::model::{decimal_digits, ColumnType, FieldType};
+use rtdb_schema::model::{decimal_digits, ColumnType, FieldType};
 #[cfg(all(verus_keep_ghost, tx_area))]
-use rtdb_typed_model::model::MAX_DECIMAL_PRECISION;
+use rtdb_schema::model::MAX_DECIMAL_PRECISION;
 #[cfg(all(verus_keep_ghost, tx_area))]
 use vstd::prelude::*;
 

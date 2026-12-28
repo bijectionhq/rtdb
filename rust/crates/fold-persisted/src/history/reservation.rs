@@ -442,10 +442,8 @@ mod tests {
 
     #[test]
     fn a_restore_fences_the_book_at_its_own_record() {
-        use rtdb_typed_model::{
-            filter::{Predicate, ValidSelect}, model::TableName,
-            reservation::{ConflictId, Footprint, Refusal, RestoreFence, Ticket},
-        };
+        use rtdb_typed_model::{filter::{Predicate, ValidSelect}, reservation::{ConflictId, Footprint, Refusal, RestoreFence, Ticket}};
+        use rtdb_schema::model::TableName;
 
         let footprint = || Footprint::Predicate(Predicate {
             table: TableName::new("app", "events").unwrap(), partition_in: [b"one".to_vec()].into(),
@@ -490,7 +488,8 @@ mod tests {
     }
 
     fn guarded(name: &str) -> Vec<u8> {
-        use rtdb_typed_model::{filter::{Predicate, ValidSelect}, model::TableName, reservation::Footprint};
+        use rtdb_typed_model::{filter::{Predicate, ValidSelect}, reservation::Footprint};
+        use rtdb_schema::model::TableName;
 
         Footprint::encode_all(&[Footprint::Predicate(Predicate {
             table: TableName::new("app", name).unwrap(), partition_in: [b"one".to_vec()].into(),

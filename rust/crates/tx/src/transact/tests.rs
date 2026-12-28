@@ -583,7 +583,7 @@ fn no_canonical_message_begins_with_the_anchor_tag_s_first_byte() {
 
 fn request_value(key: Vec<u8>) -> GuardedWrite {
     use rtdb_typed_model::submit::{Mutation, Submit};
-    use rtdb_typed_model::model::TableName;
+    use rtdb_schema::model::TableName;
     let table = TableRef::new("public", "docs");
     let cells = StructFields::from([
         ("z".to_owned(), Cell::TxTime),
@@ -628,7 +628,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
             witnesses: Default::default(), answers: Default::default(), answer_floor: Default::default(), turn: Default::default(), closed_ancestors: false, looked_up: None, submit: Submit {
             blinding: None,
             database_id: [3; 32], retry_key: test_key(&[5; 16]), guards: Vec::new(),
-            ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, units: Default::default() }],
+            ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, units: Default::default() }],
             within: None,
         } }),
         request_digest: None, request_memory: None, anchor: Place::Home,
@@ -1024,7 +1024,8 @@ async fn a_tracked_querys_claim_judges_a_lifetime_from_its_cut_and_valid_time_fr
 #[test]
 fn an_erase_only_submit_s_own_change_entries_leave_a_suspension_unbroken() {
     use rtdb_typed_model::submit::{EraseScope, Mutation as AdapterMutation, Submit};
-    use rtdb_typed_model::{seek::Index, model::TableName};
+    use rtdb_typed_model::seek::Index;
+    use rtdb_schema::model::TableName;
     let notes = TableName { schema: "public".into(), name: "notes".into() };
     let typed = |ops: Vec<AdapterMutation>| GuardedWrite::adapter([4; 32], Submit {
         blinding: None,
@@ -1057,7 +1058,7 @@ fn an_erase_only_submit_s_own_change_entries_leave_a_suspension_unbroken() {
     assert!(beyond(Some(&typed(vec![erase()])), &[erased.clone(), put(TableRef::new("public", "other$changes"))]),
         "the change entry of a table the record does not erase");
     let client = AdapterMutation::Put { table: notes.clone(), row: rtdb_typed_model::submit::PutRow {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: Default::default(),
+        key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: Default::default(),
         valid_from: None, valid_to: None, expires: None, columns: Default::default(),
     } };
     assert!(beyond(Some(&typed(vec![erase(), client])), &changes()), "a client's put beside an erase is never derived");
@@ -1309,9 +1310,8 @@ async fn a_group_that_holds_a_definition_is_left_whole_for_the_ordinary_replay()
     use rtdb_fold_persisted::{catalog::roots, sections::FlushCut};
     use rtdb_format_keys::log_record::ContinuingRecord;
     use rtdb_log::segment_log::{Entry, SegmentLog};
-    use rtdb_typed_model::{
-        model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Mutation, PutRow, Term},
-    };
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
+    use rtdb_typed_model::submit::{Mutation, PutRow, Term};
     use rtdb_storage_encoding::coord::{Lsn as RootLsn, Version, WriterEpoch};
 
     let catalogs = crate::follower::tests::test_catalogs();
@@ -1344,7 +1344,7 @@ async fn a_group_that_holds_a_definition_is_left_whole_for_the_ordinary_replay()
         primary_key: vec!["_id".into()], partition_by: Some("_id".to_owned()),
     });
     let put = Mutation::Put { table: table.clone(), row: PutRow {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"n1".to_vec() }, units: Default::default(),
+        key: rtdb_schema::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"n1".to_vec() }, units: Default::default(),
         valid_from: None, valid_to: None, expires: None, columns: [("body".into(), Term::Value(Value::Int64(1)))].into(),
     } };
     let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(
@@ -1849,7 +1849,7 @@ struct BoundedSeats {
 impl BoundedSeats {
     const DATABASE: rtdb_storage_encoding::coord::DatabaseId = rtdb_storage_encoding::coord::DatabaseId([7; 16]);
 
-    fn table() -> rtdb_typed_model::model::TableName { rtdb_typed_model::model::TableName::new("app", "seats").unwrap() }
+    fn table() -> rtdb_schema::model::TableName { rtdb_schema::model::TableName::new("app", "seats").unwrap() }
 
     async fn new() -> Result<Self> { Self::over(false).await }
 
@@ -1858,7 +1858,7 @@ impl BoundedSeats {
 
     /// Seats whose first submission follows `meta`.
     async fn opened(meta: DbHead, period: bool) -> Result<Self> {
-        use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TotalBound};
+        use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TotalBound};
         use rtdb_typed_model::submit::Mutation;
 
         let store = rtdb_unit_store::memory::writer();
@@ -1889,13 +1889,14 @@ impl BoundedSeats {
 
     /// A put of seat `id`, debiting `amount` against the bound where it is present and refusing a crossing.
     fn put(id: u8, amount: Option<i64>, note: i64) -> rtdb_typed_model::submit::Mutation {
-        use rtdb_typed_model::{model::Value, submit::{Mutation, PutRow, Term}};
+        use rtdb_schema::model::Value;
+        use rtdb_typed_model::submit::{Mutation, PutRow, Term};
 
         let cell = |value: Option<i64>| Term::Value(value.map_or(Value::Null, Value::Int64));
         Mutation::Put {
             table: Self::table(),
             row: PutRow {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] }, units: Default::default(),
+                key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] }, units: Default::default(),
                 valid_from: None, valid_to: None, expires: None,
                 columns: [("amount".into(), cell(amount)), ("note".into(), cell(Some(note)))].into(),
             },
@@ -2000,7 +2001,7 @@ async fn an_add_to_a_counter_reads_the_version_that_stands_and_not_its_history()
     let mut seats = BoundedSeats::new().await?;
     let unrestricted = DecisionScope::unrestricted;
     let add = |key| BoundedSeats::request(key, vec![Mutation::AtomicAdd(AtomicAdd {
-        table: BoundedSeats::table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![1] }, column: "note".into(), delta: 1, min: Some(0), max: None,
+        table: BoundedSeats::table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![1] }, column: "note".into(), delta: 1, min: Some(0), max: None,
 
     })], unrestricted());
     seats.adopt_and_replay(&BoundedSeats::request(2, vec![BoundedSeats::put(1, None, 0)], unrestricted()), 2).await?;
@@ -2097,10 +2098,8 @@ async fn a_guard_from_before_a_retired_erase_reads_again_and_no_replay_asks() ->
 /// since the erase stands.
 #[tokio::test]
 async fn an_answer_from_before_a_retired_erase_is_an_invalid_witness() -> Result<()> {
-    use rtdb_typed_model::{
-        filter::{Predicate, ValidSelect}, model::TableDef, query::{Answer, Query, Shape}, read::TypedAnswer,
-        submit::{Evidence, Guard, Refusal},
-    };
+    use rtdb_typed_model::{filter::{Predicate, ValidSelect}, query::{Answer, Query, Shape}, read::TypedAnswer, submit::{Evidence, Guard, Refusal}};
+    use rtdb_schema::model::TableDef;
     use rtdb_query::sections::query_witness::QueryReplay;
 
     let count = Query {
@@ -2611,7 +2610,7 @@ async fn a_unit_that_no_index_holds_is_refused_before_the_append_and_replays_fro
 
     let mut attached = plain.clone();
     let [Effect::Put { cells, .. }] = attached.effects.as_mut_slice() else { panic!("one put") };
-    cells.insert(rtdb_typed_model::model::UNITS.into(), Value::list(vec![Value::Binary(b"unit/subject".to_vec())]));
+    cells.insert(rtdb_schema::model::UNITS.into(), Value::list(vec![Value::Binary(b"unit/subject".to_vec())]));
     super::checked::Checked::after(seats.follower.head(), 2, &attached, &Default::default())?;
     let refused = super::checked::Appendable::after(seats.follower.head(), &attached).err().unwrap();
     assert_eq!(refused.code, rtdb_tx_contract::errors::UNRECORDABLE_DECISION);
@@ -2636,9 +2635,9 @@ async fn evidence_that_was_not_read_names_its_kind_and_a_table_of_the_request_al
     use super::adapter_resolve::Piece;
 
     let seats = BoundedSeats::new().await?;
-    let named = rtdb_typed_model::model::TableName::new("app", "orders").unwrap();
+    let named = rtdb_schema::model::TableName::new("app", "orders").unwrap();
     let request = BTreeSet::from([named.clone()]);
-    let answer = |table: &rtdb_typed_model::model::TableName| super::checked::evidence_not_read(seats.author.cut().basis, Piece::Rows, table, &request);
+    let answer = |table: &rtdb_schema::model::TableName| super::checked::evidence_not_read(seats.author.cut().basis, Piece::Rows, table, &request);
     let told = answer(&named);
     assert_eq!((told.code.clone(), told.table(), told.missing_evidence()),
         (crate::errors::EVIDENCE_NOT_READ, Some("app.orders"), Some("rows")));
@@ -2654,7 +2653,7 @@ async fn evidence_that_was_not_read_names_its_kind_and_a_table_of_the_request_al
 #[tokio::test]
 async fn a_recorded_batch_that_the_judge_refuses_since_still_replays() -> Result<()> {
     use rtdb_typed_model::submit::BatchOutcome;
-    use rtdb_typed_model::model::{ColumnDef, ColumnType, TableDef, TableName, Value as Cell};
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value as Cell};
     use rtdb_typed_model::submit::{Evidence, Mutation, Refusal, Term, Write, batch_digest};
     use rtdb_domain::scope::ScopeTagColumn;
 
@@ -2750,7 +2749,7 @@ async fn a_recorded_batch_that_the_judge_refuses_since_still_replays() -> Result
 
 #[tokio::test]
 async fn whole_typed_replay_consumes_the_inherited_ttl_tail_even_without_a_live_put() -> Result<()> {
-    use rtdb_typed_model::model::{ColumnDef, ColumnType, TableDef, TableName};
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName};
     use rtdb_typed_model::submit::{Instant, Mutation};
 
     let table = TableName::new("app", "periods").unwrap();
@@ -3242,16 +3241,16 @@ fn ordered_comparison_uses_current_submit_and_session_digest() -> Result<()> {
 #[tokio::test]
 async fn series_and_rows_replay_one_decision_and_refuse_together() -> Result<()> {
     use rtdb_fold_persisted::persisted::timeseries_store::{InstantSeriesKey, InstantSeriesManifest};
-    use rtdb_typed_model::{
-        instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType, TableDef, TableName}, submit::Mutation,
-    };
+    use rtdb_schema::instant::Sample;
+    use rtdb_typed_model::{instant::{Edit, Op}, submit::Mutation};
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName};
     use rtdb_storage_encoding::coord::Version as Position;
 
     let mut seats = BoundedSeats::new().await?;
     let table = TableName::new("app", "samples").unwrap();
     let key = InstantSeriesKey::new(table.table_ref(), b"home".to_vec(), b"x".to_vec());
     let define = Mutation::Define(TableDef {
-        table: table.clone(), valid_mode: rtdb_typed_model::model::ValidMode::Instant, expires: true,
+        table: table.clone(), valid_mode: rtdb_schema::model::ValidMode::Instant, expires: true,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
         }).into(), indexes: vec![], primary_key: vec!["_id".into()], partition_by: None,

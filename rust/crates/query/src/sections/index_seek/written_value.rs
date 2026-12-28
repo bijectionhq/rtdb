@@ -3,7 +3,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_model::{model::Value, query::tuple_expr::{compare_written, distinct_bytes, in_order, NoOrder}};
+use rtdb_schema::model::Value;
+use rtdb_typed_model::query::tuple_expr::{compare_written, distinct_bytes, in_order, NoOrder};
 use std::cmp::Ordering;
 
 #[cfg(all(verus_keep_ghost, typed_area))]

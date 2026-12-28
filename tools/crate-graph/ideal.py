@@ -18,7 +18,7 @@ CONSUMERS = HERE / 'external-consumers'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto domain effects format format-keys frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof register-schema scalar schema-vocab seal sql-ident sql-syntax storage-encoding text text-epochs value wire-build',
+    'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto domain effects format format-keys frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof register-schema scalar schema schema-vocab seal sql-ident sql-syntax storage-encoding text text-epochs value wire-build',
     'Data models and wire contracts': 'client-api pg-codec tx-contract typed-model wire',
     'Transport and security': 'auth identity identity-records net outbound trust',
     'Storage and log': 'blob cow-tree dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch served store token-issuer unit-store',
@@ -55,7 +55,7 @@ PROTOCOL_CLIENTS = {'client'}
 EMBEDDED_USES = {
     'bijection-effects',
     'rtdb-client-api', 'rtdb-domain', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-journal', 'rtdb-local-log', 'rtdb-log', 'rtdb-storage-encoding',
-    'rtdb-query', 'rtdb-typed-model', 'rtdb-value',
+    'rtdb-query', 'rtdb-schema', 'rtdb-typed-model', 'rtdb-value',
     'rtdb-arrow-ipc', 'rtdb-format',
     'rtdb-adapter-feeds', 'rtdb-blob', 'rtdb-budget', 'rtdb-catalog', 'rtdb-crypto', 'rtdb-effects',
     'rtdb-fold-persisted', 'rtdb-index', 'rtdb-index-witness', 'rtdb-keys', 'rtdb-reclaim-ledger',
@@ -98,7 +98,7 @@ USES = {
     'writer-retention': 'tx',
     'writer-index': 'tx',
     'cell-custody': 'pool-feed cell-membership cell-registers',
-    'client-api': 'domain frame-evidence history index storage-encoding typed-model value',  # Database requests, answers and evidence.
+    'client-api': 'domain frame-evidence history index schema storage-encoding typed-model value',  # Database requests, answers and evidence.
     'cell-ingress': 'cell-records',
     'tx-contract': 'typed-model',  # A submission carries the typed request that it states.
     'catalog': 'fold-core',
@@ -177,7 +177,7 @@ MODULE_REASON = 'What this module makes is trusted unchecked, so only the crate 
 CLI_USES = {'deploy', 'deploy-config', 'effects', 'host', 'iam', 'storage-encoding', 'value'}
 # Everything that the simulation facade links. Another repository tests against it, so it exposes the client interface over the
 # embedded database and nothing of a server. The cluster simulation beside it is a test, which takes any crate.
-SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'storage-encoding', 'typed-model', 'value'}
+SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'schema', 'storage-encoding', 'typed-model', 'value'}
 # Consumers name database requests, answers and storage evidence through the public client facade.
 INTERNAL = {
     'rtdb-budget', 'rtdb-conformance', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-storage-encoding', 'rtdb-typed-model',
@@ -421,7 +421,7 @@ def permits(src_crate, dst_crate, kind):
     if dst_crate == 'keyhome' or engine_package(dst_crate):
         return not quarantined(src_crate, dst_crate, kind)
     if src_crate == 'rtdb-conformance':
-        return kind == 'normal' and dst_crate in {'rtdb-client-api', 'rtdb-value'}
+        return kind == 'normal' and dst_crate in {'rtdb-client-api', 'rtdb-schema', 'rtdb-value'}
     if dst_crate == 'rtdb-conformance':
         return kind == 'dev' and src_crate in {'rtdb-acceptance', 'rtdb-embedded', 'rtdb-testkit'}
     if src_crate == 'rtdb-acceptance' and dst_crate == 'rtdb-client-api':

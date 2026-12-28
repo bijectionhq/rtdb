@@ -11,7 +11,8 @@ use sha2::Digest as _;
 use rtdb_index::{projection::VersionId, read_token::{AnswerHandle, AnswerReadToken, TokenPayload}};
 use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence, witness_encoding};
 use crate::filter::{ValidSelect, WitnessSelection};
-use crate::{filter::Keyset, model::{Row, TableName}, query::{Answer, Query, Shape}};
+use crate::{filter::Keyset, query::{Answer, Query, Shape}};
+use rtdb_schema::model::{Row, TableName};
 use rtdb_budget::admission::Admission;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -219,7 +220,8 @@ fn decode_recorded_body(body: &[u8]) -> Result<(RecordedBody, RecordedKind)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{filter::{Column, Compare, Filter}, model::Value};
+    use crate::filter::{Column, Compare, Filter};
+    use rtdb_schema::model::Value;
     use crate::{filter::{OrderKey, Predicate}, query::Projection};
     use rtdb_storage_encoding::coord::Cut;
 

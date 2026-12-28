@@ -1,7 +1,5 @@
-use rtdb_typed_model::{
-    filter::{Keyset, OrderKey, Predicate}, model::{ColumnType, F32, F64, IndexKind, Row, TableDef, Value},
-    query::{Nearness, RankedPage, RankedPageMeta, Staged, VectorServed},
-};
+use rtdb_typed_model::{filter::{Keyset, OrderKey, Predicate}, query::{Nearness, RankedPage, RankedPageMeta, Staged, VectorServed}};
+use rtdb_schema::model::{ColumnType, F32, F64, IndexKind, Row, TableDef, Value};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,19 +25,20 @@ pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatist
 mod tests {
     use super::*;
     use rtdb_typed_model::{
-        filter::{Column, ValidSelect}, model::{ColumnDef, IndexDef, TableName, ValidTime},
+        filter::{Column, ValidSelect},
         query::{
             checked_within, narrow_vector, AggregateFold, Answer, Group, LiveRows, Measure,
             Projection, Query, Shape,
         },
         workspace::Workspace,
     };
+    use rtdb_schema::model::{ColumnDef, IndexDef, TableName, ValidTime};
     use rtdb_storage_encoding::coord::Cut;
     use rtdb_value::timestamp::Timestamp;
 
     fn row(id: &[u8], place: &[u8], n: i64, body: &str) -> (Row, ()) {
         (Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() },
+            key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() },
             valid: ValidTime::ALWAYS, expires: None, units: BTreeSet::new(),
             columns: BTreeMap::from([("n".into(), Value::Int64(n)), ("body".into(), Value::Utf8(body.into()))]),
         }, ())

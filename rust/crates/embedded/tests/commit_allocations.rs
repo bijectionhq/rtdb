@@ -1,8 +1,7 @@
-use rtdb_typed_model::{
-    filter::{Column, Compare, Filter, Predicate, ValidSelect},
-    model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, submit::{Guard, PutRow, Term},
-};
-use rtdb_typed_model::{model::{TableDef, TableName}, submit::{Evidence, Mutation, Submit}};
+use rtdb_typed_model::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, submit::{Guard, PutRow, Term}};
+use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value};
+use rtdb_schema::model::{TableDef, TableName};
+use rtdb_typed_model::submit::{Evidence, Mutation, Submit};
 use rtdb_embedded::reference::Model;
 use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::DecisionScope};
 use std::{
@@ -42,7 +41,7 @@ fn guarded_insert_budget() {
     let put = |name, i| Mutation::Put {
         table: table(name),
         row: PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![i] },
+            key: rtdb_schema::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![i] },
             units: [b"unit/tenant".to_vec()].into(),
             valid_from: None,
             valid_to: None,

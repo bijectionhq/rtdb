@@ -21,11 +21,11 @@ use crate::{
     filter::Filter,
     count_contributors::shown_columns,
     maintained::{coverage::patch_counts, shown::Shown},
-    model::Value,
     query::{AggregateFold, Group, LiveRows, Measure, tuple_expr::{GroupKey, compare_values, group_key}},
     workspace::Workspace,
     seek::AggregateFields,
 };
+use rtdb_schema::model::Value;
 
 pub type Fields = BTreeMap<String, Value>;
 

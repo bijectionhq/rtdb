@@ -593,9 +593,8 @@ async fn a_transaction_that_never_read_is_resolved_again_over_a_concurrent_write
 
 /// Mutations of the typed table `app.notes`, whose column `late` was added with a backfill where it has one.
 mod typed_notes {
-    use rtdb_typed_model::{
-        model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Mutation, PutRow, Term},
-    };
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
+    use rtdb_typed_model::submit::{Mutation, PutRow, Term};
 
     fn name() -> TableName { TableName::new("app", "notes").unwrap() }
 
@@ -610,7 +609,7 @@ mod typed_notes {
 
     pub fn put(n: i64) -> Mutation {
         Mutation::Put { table: name(), row: PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: n.to_be_bytes().to_vec() }, units: Default::default(),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: n.to_be_bytes().to_vec() }, units: Default::default(),
             valid_from: None, valid_to: None, expires: None, columns: [("n".to_owned(), Term::Value(Value::Int64(n)))].into(),
         } }
     }

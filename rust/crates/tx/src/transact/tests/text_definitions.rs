@@ -4,10 +4,8 @@
 
 use rtdb_fold_persisted::{persisted::{ReadSet, prefetch, read_admission}, sections::{SqlTextWriteEdit, TextEraseCorrections, TextWriteUpdates}};
 use rtdb_history::admission::SchemaAdmitted;
-use rtdb_typed_model::{
-    model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value as Typed},
-    submit::{Mutation, PutRow, Term},
-};
+use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value as Typed};
+use rtdb_typed_model::submit::{Mutation, PutRow, Term};
 use rtdb_storage_encoding::schema::Schema;
 use {rtdb_value::error::OutcomeEffect, rtdb_storage_encoding::logical::ScalarType};
 
@@ -119,7 +117,7 @@ impl Docs {
 
     async fn put(&mut self, id: u8, valid: Interval) -> Result<Option<TextWriteUpdates>> {
         let typed = Mutation::Put { table: Self::name(), row: PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] }, units: Default::default(),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] }, units: Default::default(),
             valid_from: None, valid_to: None, expires: None, columns: [("body".into(), Term::Value(Typed::Utf8(body(id))))].into(),
         } };
         let row = Row {
@@ -130,7 +128,7 @@ impl Docs {
     }
 
     async fn delete(&mut self, id: u8) -> Result<()> {
-        let typed = Mutation::Delete { table: Self::name(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] }, units: Default::default() };
+        let typed = Mutation::Delete { table: Self::name(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] }, units: Default::default() };
         self.decide(vec![typed], Effects::rows(vec![RowEffect::Delete {
             table: Self::sql(), ids: vec![EntityId::Integer(id.into())], valid: None,
         }])).await.map(drop)

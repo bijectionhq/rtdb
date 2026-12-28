@@ -5,9 +5,8 @@ use std::{collections::BTreeMap, future::Future};
 
 use rtdb_domain::scope::ScopeFilter;
 use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
-use rtdb_typed_model::{
-    count_contributors::Request, filter::Predicate, model::{Defined, TableName}, query::Query, read::{ColumnarRows, TypedAnswer},
-};
+use rtdb_typed_model::{count_contributors::Request, filter::Predicate, query::Query, read::{ColumnarRows, TypedAnswer}};
+use rtdb_schema::model::{Defined, TableName};
 use rtdb_storage_encoding::coord::TimedCut;
 use rtdb_value::error::{Anomaly, Result};
 

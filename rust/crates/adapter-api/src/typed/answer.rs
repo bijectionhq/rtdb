@@ -3,11 +3,12 @@ use std::sync::Arc;
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_typed_model::{
-    count_contributors::{self, Page}, maintained::{RankedIndexVersion, TextCorpusMode, TextStatistics},
-    model::{F64, TableDef},
+    count_contributors::{self, Page},
+    maintained::{RankedIndexVersion, TextCorpusMode, TextStatistics},
     query::{AggregateFragment, Answer, FusedHit, Group, GroupFragment, MeasureFragment, Nearness, RankedPage, RankedPageMeta, ReadFootprint, TextServed, VectorRoute, VectorServed},
     read::{AdapterOrigin, AdapterRow, ColumnarRows, TypedAnswer},
 };
+use rtdb_schema::model::{F64, TableDef};
 use rtdb_wire::status::Status;
 
 use crate::{carried, status::field_refused, told::field::present, typed as typed_wire};
@@ -852,7 +853,7 @@ fn rank_score(extra: &typed_rows::ReadExtra) -> Result<F64, Status> {
         .ok_or_else(|| invalid("a ranked answer requires a score"))
 }
 
-fn values(values: &[proto::TypedValue]) -> Result<Vec<rtdb_typed_model::model::Value>, Status> {
+fn values(values: &[proto::TypedValue]) -> Result<Vec<rtdb_schema::model::Value>, Status> {
     values
         .iter()
         .map(|value| typed_wire::value(Some(value)))
@@ -895,7 +896,7 @@ fn section_group(group: &proto::answer::section_page::Group) -> Result<GroupFrag
 
 #[cfg(test)]
 mod tests {
-    use rtdb_typed_model::model::{TableDef, TableName};
+    use rtdb_schema::model::{TableDef, TableName};
     use std::collections::BTreeMap;
 
     use super::*;
@@ -928,7 +929,8 @@ mod tests {
     fn an_empty_nearest_answer_preserves_its_score_schema_and_served_metadata() {
         use rtdb_arrow_ipc::reader::StreamReader;
         use arrow_schema::DataType;
-        use rtdb_typed_model::{model::F64, query::{Answer, Nearness, ReadFootprint, VectorServed}};
+        use rtdb_schema::model::F64;
+        use rtdb_typed_model::query::{Answer, Nearness, ReadFootprint, VectorServed};
         use std::{collections::BTreeSet, io::Cursor};
 
         let table = TableName::new("app", "items").unwrap();
@@ -1025,10 +1027,8 @@ mod tests {
             builder::{BinaryBuilder, ListBuilder},
         };
         use arrow_schema::{DataType, Field};
-        use rtdb_typed_model::{
-            filter::Keyset, model::{ColumnDef, ColumnType, Row, ValidTime, Value}, query::Answer,
-            read::{AdapterOrigin, ColumnarRows, arrow_read_schema},
-        };
+        use rtdb_typed_model::{filter::Keyset, query::Answer, read::{AdapterOrigin, ColumnarRows, arrow_read_schema}};
+        use rtdb_schema::model::{ColumnDef, ColumnType, Row, ValidTime, Value};
         use std::{collections::BTreeSet, sync::Arc};
 
         let def = TableDef {
@@ -1043,7 +1043,7 @@ mod tests {
             primary_key: vec!["_id".into()], partition_by: None,
         };
         let row = Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"us".to_vec(), suffix: b"item-1".to_vec() },
+            key: rtdb_schema::model::PrimaryKey { prefix: b"us".to_vec(), suffix: b"item-1".to_vec() },
             units: BTreeSet::from([b"u1".to_vec()]),
             valid: ValidTime { from: 100, to: Some(200) },
             expires: Some(500),
@@ -1099,7 +1099,7 @@ mod tests {
         let decoded_col = answer(&def, &wire_col).unwrap();
         assert_eq!(decoded_col, decoded_row);
         let mut other = def.clone();
-        other.valid_mode = rtdb_typed_model::model::ValidMode::None;
+        other.valid_mode = rtdb_schema::model::ValidMode::None;
         assert!(answer(&other, &wire_col).is_err());
         other = def.clone();
         other.expires = false;
@@ -1146,7 +1146,7 @@ mod tests {
     #[test]
     fn ranked_page_meta_round_trips_and_enforces_strict_bounds_on_rows_and_nearest() {
         use std::collections::BTreeSet;
-        use rtdb_typed_model::model::{ColumnDef, ColumnType, TableName};
+        use rtdb_schema::model::{ColumnDef, ColumnType, TableName};
 
         let def = TableDef {
             table: TableName::new("app", "docs").unwrap(),

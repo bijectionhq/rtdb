@@ -5,10 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_typed_model::bound::ledger::{BlockRow, BoundRow, LEASE_MICROS, Mode};
 use rtdb_typed_model::{
-    bound::{self, BoundKey, LedgerKey, timeline::{Node, Place}}, submit::BatchOutcome,
-    model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, TotalBound, ValidTime, Value},
+    bound::{self, BoundKey, LedgerKey, timeline::{Node, Place}},
+    submit::BatchOutcome,
     submit::{DeleteValidTime, Instant, BoundContributors, BoundCrossing, AtomicAdd, Capacity, CapacityDisclosure, Mutation, PutRow, Refusal, Submit, Term, UnitVersion, Write},
 };
+use rtdb_schema::model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, TotalBound, ValidTime, Value};
 use rtdb_query::judge::Resolution;
 
 use rtdb_domain::scope::DecisionScope;
@@ -56,7 +57,7 @@ fn bounded(max: u64, sum: &str) -> TableDef {
 
 fn seat(id: &[u8], amount: i64) -> Row {
     Row {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+        key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
         columns: [("label".to_owned(), Value::Utf8("l".to_owned())), ("amount".to_owned(), Value::Int64(amount))].into(),
     }
 }
@@ -69,7 +70,7 @@ fn put_group_seat(id: &[u8], amount: i64, label: &str) -> Mutation {
     Mutation::Put {
         table: seats(),
         row: PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
+            key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
             columns: [
                 ("label".to_owned(), Term::Value(Value::Utf8(label.to_owned()))),
                 ("amount".to_owned(), Term::Value(Value::Int64(amount))),
@@ -78,7 +79,7 @@ fn put_group_seat(id: &[u8], amount: i64, label: &str) -> Mutation {
     }
 }
 
-fn delete_seat(id: &[u8]) -> Mutation { Mutation::Delete { table: seats(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: Default::default() } }
+fn delete_seat(id: &[u8]) -> Mutation { Mutation::Delete { table: seats(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: Default::default() } }
 
 /// A database whose `seats` total is bounded at `max` (of the row count where `sum` is empty), holding `rows`.
 fn view(max: u64, sum: &str, rows: &[Row]) -> View {
@@ -283,7 +284,7 @@ fn an_atomic_add_spends_its_delta_on_a_sum_bound() {
     with_parent(&mut view, &key(10, "amount"), &BoundRow { mode: Mode::Lending, max: 10, free: 5, debt: 0, credits: BTreeMap::new(), blocks: [(0, 5)].into() });
     with_block(&mut view, &key(10, "amount"), 0, &BlockRow { spent: 3, headroom: 2, lease_until: ALIVE, lent_under: 10 });
     let add = |delta| Mutation::AtomicAdd(AtomicAdd {
-        table: seats(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, column: "amount".to_owned(), delta, min: None, max: None,
+        table: seats(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, column: "amount".to_owned(), delta, min: None, max: None,
     });
     let (parent, blocks) = moved(&writes(&view, vec![add(2)]));
     assert_eq!((parent, blocks[&0].spent, blocks[&0].headroom), (None, 5, 0), "within the block: a local add");
@@ -300,7 +301,7 @@ fn no_submission_defines_or_writes_the_bound_tables() {
     let put = Mutation::Put {
         table: bound::bounds_table().table,
         row: PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"bound".to_vec(), suffix: b"forged".to_vec() }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
+            key: rtdb_schema::model::PrimaryKey { prefix: b"bound".to_vec(), suffix: b"forged".to_vec() }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
             columns: Default::default(),
         },
     };
@@ -609,7 +610,7 @@ fn an_erase_by_unit_goes_over_a_row_that_does_not_tell_its_amount() {
     assert_eq!(spent(Some("note")), Some(1));
     assert_eq!(spent(Some("amount")), None);
     assert_eq!(spent(Some("label")), None);
-    assert_eq!(spent(Some(rtdb_typed_model::model::WRITTEN_BASIS)), None, "an earlier table of the name can have charged it");
+    assert_eq!(spent(Some(rtdb_schema::model::WRITTEN_BASIS)), None, "an earlier table of the name can have charged it");
 }
 
 /// `seats` before its bound: the same total without one.
@@ -623,7 +624,7 @@ fn unbounded(max: u64, sum: &str) -> TableDef {
 fn seeded(max: u64, rows: &[Row], reached: Option<&[u8]>, whole: bool) -> View {
     let mut held = view(max, "amount", rows);
     held.definitions.insert(seats(), Defined {
-        staged: vec![rtdb_typed_model::model::StagedIndex {
+        staged: vec![rtdb_schema::model::StagedIndex {
             index: bounded(max, "amount").indexes.remove(0), added_columns: Vec::new(), target_expires: false,
             definition_digest: [1; 32], ordinal: 0, declared_position: 3, declared_at_micros: 200, seed: Some(3),
         }],
@@ -1050,7 +1051,7 @@ fn during(id: &[u8], amount: i64, from: i64, to: i64) -> Mutation { over(id, amo
 
 fn retract(id: &[u8], from: i64, to: i64) -> Mutation {
     Mutation::Retract {
-        table: seats(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, from: Some(Instant::At(from)), to: Some(Instant::At(to)),
+        table: seats(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, from: Some(Instant::At(from)), to: Some(Instant::At(to)),
         units: Default::default(),
     }
 }

@@ -1,4 +1,4 @@
-use crate::model::IndexValue;
+use rtdb_schema::model::IndexValue;
 use std::collections::BTreeSet;
 
 use rtdb_domain::typed_tables::UNITS_SUFFIX;
@@ -15,7 +15,8 @@ pub use keys::{entry_row, places_key, posted_key, row_point, split_expires_key, 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod prefix;
 use prefix::consumed;
-use super::{filter::{Column, Compare, Filter}, model::{Row, TableName, Value}};
+use super::filter::{Column, Compare, Filter};
+use rtdb_schema::model::{Row, TableName, Value};
 
 /// One index a typed table keeps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

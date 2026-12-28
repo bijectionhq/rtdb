@@ -216,7 +216,8 @@ fn a_replaced_catalog_entry_cannot_certify_an_earlier_scan() {
 #[cfg(test)]
 #[test]
 fn strict_scan_reports_unreadable_geometry_before_projection() {
-    use rtdb_typed_model::{filter::{Filter, SpatialTests, ValidSelect}, model::{F64, Value}, query::SpatialArea};
+    use rtdb_typed_model::{filter::{Filter, SpatialTests, ValidSelect}, query::SpatialArea};
+    use rtdb_schema::model::{F64, Value};
 
     let predicate = Predicate {
         table: TableName::new("app", "places").unwrap(), partition_in: [vec![2]].into(),
@@ -228,7 +229,7 @@ fn strict_scan_reports_unreadable_geometry_before_projection() {
     };
     let tests = SpatialTests::new(&predicate).unwrap();
     let row = Row {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: None, units: BTreeSet::new(),
+        key: rtdb_schema::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: None, units: BTreeSet::new(),
         columns: [("location".into(), Value::Geometry(vec![0]))].into(),
     };
     let mut delivered = Vec::new();

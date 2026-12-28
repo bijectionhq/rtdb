@@ -442,7 +442,7 @@ async fn a_replacement_of_a_restored_source_keeps_undone_rows_gone_and_undone_ke
 async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
     use crate::pipeline::writer::{Planned, TransactionOrder};
     use rtdb_fold_persisted::sections::{CatalogPublish, FlushCut, RootPublish};
-    use rtdb_typed_model::model::{ColumnDef, ColumnType, TableDef, TableName};
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName};
     use rtdb_typed_model::submit::{self as adapter, Mutation, Submit};
     use rtdb_storage_encoding::coord::{DatabaseId, LogId};
 
@@ -474,9 +474,9 @@ async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
     let material = |id: &[u8]| Mutation::Put {
         table: table.clone(),
         row: adapter::PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"public".to_vec(), suffix: id.to_vec() }, units: Default::default(),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"public".to_vec(), suffix: id.to_vec() }, units: Default::default(),
             valid_from: None, valid_to: None, expires: None,
-            columns: [("value".into(), adapter::Term::Value(rtdb_typed_model::model::Value::Binary(id.to_vec())))].into(),
+            columns: [("value".into(), adapter::Term::Value(rtdb_schema::model::Value::Binary(id.to_vec())))].into(),
         },
     };
     let authorization = typed(REPLACEMENT, 3, vec![
@@ -1182,9 +1182,8 @@ async fn an_image_whose_newest_erase_the_family_head_does_not_hold_bears_no_repl
 /// hold both.
 #[tokio::test]
 async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
-    use rtdb_typed_model::{
-        model::{ColumnDef, ColumnType, TableDef, TableName}, submit::{self as adapter, Mutation, Submit},
-    };
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName};
+    use rtdb_typed_model::submit::{self as adapter, Mutation, Submit};
     use rtdb_storage_encoding::coord::{DatabaseId, LogId};
 
     let raw = b"unit/unpurged".to_vec();
@@ -1202,9 +1201,9 @@ async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
     let note = |key: u8, unit: &[u8]| typed(key, Mutation::Put {
         table: table.clone(),
         row: adapter::PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"notes".to_vec(), suffix: vec![key] }, units: [unit.to_vec()].into(),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"notes".to_vec(), suffix: vec![key] }, units: [unit.to_vec()].into(),
             valid_from: None, valid_to: None, expires: None,
-            columns: [("text".into(), adapter::Term::Value(rtdb_typed_model::model::Value::Utf8("secret".into())))].into(),
+            columns: [("text".into(), adapter::Term::Value(rtdb_schema::model::Value::Utf8("secret".into())))].into(),
         },
     });
     for erased in [true, false] {

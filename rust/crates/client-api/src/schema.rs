@@ -4,10 +4,8 @@ use std::{collections::BTreeSet, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_index::lifecycle::SectionCoverage;
-use rtdb_typed_model::{
-    model::{TableDef, TableName}, query::Answer, read::{Described, DescribedStage, Read, StageFailure},
-    submit::{Mutation, Refusal, Submit}, view::ViewDef,
-};
+use rtdb_schema::model::{TableDef, TableName};
+use rtdb_typed_model::{query::Answer, read::{Described, DescribedStage, Read, StageFailure}, submit::{Mutation, Refusal, Submit}, view::ViewDef};
 use {rtdb_storage_encoding::coord::LogId, rtdb_value::{error::{Anomaly, Retry}, timestamp::Timestamp}, rtdb_domain::{retry_identity::{BoundedIdentity, RetryIdentity}, scope::ScopeTagColumn}};
 
 use crate::{Database, Decision, ReadRequest, RetryKey, Settlement, SubmitError};
@@ -32,7 +30,7 @@ pub struct TableSchema {
 
 impl TableSchema {
     /// Build a routed write from the declared primary key.
-    pub fn put(&self, columns: std::collections::BTreeMap<String, rtdb_typed_model::model::Value>) -> Result<Mutation, Anomaly> {
+    pub fn put(&self, columns: std::collections::BTreeMap<String, rtdb_schema::model::Value>) -> Result<Mutation, Anomaly> {
         let row = rtdb_typed_model::submit::PutRow::from_columns(&self.def, columns).map_err(|detail| crate::invalid(&detail))?;
         Ok(Mutation::Put { table: self.def.table.clone(), row })
     }

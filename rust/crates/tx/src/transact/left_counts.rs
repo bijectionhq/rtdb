@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_typed_model::model::TableName;
+use rtdb_schema::model::TableName;
 use rtdb_storage_encoding::coord::{Cut as Basis, DatabaseId};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

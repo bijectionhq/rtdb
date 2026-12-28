@@ -35,14 +35,14 @@
     "proof::key_bound::walk_step": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::wider": "rust/crates/format/src/key_bound.rs",
     "proof::key_walk::after": "rust/crates/query/src/sections/key_walk.rs",
-    "proof::key_span::after_row": "rust/crates/typed-model/src/key_span.rs",
-    "proof::key_span::below_next": "rust/crates/typed-model/src/key_span.rs",
-    "proof::key_span::disjoint": "rust/crates/typed-model/src/key_span.rs",
+    "proof::key_span::after_row": "rust/crates/storage-encoding/src/key_span.rs",
+    "proof::key_span::below_next": "rust/crates/storage-encoding/src/key_span.rs",
+    "proof::key_span::disjoint": "rust/crates/storage-encoding/src/key_span.rs",
     "proof::key_walk::leaves_keys": "rust/crates/query/src/sections/key_walk.rs",
     "proof::key_walk::narrow": "rust/crates/query/src/sections/key_walk.rs",
     "proof::key_walk::nearer": "rust/crates/query/src/sections/key_walk.rs",
     "proof::key_walk::open": "rust/crates/query/src/sections/key_walk.rs",
-    "proof::key_span::precedes": "rust/crates/typed-model/src/key_span.rs",
+    "proof::key_span::precedes": "rust/crates/storage-encoding/src/key_span.rs",
     "proof::key_walk::reports": "rust/crates/query/src/sections/key_walk.rs",
     "proof::key_walk::settled": "rust/crates/query/src/sections/key_walk.rs",
     "proof::key_walk::window_end": "rust/crates/query/src/sections/key_walk.rs",
@@ -82,12 +82,12 @@
     "proof::lex::first_difference": "rust/crates/scalar/src/lex.rs",
     "proof::lex::order": "rust/crates/scalar/src/lex.rs",
     "proof::lex::transitive": "rust/crates/scalar/src/lex.rs",
-    "proof::primary_order::compare": "rust/crates/typed-model/src/primary_order.rs",
-    "proof::primary_order::primary_cmp": "rust/crates/typed-model/src/primary_order.rs",
+    "proof::primary_order::compare": "rust/crates/storage-encoding/src/primary_order.rs",
+    "proof::primary_order::primary_cmp": "rust/crates/storage-encoding/src/primary_order.rs",
     "proof::laws::a_page_reports_its_keys": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_point_page_reports_its_key": "verification/verus/primary_walk/laws.rs",
-    "proof::key_span::unit_entry": "rust/crates/typed-model/src/key_span.rs",
-    "proof::key_span::entry_row": "rust/crates/typed-model/src/key_span.rs",
+    "proof::key_span::unit_entry": "rust/crates/storage-encoding/src/key_span.rs",
+    "proof::key_span::entry_row": "rust/crates/storage-encoding/src/key_span.rs",
     "proof::laws::a_later_window_reports": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_unit_walk_reports_every_entry": "verification/verus/primary_walk/laws.rs",
     "proof::laws::last_entries_ascend": "verification/verus/primary_walk/laws.rs",
@@ -198,14 +198,14 @@
       "defect": "End a point range past ids that extend the key by a zero byte.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/key_span.rs",
+          "file": "rust/crates/storage-encoding/src/key_span.rs",
           "find": "end.push(0);",
           "replace": "end.push(1);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/key_span.rs",
+          "file": "rust/crates/storage-encoding/src/key_span.rs",
           "function": "after_row",
           "category": "assertion failed"
         }
@@ -215,14 +215,14 @@
       "defect": "Admit two ranges that overlap.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/key_span.rs",
+          "file": "rust/crates/storage-encoding/src/key_span.rs",
           "find": "lower_end.len() > 0 && !precedes(upper_start, lower_end)",
           "replace": "lower_end.len() > 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/key_span.rs",
+          "file": "rust/crates/storage-encoding/src/key_span.rs",
           "function": "disjoint",
           "category": "postcondition not satisfied"
         }
@@ -555,14 +555,14 @@
       "defect": "Read a row key one byte into the storage key.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/key_span.rs",
+          "file": "rust/crates/storage-encoding/src/key_span.rs",
           "find": "&entry[DIGEST_BYTES..entry.len()]",
           "replace": "&entry[DIGEST_BYTES + 1..entry.len()]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/key_span.rs",
+          "file": "rust/crates/storage-encoding/src/key_span.rs",
           "function": "entry_row",
           "category": "assertion failed"
         }
@@ -640,14 +640,14 @@
       "defect": "`precedes` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/key_span.rs",
+          "file": "rust/crates/storage-encoding/src/key_span.rs",
           "find": "fn precedes(a: &[u8], b: &[u8]) -> bool { matches!(lex_native::compare(a, b), Ordering::Less) }",
           "replace": "fn precedes(a: &[u8], b: &[u8]) -> bool { true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/key_span.rs",
+          "file": "rust/crates/storage-encoding/src/key_span.rs",
           "function": "precedes",
           "category": "postcondition not satisfied"
         }
@@ -674,14 +674,14 @@
       "defect": "`unit_entry` always ends with the answer `Vec::new()`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/key_span.rs",
+          "file": "rust/crates/storage-encoding/src/key_span.rs",
           "find": "entry\n}",
           "replace": "Vec::new()\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/key_span.rs",
+          "file": "rust/crates/storage-encoding/src/key_span.rs",
           "function": "unit_entry",
           "category": "postcondition not satisfied"
         }

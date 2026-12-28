@@ -1,6 +1,6 @@
 //! Columnar Arrow IPC wire codecs for `Answer.Groups`, `Answer.Fused` and `Query.Staged`.
 
-use rtdb_typed_model::model::ColumnRules;
+use rtdb_schema::model::ColumnRules;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -16,14 +16,11 @@ use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use prost::Message as _;
-use rtdb_typed_model::{
-    model::{
+use rtdb_schema::model::{
         self, ColumnType, EXPIRES, F64, FieldType, ID, Row, TableName, UNITS, VALID_FROM, VALID_TO, ValidTime,
         Value,
-    },
-    query::{FusedHit, Group, MAX_FUSE_WINDOW, MAX_STAGED_BYTES, MAX_STAGED_EDITS, ReadFootprint, Staged},
-    read::AdapterOrigin,
-};
+    };
+use rtdb_typed_model::{query::{FusedHit, Group, MAX_FUSE_WINDOW, MAX_STAGED_BYTES, MAX_STAGED_EDITS, ReadFootprint, Staged}, read::AdapterOrigin};
 use rtdb_wire::status::Status;
 
 use super::{invalid, proto, rows};
@@ -351,7 +348,7 @@ impl ImageColumns<'_> {
         let columns = sparse_row(batch, row, data)?;
         let (place, id) = rtdb_storage_encoding::row_key::split_key(self.ids.value(row)).ok_or_else(|| invalid("invalid typed primary key"))?;
         Ok(Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: place, suffix: id.to_vec() },
+            key: rtdb_schema::model::PrimaryKey { prefix: place, suffix: id.to_vec() },
             units: rtdb_typed_model::submit::columnar::row_units(self.units, row).map_err(invalid)?,
             valid,
             expires: micros_at(self.expires, row),

@@ -5,7 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::model::index_value::IndexValue;
+use rtdb_schema::model::index_value::IndexValue;
 use std::cmp::Ordering;
 
 use rtdb_storage_encoding::index_key::compare_scalars;
@@ -22,8 +22,8 @@ use super::unkeyed_order::unkeyed;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use super::unkeyed_order::{unkeyed_order, well_kept};
 #[cfg(all(verus_keep_ghost, typed_area))]
-use crate::model::index_value::value_key;
-use crate::model::Value;
+use rtdb_schema::model::index_value::value_key;
+use rtdb_schema::model::Value;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 verus! {

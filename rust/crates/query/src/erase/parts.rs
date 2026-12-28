@@ -9,7 +9,8 @@
 #[path = "parts_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod parts_step;
-use rtdb_typed_model::{model::TableName, submit::Write};
+use rtdb_schema::model::TableName;
+use rtdb_typed_model::submit::Write;
 use parts_step as step;
 
 use std::collections::BTreeSet;
@@ -106,7 +107,8 @@ fn bytes(write: &Write) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::{model::{Row, ValidTime}, submit::VersionAt};
+    use rtdb_schema::model::{Row, ValidTime};
+    use rtdb_typed_model::submit::VersionAt;
     use rtdb_value::timestamp::Timestamp;
 
     fn docs() -> TableName { TableName::new("app", "docs").unwrap() }
@@ -118,7 +120,7 @@ mod tests {
 
     fn put(id: &[u8]) -> Write {
         Write::Put { table: docs(), row: Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: id.to_vec() }, units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None, columns: Default::default(),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: id.to_vec() }, units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None, columns: Default::default(),
         } }
     }
 

@@ -2,23 +2,10 @@
 
 //! Row liveness and its equivalent typed predicate on the caller's clock.
 
-use crate::{
-    filter::{Column, Compare, Filter},
-    liveness::expiry_live_at,
-    model::{Row, Value},
-};
+use crate::filter::{Column, Compare, Filter};
+use rtdb_schema::model::Value;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use {crate::liveness::live, vstd::prelude::*};
-
-#[cfg_attr(all(verus_keep_ghost, typed_area), verus_verify)]
-impl Row {
-    /// Reads and writes both treat the row as absent at its expiry,
-    /// even if the sweep has not removed it yet.
-    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
-        ensures out == live(self.expires, at),
-    ))]
-    pub fn live_at(&self, at: i64) -> bool { expiry_live_at(self.expires, at) }
-}
 
 #[cfg_attr(all(verus_keep_ghost, typed_area), verus_verify)]
 impl Filter {
@@ -33,5 +20,20 @@ impl Filter {
             Self::IsNull(Column::Expires),
             Self::Compare { column: Column::Expires, op: Compare::Gt, value: Value::Timestamp(now) },
         ])
+    }
+}
+
+#[test]
+fn expiry_predicate_agrees_with_row_visibility() {
+    use rtdb_schema::model::{PrimaryKey, Row, ValidTime};
+    for now in [i64::MIN, -1, 0, 9, 10, i64::MAX] {
+        let filter = Filter::live_at(now);
+        for expires in [None, Some(i64::MIN), Some(-1), Some(0), Some(10), Some(i64::MAX)] {
+            let row = Row {
+                key: PrimaryKey { prefix: vec![1], suffix: vec![2] },
+                units: Default::default(), valid: ValidTime::ALWAYS, expires, columns: Default::default(),
+            };
+            assert_eq!(row.live_at(now), filter.matches(&row));
+        }
     }
 }

@@ -96,12 +96,12 @@ impl UnopenedHead {
         (meta.placed(), meta.index().addresses_signed_from().is_some())
     }
 
-    pub async fn definition(&self, storage: &DatabaseFiles, table: &rtdb_typed_model::model::TableName) -> Result<rtdb_typed_model::model::Defined> {
+    pub async fn definition(&self, storage: &DatabaseFiles, table: &rtdb_schema::model::TableName) -> Result<rtdb_schema::model::Defined> {
         crate::feeds::read_definition(&self.0, storage, table).await
     }
 
     pub async fn feed_definition(
-        &self, storage: &DatabaseFiles, table: &rtdb_typed_model::model::TableName, after: u64, inside: bool,
+        &self, storage: &DatabaseFiles, table: &rtdb_schema::model::TableName, after: u64, inside: bool,
     ) -> Result<crate::feeds::FeedDefinition> {
         crate::feeds::read_applied_feed_definition(&self.0, storage, table, (after, inside)).await
     }
@@ -649,7 +649,7 @@ mod tests {
             StructFields::from([
                 ("_id".into(), Value::I64(42)),
                 ("label".into(), Value::Binary(vec![7])),
-                (rtdb_typed_model::model::UNITS.into(), Value::list(vec![Value::Binary(b"tenant-u".to_vec())])),
+                (rtdb_schema::model::UNITS.into(), Value::list(vec![Value::Binary(b"tenant-u".to_vec())])),
             ]),
             valid,
         )?;

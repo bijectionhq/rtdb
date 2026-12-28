@@ -12,9 +12,8 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::scope::ScopeFilter;
 use sha2::Digest as _;
 
-use crate::{
-    filter::{places::{self, Stands}, Filter, PartitionSelection, Predicate, ValidSelect}, model::{Row, TableDef, TableName},
-};
+use crate::filter::{places::{self, Stands}, Filter, PartitionSelection, Predicate, ValidSelect};
+use rtdb_schema::model::{Row, TableDef, TableName};
 
 use interest_step::{Adds, Delivers};
 

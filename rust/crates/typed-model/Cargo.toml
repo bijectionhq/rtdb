@@ -14,6 +14,7 @@ default = []
 arrow = ["rtdb-storage-encoding/arrow", "dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:rtdb-columnar"]
 test-support = []
 verus = [
+    "rtdb-schema/verus",
     "rtdb-budget/verus",
     "rtdb-columnar?/verus",
     "rtdb-domain/verus",
@@ -28,6 +29,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-schema.workspace = true
 rtdb-scalar.workspace = true
 arrow-array = { workspace = true, optional = true }
 arrow-buffer = { workspace = true, optional = true }

@@ -433,7 +433,7 @@ impl<'a> Candidate<'a> {
                     let (valid, expires_at) = self.prepare_adapter_put(&table, &id, valid, &mut cells, cut)?;
                     self.key_placed(&table, &id, Some(&cells))?;
                     // No write lands a row carrying a unit an erase ordered at or before this decision closed.
-                    let units = erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS));
+                    let units = erased_units::row_units(cells.get(rtdb_schema::model::UNITS));
                     rtdb_query::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
                     self.write(&table, id, valid, Written::Put(cells, expires_at))?;
                 }
@@ -462,9 +462,10 @@ impl<'a> Candidate<'a> {
         Ok(cells_by_key)
     }
 
-    fn load_kept_definition(&self, table: &TableRef) -> Result<Option<rtdb_typed_model::model::Defined>> {
+    fn load_kept_definition(&self, table: &TableRef) -> Result<Option<rtdb_schema::model::Defined>> {
         use crate::typed::cells;
-        use rtdb_typed_model::{index_projection, model::TableName};
+        use rtdb_typed_model::index_projection;
+        use rtdb_schema::model::TableName;
         let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(None); };
         let id = EntityId::Binary(cells::definition_id(&name));
         let Some(stored) = self.row(&cells::definitions(), &id, self.cut.system_time)?.and_then(|row| row.cells) else { return Ok(None); };
@@ -502,15 +503,15 @@ impl<'a> Candidate<'a> {
 
     fn load_kept_target(
         &self, table: &TableRef, row_id: &EntityId, iid: rtdb_storage_encoding::id::Iid,
-    ) -> Result<Option<(rtdb_typed_model::model::Defined, Version, Option<i64>)>> {
+    ) -> Result<Option<(rtdb_schema::model::Defined, Version, Option<i64>)>> {
         let Some(defined) = self.load_kept_definition(table)? else { return Ok(None); };
         let Some((visible, deadline)) = self.load_kept_visible_row(table, row_id, iid, defined.def.expires)? else { return Ok(None); };
         Ok(Some((defined, visible, deadline)))
     }
 
     fn kept_on_erase<'d>(
-        &self, defined: &'d rtdb_typed_model::model::Defined,
-    ) -> Vec<(&'d str, rtdb_index::projection::Projection, &'d [rtdb_typed_model::model::ColumnDef], rtdb_index::section::SectionKey)> {
+        &self, defined: &'d rtdb_schema::model::Defined,
+    ) -> Vec<(&'d str, rtdb_index::projection::Projection, &'d [rtdb_schema::model::ColumnDef], rtdb_index::section::SectionKey)> {
         use rtdb_typed_model::index_projection;
         index_projection::maintained_keys(defined, 0, self.cut.system_time.0)
             .filter(|(_, projection, _, _)| index_projection::keeps_on_erase(projection))
@@ -538,9 +539,9 @@ impl<'a> Candidate<'a> {
     }
 
     fn build_kept_counts(
-        &self, table: &TableRef, defined: &rtdb_typed_model::model::Defined, row_id: &EntityId,
+        &self, table: &TableRef, defined: &rtdb_schema::model::Defined, row_id: &EntityId,
         visible: &Version, version: rtdb_index::projection::VersionId, deadline: Option<i64>,
-        kept: Vec<(&str, rtdb_index::projection::Projection, &[rtdb_typed_model::model::ColumnDef], rtdb_index::section::SectionKey)>,
+        kept: Vec<(&str, rtdb_index::projection::Projection, &[rtdb_schema::model::ColumnDef], rtdb_index::section::SectionKey)>,
     ) -> Result<BTreeSet<KeptCount>> {
         use crate::typed::cells;
         use rtdb_typed_model::index_projection;
@@ -1319,7 +1320,7 @@ fn validate_cells(definition: &BranchTable, cells: &StructFields<Value>) -> Resu
 
 #[test]
 fn a_put_refuses_a_lifetime_no_read_can_judge() {
-    let expires = |value| StructFields::from([(rtdb_typed_model::model::EXPIRES.into(), value)]);
+    let expires = |value| StructFields::from([(rtdb_schema::model::EXPIRES.into(), value)]);
     let timestamp = Value::instant(7, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC");
     validate_cells(&BranchTable::default(), &expires(timestamp)).unwrap();
     let error = validate_cells(&BranchTable::default(), &expires(Value::I64(7))).unwrap_err();
@@ -1395,7 +1396,7 @@ mod registration_tests {
 
     #[test]
     fn an_untyped_arm_cannot_write_or_redeclare_a_system_or_typed_table() {
-        let typed = rtdb_typed_model::model::TableName::new("app", "docs").unwrap();
+        let typed = rtdb_schema::model::TableName::new("app", "docs").unwrap();
         for table in [
             rtdb_fold_core::temporal::time_map::receipts_table(),
             rtdb_fold_core::temporal::time_map::batches_table(), rtdb_fold_persisted::history::group_counts_table(),
@@ -1416,14 +1417,14 @@ mod registration_tests {
     fn an_untyped_put_cannot_name_a_unit() {
         let row = |units: Value| Row {
             id: EntityId::Integer(1), valid: None,
-            cells: StructFields::from([(rtdb_typed_model::model::UNITS.to_owned(), Cell::Value(units))]),
+            cells: StructFields::from([(rtdb_schema::model::UNITS.to_owned(), Cell::Value(units))]),
         };
         let put = |rows| Effects::rows(vec![RowEffect::Put { table: TableRef::new("public", "docs"), rows, if_absent: false }]);
         assert!(ClearedArm::of(&put(vec![row(Value::Null)])).is_ok(), "a SQL update copies a null");
         assert!(ClearedArm::of(&put(vec![row(Value::Utf8("unit".into()))])).is_err(), "a cell that lists no units cannot be read back");
         let named = row(Value::list(vec![Value::Binary(b"unit/subject".to_vec())]));
         let effects = put(vec![named.clone()]);
-        let reserved = rtdb_storage_encoding::key_id::require_application_column(rtdb_typed_model::model::UNITS).unwrap_err();
+        let reserved = rtdb_storage_encoding::key_id::require_application_column(rtdb_schema::model::UNITS).unwrap_err();
         let refused = ClearedArm::of(&effects).err().unwrap();
         assert_eq!(refused.code, reserved.code);
         assert!(refused.to_string().contains("delete it and put its content again through a typed submission"), "{refused}");

@@ -9,7 +9,7 @@ use rtdb_scalar::decimal_order::reduced;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 use super::{alike::number, value_order::order};
-use crate::model::Value;
+use rtdb_schema::model::Value;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_scalar::decimal_order::{reduced_form, ten_to};
 #[cfg(all(verus_keep_ghost, typed_area))]

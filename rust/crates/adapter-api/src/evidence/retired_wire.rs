@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 
 use prost::{Message, Name};
 
-use rtdb_typed_model::model::MAX_QUERIES;
+use crate::MAX_QUERIES;
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind};
 pub use rtdb_wire::fields::Walked;
 use rtdb_wire::{fields::{Fault, Rules, Schemas, TEXT_BYTES}, status::Status};

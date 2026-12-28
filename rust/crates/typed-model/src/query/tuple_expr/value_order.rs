@@ -8,7 +8,7 @@ use std::cmp::Ordering;
 use super::alike;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use super::unkeyed_order::well_kept;
-use crate::model::Value;
+use rtdb_schema::model::Value;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 use crate::{leaf::settled, seek::term::ordered};

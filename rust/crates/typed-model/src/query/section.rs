@@ -103,7 +103,8 @@ fn encoding() -> impl Options {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{filter::{Predicate, ValidSelect}, model::TableName, query::Shape};
+    use crate::{filter::{Predicate, ValidSelect}, query::Shape};
+    use rtdb_schema::model::TableName;
     use sha2::{Digest, Sha256};
 
     #[test]

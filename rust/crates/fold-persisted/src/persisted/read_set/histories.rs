@@ -19,7 +19,7 @@ pub async fn label_index_versions(
     let iids: Vec<_> = versions.iter().map(|version| Iid(version.iid)).collect::<BTreeSet<_>>().into_iter().collect();
     let reader = Reader::whole(snapshot.clone(), storage, Arc::clone(memory));
     let visibility_column = label_column.map(|column| rtdb_domain::scope::ScopeTagColumn { column: column.to_owned() });
-    let columns: Vec<_> = label_column.into_iter().chain(live_at.map(|_| rtdb_typed_model::model::EXPIRES)).map(str::to_owned).collect();
+    let columns: Vec<_> = label_column.into_iter().chain(live_at.map(|_| rtdb_schema::model::EXPIRES)).map(str::to_owned).collect();
     let mut admitted = BTreeMap::new();
     reader.visit_selected(table, EventSelection::Selected(&iids), Some(&columns), &mut |event| {
         if cancellation.is_cancelled() {
@@ -51,7 +51,7 @@ fn label_live(cells: &StructFields<Value>, live_at: Option<Timestamp>) -> Result
 
 /// When the lifetime of a stored document ends, `None` where it has none.
 pub fn stored_expiry(cells: &StructFields<Value>) -> Result<Option<i64>> {
-    match cells.get(rtdb_typed_model::model::EXPIRES) {
+    match cells.get(rtdb_schema::model::EXPIRES) {
         None | Some(Value::Null | Value::Undefined) => Ok(None),
         Some(Value::Timestamp { value, unit, .. }) => unit.rescale_ticks(*value, rtdb_storage_encoding::logical::TimeUnit::Microsecond).map(Some),
         Some(_) => Err(Anomaly::from_code(crate::errors::EVENT_ROW, "A stored expiry is not a timestamp")),

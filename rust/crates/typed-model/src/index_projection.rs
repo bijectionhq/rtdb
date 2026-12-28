@@ -3,7 +3,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod projection_step;
 
-use crate::model::IndexValue;
+use rtdb_schema::model::IndexValue;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::{
@@ -17,7 +17,7 @@ use rtdb_storage_encoding::index_key::{FieldValue, KeyRange, OrderedField, order
 use rtdb_value::error::Result;
 use sha2::{Digest, Sha256};
 
-use crate::model::{ColumnDef, ColumnType, Defined, F64, IndexDef, IndexKind, OnExpire, Row, StagedIndex, TableDef, Value};
+use rtdb_schema::model::{ColumnDef, ColumnType, Defined, F64, IndexDef, IndexKind, OnExpire, Row, StagedIndex, TableDef, Value};
 
 /// The projection the typed store maintains for a declared or staged index.
 pub fn projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Option<Projection> {
@@ -416,7 +416,7 @@ mod tests {
     #[test]
     fn sample_payload_survives_signed_storage_with_and_without_valid_slices() {
         use rtdb_index::{encoding::{decode_ordered_entry, ordered_entry_layout}, section::Section};
-        use crate::model::ValidTime;
+        use rtdb_schema::model::ValidTime;
 
         let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: true, backfill: None };
         let index = IndexDef { name: "by_sample".into(), kind: IndexKind::Ordered {
@@ -424,7 +424,7 @@ mod tests {
         } };
         for valid_time in [false, true] {
             let mut def = TableDef {
-                table: crate::model::TableName::new("app", "samples").unwrap(),
+                table: rtdb_schema::model::TableName::new("app", "samples").unwrap(),
                 columns: vec![column("kind", ColumnType::Int64), column("at", ColumnType::Timestamp)],
                 indexes: vec![index.clone()], valid_mode: valid_time.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
             };
@@ -440,7 +440,7 @@ mod tests {
             for (slot, &reading) in bits.iter().enumerate() {
                 let at = 20 + slot as i64;
                 let row = Row {
-                    key: crate::model::PrimaryKey { prefix: b"plant".to_vec(), suffix: vec![at as u8] }, units: BTreeSet::new(),
+                    key: rtdb_schema::model::PrimaryKey { prefix: b"plant".to_vec(), suffix: vec![at as u8] }, units: BTreeSet::new(),
                     valid: ValidTime::ALWAYS, expires: None,
                     columns: BTreeMap::from([
                         ("kind".into(), Value::Int64(0)), ("at".into(), Value::Timestamp(at)),
@@ -496,12 +496,13 @@ mod tests {
     #[test]
     fn a_test_on_the_covered_fields_is_the_test_on_the_row() {
         use rtdb_index::projection::FlatRouting;
-        use crate::{filter::{Column, Compare, Filter}, model::ValidTime};
+        use crate::filter::{Column, Compare, Filter};
+        use rtdb_schema::model::ValidTime;
 
         let column = |name: &str, ty, backfill| ColumnDef { name: name.into(), ty, nullable: true, backfill };
         let added = [column("late", ColumnType::Float64, Some(Value::Float64(F64(-0.0))))];
         let def = TableDef {
-            table: crate::model::TableName::new("app", "notes").unwrap(),
+            table: rtdb_schema::model::TableName::new("app", "notes").unwrap(),
             columns: vec![
                 column("body", ColumnType::Utf8, None), column("score", ColumnType::Float64, None), column("note", ColumnType::Utf8, None),
             ],
@@ -527,7 +528,7 @@ mod tests {
         for score in &floats {
             for note in &texts {
                 let row = Row {
-                    key: crate::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![1] }, units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None,
+                    key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![1] }, units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None,
                     columns: BTreeMap::from([("score".into(), score.clone()), ("note".into(), note.clone())]),
                 };
                 let mut shown = row.clone();
@@ -546,7 +547,7 @@ mod tests {
     #[test]
     fn float_sections_use_a_new_identity_and_totals_keep_their_group_addresses() {
         let rank = "rank".to_owned();
-        let table = crate::model::TableName::new("app", "scores").unwrap();
+        let table = rtdb_schema::model::TableName::new("app", "scores").unwrap();
         let mut def = TableDef {
             table, columns: vec![ColumnDef { name: rank.clone(), ty: ColumnType::Float64, nullable: false, backfill: None }],
             indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,

@@ -389,7 +389,7 @@ fn adapter_submit_no_sweeps(submit: &rtdb_typed_model::submit::Submit) -> bool {
 }
 
 fn check_rebindable_typed_guard(
-    guard: &rtdb_typed_model::submit::Guard, tables: &mut BTreeSet<rtdb_typed_model::model::TableName>, bases: &mut Vec<u64>,
+    guard: &rtdb_typed_model::submit::Guard, tables: &mut BTreeSet<rtdb_schema::model::TableName>, bases: &mut Vec<u64>,
 ) -> bool {
     use rtdb_typed_model::submit::Guard as TypedGuard;
     match guard {
@@ -401,7 +401,7 @@ fn check_rebindable_typed_guard(
     }
 }
 
-fn rebindable_put_row_plain(table: &rtdb_typed_model::model::TableName, row: &rtdb_typed_model::submit::PutRow) -> bool {
+fn rebindable_put_row_plain(table: &rtdb_schema::model::TableName, row: &rtdb_typed_model::submit::PutRow) -> bool {
     use rtdb_typed_model::submit::Term;
     rebind_step::plain_put(
         rtdb_typed_model::bound::is_bound_table(table), row.valid_from.is_none(), row.valid_to.is_none(), row.expires.is_none(),
@@ -409,12 +409,12 @@ fn rebindable_put_row_plain(table: &rtdb_typed_model::model::TableName, row: &rt
         && row.columns.values().all(|term| matches!(term, Term::Value(_)))
 }
 
-fn rebindable_delete_plain(table: &rtdb_typed_model::model::TableName, units: &BTreeSet<Vec<u8>>) -> bool {
+fn rebindable_delete_plain(table: &rtdb_schema::model::TableName, units: &BTreeSet<Vec<u8>>) -> bool {
     rebind_step::plain_delete(rtdb_typed_model::bound::is_bound_table(table), units.is_empty())
 }
 
 fn check_rebindable_mutation(
-    op: &rtdb_typed_model::submit::Mutation, tables: &mut BTreeSet<rtdb_typed_model::model::TableName>,
+    op: &rtdb_typed_model::submit::Mutation, tables: &mut BTreeSet<rtdb_schema::model::TableName>,
 ) -> bool {
     use rtdb_typed_model::submit::Mutation;
     match op {
@@ -427,7 +427,7 @@ fn check_rebindable_mutation(
 
 fn collect_adapter_referenced_tables(
     submit: &rtdb_typed_model::submit::Submit,
-) -> Option<(BTreeSet<rtdb_typed_model::model::TableName>, Vec<u64>)> {
+) -> Option<(BTreeSet<rtdb_schema::model::TableName>, Vec<u64>)> {
     let mut tables = BTreeSet::new();
     let mut bases = Vec::new();
     if !submit.guards.iter().all(|g| check_rebindable_typed_guard(g, &mut tables, &mut bases)) { return None; }
@@ -436,9 +436,10 @@ fn collect_adapter_referenced_tables(
 }
 
 fn adapter_frame_write_rebindable(
-    fw: &rtdb_typed_model::submit::Write, referenced_tables: &BTreeSet<rtdb_typed_model::model::TableName>,
+    fw: &rtdb_typed_model::submit::Write, referenced_tables: &BTreeSet<rtdb_schema::model::TableName>,
 ) -> bool {
-    use rtdb_typed_model::{model::ValidTime as TypedValidTime, submit::{DeleteValidTime, Write as TypedWrite}};
+    use rtdb_schema::model::ValidTime as TypedValidTime;
+    use rtdb_typed_model::submit::{DeleteValidTime, Write as TypedWrite};
     match fw {
         TypedWrite::Put { table, row } => rebind_step::frame_put(
             row.valid == TypedValidTime::ALWAYS, row.expires.is_none(), referenced_tables.contains(table),
@@ -460,7 +461,7 @@ fn adapter_frame_outcome_writes(frame: &crate::adapter::SubmitFrame) -> Option<&
 }
 
 fn decode_rebindable_adapter_frame(
-    frame_bytes: &[u8], referenced_tables: &BTreeSet<rtdb_typed_model::model::TableName>,
+    frame_bytes: &[u8], referenced_tables: &BTreeSet<rtdb_schema::model::TableName>,
 ) -> Result<Option<(SplitSubmitFrame, Vec<rtdb_typed_model::submit::Write>)>> {
     let frame = crate::adapter::SubmitFrame::decode(frame_bytes)?;
     let Some(writes) = adapter_frame_outcome_writes(&frame) else { return Ok(None) };
@@ -491,13 +492,13 @@ fn adapter_meta_def_plain(head: &HeadState, table_ref: &TableRef) -> bool {
     })
 }
 
-fn adapter_indexes_rebindable(indexes: &[rtdb_typed_model::model::IndexDef]) -> bool {
-    use rtdb_typed_model::model::IndexKind;
+fn adapter_indexes_rebindable(indexes: &[rtdb_schema::model::IndexDef]) -> bool {
+    use rtdb_schema::model::IndexKind;
     indexes.iter().all(|index| matches!(&index.kind, IndexKind::Ordered { .. } | IndexKind::Total { bound: None, .. }))
 }
 
 fn add_adapter_table_to_sets(
-    name: &rtdb_typed_model::model::TableName, defined: &rtdb_typed_model::model::Defined, head: &HeadState,
+    name: &rtdb_schema::model::TableName, defined: &rtdb_schema::model::Defined, head: &HeadState,
     old_time: Timestamp, sets: &mut AdapterTableSets,
 ) -> bool {
     use rtdb_typed_model::seek::Index as TypedIndex;
@@ -520,7 +521,7 @@ fn add_adapter_table_to_sets(
 }
 
 fn collect_adapter_table_sets(
-    referenced_tables: &BTreeSet<rtdb_typed_model::model::TableName>, head: &HeadState, reads: &ReadSet, old_time: Timestamp,
+    referenced_tables: &BTreeSet<rtdb_schema::model::TableName>, head: &HeadState, reads: &ReadSet, old_time: Timestamp,
 ) -> Option<AdapterTableSets> {
     let view_reads = Reads::new(reads, head);
     let view = View { head, cut: head.cut(), reads: &view_reads };
@@ -789,7 +790,7 @@ impl PreparedAppend {
     #[allow(clippy::too_many_arguments)]
     fn assemble_adapter_rebind_plan(
         &self, tx: &ResolvedTransact, head: &HeadState, reads: &ReadSet,
-        referenced_tables: &BTreeSet<rtdb_typed_model::model::TableName>, unchanged_bases: Vec<u64>,
+        referenced_tables: &BTreeSet<rtdb_schema::model::TableName>, unchanged_bases: Vec<u64>,
         before_bound: Option<Timestamp>, split_frame: SplitSubmitFrame,
         frame_writes: &[rtdb_typed_model::submit::Write], frame_len: usize,
     ) -> Result<Option<(AdapterRebindable, usize, Arc<MemoryBudget>, usize)>> {
@@ -1825,7 +1826,7 @@ impl TransactState {
     #[allow(clippy::too_many_arguments)]
     fn epoch_bootstrap_asked(
         &self, tx: &ResolvedTransact, table: &TableRef, place: &[u8],
-        target: &rtdb_index::derive::IndexTarget<'_, rtdb_typed_model::model::ColumnDef>,
+        target: &rtdb_index::derive::IndexTarget<'_, rtdb_schema::model::ColumnDef>,
         visibility: Option<&str>, begun: &BTreeSet<rtdb_index::section::SectionKey>,
     ) -> Asked {
         use crate::typed::derive;
@@ -1844,7 +1845,7 @@ impl TransactState {
     #[allow(clippy::too_many_arguments)]
     fn target_needs_epoch_bootstrap(
         &self, tx: &ResolvedTransact, effect: &Effect, table: &TableRef, place: &[u8],
-        target: &rtdb_index::derive::IndexTarget<'_, rtdb_typed_model::model::ColumnDef>,
+        target: &rtdb_index::derive::IndexTarget<'_, rtdb_schema::model::ColumnDef>,
         visibility: Option<&str>, begun: &BTreeSet<rtdb_index::section::SectionKey>,
     ) -> bool {
         if !matches!(target.projection.kind, rtdb_index::projection::Kind::Text { .. })
@@ -1856,12 +1857,12 @@ impl TransactState {
 
     fn effect_epoch_bootstrap_key(
         &self, tx: &ResolvedTransact, effect: &Effect,
-        definitions: &BTreeMap<rtdb_typed_model::model::TableName, rtdb_typed_model::model::Defined>,
-        replaced: &BTreeMap<rtdb_typed_model::model::TableName, Option<rtdb_typed_model::model::Defined>>,
+        definitions: &BTreeMap<rtdb_schema::model::TableName, rtdb_schema::model::Defined>,
+        replaced: &BTreeMap<rtdb_schema::model::TableName, Option<rtdb_schema::model::Defined>>,
     ) -> Option<ReadKey> {
         use crate::typed::derive;
         let (table, place) = effect_epoch_table_place(tx, effect)?;
-        let name = rtdb_typed_model::model::TableName::new(&table.schema, &table.table)?;
+        let name = rtdb_schema::model::TableName::new(&table.schema, &table.table)?;
         let defined = definitions.get(&name)?;
         if defined.def.valid_time() || !self.head.snapshot().contains_table(table) { return None; }
         let definition = tx.metadata.defines().iter().find(|(n, _)| n == table).map(|(_, def)| def).or_else(|| self.head.meta.table(table));
@@ -2558,8 +2559,8 @@ fn written_effect_iid(
 fn epoch_definitions_with_tx_puts(
     tx: &ResolvedTransact, reads: &ReadSet,
 ) -> Result<(
-    BTreeMap<rtdb_typed_model::model::TableName, rtdb_typed_model::model::Defined>,
-    BTreeMap<rtdb_typed_model::model::TableName, Option<rtdb_typed_model::model::Defined>>,
+    BTreeMap<rtdb_schema::model::TableName, rtdb_schema::model::Defined>,
+    BTreeMap<rtdb_schema::model::TableName, Option<rtdb_schema::model::Defined>>,
 )> {
     let registry = crate::typed::cells::definitions();
     let mut definitions = crate::typed::derive::registry_definitions(

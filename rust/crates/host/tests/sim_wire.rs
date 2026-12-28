@@ -1618,21 +1618,21 @@ fn adapter_submit_body(
 }
 
 fn adapter_put_op(
-    table: &rtdb_typed_model::model::TableName,
+    table: &rtdb_schema::model::TableName,
     id: &str,
     tag: &str,
 ) -> rtdb_typed_model::submit::Mutation {
     rtdb_typed_model::submit::Mutation::Put {
         table: table.clone(),
         row: rtdb_typed_model::submit::PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: id.as_bytes().to_vec() },
+            key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: id.as_bytes().to_vec() },
             units: Default::default(),
             valid_from: None,
             valid_to: None,
             expires: None,
             columns: BTreeMap::from([(
                 "tag".to_owned(),
-                rtdb_typed_model::submit::Term::Value(rtdb_typed_model::model::Value::Utf8(tag.to_owned())),
+                rtdb_typed_model::submit::Term::Value(rtdb_schema::model::Value::Utf8(tag.to_owned())),
             )]),
 
         },
@@ -1682,7 +1682,7 @@ fn decode_adapter_rows(arrow_ipc: &[u8]) -> BTreeMap<String, String> {
 
 async fn adapter_read_all(
     client: &mut rtdb_adapter_api::RtdbClient<tonic::transport::Channel>,
-    table: &rtdb_typed_model::model::TableName,
+    table: &rtdb_schema::model::TableName,
     limit: u32,
     slow_drain: bool,
 ) -> BTreeMap<String, String> {
@@ -1769,15 +1769,15 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
         let stats = Arc::new(StreamStats::default());
         let mut fail_closed_events = BTreeSet::new();
         let mut sometimes_hits = BTreeSet::new();
-        let docs_table = rtdb_typed_model::model::TableName::new("app", "wire_docs").unwrap();
-        let bp_table = rtdb_typed_model::model::TableName::new("app", "bp_items").unwrap();
+        let docs_table = rtdb_schema::model::TableName::new("app", "wire_docs").unwrap();
+        let bp_table = rtdb_schema::model::TableName::new("app", "bp_items").unwrap();
 
-        let define_table = |table: &rtdb_typed_model::model::TableName| {
-            rtdb_typed_model::submit::Mutation::Define(rtdb_typed_model::model::TableDef {
+        let define_table = |table: &rtdb_schema::model::TableName| {
+            rtdb_typed_model::submit::Mutation::Define(rtdb_schema::model::TableDef {
                 table: table.clone(),
-                columns: vec![rtdb_typed_model::model::ColumnDef {
+                columns: vec![rtdb_schema::model::ColumnDef {
                     name: "tag".into(),
-                    ty: rtdb_typed_model::model::ColumnType::Utf8,
+                    ty: rtdb_schema::model::ColumnType::Utf8,
                     nullable: false,
                     backfill: None,
                 }],

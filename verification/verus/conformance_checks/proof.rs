@@ -1,6 +1,8 @@
 #![feature(proc_macro_hygiene)]
 #![allow(dead_code)]
 
+extern crate self as rtdb_schema;
+
 extern crate self as rtdb_client_api;
 extern crate self as rtdb_conformance;
 extern crate self as rtdb_adapter_api;

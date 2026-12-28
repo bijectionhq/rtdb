@@ -5,7 +5,8 @@
 use arrow_array::RecordBatch;
 use async_trait::async_trait;
 use futures::{Stream, stream};
-use rtdb_typed_model::{filter::{Keyset, Predicate}, model::Value, query::{Projection, Query, Shape}};
+use rtdb_typed_model::{filter::{Keyset, Predicate}, query::{Projection, Query, Shape}};
+use rtdb_schema::model::Value;
 use rtdb_storage_encoding::{MAX_ANSWER_ROWS, coord::Version};
 use rtdb_value::error::{Anomaly, FaultKind, IncorrectKind, Kind, LimitKind};
 

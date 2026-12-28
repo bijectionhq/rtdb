@@ -11,7 +11,7 @@ mod author_step;
 use author_step::UntypedPut;
 
 use rtdb_query::client_write::{clear_untyped, Admitted, Cleared};
-use rtdb_typed_model::model::UNITS;
+use rtdb_schema::model::UNITS;
 use rtdb_storage_encoding::key_id::untyped_row_keeps_units;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::id::EntityId};
 

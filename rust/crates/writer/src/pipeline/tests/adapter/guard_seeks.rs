@@ -9,10 +9,8 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_typed_model::{
-    filter::{Column, Compare, Filter, Predicate, ValidSelect},
-    model::{Defined, IndexDef, IndexKind, Row, TableDef, Value as CellValue},
-};
+use rtdb_typed_model::filter::{Column, Compare, Filter, Predicate, ValidSelect};
+use rtdb_schema::model::{Defined, IndexDef, IndexKind, Row, TableDef, Value as CellValue};
 
 use super::*;
 
@@ -161,7 +159,7 @@ impl Schedule {
     fn later(&mut self) -> i64 { (self.clock / TICK + 1 + self.draw.below(4) as i64) * TICK }
 
     /// The serial tells a version from an equal one put later.
-    fn put(&mut self, place: &[u8], id: &[u8], value: &[u8]) -> (rtdb_typed_model::model::TableName, adapter::PutRow) {
+    fn put(&mut self, place: &[u8], id: &[u8], value: &[u8]) -> (rtdb_schema::model::TableName, adapter::PutRow) {
         let adapter::Mutation::Put { table, mut row } = put_value(id, value) else { unreachable!() };
         self.serial += 1;
         row.key.prefix = place.to_vec();
@@ -195,7 +193,7 @@ impl Schedule {
             10 | 11 => {
                 let (place, id) = (self.draw.one(&PLACES), self.draw.one(&IDS));
                 self.write(vec![adapter::Mutation::Delete {
-                    table: adapter_table(), key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() }, units: Default::default(),
+                    table: adapter_table(), key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() }, units: Default::default(),
                 }]).await;
             }
             12 => {

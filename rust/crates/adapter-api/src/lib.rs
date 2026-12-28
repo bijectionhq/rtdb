@@ -409,3 +409,6 @@ pub use client::{
 /// Co-located RPC contract. Evaluators are installed only by the shard host.
 
 mod proof;
+
+/// Maximum number of queries in one read request.
+pub const MAX_QUERIES: usize = 64;

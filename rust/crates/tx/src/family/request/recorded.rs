@@ -315,14 +315,15 @@ impl RecordedRequest {
 mod tests {
     use super::*;
     use crate::model::Effects;
-    use rtdb_typed_model::{model::TableName, submit::{Guard, GlobalRef}};
+    use rtdb_schema::model::TableName;
+    use rtdb_typed_model::submit::{Guard, GlobalRef};
     use rtdb_storage_encoding::coord::Version;
 
     fn holds(bytes: &[u8], content: &str) -> bool { bytes.windows(content.len()).any(|window| window == content.as_bytes()) }
 
     fn delete(id: &str) -> Mutation {
         Mutation::Delete {
-            table: TableName::new("app", "notes").unwrap(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.as_bytes().to_vec() }, units: Default::default(),
+            table: TableName::new("app", "notes").unwrap(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.as_bytes().to_vec() }, units: Default::default(),
         }
     }
 

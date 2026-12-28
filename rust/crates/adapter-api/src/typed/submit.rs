@@ -1,12 +1,9 @@
-use rtdb_typed_model::model::ColumnRules;
+use rtdb_schema::model::ColumnRules;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
-use rtdb_typed_model::{
-    submit::DatabaseIncarnation,
-    model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
-    submit::{EraseScope, HistoryWindow, Instant, Mutation, PutRow, Submit, Term, UniqueCondition},
-};
+use rtdb_typed_model::{submit::DatabaseIncarnation, submit::{EraseScope, HistoryWindow, Instant, Mutation, PutRow, Submit, Term, UniqueCondition}};
+use rtdb_schema::model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value};
 use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_value::timestamp::Timestamp, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_wire::status::Status;
 
@@ -219,7 +216,7 @@ fn units_to_wire(units: &BTreeSet<Vec<u8>>) -> Vec<Bytes> {
     units.iter().map(|unit| Bytes::copy_from_slice(unit)).collect()
 }
 
-fn row_id(table: &TableName, key: &rtdb_typed_model::model::PrimaryKey) -> proto::RowId {
+fn row_id(table: &TableName, key: &rtdb_schema::model::PrimaryKey) -> proto::RowId {
     proto::RowId {
         table: Some(table_to_wire(table)),
         primary_key: key.encoded().into(),
@@ -367,7 +364,7 @@ mod tests {
         let mutations = [Mutation::Put {
             table: TableName::new("app", "rows").unwrap(),
             row: PutRow {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: b"here".to_vec(), suffix: b"one".to_vec() },
+                key: rtdb_schema::model::PrimaryKey { prefix: b"here".to_vec(), suffix: b"one".to_vec() },
                 units: [unit.clone()].into(),
                 valid_from: None,
                 valid_to: None,

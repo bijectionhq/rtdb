@@ -8,9 +8,9 @@
 #[cfg(verus_keep_ghost)]
 use rtdb_scalar::lex;
 use rtdb_storage_encoding::index_key::successor;
-use rtdb_typed_model::key_span::{after_row, precedes};
+use rtdb_storage_encoding::key_span::{after_row, precedes};
 #[cfg(verus_keep_ghost)]
-use rtdb_typed_model::key_span::{below_next, bytes};
+use rtdb_storage_encoding::key_span::{below_next, bytes};
 #[cfg(verus_keep_ghost)]
 use rtdb_storage_encoding::index_key::{below_successor, extends, extension_is_not_before};
 

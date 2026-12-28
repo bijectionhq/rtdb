@@ -12,7 +12,9 @@
 
 use crate::{filter::ValidSelect, instant::extent};
 #[cfg(verus_keep_ghost)]
-use crate::{filter::valid::admitted, instant::within, model::ValidTime};
+use crate::{filter::valid::admitted, instant::within};
+#[cfg(verus_keep_ghost)]
+use rtdb_schema::model::ValidTime;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -190,7 +192,7 @@ pub(super) fn holds_until(t: i64, ahead: Option<i64>, commit: i64) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
-    use crate::model::ValidTime;
+    use rtdb_schema::model::ValidTime;
 
     const MIN: i64 = i64::MIN;
     const MAX: i64 = i64::MAX;

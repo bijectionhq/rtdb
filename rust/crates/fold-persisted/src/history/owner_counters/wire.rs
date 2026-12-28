@@ -186,7 +186,7 @@ fn decode_image(wire: proto::owner_counter_snapshot::Image, close_at_micros: i64
         Some(State::Retired(mark)) => Some(step::Stored::Retired(mark)),
         None => None,
     };
-    let image = step::read_image(&wire.amount, state, close_at_micros, rtdb_typed_model::model::MAX_KEY_BYTES)
+    let image = step::read_image(&wire.amount, state, close_at_micros, rtdb_schema::model::MAX_KEY_BYTES)
         .map_err(|fault| match fault {
             step::ImageFault::State => invalid("Invalid owner counter snapshot state"),
             step::ImageFault::Total => invalid("Invalid owner counter total"),

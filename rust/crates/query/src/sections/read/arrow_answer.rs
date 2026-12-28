@@ -5,11 +5,11 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod arrow_answer_step;
 
-use rtdb_typed_model::{
-    model::{
+use rtdb_schema::model::{
         ColumnDef, ColumnType, EXPIRES, ID, MAX_KEY_BYTES, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime,
         Value,
-    },
+    };
+use rtdb_typed_model::{
     read::{arrow_answer::SCORE, arrow_read_schema, ARROW_ORIGIN, ARROW_ORIGIN_DATABASE},
     submit::columnar::{arrow_value_at, column_type_from_field, validate_column_array},
 };

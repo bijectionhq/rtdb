@@ -10,7 +10,9 @@ use std::cmp::Ordering;
 
 use rtdb_scalar::lex;
 
-use crate::{filter::{Column, Compare, Filter, needs::{Needs, needed}}, key_span, model::Value};
+use crate::filter::{Column, Compare, Filter, needs::{Needs, needed}};
+use rtdb_storage_encoding::key_span;
+use rtdb_schema::model::Value;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 use crate::filter::{leaf, meaning::{each_is, holds_value, lists, truth}, needs::meets};

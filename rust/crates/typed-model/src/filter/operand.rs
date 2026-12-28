@@ -9,7 +9,7 @@ mod operand_w43_step;
 use std::{borrow::Cow, fmt};
 
 use super::{Column, Compare, Filter, Keyset, OrderKey, Predicate, kind::{self, Fault, Kind}, meaning, needs::conjuncts, unmet::{Conjunct, first_refused, is_key}};
-use crate::model::{ColumnType, EXPIRES, ID, MAX_KEY_BYTES, TableDef, UNITS, VALID_FROM, VALID_TO, Value, canonical_geometry};
+use rtdb_schema::model::{ColumnType, EXPIRES, ID, MAX_KEY_BYTES, TableDef, UNITS, VALID_FROM, VALID_TO, Value, canonical_geometry};
 
 /// A test whose operand is of a kind that its column does not compare with, or of a shape that no value of the column has.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -156,7 +156,7 @@ fn shape(ty: &ColumnType, value: &Value) -> Option<Fault> {
     }
 }
 
-fn struct_shape(fields: &[crate::model::FieldType], values: &std::collections::BTreeMap<String, Value>) -> Option<Fault> {
+fn struct_shape(fields: &[rtdb_schema::model::FieldType], values: &std::collections::BTreeMap<String, Value>) -> Option<Fault> {
     values.iter().find_map(|(name, value)| {
         let field = fields.iter().find(|field| field.name == *name);
         kind::fielded(field.map(|field| (Kind::of_type(&field.ty), field.nullable)), Some(Kind::of_value(value)))
@@ -286,7 +286,8 @@ impl Predicate {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{filter::KeysetSide, model::{ColumnDef, F64, TableName}};
+    use crate::filter::KeysetSide;
+    use rtdb_schema::model::{ColumnDef, F64, TableName};
 
     fn def() -> TableDef {
         let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: true, backfill: None };
@@ -396,7 +397,7 @@ mod tests {
 
     #[test]
     fn an_equality_takes_a_value_of_the_shape_that_a_row_stores() {
-        use crate::model::{F32, FieldType};
+        use rtdb_schema::model::{F32, FieldType};
         let part = |name: &str, ty, nullable| FieldType { name: name.into(), ty, nullable };
         let vector = |length| Value::Vector(vec![F32(0.0); length]);
         let record = |fields: Vec<(&str, Value)>| Value::Struct(fields.into_iter().map(|(name, value)| (name.into(), value)).collect());

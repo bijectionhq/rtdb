@@ -5,7 +5,8 @@
 
 use std::cmp::Ordering;
 
-use crate::{model::Value, ordered_merge::keyset, query::tuple_expr::compare_values};
+use rtdb_schema::model::Value;
+use crate::{ordered_merge::keyset, query::tuple_expr::compare_values};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use crate::{
     ordered_merge::{keyset::{between, shorter}, position::{answers, beside, settled, Keys, Steps}},

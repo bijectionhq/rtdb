@@ -8,7 +8,7 @@ mod admission_w41_step;
 mod witness_w41_step;
 #[path = "../../../rust/crates/unit-store/src/lineage/fork_retention/fork_retention_w41_step.rs"]
 mod fork_retention_w41_step;
-#[path = "../../../rust/crates/typed-model/src/model/model_w41_step.rs"]
+#[path = "../../../rust/crates/schema/src/model/model_w41_step.rs"]
 mod model_w41_step;
 
 mod laws;

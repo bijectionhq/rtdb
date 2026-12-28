@@ -9,8 +9,9 @@
 mod client_write_step;
 use rtdb_typed_model::{
     client_write::{gate::{may_maintain, may_name, Act, UnitName}, owner},
-    model::TableName, submit::{supplied_units, Mutation, Refusal, SWEEP_PRINCIPAL, Submit},
+    submit::{supplied_units, Mutation, Refusal, SWEEP_PRINCIPAL, Submit},
 };
+use rtdb_schema::model::TableName;
 use client_write_step::{self as step, Reach};
 
 use rtdb_domain::typed_tables::untyped_may_write;

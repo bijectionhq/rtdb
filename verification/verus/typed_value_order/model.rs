@@ -1,4 +1,4 @@
-//! The declarations of `rtdb_typed_model::model` that these files read. Their matches name every variant, so they compile against
+//! The declarations of `rtdb_schema::model` that these files read. Their matches name every variant, so they compile against
 //! this declaration and the crate's. A float is its bits here, and `order_key` is the function that the crate calls.
 
 use vstd::prelude::*;

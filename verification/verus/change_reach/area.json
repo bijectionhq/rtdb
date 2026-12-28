@@ -14,15 +14,15 @@
   ],
   "required_functions": {
     "proof::laws::posted_entry_recovers_row": "verification/verus/change_reach/laws.rs",
-    "proof::primary_key::encode_row_key": "rust/crates/typed-model/src/model/primary_key.rs",
+    "proof::primary_key::encode_row_key": "rust/crates/schema/src/model/primary_key.rs",
     "proof::addresses::block_key_of": "rust/crates/typed-model/src/bound/addresses.rs",
     "proof::addresses::parent_key_of": "rust/crates/typed-model/src/bound/addresses.rs",
     "proof::keys::entry_row": "rust/crates/typed-model/src/seek/keys.rs",
     "proof::keys::places_key": "rust/crates/typed-model/src/seek/keys.rs",
     "proof::keys::row_point": "rust/crates/typed-model/src/seek/keys.rs",
     "proof::keys::split_expires_key": "rust/crates/typed-model/src/seek/keys.rs",
-    "proof::primary_key::PrimaryKey::encoded": "rust/crates/typed-model/src/model/primary_key.rs",
-    "proof::primary_key::PrimaryKey::decode": "rust/crates/typed-model/src/model/primary_key.rs",
+    "proof::primary_key::PrimaryKey::encoded": "rust/crates/schema/src/model/primary_key.rs",
+    "proof::primary_key::PrimaryKey::decode": "rust/crates/schema/src/model/primary_key.rs",
     "proof::keys::posted_key": "rust/crates/typed-model/src/seek/keys.rs",
     "proof::keys::unit_row": "rust/crates/typed-model/src/seek/keys.rs",
     "proof::keys::whole_range": "rust/crates/typed-model/src/seek/keys.rs",
@@ -74,14 +74,14 @@
       "defect": "Drops the opaque suffix when encoding a borrowed key.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/primary_key.rs",
+          "file": "rust/crates/schema/src/model/primary_key.rs",
           "find": "row_key_into(prefix, suffix, &mut bytes)",
           "replace": "row_key_into(prefix, &[], &mut bytes)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/primary_key.rs",
+          "file": "rust/crates/schema/src/model/primary_key.rs",
           "function": "encode_row_key",
           "category": "postcondition not satisfied"
         }
@@ -227,14 +227,14 @@
       "defect": "Routes by the suffix and stores the partition as the suffix.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/primary_key.rs",
+          "file": "rust/crates/schema/src/model/primary_key.rs",
           "find": "encode_row_key(&self.prefix, &self.suffix)",
           "replace": "encode_row_key(&self.suffix, &self.prefix)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/primary_key.rs",
+          "file": "rust/crates/schema/src/model/primary_key.rs",
           "function": "encoded",
           "category": "postcondition not satisfied"
         }
@@ -244,14 +244,14 @@
       "defect": "Rejects a full-width key with a fully escaped prefix.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/primary_key.rs",
+          "file": "rust/crates/schema/src/model/primary_key.rs",
           "find": "bytes.len() > MAX_KEY_BYTES * 3 + 2",
           "replace": "bytes.len() >= MAX_KEY_BYTES * 3 + 2"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/primary_key.rs",
+          "file": "rust/crates/schema/src/model/primary_key.rs",
           "function": "decode",
           "category": "postcondition not satisfied"
         }
@@ -261,14 +261,14 @@
       "defect": "Drops the admitted suffix when reconstructing the primary key.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/primary_key.rs",
+          "file": "rust/crates/schema/src/model/primary_key.rs",
           "find": "Some(Self { prefix, suffix: suffix.to_vec() })",
           "replace": "Some(Self { prefix, suffix: Vec::new() })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/primary_key.rs",
+          "file": "rust/crates/schema/src/model/primary_key.rs",
           "function": "decode",
           "category": "postcondition not satisfied"
         }

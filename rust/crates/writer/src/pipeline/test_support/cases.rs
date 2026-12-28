@@ -150,20 +150,20 @@ macro_rules! writer_case_helpers {
         }
 
         /// The typed table adapter submissions write to.
-        pub(super) fn adapter_table() -> rtdb_typed_model::model::TableName {
-            rtdb_typed_model::model::TableName::new("app", "rows").unwrap()
+        pub(super) fn adapter_table() -> rtdb_schema::model::TableName {
+            rtdb_schema::model::TableName::new("app", "rows").unwrap()
         }
 
         /// The place every adapter row of these cases lives at.
         pub(super) const ADAPTER_PLACE: &[u8] = b"home";
 
         /// The adapter table: a nullable `Binary` value, and a nullable `Int64` counter under the column the census counts.
-        pub(super) fn adapter_definition() -> rtdb_typed_model::model::TableDef {
-            use rtdb_typed_model::model::{ColumnDef, ColumnType, TableDef};
+        pub(super) fn adapter_definition() -> rtdb_schema::model::TableDef {
+            use rtdb_schema::model::{ColumnDef, ColumnType, TableDef};
             let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
             TableDef {
                 table: adapter_table(),
-                columns: vec![column("value", ColumnType::Binary), column(rtdb_typed_model::model::COUNT, ColumnType::Int64)],
+                columns: vec![column("value", ColumnType::Binary), column(rtdb_schema::model::COUNT, ColumnType::Int64)],
                 indexes: Vec::new(),
                 valid_mode: false.into(),
                 expires: false,
@@ -182,12 +182,12 @@ macro_rules! writer_case_helpers {
             adapter::Mutation::Put {
                 table: adapter_table(),
                 row: adapter::PutRow {
-                    key: rtdb_typed_model::model::PrimaryKey { prefix: ADAPTER_PLACE.to_vec(), suffix: id.to_vec() },
+                    key: rtdb_schema::model::PrimaryKey { prefix: ADAPTER_PLACE.to_vec(), suffix: id.to_vec() },
                     units: units.iter().map(|unit| unit.to_vec()).collect(),
                     valid_from: None,
                     valid_to: None,
                     expires: None,
-                    columns: [("value".to_owned(), adapter::Term::Value(rtdb_typed_model::model::Value::Binary(value.to_vec())))].into(),
+                    columns: [("value".to_owned(), adapter::Term::Value(rtdb_schema::model::Value::Binary(value.to_vec())))].into(),
                 },
             }
         }
@@ -285,15 +285,15 @@ macro_rules! typed_submission_fixture {
         }
 
         fn delete(id: &[u8]) -> adapter::Mutation {
-            adapter::Mutation::Delete { table: adapter_table(), key: rtdb_typed_model::model::PrimaryKey { prefix: ADAPTER_PLACE.to_vec(), suffix: id.to_vec() }, units: Default::default() }
+            adapter::Mutation::Delete { table: adapter_table(), key: rtdb_schema::model::PrimaryKey { prefix: ADAPTER_PLACE.to_vec(), suffix: id.to_vec() }, units: Default::default() }
         }
 
         /// A bounded add of `delta` to the counter column of the adapter row `id`.
         fn add(id: &[u8], delta: i64, min: i64, max: i64) -> adapter::Mutation {
             adapter::Mutation::AtomicAdd(adapter::AtomicAdd {
                 table: adapter_table(),
-                key: rtdb_typed_model::model::PrimaryKey { prefix: ADAPTER_PLACE.to_vec(), suffix: id.to_vec() },
-                column: rtdb_typed_model::model::COUNT.to_owned(),
+                key: rtdb_schema::model::PrimaryKey { prefix: ADAPTER_PLACE.to_vec(), suffix: id.to_vec() },
+                column: rtdb_schema::model::COUNT.to_owned(),
                 delta,
                 min: Some(min),
                 max: Some(max),
@@ -319,14 +319,14 @@ macro_rules! typed_submission_fixture {
         /// No visible version of the adapter row `id`.
         fn absent(id: &[u8]) -> Guard {
             use rtdb_typed_model::filter::{Column, Compare, Filter};
-            let filter = Filter::Compare { column: Column::Id, op: Compare::Eq, value: rtdb_typed_model::model::Value::Id(id.to_vec()) };
+            let filter = Filter::Compare { column: Column::Id, op: Compare::Eq, value: rtdb_schema::model::Value::Id(id.to_vec()) };
             Guard::Absent { predicate: at_place(Some(filter)) }
         }
 
         /// The adapter rows whose id lies in `[lo, hi)`.
         fn ids_between(lo: &[u8], hi: &[u8]) -> rtdb_typed_model::filter::Predicate {
             use rtdb_typed_model::filter::{Column, Compare, Filter};
-            let bound = |op, id: &[u8]| Filter::Compare { column: Column::Id, op, value: rtdb_typed_model::model::Value::Id(id.to_vec()) };
+            let bound = |op, id: &[u8]| Filter::Compare { column: Column::Id, op, value: rtdb_schema::model::Value::Id(id.to_vec()) };
             at_place(Some(Filter::And(vec![bound(Compare::Ge, lo), bound(Compare::Lt, hi)])))
         }
 

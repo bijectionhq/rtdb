@@ -263,7 +263,8 @@ fn event(InterestChange { change, replaced, .. }: InterestChange) -> ChangeEvent
 #[cfg(test)]
 mod tests {
     use proto::{RefusalEffect, refusal, row_change_page::LeftOut as Left};
-    use rtdb_typed_model::{changes::LastRestore, model::TableName};
+    use rtdb_typed_model::changes::LastRestore;
+    use rtdb_schema::model::TableName;
     use rtdb_value::timestamp::Timestamp;
 
     use super::*;

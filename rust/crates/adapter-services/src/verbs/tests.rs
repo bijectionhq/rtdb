@@ -926,7 +926,8 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         &self, _: &Admission<u64>, _: &[u8], positioned: bool, _: &ReadReport,
     ) -> Outcome<WatchedWitness> {
         use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence};
-        use rtdb_typed_model::{filter::{ValidSelect, WitnessSelection}, model::TableName};
+        use rtdb_typed_model::filter::{ValidSelect, WitnessSelection};
+        use rtdb_schema::model::TableName;
         use rtdb_query::interest::WitnessInterest;
         use rtdb_storage_encoding::coord::{Cut, TimedCut};
         use rtdb_value::timestamp::Timestamp;
@@ -1175,7 +1176,7 @@ async fn next_outcome(replies: &mut FeedReplies) -> rtdb_adapter_api::v1::change
 #[test]
 fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
     use rtdb_adapter_api::typed::{changes::encoded_fields_len, rows};
-    use rtdb_typed_model::model::{Row, TableDef, ValidTime};
+    use rtdb_schema::model::{Row, TableDef, ValidTime};
 
     let selection = rtdb_adapter_api::typed::selection(&at_home()).unwrap();
     let definition = TableDef {
@@ -1199,7 +1200,7 @@ fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
         }),
     };
     let row = Row {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, valid: ValidTime::ALWAYS,
+        key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, valid: ValidTime::ALWAYS,
         units: Default::default(), expires: None, columns: Default::default(),
     };
     let mut page = proto::RowChangePage {
@@ -1758,8 +1759,8 @@ async fn a_selection_registration_uses_the_byte_envelope_and_keeps_the_feed_open
     register(&commands, 1, wide.clone());
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
 
-    let places = READ_ENVELOPE_BYTES / rtdb_typed_model::model::MAX_KEY_BYTES;
-    wide.partition_in = vec![Bytes::from(vec![b'p'; rtdb_typed_model::model::MAX_KEY_BYTES]); places];
+    let places = READ_ENVELOPE_BYTES / rtdb_schema::model::MAX_KEY_BYTES;
+    wide.partition_in = vec![Bytes::from(vec![b'p'; rtdb_schema::model::MAX_KEY_BYTES]); places];
     register(&commands, 2, wide);
     let Outcome::InterestRefused(refused) = next_outcome(&mut replies).await else { panic!("expected a refusal") };
     assert_eq!(refused.id, 2);
@@ -1838,7 +1839,7 @@ fn append_envelope_bounds_wide_predicate_guards() {
         guard: Some(proto::guard::Guard::Absent(proto::Predicate {
             table: Some(items()),
             partition_in: (0..count).map(|id| {
-                let mut place = vec![b'p'; rtdb_typed_model::model::MAX_KEY_BYTES];
+                let mut place = vec![b'p'; rtdb_schema::model::MAX_KEY_BYTES];
                 place[..4].copy_from_slice(&id.to_be_bytes());
                 Bytes::from(place)
             }).collect(),
@@ -1895,7 +1896,7 @@ fn append_envelope_caps_flight_bytes() {
 
 /// A submission whose typed rows carry `body` bytes each, one row per entry of `bodies`, in table `app.items`.
 fn submit_with_rows(bodies: &[usize]) -> rtdb_adapter_api::v1::TransactRequest {
-    use rtdb_typed_model::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
+    use rtdb_schema::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
 
     let def = TableDef {
         table: TableName::new("app", "items").unwrap(),
@@ -1906,7 +1907,7 @@ fn submit_with_rows(bodies: &[usize]) -> rtdb_adapter_api::v1::TransactRequest {
         primary_key: vec!["_id".into()], partition_by: None,
     };
     let rows: Vec<Row> = bodies.iter().enumerate().map(|(index, bytes)| Row {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"public".to_vec(), suffix: (index as u64).to_be_bytes().to_vec() },
+        key: rtdb_schema::model::PrimaryKey { prefix: b"public".to_vec(), suffix: (index as u64).to_be_bytes().to_vec() },
         units: Default::default(),
         valid: ValidTime::ALWAYS,
         expires: None,

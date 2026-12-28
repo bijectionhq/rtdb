@@ -46,11 +46,12 @@ use rtdb_typed_model::{
         self, exposure::{self, Listed}, ledger::{BlockRow, BoundRow, Mode}, timeline::{span, At, Fault, Timeline},
         BoundKey, LedgerKey, SeedRow,
     },
-    bound::own_write::{Ended, OwnTable}, model::{Defined, IndexKind, Row, StagedIndex, TableDef, TableName, TotalBound},
+    bound::own_write::{Ended, OwnTable},
     submit::{
         BoundContributors, BoundCrossing, BoundSeedPage, Capacity, Head, LedgerRow, Lineage, Mutation, Refusal, Write,
     },
 };
+use rtdb_schema::model::{Defined, IndexKind, Row, StagedIndex, TableDef, TableName, TotalBound};
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -140,7 +141,7 @@ pub(super) fn quantity(bound: &TotalBound, row: &Row) -> i128 {
 /// does not tell when it was written can be of an earlier table of the name, whose ledger was another one. So it takes nothing
 /// from the ledger that stands.
 fn is_untold(bound: &TotalBound, lacks: &BTreeSet<String>) -> bool {
-    lacks.contains(rtdb_typed_model::model::WRITTEN_BASIS) || lacks.contains(&bound.sum) || bound.scope.iter().any(|column| column != rtdb_typed_model::model::KEY_PREFIX && lacks.contains(column))
+    lacks.contains(rtdb_schema::model::WRITTEN_BASIS) || lacks.contains(&bound.sum) || bound.scope.iter().any(|column| column != rtdb_schema::model::KEY_PREFIX && lacks.contains(column))
 }
 
 /// The bounds of a table that stay charged for good for a row that is erased and does not tell its columns `lacks`. Taking a
@@ -161,7 +162,7 @@ pub fn stays_charged<'d>(defined: &'d Defined, lacks: &BTreeSet<String>) -> Vec<
 /// and ends at `expires`. The row had to be carried into them, and no group of it is guessed. A row that does not tell its end can
 /// have ended.
 pub fn goes_uncounted<'d>(defined: &'d Defined, lacks: &BTreeSet<String>, expires: Option<i64>, now: i64) -> Vec<&'d str> {
-    let ended = lacks.contains(rtdb_typed_model::model::EXPIRES) || super::removals::expired_at(expires, now).is_some();
+    let ended = lacks.contains(rtdb_schema::model::EXPIRES) || super::removals::expired_at(expires, now).is_some();
     if !bounds_step::goes_uncounted_applicable(lacks.is_empty(), defined.def.expires, ended) { return Vec::new(); }
     rtdb_typed_model::index_projection::expiry_fold_totals(defined, now).collect()
 }
@@ -342,7 +343,7 @@ fn rises(changes: &BTreeMap<At, i128>) -> Option<Vec<(At, Option<At>, i128)>> {
 struct GroupPlan {
     key: BoundKey,
     ledger: LedgerKey,
-    scope: Vec<rtdb_typed_model::model::Value>,
+    scope: Vec<rtdb_schema::model::Value>,
     /// The batch begins the bound, so no row holds anything of it.
     fresh: bool,
     opening_max: u64,
@@ -531,7 +532,7 @@ impl Charges {
 
 /// The maximum of the bound `index` that `def` declares or `staged` is seeding.
 fn maximum(def: Option<&TableDef>, staged: &[StagedIndex], index: &str) -> Option<u64> {
-    def.and_then(|def| bound::bounded(def).find(|(held, _)| *held == index)).map(|(_, bound)| bound)
+    def.and_then(|def| rtdb_schema::model::bounded(def).find(|(held, _)| *held == index)).map(|(_, bound)| bound)
         .or_else(|| staged.iter().find(|stage| stage.seed.is_some() && stage.index.name == index)?.bound())
         .map(|bound| bound.max)
 }
@@ -894,7 +895,7 @@ impl Reclaims {
             ClosePrecheck::NeedsRead => {}
         }
         let Some(defined) = view.definition(&key.bound.table)? else { return Ok(false) };
-        let Some((_, total)) = bound::bounded(&defined.def).find(|(index, _)| *index == key.bound.index.as_str()) else { return Ok(false) };
+        let Some((_, total)) = rtdb_schema::model::bounded(&defined.def).find(|(index, _)| *index == key.bound.index.as_str()) else { return Ok(false) };
         let mut predecessor = Held::new(total.max, false);
         let mut parent = predecessor.parent(view, key)?;
         // An account that holds nothing lends nothing, and its refusal needs no row.

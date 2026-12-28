@@ -13,7 +13,8 @@ use rtdb_index::{
     generation::{router_generations_table, router_models_table}, occupancy, router::CommittedRouter, section::{Section, SectionKey},
 };
 use rtdb_tx::typed::derive::{RoutedDerivation, TypedDerivation, registry_definitions};
-use rtdb_typed_model::{index_projection::{maintained_keys, router_target, section_keys}, model::{Defined, TableName}};
+use rtdb_typed_model::index_projection::{maintained_keys, router_target, section_keys};
+use rtdb_schema::model::{Defined, TableName};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::id::Iid;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
@@ -254,7 +255,7 @@ fn whole_table(table: &TableRef) -> ReadKey {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef};
+    use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef};
 
     use super::*;
 
@@ -294,7 +295,7 @@ mod tests {
         let mut unattached = active.clone();
         let index = unattached.def.indexes.pop().unwrap();
         let mut held = unattached.clone();
-        held.staged.push(rtdb_typed_model::model::StagedIndex {
+        held.staged.push(rtdb_schema::model::StagedIndex {
             index, added_columns: Vec::new(), target_expires: false, definition_digest: [1; 32],
             ordinal: 0, declared_position: 3, declared_at_micros: 10, seed: None,
         });

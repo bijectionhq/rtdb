@@ -236,7 +236,7 @@ fn put(key: u8) -> GuardedWrite {
 
 /// A submit that needs no row and no table before it: it defines a table of its own.
 fn submit(database_id: [u8; 16], key: u8) -> rtdb_typed_model::submit::Submit {
-    use rtdb_typed_model::model::{ColumnDef, ColumnType, TableDef, TableName};
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName};
     rtdb_typed_model::submit::Submit {
         blinding: None,
         database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(database_id)).bytes(),

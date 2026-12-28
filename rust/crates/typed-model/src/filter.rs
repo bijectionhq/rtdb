@@ -7,7 +7,7 @@
 //! keeps it unknown, and a row is selected only when the whole predicate is true. `IsNull` is the only test that asks
 //! for a `Null`. A guard is judged with exactly this meaning.
 
-use crate::model::ColumnRules;
+use rtdb_schema::model::ColumnRules;
 use std::{borrow::{Borrow, Cow}, cmp::Ordering, collections::BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -17,10 +17,12 @@ use rtdb_value::timestamp::Timestamp;
 use rtdb_scalar::truth::Relation;
 
 use super::ordered_merge::{keyset, page, position::{Ties, settle}};
-use super::model::{ColumnType, MAX_FILTER_TERMS, Row, TableDef, TableName, ValidTime, Value};
+use rtdb_schema::model::{ColumnType, Row, TableDef, TableName, ValidTime, Value};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod instants;
+
+const MAX_FILTER_TERMS: usize = 1024;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod filter_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -377,7 +379,7 @@ impl MembershipIntervalSet {
         let mut previous_upper = None;
         for interval in &intervals {
             if !filter_step::interval_bounds_valid(
-                interval.output_prefix.len(), super::model::MAX_KEY_BYTES,
+                interval.output_prefix.len(), rtdb_schema::model::MAX_KEY_BYTES,
                 interval.lower.as_ref().map(Vec::len),
                 interval.upper.as_ref().map(Vec::len),
             ) {
@@ -568,13 +570,13 @@ pub(crate) fn check_partitions(places: &BTreeSet<Vec<u8>>, families: &BTreeSet<V
     if !places.iter().all(|place| is_place(place)) {
         return Err("A partition key must be nonempty and fit in a key".to_owned());
     }
-    if !families.iter().all(|family| filter_step::prefix_valid(family.len(), super::model::MAX_KEY_BYTES)) {
+    if !families.iter().all(|family| filter_step::prefix_valid(family.len(), rtdb_schema::model::MAX_KEY_BYTES)) {
         return Err("A partition prefix must be nonempty and fit in a key".to_owned());
     }
     Ok(())
 }
 
-fn is_place(place: &[u8]) -> bool { filter_step::place_len_valid(place.len(), super::model::MAX_KEY_BYTES) }
+fn is_place(place: &[u8]) -> bool { filter_step::place_len_valid(place.len(), rtdb_schema::model::MAX_KEY_BYTES) }
 
 /// Checks an order: every key names an orderable column once.
 pub fn check_order(order: &[OrderKey], def: &TableDef) -> Result<(), String> {
@@ -669,7 +671,7 @@ impl Predicate {
             || residual.as_deref().is_some_and(Filter::contains_key_in)
         { return None; }
         let places = union.selectors().map(|selector| match selector {
-            KeySource::Literal(place) if place.len() <= super::model::MAX_KEY_BYTES => Some(place.clone()),
+            KeySource::Literal(place) if place.len() <= rtdb_schema::model::MAX_KEY_BYTES => Some(place.clone()),
             KeySource::Literal(_) | KeySource::Indexed { .. } | KeySource::IndexedIntervals { .. } => None,
         }).collect::<Option<_>>()?;
         Some(Predicate { table: self.table.clone(), partition_in: places, partition_prefixes: BTreeSet::new(), valid: self.valid, filter: residual.as_deref().cloned() })
@@ -803,7 +805,7 @@ impl Predicate {
     }
 
     fn check_read_places(&self) -> Result<(), String> {
-        if !self.memberships().all(|(family, membership)| filter_step::membership_target_valid(family.len(), super::model::MAX_KEY_BYTES, self.table == membership.registry.table)) {
+        if !self.memberships().all(|(family, membership)| filter_step::membership_target_valid(family.len(), rtdb_schema::model::MAX_KEY_BYTES, self.table == membership.registry.table)) {
             return Err("An indexed projection requires a bounded prefix and a separate source table".to_owned());
         }
         if !self.exact_destinations().all(|place| is_place(place))
@@ -898,7 +900,7 @@ mod tests {
 
     fn row(id: &[u8], place: &[u8], n: i64) -> Row {
         Row {
-            key: crate::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() }, units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None,
+            key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() }, units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None,
             columns: BTreeMap::from([("n".to_owned(), Value::Int64(n))]),
         }
     }
@@ -980,7 +982,7 @@ mod tests {
 
     #[test]
     fn a_selection_names_places_and_families_that_a_row_can_have() {
-        let most = crate::model::MAX_KEY_BYTES;
+        let most = rtdb_schema::model::MAX_KEY_BYTES;
         let place = |place: Vec<u8>| check_partitions(&[b"home".to_vec(), place].into(), &BTreeSet::new()).is_ok();
         assert!(place(vec![0]) && place(vec![1; most]));
         assert!(!place(vec![]) && !place(vec![1; most + 1]));
@@ -1044,7 +1046,7 @@ mod tests {
 
     #[test]
     fn a_selection_an_index_cannot_hold_is_refused() {
-        use crate::model::ValidMode;
+        use rtdb_schema::model::ValidMode;
         let def = |valid_mode| TableDef {
             table: TableName::new("app", "t").unwrap(), columns: vec![], indexes: vec![], valid_mode, expires: false, primary_key: vec!["_id".into()], partition_by: None,
         };
@@ -1190,7 +1192,7 @@ mod vectors {
         if let Some(n) = json["n"].as_i64() { columns.insert("n".to_owned(), Value::Int64(n)); }
         if let Some(s) = json["s"].as_str() { columns.insert("s".to_owned(), Value::Utf8(s.to_owned())); }
         Row {
-            key: crate::model::PrimaryKey { prefix: bytes(&json["place"]), suffix: bytes(&json["id"]) },
+            key: rtdb_schema::model::PrimaryKey { prefix: bytes(&json["place"]), suffix: bytes(&json["id"]) },
             units: BTreeSet::new(),
             valid: ValidTime { from: valid[0].as_i64().expect("a valid start"), to: valid[1].as_i64() },
             expires: json["expires"].as_i64(),
@@ -1373,7 +1375,8 @@ mod witness_tests {
 #[cfg(test)]
 mod spatial_tests {
     use super::*;
-    use crate::{model::{ColumnDef, F64}, query::{SpatialArea, SpatialRowScorer}};
+    use rtdb_schema::model::{ColumnDef, F64};
+    use crate::query::{SpatialArea, SpatialRowScorer};
 
     #[test]
     fn spatial_truth_tracks_the_scorer_and_preserves_unknown_under_negation() {

@@ -3,10 +3,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 use rtdb_adapter_api::v1::tables::Reason;
-use rtdb_client_api::{
-    interest::ChangeProjection, model::{F64, TableDef, TableName},
-    query::{Answer, FusedHit, RankedPage}, submit::Mutation,
-};
+use rtdb_client_api::{interest::ChangeProjection, query::{Answer, FusedHit, RankedPage}, submit::Mutation};
+use rtdb_schema::model::{F64, TableDef, TableName};
 use rtdb_conformance::{Database, ReadAnswer};
 
 /// A missing fork must never route its request to the parent.

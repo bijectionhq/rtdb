@@ -50,7 +50,7 @@
         "rust/crates/query/src/judge.rs",
         "rust/crates/query/src/judge/bounds.rs",
         "rust/crates/typed-model/src/bound.rs", "rust/crates/query/src/bound.rs",
-        "rust/crates/typed-model/src/model.rs",
+        "rust/crates/schema/src/model.rs",
         "rust/crates/typed-model/src/submit.rs", "rust/crates/query/src/submit.rs"
       ],
       "require": {

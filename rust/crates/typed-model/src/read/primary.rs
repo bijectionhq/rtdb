@@ -6,15 +6,13 @@ use arrow_array::RecordBatch;
 #[cfg(feature = "arrow")]
 use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
 
-use crate::{
-    filter::{Column, Keyset, OrderKey, Predicate},
-    model::Value, seek,
-};
+use crate::{filter::{Column, Keyset, OrderKey, Predicate}, seek};
+use rtdb_schema::model::Value;
 #[cfg(feature = "arrow")]
-use crate::model::{ColumnType, EXPIRES, FieldType, ID, TableDef, UNITS, VALID_FROM, VALID_TO};
+use rtdb_schema::model::{ColumnType, EXPIRES, FieldType, ID, TableDef, UNITS, VALID_FROM, VALID_TO};
 
 #[cfg(test)]
-use super::primary_cmp;
+use rtdb_storage_encoding::primary_order::primary_cmp;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod primary_step;
@@ -171,7 +169,7 @@ pub(crate) fn check_cursor(predicate: &Predicate, after: Option<&Keyset>, tempor
     let Some(after) = after else { return Ok(()) };
     let (key, _) = primary_cursor(after, temporal)
         .ok_or("A primary row cursor holds a binary storage key and, for valid-time tables, a valid start")?;
-    if crate::query::binding::row_named(key, crate::model::MAX_KEY_BYTES).is_none_or(|(place, _)| !predicate.admits_place(&place)) {
+    if crate::query::binding::row_named(key, rtdb_schema::model::MAX_KEY_BYTES).is_none_or(|(place, _)| !predicate.admits_place(&place)) {
         return Err("The primary row cursor must name a row key in the selected places".into());
     }
     Ok(())

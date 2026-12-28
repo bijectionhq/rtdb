@@ -25,7 +25,7 @@
 //! Every state is charged to the caller's [`Admission`] before it is allocated.
 
 use rtdb_value::error::public;
-use crate::model::{F64, MAX_DECIMAL_PRECISION, Value};
+use rtdb_schema::model::{F64, MAX_DECIMAL_PRECISION, Value};
 use rtdb_budget::admission::Admission;
 use crate::series_axis::{Cut, NoCut};
 use crate::series_frames::Sample;

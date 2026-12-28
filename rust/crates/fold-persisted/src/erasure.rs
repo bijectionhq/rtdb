@@ -166,7 +166,7 @@ pub fn hidden(erased: &LineageErasures, table: &TableRef, version: &VersionId) -
 mod tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_typed_model::model::UNITS;
+    use rtdb_schema::model::UNITS;
     use rtdb_storage_encoding::{id::Iid, key_id::KeyId};
     use {rtdb_storage_encoding::{ordered::StructFields, value::Value}, rtdb_value::{time::Interval, timestamp::Timestamp}};
 

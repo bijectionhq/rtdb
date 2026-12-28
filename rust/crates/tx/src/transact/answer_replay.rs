@@ -6,7 +6,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::Admission;
 use rtdb_fold_persisted::{head::HeadState, index::{IndexSections, Repair, SectionDerivation, repaired_sections_at}};
 use rtdb_index::section::SectionKey;
-use rtdb_typed_model::model::Defined;
+use rtdb_schema::model::Defined;
 use rtdb_query::sections::{read::AggregateReplay, query_witness::QueryReplay};
 use rtdb_unit_store::cache::BufferPool;
 use {rtdb_storage_encoding::{hash::Digest, index_key::KeyRange}, rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};

@@ -5,10 +5,14 @@ use serde::{Deserialize, Serialize};
 use rtdb_storage_encoding::budget::{Budget, ByteBudget};
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
 use crate::{
-    filter::ValidSelect, model::{F64, Value}, query::{Group, Query, SeriesDirection, Shape}, read::invalid_predicate,
-    series_buckets::{Bucket, BucketFold, Panes, SeriesMeasure}, series_frames::{FrameWalk, Sample},
+    filter::ValidSelect,
+    query::{Group, Query, SeriesDirection, Shape},
+    read::invalid_predicate,
+    series_buckets::{Bucket, BucketFold, Panes, SeriesMeasure},
+    series_frames::{FrameWalk, Sample},
     series_resample::{Basis, Instants, Method, Reading, Resampler},
 };
+use rtdb_schema::model::{F64, Value};
 use rtdb_budget::admission::Admission;
 
 mod numeric;

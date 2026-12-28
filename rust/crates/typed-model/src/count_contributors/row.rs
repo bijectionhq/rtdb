@@ -20,7 +20,7 @@ use super::{
         put_count, put_flag, put_value,
     },
 };
-use crate::model::{F32, F64, ValidTime, Value};
+use rtdb_schema::model::{F32, F64, ValidTime, Value};
 
 /// The deepest list or struct nesting a frame carries. Protobuf and Arrow, which carry every
 /// declared type and value into the store, stop at or before it. The bound keeps [`open`] off the

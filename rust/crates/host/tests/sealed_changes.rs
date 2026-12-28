@@ -37,7 +37,8 @@ use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalRecord, fixture_decisions};
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
 use fixtures::{hosted_cell::HostedCell, sealed::{CellLogs, cut_views, register_database, sealed_changes_reader, seal_with_hold}};
-use rtdb_typed_model::{submit as adapter, model::{ColumnDef, ColumnType, TableDef, TableName, Value}};
+use rtdb_typed_model::submit as adapter;
+use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -164,7 +165,7 @@ fn put(id: &[u8], value: &[u8], unit: &[u8]) -> adapter::Mutation {
     adapter::Mutation::Put {
         table: table(),
         row: adapter::PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.to_vec() },
+            key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.to_vec() },
             units: [unit.to_vec()].into(),
             valid_from: None,
             valid_to: None,
@@ -175,7 +176,7 @@ fn put(id: &[u8], value: &[u8], unit: &[u8]) -> adapter::Mutation {
 }
 
 fn delete(id: &[u8]) -> adapter::Mutation {
-    adapter::Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.to_vec() }, units: Default::default() }
+    adapter::Mutation::Delete { table: table(), key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.to_vec() }, units: Default::default() }
 }
 
 fn erase(unit: &[u8]) -> adapter::Mutation {
@@ -1205,10 +1206,8 @@ fn counted(page: &proto::ReadPage) -> u64 {
 
 #[tokio::test]
 async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_its_pin() {
-    use rtdb_typed_model::{
-        filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, KeySource, KeyInputs},
-        interest::Selection, model::{IndexDef, IndexKind},
-    };
+    use rtdb_typed_model::{filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, KeySource, KeyInputs}, interest::Selection};
+    use rtdb_schema::model::{IndexDef, IndexKind};
     use rtdb_adapter_api::v1::changes_frame::Outcome;
 
     let clock = Arc::new(AtomicI64::new(100));

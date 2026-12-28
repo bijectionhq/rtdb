@@ -5,13 +5,14 @@ mod erase_only;
 pub(crate) mod distinct;
 
 use rtdb_typed_model::{
-    filter::Predicate, model::{Defined, Row, TableName},
+    filter::Predicate,
     submit::{
         ChangeError, GlobalRef, Head, IndexedGuardError, IndexedGuardSelection, Key,
         Recorded, Refusal, RetainedReceipt, RowEnds, SubmitWorkReport, TableChanges, UniqueRead, UnitVersion, VersionAt,
         WitnessError,
     },
 };
+use rtdb_schema::model::{Defined, Row, TableName};
 pub use erase_only::erases_only;
 
 use std::borrow::Cow;
@@ -57,7 +58,7 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn label_column(&self, table: &TableName) -> Option<&str>;
     /// Check every live label the edit would displace, including a put's implicit point removal.
     fn require_series_labels(
-        &self, _edit: &rtdb_typed_model::instant::Edit, _admits: &dyn Fn(&rtdb_typed_model::instant::Sample) -> bool,
+        &self, _edit: &rtdb_typed_model::instant::Edit, _admits: &dyn Fn(&rtdb_schema::instant::Sample) -> bool,
     ) -> Result<(), Refusal> { Err(Refusal::EvidenceUnavailable) }
     fn receipt(&self, principal: &Digest, key: &RetryIdentity) -> Result<Option<RetainedReceipt<Recorded>>, Refusal>;
     /// The table's definition at the head; `None` for a table never defined or dropped.
@@ -106,7 +107,7 @@ mod tests {
     fn erase() -> Mutation { Mutation::Erase(EraseScope { scope_keys: [b"subject".to_vec()].into() }) }
 
     fn delete() -> Mutation {
-        Mutation::Delete { table: TableName { schema: "public".into(), name: "notes".into() }, key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, units: BTreeSet::new() }
+        Mutation::Delete { table: TableName { schema: "public".into(), name: "notes".into() }, key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, units: BTreeSet::new() }
     }
 
     #[test]

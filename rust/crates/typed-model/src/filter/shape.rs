@@ -15,7 +15,7 @@ use super::{meaning::{is_null, named_ids}, needs::{Needs, conjuncts, needed}};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use super::{leaf, meaning::{a_selected_row_has_a_named_id, lists, names, null, placed, truth}, needs::{all_true, meets}};
 use crate::filter::{Column, Filter, Keyset, KeysetSide, OrderKey};
-use crate::model::Value;
+use rtdb_schema::model::Value;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 

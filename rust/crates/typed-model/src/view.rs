@@ -15,9 +15,9 @@ use view_step::{Fault, Misread};
 use crate::{
     errors::INVALID_PREDICATE,
     filter::{Column, Compare, Filter, OrderKey, Predicate},
-    model::{IndexDef, IndexKind, TableDef, Value},
     query::{Answer, Group, Measure, Projection, Query, Shape},
 };
+use rtdb_schema::model::{IndexDef, IndexKind, TableDef, Value};
 
 /// One view of a table. A scope is one value for each of the columns `scope`, at the places that a read names.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -164,7 +164,8 @@ fn distinct(group: Group, width: usize) -> Option<DistinctValue> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{filter::ValidSelect, model::{ColumnDef, ColumnType, TableName}};
+    use crate::filter::ValidSelect;
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableName};
 
     fn view(kind: ViewKind) -> ViewDef { ViewDef { name: "kept".into(), scope: vec!["shop".into()], kind } }
     fn distinct() -> ViewDef { view(ViewKind::Distinct { columns: vec!["color".into()] }) }

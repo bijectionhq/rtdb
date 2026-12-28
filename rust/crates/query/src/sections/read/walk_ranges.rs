@@ -6,9 +6,9 @@
 #![allow(unexpected_cfgs)]
 
 use crate::sections::key_walk::{after, open};
-use rtdb_typed_model::key_span::disjoint;
+use rtdb_storage_encoding::key_span::disjoint;
 #[cfg(all(verus_keep_ghost, typed_area))]
-use {crate::sections::key_walk::{holds, leads, owed}, rtdb_typed_model::key_span::{apart, bytes}};
+use {crate::sections::key_walk::{holds, leads, owed}, rtdb_storage_encoding::key_span::{apart, bytes}};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_scalar::lex::{self, before};
 #[cfg(all(verus_keep_ghost, typed_area))]

@@ -19,7 +19,7 @@
 //! number is null too.
 
 use rtdb_value::error::public;
-use crate::model::{F64, Value};
+use rtdb_schema::model::{F64, Value};
 use crate::series_axis;
 use crate::series_buckets::Number;
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};

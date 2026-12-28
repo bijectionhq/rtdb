@@ -64,7 +64,8 @@ use {rtdb_value::{error::Result as AnomalyResult, timestamp::Timestamp}, rtdb_st
 use rtdb_domain::{retry_identity::RetryIdentity, scope::ScopeFilter};
 
 use rtdb_index::lifecycle::SectionCoverage;
-use crate::{filter::{MembershipOperand, Predicate, WitnessSelection}, model::{Defined, Row, TableDef, TableName, Value as TypedValue}, summary_witness::SummaryWitness};
+use crate::{filter::{MembershipOperand, Predicate, WitnessSelection}, summary_witness::SummaryWitness};
+use rtdb_schema::model::{Defined, Row, TableDef, TableName, Value as TypedValue};
 use rtdb_storage_encoding::row_key::row_key;
 use crate::erase::row_ends::{Ending, VersionName, ends_taken};
 
@@ -278,7 +279,7 @@ pub enum Term {
 /// One row version to write.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct PutRow {
-    pub key: crate::model::PrimaryKey,
+    pub key: rtdb_schema::model::PrimaryKey,
     pub units: BTreeSet<Vec<u8>>,
     pub valid_from: Option<Instant>,
     pub valid_to: Option<Instant>,
@@ -308,7 +309,7 @@ pub struct EraseScope {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct AtomicAdd {
     pub table: TableName,
-    pub key: crate::model::PrimaryKey,
+    pub key: rtdb_schema::model::PrimaryKey,
     pub column: String,
     pub delta: i64,
     pub min: Option<i64>,
@@ -326,7 +327,7 @@ pub enum Mutation {
     DropTable { table: TableName, permit: [u8; 32] },
     Put { table: TableName, row: PutRow },
     /// Ends the live row. `units` are what the removal depends on, judged whether or not the row is there.
-    Delete { table: TableName, key: crate::model::PrimaryKey, units: BTreeSet<Vec<u8>> },
+    Delete { table: TableName, key: rtdb_schema::model::PrimaryKey, units: BTreeSet<Vec<u8>> },
     Erase(EraseScope),
     /// A page of the writer's expiry sweep (transaction.allium `SweepExpiredRows`).
     SweepExpired(Vec<ExpiryEntry>),
@@ -336,7 +337,7 @@ pub enum Mutation {
     SeedBound(BoundSeedPage),
     /// Retract the visible slices of a row in a valid-time interval resolved at ordering.
     /// Each ended slice depends on every one of `units`, judged as a delete's are.
-    Retract { table: TableName, key: crate::model::PrimaryKey, from: Option<Instant>, to: Option<Instant>, units: BTreeSet<Vec<u8>> },
+    Retract { table: TableName, key: rtdb_schema::model::PrimaryKey, from: Option<Instant>, to: Option<Instant>, units: BTreeSet<Vec<u8>> },
     /// Require at most one live row for the indexed tuple after the batch's writes.
     RequireUnique(UniqueCondition),
     /// Authorizes expiry summaries over the named uncovered fields at table creation.
@@ -768,7 +769,7 @@ impl Submit {
         let [Mutation::SweepExpired(entries)] = self.ops.as_slice() else { return None };
         let header_ok = self.is_alone() && page::is_filled(entries.len(), SWEEP_PAGE_SIZE);
         let valid_keys = entries.iter().all(|entry| rtdb_storage_encoding::row_key::split_key(&entry.key).is_some_and(|(place, id)| {
-            submit_step::valid_sweep_key_parts(place.len(), id.len(), crate::model::MAX_KEY_BYTES)
+            submit_step::valid_sweep_key_parts(place.len(), id.len(), rtdb_schema::model::MAX_KEY_BYTES)
         }));
         let ok = submit_step::admits_canonical_page(
             header_ok, true,
@@ -1122,7 +1123,7 @@ pub struct TableChanges {
 impl TableChanges {
     /// An overwrite removes the original slice and can create two new slices.
     /// Filters may inspect either endpoint, even when the payload stays the same.
-    pub fn overwrite(&mut self, at: Version, before: Row, edit: crate::model::ValidTime) {
+    pub fn overwrite(&mut self, at: Version, before: Row, edit: rtdb_schema::model::ValidTime) {
         let Some(edges) = before.valid.overwrite_edges(edit) else { return; };
         for valid in edges.into_iter().flatten() {
             self.images.push((at, Row { valid, ..before.clone() }));
@@ -1248,7 +1249,7 @@ pub enum Lineage {
     /// batch's defines added, which the batch's own position records. `staged` are the indexes the table stages
     /// ([`Defined::staged`]), and `bounds` the generation of each bound the definition keeps ([`Defined::bounds`]).
     Evolves {
-        added: BTreeMap<String, u64>, adds: BTreeSet<String>, staged: Vec<crate::model::StagedIndex>, bounds: BTreeMap<String, u64>,
+        added: BTreeMap<String, u64>, adds: BTreeSet<String>, staged: Vec<rtdb_schema::model::StagedIndex>, bounds: BTreeMap<String, u64>,
     },
 }
 
@@ -1322,7 +1323,7 @@ pub enum Write {
 pub enum DeleteValidTime {
     FromCommit,
     All,
-    Interval(crate::model::ValidTime),
+    Interval(rtdb_schema::model::ValidTime),
 }
 
 impl DeleteValidTime {
@@ -1334,7 +1335,7 @@ impl DeleteValidTime {
         }
     }
 
-    pub fn at(self, time: i64) -> crate::model::ValidTime {
+    pub fn at(self, time: i64) -> rtdb_schema::model::ValidTime {
         match self {
             Self::FromCommit => edit_time::deleted(true, time),
             Self::All => edit_time::deleted(false, time),
@@ -1378,7 +1379,7 @@ mod tests {
     #[test]
     fn every_row_mutation_targets_the_same_encoded_composite_key() {
         let table = TableName::new("app", "notes").unwrap();
-        let key = crate::model::PrimaryKey { prefix: vec![0, 5], suffix: vec![0, 6] };
+        let key = rtdb_schema::model::PrimaryKey { prefix: vec![0, 5], suffix: vec![0, 6] };
         let row = PutRow {
             key: key.clone(), units: BTreeSet::new(), valid_from: None, valid_to: None,
             expires: None, columns: BTreeMap::new(),
@@ -1401,7 +1402,7 @@ mod tests {
     fn an_erase_needs_a_round_and_a_plain_write_does_not() {
         let table = TableName::new("app", "notes").unwrap();
         let row = PutRow {
-            key: crate::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: BTreeSet::new(), valid_from: None, valid_to: None, expires: None,
+            key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: BTreeSet::new(), valid_from: None, valid_to: None, expires: None,
             columns: BTreeMap::new(),
         };
         assert!(!Mutation::Put { table: table.clone(), row: row.clone() }.needs_round());

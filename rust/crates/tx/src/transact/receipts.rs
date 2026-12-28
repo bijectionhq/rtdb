@@ -243,7 +243,7 @@ fn extend_with_written_units(entries: &mut BTreeSet<Vec<u8>>, effects: &[Effect]
     for effect in effects {
         match effect {
             Effect::Put { table, cells, .. } if receipts_w35_step::attaches_put(*table == receipts) =>
-                entries.extend(crate::erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS))),
+                entries.extend(crate::erased_units::row_units(cells.get(rtdb_schema::model::UNITS))),
             Effect::Delete { units, .. } | Effect::DeletePlaced { units, .. } => entries.extend(units.iter().cloned()),
             _ => {}
         }

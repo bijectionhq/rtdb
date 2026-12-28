@@ -366,7 +366,7 @@ impl ErasedHistory<'_, '_> {
     /// A timeline is charged for every slice of the erased versions that is still visible, whatever instant it holds at.
     fn slices(&self) -> Result<Option<Vec<typed::Row>>> {
         let def = &self.defined.def;
-        let (bounded, seeded) = (rtdb_typed_model::bound::bounded(def).next().is_some(), self.defined.staged.iter().any(|stage| stage.seed.is_some()));
+        let (bounded, seeded) = (rtdb_schema::model::bounded(def).next().is_some(), self.defined.staged.iter().any(|stage| stage.seed.is_some()));
         if !erasure_w33_step::counts_slices(def.valid_time(), bounded, seeded) { return Ok(None); }
         let shown = cells::visible_versions_as(self.defined, self.events.iter().map(Cow::as_ref), |_| true, |event, valid, stored| {
             cells::erased_row(self.defined, self.key, valid, stored, &self.untold(event))

@@ -14,7 +14,8 @@ mod held_keys_step;
 
 use std::{cmp::Ordering, sync::Arc};
 
-use rtdb_typed_model::{filter::{Column, OrderKey}, model::{Row as Stored, Value}, interest::ordered_key::OrderedKey};
+use rtdb_typed_model::{filter::{Column, OrderKey}, interest::ordered_key::OrderedKey};
+use rtdb_schema::model::{Row as Stored, Value};
 use rtdb_storage_encoding::id::Iid;
 use rtdb_scalar::text_lookup::under;
 #[cfg(all(verus_keep_ghost, interest_keys_model))]

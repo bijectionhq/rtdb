@@ -1,6 +1,7 @@
 use super::*;
 use bytes::Bytes;
-use rtdb_typed_model::{filter::ValidSelect, model::{ColumnDef, ColumnType, ValidMode}};
+use rtdb_typed_model::filter::ValidSelect;
+use rtdb_schema::model::{ColumnDef, ColumnType, ValidMode};
 
 const DB: DatabaseId = DatabaseId([7; 16]);
 
@@ -117,7 +118,8 @@ fn both_ends_of_a_section_must_share_the_cut_and_progress() {
 
 #[test]
 fn split_fusion_checks_spatial_reports_and_recording() {
-    use rtdb_typed_model::{model::F64, query::{FuseComponent, Projection, SpatialArea}};
+    use rtdb_schema::model::F64;
+    use rtdb_typed_model::query::{FuseComponent, Projection, SpatialArea};
     let (mut query, mut page) = count();
     let mut def = crate::typed::definition(&page.definitions[0]).unwrap().def;
     let mut predicate = query.predicate.clone();
@@ -167,7 +169,8 @@ fn split_fusion_checks_spatial_reports_and_recording() {
 
 #[test]
 fn spatial_count_requires_a_spatial_field_in_the_answer_definition() {
-    use rtdb_typed_model::{filter::Filter, model::F64, query::SpatialArea};
+    use rtdb_typed_model::{filter::Filter, query::SpatialArea};
+    use rtdb_schema::model::F64;
     let (mut query, mut page) = count();
     query.predicate.filter = Some(Filter::Spatial {
         column: "text".into(), area: SpatialArea::Near { lon: F64(1.0), lat: F64(2.0), radius_m: F64(3.0) },
@@ -185,8 +188,8 @@ fn spatial_count_requires_a_spatial_field_in_the_answer_definition() {
 #[test]
 fn joins_reject_extra_left_columns_bad_right_order_scores_and_continuations() {
     use rtdb_storage_encoding::coord::Version;
+    use rtdb_schema::model::{F64, IndexDef, PrimaryKey, Row, ValidTime, Value};
     use rtdb_typed_model::{
-        model::{F64, IndexDef, PrimaryKey, Row, ValidTime, Value},
         query::{Answer, JoinCursor, JoinRight, Projection, RankedCursor, RankedPage, RankedPosition, ReadFootprint, SpatialArea, SpatialRelation},
         read::AdapterOrigin,
     };
@@ -202,7 +205,7 @@ fn joins_reject_extra_left_columns_bad_right_order_scores_and_continuations() {
     let project = Projection::Columns(["text".into()].into());
     let hit = |id, score| {
         let row = Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"market".to_vec(), suffix: vec![id] }, valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"market".to_vec(), suffix: vec![id] }, valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
             columns: [("location".into(), Value::Point { lon: F64(0.0), lat: F64(0.0) })].into(),
         };
         ((row, AdapterOrigin::Committed { database: None, position: 2 }), F64(score))
@@ -289,10 +292,10 @@ fn joins_reject_extra_left_columns_bad_right_order_scores_and_continuations() {
 fn correlated_joins_admit_only_the_projected_order_and_its_matching_keyset() {
     use rtdb_typed_model::{
         filter::{Column, Keyset, OrderKey},
-        model::{F64, IndexDef, Row, ValidTime, Value},
         query::{Answer, JoinCursor, JoinLeft, JoinRight, Projection, RankedPage, ReadFootprint},
         read::AdapterOrigin,
     };
+    use rtdb_schema::model::{F64, IndexDef, Row, ValidTime, Value};
 
     let (mut query, page) = count();
     let mut def = crate::typed::definition(&page.definitions[0]).unwrap().def;
@@ -314,7 +317,7 @@ fn correlated_joins_admit_only_the_projected_order_and_its_matching_keyset() {
     };
     let hit = |text: &str, id| {
         let row = Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"market".to_vec(), suffix: vec![id] }, valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"market".to_vec(), suffix: vec![id] }, valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
             columns: [("text".into(), Value::Utf8(text.into()))].into(),
         };
         ((row, AdapterOrigin::Committed { database: None, position: 2 }), F64(0.0))

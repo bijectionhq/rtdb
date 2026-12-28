@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_schema;
+
 extern crate self as rtdb_value;
 
 extern crate self as rtdb_scalar;

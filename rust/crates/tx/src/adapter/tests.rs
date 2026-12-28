@@ -5,16 +5,15 @@ use rtdb_query::judge::{Resolution, SubmitJudge};
 
 use rtdb_typed_model::submit::{EraseScope, TableChanges, UnitVersion, VersionAt};
 use rtdb_index::lifecycle::SectionCoverage;
-use rtdb_typed_model::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{ColumnDef, Defined, StagedIndex}};
+use rtdb_typed_model::filter::{Column, Compare, Filter, Predicate, ValidSelect};
+use rtdb_schema::model::{ColumnDef, Defined, StagedIndex};
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_storage_encoding::hash::Digest;
-use rtdb_typed_model::{
-    model::{ColumnType, Row, TableDef, TableName, ValidTime, Value},
-    submit::{ChangeError, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, PutRow, Recorded, Refusal, RetainedReceipt, Submit, Term, WitnessError, Write, SWEEP_PRINCIPAL},
-};
+use rtdb_schema::model::{ColumnType, Row, TableDef, TableName, ValidTime, Value};
+use rtdb_typed_model::submit::{ChangeError, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, PutRow, Recorded, Refusal, RetainedReceipt, Submit, Term, WitnessError, Write, SWEEP_PRINCIPAL};
 use rtdb_query::submit::Predecessor;
 use rtdb_index::total::Overflow;
 use {rtdb_storage_encoding::{coord::Version, row_key::row_key}, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::DecisionScope};
@@ -163,7 +162,7 @@ fn def() -> TableDef {
 
 fn row(id: &[u8], owner: &str, units: &[&[u8]]) -> Row {
     Row {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() },
+        key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() },
         units: units.iter().map(|unit| unit.to_vec()).collect(),
         valid: ValidTime::ALWAYS,
         expires: None,
@@ -183,7 +182,7 @@ fn put(id: &[u8], owner: &str) -> Mutation {
     Mutation::Put {
         table: table(),
         row: PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() },
+            key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() },
             units: Default::default(),
             valid_from: None,
             valid_to: None,
@@ -331,7 +330,7 @@ fn with_lifetime() -> View {
 
 fn counter_row(balance: i64, expires: Option<i64>) -> Row {
     Row {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"c".to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires,
+        key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"c".to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires,
         columns: [("owner".to_owned(), Value::Utf8("ada".to_owned())), ("balance".to_owned(), Value::Int64(balance))].into(),
     }
 }
@@ -390,7 +389,7 @@ fn a_removal_carries_its_units_and_refuses_a_closed_one_whether_or_not_the_row_i
     view.rows.insert((table(), held.key()), vec![held.clone()]);
     let units: BTreeSet<_> = [b"unit/read".to_vec()].into();
     let delete = |id: &[u8], units: &BTreeSet<Vec<u8>>| Mutation::Delete {
-        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: units.clone(),
+        table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: units.clone(),
     };
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![delete(b"a", &units)])) else { panic!("writes") };
     assert!(matches!(writes.as_slice(), [Write::Delete { key, units: carried, .. }] if *key == held.key() && *carried == units));
@@ -510,8 +509,8 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
             ColumnDef { name: "derived".to_owned(), ty: ColumnType::Binary, nullable: false, backfill: None },
             ColumnDef { name: "part".to_owned(), ty: ColumnType::Binary, nullable: false, backfill: None },
         ],
-        indexes: vec![rtdb_typed_model::model::IndexDef {
-            name: "by_part".to_owned(), kind: rtdb_typed_model::model::IndexKind::Ordered { columns: vec!["part".to_owned()] },
+        indexes: vec![rtdb_schema::model::IndexDef {
+            name: "by_part".to_owned(), kind: rtdb_schema::model::IndexKind::Ordered { columns: vec!["part".to_owned()] },
         }],
         valid_mode: false.into(),
         expires: false,
@@ -521,7 +520,7 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
     assert!(matches!(&writes[0], Write::Define { lineage: Lineage::Fresh, .. }));
 
     let row = Row {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"d1-p1".to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+        key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"d1-p1".to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
         columns: [("derived".to_owned(), Value::Binary(b"d1".to_vec())), ("part".to_owned(), Value::Binary(b"p1".to_vec()))].into(),
     };
     let mut view = View { definitions: [(parts.table.clone(), Defined::fresh(parts.clone()))].into(), ..View::default() };
@@ -540,8 +539,8 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
 #[test]
 fn an_indexed_table_writes_only_rows_and_an_evolving_definition_drops_an_index_at_once() {
     let mut indexed = def();
-    indexed.indexes = vec![rtdb_typed_model::model::IndexDef {
-        name: "by_owner".to_owned(), kind: rtdb_typed_model::model::IndexKind::Ordered { columns: vec!["owner".to_owned()] },
+    indexed.indexes = vec![rtdb_schema::model::IndexDef {
+        name: "by_owner".to_owned(), kind: rtdb_schema::model::IndexKind::Ordered { columns: vec!["owner".to_owned()] },
     }];
     let mut view = View { definitions: [(table(), Defined::fresh(indexed.clone()))].into(), ..View::default() };
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![put(b"a", "ada")])) else { panic!("writes") };
@@ -564,10 +563,10 @@ fn an_indexed_table_writes_only_rows_and_an_evolving_definition_drops_an_index_a
     assert!(matches!(writes.as_slice(), [Write::Define { lineage: Lineage::Evolves { .. }, .. }]), "a removed index's sections are no longer read");
 }
 
-fn by_owner(columns: &[&str]) -> rtdb_typed_model::model::IndexDef {
-    rtdb_typed_model::model::IndexDef {
+fn by_owner(columns: &[&str]) -> rtdb_schema::model::IndexDef {
+    rtdb_schema::model::IndexDef {
         name: "by_owner".to_owned(),
-        kind: rtdb_typed_model::model::IndexKind::Ordered { columns: columns.iter().map(|column| (*column).to_owned()).collect() },
+        kind: rtdb_schema::model::IndexKind::Ordered { columns: columns.iter().map(|column| (*column).to_owned()).collect() },
     }
 }
 
@@ -578,13 +577,13 @@ fn staged_owner(columns: &[&str]) -> StagedIndex {
     }
 }
 
-fn identity(index: &rtdb_typed_model::model::IndexDef) -> [u8; 32] {
+fn identity(index: &rtdb_schema::model::IndexDef) -> [u8; 32] {
     rtdb_typed_model::index_projection::projection(&def(), index, &[]).unwrap().identity()
 }
 
 #[test]
 fn a_kept_total_define_admits_a_count_and_refuses_erasable_inputs() {
-    use rtdb_typed_model::model::{IndexDef, IndexKind};
+    use rtdb_schema::model::{IndexDef, IndexKind};
     let total = |group_by: Vec<String>, sums: Vec<String>, keeps_erased| IndexDef {
         name: "total".into(),
         kind: IndexKind::Total { group_by, sums, keeps_erased, overflow: Default::default(), on_expire: Default::default(), bound: None, },
@@ -603,7 +602,7 @@ fn a_kept_total_define_admits_a_count_and_refuses_erasable_inputs() {
 
 #[test]
 fn covered_totals_preserve_projection_and_validation_precedence() {
-    use rtdb_typed_model::model::{IndexDef, IndexKind, OnExpire};
+    use rtdb_schema::model::{IndexDef, IndexKind, OnExpire};
     let total = |name: &str, sum: &str, keeps_erased, on_expire| IndexDef {
         name: name.into(),
         kind: IndexKind::Total {
@@ -639,7 +638,7 @@ fn covered_totals_preserve_projection_and_validation_precedence() {
 
 #[test]
 fn a_decimal_total_define_admits_only_supported_measures_and_refuses_covered_carries() {
-    use rtdb_typed_model::model::{IndexDef, IndexKind};
+    use rtdb_schema::model::{IndexDef, IndexKind};
     let total = |ty, keeps_erased| {
         let mut def = def();
         def.columns.iter_mut().find(|column| column.name == "balance").unwrap().ty = ty;
@@ -790,7 +789,7 @@ fn erase_of(unit: &[u8]) -> Mutation {
 #[test]
 fn no_mutation_names_an_entry_of_a_receipt_as_a_unit() {
     let entry = rtdb_fold_core::erasure::dependency::withheld();
-    let removal = Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: [entry.clone()].into() };
+    let removal = Mutation::Delete { table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: [entry.clone()].into() };
     for op in [erase_of(&entry), put_in(b"a", &[&entry]), removal] {
         assert_eq!(decide_with(&defined(), &submit(vec![put(b"b", "ada"), op])).unwrap_err(),
             Refusal::InvalidMutation { mutation: 1 });
@@ -814,8 +813,8 @@ fn an_erased_opaque_scope_refuses_put_delete_and_retract() {
     let units = BTreeSet::from([key.clone()]);
     for op in [
         put_in(b"a", &[&key]),
-        Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: units.clone() },
-        Mutation::Retract { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, from: None, to: None, units },
+        Mutation::Delete { table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: units.clone() },
+        Mutation::Retract { table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, from: None, to: None, units },
     ] {
         assert_eq!(decide(&view, &submit(vec![op])).unwrap_err(), Refusal::Erased { mutation: 0, unit: key.clone() });
     }
@@ -895,8 +894,8 @@ fn id_is(id: &[u8]) -> Predicate {
 #[test]
 fn a_governed_row_needs_a_label_whoever_writes_it() {
     let mut view = with_lifetime();
-    view.definitions.get_mut(&table()).unwrap().def.columns.push(rtdb_typed_model::model::ColumnDef {
-        name: "label".into(), ty: rtdb_typed_model::model::ColumnType::Binary, nullable: true, backfill: None,
+    view.definitions.get_mut(&table()).unwrap().def.columns.push(rtdb_schema::model::ColumnDef {
+        name: "label".into(), ty: rtdb_schema::model::ColumnType::Binary, nullable: true, backfill: None,
     });
     let labelled = |label: Option<Value>| {
         let Mutation::Put { table, mut row } = put(b"a", "ada") else { unreachable!() };
@@ -919,7 +918,7 @@ fn a_governed_row_needs_a_label_whoever_writes_it() {
     // A row stored without a label can be deleted and replaced by a row with one. An edit that keeps it without is refused.
     let stored = counter_row(5, None);
     view.rows.insert((table(), stored.key()), vec![stored]);
-    let removed = Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"c".to_vec() }, units: Default::default() };
+    let removed = Mutation::Delete { table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"c".to_vec() }, units: Default::default() };
     let Mutation::Put { table: named, mut row } = labelled(Some(Value::Binary(b"team".to_vec()))) else { unreachable!() };
     row.key.suffix = b"c".to_vec();
     for op in [removed, Mutation::Put { table: named, row }] {
@@ -935,7 +934,7 @@ fn a_governed_row_needs_a_label_whoever_writes_it() {
 
 
 
-fn expiring_row(id: &[u8], expires: Option<i64>) -> Row { Row { key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, ..counter_row(1, expires) } }
+fn expiring_row(id: &[u8], expires: Option<i64>) -> Row { Row { key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, ..counter_row(1, expires) } }
 
 fn expiring(rows: Vec<(Vec<Row>, &[i64])>) -> (View, Vec<ExpiryEntry>) {
     let mut view = with_lifetime();
@@ -1032,7 +1031,7 @@ fn a_sweep_is_authorised_alone_and_bounded() {
 #[test]
 fn a_guest_delete_of_an_expired_row_stays_a_no_op_beside_the_sweep_that_removes_it() {
     let (view, page) = expiring(vec![(vec![expiring_row(b"gone", Some(110))], &[110])]);
-    let delete = Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"gone".to_vec() }, units: Default::default() };
+    let delete = Mutation::Delete { table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"gone".to_vec() }, units: Default::default() };
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![delete, put(b"b", "bob")])) else { panic!("writes") };
     assert!(writes.iter().all(|write| !matches!(write, Write::Delete { .. })));
     assert_eq!(swept_writes(&view, page)[0], removes(b"gone"));
@@ -1073,7 +1072,7 @@ fn a_retract_outside_the_commit_instant_leaves_the_current_row() {
     let mut view = holding_rows(&[b"a"]);
     view.definitions.get_mut(&table()).unwrap().def.valid_mode = (true).into();
     let retract = Mutation::Retract {
-        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() },
+        table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() },
         from: Some(Instant::At(140)), to: Some(Instant::At(150)), units: Default::default(),
     };
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![retract.clone(), retract]))
@@ -1096,7 +1095,7 @@ fn a_retract_tombstones_only_live_intersections() {
         Row { valid: ValidTime { from: 90, to: Some(110) }, ..original },
     ]);
     let request = submit(vec![Mutation::Retract {
-        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() },
+        table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() },
         from: Some(Instant::At(100)), to: Some(Instant::CommitTime { plus_micros: 30 }), units: Default::default(),
     }]);
     let Resolution::Append(batch) = decide(&view, &request).unwrap() else { panic!("append") };
@@ -1106,7 +1105,7 @@ fn a_retract_tombstones_only_live_intersections() {
     }));
     assert_eq!(SubmitFrame::decode(&SubmitFrame::from_batch(batch.clone()).encode().unwrap()).unwrap().outcome(), batch.outcome());
     let only_gap = submit(vec![Mutation::Retract {
-        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() },
+        table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() },
         from: Some(Instant::At(110)), to: Some(Instant::At(135)), units: Default::default(),
     }]);
     assert!(matches!(decide(&view, &only_gap), Ok(Resolution::Validated { .. })));
@@ -1147,7 +1146,7 @@ fn a_publication_closes_units_over_all_of_its_parts() {
 #[test]
 fn a_drop_refuses_a_row_that_its_batch_put_first() {
     let drop = || Mutation::DropTable { table: table(), permit: [2; 32] };
-    let delete = Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: Default::default() };
+    let delete = Mutation::Delete { table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: Default::default() };
     for ops in [vec![put(b"a", "ada"), drop()], vec![put(b"a", "ada"), drop(), Mutation::Define(def())]] {
         assert_eq!(decide(&defined(), &submit(ops)).unwrap_err(), Refusal::InvalidMutation { mutation: 1 });
     }
@@ -1159,7 +1158,7 @@ fn a_drop_refuses_a_row_that_its_batch_put_first() {
 #[test]
 fn a_delete_has_a_deterministic_decision_and_replay() {
     let view = holding_rows(&[b"a"]);
-    let delete = Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: Default::default() };
+    let delete = Mutation::Delete { table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: Default::default() };
     let batch = submit(vec![delete]);
     let (Ok(Resolution::Append(first)), Ok(Resolution::Append(second))) = (decide(&view, &batch), decide(&view, &batch)) else { panic!("appended") };
     assert_eq!(first, second);
@@ -1213,7 +1212,7 @@ fn assert_failed_reports_the_earliest_competing_commit_version() {
 
 fn balance_delta(delta: i64) -> Mutation {
     Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
-        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"c".to_vec() }, column: "balance".into(),
+        table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"c".to_vec() }, column: "balance".into(),
         delta, min: None, max: None,
     })
 }
@@ -1256,7 +1255,7 @@ fn an_overflowing_prefix_refuses_before_compensation_and_charges_only_reached_ch
 #[test]
 fn atomic_add_enforces_both_endpoints_in_order_and_never_revives_an_expired_row() {
     let add = |delta| Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
-        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"c".to_vec() }, column: "balance".into(),
+        table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"c".to_vec() }, column: "balance".into(),
         delta, min: Some(0), max: Some(10),
     });
     let view = holding(counter_row(5, Some(121)));

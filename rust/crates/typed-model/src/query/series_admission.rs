@@ -7,12 +7,8 @@ mod series_admission_step;
 use rtdb_storage_encoding::MAX_ANSWER_ROWS;
 use series_admission_step as series;
 use std::collections::BTreeSet;
-use crate::{
-    filter::{Filter, Keyset, Predicate, ValidSelect},
-    instant::{Edit, sample_end},
-    model::{MAX_KEY_BYTES, Value},
-    read::series::selects_address,
-};
+use crate::{filter::{Filter, Keyset, Predicate, ValidSelect}, instant::{Edit, sample_end}, read::series::selects_address};
+use rtdb_schema::model::{MAX_KEY_BYTES, Value};
 use super::{effective_limit, query_step, row_admission_step as step};
 
 type Address<'a> = (&'a [u8], &'a [u8], i64);
@@ -125,7 +121,7 @@ impl SeriesPage<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::TableName;
+    use rtdb_schema::model::TableName;
 
     #[test]
     fn only_a_new_series_can_restart_a_present_pair() {

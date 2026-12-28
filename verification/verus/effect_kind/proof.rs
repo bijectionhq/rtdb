@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_schema;
+
 #[path = "../../../rust/crates/tx/src/record_effect/kind.rs"]
 mod effect_kind;
 use effect_kind::EffectKind;

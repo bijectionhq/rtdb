@@ -1,8 +1,6 @@
 use rtdb_adapter_api::{v1::tables as wire, typed};
-use rtdb_client_api::{
-    model::Defined,
-    submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, Mutation, Refusal},
-};
+use rtdb_schema::model::Defined;
+use rtdb_client_api::submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, Mutation, Refusal};
 use rtdb_storage_encoding::coord::{DatabaseId, LogCut, LogId, Version};
 use rtdb_value::timestamp::Timestamp;
 use tonic::Status;

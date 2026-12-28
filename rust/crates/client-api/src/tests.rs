@@ -303,7 +303,7 @@ fn retry_key_resumes_a_cancelled_submission_by_settlement_only() {
 
 #[test]
 fn a_change_page_advances_only_its_cursor_with_ordered_nonempty_groups() {
-    let table = model::TableName::new("app", "notes").unwrap();
+    let table = rtdb_schema::model::TableName::new("app", "notes").unwrap();
     let selection = interest::Selection {
         table: table.clone(), partition_in: Default::default(), partition_prefixes: Default::default(),
         filter: None, projection: interest::ChangeProjection::Ids,

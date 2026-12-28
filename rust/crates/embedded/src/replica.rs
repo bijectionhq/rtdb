@@ -7,10 +7,8 @@
 //! Both are the bytes that the source gave. Neither has an erasure epoch: what an erase removes, it removes from the rows.
 use std::{collections::BTreeMap, fmt};
 
-use rtdb_typed_model::{
-    filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-    query::{Answer, Projection, Query, Shape}, submit::{Mutation, PutRow, Submit, Term},
-};
+use rtdb_typed_model::{filter::{Predicate, ValidSelect}, query::{Answer, Projection, Query, Shape}, submit::{Mutation, PutRow, Submit, Term}};
+use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
 use crate::engine::Engine;
 use {rtdb_storage_encoding::hash::Digest, rtdb_value::error::Anomaly, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 
@@ -87,7 +85,7 @@ fn put(position: &Position) -> Mutation {
     Mutation::Put {
         table: table(),
         row: PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: ROW.to_vec(), suffix: ROW.to_vec() }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
+            key: rtdb_schema::model::PrimaryKey { prefix: ROW.to_vec(), suffix: ROW.to_vec() }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
             columns: BTreeMap::from([(CUT.to_owned(), value(&position.cut)), (CURSOR.to_owned(), value(&position.cursor))]),
 
         },

@@ -2509,12 +2509,12 @@ pub(super) mod tests {
         );
     }
 
-    pub(in super::super) fn typed_items_table() -> rtdb_typed_model::model::TableName {
-        rtdb_typed_model::model::TableName::new("app", "items").unwrap()
+    pub(in super::super) fn typed_items_table() -> rtdb_schema::model::TableName {
+        rtdb_schema::model::TableName::new("app", "items").unwrap()
     }
 
-    pub(in super::super) fn typed_items_def() -> rtdb_typed_model::model::TableDef {
-        use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef};
+    pub(in super::super) fn typed_items_def() -> rtdb_schema::model::TableDef {
+        use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef};
         let col = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
         TableDef {
             table: typed_items_table(),
@@ -2527,11 +2527,12 @@ pub(super) mod tests {
     }
 
     pub(in super::super) fn typed_put(place: &[u8], id: &[u8], val: &[u8], count: i64) -> rtdb_typed_model::submit::Mutation {
-        use rtdb_typed_model::{model::Value as TypedValue, submit::{Mutation, PutRow, Term}};
+        use rtdb_schema::model::Value as TypedValue;
+        use rtdb_typed_model::submit::{Mutation, PutRow, Term};
         Mutation::Put {
             table: typed_items_table(),
             row: PutRow {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() },
+                key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() },
                 units: Default::default(),
                 valid_from: None,
                 valid_to: None,
@@ -2595,10 +2596,10 @@ pub(super) mod tests {
         let mut batch_requests = Vec::new();
         for i in 0..12u8 {
             let (ops, within) = match i {
-                0 => (vec![Mutation::Delete { table: typed_items_table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"del_me".to_vec() }, units: Default::default() }], None),
+                0 => (vec![Mutation::Delete { table: typed_items_table(), key: rtdb_schema::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"del_me".to_vec() }, units: Default::default() }], None),
                 1 => (vec![Mutation::AtomicAdd(AtomicAdd {
                     table: typed_items_table(),
-                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"ctr".to_vec() },
+                    key: rtdb_schema::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"ctr".to_vec() },
                     column: "count".into(),
                     delta: 5,
                     min: Some(0),

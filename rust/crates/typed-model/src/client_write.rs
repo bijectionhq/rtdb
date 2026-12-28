@@ -6,7 +6,7 @@ use client_write_w41_step::is_versioned;
 use rtdb_domain::typed_tables::{engine_table, is_typed_schema};
 use rtdb_storage_encoding::id::TableRef;
 
-use crate::model::{OWN, TableName, typed_table};
+use rtdb_schema::model::{OWN, TableName, typed_table};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod gate;

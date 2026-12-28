@@ -3,7 +3,8 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_storage_encoding::row_key::{row_key, split_key};
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
-use crate::{filter::Predicate, model::{MAX_KEY_BYTES, Row, TableDef, ValidTime}};
+use crate::filter::Predicate;
+use rtdb_schema::model::{MAX_KEY_BYTES, Row, TableDef, ValidTime};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admission;
@@ -133,7 +134,7 @@ impl Staged {
 #[test]
 fn a_replacement_keeps_its_own_key_and_a_second_addition_refuses() {
     let row = Row {
-        key: crate::model::PrimaryKey { prefix: b"one".to_vec(), suffix: b"id".to_vec() }, valid: ValidTime::ALWAYS, expires: None,
+        key: rtdb_schema::model::PrimaryKey { prefix: b"one".to_vec(), suffix: b"id".to_vec() }, valid: ValidTime::ALWAYS, expires: None,
         units: Default::default(), columns: Default::default(),
     };
     let key = (row.key.prefix.clone(), row.key.suffix.clone());
@@ -154,10 +155,11 @@ fn a_decoded_overlay_refuses_a_key_without_a_place_and_an_id() {
 
 #[test]
 fn series_staging_checks_table_and_place_before_selection() {
-    use crate::{filter::ValidSelect, instant::{Edit, Op}, model::{ColumnDef, ColumnType, TableName}};
+    use crate::{filter::ValidSelect, instant::{Edit, Op}};
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableName};
     let table = TableName::new("app", "samples").unwrap();
     let def = TableDef {
-        table: table.clone(), valid_mode: crate::model::ValidMode::Instant, expires: false,
+        table: table.clone(), valid_mode: rtdb_schema::model::ValidMode::Instant, expires: false,
         indexes: vec![], primary_key: vec!["_id".into()], partition_by: None,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,

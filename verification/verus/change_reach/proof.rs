@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_schema;
+
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
@@ -51,13 +53,13 @@ pub mod row_key;
 #[path = "../../../rust/crates/typed-model/src/seek/posting.rs"]
 pub mod posting;
 
-#[path = "../../../rust/crates/typed-model/src/key_span.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/key_span.rs"]
 pub mod key_span;
 
-#[path = "../../../rust/crates/typed-model/src/model/model_step.rs"]
+#[path = "../../../rust/crates/schema/src/model/model_step.rs"]
 mod model_step;
 
-#[path = "../../../rust/crates/typed-model/src/model/primary_key.rs"]
+#[path = "../../../rust/crates/schema/src/model/primary_key.rs"]
 pub mod primary_key;
 pub mod model { pub(crate) use crate::primary_key::encode_row_key; }
 

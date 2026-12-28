@@ -3,10 +3,8 @@
 //! for itself.
 
 use crate::sections::total_rule::{self, Carry};
-use rtdb_typed_model::{
-    filter::{Predicate, ValidSelect, WitnessSelection}, index_projection::section_keys,
-    model::{IndexKind, OnExpire, KEY_PREFIX, Row, TableDef}, summary_witness::SummaryWitness,
-};
+use rtdb_typed_model::{filter::{Predicate, ValidSelect, WitnessSelection}, index_projection::section_keys, summary_witness::SummaryWitness};
+use rtdb_schema::model::{IndexKind, OnExpire, KEY_PREFIX, Row, TableDef};
 use std::collections::BTreeSet;
 
 use rtdb_index::{section::ValidSlice, total::{self, TotalFrame}};
@@ -87,7 +85,7 @@ impl<'a> TotalBasis<'a> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_typed_model::model::{TableName, ValidTime};
+    use rtdb_schema::model::{TableName, ValidTime};
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::*;
@@ -97,7 +95,7 @@ mod tests {
     }
 
     fn row(place: &[u8], expires: Option<i64>) -> Row {
-        Row { key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: vec![1] }, units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires, columns: BTreeMap::new() }
+        Row { key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: vec![1] }, units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires, columns: BTreeMap::new() }
     }
 
     fn at(places: &[&[u8]]) -> Predicate {

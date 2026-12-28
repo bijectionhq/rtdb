@@ -19,7 +19,7 @@ pub struct PrimaryKey {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out@ == row_key_spec(prefix@, suffix@),
 ))]
-pub(crate) fn encode_row_key(prefix: &[u8], suffix: &[u8]) -> Vec<u8> {
+pub fn encode_row_key(prefix: &[u8], suffix: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::new();
     rtdb_storage_encoding::row_key::row_key_into(prefix, suffix, &mut bytes);
     bytes

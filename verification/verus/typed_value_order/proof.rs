@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_schema;
+
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
@@ -37,7 +39,7 @@ pub mod index_key {
 
 pub mod model;
 
-#[path = "../../../rust/crates/typed-model/src/model/index_value.rs"]
+#[path = "../../../rust/crates/schema/src/model/index_value.rs"]
 pub mod index_value;
 
 pub mod filter {

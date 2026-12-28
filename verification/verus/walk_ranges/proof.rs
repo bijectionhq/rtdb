@@ -19,7 +19,7 @@ pub mod index_key {
     pub use crate::bound::*;
 }
 
-#[path = "../../../rust/crates/typed-model/src/key_span.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/key_span.rs"]
 pub mod key_span;
 #[path = "../../../rust/crates/query/src/sections/key_walk.rs"]
 pub mod key_walk;

@@ -30,7 +30,7 @@ use rtdb_history::attachment::{placement::AttachmentGeneration, tenant_access::T
 use rtdb_database::serving::HostedDatabase;
 use rtdb_plan::SystemCatalog;
 use rtdb_session::serving::Attachment;
-use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime};
+use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime};
 use rtdb_adapter_api::v1 as native;
 use tokio::task::JoinHandle;
 use tonic::transport::Channel;
@@ -481,14 +481,14 @@ fn typed_definition(name: &str, visibility: TypedVisibility) -> TableDef {
 }
 
 fn typed_text_row(id: u8, place: &[u8], label: Option<&[u8]>, body: &str) -> Row {
-    use rtdb_typed_model::model::Value;
+    use rtdb_schema::model::Value;
 
     let mut columns = BTreeMap::from([("body".into(), Value::Utf8(body.into()))]);
     if let Some(label) = label {
         columns.insert("label".into(), Value::Binary(label.to_vec()));
     }
     Row {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: vec![id] },
+        key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: vec![id] },
         units: Default::default(),
         valid: ValidTime::ALWAYS,
         expires: None,

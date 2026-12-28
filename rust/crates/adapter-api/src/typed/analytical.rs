@@ -136,7 +136,7 @@ mod tests {
         let page = read(&request, [7; 16]).unwrap();
         assert_eq!(page.at(), 0);
         let answer = TypedAnswer {
-            def: rtdb_typed_model::model::TableDef {
+            def: rtdb_schema::model::TableDef {
                 table: page.query().predicate.table.clone(),
                 columns: vec![], indexes: vec![], valid_mode: false.into(),
                 expires: false, primary_key: vec!["_id".into()], partition_by: None,

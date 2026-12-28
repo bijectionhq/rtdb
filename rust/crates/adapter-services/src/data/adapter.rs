@@ -1993,9 +1993,8 @@ mod tests {
         #[tokio::test]
         async fn fused_observations_open_at_the_reply_cut_with_their_own_table_selections() {
             use proto::query::{Fuse, Shape, Text, fuse::Component, fuse::component::Rank};
-            use rtdb_typed_model::{
-                model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName}, submit as typed,
-            };
+            use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName};
+            use rtdb_typed_model::submit as typed;
 
             let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
@@ -2068,9 +2067,10 @@ mod tests {
             use rtdb_database::DatabaseHandle;
             use rtdb_typed_model::{
                 filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, KeySource, KeyInputs, Predicate, ValidSelect},
-                model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value},
-                query::{FuseComponent, FuseRank, Projection, Query, Shape}, submit as typed,
+                query::{FuseComponent, FuseRank, Projection, Query, Shape},
+                submit as typed,
             };
+            use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value};
 
             let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
             cell.create(DATABASE).await;
@@ -2139,7 +2139,7 @@ mod tests {
             let leg = FuseComponent {
                 predicate: union.predicate.clone(), project: Projection::All,
                 rank: FuseRank::Text { index: "words".into(), query: "fox".into() },
-                weight: rtdb_typed_model::model::F64(1.0), staged: Default::default(),
+                weight: rtdb_schema::model::F64(1.0), staged: Default::default(),
             };
             let fused = Query {
                 shape: Shape::Fuse { components: vec![leg.clone(), leg], limit: 1, after: None },
@@ -2219,7 +2219,7 @@ mod tests {
             let grant = typed::Mutation::Put {
                 table: registry,
                 row: typed::PutRow {
-                    key: rtdb_typed_model::model::PrimaryKey { prefix: placed, suffix: b"grant".to_vec() }, units: Default::default(),
+                    key: rtdb_schema::model::PrimaryKey { prefix: placed, suffix: b"grant".to_vec() }, units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: [("member".into(), typed::Term::Value(Value::Binary(b"team\0empty".to_vec())))].into(),
                 },
@@ -2259,7 +2259,7 @@ mod tests {
             let put = |id: u8, place: &[u8]| typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {
-                    key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: vec![id] }, units: [unit_id(id)].into(),
+                    key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: vec![id] }, units: [unit_id(id)].into(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: [("category".into(), typed::Term::Value(Value::Utf8("chosen".into())))].into(),
                 },
@@ -2304,9 +2304,8 @@ mod tests {
         #[tokio::test]
         async fn a_sealed_total_guard_ignores_another_group_and_rejects_tampering() {
             use crate::protocol::{ChangeFeedPort, interests::Target};
-            use rtdb_typed_model::{
-                submit as typed, model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value},
-            };
+            use rtdb_typed_model::submit as typed;
+            use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value};
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, _) = writer(&cell, &DueStore::in_memory()).await;
             let table = TableName::new("app", "totals").unwrap();
@@ -2375,7 +2374,7 @@ mod tests {
             let put = |name: &str| typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {
-                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: name.as_bytes().to_vec() }, units: Default::default(),
+                    key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: name.as_bytes().to_vec() }, units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: [("group".into(), typed::Term::Value(Value::Utf8(name.into())))].into(),
                 },
@@ -2419,9 +2418,8 @@ mod tests {
         #[tokio::test]
         async fn a_witness_invalidation_is_stamped_with_its_causing_commit_past_which_the_head_moved() {
             use crate::protocol::{ChangeFeedPort, interests::Target};
-            use rtdb_typed_model::{
-                submit as typed, model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value},
-            };
+            use rtdb_typed_model::submit as typed;
+            use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value};
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, _) = writer(&cell, &DueStore::in_memory()).await;
             let table = TableName::new("app", "totals").unwrap();
@@ -2487,7 +2485,7 @@ mod tests {
             let put = |name: &str| typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {
-                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: name.as_bytes().to_vec() }, units: Default::default(),
+                    key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: name.as_bytes().to_vec() }, units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: [("group".into(), typed::Term::Value(Value::Utf8(name.into())))].into(),
                 },
@@ -2733,7 +2731,7 @@ mod tests {
             let (writer, _, _seat) = writer(&cell, &registers).await;
             define(&writer).await;
             let cancellation = CancellationToken::new();
-            let table = rtdb_typed_model::model::TableName::new("app", "undefined").unwrap();
+            let table = rtdb_schema::model::TableName::new("app", "undefined").unwrap();
             let undefined = writer.adapter_definition(&table, &cancellation).await.unwrap_err();
             assert_eq!(undefined.code, rtdb_typed_model::errors::UNKNOWN_TABLE);
             let held = writer.handle().applied_head().await.unwrap().cut();
@@ -2765,7 +2763,8 @@ mod tests {
         /// (id 1) follows every place of `app.rows` under its own call bound to the writer epoch `epoch`, held at
         /// `pause` once its page is captured.
         async fn paused_poll(writer: &Arc<HostedDatabase>, epoch: u64, pause: &Arc<Pause>) -> tokio::task::JoinHandle<Outcome<FeedPage>> {
-            use rtdb_typed_model::{model::TableName, submit as typed};
+            use rtdb_schema::model::TableName;
+            use rtdb_typed_model::submit as typed;
 
             let after = writer.handle().applied_head().await.unwrap().cut().basis.position();
             let change = typed::Submit {
@@ -2776,7 +2775,7 @@ mod tests {
                 ops: vec![typed::Mutation::Put {
                     table: TableName::new("app", "rows").unwrap(),
                     row: typed::PutRow {
-                        key: rtdb_typed_model::model::PrimaryKey { prefix: b"public".to_vec(), suffix: b"captured".to_vec() }, units: Default::default(),
+                        key: rtdb_schema::model::PrimaryKey { prefix: b"public".to_vec(), suffix: b"captured".to_vec() }, units: Default::default(),
                         valid_from: None, valid_to: None, expires: None, columns: Default::default(),
                     },
                 }],
@@ -2818,7 +2817,8 @@ mod tests {
         #[tokio::test]
         async fn an_applied_write_outside_the_watched_table_or_place_does_not_open_a_page() {
             use crate::protocol::ChangeFeedPort;
-            use rtdb_typed_model::{model::{TableDef, TableName}, submit as typed};
+            use rtdb_schema::model::{TableDef, TableName};
+            use rtdb_typed_model::submit as typed;
 
             let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
@@ -2858,7 +2858,7 @@ mod tests {
             let put = |table, place: &[u8]| typed::Mutation::Put {
                 table,
                 row: typed::PutRow {
-                    key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: b"one".to_vec() }, units: Default::default(),
+                    key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: b"one".to_vec() }, units: Default::default(),
                     valid_from: None, valid_to: None, expires: None, columns: Default::default(),
                 },
             };
@@ -2934,7 +2934,7 @@ mod tests {
         #[tokio::test]
         async fn table_tags_do_not_restrict_authorized_reads_followers_or_changes() {
             use rtdb_typed_model::submit as typed;
-            use rtdb_typed_model::model::TableName;
+            use rtdb_schema::model::TableName;
             use crate::protocol::ChangeFeedPort;
 
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
@@ -2972,7 +2972,7 @@ mod tests {
             let put = submit(23, typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {
-                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"k".to_vec() }, units: Default::default(),
+                    key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"k".to_vec() }, units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: Default::default(),
                 },
@@ -3100,7 +3100,8 @@ mod tests {
 
         #[tokio::test]
         async fn a_certified_replica_read_answers_the_certified_cut_even_with_a_newer_applied_head() {
-            use rtdb_typed_model::{model::TableName, submit as typed};
+            use rtdb_schema::model::TableName;
+            use rtdb_typed_model::submit as typed;
 
             let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
@@ -3116,7 +3117,7 @@ mod tests {
                 ops: vec![typed::Mutation::Put {
                     table: TableName::new("app", "rows").unwrap(),
                     row: typed::PutRow {
-                        key: rtdb_typed_model::model::PrimaryKey { prefix: b"public".to_vec(), suffix: b"newer".to_vec() }, units: Default::default(),
+                        key: rtdb_schema::model::PrimaryKey { prefix: b"public".to_vec(), suffix: b"newer".to_vec() }, units: Default::default(),
                         valid_from: None, valid_to: None, expires: None, columns: Default::default(),
 
                     },

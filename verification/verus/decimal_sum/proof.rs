@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_schema;
+
 // The mounted sources name the crate that owns limbs and powers of ten.
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
@@ -18,7 +20,7 @@ pub mod counts;
 #[path = "../../../rust/crates/storage-encoding/src/exact_sum.rs"]
 pub mod exact_sum;
 
-/// The constant of `rtdb_typed_model::model` that the sum reads.
+/// The constant of `rtdb_schema::model` that the sum reads.
 pub mod model {
     use vstd::prelude::*;
 

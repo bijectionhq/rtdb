@@ -15,7 +15,7 @@
     "rust/crates/typed-model/src/submit/decision.rs",
     "rust/crates/typed-model/src/submit/decision/leaf.rs",
     "rust/crates/typed-model/src/submit.rs",
-    "rust/crates/typed-model/src/model.rs"
+    "rust/crates/schema/src/model.rs"
   ],
   "required_functions": {
     "proof::leaf::text": "verification/verus/decision_encoding/leaf.rs",

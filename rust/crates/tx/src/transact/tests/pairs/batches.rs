@@ -9,12 +9,8 @@
 use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_typed_model::{
-    instant,
-    model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, TableDef, TableName, TextAnalyzer, TotalBound, ValidMode, Value},
-    owner_counter,
-    submit::{EraseScope, AtomicAdd, Key, Mutation, PutRow, Term},
-};
+use rtdb_typed_model::{instant, owner_counter, submit::{EraseScope, AtomicAdd, Key, Mutation, PutRow, Term}};
+use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, TableDef, TableName, TextAnalyzer, TotalBound, ValidMode, Value};
 use {rtdb_storage_encoding::{coord::HOME_OWNER, row_key::row_key}, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::ScopeTagColumn};
 
 pub(super) const KEY_PREFIX: &[u8] = b"home";
@@ -198,7 +194,7 @@ impl Batches {
 
     fn put_sample(&self, at_micros: i64) -> Mutation {
         let units = if self.samples_closed { Default::default() } else { [SAMPLED.to_vec()].into() };
-        self.sample(instant::Op::Put(instant::Sample {
+        self.sample(instant::Op::Put(rtdb_schema::instant::Sample {
             at_micros, accepted_micros: None, expires_after_micros: None, expires_micros: None,
             value: at_micros.to_be_bytes().to_vec(), label: KEY_PREFIX.to_vec(), units,
         }))
@@ -224,7 +220,7 @@ impl Batches {
             [("amount".into(), Term::Value(Value::Int64(amount))), ("note".into(), Term::Value(Value::Int64(1)))].into();
         if self.has(Feature::Text) && !first { columns.insert("body".into(), Term::Value(Value::Utf8(format!("row {id} holds {amount}")))); }
         Mutation::Put { table: Self::table(), row: PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![id] },
+            key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![id] },
             units: if first && !self.closed && self.has(Feature::Units) { [UNIT.to_vec()].into() } else { Default::default() },
             valid_from: None, valid_to: None, expires: expires.map(rtdb_typed_model::submit::Instant::At),
             columns,
@@ -252,7 +248,7 @@ impl Batches {
     pub fn ops(&mut self, batch: Batch) -> Vec<Mutation> {
         self.drawn.push(batch);
         let table = Self::table;
-        let delete = || Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![2] }, units: Default::default() };
+        let delete = || Mutation::Delete { table: table(), key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![2] }, units: Default::default() };
         let erase = || Self::erase(UNIT.to_vec());
         let drop = || Mutation::DropTable { table: table(), permit: [7; 32] };
         match batch {
@@ -261,10 +257,10 @@ impl Batches {
             Batch::Delete => vec![delete()],
             Batch::DeleteThenPut => vec![delete(), self.put(2, 2, 3, false)],
             Batch::Retract => vec![Mutation::Retract {
-                table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![2] }, from: None, to: None, units: Default::default(),
+                table: table(), key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![2] }, from: None, to: None, units: Default::default(),
             }],
             Batch::AtomicAdd => vec![Mutation::AtomicAdd(AtomicAdd {
-                table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![2] }, column: "amount".into(), delta: -1, min: None, max: None,
+                table: table(), key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![2] }, column: "amount".into(), delta: -1, min: None, max: None,
             })],
             Batch::Erase => vec![erase()],
             Batch::EraseThenPut => vec![erase(), self.put(2, 2, 3, false)],

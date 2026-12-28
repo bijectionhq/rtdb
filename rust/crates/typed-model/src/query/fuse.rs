@@ -15,7 +15,8 @@ use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}};
 use serde::{Deserialize, Serialize};
 
 use super::{Answer, Nearness, Projection, Query, RankedPage, RankedPageOrder, ReadFootprint, Shape, SpatialArea, Staged};
-use crate::{filter::Predicate, model::{F32, F64, Row, TableName}};
+use crate::filter::Predicate;
+use rtdb_schema::model::{F32, F64, Row, TableName};
 use rtdb_index::router::cosine_distance;
 
 pub const MAX_FUSE_COMPONENTS: usize = 32;
@@ -84,7 +85,7 @@ impl FuseComponent {
 pub fn meets_ceiling(
     row: &Row, column: &str, probe: impl ExactSizeIterator<Item = f32>, within: F64,
 ) -> Result<bool> {
-    let Some(crate::model::Value::Vector(stored)) = row.columns.get(column) else { return Ok(false) };
+    let Some(rtdb_schema::model::Value::Vector(stored)) = row.columns.get(column) else { return Ok(false) };
     let (components, dimensions) = (|| stored.iter().map(|value| value.0), probe.len());
     let distance = cosine_distance(components(), probe)
         .ok_or_else(|| rtdb_index::router::no_distance(components(), dimensions))?;
@@ -264,7 +265,7 @@ impl Query {
 mod tests {
     use rtdb_value::error::public;
     use super::*;
-    use crate::model::Value;
+    use rtdb_schema::model::Value;
     use crate::query::{RankedCursor, RankedPosition, ReadFootprint};
     use rtdb_index::section::SectionKey;
     use rtdb_index_witness::witness::DerivedFootprint;
@@ -335,8 +336,8 @@ mod tests {
             staged: Staged::default(), section_after: None,
         };
         let row = |id: &[u8], stored: Option<[f32; 2]>| Row {
-            key: crate::model::PrimaryKey { prefix: b"one".to_vec(), suffix: id.to_vec() }, units: Default::default(),
-            valid: crate::model::ValidTime { from: 0, to: None }, expires: None,
+            key: rtdb_schema::model::PrimaryKey { prefix: b"one".to_vec(), suffix: id.to_vec() }, units: Default::default(),
+            valid: rtdb_schema::model::ValidTime { from: 0, to: None }, expires: None,
             columns: stored.map(|stored| ("v".to_owned(), Value::Vector(stored.map(F32).to_vec()))).into_iter().collect(),
         };
         // Distance 0 (near), exactly 1 (closed), 2 (beyond) and no stored vector.
@@ -391,9 +392,9 @@ mod tests {
             section_after: None,
         };
         let image = |value| Row {
-            key: crate::model::PrimaryKey { prefix: b"one".to_vec(), suffix: b"id".to_vec() }, units: Default::default(),
-            valid: crate::model::ValidTime { from: 0, to: None }, expires: None,
-            columns: [("value".into(), crate::model::Value::Int64(value))].into(),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"one".to_vec(), suffix: b"id".to_vec() }, units: Default::default(),
+            valid: rtdb_schema::model::ValidTime { from: 0, to: None }, expires: None,
+            columns: [("value".into(), rtdb_schema::model::Value::Int64(value))].into(),
         };
         let answer = |row, origin| Answer::Ranked(RankedPage {
             rows: vec![((row, origin), F64(1.0))], resume: None, footprint: (&predicate).into(), meta: None,
@@ -441,8 +442,8 @@ mod tests {
 
     fn row(id: &str) -> Row {
         Row {
-            key: crate::model::PrimaryKey { prefix: b"one".to_vec(), suffix: id.as_bytes().to_vec() }, units: Default::default(),
-            valid: crate::model::ValidTime { from: 0, to: None }, expires: None, columns: Default::default(),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"one".to_vec(), suffix: id.as_bytes().to_vec() }, units: Default::default(),
+            valid: rtdb_schema::model::ValidTime { from: 0, to: None }, expires: None, columns: Default::default(),
         }
     }
 
@@ -667,7 +668,7 @@ mod tests {
         page.resume = Some(RankedCursor {
             cut: cut.basis, generation: [1; 32], ranking: [2; 32],
             position: RankedPosition {
-                table: None, score: F64(1.0), cell: 0, key: crate::model::PrimaryKey { prefix: b"one".to_vec(), suffix: b"x".to_vec() },
+                table: None, score: F64(1.0), cell: 0, key: rtdb_schema::model::PrimaryKey { prefix: b"one".to_vec(), suffix: b"x".to_vec() },
                 version: rtdb_storage_encoding::coord::Version(0), ordinal: 0, valid_from: 0,
             },
         });

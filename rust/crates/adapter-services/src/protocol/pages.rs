@@ -23,7 +23,7 @@ use rtdb_typed_model::changes::{
     WriterChangeCursor, group_limit, owed, retain_latest_rows,
 };
 use rtdb_query::changes::PastRestore;
-use rtdb_typed_model::model::{Defined, Row, TableName};
+use rtdb_schema::model::{Defined, Row, TableName};
 use rtdb_typed_model::interest::ChangeProjection;
 use rtdb_typed_model::read::TypedAnswer;
 
@@ -865,7 +865,8 @@ pub fn strict_scan_evidence(
 mod tests {
     use std::sync::Mutex;
 
-    use rtdb_typed_model::{changes::PutOrigin, model::TableDef};
+    use rtdb_typed_model::changes::PutOrigin;
+    use rtdb_schema::model::TableDef;
     use {rtdb_storage_encoding::id::TableRef, rtdb_value::{time::Interval, timestamp::Timestamp}};
 
     use super::*;
@@ -1180,7 +1181,8 @@ mod tests {
     /// nothing to a selection that did not take the image. An ordinary delete, which is visible, names its row there too.
     #[tokio::test]
     async fn an_erased_put_is_told_only_to_a_selection_that_took_the_image_it_ended() {
-        use rtdb_typed_model::{filter::{Column, Compare, Filter}, model::Value};
+        use rtdb_typed_model::filter::{Column, Compare, Filter};
+        use rtdb_schema::model::Value;
 
         let mut interests = InterestIndex::with_scope(ScopeFilter::Database);
         for (interest, id) in [(1, b"one"), (2, b"two")] {
@@ -1189,7 +1191,7 @@ mod tests {
         }
         for (visible, expected) in [(false, &[1][..]), (true, &[1, 2])] {
             let cells = rtdb_storage_encoding::ordered::StructFields::from([(
-                rtdb_typed_model::model::KEY_PREFIX.to_owned(), rtdb_storage_encoding::value::Value::Binary(b"home".to_vec()),
+                rtdb_schema::model::KEY_PREFIX.to_owned(), rtdb_storage_encoding::value::Value::Binary(b"home".to_vec()),
             )]);
             let source = Recording(Mutex::default(), vec![rtdb_adapter_feeds::feeds::AdapterTouch {
                 origin: PutOrigin::Unstated, transition_cut: None,
@@ -1214,7 +1216,7 @@ mod tests {
             change, before, visible: true, withheld: false, latest_erasure: None,
         };
         let cells = rtdb_storage_encoding::ordered::StructFields::from([(
-            rtdb_typed_model::model::KEY_PREFIX.to_owned(), rtdb_storage_encoding::value::Value::Binary(place.to_vec()),
+            rtdb_schema::model::KEY_PREFIX.to_owned(), rtdb_storage_encoding::value::Value::Binary(place.to_vec()),
         )]);
         let source = Recording(Mutex::default(), vec![
             touch(1, AdapterChange::Put { cells: cells.clone(), valid: Interval::ALL }, vec![]),
@@ -1248,7 +1250,8 @@ mod tests {
 
     #[tokio::test]
     async fn projected_interests_share_only_identical_images_and_keep_the_original_receipt() {
-        use rtdb_typed_model::{filter::{Column, Compare, Filter}, model::{ColumnDef, ColumnType, Value}};
+        use rtdb_typed_model::filter::{Column, Compare, Filter};
+        use rtdb_schema::model::{ColumnDef, ColumnType, Value};
         use rtdb_storage_encoding::{ordered::StructFields, value::Value as Stored};
         use proto::row_event::Event;
 
@@ -1469,19 +1472,19 @@ mod tests {
 
     #[test]
     fn positioned_page_counts_a_fragmented_before_and_put_projection_once_at_byte_equality() {
-        use rtdb_typed_model::model::{ValidTime, Value};
+        use rtdb_schema::model::{ValidTime, Value};
 
         let table = TableName::new("app", "items").unwrap();
         let tables = BTreeMap::from([(table.clone(), Defined::fresh(TableDef {
             table: table.clone(),
-            columns: vec![rtdb_typed_model::model::ColumnDef {
-                name: "data".into(), ty: rtdb_typed_model::model::ColumnType::Utf8, nullable: false, backfill: None,
+            columns: vec![rtdb_schema::model::ColumnDef {
+                name: "data".into(), ty: rtdb_schema::model::ColumnType::Utf8, nullable: false, backfill: None,
             }],
             indexes: Vec::new(), valid_mode: true.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
         }))]);
         let event = |interest, text: &str, from, to| {
             let row = |data: &str| Arc::new(Row {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"id".to_vec() },
+                key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"id".to_vec() },
                 valid: ValidTime { from, to: Some(to) }, expires: None, units: Default::default(),
                 columns: BTreeMap::from([("data".to_owned(), Value::Utf8(data.repeat(1024)))]),
             });
@@ -1745,7 +1748,7 @@ mod tests {
             at, event_key: [at as u8; 32], key: rtdb_storage_encoding::row_key::row_key(place, id),
             change: AdapterChange::Put {
                 cells: rtdb_storage_encoding::ordered::StructFields::from([(
-                    rtdb_typed_model::model::KEY_PREFIX.to_owned(), rtdb_storage_encoding::value::Value::Binary(place.to_vec()),
+                    rtdb_schema::model::KEY_PREFIX.to_owned(), rtdb_storage_encoding::value::Value::Binary(place.to_vec()),
                 )]),
                 valid: Interval::ALL,
             },

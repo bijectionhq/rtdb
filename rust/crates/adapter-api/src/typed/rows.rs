@@ -13,7 +13,7 @@ use rtdb_arrow_ipc::{reader::StreamReader, writer::StreamWriter};
 use arrow_schema::{DataType, Field, Schema};
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_typed_model::model::{
+use rtdb_schema::model::{
     self as typed, ColumnType, EXPIRES, ID, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value,
 };
 use rtdb_typed_model::read::arrow_rows;
@@ -275,7 +275,7 @@ fn decode_row(
     }
     let columns = decode_columns(def, batch, index)?;
     Ok(Row {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: place, suffix: id.to_vec() },
+        key: rtdb_schema::model::PrimaryKey { prefix: place, suffix: id.to_vec() },
         units: rtdb_typed_model::submit::columnar::row_units(units, index).map_err(invalid)?,
         valid,
         expires,

@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_schema;
+
 #[path = "../../../rust/crates/fold-persisted/src/history/definitions/line.rs"]
 pub mod line;
 

@@ -12,6 +12,7 @@ verify = true
 [features]
 test-support = []
 verus = [
+    "rtdb-schema/verus",
     "rtdb-adapter-api/verus",
     "rtdb-domain/verus",
     "rtdb-effects/verus",
@@ -29,6 +30,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-schema.workspace = true
 rtdb-scalar.workspace = true
 arrow-array.workspace = true
 async-trait.workspace = true

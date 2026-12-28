@@ -197,7 +197,7 @@ pub fn closed_by(effects: &[Effect]) -> Vec<KeyId> {
 pub fn written_units(effects: &[Effect]) -> impl Iterator<Item = [u8; 32]> + '_ {
     let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
     effects.iter().flat_map(move |effect| match effect {
-        Effect::Put { table, cells, .. } if *table != receipts => crate::erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS)).into_iter()
+        Effect::Put { table, cells, .. } if *table != receipts => crate::erased_units::row_units(cells.get(rtdb_schema::model::UNITS)).into_iter()
             .map(|unit| KeyId::of(&unit).0).collect::<Vec<_>>(),
         Effect::Delete { units, .. } | Effect::DeletePlaced { units, .. } =>
             units.iter().map(|unit| KeyId::of(unit).0).collect::<Vec<_>>(),

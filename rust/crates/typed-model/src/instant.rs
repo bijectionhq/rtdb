@@ -19,37 +19,12 @@ use instant_step::Kept;
 pub(crate) fn sample_end(at: i64) -> Option<i64> { instant_step::next_instant(at) }
 
 use crate::changes::{EditKeeps, EditSeen, edit_keeps};
-use crate::model::{MAX_KEY_BYTES, TableName, admitted_row_units};
+use rtdb_schema::model::{MAX_KEY_BYTES, TableName, admitted_row_units};
 
 /// Default admission budget for a database's series index, retained feed and value directory.
 pub const MAX_INSTANT_SERIES_BYTES: usize = 256 << 20;
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct Sample {
-    pub at_micros: i64,
-    pub accepted_micros: Option<i64>,
-    pub expires_after_micros: Option<i64>,
-    pub expires_micros: Option<i64>,
-    pub value: Vec<u8>,
-    pub label: Vec<u8>,
-    pub units: BTreeSet<Vec<u8>>,
-}
-
-impl Sample {
-    pub(crate) fn into_row(self, place: Vec<u8>, id: Vec<u8>) -> crate::model::Row {
-        use crate::model::{Row, ValidTime, Value};
-        Row {
-            key: crate::model::PrimaryKey { prefix: place, suffix: id }, units: self.units,
-            valid: ValidTime { from: self.at_micros, to: sample_end(self.at_micros) }, expires: self.expires_micros,
-            columns: BTreeMap::from([
-                ("accepted_micros".into(), self.accepted_micros.map_or(Value::Null, Value::Int64)),
-                ("value".into(), Value::Binary(self.value)),
-                ("label".into(), Value::Binary(self.label)),
-            ]),
-        }
-    }
-
-}
+use rtdb_schema::instant::Sample;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Op {
@@ -98,7 +73,7 @@ impl Edit {
     }
 
     /// The address that the change feed names the edited series by, in the form of a row key.
-    pub fn row_key(&self) -> Vec<u8> { crate::model::encode_row_key(&self.place, &self.series_id) }
+    pub fn row_key(&self) -> Vec<u8> { rtdb_schema::model::encode_row_key(&self.place, &self.series_id) }
 
     /// What an erase leaves of an edit of `table` that no sample needs: it says that its commit edited a series of the table.
     pub fn erased(table: TableName) -> Self {

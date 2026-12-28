@@ -9,7 +9,7 @@
 
 use super::counts::{Refusal, counted};
 use rtdb_storage_encoding::exact_sum::DecimalSum;
-use crate::model::MAX_DECIMAL_PRECISION;
+use rtdb_schema::model::MAX_DECIMAL_PRECISION;
 #[cfg(verus_keep_ghost)]
 use rtdb_scalar::tens::tens;
 #[cfg(verus_keep_ghost)]

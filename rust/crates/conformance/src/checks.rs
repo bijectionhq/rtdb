@@ -4,10 +4,19 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 use rtdb_client_api::{
-    Applied, ChangeEvent, ChangePage, Described, Feed, ReadAt, Rejection, Version,
-    changes::{ChangeAction, ChangeGroup, RowChange}, model::F64,
-    query::{Answer, FusedHit, Group, RankedPage, Shape}, submit::{Head, Refusal},
+    Applied,
+    ChangeEvent,
+    ChangePage,
+    Described,
+    Feed,
+    ReadAt,
+    Rejection,
+    Version,
+    changes::{ChangeAction, ChangeGroup, RowChange},
+    query::{Answer, FusedHit, Group, RankedPage, Shape},
+    submit::{Head, Refusal},
 };
+use rtdb_schema::model::F64;
 use crate::{Change, ClientDecision, Decision, Expected, ReadAnswer, Receipt};
 
 /// Disjoint vector scopes keep the same retry ordinal in different vectors independent.

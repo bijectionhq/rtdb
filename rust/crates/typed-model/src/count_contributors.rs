@@ -9,7 +9,7 @@ use rtdb_index::{projection::VersionId, read_token::{AnswerReadToken, TokenPaylo
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Row, Value};
+use rtdb_schema::model::{Row, Value};
 use rtdb_budget::admission::Admission;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -59,7 +59,7 @@ pub struct Contributor {
     pub place: Vec<u8>,
     pub label: Option<Vec<u8>>,
     pub units: BTreeSet<Vec<u8>>,
-    pub valid: crate::model::ValidTime,
+    pub valid: rtdb_schema::model::ValidTime,
     pub columns: BTreeMap<String, Value>,
     /// Only a retained committed input can authorize strict occurrence reuse.
     pub occurrence: Option<Occurrence>,
@@ -99,11 +99,11 @@ pub fn open<B: AsRef<[u8]>>(frames: &[B], next: Option<Position>) -> Result<Page
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::ValidTime;
+    use rtdb_schema::model::ValidTime;
 
     fn row(place: &[u8], id: &[u8], from: i64) -> Row {
         Row {
-            key: crate::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() }, units: BTreeSet::new(),
+            key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() }, units: BTreeSet::new(),
             valid: ValidTime::new(from, None).unwrap(), expires: None, columns: BTreeMap::new(),
         }
     }
@@ -177,7 +177,7 @@ mod tests {
     }
 
     fn every_value() -> BTreeMap<String, Value> {
-        use crate::model::{F32, F64};
+        use rtdb_schema::model::{F32, F64};
         let nested = BTreeMap::from([("text".into(), Value::Utf8("inner".into())), ("flag".into(), Value::Bool(true))]);
         [
             Value::Null, Value::Bool(false), Value::Int64(i64::MIN), Value::Float64(F64(-0.0)), Value::Timestamp(-1),

@@ -19,7 +19,8 @@ use rtdb_adapter_api::{
     typed,
 };
 use rtdb_client_api::filter::byte_match::same_bytes;
-use rtdb_client_api::{interest::{ChangeProjection, Selection}, model::{Defined, TableName}, query::{Answer, Query}};
+use rtdb_client_api::{interest::{ChangeProjection, Selection}, query::{Answer, Query}};
+use rtdb_schema::model::{Defined, TableName};
 use rtdb_client_api::DatabaseId;
 use rtdb_value::timestamp::Timestamp;
 use tokio_stream::wrappers::ReceiverStream;
@@ -360,8 +361,8 @@ fn contributors(page: rtdb_typed_model::count_contributors::Page) -> rtdb_confor
     rtdb_conformance::ContributorPage {
         more: page.next.is_some(),
         rows: page.contributors.into_iter().map(|item| {
-            let row = rtdb_client_api::model::Row {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: item.place, suffix: item.id }, units: item.units, valid: item.valid, columns: item.columns, expires: None,
+            let row = rtdb_schema::model::Row {
+                key: rtdb_schema::model::PrimaryKey { prefix: item.place, suffix: item.id }, units: item.units, valid: item.valid, columns: item.columns, expires: None,
             };
             (row, item.occurrence.map(|occurrence| occurrence.position))
         }).collect(),

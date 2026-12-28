@@ -1,6 +1,6 @@
 //! The shared codec between `rtdb.v1.tables` and the portable typed data plane.
 
-use rtdb_typed_model::model::ColumnRules;
+use rtdb_schema::model::ColumnRules;
 use rtdb_typed_model::interest::{ChangeProjection, Selection};
 use rtdb_typed_model::filter::{
     IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector,
@@ -17,9 +17,9 @@ use bytes::Bytes;
 use prost::Message;
 use rtdb_typed_model::{
     filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect},
-    model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, Row, TableDef, TableName, ValidTime, Value},
     query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, SpatialRelation, Staged, FuseComponent, FuseRank, JoinLeft, JoinRight, MAX_FUSE_COMPONENTS, VectorServed},
 };
+use rtdb_schema::model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, Row, TableDef, TableName, ValidTime, Value};
 use {rtdb_storage_encoding::{coord::{Cut, Version}, id::Iid}, rtdb_value::error::{ConflictKind, Kind}, rtdb_domain::scope::ScopeTagColumn};
 use rtdb_storage_encoding::reach::limit_of;
 use rtdb_wire::status::Status;
@@ -392,10 +392,10 @@ fn check_index_options(index: &proto::IndexDef, kind: &proto::index_def::Kind) -
     }
 }
 
-fn decode_total_policies(on_expire: Option<i32>, overflow: Option<i32>) -> Result<(rtdb_typed_model::model::OnExpire, Overflow), Status> {
+fn decode_total_policies(on_expire: Option<i32>, overflow: Option<i32>) -> Result<(rtdb_schema::model::OnExpire, Overflow), Status> {
     let on_expire = match proto::index_def::total::OnExpire::try_from(present("total.on_expire", on_expire).map_err(field_refused)?) {
-        Ok(proto::index_def::total::OnExpire::Drop) => rtdb_typed_model::model::OnExpire::Drop,
-        Ok(proto::index_def::total::OnExpire::Fold) => rtdb_typed_model::model::OnExpire::Fold,
+        Ok(proto::index_def::total::OnExpire::Drop) => rtdb_schema::model::OnExpire::Drop,
+        Ok(proto::index_def::total::OnExpire::Fold) => rtdb_schema::model::OnExpire::Fold,
         Err(_unknown) => return Err(invalid("a total requires a recognized expiry policy")),
     };
     let overflow = match proto::Overflow::try_from(present("total.overflow", overflow).map_err(field_refused)?) {
@@ -414,7 +414,7 @@ fn decode_total_index_kind(total: &proto::index_def::Total) -> Result<IndexKind,
         keeps_erased: present("total.keeps_erased", keeps_erased).map_err(field_refused)?,
         bound: limit_of("total.limit", bound).map_err(field_refused)?.map(|bound| {
             let max = present("total.bound.max", bound.max).map_err(field_refused)?;
-            Ok::<_, Status>(rtdb_typed_model::model::TotalBound::new(bound.sum.clone(), max, bound.scope.clone()))
+            Ok::<_, Status>(rtdb_schema::model::TotalBound::new(bound.sum.clone(), max, bound.scope.clone()))
         }).transpose()?,
         on_expire, overflow,
     })
@@ -475,7 +475,7 @@ pub fn definition_to_wire(def: &TableDef, visibility: Option<&str>) -> proto::Ta
 
 fn encode_total_index_kind(
     group_by: &[String], sums: &[String], keeps_erased: bool, overflow: Overflow,
-    on_expire: rtdb_typed_model::model::OnExpire, bound: Option<&rtdb_typed_model::model::TotalBound>,
+    on_expire: rtdb_schema::model::OnExpire, bound: Option<&rtdb_schema::model::TotalBound>,
 ) -> proto::index_def::Kind {
     use proto::index_def::{total::Limit, Kind, Total};
     Kind::Total(Total {
@@ -487,8 +487,8 @@ fn encode_total_index_kind(
             }),
         }),
         on_expire: Some(match on_expire {
-            rtdb_typed_model::model::OnExpire::Drop => proto::index_def::total::OnExpire::Drop,
-            rtdb_typed_model::model::OnExpire::Fold => proto::index_def::total::OnExpire::Fold,
+            rtdb_schema::model::OnExpire::Drop => proto::index_def::total::OnExpire::Drop,
+            rtdb_schema::model::OnExpire::Fold => proto::index_def::total::OnExpire::Fold,
         } as i32),
         overflow: Some(match overflow {
             Overflow::Refuse => proto::Overflow::Refuse,
@@ -817,7 +817,7 @@ fn decoded_query_staged_edits(decoded: &DecodedQuery) -> usize {
 }
 
 pub fn queries(queries: &[proto::Query]) -> Result<Vec<DecodedQuery>, Status> {
-    if !step::queries_within_limit(queries.len(), MAX_QUERIES) {
+    if !step::queries_within_limit(queries.len(), crate::MAX_QUERIES) {
         return Err(invalid("too many typed queries"));
     }
     let (legacy_edits, bytes) = queries.iter().flat_map(query_staged_parts).fold((0usize, 0usize), |(edits, bytes), staged| {
@@ -1259,8 +1259,8 @@ fn nearness(near: Option<&proto::query::vector::Nearness>) -> Result<Option<Near
     })
 }
 
-pub fn primary_key(bytes: &[u8]) -> Result<rtdb_typed_model::model::PrimaryKey, Status> {
-    rtdb_typed_model::model::PrimaryKey::decode(bytes).ok_or_else(|| invalid("invalid primary key"))
+pub fn primary_key(bytes: &[u8]) -> Result<rtdb_schema::model::PrimaryKey, Status> {
+    rtdb_schema::model::PrimaryKey::decode(bytes).ok_or_else(|| invalid("invalid primary key"))
 }
 
 pub fn ranked_cursor(cursor: &proto::RankedCursor) -> Result<RankedCursor, Status> {
@@ -1552,7 +1552,7 @@ mod tests {
         use arrow_array::{ArrayRef, BinaryArray, BooleanArray, ListArray, RecordBatch, StringArray};
         use rtdb_arrow_ipc::{CompressionType, MetadataVersion, writer::{IpcWriteOptions, StreamWriter}};
         use arrow_schema::{DataType, Field, Schema};
-        use rtdb_typed_model::model::{ID, UNITS};
+        use rtdb_schema::model::{ID, UNITS};
         use std::sync::Arc;
 
         let batch = |more: Vec<(Field, ArrayRef)>| {
@@ -1741,7 +1741,7 @@ mod tests {
             ranking: [3; 32],
             position: RankedPosition {
                 table: None,
-                score: F64(0.75), cell: 5, key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() },
+                score: F64(0.75), cell: 5, key: rtdb_schema::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() },
                 version: rtdb_storage_encoding::coord::Version(20), ordinal: 7, valid_from: -10,
             },
         };
@@ -1871,7 +1871,7 @@ pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {
 pub fn change_projection(selection: &proto::Selection) -> Result<ChangeProjection, Status> {
     let valid_cols = selection.columns.as_ref().is_some_and(|cols| {
         cols.names.is_sorted_by(|before, after| before < after)
-            && cols.names.iter().all(|name| rtdb_typed_model::model::declared_column(name))
+            && cols.names.iter().all(|name| rtdb_schema::model::declared_column(name))
     });
     match step::change_projection_kind(selection.ids_only, selection.columns.is_some(), valid_cols) {
         step::ChangeProjectionKind::Full => Ok(ChangeProjection::Full),
@@ -1943,7 +1943,8 @@ pub use submit_refusal::{recorded_refusal_class, submit_cut_to_wire, submit_refu
 
 pub fn instant_edit(wire: &proto::InstantSeriesEdit) -> Result<rtdb_typed_model::instant::Edit, Status> {
     use proto::instant_series_edit::Op as Wire;
-    use rtdb_typed_model::instant::{Edit, Op, Sample};
+    use rtdb_schema::instant::Sample;
+    use rtdb_typed_model::instant::{Edit, Op};
     let op = match wire.op.as_ref().ok_or_else(|| invalid("missing series operation"))? {
         Wire::Put(row) => {
             let units = row.units.iter().map(|unit| unit.to_vec()).collect::<std::collections::BTreeSet<_>>();

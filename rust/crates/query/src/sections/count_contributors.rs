@@ -1,15 +1,17 @@
 //! Redeems the admitted occurrences of a held Count under the ordinary typed read capture.
 
+use rtdb_storage_encoding::primary_order::primary_cmp;
 use crate::sections::index_seek as seek;
 use rtdb_typed_model::{
     count_contributors::{
         count_contributors_step as step, cursor, row::Projected, Contributor, Occurrence, PAGE_BYTES, PAGE_OCCURRENCES,
         Page, Position, Request,
     },
-    filter::WitnessSelection, model::{Defined, Row, Value},
+    filter::WitnessSelection,
     query::{AggregateFragment, Answer, Query, SectionCursor, SectionPosition, Shape},
-    read::{primary_cmp, AdapterOrigin, TypedAnswer},
+    read::{AdapterOrigin, TypedAnswer},
 };
+use rtdb_schema::model::{Defined, Row, Value};
 
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize};
 
@@ -319,12 +321,13 @@ fn in_fragment(row: &Row, order: Option<&[String]>, lower: Option<&[u8]>, upper:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::{count_contributors::{Contributor, Occurrence, PAGE_BYTES, Page}, model::ValidTime};
+    use rtdb_typed_model::count_contributors::{Contributor, Occurrence, PAGE_BYTES, Page};
+    use rtdb_schema::model::ValidTime;
     use rtdb_storage_encoding::row_key::row_key;
 
     fn row(place: &[u8], id: &[u8], from: i64) -> Row {
         Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() }, units: BTreeSet::new(),
+            key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() }, units: BTreeSet::new(),
             valid: ValidTime::new(from, None).unwrap(), expires: None, columns: BTreeMap::new(),
         }
     }
@@ -334,7 +337,7 @@ mod tests {
     }
 
     fn every_value() -> BTreeMap<String, Value> {
-        use rtdb_typed_model::model::{F32, F64};
+        use rtdb_schema::model::{F32, F64};
         let nested = BTreeMap::from([("text".into(), Value::Utf8("inner".into())), ("flag".into(), Value::Bool(true))]);
         [
             Value::Null, Value::Bool(false), Value::Int64(i64::MIN), Value::Float64(F64(-0.0)), Value::Timestamp(-1),

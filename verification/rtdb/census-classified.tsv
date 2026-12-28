@@ -36565,78 +36565,78 @@ rust/crates/typed-model/src/maintained.rs	fmt	shell	group admission and publicat
 rust/crates/typed-model/src/maintained.rs	live_cell	shell	accumulator variant dispatch over checked numeric and bag operations
 rust/crates/typed-model/src/maintained.rs	shown	shell	Uses unscaled_at and Value::decimal to narrow the exact total at the group scale.
 rust/crates/typed-model/src/maintained/coverage.rs	patch_counts	shell	Requires complete evidence, applies count_patch edits to a private map and passes the observation of that map to install_patch.
-rust/crates/typed-model/src/model.rs	activated_definition	shell	Apply staged indexes at their declared ordinals and validate the resulting definition.
-rust/crates/typed-model/src/model.rs	activation	shell	Encode the staged index with its table and bind its activation stamp to those bytes.
-rust/crates/typed-model/src/model.rs	admits	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	admits_decimal	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	admitted_row_units	shell	Pass the distinct unit count from the row set to model_step::row_unit_count_valid.
-rust/crates/typed-model/src/model.rs	bound	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	canonical_geometry	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	charged_bytes	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	check_added_columns	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	check_evolution_header	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	check_evolved_bounds	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	check_kept_column	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	check_row_column	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	check_row_identity	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	check_row_times	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	column	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	column_fits	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	column_fits_dyn	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	conforms	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	declared_column	shell	Passes the full byte count, ordinary and underscore-stripped identifier checks and storage reservation to model_step::column_name_admitted.
-rust/crates/typed-model/src/model.rs	digest	shell	hashes the encoded definition behind its domain
-rust/crates/typed-model/src/model.rs	direction	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	distinct_names	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	evolution	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	evolves_to	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	fields	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	fits	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	fits_compound	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	fits_scalar	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	fits_struct	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	fits_struct_field	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	fresh	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	fresh_at	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	from	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	has_instant_column	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	has_stored_label_key	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	held_bytes	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	holds	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	image_bytes	shell	model_w41_step::row_bytes sums the parts; folds the bytes of the units
-rust/crates/typed-model/src/model.rs	index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	instant_series	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	is_spatial_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	is_summable_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	is_utf8_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	is_vector_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	kept_bounds	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	kept_column_verdict	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	live_staged	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	ordered	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	ordered_columns_fit	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	plain_components	shell	Collects the inner f32 of each F32 component into a Cow in input order.
-rust/crates/typed-model/src/model.rs	predates	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	primary_address	shell	Encodes each component into the buffer selected by primary_part_step and checks both sizes after primary_suffix_step.
-rust/crates/typed-model/src/model.rs	readable_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	scope_label	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	seeded	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	shows_rows_as	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	total_index_columns_fit	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	try_from	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	undirected	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	valid	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	valid_struct_fields	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	valid_time	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	validate	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	validate_column_types	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	validate_columns_and_names	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	validate_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	validate_instant_series	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	validate_primary_key	shell	Passes partition and key shape to primary_shape_step and distinctness and declared type facts to primary_column_step.
-rust/crates/typed-model/src/model.rs	validate_secondary_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	validate_total_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	validate_vector_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	activated_definition	shell	Apply staged indexes at their declared ordinals and validate the resulting definition.
+rust/crates/schema/src/model.rs	activation	shell	Encode the staged index with its table and bind its activation stamp to those bytes.
+rust/crates/schema/src/model.rs	admits	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	admits_decimal	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	admitted_row_units	shell	Pass the distinct unit count from the row set to model_step::row_unit_count_valid.
+rust/crates/schema/src/model.rs	bound	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	canonical_geometry	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	charged_bytes	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	check_added_columns	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	check_evolution_header	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	check_evolved_bounds	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	check_kept_column	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	check_row_column	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	check_row_identity	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	check_row_times	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	column	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	column_fits	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	column_fits_dyn	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	conforms	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	declared_column	shell	Passes the full byte count, ordinary and underscore-stripped identifier checks and storage reservation to model_step::column_name_admitted.
+rust/crates/schema/src/model.rs	digest	shell	hashes the encoded definition behind its domain
+rust/crates/schema/src/model.rs	direction	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	distinct_names	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	evolution	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	evolves_to	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	fields	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	fits	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	fits_compound	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	fits_scalar	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	fits_struct	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	fits_struct_field	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	fresh	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	fresh_at	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	from	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	has_instant_column	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	has_stored_label_key	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	held_bytes	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	holds	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	image_bytes	shell	model_w41_step::row_bytes sums the parts; folds the bytes of the units
+rust/crates/schema/src/model.rs	index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	instant_series	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	is_spatial_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	is_summable_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	is_utf8_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	is_vector_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	kept_bounds	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	kept_column_verdict	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	live_staged	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	ordered	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	ordered_columns_fit	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	plain_components	shell	Collects the inner f32 of each F32 component into a Cow in input order.
+rust/crates/schema/src/model.rs	predates	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	primary_address	shell	Encodes each component into the buffer selected by primary_part_step and checks both sizes after primary_suffix_step.
+rust/crates/schema/src/model.rs	readable_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	scope_label	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	seeded	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	shows_rows_as	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	total_index_columns_fit	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	try_from	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	undirected	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	valid	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	valid_struct_fields	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	valid_time	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	validate	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	validate_column_types	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	validate_columns_and_names	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	validate_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	validate_instant_series	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	validate_primary_key	shell	Passes partition and key shape to primary_shape_step and distinctness and declared type facts to primary_column_step.
+rust/crates/schema/src/model.rs	validate_secondary_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	validate_total_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	validate_vector_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/owner_counter.rs	terms	shell	Projects a counter outcome to its delay and attempt or the byte length of its cause.
 rust/crates/typed-model/src/owner_counter.rs	valid	shell	Passes key, add or settlement fields and the configured width limit to counter admission.
 rust/crates/typed-model/src/owner_counter.rs	waits_within_bound	shell	Projects outcome terms and the current delay ceiling into wait_allowed.

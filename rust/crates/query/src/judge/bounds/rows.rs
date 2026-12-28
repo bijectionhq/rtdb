@@ -1,7 +1,7 @@
 //! The stored row a bound counts at the commit's instant, what it adds, and which group it lies in.
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_model::model::Value;
+use rtdb_schema::model::Value;
 use std::collections::BTreeMap;
 
 #[cfg(verus_keep_ghost)]

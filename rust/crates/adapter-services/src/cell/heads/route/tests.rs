@@ -356,16 +356,16 @@ async fn private_restore_retry() {
         log: log.clone(), writer: writer.unwrap(), version: hot.version, root: birth, tail: Vec::new(),
     }).await.unwrap();
     let scope_epoch = database.adapter_writer().await.unwrap().epoch;
-    let table = rtdb_typed_model::model::TableName::new("app", "rows").unwrap();
+    let table = rtdb_schema::model::TableName::new("app", "rows").unwrap();
     let order = |key: u8, mutation| rtdb_typed_model::submit::Submit {
         blinding: None,
         database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(db.into_bytes())).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(), guards: Vec::new(), ops: vec![mutation], within: None,
     };
-    let define = rtdb_typed_model::submit::Mutation::Define(rtdb_typed_model::model::TableDef {
+    let define = rtdb_typed_model::submit::Mutation::Define(rtdb_schema::model::TableDef {
         table: table.clone(),
-        columns: vec![rtdb_typed_model::model::ColumnDef {
-            name: "v".to_owned(), ty: rtdb_typed_model::model::ColumnType::Utf8, nullable: true, backfill: None,
+        columns: vec![rtdb_schema::model::ColumnDef {
+            name: "v".to_owned(), ty: rtdb_schema::model::ColumnType::Utf8, nullable: true, backfill: None,
         }],
         indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     });
@@ -377,9 +377,9 @@ async fn private_restore_retry() {
     let put = rtdb_typed_model::submit::Mutation::Put {
         table,
         row: rtdb_typed_model::submit::PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"public".to_vec(), suffix: b"k".to_vec() }, units: Default::default(),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"public".to_vec(), suffix: b"k".to_vec() }, units: Default::default(),
             valid_from: None, valid_to: None, expires: None,
-            columns: [("v".to_owned(), rtdb_typed_model::submit::Term::Value(rtdb_typed_model::model::Value::Utf8("undone".to_owned())))].into(),
+            columns: [("v".to_owned(), rtdb_typed_model::submit::Term::Value(rtdb_schema::model::Value::Utf8("undone".to_owned())))].into(),
         },
     };
     let (undone, _) = database.adapter_submit(scope_epoch, [1; 32], order(2, put),

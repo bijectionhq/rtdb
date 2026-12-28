@@ -205,13 +205,13 @@ pub(super) fn open_start(headers: &[EventHeader], from: i64, to: i64) -> Option<
 /// The valid times of headers, newest first. An erase defines every instant.
 pub(super) fn by_valid(headers: &[EventHeader]) -> rtdb_typed_model::changes::ScannedVersions {
     headers.iter().map(|header| {
-        if header.op == EventOp::Erase { rtdb_typed_model::model::ValidTime::ALWAYS } else { valid_time(header.valid_time) }
+        if header.op == EventOp::Erase { rtdb_schema::model::ValidTime::ALWAYS } else { valid_time(header.valid_time) }
     }).collect()
 }
 
 /// A stored interval as the typed model spells it.
-fn valid_time(valid: Interval) -> rtdb_typed_model::model::ValidTime {
-    rtdb_typed_model::model::ValidTime::stored(valid.lower().0, valid.upper().0)
+fn valid_time(valid: Interval) -> rtdb_schema::model::ValidTime {
+    rtdb_schema::model::ValidTime::stored(valid.lower().0, valid.upper().0)
 }
 
 #[cfg(test)]

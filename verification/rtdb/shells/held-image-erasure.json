@@ -89,7 +89,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/model.rs"
+        "rust/crates/schema/src/model.rs"
       ],
       "require": {
         "row identity checks both the distinct unit count and each opaque key length": "(?s)let units_ok = admitted_row_units\\(&self\\.units\\)\\s*&& self\\.units\\.iter\\(\\)\\.all\\(\\|unit\\| model_step::row_unit_len_valid\\(unit\\.len\\(\\)\\)\\);\\s*if !keys_ok \\|\\| !units_ok \\{\\s*return Err\\(format!.*?pub fn admitted_row_units\\(units: &BTreeSet<Vec<u8>>\\) -> bool \\{\\s*model_step::row_unit_count_valid\\(units\\.len\\(\\)\\)\\s*\\}"

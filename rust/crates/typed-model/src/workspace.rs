@@ -1,7 +1,7 @@
 //! Memory accounting for typed rows and the operators that hold them.
 use std::collections::BTreeMap;
 use rtdb_value::error::Result;
-use crate::model::Value;
+use rtdb_schema::model::Value;
 
 pub use rtdb_budget::{admission::Admission, workspace::{
     Account, Hold, HoldAdmission, OPERATOR_STATE_BYTES, RetainedBudget, RetainedEntry, Workspace,

@@ -129,14 +129,13 @@ impl Footprint {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use rtdb_typed_model::{
-        filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{TableName, Value}, submit::EraseScope,
-    };
+    use rtdb_typed_model::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, submit::EraseScope};
+    use rtdb_schema::model::{TableName, Value};
 
     use super::*;
 
     pub(crate) fn delete(table: &str, id: u8) -> Mutation {
-        Mutation::Delete { table: TableName::new("app", table).unwrap(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] }, units: BTreeSet::new() }
+        Mutation::Delete { table: TableName::new("app", table).unwrap(), key: rtdb_schema::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] }, units: BTreeSet::new() }
     }
 
     pub(crate) fn request(guards: Vec<Guard>, ops: Vec<Mutation>) -> Submit {

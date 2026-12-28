@@ -1,7 +1,7 @@
 //! The canonical bytes of a bound's scope group: equal bytes exactly for equal typed tuples.
 #![allow(unexpected_cfgs)]
 
-use crate::model::{F64, Value};
+use rtdb_schema::model::{F64, Value};
 use rtdb_value::float_bits;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::big_endian;
@@ -317,7 +317,7 @@ pub(crate) fn bytes<B: Fn(&F64) -> u64>(values: &[Value], bits: &B) -> Option<Ve
     Some(encode(&parts))
 }
 
-/// The types [`crate::model::ColumnRules::ordered`] admits, and null.
+/// The types [`rtdb_schema::model::ColumnRules::ordered`] admits, and null.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|value: &F64| #[trigger] bits.requires((value,)),
     ensures

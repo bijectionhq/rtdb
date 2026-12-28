@@ -7,9 +7,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_model::{
-    filter::{meaning::{any_null, is_null}, Column, Compare, Filter}, model::Value, seek::term::negated,
-};
+use rtdb_typed_model::{filter::{meaning::{any_null, is_null}, Column, Compare, Filter}, seek::term::negated};
+use rtdb_schema::model::Value;
 use super::kernels::{self, Mask, Page, Result};
 
 #[cfg(all(verus_keep_ghost, typed_area))]

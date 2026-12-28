@@ -1,5 +1,10 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_schema;
+extern crate self as rtdb_storage_encoding;
+#[path = "../../../rust/crates/schema/src/expiry.rs"]
+mod row_expiry;
+
 extern crate self as rtdb_value;
 
 extern crate self as rtdb_scalar;
@@ -11,7 +16,7 @@ mod lex;
 mod expiry;
 #[path = "../../../rust/crates/domain/src/liveness.rs"]
 mod liveness;
-#[path = "../../../rust/crates/typed-model/src/primary_order.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/primary_order.rs"]
 mod primary_order;
 #[path = "../../../rust/crates/typed-model/src/count_contributors/cursor.rs"]
 mod cursor;

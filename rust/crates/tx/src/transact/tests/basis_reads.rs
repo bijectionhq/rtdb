@@ -4,11 +4,12 @@
 use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
 use rtdb_typed_model::{
     filter::{Column, Compare, Filter, Predicate, ValidSelect, WitnessSelection},
-    model::{ColumnDef, ColumnType, TableDef, TableName, Value as Typed}, query::{Answer, Query, Shape},
+    query::{Answer, Query, Shape},
     read::TypedAnswer,
     submit::{AtomicAdd, EraseScope, Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term},
     summary_witness::SummaryWitness,
 };
+use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value as Typed};
 use rtdb_query::sections::query_witness::QueryReplay;
 use rtdb_index_witness::witness::WitnessEvidence;
 
@@ -20,7 +21,7 @@ fn table() -> TableName { TableName::new("app", "hot").unwrap() }
 
 fn put(note: i64, expires: Option<i64>) -> Mutation {
     Mutation::Put { table: table(), row: PutRow {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: ID.to_vec() }, units: Default::default(), valid_from: None, valid_to: None,
+        key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: ID.to_vec() }, units: Default::default(), valid_from: None, valid_to: None,
         columns: [("note".into(), Term::Value(Typed::Int64(note)))].into(), expires: expires.map(Instant::At),
 
     } }
@@ -28,19 +29,19 @@ fn put(note: i64, expires: Option<i64>) -> Mutation {
 
 fn add() -> Mutation {
     Mutation::AtomicAdd(AtomicAdd {
-        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: ID.to_vec() }, column: "note".into(), delta: 1, min: Some(0), max: None,
+        table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: ID.to_vec() }, column: "note".into(), delta: 1, min: Some(0), max: None,
 
     })
 }
 
 fn delete() -> Mutation {
-    Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: ID.to_vec() }, units: Default::default() }
+    Mutation::Delete { table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: ID.to_vec() }, units: Default::default() }
 }
 
 /// A put of another row, so that only the guard reads the first one.
 fn put_beside() -> Mutation {
     Mutation::Put { table: table(), row: PutRow {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![2] }, units: Default::default(), valid_from: None, valid_to: None,
+        key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![2] }, units: Default::default(), valid_from: None, valid_to: None,
         columns: Default::default(), expires: None,
     } }
 }

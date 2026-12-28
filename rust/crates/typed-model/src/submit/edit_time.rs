@@ -7,7 +7,7 @@ use rtdb_value::timestamp::Timestamp;
 use super::instant::Instant;
 #[cfg(verus_keep_ghost)]
 use super::instant::resolved;
-use crate::model::ValidTime;
+use rtdb_schema::model::ValidTime;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::valid_time::{holds, made, meets};
 #[cfg(verus_keep_ghost)]

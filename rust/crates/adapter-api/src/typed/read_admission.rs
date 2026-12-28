@@ -3,10 +3,8 @@
 //! decode Arrow in place or materialize the typed rows with the same contract.
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_typed_model::{
-    filter::Predicate, model::{IndexKind, TableDef, TableName}, query::{FuseComponent, FuseRank, Query, Shape},
-    query_witness::recordable_page,
-};
+use rtdb_typed_model::{filter::Predicate, query::{FuseComponent, FuseRank, Query, Shape}, query_witness::recordable_page};
+use rtdb_schema::model::{IndexKind, TableDef, TableName};
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut};
 use rtdb_wire::status::Status;
 

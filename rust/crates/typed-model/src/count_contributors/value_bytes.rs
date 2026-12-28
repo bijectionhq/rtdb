@@ -19,7 +19,7 @@ use {rtdb_scalar::lex, rtdb_scalar::{signed_bytes, text_order::{texts_are_ordere
 use vstd::{prelude::*, std_specs::btree::*, utf8::{encode_utf8, encode_utf8_decode_utf8}};
 
 use super::frame::Frame;
-use crate::model::{F32, Value};
+use rtdb_schema::model::{F32, Value};
 
 #[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
 pub const NULL: u8 = 0;
@@ -1202,7 +1202,7 @@ fn put_fields(frame: &mut Frame, fields: &BTreeMap<String, Value>, nesting: usiz
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{F32, F64};
+    use rtdb_schema::model::{F32, F64};
 
     /// The order of values is derived, and no proof reads it. So this compares it with the bytes.
     #[test]

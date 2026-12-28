@@ -13,6 +13,7 @@ verify = true
 # The gRPC clients, and the statuses of gRPC as the refusals of the codecs. Every crate that serves or calls the adapter takes it.
 grpc = ["dep:futures", "dep:http-body", "dep:tonic", "dep:tonic-prost", "rtdb-wire/grpc"]
 verus = [
+    "rtdb-schema/verus",
     "grpc",
     "rtdb-budget/verus",
     "rtdb-columnar/verus",
@@ -30,6 +31,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-schema.workspace = true
 futures = { workspace = true, optional = true }
 rtdb-domain.workspace = true
 rtdb-frame-evidence.workspace = true

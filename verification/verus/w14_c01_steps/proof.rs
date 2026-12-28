@@ -1,5 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_schema;
+#[path = "../../../rust/crates/schema/src/vector.rs"]
+mod vector;
+
 #[path = "../../../rust/crates/history/src/history_pin_bound_step.rs"]
 mod history_pin_bound_step;
 #[path = "../../../rust/crates/eval/src/program_step.rs"]

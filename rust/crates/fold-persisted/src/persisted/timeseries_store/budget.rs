@@ -172,7 +172,7 @@ fn value_pages_cost_references_and_replay_preserves_the_charge() -> Result<()> {
         label: vec![1], units: Default::default(), value: vec![3; crate::catalog::SeriesPages::WIDTH + 1] };
     let size = row.value.len() as u64;
     assert_eq!(sample_bytes(&row, size) - sample_bytes(&row, size - 1), 5 * 96);
-    let table = rtdb_typed_model::model::TableName::new("app", "samples").unwrap();
+    let table = rtdb_schema::model::TableName::new("app", "samples").unwrap();
     let mut manifest = InstantSeriesManifest::new();
     let edit = Edit { table: table.clone(), place: vec![1], series_id: vec![2], key_payload: vec![],
         label: row.label.clone(), op: Op::Put(row) };
@@ -198,7 +198,7 @@ mod tests {
 
     fn put(id: u8) -> Edit {
         Edit {
-            table: rtdb_typed_model::model::TableName::new("app", "samples").unwrap(),
+            table: rtdb_schema::model::TableName::new("app", "samples").unwrap(),
             place: vec![1], series_id: vec![id], key_payload: vec![], label: vec![1],
             op: Op::Put(Sample {
                 at_micros: i64::from(id), accepted_micros: Some(i64::from(id)), expires_micros: None,

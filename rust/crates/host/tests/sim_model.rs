@@ -3271,10 +3271,8 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
 
 #[test]
 fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts() {
-    use rtdb_typed_model::{
-        filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue},
-        submit::{self as adapter, Evidence, Guard, Refusal, Term},
-    };
+    use rtdb_typed_model::{filter::{Predicate, ValidSelect}, submit::{self as adapter, Evidence, Guard, Refusal, Term}};
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
     use rtdb_domain::scope::DecisionScope;
 
     for seed in 1..=6u64 {
@@ -3363,7 +3361,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                 let put = adapter::Mutation::Put {
                     table: table.clone(),
                     row: adapter::PutRow {
-                        key: rtdb_typed_model::model::PrimaryKey { prefix: place.clone(), suffix: place.clone() },
+                        key: rtdb_schema::model::PrimaryKey { prefix: place.clone(), suffix: place.clone() },
                         units: Default::default(),
                         valid_from: None,
                         valid_to: None,
@@ -3394,7 +3392,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                 let put = adapter::Mutation::Put {
                     table: table.clone(),
                     row: adapter::PutRow {
-                        key: rtdb_typed_model::model::PrimaryKey { prefix: mutated_place.clone(), suffix: mutated_place.clone() },
+                        key: rtdb_schema::model::PrimaryKey { prefix: mutated_place.clone(), suffix: mutated_place.clone() },
                         units: Default::default(),
                         valid_from: None,
                         valid_to: None,

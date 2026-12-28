@@ -18,9 +18,9 @@ use crate::{
     query::{self, AggregateFragment, Answer, JoinCursor, JoinLeft, MeasureFragment, RankedCursor, RankedPage, RankedPageMeta, ReadFootprint},
 };
 #[cfg(feature = "arrow")]
-use crate::{
-    model::{ID, Row, TableDef, UNITS}, submit::columnar::{arrow_value_at, row_units}, workspace,
-};
+use rtdb_schema::model::{ID, Row, TableDef, UNITS};
+#[cfg(feature = "arrow")]
+use crate::{submit::columnar::{arrow_value_at, row_units}, workspace};
 
 impl AnswerCharge {
     pub fn ordered(&mut self, resume: Option<&Keyset>) {
@@ -195,7 +195,7 @@ impl TypedAnswer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{TableName, Value};
+    use rtdb_schema::model::{TableName, Value};
 
     fn footprint<D>(derived: D) -> ReadFootprint<D> {
         ReadFootprint {

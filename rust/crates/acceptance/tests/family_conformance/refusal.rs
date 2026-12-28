@@ -1,5 +1,6 @@
 use rtdb_adapter_api::{typed, v1::tables};
-use rtdb_client_api::{model::{TableName, Value}, submit::{Capacity, Head, Refusal, WindowSide}};
+use rtdb_schema::model::{TableName, Value};
+use rtdb_client_api::submit::{Capacity, Head, Refusal, WindowSide};
 use rtdb_storage_encoding::coord::{DatabaseId, LogCut, LogId, Version};
 use rtdb_value::timestamp::Timestamp;
 

@@ -512,7 +512,7 @@ mod tests {
     #[tokio::test]
     async fn a_read_over_a_suffix_takes_the_definitions_that_no_root_holds_yet() -> Result<()> {
         use crate::{meta::BranchTable, typed_definition::{DEFINITION_CELL, definition_id, definitions, encode_definition}};
-        use rtdb_typed_model::model::{ColumnDef, ColumnType, Defined, TableDef, TableName, Value as Typed};
+        use rtdb_schema::model::{ColumnDef, ColumnType, Defined, TableDef, TableName, Value as Typed};
         use rtdb_storage_encoding::{ordered::StructFields, value::Value};
 
         let (head, storage) = empty_head();

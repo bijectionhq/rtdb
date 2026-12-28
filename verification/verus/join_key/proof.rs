@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_schema;
+
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as rtdb_typed_model;
@@ -39,7 +41,7 @@ pub mod index_key {
     pub use crate::order::compare_scalars;
 }
 
-/// The declarations of `rtdb_typed_model::model` that these files read. Their matches name every variant, so they compile against
+/// The declarations of `rtdb_schema::model` that these files read. Their matches name every variant, so they compile against
 /// this declaration and the crate's. A float is its bits here, and `order_key` is the function that the crate calls.
 pub mod model {
     use vstd::prelude::*;
@@ -97,7 +99,7 @@ pub mod model {
     pub use crate::index_value;
 }
 
-#[path = "../../../rust/crates/typed-model/src/model/index_value.rs"]
+#[path = "../../../rust/crates/schema/src/model/index_value.rs"]
 pub mod index_value;
 
 pub mod filter {

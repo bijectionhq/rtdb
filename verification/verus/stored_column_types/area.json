@@ -2,7 +2,7 @@
   "summary": "The type of a declared column in a stored submission, down to the types within it. One table says what a stored type means. The writer writes what means the type that it was given, and the reader answers with a type that the stored one means. It refuses only what means no type that a column may have, and it never refuses a type whose decimals have 1 to 38 digits.",
   "caller_sources": [
     "rust/crates/tx/src/family/typed.rs",
-    "rust/crates/typed-model/src/model.rs"
+    "rust/crates/schema/src/model.rs"
   ],
   "flags": [
     "--cfg",

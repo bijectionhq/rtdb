@@ -25,6 +25,7 @@ logkeeper-testkit.workspace = true
 rtdb-domain.workspace = true
 rtdb-storage-encoding.workspace = true
 futures.workspace = true
+rtdb-schema.workspace = true
 rtdb-conformance = { path = "../conformance" }
 
 [lints]

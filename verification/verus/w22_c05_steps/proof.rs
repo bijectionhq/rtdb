@@ -1,5 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_schema;
+#[path = "../../../rust/crates/schema/src/vector.rs"]
+mod vector;
+
 #[path = "../../../rust/crates/typed-model/src/query/answer_admission.rs"]
 mod admission;
 #[path = "../../../rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs"]

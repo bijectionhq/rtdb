@@ -3,7 +3,8 @@
 
 use std::{borrow::{Borrow, Cow}, cmp::Ordering, collections::BTreeMap, sync::OnceLock};
 
-use crate::{model::{Row, Value}, query::{SpatialArea, SpatialRowScorer, tuple_expr::compare_values}};
+use rtdb_schema::model::{Row, Value};
+use crate::query::{SpatialArea, SpatialRowScorer, tuple_expr::compare_values};
 use super::{Filter, Predicate, meaning};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -128,7 +129,8 @@ impl Cell for Scored<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{filter::{Column, ValidSelect}, model::{F64, TableName, ValidTime}};
+    use crate::filter::{Column, ValidSelect};
+    use rtdb_schema::model::{F64, TableName, ValidTime};
 
     #[test]
     fn a_true_disjunct_cannot_publish_a_row_after_a_spatial_refusal() {
@@ -141,7 +143,7 @@ mod tests {
             ])),
         };
         let row = Row {
-            key: crate::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
+            key: rtdb_schema::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
             columns: [("bad".into(), Value::Geometry(vec![0])), ("ok".into(), Value::Int64(1))].into(),
         };
         let tests = SpatialTests::new(&predicate).unwrap();
@@ -162,7 +164,7 @@ mod tests {
         assert_eq!(tests.scorers.len(), 2);
         for name in ["a", "b"] { assert_eq!(tests.scorers[&(name, &area)].column(), name); }
         let mut row = Row {
-            key: crate::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
+            key: rtdb_schema::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
             columns: [("a".into(), Value::Point { lon: F64(0.0), lat: F64(0.0) })].into(),
         };
         assert!(!tests.check(&row).unwrap());

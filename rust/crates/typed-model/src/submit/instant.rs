@@ -4,10 +4,10 @@
 
 use rtdb_value::timestamp::Timestamp;
 
-use crate::model::ValidTime;
+use rtdb_schema::model::ValidTime;
 
 #[cfg(verus_keep_ghost)]
-use crate::model::valid_time::made;
+use rtdb_schema::model::valid_time::made;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

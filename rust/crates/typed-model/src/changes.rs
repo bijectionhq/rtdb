@@ -1,6 +1,6 @@
 //! Typed row events and the projection shared by hosted and embedded feeds.
 
-use crate::model::ColumnRules;
+use rtdb_schema::model::ColumnRules;
 use rtdb_value::error::public;
 use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet}, num::NonZeroU64, ops::Bound, sync::Arc};
 
@@ -9,7 +9,8 @@ use rtdb_value::timestamp::Timestamp;
 
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_index::derive::{Edit, Timeline};
-use crate::{filter::ValidSelect, request_limit::request_limit, interest::{ChangeProjection, Selection}, model::{Row, TableDef, TableName, ValidTime, Value}};
+use crate::{filter::ValidSelect, request_limit::request_limit, interest::{ChangeProjection, Selection}};
+use rtdb_schema::model::{Row, TableDef, TableName, ValidTime, Value};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod changes_step;
@@ -913,7 +914,8 @@ pub fn change_before_images<T: Clone>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{filter::{Column, Compare, Filter}, model::Value};
+    use crate::filter::{Column, Compare, Filter};
+    use rtdb_schema::model::Value;
 
     /// A follower that clears a key at its erase marker and applies the puts after it holds what the history shows.
     #[test]
@@ -938,7 +940,8 @@ mod tests {
 
     #[test]
     fn spatial_change_reports_an_unreadable_before_image() {
-        use crate::{model::F64, query::SpatialArea};
+        use rtdb_schema::model::F64;
+        use crate::query::SpatialArea;
         let table = TableName::new("app", "shops").unwrap();
         let selection = Selection {
             table: table.clone(), partition_in: [vec![2]].into(), partition_prefixes: BTreeSet::new(), projection: ChangeProjection::Full,
@@ -948,7 +951,7 @@ mod tests {
             }),
         };
         let row = Row {
-            key: crate::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: None, units: BTreeSet::new(),
+            key: rtdb_schema::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: None, units: BTreeSet::new(),
             columns: [("loc".into(), Value::Geometry(vec![1]))].into(),
         };
         let change = RowChange { table, place: row.key.prefix.clone(), id: row.key.suffix.clone(), before: vec![row], action: ChangeAction::Delete };
@@ -986,7 +989,7 @@ mod tests {
     fn a_put_that_leaves_the_selection_ends_an_expired_or_masked_predecessor() {
         let table = TableName::new("app", "offers").unwrap();
         let row = |title: &str, expires| Row {
-            key: crate::model::PrimaryKey { prefix: b"shop".to_vec(), suffix: b"m".to_vec() }, valid: ValidTime::ALWAYS, expires,
+            key: rtdb_schema::model::PrimaryKey { prefix: b"shop".to_vec(), suffix: b"m".to_vec() }, valid: ValidTime::ALWAYS, expires,
             units: BTreeSet::new(), columns: [("title".into(), Value::Utf8(title.into()))].into(),
         };
         let put = |before: Vec<Row>| RowChange {
@@ -1020,7 +1023,7 @@ mod tests {
     fn a_put_says_what_became_of_the_images_it_replaces() {
         let table = TableName::new("app", "offers").unwrap();
         let row = |title: &str, expires| Row {
-            key: crate::model::PrimaryKey { prefix: b"shop".to_vec(), suffix: b"m".to_vec() }, valid: ValidTime::ALWAYS, expires,
+            key: rtdb_schema::model::PrimaryKey { prefix: b"shop".to_vec(), suffix: b"m".to_vec() }, valid: ValidTime::ALWAYS, expires,
             units: BTreeSet::new(), columns: [("title".into(), Value::Utf8(title.into()))].into(),
         };
         let mut selection = Selection {
@@ -1052,7 +1055,7 @@ mod tests {
 
     #[test]
     fn missing_required_cells_refuse_but_a_declared_null_keeps_its_slice() {
-        use crate::model::{ColumnDef, ColumnType};
+        use rtdb_schema::model::{ColumnDef, ColumnType};
 
         let table = TableName::new("app", "products").unwrap();
         let mut def = TableDef {
@@ -1065,7 +1068,7 @@ mod tests {
             projection: ChangeProjection::Columns(["title".into()].into()),
         };
         let before = Row {
-            key: crate::model::PrimaryKey { prefix: b"shop".to_vec(), suffix: vec![1] }, valid: ValidTime { from: 4, to: Some(8) }, expires: Some(9),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"shop".to_vec(), suffix: vec![1] }, valid: ValidTime { from: 4, to: Some(8) }, expires: Some(9),
             units: [b"private".to_vec()].into(), columns: Default::default(),
         };
         let change = RowChange {
@@ -1089,7 +1092,7 @@ mod tests {
 
     #[test]
     fn one_touch_shares_each_selected_slice_only_after_matching_each_interest() {
-        use crate::model::{ColumnDef, ColumnType};
+        use rtdb_schema::model::{ColumnDef, ColumnType};
 
         let table = TableName::new("app", "products").unwrap();
         let def = TableDef {
@@ -1109,7 +1112,7 @@ mod tests {
             ..selection.clone()
         };
         let row = |title: &str| Arc::new(Row {
-            key: crate::model::PrimaryKey { prefix: b"shop".to_vec(), suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: None,
+            key: rtdb_schema::model::PrimaryKey { prefix: b"shop".to_vec(), suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: None,
             units: [b"private".to_vec()].into(), columns: [("title".into(), Value::Utf8(title.into()))].into(),
         });
         let change = RowChange {

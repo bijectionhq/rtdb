@@ -1,13 +1,11 @@
 //! The ranked windows that a query opens over candidates.
 
-use rtdb_typed_model::{
-    model::{IndexKind, Row, TableDef, TableName},
-    query::{
+use rtdb_schema::model::{IndexKind, Row, TableDef, TableName};
+use rtdb_typed_model::query::{
         fuse::{invalid_fuse_legs, largest_fuse_key, scored_candidates, FuseLegs}, other_shape,
         ranked::{ranked_step::RankOrder, After}, Answer, FusedHit, Nearness, Projection, Query, RankedPage,
         ReadFootprint, Shape,
-    },
-};
+    };
 use rtdb_storage_encoding::coord::{Cut, TimedCut};
 use rtdb_value::error::{Anomaly, Result};
 

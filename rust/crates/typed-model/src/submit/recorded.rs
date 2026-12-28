@@ -143,7 +143,7 @@ impl Submit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::TableName;
+    use rtdb_schema::model::TableName;
     use super::super::{EraseScope};
 
     const PARTS: [Part; 2] = [Part::Premises, Part::Primary];

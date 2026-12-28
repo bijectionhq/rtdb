@@ -1,6 +1,7 @@
 use bytes::Bytes;
 use rtdb_index::lifecycle::SectionCoverage;
-use rtdb_typed_model::{model::TableName, submit as tx};
+use rtdb_schema::model::TableName;
+use rtdb_typed_model::submit as tx;
 use rtdb_storage_encoding::coord::{DatabaseId, Version};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_wire::status::Status;
@@ -491,9 +492,9 @@ mod tests {
     fn a_refusal_that_judges_a_request_comes_back_from_the_wire() {
         use tx::{Refusal, WindowSide};
 
-        let table = rtdb_typed_model::model::TableName::new("app", "docs").unwrap();
+        let table = rtdb_schema::model::TableName::new("app", "docs").unwrap();
         let disclosure = tx::CapacityDisclosure {
-            table: table.clone(), index: "spend".into(), scope: vec![rtdb_typed_model::model::Value::Bool(true)], full: true,
+            table: table.clone(), index: "spend".into(), scope: vec![rtdb_schema::model::Value::Bool(true)], full: true,
             contributors: tx::BoundContributors { mutations: [1].into() },
             first_crossing: Some(tx::BoundCrossing { mutation_index: 1, headroom: 4 }), exact_bound: false,
         };

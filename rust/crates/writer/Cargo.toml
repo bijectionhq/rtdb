@@ -11,9 +11,10 @@ verify = true
 
 [features]
 test-support = ["rtdb-tx/test-support"]
-verus = ["rtdb-format-keys/verus", "rtdb-flush-cut/verus", "rtdb-writer-retention/verus", "rtdb-writer-index/verus", "bijection-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-effects/verus", "rtdb-erase-ledger/verus", "rtdb-fold-core/verus", "rtdb-fold-persisted/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-log/verus", "rtdb-reclaim-ledger/verus", "rtdb-restore-plan/verus", "rtdb-store/verus", "rtdb-tx/verus", "rtdb-tx-contract/verus", "rtdb-query/verus", "rtdb-typed-model/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-frame-evidence/verus"]
+verus = ["rtdb-schema/verus", "rtdb-format-keys/verus", "rtdb-flush-cut/verus", "rtdb-writer-retention/verus", "rtdb-writer-index/verus", "bijection-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-effects/verus", "rtdb-erase-ledger/verus", "rtdb-fold-core/verus", "rtdb-fold-persisted/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-log/verus", "rtdb-reclaim-ledger/verus", "rtdb-restore-plan/verus", "rtdb-store/verus", "rtdb-tx/verus", "rtdb-tx-contract/verus", "rtdb-query/verus", "rtdb-typed-model/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-frame-evidence/verus"]
 
 [dependencies]
+rtdb-schema.workspace = true
 rtdb-format-keys.workspace = true
 rtdb-flush-cut.workspace = true
 rtdb-writer-retention = { workspace = true, features = ["storage"] }

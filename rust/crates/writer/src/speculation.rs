@@ -1927,16 +1927,16 @@ mod tests {
         assert!(head.staged_since(mark).is_none());
     }
 
-    fn adapter_items_table() -> rtdb_typed_model::model::TableName {
-        rtdb_typed_model::model::TableName::new("app", "items").unwrap()
+    fn adapter_items_table() -> rtdb_schema::model::TableName {
+        rtdb_schema::model::TableName::new("app", "items").unwrap()
     }
 
-    fn adapter_other_table() -> rtdb_typed_model::model::TableName {
-        rtdb_typed_model::model::TableName::new("app", "other").unwrap()
+    fn adapter_other_table() -> rtdb_schema::model::TableName {
+        rtdb_schema::model::TableName::new("app", "other").unwrap()
     }
 
-    fn adapter_items_def(valid_time: bool, expires: bool) -> rtdb_typed_model::model::TableDef {
-        use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef};
+    fn adapter_items_def(valid_time: bool, expires: bool) -> rtdb_schema::model::TableDef {
+        use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef};
         let col = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
         let indexes = if valid_time || expires {
             Vec::new()
@@ -1970,8 +1970,8 @@ mod tests {
         }
     }
 
-    fn adapter_other_def() -> rtdb_typed_model::model::TableDef {
-        use rtdb_typed_model::model::{ColumnDef, ColumnType, TableDef};
+    fn adapter_other_def() -> rtdb_schema::model::TableDef {
+        use rtdb_schema::model::{ColumnDef, ColumnType, TableDef};
         TableDef {
             table: adapter_other_table(),
             columns: vec![ColumnDef { name: "note".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
@@ -1983,11 +1983,12 @@ mod tests {
     }
 
     fn adapter_put_item(place: &[u8], id: &[u8], val: &[u8], grp: &str, count: i64) -> rtdb_typed_model::submit::Mutation {
-        use rtdb_typed_model::{model::Value as TypedValue, submit::{Mutation, PutRow, Term}};
+        use rtdb_schema::model::Value as TypedValue;
+        use rtdb_typed_model::submit::{Mutation, PutRow, Term};
         Mutation::Put {
             table: adapter_items_table(),
             row: PutRow {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() },
+                key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() },
                 units: Default::default(),
                 valid_from: None,
                 valid_to: None,
@@ -2002,11 +2003,12 @@ mod tests {
     }
 
     fn adapter_put_other(place: &[u8], id: &[u8], note: &str) -> rtdb_typed_model::submit::Mutation {
-        use rtdb_typed_model::{model::Value as TypedValue, submit::{Mutation, PutRow, Term}};
+        use rtdb_schema::model::Value as TypedValue;
+        use rtdb_typed_model::submit::{Mutation, PutRow, Term};
         Mutation::Put {
             table: adapter_other_table(),
             row: PutRow {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() },
+                key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() },
                 units: Default::default(),
                 valid_from: None,
                 valid_to: None,
@@ -2175,10 +2177,8 @@ mod tests {
 
     #[tokio::test]
     async fn judge_preresolved_matches_fresh_dispatch_for_typed_adapter_submits() -> Result<()> {
-        use rtdb_typed_model::{
-            filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::Value as TypedValue,
-            submit::{AtomicAdd, Guard, HistoryWindow, Mutation},
-        };
+        use rtdb_typed_model::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, submit::{AtomicAdd, Guard, HistoryWindow, Mutation}};
+        use rtdb_schema::model::Value as TypedValue;
 
         // 1. Single-row put on an indexed typed table (Ordered + Total), same place as intervening write.
         compare_adapter_rebound(adapter_write(10, vec![], vec![adapter_put_item(b"p1", b"r1", b"v1", "g1", 7)], None)).await?;
@@ -2191,7 +2191,7 @@ mod tests {
                 adapter_put_item(b"p1", b"m1", b"a", "g1", 1),
                 adapter_put_item(b"p1", b"m2", b"b", "g2", 2),
                 adapter_put_item(b"p1", b"m3", b"c", "g1", 3),
-                Mutation::Delete { table: adapter_items_table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"to_del".to_vec() }, units: Default::default() },
+                Mutation::Delete { table: adapter_items_table(), key: rtdb_schema::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"to_del".to_vec() }, units: Default::default() },
             ],
             None,
         )).await?;
@@ -2200,7 +2200,7 @@ mod tests {
         compare_adapter_rebound(adapter_write(
             12,
             vec![],
-            vec![Mutation::Delete { table: adapter_items_table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"to_del".to_vec() }, units: Default::default() }],
+            vec![Mutation::Delete { table: adapter_items_table(), key: rtdb_schema::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"to_del".to_vec() }, units: Default::default() }],
             None,
         )).await?;
 
@@ -2210,7 +2210,7 @@ mod tests {
             vec![],
             vec![Mutation::AtomicAdd(AtomicAdd {
                 table: adapter_items_table(),
-                key: rtdb_typed_model::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"counter".to_vec() },
+                key: rtdb_schema::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"counter".to_vec() },
                 column: "count".into(),
                 delta: 15,
                 min: Some(0),
@@ -2268,10 +2268,8 @@ mod tests {
 
     #[tokio::test]
     async fn judge_preresolved_declines_typed_adapter_conflicts_and_expired_windows() -> Result<()> {
-        use rtdb_typed_model::{
-            filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::Value as TypedValue,
-            submit::{Guard, HistoryWindow},
-        };
+        use rtdb_typed_model::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, submit::{Guard, HistoryWindow}};
+        use rtdb_schema::model::Value as TypedValue;
 
         let store = rtdb_unit_store::memory::writer();
         let (mut pipeline, buffers, mut admission) = setup_adapter_pipeline(&store, false, false).await?;
@@ -2377,7 +2375,7 @@ mod tests {
         let commit_time_put = Mutation::Put {
             table: adapter_items_table(),
             row: PutRow {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"ct".to_vec() },
+                key: rtdb_schema::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"ct".to_vec() },
                 units: Default::default(),
                 valid_from: None,
                 valid_to: None,
@@ -2388,7 +2386,7 @@ mod tests {
         let commit_pos_put = Mutation::Put {
             table: adapter_items_table(),
             row: PutRow {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"cp".to_vec() },
+                key: rtdb_schema::model::PrimaryKey { prefix: b"p1".to_vec(), suffix: b"cp".to_vec() },
                 units: Default::default(),
                 valid_from: None,
                 valid_to: None,

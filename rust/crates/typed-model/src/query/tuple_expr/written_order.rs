@@ -18,7 +18,7 @@ use {rtdb_scalar::extremum, rtdb_scalar::truth::Order};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use super::{unkeyed_order::well_kept, value_order::order};
 use super::value_order::{compare_values, numbers};
-use crate::model::Value;
+use rtdb_schema::model::Value;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use crate::seek::term::ordered;
 #[cfg(all(verus_keep_ghost, typed_area))]
@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn min_and_max_refuse_a_value_without_an_order_by_its_type() {
-        use crate::model::F64;
+        use rtdb_schema::model::F64;
         let open = [
             (Value::Vector(vec![]), "vector"), (Value::Point { lon: F64(0.0), lat: F64(0.0) }, "point"),
             (Value::List(vec![]), "list"), (Value::Struct(Default::default()), "struct"), (Value::Geometry(vec![]), "geometry"),

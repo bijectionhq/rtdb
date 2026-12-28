@@ -163,20 +163,20 @@ async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
         ops: [Mutation::Erase(EraseScope { scope_keys: [vec![key; 8]].into() })].into_iter().chain(more).collect(),
     });
-    let table = rtdb_typed_model::model::TableName { schema: "public".into(), name: "notes".into() };
-    let def = rtdb_typed_model::model::TableDef {
+    let table = rtdb_schema::model::TableName { schema: "public".into(), name: "notes".into() };
+    let def = rtdb_schema::model::TableDef {
         table: table.clone(),
-        columns: vec![rtdb_typed_model::model::ColumnDef {
-            name: "value".into(), ty: rtdb_typed_model::model::ColumnType::Binary, nullable: true, backfill: None,
+        columns: vec![rtdb_schema::model::ColumnDef {
+            name: "value".into(), ty: rtdb_schema::model::ColumnType::Binary, nullable: true, backfill: None,
         }],
         indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     };
     let row = |id: &[u8], unit: u8| Mutation::Put {
         table: table.clone(),
         row: rtdb_typed_model::submit::PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: id.to_vec() }, units: [vec![unit; 8]].into(),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: id.to_vec() }, units: [vec![unit; 8]].into(),
             valid_from: None, valid_to: None, expires: None,
-            columns: [("value".to_owned(), rtdb_typed_model::submit::Term::Value(rtdb_typed_model::model::Value::Binary(vec![unit])))].into(),
+            columns: [("value".to_owned(), rtdb_typed_model::submit::Term::Value(rtdb_schema::model::Value::Binary(vec![unit])))].into(),
         },
     };
     writer.apply_transaction(&rtdb_tx::transact::GuardedWrite::adapter([4; 32], Submit {

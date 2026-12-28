@@ -1377,7 +1377,7 @@ mod tests {
         let put = |at, unit: &[u8]| StoredEvent {
             position: None, origin: None, entity_key: None, commit_position: 0, iid: Iid([1; 16]), system_from: Timestamp(at),
             valid_time: Interval::ALL, recency: None, operation: StoredOperation::Put(StructFields::from([
-                (rtdb_typed_model::model::UNITS.into(), Value::list(vec![Value::Binary(unit.to_vec())])),
+                (rtdb_schema::model::UNITS.into(), Value::list(vec![Value::Binary(unit.to_vec())])),
             ])),
         };
         let closed = put(1, b"closed");

@@ -741,7 +741,7 @@ impl PageRead<'_> {
     fn report_order(&self, plan: &OrderedQuery<'_>, report: &mut QueryWork) {
         match plan {
             OrderedQuery::Expiries { .. } => {
-                report.path(AccessPath::OrderedIndexSeek, Some(rtdb_typed_model::model::EXPIRES));
+                report.path(AccessPath::OrderedIndexSeek, Some(rtdb_schema::model::EXPIRES));
                 report.set_plan(PlanReceipt::new(PlanDomain::Scan, PhysicalStrategy::OrderedIndexSeek, SelectionBasis::OnlyLegalCandidate));
             }
             OrderedQuery::Rows(_) => report.set_plan(scan_plan(&self.defined.def, self.query, self.scope, Scan::OrderedRows)),

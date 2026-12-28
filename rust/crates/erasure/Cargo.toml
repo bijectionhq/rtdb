@@ -12,6 +12,7 @@ verify = true
 [features]
 test-support = []
 verus = [
+    "rtdb-schema/verus",
     "rtdb-format-keys/verus",
     "rtdb-recovery-proof/verus",
     "bijection-effects/verus",
@@ -39,6 +40,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-schema.workspace = true
 rtdb-format-keys.workspace = true
 rtdb-recovery-proof.workspace = true
 rtdb-buggify.workspace = true

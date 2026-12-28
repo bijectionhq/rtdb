@@ -6,7 +6,8 @@ use rtdb_fold_persisted::{head::HeadState, index::{IndexSections, Repair, Sectio
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{SectionKey, front::{RangeFront, Reading}}};
 use rtdb_text_epochs::epochs::{PartitionLimit, PublishedStatistics};
-use rtdb_typed_model::{model::Defined, read::{self, AdapterOrigin, AdapterRow}};
+use rtdb_schema::model::Defined;
+use rtdb_typed_model::read::{self, AdapterOrigin, AdapterRow};
 use rtdb_query::sections::read::{RankedPageSource, VectorRouting};
 use rtdb_unit_store::cache::BufferPool;
 use {

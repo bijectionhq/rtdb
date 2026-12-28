@@ -45,7 +45,7 @@ pub mod index_key {
     pub type KeyRange = (Vec<u8>, Vec<u8>);
 }
 
-#[path = "../../../rust/crates/typed-model/src/key_span.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/key_span.rs"]
 pub mod key_span;
 #[path = "../../../rust/crates/query/src/sections/key_walk.rs"]
 pub mod key_walk;

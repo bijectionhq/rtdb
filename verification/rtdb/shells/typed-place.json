@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed-model/src/model.rs"
+        "rust/crates/schema/src/model.rs"
       ],
       "require": {
         "a table's placement is part of its definition and never changes: a define that adds, changes or drops it is refused (SHARD-v2 typed partition_by)": "if\\s+self\\.partition_by\\s+!=\\s+current\\.partition_by\\s+\\{\\s+return\\s+Err\\(format!\\(\\\"Table\\s+\\{table\\}\\s+cannot\\s+change\\s+how\\s+it\\s+is\\s+placed\\\"\\)\\);\\s+\\}"
@@ -64,7 +64,7 @@
         "rust/crates/tx/src/typed/placer.rs"
       ],
       "require": {
-        "the declared placer locates a typed table's names as bytes and every other table's as SQL place keys (SHARD-v2 one SQL place key)": "if\\s+rtdb_typed_model::model::typed_table\\(&table\\.schema,\\s+&table\\.table\\)\\s+\\{"
+        "the declared placer locates a typed table's names as bytes and every other table's as SQL place keys (SHARD-v2 one SQL place key)": "if\\s+rtdb_schema::model::typed_table\\(&table\\.schema,\\s+&table\\.table\\)\\s+\\{"
       }
     },
     {

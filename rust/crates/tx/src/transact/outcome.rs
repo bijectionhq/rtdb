@@ -949,7 +949,7 @@ mod tests {
         let effect = Effect::Put {
             table: TableRef::new("public", "docs"),
             valid: Interval::ALL,
-            cells: StructFields::from([(rtdb_typed_model::model::UNITS.to_owned(), Value::List(units))]),
+            cells: StructFields::from([(rtdb_schema::model::UNITS.to_owned(), Value::List(units))]),
         };
         let unit = KeyId::of(&unit_bytes);
         let mut tx = record(vec![effect], Metadata::default());
@@ -1021,7 +1021,7 @@ mod tests {
         let units = ListValue::try_from_cells([Ok(Value::Binary(unit.clone()))].into_iter()).unwrap();
         let mut tx = record(vec![Effect::Put {
             table: TableRef::new("public", "docs"), valid: Interval::ALL,
-            cells: StructFields::from([(rtdb_typed_model::model::UNITS.to_owned(), Value::List(units))]),
+            cells: StructFields::from([(rtdb_schema::model::UNITS.to_owned(), Value::List(units))]),
         }], Metadata::default());
         let founder = DatabaseId([6; 16]);
         tx.admit_dated_work(founder, first_mint(KeyId::of(&unit), founder, NonZeroU64::MIN)).unwrap();
@@ -1312,8 +1312,8 @@ mod tests {
             Refusal::Erased { mutation: 2, unit: b"subject".to_vec() },
             Refusal::Expired { mutation: 2 },
             Refusal::IndexBuilding { mutation: 1, coverage: SectionCoverage { held: 2, missing: 1, owners: 2 } },
-            Refusal::UnknownTable { table: rtdb_typed_model::model::TableName::new("app", "t").unwrap() },
-            Refusal::IncompatibleDefinition { mutation: 2, table: rtdb_typed_model::model::TableName::new("app", "t").unwrap() },
+            Refusal::UnknownTable { table: rtdb_schema::model::TableName::new("app", "t").unwrap() },
+            Refusal::IncompatibleDefinition { mutation: 2, table: rtdb_schema::model::TableName::new("app", "t").unwrap() },
         ] {
             assert_eq!(adapter_refusal_of(adapter_refusal(&cause).unwrap()).unwrap(), cause);
             let clock = super::adapter_resolve::recorded_refusal(&Refusal::ClockExhausted);

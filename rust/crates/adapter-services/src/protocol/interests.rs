@@ -49,7 +49,7 @@ use rtdb_query::interest::PrefixRows;
 use rtdb_typed_model::changes::KeyedSelection;
 use rtdb_budget::memory::MemoryReservation;
 use bijection_effects::WallTime;
-use rtdb_typed_model::model::TableName;
+use rtdb_schema::model::TableName;
 use rtdb_domain::scope::ScopeFilter;
 use tonic::Status;
 
@@ -165,7 +165,7 @@ impl TableInterests {
     fn is_empty(&self) -> bool { unlisted(&self.rows) }
 
     fn proper_families<'a>(
-        &'a self, place: &[u8], images: Option<(&held_keys::RowId, &Vec<&rtdb_typed_model::model::Row>)>, found: &mut Found<'a>,
+        &'a self, place: &[u8], images: Option<(&held_keys::RowId, &Vec<&rtdb_schema::model::Row>)>, found: &mut Found<'a>,
     ) {
         let prefixes = &self.rows.families;
         if prefixes.len() < place.len() {
@@ -580,7 +580,7 @@ impl<A> InterestIndex<A> {
     }
 
     /// The interests of `table` that no page under `def` can answer, each with its refusal.
-    pub fn unanswerable(&self, table: &TableName, def: &rtdb_typed_model::model::TableDef) -> Vec<(InterestId, proto::Reason)> {
+    pub fn unanswerable(&self, table: &TableName, def: &rtdb_schema::model::TableDef) -> Vec<(InterestId, proto::Reason)> {
         self.of_table(table).filter_map(|(id, target, selection)| {
             let kind = match target {
                 Target::Keyed(_) => interests_step::TargetDefKind::Keyed,
@@ -604,7 +604,7 @@ impl<A> InterestIndex<A> {
 
     /// Storage shares a scan only among interests on the same table under the same reader scope.
     pub fn scan_columns(
-        &self, table: &TableName, scope: &ScopeFilter, def: &rtdb_typed_model::model::TableDef,
+        &self, table: &TableName, scope: &ScopeFilter, def: &rtdb_schema::model::TableDef,
     ) -> Outcome<Option<BTreeSet<String>>> {
         let internal = || proto::Reason::Internal(proto::Empty {});
         let (_, ids) = self.tables.get(table)
@@ -683,12 +683,12 @@ impl<A> InterestIndex<A> {
     /// For an erase or delete, consider all place subscribers: a visible address can be delivered without an image.
     pub fn reading<'a>(
         &'a self, table: &TableName, place: &[u8],
-        put: Option<(&[u8], &[Arc<rtdb_typed_model::model::Row>], &Arc<rtdb_typed_model::model::Row>)>,
+        put: Option<(&[u8], &[Arc<rtdb_schema::model::Row>], &Arc<rtdb_schema::model::Row>)>,
     ) -> impl Iterator<Item = (InterestId, &'a Selection, &'a ScopeFilter)> + use<'a, A> {
         let mut ids = BTreeSet::new();
         if let Some(interests) = self.tables.get(table) {
             let touched = put.map(|(id, before, after)| {
-                (Arc::<[u8]>::from(id), before.iter().chain([after]).map(Arc::as_ref).collect::<Vec<&rtdb_typed_model::model::Row>>())
+                (Arc::<[u8]>::from(id), before.iter().chain([after]).map(Arc::as_ref).collect::<Vec<&rtdb_schema::model::Row>>())
             });
             let mut found = Found { ids: Vec::new(), sets: Vec::new() };
             let images = touched.as_ref().map(|(id, images)| (id, images));
@@ -769,7 +769,8 @@ mod tests {
 
     #[test]
     fn membership_posts_absent_ids_once_and_unregisters_each_posting() {
-        use rtdb_typed_model::{filter::{Column, Filter}, model::{Row, ValidTime, Value}};
+        use rtdb_typed_model::filter::{Column, Filter};
+        use rtdb_schema::model::{Row, ValidTime, Value};
 
         let mut index = InterestIndex::with_scope(ScopeFilter::Database);
         for (interest, ids) in [(1, vec![1, 2, 1]), (2, vec![2, 3]), (3, vec![3; 5])] {
@@ -781,7 +782,7 @@ mod tests {
         }
         let candidates = |index: &InterestIndex, id| {
             let row = Arc::new(Row {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] }, units: Default::default(), valid: ValidTime::ALWAYS,
+                key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] }, units: Default::default(), valid: ValidTime::ALWAYS,
                 expires: None, columns: BTreeMap::new(),
             });
             index.reading(&table("items"), b"home", Some((&row.key.suffix, &[], &row))).map(|(id, ..)| id).collect::<Vec<_>>()
@@ -800,7 +801,7 @@ mod tests {
         assert_eq!(candidates(&index, 4), [3]);
         assert_eq!(candidates(&index, 1), [3, 4]);
         let work = Arc::new(Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"work".to_vec(), suffix: vec![2] }, units: Default::default(), valid: ValidTime::ALWAYS,
+            key: rtdb_schema::model::PrimaryKey { prefix: b"work".to_vec(), suffix: vec![2] }, units: Default::default(), valid: ValidTime::ALWAYS,
             expires: None, columns: BTreeMap::new(),
         });
         assert_eq!(index.reading(&table("items"), &work.key.prefix, Some((&work.key.suffix, &[], &work)))
@@ -813,7 +814,7 @@ mod tests {
         index.register(5, oversized, 0, None).unwrap();
         assert_eq!(candidates(&index, 4), [3, 5]);
         let outside = Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![4] }, units: Default::default(), valid: ValidTime::ALWAYS,
+            key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![4] }, units: Default::default(), valid: ValidTime::ALWAYS,
             expires: None, columns: BTreeMap::new(),
         };
         for id in [3, 4, 5] {
@@ -826,13 +827,11 @@ mod tests {
 
     #[test]
     fn shaped_candidates_preserve_the_linear_projection_for_generated_puts() {
-        use rtdb_typed_model::{
-            changes::{ChangeAction, PutOrigin, RowChange},
-            filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey}, model::{Row, ValidTime, Value},
-        };
+        use rtdb_typed_model::{changes::{ChangeAction, PutOrigin, RowChange}, filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey}};
+        use rtdb_schema::model::{Row, ValidTime, Value};
 
         let row = |id, score, name: &str| Arc::new(Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+            key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
             columns: BTreeMap::from([("score".into(), Value::Int64(score)), ("name".into(), Value::Utf8(name.into()))]),
         });
         let equal = |score| Filter::Compare { column: Column::Field("score".into()), op: Compare::Eq, value: Value::Int64(score) };
@@ -885,12 +884,10 @@ mod tests {
 
     #[test]
     fn before_images_probe_intervals_and_residuals_still_decide_delivery() {
-        use rtdb_typed_model::{
-            changes::{ChangeAction, PutOrigin, RowChange}, filter::{Column, Filter, Keyset, KeysetSide, OrderKey},
-            model::{Row, ValidTime, Value},
-        };
+        use rtdb_typed_model::{changes::{ChangeAction, PutOrigin, RowChange}, filter::{Column, Filter, Keyset, KeysetSide, OrderKey}};
+        use rtdb_schema::model::{Row, ValidTime, Value};
         let row = |score| Arc::new(Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+            key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
             columns: BTreeMap::from([("score".into(), Value::Int64(score)), ("name".into(), Value::Utf8("included".into()))]),
         });
         let order = vec![OrderKey { column: Column::Field("score".into()), descending: false }];
@@ -984,9 +981,8 @@ mod tests {
 
     #[test]
     fn a_row_reaches_every_interest_whose_number_it_equals_or_follows() {
-        use rtdb_typed_model::{
-            filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey}, model::{Row, ValidTime, Value},
-        };
+        use rtdb_typed_model::filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey};
+        use rtdb_schema::model::{Row, ValidTime, Value};
 
         let field = || Column::Field("n".into());
         let decimal = |unscaled, scale| Value::Decimal { scale, unscaled };
@@ -1006,7 +1002,7 @@ mod tests {
         }
         for held in [decimal(500, 2), decimal(5, 0), Value::Int64(5), decimal(5005, 3), decimal(501, 2), decimal(1000, 2)] {
             let row = Arc::new(Row {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS,
+                key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS,
                 expires: None, columns: BTreeMap::from([("n".to_owned(), held.clone())]),
             });
             let reached: Vec<_> = index.reading(&table("items"), b"home", Some((&row.key.suffix, &[], &row))).map(|(id, ..)| id).collect();
@@ -1019,7 +1015,8 @@ mod tests {
 
     #[test]
     fn a_place_pins_its_rows_only_while_every_interest_of_it_pins_one() {
-        use rtdb_typed_model::{filter::{Column, Compare, Filter}, model::Value};
+        use rtdb_typed_model::filter::{Column, Compare, Filter};
+        use rtdb_schema::model::Value;
 
         let id = |id: &[u8]| Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id.to_vec()) };
         let body = Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("y".into()) };
@@ -1204,10 +1201,8 @@ mod tests {
 
     #[test]
     fn only_the_interests_that_a_new_definition_cannot_answer_are_named() {
-        use rtdb_typed_model::{
-            filter::{Column, Compare, Filter}, interest::ChangeProjection,
-            model::{ColumnDef, ColumnType, TableDef, Value},
-        };
+        use rtdb_typed_model::{filter::{Column, Compare, Filter}, interest::ChangeProjection};
+        use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, Value};
 
         let mut index = InterestIndex::default();
         let columns = |name: &str| Selection { projection: ChangeProjection::Columns([name.to_owned()].into()), ..selection("items", &[b"home"], &[]) };

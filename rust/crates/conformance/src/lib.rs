@@ -13,12 +13,18 @@ pub mod vectors;
 use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
 use rtdb_client_api::{
-    DatabaseId, Decision as ClientDecision, LogId, RetryIdentity, Submit,
+    DatabaseId,
+    Decision as ClientDecision,
+    LogId,
+    RetryIdentity,
+    Submit,
     changes::ChangeAction,
-    interest::Selection, model::{PrimaryKey, Row, TableDef, Value},
-    query::{self, Answer, Group, Query}, Described,
+    interest::Selection,
+    query::{self, Answer, Group, Query},
+    Described,
     submit::{Guard, HistoryWindow, Mutation, Refusal},
 };
+use rtdb_schema::model::{PrimaryKey, Row, TableDef, Value};
 use rtdb_value::timestamp::Timestamp;
 
 pub use checks::EventKind;
@@ -257,7 +263,7 @@ pub enum Expected {
         at_least: Mark,
     },
     Read(ReadAnswer),
-    CountContributors { count: u64, rows: Vec<rtdb_client_api::model::Row> },
+    CountContributors { count: u64, rows: Vec<rtdb_schema::model::Row> },
     /// The live samples of one instant series, each by its instant and value.
     Samples(Vec<(i64, Vec<u8>)>),
     Rows {

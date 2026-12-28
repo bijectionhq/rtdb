@@ -1,11 +1,8 @@
 use bytes::Bytes;
-use rtdb_client_api::{
-    filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-    query::{
+use rtdb_client_api::{filter::{Predicate, ValidSelect}, query::{
         Query, Shape,
-    },
-    submit::{Guard, Mutation, PutRow, Submit, Term},
-};
+    }, submit::{Guard, Mutation, PutRow, Submit, Term}};
+use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
 use rtdb_client_api::{DatabaseId, LogId};
 
 use super::{Adapter, Result, rules, submit::SubmitTerminal, typed, wire};
@@ -194,7 +191,7 @@ impl Adapter {
 
     fn work_row(table: &TableName, id: u8) -> PutRow {
         PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: PLACE.to_vec(), suffix: vec![id] }, units: [table.name.as_bytes().to_vec()].into(), valid_from: None, valid_to: None, expires: None,
+            key: rtdb_schema::model::PrimaryKey { prefix: PLACE.to_vec(), suffix: vec![id] }, units: [table.name.as_bytes().to_vec()].into(), valid_from: None, valid_to: None, expires: None,
             columns: [("body".into(), Term::Value(Value::Utf8("work".into())))].into(),
         }
     }

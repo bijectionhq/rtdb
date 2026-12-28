@@ -596,7 +596,7 @@ impl ViewPredecessor<'_, '_> {
 
 impl Predecessor for ViewPredecessor<'_, '_> {
     fn require_series_labels(
-        &self, edit: &rtdb_typed_model::instant::Edit, admits: &dyn Fn(&rtdb_typed_model::instant::Sample) -> bool,
+        &self, edit: &rtdb_typed_model::instant::Edit, admits: &dyn Fn(&rtdb_schema::instant::Sample) -> bool,
     ) -> std::result::Result<(), Refusal> {
         use rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey;
         let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
@@ -725,7 +725,7 @@ fn collect_one_unique_condition_keys<'a>(
     let Some(staged) = defined.live_staged(view.cut.system_time.0).find(|stage| stage.index.name == condition.index) else { return };
     if !view_step::staged_unique_index_eligible(
         defined.def.index(&condition.index).is_some(),
-        matches!(staged.index.kind, rtdb_typed_model::model::IndexKind::Ordered { .. }),
+        matches!(staged.index.kind, rtdb_schema::model::IndexKind::Ordered { .. }),
     ) {
         return;
     }

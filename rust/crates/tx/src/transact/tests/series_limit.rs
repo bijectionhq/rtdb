@@ -1,9 +1,8 @@
 //! Admission applies to authored puts, including those in mixed decisions.
 
-use rtdb_typed_model::{
-    instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode},
-    submit::{EraseScope, Mutation},
-};
+use rtdb_schema::instant::Sample;
+use rtdb_typed_model::{instant::{Edit, Op}, submit::{EraseScope, Mutation}};
+use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode};
 
 use super::*;
 

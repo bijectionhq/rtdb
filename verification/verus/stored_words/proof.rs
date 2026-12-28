@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_schema;
+
 extern crate self as bytes;
 extern crate self as rtdb_history;
 extern crate self as rtdb_index;

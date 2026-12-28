@@ -4,12 +4,8 @@ use vstd::prelude::*;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_client_api::{
-    filter::{Predicate, ValidSelect},
-    model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, TableDef, Value},
-    query::{Projection, Query, Shape},
-    submit::{AtomicAdd, Mutation},
-};
+use rtdb_client_api::{filter::{Predicate, ValidSelect}, query::{Projection, Query, Shape}, submit::{AtomicAdd, Mutation}};
+use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, TableDef, Value};
 use rtdb_value::timestamp::Timestamp;
 
 use crate::{Batch, Check, Database, Expected, Mark, Operation, ReadAnswer, Stage};
@@ -434,7 +430,7 @@ pub(super) fn frame_count(policy: OnExpire, offset: i64) -> u64 {
 pub(super) fn add(def: &TableDef, place: &[u8], column: &str, delta: i64) -> AtomicAdd {
     AtomicAdd {
         table: def.table.clone(),
-        key: rtdb_client_api::model::PrimaryKey { prefix: copy_bytes(place), suffix: vec![1] },
+        key: rtdb_schema::model::PrimaryKey { prefix: copy_bytes(place), suffix: vec![1] },
         column: column.to_owned(),
         delta,
         min: Some(0), max: Some(10),

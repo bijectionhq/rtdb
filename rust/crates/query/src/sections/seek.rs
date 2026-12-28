@@ -23,7 +23,7 @@
 //! A predicate naming no place and no family selects every place ([`Predicate::every_place`]): its rows are the table's
 //! whole key range, and its changes the whole `changes` index, each one seek rather than one per place.
 //!
-//! Each declared ordered index ([`rtdb_typed_model::model::IndexKind::Ordered`]) is a projection of the one index model
+//! Each declared ordered index ([`rtdb_schema::model::IndexKind::Ordered`]) is a projection of the one index model
 //! (`dev/architecture/index.md`, wave 46 I1): its entries are derived from each row version where the write is staged
 //! ([`super::derive`]), held as signed entries in the head section and written beside each flushed file, never logged.
 //! An entry's key leads with the row's place, then its indexed values, then its id ([`rtdb_typed_model::seek::ordered_prefix`],
@@ -33,10 +33,11 @@
 
 use crate::sections::index_seek::{OrderedPage, OrderedRun, place_rows};
 use rtdb_typed_model::{
-    filter::Predicate, model::{Row, TableName},
+    filter::Predicate,
     seek::{changed_after, digest_entries, expires_key, expiring_at, prefix_entries, places_key, posted_key, posting, row_postings, whole_range, Index},
     summary_witness::SummaryWitness,
 };
+use rtdb_schema::model::{Row, TableName};
 use std::collections::BTreeSet;
 use rtdb_index::section::SectionKey;
 use rtdb_index_witness::witness::DerivedFootprint;
@@ -229,7 +230,7 @@ mod tests {
     fn puts_deletes_and_erasures_post_the_same_identity_at_the_batch_position() {
         let table = TableName::new("app", "t").unwrap();
         let row = Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"a\0b".to_vec(), suffix: vec![0, 255] }, valid: Default::default(), expires: Some(50),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"a\0b".to_vec(), suffix: vec![0, 255] }, valid: Default::default(), expires: Some(50),
             units: BTreeSet::from([vec![7]]), columns: Default::default(),
         };
         let position = 0x0102_0304_fafb_fcfd_u64;

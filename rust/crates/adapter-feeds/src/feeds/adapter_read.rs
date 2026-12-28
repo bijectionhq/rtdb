@@ -16,7 +16,7 @@ mod adapter_read_w31_step;
 mod adapter_read_w32_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod adapter_read_w42_step;
-use rtdb_typed_model::model::ColumnRules;
+use rtdb_schema::model::ColumnRules;
 pub use strict_scan::ScanPage;
 pub use strict_scan::read_strict_scan_at;
 
@@ -36,11 +36,13 @@ use rtdb_fold_persisted::index::{SectionCoverage as PersistedCoverage, require_r
 use rtdb_fold_persisted::persisted::{ProjectedEvent, RowWindowAllowance};
 use rtdb_index::{derive::{Edit, Timeline}, projection::VersionId, router::CommittedRouter, section::{ScanDirection, SectionKey, front::{RangeFront, Reading}}};
 use rtdb_typed_model::{
-    filter::Predicate, interest::IndexedSelection,
-    model::{Defined, ID, Row, TableName, ValidTime}, query::Query,
+    filter::Predicate,
+    interest::IndexedSelection,
+    query::Query,
     read::{self, AdapterOrigin, AdapterRow, OwnerSectionSource, TypedAnswer},
     submit::columnar::arrow_value_at,
 };
+use rtdb_schema::model::{Defined, ID, Row, TableName, ValidTime};
 use rtdb_query::sections::read as engine_read;
 use rtdb_plan::sections::access::ShownReceipt;
 use rtdb_query::interest::{RegistrySnapshot, WitnessInterest};
@@ -1454,7 +1456,7 @@ fn columnar_float64(cell: rtdb_columnar::ArrowCell<'_>) -> Option<f64> {
 }
 
 fn extract_columnar_units(event: &EventRef<'_>, table: &TableName) -> Result<Vec<Vec<u8>>> {
-    let Some((field, array, row)) = event.put_column(rtdb_typed_model::model::UNITS) else {
+    let Some((field, array, row)) = event.put_column(rtdb_schema::model::UNITS) else {
         return Ok(Vec::new());
     };
     let cell = rtdb_columnar::ArrowCell { field, array, row };
@@ -1478,7 +1480,7 @@ fn extract_event_expiry(event: &EventRef<'_>, has_expires: bool) -> Result<Optio
     if !has_expires {
         return Ok(None);
     }
-    let Some((field, array, row)) = event.put_column(rtdb_typed_model::model::EXPIRES) else {
+    let Some((field, array, row)) = event.put_column(rtdb_schema::model::EXPIRES) else {
         return Ok(None);
     };
     let cell = rtdb_columnar::ArrowCell { field, array, row };
@@ -1492,7 +1494,7 @@ fn extract_event_expiry(event: &EventRef<'_>, has_expires: bool) -> Result<Optio
 
 fn decode_columnar_cells(
     event: &EventRef<'_>,
-    columns: &[rtdb_typed_model::model::ColumnDef],
+    columns: &[rtdb_schema::model::ColumnDef],
     needed_cols: &[bool],
     charged: &mut usize,
 ) -> Vec<Option<(Arc<arrow_schema::Field>, arrow_array::ArrayRef, usize)>> {
@@ -1524,7 +1526,7 @@ fn columnar_put<'a>(
         let key = cells::event_binary(event, ID).ok_or_else(|| not_typed(&defined.def.table))?;
         let (keyed_place, id) = split_key(key)
             .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("A row of {} has no place in its key", defined.def.table)))?;
-        if cells::event_binary(event, rtdb_typed_model::model::KEY_PREFIX) != Some(keyed_place.as_slice()) {
+        if cells::event_binary(event, rtdb_schema::model::KEY_PREFIX) != Some(keyed_place.as_slice()) {
             return Err(Anomaly::from_code(
                 rtdb_tx::errors::STORED_ROW,
                 format!("A row of {} has no place, or another than its key's", defined.def.table),
@@ -1552,14 +1554,14 @@ fn columnar_put_bytes(put: &ColumnarPut) -> usize {
     put.charged
 }
 
-fn cell_mismatch(ty: &rtdb_typed_model::model::ColumnType) -> Anomaly {
+fn cell_mismatch(ty: &rtdb_schema::model::ColumnType) -> Anomaly {
     Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("A stored cell does not have its column's type {ty:?}"))
 }
 
 /// The cell of one value: null, or what `take` finds in a value of the column's type.
 fn typed_cell<'a, T>(
-    ty: &rtdb_typed_model::model::ColumnType, value: &'a rtdb_typed_model::model::Value,
-    take: impl FnOnce(&'a rtdb_typed_model::model::Value) -> Option<T>,
+    ty: &rtdb_schema::model::ColumnType, value: &'a rtdb_schema::model::Value,
+    take: impl FnOnce(&'a rtdb_schema::model::Value) -> Option<T>,
 ) -> Result<Option<T>> {
     if value.is_null() {
         return Ok(None);
@@ -1567,41 +1569,41 @@ fn typed_cell<'a, T>(
     take(value).map(Some).ok_or_else(|| cell_mismatch(ty))
 }
 
-fn as_bool(value: &rtdb_typed_model::model::Value) -> Option<bool> {
-    if let rtdb_typed_model::model::Value::Bool(held) = value { Some(*held) } else { None }
+fn as_bool(value: &rtdb_schema::model::Value) -> Option<bool> {
+    if let rtdb_schema::model::Value::Bool(held) = value { Some(*held) } else { None }
 }
 
-fn as_int64(value: &rtdb_typed_model::model::Value) -> Option<i64> {
-    if let rtdb_typed_model::model::Value::Int64(held) = value { Some(*held) } else { None }
+fn as_int64(value: &rtdb_schema::model::Value) -> Option<i64> {
+    if let rtdb_schema::model::Value::Int64(held) = value { Some(*held) } else { None }
 }
 
-fn as_timestamp(value: &rtdb_typed_model::model::Value) -> Option<i64> {
-    if let rtdb_typed_model::model::Value::Timestamp(held) = value { Some(*held) } else { None }
+fn as_timestamp(value: &rtdb_schema::model::Value) -> Option<i64> {
+    if let rtdb_schema::model::Value::Timestamp(held) = value { Some(*held) } else { None }
 }
 
-fn as_float64(value: &rtdb_typed_model::model::Value) -> Option<f64> {
-    if let rtdb_typed_model::model::Value::Float64(held) = value { Some(held.0) } else { None }
+fn as_float64(value: &rtdb_schema::model::Value) -> Option<f64> {
+    if let rtdb_schema::model::Value::Float64(held) = value { Some(held.0) } else { None }
 }
 
-fn as_decimal(ty: &rtdb_typed_model::model::ColumnType, value: &rtdb_typed_model::model::Value) -> Option<i128> {
-    if let rtdb_typed_model::model::Value::Decimal { unscaled, .. } = value && ty.admits(value) { Some(*unscaled) } else { None }
+fn as_decimal(ty: &rtdb_schema::model::ColumnType, value: &rtdb_schema::model::Value) -> Option<i128> {
+    if let rtdb_schema::model::Value::Decimal { unscaled, .. } = value && ty.admits(value) { Some(*unscaled) } else { None }
 }
 
-fn as_utf8(value: &rtdb_typed_model::model::Value) -> Option<&str> {
-    if let rtdb_typed_model::model::Value::Utf8(held) = value { Some(held.as_str()) } else { None }
+fn as_utf8(value: &rtdb_schema::model::Value) -> Option<&str> {
+    if let rtdb_schema::model::Value::Utf8(held) = value { Some(held.as_str()) } else { None }
 }
 
-fn as_geometry(value: &rtdb_typed_model::model::Value) -> Option<&[u8]> {
-    if let rtdb_typed_model::model::Value::Geometry(held) = value { Some(held.as_slice()) } else { None }
+fn as_geometry(value: &rtdb_schema::model::Value) -> Option<&[u8]> {
+    if let rtdb_schema::model::Value::Geometry(held) = value { Some(held.as_slice()) } else { None }
 }
 
-fn as_binary(value: &rtdb_typed_model::model::Value) -> Option<&[u8]> {
-    use rtdb_typed_model::model::Value as TV;
+fn as_binary(value: &rtdb_schema::model::Value) -> Option<&[u8]> {
+    use rtdb_schema::model::Value as TV;
     if let TV::Binary(held) | TV::Id(held) = value { Some(held.as_slice()) } else { None }
 }
 
-fn cell_to_typed_value(ty: &rtdb_typed_model::model::ColumnType, cell: rtdb_columnar::ArrowCell<'_>) -> Result<rtdb_typed_model::model::Value> {
-    use rtdb_typed_model::model::{ColumnType, Value as TV};
+fn cell_to_typed_value(ty: &rtdb_schema::model::ColumnType, cell: rtdb_columnar::ArrowCell<'_>) -> Result<rtdb_schema::model::Value> {
+    use rtdb_schema::model::{ColumnType, Value as TV};
 
     let cell = cell.physical()?;
     if cell.is_null()? {
@@ -1626,8 +1628,8 @@ fn stored_bool(cell: rtdb_columnar::ArrowCell<'_>) -> Option<bool> {
     cell.array.as_any().downcast_ref::<arrow_array::BooleanArray>().map(|array| array.value(cell.row))
 }
 
-fn fixed_value(ty: &rtdb_typed_model::model::ColumnType, cell: rtdb_columnar::ArrowCell<'_>) -> Result<rtdb_typed_model::model::Value> {
-    use rtdb_typed_model::model::{ColumnType, F64, Value as TV};
+fn fixed_value(ty: &rtdb_schema::model::ColumnType, cell: rtdb_columnar::ArrowCell<'_>) -> Result<rtdb_schema::model::Value> {
+    use rtdb_schema::model::{ColumnType, F64, Value as TV};
 
     let value = match ty {
         ColumnType::Bool => stored_bool(cell).map(TV::Bool),
@@ -1639,16 +1641,16 @@ fn fixed_value(ty: &rtdb_typed_model::model::ColumnType, cell: rtdb_columnar::Ar
 }
 
 /// The scale and the coefficient of a stored decimal that the column admits.
-fn stored_decimal(ty: &rtdb_typed_model::model::ColumnType, cell: rtdb_columnar::ArrowCell<'_>) -> Result<(u8, i128)> {
+fn stored_decimal(ty: &rtdb_schema::model::ColumnType, cell: rtdb_columnar::ArrowCell<'_>) -> Result<(u8, i128)> {
     let mismatch = || cell_mismatch(ty);
     let (params, bytes) = cell.decimal_coefficient()?.filter(|(p, _)| p.bit_width == 128).ok_or_else(mismatch)?;
     let unscaled = i128::from_be_bytes(*bytes.last_chunk::<16>().ok_or_else(mismatch)?);
     let scale = u8::try_from(params.scale).map_err(|_| mismatch())?;
-    if ty.admits(&rtdb_typed_model::model::Value::Decimal { scale, unscaled }) { Ok((scale, unscaled)) } else { Err(mismatch()) }
+    if ty.admits(&rtdb_schema::model::Value::Decimal { scale, unscaled }) { Ok((scale, unscaled)) } else { Err(mismatch()) }
 }
 
-fn bytes_value(ty: &rtdb_typed_model::model::ColumnType, cell: rtdb_columnar::ArrowCell<'_>) -> Result<rtdb_typed_model::model::Value> {
-    use rtdb_typed_model::model::{ColumnType, Value as TV};
+fn bytes_value(ty: &rtdb_schema::model::ColumnType, cell: rtdb_columnar::ArrowCell<'_>) -> Result<rtdb_schema::model::Value> {
+    use rtdb_schema::model::{ColumnType, Value as TV};
 
     let value = match ty {
         ColumnType::Utf8 => cell.utf8().map(|held| TV::Utf8(held.to_owned())),
@@ -1659,8 +1661,8 @@ fn bytes_value(ty: &rtdb_typed_model::model::ColumnType, cell: rtdb_columnar::Ar
     value.ok_or_else(|| cell_mismatch(ty))
 }
 
-fn vector_value(ty: &rtdb_typed_model::model::ColumnType, cell: rtdb_columnar::ArrowCell<'_>) -> Result<rtdb_typed_model::model::Value> {
-    use rtdb_typed_model::model::{F32, Value as TV};
+fn vector_value(ty: &rtdb_schema::model::ColumnType, cell: rtdb_columnar::ArrowCell<'_>) -> Result<rtdb_schema::model::Value> {
+    use rtdb_schema::model::{F32, Value as TV};
     use rtdb_storage_encoding::logical::ListKind;
 
     let mismatch = || cell_mismatch(ty);
@@ -1671,8 +1673,8 @@ fn vector_value(ty: &rtdb_typed_model::model::ColumnType, cell: rtdb_columnar::A
     Ok(TV::Vector(components.map(|el| columnar_float64(el).map(|v| F32(v as f32)).ok_or_else(mismatch)).collect::<Result<_>>()?))
 }
 
-fn point_value(ty: &rtdb_typed_model::model::ColumnType, cell: rtdb_columnar::ArrowCell<'_>) -> Result<rtdb_typed_model::model::Value> {
-    use rtdb_typed_model::model::{F64, Value as TV};
+fn point_value(ty: &rtdb_schema::model::ColumnType, cell: rtdb_columnar::ArrowCell<'_>) -> Result<rtdb_schema::model::Value> {
+    use rtdb_schema::model::{F64, Value as TV};
 
     let coord = |name| {
         cell.structure()
@@ -1685,16 +1687,16 @@ fn point_value(ty: &rtdb_typed_model::model::ColumnType, cell: rtdb_columnar::Ar
 }
 
 fn list_value(
-    ty: &rtdb_typed_model::model::ColumnType, item: &rtdb_typed_model::model::ColumnType, cell: rtdb_columnar::ArrowCell<'_>,
-) -> Result<rtdb_typed_model::model::Value> {
+    ty: &rtdb_schema::model::ColumnType, item: &rtdb_schema::model::ColumnType, cell: rtdb_columnar::ArrowCell<'_>,
+) -> Result<rtdb_schema::model::Value> {
     let items = cell.list().ok_or_else(|| cell_mismatch(ty))?;
-    Ok(rtdb_typed_model::model::Value::List(items.map(|c| cell_to_typed_value(item, c)).collect::<Result<_>>()?))
+    Ok(rtdb_schema::model::Value::List(items.map(|c| cell_to_typed_value(item, c)).collect::<Result<_>>()?))
 }
 
 /// The fields of a stored struct that the column names. A null field is left out.
 fn struct_value(
-    ty: &rtdb_typed_model::model::ColumnType, fields: &[rtdb_typed_model::model::FieldType], cell: rtdb_columnar::ArrowCell<'_>,
-) -> Result<rtdb_typed_model::model::Value> {
+    ty: &rtdb_schema::model::ColumnType, fields: &[rtdb_schema::model::FieldType], cell: rtdb_columnar::ArrowCell<'_>,
+) -> Result<rtdb_schema::model::Value> {
     let mut map = BTreeMap::new();
     for child in cell.structure().ok_or_else(|| cell_mismatch(ty))? {
         if let Some(f) = fields.iter().find(|f| f.name == *child.field.name()) {
@@ -1704,7 +1706,7 @@ fn struct_value(
             }
         }
     }
-    Ok(rtdb_typed_model::model::Value::Struct(map))
+    Ok(rtdb_schema::model::Value::Struct(map))
 }
 
 /// Reads a stored cell, which is null or what `read` finds in its physical form.
@@ -1730,7 +1732,7 @@ enum SliceCell<'a> {
 struct SliceColumn<'a> {
     defined: &'a Defined,
     index: usize,
-    column: &'a rtdb_typed_model::model::ColumnDef,
+    column: &'a rtdb_schema::model::ColumnDef,
     slices: &'a [ColumnarSlice],
     backfilled: bool,
 }
@@ -1750,7 +1752,7 @@ impl<'a> SliceColumn<'a> {
 
     /// Whether every present slice holds the exact wire type without extension metadata, so that its buffers go out as they are.
     fn shares_buffers(&self, target: &arrow_schema::DataType) -> bool {
-        use rtdb_typed_model::model::ColumnType;
+        use rtdb_schema::model::ColumnType;
 
         let plain = matches!(
             self.column.ty,
@@ -1817,7 +1819,7 @@ impl<'a> SliceColumn<'a> {
 
     /// The cells of a column with backfills, promotions or unions, without a map for each row.
     fn gather<T>(
-        &self, backfill: impl Fn(&'a rtdb_typed_model::model::Value) -> Option<T>,
+        &self, backfill: impl Fn(&'a rtdb_schema::model::Value) -> Option<T>,
         stored: impl Fn(rtdb_columnar::ArrowCell<'a>) -> Result<T>,
     ) -> Result<Vec<Option<T>>> {
         self.slices.iter().map(|slice| match self.cell(slice) {
@@ -1827,7 +1829,7 @@ impl<'a> SliceColumn<'a> {
         }).collect()
     }
 
-    fn backfill_cell<T>(&self, take: impl Fn(&'a rtdb_typed_model::model::Value) -> Option<T>) -> Result<Option<T>> {
+    fn backfill_cell<T>(&self, take: impl Fn(&'a rtdb_schema::model::Value) -> Option<T>) -> Result<Option<T>> {
         let column = self.column;
         match &column.backfill {
             Some(value) => typed_cell(&column.ty, value, take),
@@ -1836,7 +1838,7 @@ impl<'a> SliceColumn<'a> {
     }
 
     fn build(&self) -> Result<arrow_array::ArrayRef> {
-        use rtdb_typed_model::model::ColumnType;
+        use rtdb_schema::model::ColumnType;
 
         match &self.column.ty {
             ColumnType::Bool | ColumnType::Int64 | ColumnType::Float64 | ColumnType::Timestamp => self.build_fixed(),
@@ -1848,7 +1850,7 @@ impl<'a> SliceColumn<'a> {
 
     fn build_fixed(&self) -> Result<arrow_array::ArrayRef> {
         use arrow_array::{BooleanArray, Float64Array, Int64Array, TimestampMicrosecondArray};
-        use rtdb_typed_model::model::ColumnType;
+        use rtdb_schema::model::ColumnType;
 
         let mismatch = || cell_mismatch(&self.column.ty);
         Ok(match &self.column.ty {
@@ -1873,7 +1875,7 @@ impl<'a> SliceColumn<'a> {
         use arrow_array::{BinaryArray, StringArray};
 
         let mismatch = || cell_mismatch(&self.column.ty);
-        if matches!(self.column.ty, rtdb_typed_model::model::ColumnType::Utf8) {
+        if matches!(self.column.ty, rtdb_schema::model::ColumnType::Utf8) {
             return Ok(Arc::new(StringArray::from(self.gather(as_utf8, |cell| cell.utf8().ok_or_else(mismatch))?)));
         }
         let cells = self.gather(
@@ -1889,8 +1891,8 @@ impl<'a> SliceColumn<'a> {
             .map_err(|error| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, error))
     }
 
-    fn nested_value(&self, slice: &'a ColumnarSlice) -> Result<rtdb_typed_model::model::Value> {
-        use rtdb_typed_model::model::Value as TV;
+    fn nested_value(&self, slice: &'a ColumnarSlice) -> Result<rtdb_schema::model::Value> {
+        use rtdb_schema::model::Value as TV;
 
         match self.cell(slice) {
             SliceCell::Backfill => Ok(self.column.backfill.clone().unwrap_or(TV::Null)),
@@ -1905,7 +1907,7 @@ impl<'a> SliceColumn<'a> {
 fn build_column_from_slices(
     defined: &Defined,
     col_idx: usize,
-    column: &rtdb_typed_model::model::ColumnDef,
+    column: &rtdb_schema::model::ColumnDef,
     slices: &[ColumnarSlice],
     needed: bool,
 ) -> Result<arrow_array::ArrayRef> {
@@ -2001,7 +2003,7 @@ fn build_wire_batch_from_slices(
 
 fn mask_unprojected_columns(
     batch: arrow_array::RecordBatch,
-    def: &rtdb_typed_model::model::TableDef,
+    def: &rtdb_schema::model::TableDef,
     project: &rtdb_typed_model::query::Projection,
 ) -> Result<arrow_array::RecordBatch> {
     if matches!(project, rtdb_typed_model::query::Projection::All) {
@@ -2340,10 +2342,10 @@ pub fn project_event_batch_columnar(
 }
 
 fn decode_wire_row_columns(
-    def: &rtdb_typed_model::model::TableDef,
+    def: &rtdb_schema::model::TableDef,
     batch: &arrow_array::RecordBatch,
     row_idx: usize,
-) -> Result<BTreeMap<String, rtdb_typed_model::model::Value>> {
+) -> Result<BTreeMap<String, rtdb_schema::model::Value>> {
     let mut columns = BTreeMap::new();
     for (col_idx, col) in def.columns.iter().enumerate() {
         let value = arrow_value_at(&col.ty, batch.column(6 + col_idx).as_ref(), row_idx)
@@ -2392,7 +2394,7 @@ fn decode_wire_valid_time(
 /// Decodes a final post-filter, post-limit wire-schema `RecordBatch` to `Vec<AdapterRow>` (used only when
 /// `Guard::Query` recording needs a canonical answer digest).
 pub fn decode_wire_batch_to_rows(
-    def: &rtdb_typed_model::model::TableDef,
+    def: &rtdb_schema::model::TableDef,
     batch: &arrow_array::RecordBatch,
 ) -> Result<Vec<AdapterRow>> {
     use arrow_array::{
@@ -2404,10 +2406,10 @@ pub fn decode_wire_batch_to_rows(
     }
     let bad = || Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Invalid wire columnar batch");
     let ids = batch.column_by_name(ID).and_then(|c| c.as_any().downcast_ref::<BinaryArray>()).ok_or_else(bad)?;
-    let units = batch.column_by_name(rtdb_typed_model::model::UNITS).and_then(|c| c.as_any().downcast_ref::<ListArray>()).ok_or_else(bad)?;
-    let vfrom = batch.column_by_name(rtdb_typed_model::model::VALID_FROM).and_then(|c| c.as_any().downcast_ref::<TimestampMicrosecondArray>()).ok_or_else(bad)?;
-    let vto = batch.column_by_name(rtdb_typed_model::model::VALID_TO).and_then(|c| c.as_any().downcast_ref::<TimestampMicrosecondArray>()).ok_or_else(bad)?;
-    let exp = batch.column_by_name(rtdb_typed_model::model::EXPIRES).and_then(|c| c.as_any().downcast_ref::<TimestampMicrosecondArray>()).ok_or_else(bad)?;
+    let units = batch.column_by_name(rtdb_schema::model::UNITS).and_then(|c| c.as_any().downcast_ref::<ListArray>()).ok_or_else(bad)?;
+    let vfrom = batch.column_by_name(rtdb_schema::model::VALID_FROM).and_then(|c| c.as_any().downcast_ref::<TimestampMicrosecondArray>()).ok_or_else(bad)?;
+    let vto = batch.column_by_name(rtdb_schema::model::VALID_TO).and_then(|c| c.as_any().downcast_ref::<TimestampMicrosecondArray>()).ok_or_else(bad)?;
+    let exp = batch.column_by_name(rtdb_schema::model::EXPIRES).and_then(|c| c.as_any().downcast_ref::<TimestampMicrosecondArray>()).ok_or_else(bad)?;
     let origins = batch.column_by_name(read::ARROW_ORIGIN).and_then(|c| c.as_any().downcast_ref::<UInt64Array>()).ok_or_else(bad)?;
     let origin_dbs = batch.column_by_name(read::ARROW_ORIGIN_DATABASE).and_then(|c| c.as_any().downcast_ref::<FixedSizeBinaryArray>()).ok_or_else(bad)?;
 
@@ -2421,7 +2423,7 @@ pub fn decode_wire_batch_to_rows(
         let (place, id) = ids.is_valid(i).then(|| ids.value(i)).and_then(rtdb_storage_encoding::row_key::split_key).ok_or_else(bad)?;
         rows.push((
             Row {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: place, suffix: id.to_vec() },
+                key: rtdb_schema::model::PrimaryKey { prefix: place, suffix: id.to_vec() },
                 units: row_units.iter().flatten().map(<[u8]>::to_vec).collect(),
                 valid,
                 expires: (!exp.is_null(i)).then(|| exp.value(i)),
@@ -2495,8 +2497,8 @@ fn table_has_any_units(head: &CapturedHead, table: &TableName) -> bool {
             .any(|trie| !trie.metadata.as_ref().is_some_and(|m| m.row_count == Some(0)))
 }
 
-fn ordered_field_to_typed_value(field: rtdb_storage_encoding::index_key::OrderedField) -> rtdb_typed_model::model::Value {
-    use rtdb_typed_model::model::{F64, Value as TV};
+fn ordered_field_to_typed_value(field: rtdb_storage_encoding::index_key::OrderedField) -> rtdb_schema::model::Value {
+    use rtdb_schema::model::{F64, Value as TV};
     use rtdb_storage_encoding::index_key::OrderedField;
     match field {
         OrderedField::Null => TV::Null,
@@ -2513,17 +2515,17 @@ fn ordered_field_to_typed_value(field: rtdb_storage_encoding::index_key::Ordered
 fn decode_projected_columns(
     defined: &Defined,
     event: &EventRef<'_>,
-    needed_columns: &[(&rtdb_typed_model::model::ColumnDef, bool)],
+    needed_columns: &[(&rtdb_schema::model::ColumnDef, bool)],
     written_pos: Option<u64>,
-) -> Result<BTreeMap<String, rtdb_typed_model::model::Value>> {
+) -> Result<BTreeMap<String, rtdb_schema::model::Value>> {
     let mut columns = BTreeMap::new();
     for &(column, has_backfill) in needed_columns {
         let value = if has_backfill && defined.predates(&column.name, written_pos) {
-            column.backfill.clone().unwrap_or(rtdb_typed_model::model::Value::Null)
+            column.backfill.clone().unwrap_or(rtdb_schema::model::Value::Null)
         } else if let Some((field, array, row)) = event.put_column(&column.name) {
             cell_to_typed_value(&column.ty, rtdb_columnar::ArrowCell { field, array, row })?
         } else {
-            rtdb_typed_model::model::Value::Null
+            rtdb_schema::model::Value::Null
         };
         if !value.is_null() {
             columns.insert(column.name.clone(), value);
@@ -2555,7 +2557,7 @@ fn projected_typed_put<'a>(
         let key = cells::event_binary(event, ID).ok_or_else(|| not_typed(&defined.def.table))?;
         let (keyed_place, id) = split_key(key)
             .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("A row of {} has no place in its key", defined.def.table)))?;
-        if cells::event_binary(event, rtdb_typed_model::model::KEY_PREFIX) != Some(keyed_place.as_slice()) {
+        if cells::event_binary(event, rtdb_schema::model::KEY_PREFIX) != Some(keyed_place.as_slice()) {
             return Err(Anomaly::from_code(
                 rtdb_tx::errors::STORED_ROW,
                 format!("A row of {} has no place, or another than its key's", defined.def.table),
@@ -2567,7 +2569,7 @@ fn projected_typed_put<'a>(
         let columns = decode_projected_columns(defined, event, &needed_columns, written.map(|b| b.position()))?;
         Ok(Some((
             Row {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: keyed_place.to_vec(), suffix: id.to_vec() },
+                key: rtdb_schema::model::PrimaryKey { prefix: keyed_place.to_vec(), suffix: id.to_vec() },
                 units,
                 valid: ValidTime::ALWAYS,
                 expires,
@@ -2605,7 +2607,7 @@ fn decoded_entry_into_row(
     (
         decoded.version,
         Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: decoded.place, suffix: decoded.id },
+            key: rtdb_schema::model::PrimaryKey { prefix: decoded.place, suffix: decoded.id },
             units: BTreeSet::new(),
             valid,
             expires,
@@ -2639,7 +2641,7 @@ fn decoded_entry_to_row(
         }
     }
     Row {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: decoded.place.clone(), suffix: decoded.id.clone() },
+        key: rtdb_schema::model::PrimaryKey { prefix: decoded.place.clone(), suffix: decoded.id.clone() },
         units: BTreeSet::new(),
         valid,
         expires,
@@ -2680,7 +2682,7 @@ fn covering_count(
 }
 
 fn ordered_count(defined: &Defined, query: &Query) -> Option<CoveringWalk> {
-    use rtdb_typed_model::model::IndexKind;
+    use rtdb_schema::model::IndexKind;
     use rtdb_query::sections::index_seek as seek;
     use rtdb_query::sections::index_seek::ReadSeek;
 
@@ -2726,7 +2728,8 @@ fn covering_walk(
     defined: &Defined, query: &Query, visibility: Option<&ScopeTagColumn>, access: RowAccess,
     place_access: bool, has_fork_ancestry: bool, request_query_witnesses: bool,
 ) -> Option<CoveringWalk> {
-    use rtdb_typed_model::{model::IndexKind, query::Shape};
+    use rtdb_schema::model::IndexKind;
+    use rtdb_typed_model::query::Shape;
     use rtdb_query::sections::index_seek as seek;
 
     let Shape::Rows { project, order, limit, after } = &query.shape else {
@@ -2764,7 +2767,8 @@ fn covering_request(
 
 fn covering_descriptor(defined: &Defined, index: &str) -> Option<rtdb_index::coverage::IndexCoverageDescriptor> {
     use rtdb_index::{coverage::IndexCoverageDescriptor, encoding::ColumnFidelity};
-    use rtdb_typed_model::{index_projection::projection, model::ColumnType};
+    use rtdb_typed_model::index_projection::projection;
+    use rtdb_schema::model::ColumnType;
 
     let projection = projection(&defined.def, defined.def.index(index)?, &[])?;
     Some(IndexCoverageDescriptor::from_projection(
@@ -2837,7 +2841,7 @@ fn plan_typed_covering_query(
 
 /// The batch that the embedded store answers with the same rows, without the columns that `project` leaves out.
 fn build_wire_batch_from_rows(
-    def: &rtdb_typed_model::model::TableDef,
+    def: &rtdb_schema::model::TableDef,
     rows: &[AdapterRow],
     project: Option<&rtdb_typed_model::query::Projection>,
 ) -> Result<arrow_array::RecordBatch> {
@@ -2850,7 +2854,7 @@ fn build_wire_batch_from_rows(
 }
 
 fn fast_path_plan_receipt(
-    def: &rtdb_typed_model::model::TableDef,
+    def: &rtdb_schema::model::TableDef,
     access: RowAccess,
     unrestricted_scope: bool,
     domain: rtdb_typed_model::planning::PlanDomain,
@@ -3094,11 +3098,11 @@ fn late_materialize_put_columns(
 ) -> Vec<String> {
     let mut cols = BTreeSet::new();
     cols.insert(ID.to_owned());
-    cols.insert(rtdb_typed_model::model::KEY_PREFIX.to_owned());
-    cols.insert(rtdb_typed_model::model::UNITS.to_owned());
+    cols.insert(rtdb_schema::model::KEY_PREFIX.to_owned());
+    cols.insert(rtdb_schema::model::UNITS.to_owned());
     cols.insert(rtdb_schema_vocab::SystemColumn::WrittenBasis.name().to_owned());
     if defined.def.expires {
-        cols.insert(rtdb_typed_model::model::EXPIRES.to_owned());
+        cols.insert(rtdb_schema::model::EXPIRES.to_owned());
     }
     if let Some(vis) = visibility {
         cols.insert(vis.column.clone());
@@ -3141,10 +3145,8 @@ mod columnar_read_tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_format::batch::{EventBatch, build_event_batch};
-    use rtdb_typed_model::{
-        filter::{Column, Compare, Filter, Predicate, ValidSelect},
-        model::{ColumnDef, ColumnType, F64, TableDef, Value as TV}, query::Projection,
-    };
+    use rtdb_typed_model::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, query::Projection};
+    use rtdb_schema::model::{ColumnDef, ColumnType, F64, TableDef, Value as TV};
     use rtdb_storage_encoding::{position::TxId, time::EventPosition};
     use rtdb_value::time::Interval;
 
@@ -3209,7 +3211,7 @@ mod columnar_read_tests {
         let defined = test_def();
         let db = [7; 16];
         let rows: Vec<_> = (0..3u8).map(|i| (Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"us".to_vec(), suffix: vec![i] }, units: BTreeSet::new(),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"us".to_vec(), suffix: vec![i] }, units: BTreeSet::new(),
             valid: ValidTime::ALWAYS, expires: None,
             columns: BTreeMap::from([
                 ("amount".into(), TV::Int64(i.into())),
@@ -3263,7 +3265,7 @@ mod columnar_read_tests {
         let sample_rows = vec![
             (
                 Row {
-                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"us".to_vec(), suffix: b"ord-01".to_vec() },
+                    key: rtdb_schema::model::PrimaryKey { prefix: b"us".to_vec(), suffix: b"ord-01".to_vec() },
                     units: BTreeSet::from([b"u1".to_vec(), b"u2".to_vec()]),
                     valid: ValidTime { from: 1000, to: Some(5000) },
                     expires: Some(9000),
@@ -3280,7 +3282,7 @@ mod columnar_read_tests {
             ),
             (
                 Row {
-                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"us".to_vec(), suffix: b"ord-02".to_vec() },
+                    key: rtdb_schema::model::PrimaryKey { prefix: b"us".to_vec(), suffix: b"ord-02".to_vec() },
                     units: BTreeSet::new(),
                     valid: ValidTime::ALWAYS,
                     expires: None,
@@ -3297,7 +3299,7 @@ mod columnar_read_tests {
             ),
             (
                 Row {
-                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"us".to_vec(), suffix: b"ord-03".to_vec() },
+                    key: rtdb_schema::model::PrimaryKey { prefix: b"us".to_vec(), suffix: b"ord-03".to_vec() },
                     units: BTreeSet::from([b"u3".to_vec()]),
                     valid: ValidTime { from: 2000, to: None },
                     expires: Some(500), // expired at live_at = 1000
@@ -3312,7 +3314,7 @@ mod columnar_read_tests {
             ),
             (
                 Row {
-                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"us".to_vec(), suffix: b"ord-04".to_vec() },
+                    key: rtdb_schema::model::PrimaryKey { prefix: b"us".to_vec(), suffix: b"ord-04".to_vec() },
                     units: BTreeSet::from([b"u4".to_vec()]),
                     valid: ValidTime { from: 1500, to: Some(4000) },
                     expires: Some(8000),
@@ -3420,10 +3422,8 @@ mod columnar_read_tests {
         use rtdb_format::{ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, trie::TrieConfig};
         use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
-        use rtdb_typed_model::{
-            filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, Defined, TableDef, TableName, ValidTime},
-            query::{Answer, Projection, Query, Shape},
-        };
+        use rtdb_typed_model::{filter::{Predicate, ValidSelect}, query::{Answer, Projection, Query, Shape}};
+        use rtdb_schema::model::{ColumnDef, ColumnType, Defined, TableDef, TableName, ValidTime};
         use rtdb_query::sections::read::ReadReport;
         use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};
         use rtdb_storage_encoding::{
@@ -3848,9 +3848,9 @@ mod covering_scan_tests {
     use rtdb_typed_model::{
         filter::{Column, Compare, Filter, OrderKey, Predicate, ValidSelect},
         index_projection::{Image, projection as typed_projection, section_key as typed_section_key},
-        model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value as TV},
         query::{Answer, Projection, Query, Shape, Staged},
     };
+    use rtdb_schema::model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value as TV};
     use rtdb_query::sections::read::ReadReport;
     use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};
     use rtdb_storage_encoding::{
@@ -3960,7 +3960,7 @@ mod covering_scan_tests {
             .unwrap();
 
         let make_row = |place: &[u8], id: &[u8], status: &str, amount: i64, notes: &str, valid: (i64, i64), expires: Option<i64>| Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() },
+            key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() },
             units: if id == b"ord-4" { [b"unit/erased".to_vec()].into() } else { BTreeSet::new() },
             valid: ValidTime { from: valid.0, to: Some(valid.1) },
             expires,
@@ -4505,7 +4505,7 @@ mod covering_scan_tests {
             // Resume after the middle candidate in both directions.
             let mut resumed = proj_q.clone();
             let mut suffix = Vec::new();
-            use rtdb_typed_model::model::IndexValue;
+            use rtdb_schema::model::IndexValue;
             assert!(rtdb_storage_encoding::index_key::ordered_field(&TV::Int64(150).field(), &mut suffix));
             rtdb_storage_encoding::index_key::ordered_bytes(b"ord-7", &mut suffix);
             let section = typed_section_key(&def, "by_status_amount", 0).unwrap();
@@ -4653,7 +4653,7 @@ mod covering_scan_tests {
         // 6. Staged overlay mutation conservatively avoids IndexOnly* and reflects the staged edit!
         let staged = Staged::new(
             vec![Row {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: b"us".to_vec(), suffix: b"ord-99".to_vec() },
+                key: rtdb_schema::model::PrimaryKey { prefix: b"us".to_vec(), suffix: b"ord-99".to_vec() },
                 units: BTreeSet::new(),
                 valid: ValidTime { from: 100, to: Some(1000) },
                 expires: None,
@@ -4989,7 +4989,7 @@ mod covering_scan_tests {
                 "cold"
             };
             let row = Row {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: b"us".to_vec(), suffix: format!("ord-{i:05}").into_bytes() },
+                key: rtdb_schema::model::PrimaryKey { prefix: b"us".to_vec(), suffix: format!("ord-{i:05}").into_bytes() },
                 units: BTreeSet::new(),
                 valid: ValidTime::ALWAYS,
                 expires: None,
@@ -5301,7 +5301,7 @@ mod covering_scan_tests {
         for i in 0..TOTAL_ROWS {
             let status = if i % 4 == 0 { "open" } else { "closed" };
             let row = Row {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: b"us".to_vec(), suffix: format!("ord-{i:04}").into_bytes() },
+                key: rtdb_schema::model::PrimaryKey { prefix: b"us".to_vec(), suffix: format!("ord-{i:04}").into_bytes() },
                 units: BTreeSet::new(),
                 valid: ValidTime::ALWAYS,
                 expires: None,
@@ -5564,7 +5564,7 @@ mod covering_scan_tests {
     async fn flushed_iid_partitioned_table_point_reads_prune_to_one_page_and_prefix_scans_paginate_cleanly() {
         use arrow_array::Array as _;
         use rtdb_fold_persisted::persisted::{KeySeek, RowWindowAllowance, seek_projected_with_zone_map};
-        use rtdb_typed_model::model::ID;
+        use rtdb_schema::model::ID;
         use rtdb_storage_encoding::row_key::row_key;
         use rtdb_storage_encoding::id::TypedRange;
 
@@ -5655,7 +5655,7 @@ mod covering_scan_tests {
                 let id_bytes = id_str.clone().into_bytes();
                 let seq = base_seq + i as i64;
                 let row = Row {
-                    key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id_bytes.clone() },
+                    key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: id_bytes.clone() },
                     units: BTreeSet::new(),
                     valid: ValidTime::ALWAYS,
                     expires: None,
@@ -6059,7 +6059,7 @@ mod covering_scan_tests {
         // 4. Multi-run overwrite: publishing a newer L0 run overwriting a key resolves with at most 1 leaf page decode!
         let overwritten_id = b"bench/u2/0777".to_vec();
         let overwritten_row = Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: overwritten_id.clone() },
+            key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: overwritten_id.clone() },
             units: BTreeSet::new(),
             valid: ValidTime::ALWAYS,
             expires: None,
@@ -6307,7 +6307,7 @@ mod covering_scan_tests {
         let mut item_fields = StructFields::new();
         for i in 0..64usize {
             let row = Row {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: format!("k-{i:04}").into_bytes() },
+                key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: format!("k-{i:04}").into_bytes() },
                 units: BTreeSet::new(),
                 valid: ValidTime::ALWAYS,
                 expires: None,

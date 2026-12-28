@@ -24,14 +24,14 @@
 //! valid time, not its retained history.
 
 use rtdb_plan::sections::PageOperator;
-use rtdb_typed_model::model::ColumnRules;
+use rtdb_schema::model::ColumnRules;
 use rtdb_typed_model::{
     filter::{
         Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, PartitionSelection, Predicate,
         ValidSelect,
     },
-    index_projection::{ordered_slices, section_key}, maintained::{RankedIndexVersion, TextCorpusMode},
-    model::{ColumnType, Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue},
+    index_projection::{ordered_slices, section_key},
+    maintained::{RankedIndexVersion, TextCorpusMode},
     planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis},
     query::{
         binding::{before_request, joined}, effective_limit, spatial::Met, AggregateFold, AggregateFragment, Answer,
@@ -43,9 +43,12 @@ use rtdb_typed_model::{
         AccessPath, AdapterOrigin, AdapterRow, AnswerCharge, Described, DescribedStage, OwnerSectionSource,
         ReadSections, SectionPageCut, StageFailure, TypedAnswer,
     },
-    query_witness::{AnswerErasure, RowEvidence}, seek::{Index, Posting},
-    summary_witness::{CoveredInputs, GroupInputs, SummaryWitness}, workspace::Workspace,
+    query_witness::{AnswerErasure, RowEvidence},
+    seek::{Index, Posting},
+    summary_witness::{CoveredInputs, GroupInputs, SummaryWitness},
+    workspace::Workspace,
 };
+use rtdb_schema::model::{ColumnType, Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue};
 use rtdb_budget::admission::Admission;
 use rtdb_storage_encoding::coord::WriterEpoch;
 use rtdb_value::timestamp::Timestamp;
@@ -176,7 +179,7 @@ pub struct StageProgress {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RowUnits {
     pub version: VersionId,
-    pub valid: rtdb_typed_model::model::ValidTime,
+    pub valid: rtdb_schema::model::ValidTime,
     pub units: BTreeSet<Vec<u8>>,
 }
 
@@ -206,7 +209,7 @@ pub fn aligned_binary_page<'a>(
 ) -> std::result::Result<AlignedBinaryPage<'a>, rtdb_storage_encoding::aligned::FrameError> {
     use rtdb_storage_encoding::aligned::{FrameError, FrameRow};
     let answer = answers.get(query).ok_or(FrameError::Projection)?;
-    if !answer.def.column(column).is_some_and(|field| field.ty == rtdb_typed_model::model::ColumnType::Binary) {
+    if !answer.def.column(column).is_some_and(|field| field.ty == rtdb_schema::model::ColumnType::Binary) {
         return Err(FrameError::Projection);
     }
     let rows = match &answer.answer {
@@ -870,9 +873,8 @@ impl<'q> TypedPages<'q> {
 #[cfg(test)]
 #[test]
 fn typed_page_plan_captures_each_fusion_component_and_its_registry() {
-    use rtdb_typed_model::{
-        filter::{IndexedMembership, MembershipSelector}, model::F64, query::{FuseComponent, FuseRank, Projection},
-    };
+    use rtdb_typed_model::{filter::{IndexedMembership, MembershipSelector}, query::{FuseComponent, FuseRank, Projection}};
+    use rtdb_schema::model::F64;
 
     let first = TableName::new("app", "first").unwrap();
     let second = TableName::new("app", "second").unwrap();
@@ -1421,7 +1423,7 @@ fn join_left_page(answer: &mut TypedAnswer, predicate: &Predicate) -> Result<(Ra
         }
         Answer::Rows { rows, resume } => {
             let footprint = answer.section_footprint.take().unwrap_or_else(|| predicate.into());
-            let rows = rows.into_iter().map(|row| (row, rtdb_typed_model::model::F64(0.0))).collect();
+            let rows = rows.into_iter().map(|row| (row, rtdb_schema::model::F64(0.0))).collect();
             Ok((RankedPage { rows, resume: None, footprint, meta: None }, resume.map(JoinLeft::Rows)))
         }
         _ => Err(invalid_predicate("A join requires an ordered or ranked left page")),
@@ -3301,7 +3303,7 @@ async fn text_labels<S: RankedPageSource>(
         let found = ranked_points(captured, defined, keys, budget).await?;
         for (version, row) in found.into_iter().flatten() {
             let label = match row.0.columns.get(column) {
-                Some(rtdb_typed_model::model::Value::Binary(bytes)) if !bytes.is_empty() =>
+                Some(rtdb_schema::model::Value::Binary(bytes)) if !bytes.is_empty() =>
                     Some(captured.text_statistics_label(bytes)?),
                 _ => None,
             };
@@ -4156,8 +4158,8 @@ mod point_keys_tests {
     fn point_misses_keep_their_slot_across_owner_and_temporal_groups() {
         let version = VersionId { iid: [1; 16], system_from: 2, version: 3, ordinal: 4 };
         let piece = |from| (version, (Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() },
-            valid: rtdb_typed_model::model::ValidTime { from, to: Some(from + 2) },
+            key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() },
+            valid: rtdb_schema::model::ValidTime { from, to: Some(from + 2) },
             expires: None, units: BTreeSet::new(), columns: BTreeMap::new(),
         }, AdapterOrigin::Committed { database: None, position: 3 }));
         let keys = [row_key(b"p", b"a"), row_key(b"p", b"b")];
@@ -4271,7 +4273,7 @@ mod ranked_access_tests {
 
     #[test]
     fn primary_replay_masks_the_committed_key_before_visibility_and_projects_after_filtering() {
-        use rtdb_typed_model::model::{ColumnDef, ValidMode, ValidTime};
+        use rtdb_schema::model::{ColumnDef, ValidMode, ValidTime};
         let def = TableDef {
             table: TableName::new("app", "docs").unwrap(),
             columns: ["label", "body"].map(|name| ColumnDef {
@@ -4280,7 +4282,7 @@ mod ranked_access_tests {
             valid_mode: ValidMode::Period, expires: false, indexes: vec![], primary_key: vec!["_id".into()], partition_by: None,
         };
         let row = |label| Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime { from: 4, to: Some(9) },
+            key: rtdb_schema::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime { from: 4, to: Some(9) },
             expires: None, units: BTreeSet::new(),
             columns: [("label".into(), TypedValue::Binary(vec![label]))].into(),
         };
@@ -4315,9 +4317,9 @@ mod ranked_access_tests {
         let rows: Vec<(Row, AdapterOrigin)> = (0u8..8)
             .map(|idx| {
                 let row = Row {
-                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"public".to_vec(), suffix: format!("row-{idx:02}").into_bytes() },
+                    key: rtdb_schema::model::PrimaryKey { prefix: b"public".to_vec(), suffix: format!("row-{idx:02}").into_bytes() },
                     units: BTreeSet::new(),
-                    valid: rtdb_typed_model::model::ValidTime { from: 0, to: None },
+                    valid: rtdb_schema::model::ValidTime { from: 0, to: None },
                     expires: None,
                     columns: [("body".to_owned(), TypedValue::Utf8("x".repeat(1024)))].into(),
                 };

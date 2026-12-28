@@ -14,7 +14,8 @@ use rtdb_auth::policy_cache::PolicyCache;
 use rtdb_trust::{
     rights::{Right, RightSet}
 };
-use rtdb_typed_model::{model::{TableDef, TableName}, query::Answer, submit::{Mutation, PutRow, Submit}};
+use rtdb_schema::model::{TableDef, TableName};
+use rtdb_typed_model::{query::Answer, submit::{Mutation, PutRow, Submit}};
 use rtdb_storage_encoding::coord::LogId;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_domain::{cell::CellRange, names::{CellName, PoolName}};
@@ -114,7 +115,7 @@ impl ScanFixture {
             send(2 + number, vec![Mutation::Put {
                 table: definition.table.clone(),
                 row: PutRow {
-                    key: rtdb_typed_model::model::PrimaryKey { prefix: format!("place-{number}").into_bytes(), suffix: vec![number + 1] }, units: BTreeSet::new(),
+                    key: rtdb_schema::model::PrimaryKey { prefix: format!("place-{number}").into_bytes(), suffix: vec![number + 1] }, units: BTreeSet::new(),
                     valid_from: None, valid_to: None, expires: None, columns: Default::default(),
                 },
             }]).await.unwrap();

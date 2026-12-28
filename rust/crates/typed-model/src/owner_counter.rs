@@ -3,7 +3,7 @@
 use rtdb_storage_encoding::coord::Version;
 use serde::Serialize;
 
-use crate::model::MAX_KEY_BYTES;
+use rtdb_schema::model::MAX_KEY_BYTES;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admission;

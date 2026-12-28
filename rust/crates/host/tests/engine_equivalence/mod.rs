@@ -13,10 +13,12 @@ use rtdb_typed_model::{
     changes::{ChangeAction, Replaced, RowChange, Selected},
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect, WitnessSelection},
     interest::{ChangeProjection, Selection},
-    model::{ColumnDef, ColumnType, Defined, Row, TableDef, TableName, ValidTime, Value},
-    query::{Answer, Projection, Query, Shape}, read::AdapterRow,
-    submit::{Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term}, summary_witness::SummaryWitness,
+    query::{Answer, Projection, Query, Shape},
+    read::AdapterRow,
+    submit::{Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term},
+    summary_witness::SummaryWitness,
 };
+use rtdb_schema::model::{ColumnDef, ColumnType, Defined, Row, TableDef, TableName, ValidTime, Value};
 use rtdb_unit_store::unit_store::UnitStore;
 use {rtdb_storage_encoding::coord::{TimedCut, Version}, rtdb_value::{timestamp::Timestamp, error::Result}, rtdb_domain::{table_versions::{ObservedVersions, TableExpectation, VersionExpectation, VersionRefusal}, scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerInterpreters, OpenerParts, PoolPorts, WriterHandle};
@@ -679,7 +681,7 @@ fn take_answer(rows: &mut rtdb_adapter_feeds::feeds::AdapterRows) -> Answer<Adap
 /// What a ranked page tells its reader.
 #[derive(Debug, PartialEq)]
 struct Ranking {
-    hits: Vec<(u32, rtdb_typed_model::model::F64)>,
+    hits: Vec<(u32, rtdb_schema::model::F64)>,
     more: bool,
     scores_may_be_sampled: bool,
     /// Whether a vector page left out no row, and how many rows it examined.
@@ -753,7 +755,7 @@ fn define(valid_time: bool) -> Mutation {
 
 fn put(id: u32, seq: i64, valid: Option<(i64, i64)>) -> Mutation {
     Mutation::Put { table: table(), row: PutRow {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.to_be_bytes().to_vec() }, units: BTreeSet::new(),
+        key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.to_be_bytes().to_vec() }, units: BTreeSet::new(),
         valid_from: valid.map(|(from, _)| Instant::At(from)), valid_to: valid.map(|(_, to)| Instant::At(to)),
         expires: None,
         columns: BTreeMap::from([("seq".into(), Term::Value(Value::Int64(seq)))]),
@@ -803,7 +805,7 @@ pub fn transition_observations<R: Reference>() {
     run(R::create(*ID.as_bytes()), async |mut pair| {
         pair.hosted = pair.hosted.with_capability_scope("pool".into(), ID.as_bytes().to_vec());
         let Mutation::Define(def) = define(false) else { unreachable!() };
-        pair.apply(vec![governed(def, rtdb_typed_model::model::KEY_PREFIX)]).await;
+        pair.apply(vec![governed(def, rtdb_schema::model::KEY_PREFIX)]).await;
         let Mutation::Put { table: name, mut row } = put(1, 10, None) else { unreachable!() };
         row.units.insert(b"unit/gone".to_vec());
         pair.apply(vec![Mutation::Put { table: name, row }]).await;
@@ -963,7 +965,8 @@ pub fn valid_slices_and_transaction_cuts<R: Reference>() {
 /// A NaN equals nothing, and a row that holds one is written, read and erased all the same, also where a count keeps what is
 /// erased.
 pub fn a_row_that_holds_a_nan_is_written_read_and_erased<R: Reference>() {
-    use rtdb_typed_model::{model::{F32, F64, IndexDef, IndexKind}, submit::EraseScope};
+    use rtdb_schema::model::{F32, F64, IndexDef, IndexKind};
+    use rtdb_typed_model::submit::EraseScope;
 
     run(R::create(*ID.as_bytes()), async |mut pair| {
         let Mutation::Define(mut def) = define(false) else { unreachable!() };
@@ -996,8 +999,8 @@ pub fn a_table_defined_again_in_the_commit_of_its_drop_shows_no_old_row<R: Refer
         run(R::create(*ID.as_bytes()), async |mut pair| {
             let valid = |from, to| valid_time.then_some((from, to));
             let Mutation::Define(mut def) = define(valid_time) else { unreachable!() };
-            def.indexes = vec![rtdb_typed_model::model::IndexDef {
-                name: "by_seq".into(), kind: rtdb_typed_model::model::IndexKind::Ordered { columns: vec!["seq".into()] },
+            def.indexes = vec![rtdb_schema::model::IndexDef {
+                name: "by_seq".into(), kind: rtdb_schema::model::IndexKind::Ordered { columns: vec!["seq".into()] },
             }];
             pair.apply(vec![Mutation::Define(def.clone())]).await;
             let old = pair.apply((1..=3).map(|id| put(id, i64::from(id) * 10, valid(0, 30))).collect()).await;
@@ -1136,7 +1139,7 @@ pub fn a_follower_keeps_an_exact_copy_through_changes_of_labels<R: Reference>() 
         run(R::create(*ID.as_bytes()), async |mut pair| {
             let write = |op| Step::Write(vec![op]);
             let delete = |id: u32| Mutation::Delete {
-                table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.to_be_bytes().to_vec() }, units: BTreeSet::new(),
+                table: table(), key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.to_be_bytes().to_vec() }, units: BTreeSet::new(),
             };
             let script = vec![
                 write(governed(labelled(), "label")), write(put_labelled(1, 10, KEY_PREFIX)), write(put_labelled(2, 20, KEY_PREFIX)),
@@ -1201,7 +1204,7 @@ pub fn a_follower_keeps_an_exact_copy_through_a_restore<R: Reference>() {
             let undone = if erased {
                 Mutation::Erase(EraseScope { scope_keys: [b"unit/gone".to_vec()].into() })
             } else {
-                Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: 2_u32.to_be_bytes().to_vec() }, units: BTreeSet::new() }
+                Mutation::Delete { table: table(), key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: 2_u32.to_be_bytes().to_vec() }, units: BTreeSet::new() }
             };
             let script = vec![
                 Step::Write(vec![define(false)]), Step::Write(vec![put(1, 10, None), Mutation::Put { table: name, row }]),
@@ -1221,7 +1224,9 @@ pub fn a_follower_keeps_an_exact_copy_through_a_restore<R: Reference>() {
 
 /// An erase takes a sample that stands and one that an edit had removed before. A restore can undo its commit.
 pub fn a_follower_keeps_an_exact_copy_of_a_series_through_an_erase<R: Reference>() {
-    use rtdb_typed_model::{instant::{Edit, Op, Sample}, model::ValidMode, submit::EraseScope};
+    use rtdb_schema::instant::Sample;
+    use rtdb_typed_model::{instant::{Edit, Op}, submit::EraseScope};
+    use rtdb_schema::model::ValidMode;
 
     for (flushed, restored) in [(false, false), (false, true), (true, false), (true, true)] {
         run(R::create(*ID.as_bytes()), async |mut pair| {
@@ -1260,7 +1265,7 @@ pub fn a_follower_keeps_an_exact_copy_of_a_series_through_an_erase<R: Reference>
 
 /// A row in a new place of the family ends a watched total only where the total reads its valid time.
 pub fn a_new_place_outside_the_valid_time_ends_nothing<R: Reference>() {
-    use rtdb_typed_model::model::{IndexDef, IndexKind};
+    use rtdb_schema::model::{IndexDef, IndexKind};
 
     run(R::create(*ID.as_bytes()), async |mut pair| {
         let Mutation::Define(mut def) = define(true) else { unreachable!() };
@@ -1294,10 +1299,8 @@ pub fn a_new_place_outside_the_valid_time_ends_nothing<R: Reference>() {
 /// An erase in a place that no grant of a membership read named ends no watched answer, although the place is of the family
 /// that the read selects from. An erase in a granted place does.
 pub fn an_erase_tells_nothing_of_a_place_without_a_grant<R: Reference>() {
-    use rtdb_typed_model::{
-        filter::{IndexedMembership, MembershipRegistry, MembershipSelector}, model::{IndexDef, IndexKind},
-        submit::EraseScope,
-    };
+    use rtdb_typed_model::{filter::{IndexedMembership, MembershipRegistry, MembershipSelector}, submit::EraseScope};
+    use rtdb_schema::model::{IndexDef, IndexKind};
 
     const GRANTED: &[u8] = b"tenant\0one";
     const WITHHELD: &[u8] = b"tenant\0two";
@@ -1407,9 +1410,8 @@ async fn stands_past_the_expiry_it_was_told_of<R: Reference>(
 /// The rows come from the places that a registry grants. A row that expires sooner, in a place without a grant, is of no
 /// answer and names no expiry.
 pub fn a_membership_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>() {
-    use rtdb_typed_model::{
-        filter::{IndexedMembership, MembershipRegistry, MembershipSelector}, model::{IndexDef, IndexKind},
-    };
+    use rtdb_typed_model::filter::{IndexedMembership, MembershipRegistry, MembershipSelector};
+    use rtdb_schema::model::{IndexDef, IndexKind};
 
     const GRANTED: &[u8] = b"tenant\0one";
     const WITHHELD: &[u8] = b"tenant\0two";
@@ -1472,7 +1474,7 @@ pub fn a_membership_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>()
 
 /// Row 2 expires at 4.5 s and row 3 at 60 s, and no commit follows the one at 2 s until the last.
 pub fn a_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>() {
-    use rtdb_typed_model::model::{F32, IndexDef, IndexKind};
+    use rtdb_schema::model::{F32, IndexDef, IndexKind};
 
     run(R::create(*ID.as_bytes()), async |mut pair| {
         let Mutation::Define(mut def) = define(false) else { unreachable!() };
@@ -1525,7 +1527,7 @@ pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
         let Mutation::Define(mut def) = define(false) else { unreachable!() };
         def.expires = true;
         def.columns = vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }];
-        def.indexes = vec![rtdb_typed_model::model::IndexDef { name: "body".into(), kind: rtdb_typed_model::model::IndexKind::Text {
+        def.indexes = vec![rtdb_schema::model::IndexDef { name: "body".into(), kind: rtdb_schema::model::IndexKind::Text {
             column: "body".into(), analyzer: Default::default(), filter_fields: Vec::new(),
         } }];
         let key = rtdb_typed_model::index_projection::section_key(&def, "body", 0).unwrap();
@@ -1573,7 +1575,9 @@ pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
 #[test]
 fn instant_series_writer_cuts_and_compacted_blocks_agree() {
     use rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey;
-    use rtdb_typed_model::{instant::{Edit, Op, Sample}, model::ValidMode};
+    use rtdb_schema::instant::Sample;
+    use rtdb_typed_model::instant::{Edit, Op};
+    use rtdb_schema::model::ValidMode;
 
     run((), async |pair| {
         let key = InstantSeriesKey::new(table().table_ref(), KEY_PREFIX.to_vec(), vec![7]);
@@ -1682,7 +1686,7 @@ pub fn hot_delta_ordered_cuts<R: Reference>() {
         pair.apply(vec![define(false)]).await;
         let seed = pair.apply(vec![put(1, 48, None)]).await;
         let delta = |amount| Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
-            table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: 1u32.to_be_bytes().to_vec() }, column: "seq".into(),
+            table: table(), key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: 1u32.to_be_bytes().to_vec() }, column: "seq".into(),
             delta: amount, min: Some(0), max: None,
         });
         assert_eq!(pair.submit(vec![delta(-1), delta(-48)], vec![]).await,
@@ -1702,7 +1706,7 @@ pub fn hot_delta_ordered_cuts<R: Reference>() {
         pair.apply(vec![put(1, 7, None)]).await;
         cuts.push((pair.apply(vec![delta(1)]).await, 8));
         pair.apply(vec![Mutation::Delete {
-            table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: 1u32.to_be_bytes().to_vec() }, units: Default::default(),
+            table: table(), key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: 1u32.to_be_bytes().to_vec() }, units: Default::default(),
         }]).await;
         assert_eq!(pair.submit(vec![delta(1)], vec![]).await,
             Evidence::Unrecorded(Refusal::CounterBound { mutation: 0 }));
@@ -1716,7 +1720,7 @@ pub fn hot_delta_ordered_cuts<R: Reference>() {
 /// Rows with few different values are written again, moved and deleted at random, and the commits go to several files. Every page
 /// in the order of the index is the page of the engine that reads its whole ranges at once, also before and after a restore.
 pub fn ordered_pages_over_rewritten_rows<R: Reference>(valid_time: bool) {
-    use rtdb_typed_model::model::{IndexDef, IndexKind};
+    use rtdb_schema::model::{IndexDef, IndexKind};
 
     const ROWS: u64 = 260;
     let noted = |id: u32, seq: i64, note: i64, valid| {
@@ -1752,7 +1756,7 @@ pub fn ordered_pages_over_rewritten_rows<R: Reference>(valid_time: bool) {
                 let id = u32::try_from((first + step * 7) % ROWS).unwrap();
                 if next(5) == 0 {
                     return standing.remove(&id).then(|| Mutation::Delete {
-                        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.to_be_bytes().to_vec() }, units: Default::default(),
+                        table: table(), key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.to_be_bytes().to_vec() }, units: Default::default(),
                     });
                 }
                 standing.insert(id);

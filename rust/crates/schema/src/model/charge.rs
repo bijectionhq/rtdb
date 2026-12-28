@@ -37,7 +37,7 @@ pub(crate) open spec fn distinct_len(units: Seq<&[u8]>, n: int) -> nat
 
 /// Encoded bytes before the tuple terminator.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == capped(prefix_spec(bytes@))))]
-pub(crate) fn prefix(bytes: &[u8]) -> usize {
+pub fn prefix(bytes: &[u8]) -> usize {
     let mut next = 0usize;
     let mut escapes = 0usize;
     #[cfg(verus_keep_ghost)]
@@ -73,7 +73,7 @@ pub(crate) fn prefix(bytes: &[u8]) -> usize {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == capped(place + id + 2 + units + 16 + (if expires { 8int } else { 0int }) + columns),
 ))]
-pub(crate) fn row(place: usize, id: usize, units: usize, expires: bool, columns: usize) -> usize {
+pub fn row(place: usize, id: usize, units: usize, expires: bool, columns: usize) -> usize {
     let key = plus(plus(place, id), 2);
     let times = if expires { 24 } else { 16 };
     plus(plus(plus(key, units), times), columns)
@@ -85,7 +85,7 @@ const FEW: usize = 8;
 
 /// The units of a row as a list that may repeat one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == capped(distinct_len(units@, units@.len() as int) as int)))]
-pub(crate) fn distinct(units: &[&[u8]]) -> usize {
+pub fn distinct(units: &[&[u8]]) -> usize {
     if units.len() <= FEW { compared(units) } else { ordered(units) }
 }
 

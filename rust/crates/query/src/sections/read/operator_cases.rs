@@ -11,9 +11,10 @@ mod operator_cases_step;
 
 use rtdb_typed_model::{
     filter::{Column, Compare, Filter, OrderKey, Predicate, ValidSelect},
-    model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value},
-    query::{Measure, Projection, Query, Shape}, read::query_posting,
+    query::{Measure, Projection, Query, Shape},
+    read::query_posting,
 };
+use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value};
 use operator_cases_step::{self as step, Field, Index};
 use super::{OrderedQuery, PageOperator};
 use rtdb_domain::scope::RowAccess;
@@ -50,7 +51,7 @@ cases! {
     PageOperator::SpatialFilter => [(
         Some(Filter::Spatial {
             column: "point".into(),
-            area: rtdb_typed_model::query::SpatialArea::Knn { lon: rtdb_typed_model::model::F64(0.0), lat: rtdb_typed_model::model::F64(0.0) },
+            area: rtdb_typed_model::query::SpatialArea::Knn { lon: rtdb_schema::model::F64(0.0), lat: rtdb_schema::model::F64(0.0) },
         }),
         Shape::Count
     )],

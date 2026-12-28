@@ -12,8 +12,10 @@ use rtdb_storage_encoding::coord::{Cut, Version};
 use rtdb_typed_model::{
     changes::{ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, ExpiredFeed, LastRestore,
         ReceiptedChange, RowChange, Selected, page::{NativeBudget, change_bytes}, range_completeness},
-    filter::ValidSelect, interest::Selection, model::{Defined, Row},
+    filter::ValidSelect,
+    interest::Selection,
 };
+use rtdb_schema::model::{Defined, Row};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use crate::engine::{Engine, inline, invalid};
 

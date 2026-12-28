@@ -3,7 +3,7 @@
 //! Text reads score matching postings using the corpus at the selected places, then test the row filter.
 //! Vector and spatial reads use cosine distance and geodesic distance on the WGS84 ellipsoid.
 
-use crate::model::ColumnRules;
+use rtdb_schema::model::ColumnRules;
 use rtdb_storage_encoding::MAX_ANSWER_ROWS;
 use rtdb_storage_encoding::exact_sum::{ExactSum, LinearSum, Total};
 use crate::{ordered_merge::position::Ties, shown_sum::{self, Exact, Shown}, summary_witness::SummaryWitness, workspace};
@@ -78,10 +78,8 @@ const OTHER_SHAPE: &str = "The query does not have the shape that this read serv
 
 pub fn other_shape() -> error::Anomaly { error::Anomaly::from_code(crate::errors::INVALID_PREDICATE, OTHER_SHAPE) }
 
-use super::{
-    filter::{Keyset, OrderKey, Predicate, ValidSelect, check_order, kind::Kind as ColumnKind},
-    model::{ColumnType, F32, F64, IndexKind, Row, TableDef, TableName, Value},
-};
+use super::filter::{Keyset, OrderKey, Predicate, ValidSelect, check_order, kind::Kind as ColumnKind};
+use rtdb_schema::model::{ColumnType, F32, F64, IndexKind, Row, TableDef, TableName, Value};
 
 /// Which declared columns a row answer carries. System columns always come back.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -538,7 +536,7 @@ impl Query {
             place: !ties.same(Ties::Row),
             start: ties.same(Ties::PlaceAndStart),
             admitted: cursor.place(order).is_some_and(|place| {
-                (1..=super::model::MAX_KEY_BYTES).contains(&place.len()) && self.predicate.admits_place(place)
+                (1..=rtdb_schema::model::MAX_KEY_BYTES).contains(&place.len()) && self.predicate.admits_place(place)
             }),
             whole: cursor.is_page_position(order, self.predicate.spans_places(), def.valid_time()),
         }, def.valid_time()))
@@ -588,7 +586,7 @@ impl Query {
         projection.check(def)?;
         let Some(after) = after else { return Ok(()); };
         let Some(key) = unit_page_key(after) else { return Err("A unit cursor holds one binary row key".into()); };
-        if binding::row_named(key, crate::model::MAX_KEY_BYTES).is_none_or(|(place, _)| !self.predicate.admits_place(&place)) {
+        if binding::row_named(key, rtdb_schema::model::MAX_KEY_BYTES).is_none_or(|(place, _)| !self.predicate.admits_place(&place)) {
             return Err("The unit cursor must name a row key in the selected places".into());
         }
         Ok(())
@@ -639,7 +637,7 @@ impl Query {
             return Err(OTHER_SHAPE.into());
         };
         check_probe(vector.iter().map(|component| component.0))?;
-        if let Some(Nearness::Approximate { recall }) = near && !answer_admission::valid_recall(recall.0.to_bits()) {
+        if let Some(Nearness::Approximate { recall }) = near && !rtdb_schema::vector::valid_recall(recall.0.to_bits()) {
             return Err("A vector recall target must lie in (0, 1]".into());
         }
         check_names(def, [(Use::Nearest(vector.len()), column.as_str())])
@@ -1114,7 +1112,8 @@ mod tests {
     use rtdb_value::error::public;
     use super::*;
     use crate::workspace::Workspace;
-    use crate::{filter::{Column, Filter, ValidSelect}, model::{ColumnDef, IndexDef, TableName, ValidTime}};
+    use crate::filter::{Column, Filter, ValidSelect};
+    use rtdb_schema::model::{ColumnDef, IndexDef, TableName, ValidTime};
     use rtdb_storage_encoding::coord::Cut;
     use rtdb_value::timestamp::Timestamp;
 
@@ -1214,7 +1213,7 @@ mod tests {
 
     fn row(id: &[u8], place: &[u8], n: i64, body: &str) -> (Row, ()) {
         (Row {
-            key: crate::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() }, units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None,
+            key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() }, units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None,
             columns: BTreeMap::from([("n".into(), Value::Int64(n)), ("body".into(), Value::Utf8(body.into()))]),
         }, ())
     }
@@ -1496,7 +1495,7 @@ mod tests {
             group_by: vec!["f".into()], sums: vec!["n".into()], keeps_erased: false,
             overflow: Default::default(), on_expire: Default::default(), bound: None,
         } }];
-        let float = |value| Value::Float64(crate::model::F64(value));
+        let float = |value| Value::Float64(rtdb_schema::model::F64(value));
         let group = |value: &Value| crate::index_projection::total_group_range(b"p", std::slice::from_ref(value)).unwrap();
         let check = |value| query(Shape::Total { index: "by_f".into(), group: vec![value], frame: None }).check(&def);
         let nans = [f64::NAN, -f64::NAN, f64::from_bits(f64::NAN.to_bits() | 1)].map(float);

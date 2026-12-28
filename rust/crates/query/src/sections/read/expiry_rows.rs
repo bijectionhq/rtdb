@@ -2,9 +2,13 @@
 //! A renewal can leave an earlier posting until the sweep. Only the row at the cut decides.
 
 use rtdb_typed_model::{
-    filter::{Keyset, OrderKey, Predicate}, model::{Defined, Row, Value}, query::{effective_limit, Answer, Query, Shape}, read::AdapterRow,
-    query_witness::AnswerErasure, seek,
+    filter::{Keyset, OrderKey, Predicate},
+    query::{effective_limit, Answer, Query, Shape},
+    read::AdapterRow,
+    query_witness::AnswerErasure,
+    seek,
 };
+use rtdb_schema::model::{Defined, Row, Value};
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize};
 
 use rtdb_storage_encoding::{index_key::{KeyRange, KeySpan}, row_key::row_key};

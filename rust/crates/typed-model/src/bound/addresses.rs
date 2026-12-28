@@ -1,6 +1,6 @@
 //! Storage addresses of a bound's parent and owner blocks.
 
-use crate::model::encode_row_key;
+use rtdb_schema::model::encode_row_key;
 use rtdb_value::big_endian;
 #[cfg(verus_keep_ghost)]
 use {rtdb_storage_encoding::row_key::row_key_spec, vstd::prelude::*};

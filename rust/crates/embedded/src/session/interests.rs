@@ -123,7 +123,7 @@ mod tests {
     use super::*;
     use rtdb_client_api::ChangeEvent;
     use rtdb_storage_encoding::coord;
-    use rtdb_typed_model::model::TableName;
+    use rtdb_schema::model::TableName;
     use rtdb_value::timestamp::Timestamp;
 
     #[test]

@@ -19,10 +19,8 @@ use rtdb_index::{
         admitted_shape, canonical_meeting, clip, intersect, point_leaves, shape_cover, LeafRange, PointRegion, Posted,
     },
 };
-use crate::{
-    index_projection::{CoveredFilter, projection},
-    model::{ColumnType, F64, IndexKind, Row, TableDef, Value},
-};
+use crate::index_projection::{CoveredFilter, projection};
+use rtdb_schema::model::{ColumnType, F64, IndexKind, Row, TableDef, Value};
 
 use super::{ranked::{Rank, RankedPosition}, Query, Shape};
 
@@ -756,7 +754,7 @@ mod tests {
 
     #[test]
     fn a_held_geometry_that_is_not_valid_is_refused_and_still_carried() {
-        use crate::model::ColumnRules;
+        use rtdb_schema::model::ColumnRules;
         let held = Value::Geometry(vec![1, 2, 3]);
         assert!(ColumnType::Geometry.holds(&held) && !ColumnType::Geometry.admits(&held));
         let nested = ColumnType::List(Box::new(ColumnType::Geometry));
@@ -767,7 +765,7 @@ mod tests {
             assert!(refused.code.is(&crate::errors::STORED_GEOMETRY));
         }
         let row = Row {
-            key: crate::model::PrimaryKey { prefix: vec![7], suffix: vec![0x0a, 0xff] }, units: Default::default(), valid: crate::model::ValidTime::ALWAYS, expires: None,
+            key: rtdb_schema::model::PrimaryKey { prefix: vec![7], suffix: vec![0x0a, 0xff] }, units: Default::default(), valid: rtdb_schema::model::ValidTime::ALWAYS, expires: None,
             columns: [("shape".into(), held)].into(),
         };
         let scorer = SpatialRowScorer::new(&region(&[SHELL], None), "shape").unwrap();

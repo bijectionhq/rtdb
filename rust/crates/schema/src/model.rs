@@ -19,8 +19,8 @@ use rtdb_index::total::Overflow;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod charge;
-pub(crate) mod index_value;
+pub mod charge;
+pub mod index_value;
 pub use index_value::IndexValue;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod model_step;
@@ -29,10 +29,9 @@ mod model_w41_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod primary_key;
 pub use primary_key::PrimaryKey;
-pub(crate) use primary_key::encode_row_key;
+pub use primary_key::encode_row_key;
 pub use rtdb_value::valid_time;
 pub use rtdb_value::model::{ColumnType, F32, F64, FieldType, Value, decimal_digits, decimal_scale, DECIMAL_END, MAX_DECIMAL_PRECISION};
-pub(crate) use rtdb_domain::typed_tables::table_name;
 pub use rtdb_domain::typed_tables::{ID, MAX_NAME_BYTES, OWN, TableName, declared_identifier, is_application_schema, is_own_table, typed_table};
 pub use valid_time::ValidTime;
 
@@ -41,7 +40,7 @@ pub use valid_time::ValidTime;
 pub const WRITTEN_BASIS: &str = "_rtdb_written_basis";
 
 /// The most declared columns one table holds.
-pub const MAX_COLUMNS: usize = 1024;
+pub use model_step::MAX_COLUMNS;
 
 /// A top-level field can start with an underscore outside the system namespace.
 pub fn declared_column(name: &str) -> bool {
@@ -52,16 +51,12 @@ pub fn declared_column(name: &str) -> bool {
 }
 
 /// The most indexes one table declares.
-pub const MAX_INDEXES: usize = 64;
+pub use model_step::MAX_INDEXES;
 /// The largest vector width a column declaration and its projection admit.
 pub use rtdb_index::projection::MAX_DIMENSIONS as MAX_VECTOR_DIMS;
 /// The longest `_id`, place or unit, in bytes.
 pub use model_step::MAX_KEY_BYTES;
 pub use model_step::MAX_ROW_UNITS;
-/// The most terms one filter holds, counting every node.
-pub const MAX_FILTER_TERMS: usize = 1024;
-/// The most queries one read carries.
-pub const MAX_QUERIES: usize = 64;
 
 /// The system cells of a typed row.
 pub const KEY_PREFIX: &str = rtdb_storage_encoding::id::KEY_PREFIX_COLUMN;
@@ -73,7 +68,7 @@ pub const VALID_FROM: &str = "_valid_from";
 pub const VALID_TO: &str = "_valid_to";
 
 /// The longest stored geometry, in WKB bytes.
-pub const MAX_GEOMETRY_BYTES: usize = 1 << 20;
+pub use model_step::MAX_GEOMETRY_BYTES;
 
 /// Whether `wkb` is an admitted WGS84 XY geometry written canonically, as `rtdb_geometry::Geometry::wkb` writes it:
 /// valid rings and holes, finite coordinates in range, `-0` written as `0`. Nothing is repaired.
@@ -111,7 +106,7 @@ impl ColumnRules for ColumnType {
 
     /// Whether an index can order, range and compare this type.
     fn ordered(&self) -> bool {
-        crate::query::names::keyed(crate::filter::kind::Kind::of_type(self))
+        matches!(self, Self::Bool | Self::Int64 | Self::Float64 | Self::Utf8 | Self::Binary | Self::Timestamp | Self::Id)
     }
 
     /// Whether this type can be declared, including all nested fields.
@@ -385,7 +380,7 @@ pub struct StagedIndex {
     pub declared_position: u64,
     pub ordinal: u32,
     /// The generation this stage began for a bound the table does not yet declare: the log position of the stage. Its ledger counts
-    /// the table's rows while the build is pending ([`crate::bound::SeedRow`]).
+    /// the table's rows while the build is pending.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<u64>,
 }
@@ -459,6 +454,17 @@ pub struct TableDef {
     pub expires: bool,
     /// When present, partition rows and secondary entries by the leading primary key column.
     pub partition_by: Option<String>,
+}
+
+/// The bounded totals of `def`: each index name with its bound.
+pub fn bounded(def: &TableDef) -> impl Iterator<Item = (&str, &TotalBound)> {
+    def.indexes.iter().filter_map(|index| Some((index.name.as_str(), index.bound()?)))
+}
+
+/// The indexes of `next` that bound a total `current` does not.
+pub fn beginning<'d>(next: &'d TableDef, current: &TableDef) -> impl Iterator<Item = (&'d IndexDef, &'d TotalBound)> {
+    next.indexes.iter().filter_map(|index| index.bound().map(|bound| (index, bound)))
+        .filter(move |(index, _)| !bounded(current).any(|(held, _)| held == index.name))
 }
 
 impl TableDef {
@@ -544,7 +550,7 @@ impl TableDef {
             }
         }
         // A bound begun over rows is seeded by counting the stored ones. A total that keeps erased rows also counts rows no longer stored.
-        if let Some((index, _)) = crate::bound::beginning(self, current)
+        if let Some((index, _)) = beginning(self, current)
             .find(|(index, _)| matches!(index.kind, IndexKind::Total { keeps_erased: true, .. }))
         {
             return Err(format!("Index {} of {table} cannot begin a bound that counts rows erased before it", index.name));
@@ -660,7 +666,7 @@ impl TableDef {
 
     fn validate_vector_index(&self, column: &str, filter_fields: &[String], recall: Option<F64>, model: Option<&str>) -> bool {
         self.column_fits(column, is_vector_type) && self.ordered_columns_fit(filter_fields)
-            && crate::query::answer_admission::vector_options_valid(
+            && crate::vector::vector_options_valid(
                 recall.map(|target| target.0.to_bits()), model.map(str::len),
             )
     }
@@ -795,13 +801,13 @@ impl Defined {
 
     /// A table the define at log position `position` starts, every column and bound with it.
     pub fn fresh_at(def: TableDef, position: u64) -> Self {
-        let bounds = crate::bound::bounded(&def).map(|(index, _)| (index.to_owned(), position)).collect();
+        let bounds = bounded(&def).map(|(index, _)| (index.to_owned(), position)).collect();
         Self { def, added: BTreeMap::new(), staged: Vec::new(), bounds, uncovered_fields: BTreeSet::new() }
     }
 
     /// The bounds an evolution to `next` keeps, each with the generation it was begun at.
     pub fn kept_bounds(&self, next: &TableDef) -> BTreeMap<String, u64> {
-        let kept: BTreeSet<&str> = crate::bound::bounded(next).map(|(index, _)| index).collect();
+        let kept: BTreeSet<&str> = bounded(next).map(|(index, _)| index).collect();
         self.bounds.iter().filter(|(index, _)| kept.contains(index.as_str())).map(|(index, at)| (index.clone(), *at)).collect()
     }
 
@@ -844,13 +850,13 @@ impl Row {
 
     /// The bytes this row holds in memory, as a clone of it allocates them.
     pub fn held_bytes(&self) -> usize {
-        Self::image_bytes(self.key.suffix.len(), self.key.prefix.len(), &self.units, crate::workspace::fields_bytes(&self.columns))
+        Self::image_bytes(self.key.suffix.len(), self.key.prefix.len(), &self.units, rtdb_value::model::fields_bytes(&self.columns))
     }
 
     /// Shared by a materialized row and the same logical row still in Arrow arrays.
-    pub(crate) fn image_bytes(id: usize, place: usize, units: &BTreeSet<Vec<u8>>, fields: usize) -> usize {
+    pub fn image_bytes(id: usize, place: usize, units: &BTreeSet<Vec<u8>>, fields: usize) -> usize {
         let units = units.iter().fold(0usize, |bytes, unit| {
-            bytes.saturating_add(crate::workspace::entry_bytes::<Vec<u8>, ()>()).saturating_add(unit.len())
+            bytes.saturating_add(rtdb_value::model::entry_bytes::<Vec<u8>, ()>()).saturating_add(unit.len())
         });
         model_w41_step::row_bytes(size_of::<Self>(), place, id, units, fields)
     }
@@ -934,7 +940,7 @@ mod tests {
 
     #[test]
     fn vector_options_require_a_nonempty_model_and_positive_recall_at_most_one() {
-        use crate::query::answer_admission::vector_options_valid;
+        use crate::vector::vector_options_valid;
         assert!(vector_options_valid(None, None));
         assert!(!vector_options_valid(None, Some(0)));
         for recall in [f64::from_bits(1), 0.5, 1.0] {
@@ -1197,11 +1203,9 @@ mod tests {
         assert!(ValidTime::new(i64::MAX, None).is_none(), "a version that starts at the open end holds nowhere");
         assert_eq!(ValidTime::new(i64::MAX - 1, None), Some(ValidTime { from: i64::MAX - 1, to: None }));
         for now in [i64::MIN, -1, 0, 9, 10, i64::MAX] {
-            let filter = crate::filter::Filter::live_at(now);
             for end in [None, Some(i64::MIN), Some(-1), Some(0), Some(10), Some(i64::MAX)] {
                 let candidate = row(end);
                 assert_eq!(candidate.live_at(now), end.is_none_or(|t| t > now));
-                assert_eq!(candidate.live_at(now), filter.matches(&candidate));
             }
         }
     }

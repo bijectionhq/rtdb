@@ -1,4 +1,4 @@
-use crate::model::F64;
+use rtdb_schema::model::F64;
 
 use super::Nearness;
 

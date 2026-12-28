@@ -2242,7 +2242,7 @@ mod tests {
         assert!(decision_window(&writer, writer.write_view().burst_capacity()) >= 64);
         let basis = writer.seat.phase.writer().unwrap().pipeline.generation();
         let delta = |amount, max| Mutation::AtomicAdd(AtomicAdd {
-            table: typed_items_table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"hot".to_vec() }, column: "count".into(),
+            table: typed_items_table(), key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"hot".to_vec() }, column: "count".into(),
             delta: amount, min: Some(0), max,
         });
         let mut replies = Vec::new();
@@ -2699,7 +2699,7 @@ mod tests {
             let basis = writer.seat.phase.writer().unwrap().pipeline.generation();
             let take = |key| {
                 let delta = Mutation::AtomicAdd(AtomicAdd {
-                    table: typed_items_table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"hot".to_vec() }, column: "count".into(),
+                    table: typed_items_table(), key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"hot".to_vec() }, column: "count".into(),
                     delta: -1, min: Some(0), max: None,
                 });
                 work(GuardedWrite::adapter_admitted([4; 32], typed_submit(id, key, vec![delta], None), vis.clone()), epoch, basis)

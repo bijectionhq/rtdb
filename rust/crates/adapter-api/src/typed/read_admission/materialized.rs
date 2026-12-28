@@ -2,11 +2,13 @@
 //! columnar consumers. This layer never reparses the Arrow stream.
 use bytes::Bytes;
 use rtdb_typed_model::{
-    count_contributors, filter::{Column, Keyset, OrderKey, Predicate}, instant,
-    model::{F64, IndexKind, Row, TableDef, TableName, Value},
+    count_contributors,
+    filter::{Column, Keyset, OrderKey, Predicate},
+    instant,
     query::{AggregateFragment, Answer, FuseComponent, FuseRank, JoinLeft, JoinRight, Projection, Query, RankedCursor, RankedHitKey, RankedPage, RankedPageOrder, Shape, SpatialArea, SpatialRowScorer, Staged, effective_limit, page_admission::{self, Component, Fusion, Hit, JoinPage, RankedSelection, Ranking}, row_admission::{OrderedPage, StoragePage}, row_admission_step, series_admission::{Sample, SeriesPage}},
     read::{AdapterOrigin, AdapterRow, primary_order},
 };
+use rtdb_schema::model::{F64, IndexKind, Row, TableDef, TableName, Value};
 use rtdb_storage_encoding::coord::Cut;
 use rtdb_wire::status::Status;
 
@@ -412,7 +414,8 @@ fn ranked_rows(query: &Query, page: &RankedPage<AdapterRow, Bytes>, cut: Cut, re
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::{model::ValidTime, query::{ReadFootprint, SpatialArea}};
+    use rtdb_schema::model::ValidTime;
+    use rtdb_typed_model::query::{ReadFootprint, SpatialArea};
 
     #[test]
     fn hidden_sort_fields_preserve_identity_and_each_retained_tie() {
@@ -458,7 +461,7 @@ mod tests {
         };
         let hit = |id, place, from, position, score| {
             let row = Row {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: vec![place], suffix: vec![id] }, valid: ValidTime::new(from, Some(from + 10)).unwrap(),
+                key: rtdb_schema::model::PrimaryKey { prefix: vec![place], suffix: vec![id] }, valid: ValidTime::new(from, Some(from + 10)).unwrap(),
                 units: Default::default(), columns: Default::default(), expires: None,
             };
             ((row, AdapterOrigin::Committed { database: None, position }), F64(score))

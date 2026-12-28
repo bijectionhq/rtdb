@@ -17,7 +17,7 @@
 //! None of these tables is defined, dropped or written by a submission: the commit judge alone writes them.
 //!
 //! A bound lives exactly as long as the definition that declares it, and its **generation** is the log position of the define that
-//! began it ([`crate::model::Defined::bounds`]). The generation is part of the identity of every row above ([`LedgerKey`]), so a
+//! began it ([`rtdb_schema::model::Defined::bounds`]). The generation is part of the identity of every row above ([`LedgerKey`]), so a
 //! bound declared again never reads what an earlier declaration left. A definition commit that ends a bound writes one row of
 //! `rtdb.bound_ends` naming the ended generation and deletes nothing. The writer later deletes the generation's rows in pages
 //! ([`crate::submit::Mutation::ReclaimBounds`]), its end row with the last of them. A block row exists exactly while its
@@ -59,11 +59,8 @@ use sha2::{Digest as _, Sha256};
 pub use addresses::{BoundId, block_key_of, parent_key_of};
 pub use bound_key::BoundKey;
 
-use crate::{
-    client_write::gate::Owner,
-    submit::{DeleteValidTime, Write},
-    model::{ColumnDef, ColumnType, IndexDef, IndexKind, KEY_PREFIX, Row, TableDef, TableName, TotalBound, ValidTime, Value},
-};
+use crate::{client_write::gate::Owner, submit::{DeleteValidTime, Write}};
+use rtdb_schema::model::{ColumnDef, ColumnType, KEY_PREFIX, Row, TableDef, TableName, TotalBound, ValidTime, Value};
 
 use own_write::{Ended, OwnTable};
 
@@ -82,7 +79,7 @@ impl OwnTable {
     /// The own table that `table` names, if any.
     pub fn named(table: &TableName) -> Option<Self> {
         let found = Self::bound_table_named(table.name.as_str());
-        if bound_step::own_table_of_name(table.schema == crate::model::OWN, found.is_some()) { found } else { None }
+        if bound_step::own_table_of_name(table.schema == rtdb_schema::model::OWN, found.is_some()) { found } else { None }
     }
 
     pub fn table(self) -> TableName {
@@ -120,7 +117,7 @@ pub(crate) const TIMES: &str = "bound_times";
 pub(crate) const ENDS: &str = "bound_ends";
 pub(crate) const SEEDS: &str = "bound_seeds";
 
-fn table(name: &str) -> TableName { TableName { schema: crate::model::OWN.to_owned(), name: name.to_owned() } }
+fn table(name: &str) -> TableName { TableName { schema: rtdb_schema::model::OWN.to_owned(), name: name.to_owned() } }
 
 fn column(name: &str, ty: ColumnType) -> ColumnDef { ColumnDef { name: name.to_owned(), ty, nullable: false, backfill: None } }
 
@@ -212,19 +209,7 @@ pub fn table_prefix(table: &TableName) -> [u8; TABLE_PREFIX] {
     prefix
 }
 
-/// The bounded totals of `def`: each index name with its bound.
-pub fn bounded(def: &TableDef) -> impl Iterator<Item = (&str, &TotalBound)> {
-    def.indexes.iter().filter_map(|index| match &index.kind {
-        IndexKind::Total { bound: Some(bound), .. } => Some((index.name.as_str(), bound)),
-        _ => None,
-    })
-}
-
-/// The indexes of `next` that bound a total `current` does not.
-pub fn beginning<'d>(next: &'d TableDef, current: &TableDef) -> impl Iterator<Item = (&'d IndexDef, &'d TotalBound)> {
-    next.indexes.iter().filter_map(|index| index.bound().map(|bound| (index, bound)))
-        .filter(move |(index, _)| !bounded(current).any(|(held, _)| held == index.name))
-}
+use rtdb_schema::model::bounded;
 
 /// The indexes of a table whose bounds a definition ends: every bounded index of `committed` (its definition before the batch) that
 /// `next` (its definition after, `None` for a drop or a define anew) no longer bounds under the same sum and scope. A redefine that
@@ -350,7 +335,7 @@ impl LedgerKey {
 
 /// The scope group's bytes: the scope columns' values in declared order. `None` for a type a total cannot group by.
 pub(crate) fn scope_bytes(values: &[Value]) -> Option<Vec<u8>> {
-    scope::bytes(values, &|value: &crate::model::F64| value.0.to_bits())
+    scope::bytes(values, &|value: &rtdb_schema::model::F64| value.0.to_bits())
 }
 
 fn int(value: u64) -> Option<Value> { Some(Value::Int64(i64::try_from(value).ok()?)) }
@@ -370,7 +355,7 @@ pub struct LedgerPut { table: OwnTable, row: Row }
 impl LedgerPut {
     pub fn new(table: OwnTable, place: &[u8], id: Vec<u8>, columns: Vec<(&str, Value)>) -> Self {
         Self { table, row: Row {
-            key: crate::model::PrimaryKey { prefix: place.to_vec(), suffix: id },
+            key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: id },
             units: BTreeSet::new(),
             valid: ValidTime::ALWAYS,
             expires: None,
@@ -620,9 +605,9 @@ mod tests {
         stored.conforms(&bound_times_table()).expect("a timeline row conforms");
         assert_eq!(read_time(&key(), timeline::Place::ROOT, &stored), Some(node));
         assert_eq!(read_time(&later, timeline::Place::ROOT, &stored), None);
-        let total = |bound: Option<TotalBound>| crate::model::IndexDef {
+        let total = |bound: Option<TotalBound>| rtdb_schema::model::IndexDef {
             name: "by_label".into(),
-            kind: IndexKind::Total {
+            kind: rtdb_schema::model::IndexKind::Total {
                 group_by: vec!["label".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(),
                 on_expire: Default::default(), bound,
             },
@@ -642,7 +627,7 @@ mod tests {
 
     #[test]
     fn scope_bytes_keep_the_stored_layout_and_reflect_typed_equality() {
-        let float = |x| Value::Float64(crate::model::F64(x));
+        let float = |x| Value::Float64(rtdb_schema::model::F64(x));
         let samples = [
             Value::Null, Value::Bool(false), Value::Bool(true), Value::Int64(-1), Value::Int64(1), Value::Timestamp(1),
             float(-0.0), float(0.0), float(f64::INFINITY), float(f64::NAN), float(f64::from_bits(0xfff0_0000_0000_0001)),

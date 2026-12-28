@@ -27,7 +27,7 @@ pub(super) struct BinaryKeys {
 impl BinaryKeys {
     pub(super) fn for_table(table: &TableRef) -> Option<Self> {
         let name = table.table.strip_suffix("$units").unwrap_or(&table.table);
-        let is_typed = rtdb_typed_model::model::typed_table(&table.schema, name);
+        let is_typed = rtdb_schema::model::typed_table(&table.schema, name);
         let is_receipts = *table == rtdb_fold_core::temporal::time_map::receipts_table();
         table_step::binary_keys_eligible(is_typed, is_receipts).then(Self::default)
     }

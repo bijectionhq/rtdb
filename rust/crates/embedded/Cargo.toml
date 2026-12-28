@@ -16,6 +16,7 @@ test-support = []
 futures.workspace = true
 bijection-effects = { workspace = true, features = ["fs"] }
 bytes.workspace = true
+rtdb-schema.workspace = true
 rtdb-journal.workspace = true
 async-trait.workspace = true
 parking_lot.workspace = true

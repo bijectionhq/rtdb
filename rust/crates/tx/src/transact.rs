@@ -634,7 +634,7 @@ fn answer_parts(receipt: &Receipt) -> step::AnswerParts {
 
 /// Whether a row names no units and each of its cells is a value, not one that its decision has to find.
 fn states_values_only(row: &Row) -> bool {
-    !row.cells.contains_key(rtdb_typed_model::model::UNITS) && row.cells.values().all(|cell| matches!(cell, Cell::Value(_)))
+    !row.cells.contains_key(rtdb_schema::model::UNITS) && row.cells.values().all(|cell| matches!(cell, Cell::Value(_)))
 }
 
 /// Whether the judge can check every guard of the request again in memory.

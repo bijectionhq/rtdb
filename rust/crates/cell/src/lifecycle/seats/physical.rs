@@ -3,10 +3,9 @@
 
 use std::sync::Arc;
 use rtdb_cell_registers::records::ServingScope;
-use rtdb_typed_model::{
-    instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode},
-    submit::{Evidence, Mutation, Submit},
-};
+use rtdb_schema::instant::Sample;
+use rtdb_typed_model::{instant::{Edit, Op}, submit::{Evidence, Mutation, Submit}};
+use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
 
 use super::{Seat, Seats};

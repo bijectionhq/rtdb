@@ -162,7 +162,7 @@ impl BoundSelection {
 fn open_binding(
     query: &proto::Query,
     binding: &proto::read_selection_bindings::QueryBinding,
-    oids: &mut BTreeMap<u32, rtdb_typed_model::model::TableName>,
+    oids: &mut BTreeMap<u32, rtdb_schema::model::TableName>,
     scan_window: bool,
     query_count: usize,
 ) -> Result<ReadBinding> {
@@ -251,7 +251,7 @@ pub fn verify(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::model::TableName;
+    use rtdb_schema::model::TableName;
 
     #[test]
     fn a_reopened_selection_preserves_a_zero_cut_and_every_digest_byte() {

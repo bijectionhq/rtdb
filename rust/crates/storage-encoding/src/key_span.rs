@@ -86,13 +86,13 @@ pub fn disjoint(lower_end: &[u8], upper_start: &[u8]) -> bool {
 }
 
 /// How many bytes of a `units` entry its unit digest takes.
-pub(crate) const DIGEST_BYTES: usize = 32;
+pub const DIGEST_BYTES: usize = 32;
 
 /// The `units` entry of a unit on the row at storage key `key`: the unit's digest, then the key.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out@ == digest@ + key@,
 ))]
-pub(crate) fn unit_entry(digest: &[u8], key: &[u8]) -> Vec<u8> {
+pub fn unit_entry(digest: &[u8], key: &[u8]) -> Vec<u8> {
     let mut entry = Vec::with_capacity(digest.len().saturating_add(key.len()));
     entry.extend_from_slice(digest);
     entry.extend_from_slice(key);
@@ -107,7 +107,7 @@ pub(crate) fn unit_entry(digest: &[u8], key: &[u8]) -> Vec<u8> {
         (out is Some) == (entry@.len() > 32),
         out matches Some(key) ==> key@ == entry@.skip(32),
 ))]
-pub(crate) fn entry_row(entry: &[u8]) -> Option<Vec<u8>> {
+pub fn entry_row(entry: &[u8]) -> Option<Vec<u8>> {
     if entry.len() <= DIGEST_BYTES { return None; }
     let mut key = Vec::with_capacity(entry.len() - DIGEST_BYTES);
     key.extend_from_slice(&entry[DIGEST_BYTES..entry.len()]);

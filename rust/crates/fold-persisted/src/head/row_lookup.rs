@@ -46,8 +46,8 @@ const LOOKUP_BYTES: u64 = 64 << 20;
 pub trait StoredKeptGroups: Send + Sync {
     #[allow(clippy::too_many_arguments)]
     fn group(
-        &self, defined: &rtdb_typed_model::model::Defined, projection: &rtdb_index::projection::Projection,
-        added: &[rtdb_typed_model::model::ColumnDef], key: &[u8],
+        &self, defined: &rtdb_schema::model::Defined, projection: &rtdb_index::projection::Projection,
+        added: &[rtdb_schema::model::ColumnDef], key: &[u8],
         valid: rtdb_value::time::Interval, version: rtdb_index::projection::VersionId,
         cells: &rtdb_storage_encoding::ordered::StructFields<Value>,
     ) -> Result<Option<rtdb_index::kept_total::KeptGroup>>;
@@ -98,7 +98,7 @@ impl HeadState {
     pub async fn row_lookup(
         &self, storage: &Arc<BufferPool>, table: &TableRef, iid: Iid, erased_at: Timestamp, groups: &dyn StoredKeptGroups,
     ) -> Result<RowEvidence> {
-        use rtdb_typed_model::model::TableName;
+        use rtdb_schema::model::TableName;
 
         use crate::typed_definition::{definition_id, definitions};
 
@@ -125,7 +125,7 @@ impl HeadState {
 
     /// What `rows` still tell of the version that `ended` names.
     fn version_evidence(
-        &self, rows: &ReadSet, defined: rtdb_typed_model::model::Defined, ended: &EndedVersion<'_>, groups: &dyn StoredKeptGroups,
+        &self, rows: &ReadSet, defined: rtdb_schema::model::Defined, ended: &EndedVersion<'_>, groups: &dyn StoredKeptGroups,
     ) -> Result<RowEvidence> {
         if defined.def.table != ended.name { return Err(invalid_row()); }
         let Some((cells, valid)) = put_of(rows.point(ended.table, ended.iid)?, ended.version) else {
@@ -144,7 +144,7 @@ impl HeadState {
 
     /// The sections that keep the count of an ended version, and the group of each grouped one.
     fn kept_totals(
-        &self, defined: rtdb_typed_model::model::Defined, ended: &EndedVersion<'_>, deadline: Option<i64>, stored: &StoredVersion<'_>,
+        &self, defined: rtdb_schema::model::Defined, ended: &EndedVersion<'_>, deadline: Option<i64>, stored: &StoredVersion<'_>,
         groups: &dyn StoredKeptGroups,
     ) -> Result<(Vec<[u8; 32]>, Vec<MaskedGroup>)> {
         use rtdb_index::{kept_total::{AdmittedKeptTotal, ErasedColumns}, projection::VersionId};
@@ -177,7 +177,7 @@ impl HeadState {
         use crate::typed_definition::{definition_id, definitions};
 
         let registry = definitions();
-        let Some(name) = rtdb_typed_model::model::TableName::new(&table.schema, &table.table) else { return Ok(false) };
+        let Some(name) = rtdb_schema::model::TableName::new(&table.schema, &table.table) else { return Ok(false) };
         if !self.snapshot().contains_table(&registry) { return Ok(false); }
         let iid = self.snapshot().row_iid(&registry, &EntityId::Binary(definition_id(&name)), None)?;
         let keys: BTreeSet<ReadKey> = [ReadKey::Point { table: registry.clone(), iid }].into();
@@ -185,7 +185,7 @@ impl HeadState {
         Ok(latest_definition(&rows, &registry, iid)?.is_some_and(|defined| self.keeps_ended_counts(&defined)))
     }
 
-    fn keeps_ended_counts(&self, defined: &rtdb_typed_model::model::Defined) -> bool {
+    fn keeps_ended_counts(&self, defined: &rtdb_schema::model::Defined) -> bool {
         use rtdb_typed_model::index_projection::{folds_expired, keeps_on_erase, maintained_keys};
 
         maintained_keys(defined, 0, self.cut().system_time.0)
@@ -259,7 +259,7 @@ impl HeadState {
 /// The version of a row that an erase ends, by its system time, its transaction version and its ordinal.
 struct EndedVersion<'a> {
     table: &'a TableRef,
-    name: rtdb_typed_model::model::TableName,
+    name: rtdb_schema::model::TableName,
     iid: Iid,
     version: (Timestamp, u64, u64),
     erased_at: Timestamp,
@@ -315,7 +315,7 @@ async fn readable(open: &HeadState, storage: &Arc<BufferPool>, keys: &BTreeSet<R
 }
 
 /// The definition that the newest version of the registry row `iid` states, `None` where that version is no put.
-fn latest_definition(rows: &ReadSet, registry: &TableRef, iid: Iid) -> Result<Option<rtdb_typed_model::model::Defined>> {
+fn latest_definition(rows: &ReadSet, registry: &TableRef, iid: Iid) -> Result<Option<rtdb_schema::model::Defined>> {
     let Some(StoredOperation::Put(definition)) = rows.point(registry, iid)?.iter()
         .max_by_key(|event| event.header().precedence()).map(|event| &event.operation)
         else { return Ok(None) };
@@ -338,7 +338,7 @@ fn put_of(events: &[StoredEvent], named: (Timestamp, u64, u64)) -> Option<(&Stru
 /// The expiry of a row in microseconds, `None` where its table does not expire or the row states none.
 fn admitted_deadline(expires: bool, cells: &StructFields<Value>) -> Result<Option<i64>> {
     if !expires { return Ok(None); }
-    match cells.get(rtdb_typed_model::model::EXPIRES) {
+    match cells.get(rtdb_schema::model::EXPIRES) {
         Some(Value::Timestamp { value, unit, .. }) => unit.rescale_ticks(*value, TimeUnit::Microsecond).map(Some).map_err(|_| invalid_row()),
         Some(_) => Err(invalid_row()),
         None => Ok(None),

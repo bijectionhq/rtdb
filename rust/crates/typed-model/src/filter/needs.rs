@@ -9,7 +9,7 @@
 #![allow(unexpected_cfgs)]
 
 use crate::filter::{Column, Compare, Filter};
-use crate::model::Value;
+use rtdb_schema::model::Value;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 use super::{leaf, meaning::{connectives, each_is, holds_value, null, one_more, truth}};

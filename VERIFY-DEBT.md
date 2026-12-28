@@ -13049,3 +13049,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - Run `terraform test` on `aws/terraform/rtdb-cell` to verify `keepers.enrollment`, `scope_key_buckets`, and `client_security_group_ids` map wiring against Logkeeper's cluster module at `78e7ebfb3ccecaae7182bd659f26cb2e37b7ce6a`.
 - Refresh the stale `WitnessClock` pattern in `verification/rtdb/shells/derived-read-footprint.json` and review `cargo check`/`cargo test` across `rtdb-log` and every caller crate touched by the 22-commit consolidation once executable verification is authorized.
 - No Cargo, rustc, Go, Terraform, Python linter/selftest, Lean, or Verus checks ran during this handover (implementation-only policy).
+- refactor(schema): isolate table declarations and storage key order (unverified)
+  Check locked resolution, default and Arrow feature combinations, and the affected SDK, conformance, writer, adapter and query consumers.
+  Run schema admission, definition evolution, row charge, primary-order, expiry predicate and instant-series regression tests.
+  Qualify the crate graph, proof inventory and Verus in-place controls for schema and storage-encoding, plus the affected area harnesses including contributor_page, named_keys and w14_c01_steps.
+  Check the Lean links and proof census for the moved functions.

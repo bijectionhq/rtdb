@@ -1983,7 +1983,7 @@ pub async fn held_versions_of(
     let wanted: BTreeSet<_> = units.iter().collect();
     let mode = reader_step::held_version_mode(rtdb_domain::typed_tables::is_units(table));
     let posting = matches!(mode, reader_step::HeldVersionMode::PostingId);
-    let selected: &[&str] = if posting { &[rtdb_typed_model::model::ID] } else { rtdb_domain::typed_tables::unit_columns(table) };
+    let selected: &[&str] = if posting { &[rtdb_schema::model::ID] } else { rtdb_domain::typed_tables::unit_columns(table) };
     let columns: Vec<_> = selected.iter().map(|column| (*column).to_owned()).collect();
     let puts_alone = pages_of_puts(storage, memory, trie).await?;
     let skips = |file: &PageReader, page: usize| skip_units_page(posting, file, page, units);

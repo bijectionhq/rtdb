@@ -3,13 +3,8 @@
 
 pub mod access;
 
-use rtdb_typed_model::{
-    filter::Predicate,
-    model::TableName,
-    query::{Query, Shape, other_shape},
-    read::{invalid_predicate, read_step},
-    seek::Posting,
-};
+use rtdb_typed_model::{filter::Predicate, query::{Query, Shape, other_shape}, read::{invalid_predicate, read_step}, seek::Posting};
+use rtdb_schema::model::TableName;
 use rtdb_value::error::Result;
 use std::collections::BTreeSet;
 

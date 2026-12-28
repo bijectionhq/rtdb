@@ -1,5 +1,5 @@
 use rtdb_typed_model::{
-    index_projection::CoveredFilter, model::{F64, Row, TableDef, Value},
+    index_projection::CoveredFilter,
     query::{
         spatial::{
             cover_cell_in, of_row, point_leaf, posting_meeting, score_geometry_value, shape_cell_in,
@@ -9,6 +9,7 @@ use rtdb_typed_model::{
         MAX_SPATIAL_CANDIDATES, Query, Rank, RankedPosition, Shape, SpatialArea,
     },
 };
+use rtdb_schema::model::{F64, Row, TableDef, Value};
 use rtdb_geometry::predicates::MAX_POINT_DISTANCE_METRES;
 use rtdb_index::section::{IndexRead, SignedEntry};
 use rtdb_storage_encoding::{budget::Fuel, coord::Version, index_key::{ordered_bytes, ordered_component, successor, KeyRange}};
@@ -195,7 +196,7 @@ impl<'a> SpatialProbe<'a> {
     /// The continuation of a region page that ends after the entry at `order`, whatever its version and valid slice.
     pub fn region_cut(&self, (cell, id, place): (u64, &[u8], &[u8])) -> RankedPosition {
         RankedPosition {
-            table: None, score: F64(0.0), cell, key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() },
+            table: None, score: F64(0.0), cell, key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() },
             version: Version(u64::MAX), ordinal: u64::MAX, valid_from: i64::MAX,
         }
     }

@@ -1,10 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prost::Message;
+use rtdb_schema::model::{F32, F64, ValidTime};
 use rtdb_typed_model::{
-    model::{F32, F64, ValidTime},
     query::{AggregateFragment, Answer, FuseComponent, FuseRank, FusedHit, GroupFragment, MeasureFragment, RankedPage},
-    read::AdapterOrigin, submit::Guard,
+    read::AdapterOrigin,
+    submit::Guard,
 };
 
 use super::*;
@@ -39,7 +40,7 @@ fn schema() -> TableDef {
 
 fn row() -> Row {
     Row {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"place".to_vec(), suffix: b"id".to_vec() },
+        key: rtdb_schema::model::PrimaryKey { prefix: b"place".to_vec(), suffix: b"id".to_vec() },
         units: BTreeSet::from([b"unit".to_vec()]),
         valid: ValidTime {
             from: -10,
@@ -108,7 +109,7 @@ fn ranked() -> RankedCursor {
             table: None,
             score: F64(0.5),
             cell: 6,
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"place".to_vec(), suffix: b"id".to_vec() },
+            key: rtdb_schema::model::PrimaryKey { prefix: b"place".to_vec(), suffix: b"id".to_vec() },
             version: rtdb_storage_encoding::coord::Version(7),
             ordinal: 8,
             valid_from: -10,
@@ -721,7 +722,7 @@ fn a_held_count_contributor_page_round_trips_its_projection_and_occurrence() {
         place: b"place".to_vec(),
         label: Some(b"label".to_vec()),
         units: BTreeSet::from([b"unit".to_vec()]),
-        valid: rtdb_typed_model::model::ValidTime::new(4, Some(9)).unwrap(),
+        valid: rtdb_schema::model::ValidTime::new(4, Some(9)).unwrap(),
         columns: BTreeMap::from([("name".into(), Value::Utf8("release source".into()))]),
         occurrence: Some(Occurrence {
             version: VersionId { iid: [1; 16], system_from: 4, version: 5, ordinal: 3 },
@@ -944,7 +945,7 @@ fn a_totals_bound_round_trips_through_its_declaration() {
         },
     };
     for max in [None, Some(0), Some(500)] {
-        def.indexes = vec![total(max.map(|max| rtdb_typed_model::model::TotalBound::new("amount".into(), max, Vec::new())))];
+        def.indexes = vec![total(max.map(|max| rtdb_schema::model::TotalBound::new("amount".into(), max, Vec::new())))];
         let wire = protobuf(definition_to_wire(&def, None));
         let Some(proto::index_def::Kind::Total(total_wire)) = &wire.indexes[0].kind else { unreachable!() };
         assert_eq!(match total_wire.limit.as_ref().unwrap() {
@@ -988,7 +989,7 @@ fn columnar_decode_submit_matches_row_decode_bit_for_bit_across_all_types() {
     };
 
     let r1 = Row {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant-a".to_vec(), suffix: b"row-1".to_vec() },
+        key: rtdb_schema::model::PrimaryKey { prefix: b"tenant-a".to_vec(), suffix: b"row-1".to_vec() },
         units: BTreeSet::from([b"unit-0001".to_vec(), b"unit-0002".to_vec()]),
         valid: ValidTime { from: 100, to: Some(500) },
         expires: Some(900),
@@ -1011,7 +1012,7 @@ fn columnar_decode_submit_matches_row_decode_bit_for_bit_across_all_types() {
         ]),
     };
     let r2 = Row {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant-b".to_vec(), suffix: b"row-2".to_vec() },
+        key: rtdb_schema::model::PrimaryKey { prefix: b"tenant-b".to_vec(), suffix: b"row-2".to_vec() },
         units: BTreeSet::new(),
         valid: ValidTime::ALWAYS,
         expires: None,
@@ -1051,7 +1052,7 @@ fn compressed_rows_of_a_submit_are_charged_by_what_they_hold() {
         primary_key: vec!["_id".into()], partition_by: None,
     };
     let row = Row {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant-a".to_vec(), suffix: b"row-1".to_vec() },
+        key: rtdb_schema::model::PrimaryKey { prefix: b"tenant-a".to_vec(), suffix: b"row-1".to_vec() },
         units: BTreeSet::new(),
         valid: ValidTime::ALWAYS,
         expires: None,
@@ -1311,7 +1312,7 @@ fn a_second_stream_is_not_part_of_one_table() {
 
 #[test]
 fn instant_valid_mode_round_trips_and_unknown_modes_refuse() {
-    use rtdb_typed_model::model::ValidMode;
+    use rtdb_schema::model::ValidMode;
     let mut def = schema();
     def.columns[1] = ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: false, backfill: None };
     for mode in [ValidMode::None, ValidMode::Period, ValidMode::Instant] {
@@ -1345,7 +1346,7 @@ fn a_value_keeps_the_sign_of_its_zeros_and_no_field_is_dropped() {
 /// than its rows, so a builder that says nothing of the children of a null would refuse a good answer.
 #[test]
 fn a_null_of_every_type_is_encoded() {
-    use rtdb_typed_model::model::FieldType;
+    use rtdb_schema::model::FieldType;
     let scalars = [
         (ColumnType::Bool, Value::Bool(true)), (ColumnType::Int64, Value::Int64(7)), (ColumnType::Utf8, Value::Utf8("a".into())),
         (ColumnType::Binary, Value::Binary(vec![1])), (ColumnType::Timestamp, Value::Timestamp(5)),

@@ -16,10 +16,10 @@ use rtdb_guidance::{
 use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinTerms};
 use rtdb_typed_model::{
     filter::{Predicate, ValidSelect},
-    model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value},
     query::{Answer, Projection, Query, Shape},
     submit::{EraseScope, Evidence, Instant, Mutation, PutRow, Refusal, Submit, Term},
 };
+use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value};
 use rtdb_query::sections::read::AnswerWitness;
 use super::Model;
 use rtdb_fold_persisted::sections::{HistoryFloorRaised, HistoryPinReleased};
@@ -1438,7 +1438,7 @@ impl Universe {
         let op = Mutation::Put {
             table: notes_table().clone(),
             row: PutRow {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: PLACES[place as usize].to_vec(), suffix: vec![entity] },
+                key: rtdb_schema::model::PrimaryKey { prefix: PLACES[place as usize].to_vec(), suffix: vec![entity] },
                 units: BTreeSet::from([UNITS[unit as usize].to_vec()]),
                 valid_from: None,
                 valid_to: None,
@@ -1504,7 +1504,7 @@ impl Universe {
         let slot = &mut self.branches[branch];
         let op = Mutation::Delete {
             table: notes_table().clone(),
-            key: rtdb_typed_model::model::PrimaryKey { prefix: PLACES[place as usize].to_vec(), suffix: vec![entity] },
+            key: rtdb_schema::model::PrimaryKey { prefix: PLACES[place as usize].to_vec(), suffix: vec![entity] },
             units: BTreeSet::new(),
         };
         slot.oracle.retry_seq += 1;
@@ -1571,7 +1571,7 @@ impl Universe {
         let op = Mutation::Put {
             table: ledger_table().clone(),
             row: PutRow {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: PLACES[place as usize].to_vec(), suffix: vec![entity] },
+                key: rtdb_schema::model::PrimaryKey { prefix: PLACES[place as usize].to_vec(), suffix: vec![entity] },
                 units: BTreeSet::from([UNITS[unit as usize].to_vec()]),
                 valid_from: Some(Instant::At(from)),
                 valid_to: to.map(Instant::At),
@@ -1659,7 +1659,7 @@ impl Universe {
                     ops: vec![Mutation::Put {
                         table: ledger_table().clone(),
                         row: PutRow {
-                            key: rtdb_typed_model::model::PrimaryKey { prefix: PLACES[place as usize].to_vec(), suffix: vec![entity] },
+                            key: rtdb_schema::model::PrimaryKey { prefix: PLACES[place as usize].to_vec(), suffix: vec![entity] },
                             units: BTreeSet::from([UNITS[old_unit as usize].to_vec()]),
                             valid_from: Some(Instant::At(from)),
                             valid_to: to.map(Instant::At),
@@ -1707,7 +1707,7 @@ impl Universe {
         let slot = &mut self.branches[branch];
         let op = Mutation::Retract {
             table: ledger_table().clone(),
-            key: rtdb_typed_model::model::PrimaryKey { prefix: PLACES[place as usize].to_vec(), suffix: vec![entity] },
+            key: rtdb_schema::model::PrimaryKey { prefix: PLACES[place as usize].to_vec(), suffix: vec![entity] },
             from: Some(Instant::At(from)),
             to: to.map(Instant::At),
             units: BTreeSet::new(),

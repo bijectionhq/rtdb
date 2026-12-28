@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_schema;
+
 extern crate self as rtdb_scalar;
 #[path = "../../../rust/crates/value/src/record_field.rs"]
 pub mod record_field;

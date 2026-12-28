@@ -100,6 +100,7 @@ default-members = [
     "rust/crates/restore-plan",
     "rust/crates/s3",
     "rust/crates/scalar",
+    "rust/crates/schema",
     "rust/crates/schema-vocab",
     "rust/crates/scratch",
     "rust/crates/seal",
@@ -186,6 +187,7 @@ rtdb-read-token = { path = "rust/crates/read-token" }
 rtdb-register-schema = { path = "rust/crates/register-schema" }
 rtdb-store = { path = "rust/crates/store" }
 rtdb-store-fs = { path = "rust/crates/store-fs" }
+rtdb-schema = { path = "rust/crates/schema" }
 rtdb-schema-vocab = { path = "rust/crates/schema-vocab" }
 rtdb-scratch = { path = "rust/crates/scratch" }
 rtdb-journal = { path = "rust/crates/journal" }

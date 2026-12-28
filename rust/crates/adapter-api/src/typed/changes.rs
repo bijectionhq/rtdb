@@ -10,8 +10,9 @@ use bytes::Bytes;
 use rtdb_typed_model::{
     changes::{ChangeAction, ChangeGroup, ChangeLimits, ChangeTransition, LeftOut, Replaced, RowChange,
         page::{InvalidPage, Order, may_name_events, partly_shown, within_limits}},
-    interest::{ChangeProjection, Selection}, model::{Defined, Row, TableDef, TableName, Value},
+    interest::{ChangeProjection, Selection},
 };
+use rtdb_schema::model::{Defined, Row, TableDef, TableName, Value};
 use rtdb_storage_encoding::coord::{Cut, Version};
 use rtdb_wire::status::Status;
 
@@ -295,7 +296,7 @@ pub fn admit_page(
 }
 
 type ImageKey<'a> = (
-    &'a [u8], &'a [u8], i64, Option<i64>, Option<i64>, &'a BTreeMap<String, rtdb_typed_model::model::Value>,
+    &'a [u8], &'a [u8], i64, Option<i64>, Option<i64>, &'a BTreeMap<String, rtdb_schema::model::Value>,
 );
 
 #[derive(Default)]
@@ -786,7 +787,7 @@ fn decode_transition(value: &proto::ChangeTransition) -> Result<ChangeTransition
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::model::{ColumnDef, ColumnType, TableDef, ValidTime, Value};
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, ValidTime, Value};
 
     #[test]
     fn schema_can_name_a_row_but_a_redacted_address_cannot() {
@@ -915,7 +916,7 @@ mod tests {
         let value = "x".repeat(1 << 18);
         let original = value.as_ptr();
         let row = Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+            key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
             columns: BTreeMap::from([("notes".into(), Value::Utf8(value))]),
         };
         let mut slot = ImageSlot { image: Some(ChangeImage { row, projected: true }), remaining: 2 };
@@ -982,7 +983,7 @@ mod tests {
             primary_key: vec!["_id".into()], partition_by: None,
         }))]);
         let row = |id: u8, text: &str| Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+            key: rtdb_schema::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
             columns: BTreeMap::from([("text".into(), Value::Utf8(text.into()))]),
         };
         let event = |before: Vec<Row>, after: Row| InterestChange {

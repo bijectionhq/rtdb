@@ -6,10 +6,12 @@ use rtdb_client_api::{
 };
 use rtdb_sim::{Call, CallEnd, DiskFaults, EffectKind, EffectTrace, FaultProfile, LinkFaults, PerMille, SimConfig, SimDatabase, SimError, SimHandle};
 use rtdb_typed_model::{
-    filter::{Predicate, ValidSelect}, interest::{ChangeProjection, Selection},
-    model::{ColumnDef, ColumnType, TableDef, TableName, Value}, query::{Answer, Projection, Query, Shape},
+    filter::{Predicate, ValidSelect},
+    interest::{ChangeProjection, Selection},
+    query::{Answer, Projection, Query, Shape},
     submit::{Mutation, PutRow, Submit, Term},
 };
+use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
 use {rtdb_storage_encoding::coord::{LogId, Version}, rtdb_domain::retry_identity::RetryIdentity};
 
 const KEY_PREFIX: &[u8] = b"one";
@@ -25,7 +27,7 @@ fn define() -> Mutation {
 
 fn put(id: u8, text: &str) -> Mutation {
     Mutation::Put { table: table(), row: PutRow {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![id] }, units: [vec![id]].into(), valid_from: None, valid_to: None, expires: None,
+        key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![id] }, units: [vec![id]].into(), valid_from: None, valid_to: None, expires: None,
         columns: [("text".into(), Term::Value(Value::Utf8(text.into())))].into(),
     } }
 }

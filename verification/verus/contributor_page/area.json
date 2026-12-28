@@ -4,7 +4,7 @@
     "rust/crates/query/src/sections/count_contributors.rs",
     "rust/crates/query/src/sections/read/primary.rs",
     "rust/crates/typed-model/src/filter.rs",
-    "rust/crates/typed-model/src/model.rs",
+    "rust/crates/schema/src/model.rs",
     "rust/crates/query-scan/src/visibility.rs"
   ],
   "flags": [
@@ -40,11 +40,11 @@
     "proof::lex::first_difference": "rust/crates/scalar/src/lex.rs",
     "proof::lex::order": "rust/crates/scalar/src/lex.rs",
     "proof::lex::transitive": "rust/crates/scalar/src/lex.rs",
-    "proof::model::Row::live_at": "rust/crates/typed-model/src/expiry.rs",
+    "proof::model::Row::live_at": "rust/crates/schema/src/expiry.rs",
     "proof::one_byte_short": "verification/verus/contributor_page/proof.rs",
     "proof::prefix_charge": "verification/verus/contributor_page/proof.rs",
-    "proof::primary_order::compare": "rust/crates/typed-model/src/primary_order.rs",
-    "proof::primary_order::primary_cmp": "rust/crates/typed-model/src/primary_order.rs",
+    "proof::primary_order::compare": "rust/crates/storage-encoding/src/primary_order.rs",
+    "proof::primary_order::primary_cmp": "rust/crates/storage-encoding/src/primary_order.rs",
     "proof::same_charge": "verification/verus/contributor_page/proof.rs",
     "proof::strict_page": "verification/verus/contributor_page/proof.rs",
     "proof::transitive": "verification/verus/contributor_page/proof.rs",
@@ -157,14 +157,14 @@
       "defect": "Discard the actual row expiry.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/expiry.rs",
+          "file": "rust/crates/schema/src/expiry.rs",
           "find": "expiry_live_at(self.expires, at)",
           "replace": "expiry_live_at(None, at)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/expiry.rs",
+          "file": "rust/crates/schema/src/expiry.rs",
           "function": "live_at",
           "category": "postcondition not satisfied"
         }
@@ -225,14 +225,14 @@
       "defect": "Treat the same row and valid start as a second position.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/primary_order.rs",
+          "file": "rust/crates/storage-encoding/src/primary_order.rs",
           "find": "from.cmp(&at)",
           "replace": "if from == at { Ordering::Less } else { from.cmp(&at) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/primary_order.rs",
+          "file": "rust/crates/storage-encoding/src/primary_order.rs",
           "function": "compare",
           "category": "postcondition not satisfied"
         }
@@ -242,14 +242,14 @@
       "defect": "Order a negative start after zero.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/primary_order.rs",
+          "file": "rust/crates/storage-encoding/src/primary_order.rs",
           "find": "from.cmp(&at)",
           "replace": "(from as u64).cmp(&(at as u64))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/primary_order.rs",
+          "file": "rust/crates/storage-encoding/src/primary_order.rs",
           "function": "compare",
           "category": "postcondition not satisfied"
         }
@@ -259,14 +259,14 @@
       "defect": "Reverse the valid starts as well as the keys.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/primary_order.rs",
+          "file": "rust/crates/storage-encoding/src/primary_order.rs",
           "find": "compare(bound, from, key, at)",
           "replace": "compare(bound, at, key, from)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/primary_order.rs",
+          "file": "rust/crates/storage-encoding/src/primary_order.rs",
           "function": "primary_cmp",
           "category": "postcondition not satisfied"
         }
@@ -276,14 +276,14 @@
       "defect": "Resolve a key-only bound to a single timestamp.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/primary_order.rs",
+          "file": "rust/crates/storage-encoding/src/primary_order.rs",
           "find": "None => from",
           "replace": "None => 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/primary_order.rs",
+          "file": "rust/crates/storage-encoding/src/primary_order.rs",
           "function": "primary_cmp",
           "category": "postcondition not satisfied"
         }

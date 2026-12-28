@@ -25,7 +25,7 @@ use uuid::Uuid;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod projection_step;
 
-type Definitions = BTreeMap<rtdb_typed_model::model::TableName, rtdb_typed_model::model::Defined>;
+type Definitions = BTreeMap<rtdb_schema::model::TableName, rtdb_schema::model::Defined>;
 
 /// The image of `cut` while its tables are written: the catalog so far, what was put for each table, and the account of the rows.
 struct Birth<'h> {
@@ -142,7 +142,7 @@ impl<'a> Projection<'a> {
         let names = output.object_allocator()?;
         let objects = birth.stored.entry(table.clone()).or_default();
         let (mut file, _) = rtdb_flush_cut::write_l0(&rows, Vec::new(), birth.version, &output, self.memory, head.snapshot().stats_seed(), names.reserve_file()?, objects).await?;
-        if let Some(defined) = rtdb_typed_model::model::TableName::new(&table.schema, &table.table).and_then(|name| definitions.get(&name)) {
+        if let Some(defined) = rtdb_schema::model::TableName::new(&table.schema, &table.table).and_then(|name| definitions.get(&name)) {
             let generation = projection_step::section_generation(head.meta.table(table).map(|definition| definition.generation));
             let sections = rtdb_tx::typed::derive::derive_fork_rows(defined, generation, birth.cut.system_time, &rows)?;
             let sections = sections.into_iter().map(|(key, entries)| (key, rtdb_index::section::Section::new(entries))).collect::<Vec<_>>();

@@ -65,7 +65,7 @@ fn out_of_order(_: PastCut) -> Anomaly {
 
 fn ordered_key<V>(map: &BTreeMap<Vec<u8>, V>, key: &[u8]) -> bool {
     let previous_less = map.last_key_value().map(|(last, _)| last.as_slice() < key);
-    step::ordered_key(key.len(), rtdb_typed_model::model::MAX_KEY_BYTES, previous_less)
+    step::ordered_key(key.len(), rtdb_schema::model::MAX_KEY_BYTES, previous_less)
 }
 
 impl GlobalGenerations {

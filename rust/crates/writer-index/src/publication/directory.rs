@@ -599,7 +599,7 @@ fn custody_edits(address: &[u8], previous: &BTreeSet<KeyId>, next: &BTreeSet<Key
 }
 
 fn check_part_name(address: &PartKey) -> Result<()> {
-    if !directory_step::part_name_len_valid(address.name.len(), rtdb_typed_model::model::MAX_KEY_BYTES) {
+    if !directory_step::part_name_len_valid(address.name.len(), rtdb_schema::model::MAX_KEY_BYTES) {
         return Err(invalid("A stage part name is outside its bounds"));
     }
     Ok(())
@@ -682,7 +682,7 @@ fn entry_key(id: &PublicationId, address: &PartKey) -> Vec<u8> {
 }
 
 fn parse_entry(key: &[u8]) -> Result<(&[u8], PartKey)> {
-    publication::parse_entry(key, rtdb_typed_model::model::MAX_KEY_BYTES)
+    publication::parse_entry(key, rtdb_schema::model::MAX_KEY_BYTES)
         .ok_or_else(|| invalid("A staged part key is malformed"))
 }
 
@@ -862,11 +862,12 @@ mod tests {
     }
 
     fn staged_body(units: std::collections::BTreeSet<Vec<u8>>) -> Part {
-        use rtdb_typed_model::{model::TableName, submit::{Mutation, PutRow}};
+        use rtdb_schema::model::TableName;
+        use rtdb_typed_model::submit::{Mutation, PutRow};
         Part::new(Vec::new(), vec![Mutation::Put {
             table: TableName::new("app", "counts").unwrap(),
             row: PutRow {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: vec![5], suffix: vec![6] }, units, valid_from: None, valid_to: None,
+                key: rtdb_schema::model::PrimaryKey { prefix: vec![5], suffix: vec![6] }, units, valid_from: None, valid_to: None,
                 expires: None, columns: Default::default(),
             },
         }]).unwrap()

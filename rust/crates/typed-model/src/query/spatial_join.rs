@@ -30,10 +30,8 @@ use super::spatial::{
     MAX_WKB_BYTES, geometry_limit, ground_point, of_row, point, prepare_operand,
 };
 use super::{Nearness, Projection, Query, RankedCursor, Shape, SpatialArea, Staged, answer_admission as admission, check_ranked_cut};
-use crate::{
-    filter::{Keyset, Predicate},
-    model::{F64, IndexKind, Row, TableDef, Value},
-};
+use crate::filter::{Keyset, Predicate};
+use rtdb_schema::model::{F64, IndexKind, Row, TableDef, Value};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod spatial_join_step;

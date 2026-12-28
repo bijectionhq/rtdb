@@ -1,9 +1,11 @@
-use rtdb_typed_model::{filter::Predicate, model::{TableDef, Value}, query::Shape};
+use rtdb_typed_model::{filter::Predicate, query::Shape};
+use rtdb_schema::model::{TableDef, Value};
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::{filter::ValidSelect, model::{ColumnDef, ColumnType, TableName}, view::{ViewDef, ViewKind}};
+    use rtdb_typed_model::{filter::ValidSelect, view::{ViewDef, ViewKind}};
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableName};
     use crate::sections::index_seek as seek;
 
     fn view(kind: ViewKind) -> ViewDef { ViewDef { name: "kept".into(), scope: vec!["shop".into()], kind } }

@@ -1574,7 +1574,7 @@ mod tests {
     /// restore no version is undone.
     #[test]
     fn only_a_restore_puts_the_caps_of_unit_index_entries_before_compaction() {
-        let name = rtdb_typed_model::model::TableName::new("app", "docs").unwrap();
+        let name = rtdb_schema::model::TableName::new("app", "docs").unwrap();
         let (rows, units) = (name.table_ref(), rtdb_typed_model::seek::Index::Units.of(&name));
         let head = DbHead::genesis([1; 16]).advance(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(900) }).unwrap();
         assert!(!head.uncaps_first(&units));
@@ -1732,9 +1732,8 @@ mod tests {
     #[test]
     fn a_single_log_checkpoints_a_reservation_without_a_placement() {
         use rtdb_format_keys::log_record::reservation::ReservationEvent;
-        use rtdb_typed_model::{
-            filter::{Predicate, ValidSelect}, model::TableName, reservation::{ConflictId, Footprint, Ticket},
-        };
+        use rtdb_typed_model::{filter::{Predicate, ValidSelect}, reservation::{ConflictId, Footprint, Ticket}};
+        use rtdb_schema::model::TableName;
 
         let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(10) }, HostRegisters::default()).unwrap();
         let footprint = Footprint::encode_all(&[Footprint::Predicate(Predicate {

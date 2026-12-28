@@ -13,9 +13,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, OnceLock}};
 
 use rtdb_format::event::{StoredEvent, StoredOperation, written_basis};
 use rtdb_schema_vocab::{SystemColumn, relation_types::Backfill};
-use rtdb_typed_model::{
-    client_write::{gate::Owner, owner}, model::{ColumnType, Defined, EXPIRES, KEY_PREFIX, TableName, UNITS},
-};
+use rtdb_typed_model::client_write::{gate::Owner, owner};
+use rtdb_schema::model::{ColumnType, Defined, EXPIRES, KEY_PREFIX, TableName, UNITS};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::coord::{TimedCut, Version};
 use {rtdb_value::{
@@ -231,7 +230,7 @@ impl Read {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_typed_model::model::{ColumnDef, ColumnType, TableDef, Value as Typed};
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, Value as Typed};
 
     use super::*;
     use crate::typed_definition::{DEFINITION_CELL, encode_definition};

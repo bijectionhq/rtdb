@@ -40,10 +40,8 @@ use rtdb_session::{
 };
 use rtdb_store::register::{Db, Pool};
 use rtdb_tx_contract::values::TxOp;
-use rtdb_typed_model::{
-    model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue},
-    submit::{EraseScope, Evidence, Mutation, PutRow, Submit, Term},
-};
+use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
+use rtdb_typed_model::submit::{EraseScope, Evidence, Mutation, PutRow, Submit, Term};
 use rtdb_embedded::reference::Model;
 use {
     rtdb_storage_encoding::coord::{DatabaseId, LogId},
@@ -381,7 +379,7 @@ fn shadow_put(db: &mut Model, seq: u64, key: i64, val: &str, unit_tag: &str, ts:
         ops: vec![Mutation::Put {
             table: shadow_table().clone(),
             row: PutRow {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: b"p0".to_vec(), suffix: key.to_be_bytes().to_vec() },
+                key: rtdb_schema::model::PrimaryKey { prefix: b"p0".to_vec(), suffix: key.to_be_bytes().to_vec() },
                 units: BTreeSet::from([unit_tag.as_bytes().to_vec()]),
                 valid_from: None,
                 valid_to: None,

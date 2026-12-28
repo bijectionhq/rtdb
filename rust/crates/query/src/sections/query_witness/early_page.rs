@@ -9,7 +9,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_model::{filter::{Column, Compare, Filter}, model::Value};
+use rtdb_typed_model::filter::{Column, Compare, Filter};
+use rtdb_schema::model::Value;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_typed_model::{

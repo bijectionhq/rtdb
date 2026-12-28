@@ -23,11 +23,11 @@ pub mod index_key {
 pub mod algebra_cut;
 pub mod algebra { pub use crate::algebra_cut as cut; }
 
-#[path = "../../../rust/crates/typed-model/src/key_span.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/key_span.rs"]
 pub mod key_span;
 #[path = "../../../rust/crates/query/src/sections/key_walk.rs"]
 pub mod key_walk;
-#[path = "../../../rust/crates/typed-model/src/primary_order.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/primary_order.rs"]
 pub mod primary_order;
 #[path = "../../../rust/crates/query/src/sections/read/window_rows.rs"]
 pub mod window_rows;

@@ -1,15 +1,16 @@
-use rtdb_typed_model::model::ColumnRules;
+use rtdb_storage_encoding::primary_order::primary_cmp;
+use rtdb_schema::model::ColumnRules;
 use crate::sections::key_walk::{self, WindowEnd};
 use rtdb_typed_model::{
     filter::{Column, Filter, Keyset, OrderKey, Predicate},
-    model::{ColumnType, Defined, ID, Row, TableDef, VALID_FROM, Value},
     query::{effective_limit, Answer, Projection, Query, Shape},
     read::{
         arrow_read_schema, arrow_read_schema_with_system_from, page_bytes::PageBytes,
-        primary::{primary_cursor, primary_step}, primary_cmp, primary_order, ARROW_SYSTEM_FROM, AccessPath, AdapterRow,
+        primary::{primary_cursor, primary_step}, primary_order, ARROW_SYSTEM_FROM, AccessPath, AdapterRow,
     },
     query_witness::{AnswerErasure, RowEvidence},
 };
+use rtdb_schema::model::{ColumnType, Defined, ID, Row, TableDef, VALID_FROM, Value};
 use std::{borrow::Cow, collections::BTreeSet, num::NonZeroUsize, sync::Arc};
 
 use arrow_array::{
@@ -285,7 +286,7 @@ impl<'a> PrimaryColumnarPlan<'a> {
     pub fn project(&self) -> &Projection { self.project }
     pub fn include_system_from(&self) -> bool { self.include_system_from }
 
-    pub fn admits_slice(&self, key: &[u8], place: &[u8], valid: &rtdb_typed_model::model::ValidTime) -> bool {
+    pub fn admits_slice(&self, key: &[u8], place: &[u8], valid: &rtdb_schema::model::ValidTime) -> bool {
         self.after.is_none_or(|bound| primary_cmp(self.reverse, key, valid.from, bound).is_gt())
             && self.predicate.valid.admits(valid)
             && self.predicate.admits_place(place)
@@ -537,7 +538,7 @@ fn initial_row_ranges(
     if let Some(keys) = super::point_keys(query, placed) {
         return keys.into_iter().map(|(place, id)| {
             let key = row_key(&place, &id);
-            let end = rtdb_typed_model::key_span::after_row(&key);
+            let end = rtdb_storage_encoding::key_span::after_row(&key);
             RowRange { keys: (key, end), place: Some(place), reverse }
         }).collect();
     }
@@ -1083,7 +1084,7 @@ fn row_window_max_history_edits_matches_admit_history_boundary() {
 #[test]
 fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks() {
     use arrow_array::{BooleanArray, Decimal128Array, Float64Array, Int64Array, StringArray, UInt64Array, FixedSizeBinaryArray, builder::{BinaryBuilder, ListBuilder}};
-    use rtdb_typed_model::model::{ColumnDef, ColumnType, F64, TableDef, TableName};
+    use rtdb_schema::model::{ColumnDef, ColumnType, F64, TableDef, TableName};
 
     let col = |name: &str, ty: ColumnType| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
     let def = TableDef {

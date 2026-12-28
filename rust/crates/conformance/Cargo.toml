@@ -9,6 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+rtdb-schema.workspace = true
 rtdb-client-api.workspace = true
 rtdb-value.workspace = true
 

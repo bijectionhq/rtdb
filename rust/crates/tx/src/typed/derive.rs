@@ -41,7 +41,7 @@ use super::derive_step::{self, AssertedEventAction, ReplayTextAction, UnheldName
 use super::cells;
 use rtdb_index::router::CommittedRouter;
 use rtdb_typed_model::erase::row_ends::{self, Ending, VersionName};
-use rtdb_typed_model::model::{ColumnDef, Defined, ID, Row, TableName, Value};
+use rtdb_schema::model::{ColumnDef, Defined, ID, Row, TableName, Value};
 
 /// Where a write's derivation reads the versions it starts from.
 pub trait RowHistories {
@@ -1322,7 +1322,7 @@ fn registry_from_events<E>(
 /// Reads only the place and erasure identity of a stored put. The physical version coordinates are preserved by
 /// compaction and fork births, while apply supplies the just-assigned version explicitly.
 fn occupancy_posting(event: &StoredEvent, applied_at: Option<u64>) -> Result<Option<SignedEntry>> {
-    use rtdb_typed_model::model::UNITS;
+    use rtdb_schema::model::UNITS;
 
     let StoredOperation::Put(stored) = &event.operation else { return Ok(None); };
     let invalid = || Anomaly::from_code(crate::errors::STORED_ROW, "A typed put has malformed place or attachment metadata");
@@ -1551,9 +1551,8 @@ mod tests {
     use rtdb_value::{time::Interval, timestamp::Timestamp};
 
     use super::*;
-    use rtdb_typed_model::{
-        model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, TableDef, ValidTime, Value}, seek::ordered_prefix,
-    };
+    use rtdb_schema::model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, TableDef, ValidTime, Value};
+    use rtdb_typed_model::seek::ordered_prefix;
 
     fn rank_text<'r>(
         text: &TextRead<'_>, partitions: &[(&BTreeSet<Vec<u8>>, IndexRead<'_>)],
@@ -1613,7 +1612,7 @@ mod tests {
 
     fn row(id: &[u8], part: &[u8]) -> Row {
         Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+            key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
             columns: [("part".to_owned(), Value::Binary(part.to_vec()))].into(),
         }
     }
@@ -1635,7 +1634,7 @@ mod tests {
     /// (Unrun.) The build of a vector index names the row that it cannot hold, and goes on once the row was put right.
     #[test]
     fn the_build_of_a_vector_index_stops_at_the_row_of_a_zero_vector() {
-        use rtdb_typed_model::model::F32;
+        use rtdb_schema::model::F32;
         let table = TableName::new("app", "docs").unwrap();
         let defined = Defined::fresh(TableDef {
             table: table.clone(),
@@ -2046,7 +2045,8 @@ mod tests {
 
     #[test]
     fn text_retractions_respect_valid_slices_expiry_and_erase_masks() {
-        use rtdb_typed_model::{filter::ValidSelect, model::TextAnalyzer, query::Staged};
+        use rtdb_typed_model::{filter::ValidSelect, query::Staged};
+        use rtdb_schema::model::TextAnalyzer;
         use rtdb_query::sections::text::{Document, TextRead};
 
         let mut defined = parts();
@@ -2084,7 +2084,7 @@ mod tests {
     fn text_slice_sections_match_primary_winners_through_repair_and_compaction() {
         use rtdb_index::section::{Sign, ValidSlice};
         use rtdb_storage_encoding::index_key::{ordered_component, prefix_range};
-        use rtdb_typed_model::model::TextAnalyzer;
+        use rtdb_schema::model::TextAnalyzer;
 
         let mut defined = parts();
         defined.def.columns[0].ty = ColumnType::Utf8;
@@ -2162,9 +2162,11 @@ mod tests {
     fn repaired_rankings_share_the_split_source_across_gaps_and_hidden_replacements() {
         use rtdb_query::sections::query::RankQuery;
         use rtdb_typed_model::{
-            filter::{Predicate, ValidSelect}, model::{F32, TextAnalyzer},
-            query::{Answer, Nearness, Projection, Query, Shape, SpatialArea}, workspace::Workspace,
+            filter::{Predicate, ValidSelect},
+            query::{Answer, Nearness, Projection, Query, Shape, SpatialArea},
+            workspace::Workspace,
         };
+        use rtdb_schema::model::{F32, TextAnalyzer};
         use rtdb_query::sections::query::SpatialProbe;
 
         let mut defined = parts();
@@ -2278,7 +2280,8 @@ mod tests {
 
     #[test]
     fn text_combines_partition_statistics_before_ranking_any_postings() {
-        use rtdb_typed_model::{filter::{Column, Compare, Filter, ValidSelect}, model::TextAnalyzer, query::Staged};
+        use rtdb_typed_model::{filter::{Column, Compare, Filter, ValidSelect}, query::Staged};
+        use rtdb_schema::model::TextAnalyzer;
         use rtdb_query::sections::text::{Document, TextRead};
 
         let mut defined = parts();
@@ -2361,7 +2364,7 @@ mod tests {
     fn learned_router_sections_share_signed_replay_and_repair_at_one_place() {
         use rtdb_index::{generation::{RouterGeneration, RouterScope, router_section_identity}, router::RouterModel};
         use rtdb_storage_encoding::coord::Version;
-        use rtdb_typed_model::model::F32;
+        use rtdb_schema::model::F32;
 
         let mut defined = parts();
         defined.def.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
@@ -2396,10 +2399,8 @@ mod tests {
 
     #[test]
     fn vector_entries_apply_the_covered_filter_at_each_cut_before_hydration() {
-        use rtdb_typed_model::{
-            filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::F32,
-            query::{Projection, Query, Shape, Staged},
-        };
+        use rtdb_typed_model::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, query::{Projection, Query, Shape, Staged}};
+        use rtdb_schema::model::F32;
         use rtdb_query::sections::query::RankQuery;
 
         let mut defined = parts();
@@ -2443,7 +2444,7 @@ mod tests {
 
     #[test]
     fn a_staged_vector_keeps_its_identity_and_backfilled_entries_at_activation() {
-        use rtdb_typed_model::model::{F32, StagedIndex};
+        use rtdb_schema::model::{F32, StagedIndex};
 
         let mut staged = parts();
         staged.def.indexes.clear();
@@ -2480,7 +2481,8 @@ mod tests {
 
     #[test]
     fn text_statistics_include_staged_nonhits_and_exclude_retractions_and_other_places() {
-        use rtdb_typed_model::{filter::ValidSelect, model::TextAnalyzer, query::Staged};
+        use rtdb_typed_model::{filter::ValidSelect, query::Staged};
+        use rtdb_schema::model::TextAnalyzer;
         use rtdb_query::sections::text::TextRead;
 
         let mut defined = parts();
@@ -2529,7 +2531,8 @@ mod tests {
 
     #[test]
     fn an_empty_text_result_witnesses_later_exact_and_previously_unseen_pattern_terms() {
-        use rtdb_typed_model::{filter::ValidSelect, model::TextAnalyzer, query::Staged};
+        use rtdb_typed_model::{filter::ValidSelect, query::Staged};
+        use rtdb_schema::model::TextAnalyzer;
         use rtdb_query::sections::text::TextRead;
         use rtdb_index_witness::footprint::{Effect, Use};
 
@@ -2620,7 +2623,8 @@ mod tests {
     #[test]
     fn a_text_witness_ignores_the_withdrawal_of_a_row_expired_when_it_was_read() {
         use rtdb_index_witness::witness::DerivedFootprint;
-        use rtdb_typed_model::{filter::ValidSelect, model::TextAnalyzer};
+        use rtdb_typed_model::filter::ValidSelect;
+        use rtdb_schema::model::TextAnalyzer;
 
         let mut defined = parts();
         defined.def.columns[0].ty = ColumnType::Utf8;

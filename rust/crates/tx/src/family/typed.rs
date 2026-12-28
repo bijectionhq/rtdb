@@ -31,10 +31,8 @@ use rtdb_typed_model::filter::{
     IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector,
     KeySource, KeyInputs,
 };
-use rtdb_typed_model::{
-    filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect},
-    model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, PrimaryKey, Row, StagedIndex, TableDef, TableName, ValidTime, Value},
-};
+use rtdb_typed_model::filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect};
+use rtdb_schema::model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, PrimaryKey, Row, StagedIndex, TableDef, TableName, ValidTime, Value};
 
 pub(crate) fn table_name_of(table: Option<proto::TypedTable>) -> Result<TableName> {
     let table = required(table, "a typed table")?;
@@ -123,7 +121,7 @@ fn total_index_kind_of(total: proto::typed_index_def::Total) -> Result<IndexKind
         keeps_erased: required(keeps_erased, "whether a total keeps what was erased")?,
         bound: limit_of("the bound of a total", bound).map_err(|refused| invalid(refused.to_string()))?.map(|bound| {
             let max = required(bound.max, "the most of a total's bound")?;
-            Ok::<_, rtdb_value::error::Anomaly>(rtdb_typed_model::model::TotalBound::new(bound.sum.clone(), max, bound.scope.clone()))
+            Ok::<_, rtdb_value::error::Anomaly>(rtdb_schema::model::TotalBound::new(bound.sum.clone(), max, bound.scope.clone()))
         }).transpose()?,
         on_expire: known(words::on_expire_said(required(on_expire, "a total's expiry policy")?),
             "A total requires a recognized expiry policy")?,
@@ -652,7 +650,7 @@ fn put_row_of(row: Option<proto::PutRow>) -> Result<PutRow> {
 }
 
 fn valid_global_key(key: Vec<u8>) -> Result<Vec<u8>> {
-    if !typed_step::global_key_len_valid(key.len(), rtdb_typed_model::model::MAX_KEY_BYTES) {
+    if !typed_step::global_key_len_valid(key.len(), rtdb_schema::model::MAX_KEY_BYTES) {
         return Err(invalid("A named global needs a nonempty bounded key"));
     }
     Ok(key)
@@ -1014,7 +1012,7 @@ pub(crate) fn kept_group(group: &rtdb_index::kept_total::KeptGroup) -> proto::fo
 pub(crate) fn kept_group_of(group: proto::folded_expiry::Group, place: &[u8]) -> Result<rtdb_index::kept_total::KeptGroup> {
     let ordered_group = required(group.ordered_group, "a kept carry's ordered group")?;
     let place_matches = rtdb_storage_encoding::index_key::split_ordered_component(&ordered_group).is_some_and(|(name, _)| name == place);
-    if !typed_step::kept_group_valid(place_matches, group.sums_i128.len(), rtdb_typed_model::model::MAX_COLUMNS) {
+    if !typed_step::kept_group_valid(place_matches, group.sums_i128.len(), rtdb_schema::model::MAX_COLUMNS) {
         return Err(invalid("A kept carry must match its event's place and have a bounded measure width"));
     }
     let sums = group.sums_i128.into_iter().map(|sum| array(sum, "a kept carry coefficient").map(i128::from_be_bytes))
@@ -1040,7 +1038,7 @@ fn decode_expired_event(
     let key = required(event.key, "an expired event's key")?;
     let (place_matches, id_len) = rtdb_storage_encoding::row_key::split_key(&key).map_or((false, 0), |(name, id)| (name == place, id.len()));
     let strictly_ascending = prior_key.is_none_or(|prior| prior < key.as_slice());
-    if !typed_step::folded_expiry_key_valid(place_matches, id_len, rtdb_typed_model::model::MAX_KEY_BYTES, strictly_ascending) {
+    if !typed_step::folded_expiry_key_valid(place_matches, id_len, rtdb_schema::model::MAX_KEY_BYTES, strictly_ascending) {
         return Err(invalid("An expiry fold's keys must be distinct, ordered and at its place"));
     }
     let source = version_at_of(required(event.version, "an expired event's version")?)?;
@@ -1054,7 +1052,7 @@ fn decode_expired_event(
 
 pub(crate) fn folded_expiry_of(fold: proto::FoldedExpiry) -> Result<(TableName, Vec<u8>, [u8; 32], BTreeSet<ExpiredEvent>)> {
     let place = required(fold.place, "an expiry fold's place")?;
-    if !typed_step::folded_expiry_header_valid(place.len(), rtdb_typed_model::model::MAX_KEY_BYTES, fold.events.is_empty()) {
+    if !typed_step::folded_expiry_header_valid(place.len(), rtdb_schema::model::MAX_KEY_BYTES, fold.events.is_empty()) {
         return Err(invalid("An expiry fold needs a place and at least one event"));
     }
     let mut events = BTreeSet::<ExpiredEvent>::new();
@@ -1210,7 +1208,8 @@ mod tests {
     use prost::Message;
     use rtdb_index::total::Overflow;
     use bytes::Bytes;
-    use rtdb_typed_model::{filter::KeysetSide, model::{F32, FieldType}};
+    use rtdb_typed_model::filter::KeysetSide;
+    use rtdb_schema::model::{F32, FieldType};
 
     use super::*;
 
@@ -1373,11 +1372,11 @@ mod tests {
             ops: vec![
                 Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "_key_prefix".into() } },
                 Mutation::Put { table: notes(), row: PutRow {
-                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, units: [b"u".to_vec()].into(),
+                    key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, units: [b"u".to_vec()].into(),
                     valid_from: Some(Instant::CommitTime { plus_micros: 5 }), valid_to: None, expires: Some(Instant::At(7)),
                     columns: [("n".to_owned(), Term::CommitPosition), ("t".to_owned(), Term::Value(Value::Point { lon: F64(1.0), lat: F64(2.0) }))].into(),
                 } },
-                Mutation::Retract { table: notes(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, units: BTreeSet::from([b"unit/removal".to_vec()]),
+                Mutation::Retract { table: notes(), key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, units: BTreeSet::from([b"unit/removal".to_vec()]),
                     from: Some(Instant::At(6)), to: Some(Instant::CommitTime { plus_micros: 10 }) },
                 Mutation::Erase(EraseScope { scope_keys: [b"u".to_vec()].into() }),
             ],
@@ -1389,7 +1388,7 @@ mod tests {
     fn hot_delta_round_trips_present_zero_and_absent_bounds() {
         let mut sent = submit_value();
         sent.ops = vec![Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
-            table: notes(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, column: "n".into(),
+            table: notes(), key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, column: "n".into(),
             delta: -1, min: Some(0), max: None,
         })];
         let bytes = submit(&sent).encode_to_vec();
@@ -1425,7 +1424,7 @@ mod tests {
     #[test]
     fn a_stored_removal_says_where_it_has_no_limit() {
         let removal = |from, to| Mutation::Retract {
-            table: notes(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, units: BTreeSet::new(), from, to,
+            table: notes(), key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, units: BTreeSet::new(), from, to,
         };
         let (start, end) = (Instant::At(6), Instant::CommitTime { plus_micros: 10 });
         for (from, to) in [(None, None), (Some(start), None), (None, Some(end)), (Some(start), Some(end)), (Some(end), Some(start))] {
@@ -1550,7 +1549,7 @@ mod definition_round_trip {
     use prost::Message;
     #[test]
     fn committed_mode_requires_a_known_tag_and_its_physical_schema() {
-        use rtdb_typed_model::model::ValidMode;
+        use rtdb_schema::model::ValidMode;
         let mut def = TableDef {
             table: TableName::new("app", "records").unwrap(), columns: Vec::new(), indexes: Vec::new(),
             valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,

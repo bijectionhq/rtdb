@@ -80,7 +80,7 @@ fn decode_read_frame<M: ReadFrame>(mut frame: impl Buf, memory: &DecodeMemory) -
 /// decodes, and `memory` for as long as the call needs it.
 fn charge_walked(walked: Walked, memory: &DecodeMemory) -> std::result::Result<Arc<MemoryReservation>, Status> {
     if walked.too_many {
-        let most = rtdb_typed_model::model::MAX_QUERIES as u64;
+        let most = rtdb_adapter_api::MAX_QUERIES as u64;
         return Err(limit_exceeded_status(proto::refusal::LimitKind::BatchSize, Some(most), "a read names at most 64 queries"));
     }
     memory.charge(walked.memory).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))
@@ -475,7 +475,7 @@ impl TryFrom<&rtdb_adapter_api::v1::QueryRequest> for DecodedRead {
         };
         require_pair(at != ReadAt::Head, Bound::Needs, database.is_some(), "a selected typed read cut requires a database id")?;
         let query_count = request.queries.len();
-        require_at_most(query_count, rtdb_typed_model::model::MAX_QUERIES, proto::refusal::LimitKind::BatchSize, "a read names at most 64 queries")?;
+        require_at_most(query_count, rtdb_adapter_api::MAX_QUERIES, proto::refusal::LimitKind::BatchSize, "a read names at most 64 queries")?;
         let describes = validate_read_query_tables(&request.queries)?;
         check_read_redemption(request, at)?;
         let cut_evidence = judge_read_cut_evidence(request, at)?;
@@ -557,7 +557,7 @@ pub struct SealedChangeRange {
 
 #[derive(Clone, Debug)]
 pub struct DecodedOwnerScope {
-    pub table: rtdb_typed_model::model::TableName,
+    pub table: rtdb_schema::model::TableName,
     pub cells: rtdb_domain::cell::CellRange,
     pub hint: Option<u32>,
 }
@@ -566,7 +566,7 @@ impl TryFrom<&proto::OwnerScope> for DecodedOwnerScope {
     type Error = Status;
 
     fn try_from(scope: &proto::OwnerScope) -> std::result::Result<Self, Status> {
-        let table = scope.table.as_ref().and_then(|table| rtdb_typed_model::model::TableName::new(&table.schema, &table.name))
+        let table = scope.table.as_ref().and_then(|table| rtdb_schema::model::TableName::new(&table.schema, &table.name))
             .ok_or_else(|| invalid_request_status("an owner scope names one typed table"))?;
         let cells = scope.cells.as_ref().ok_or_else(|| invalid_request_status("an owner scope names a cell window"))?;
         let cells = rtdb_domain::cell::CellRange::new(present("owner_scope.cells.start", cells.start).map_err(field_refused)?, cells.end)
@@ -912,7 +912,8 @@ mod tests {
 
     #[test]
     fn live_read_exact_cut_mismatch_returns_a_definite_ranked_continuation_refusal() {
-        use rtdb_typed_model::{model::F64, query::{RankedCursor, RankedPosition}};
+        use rtdb_schema::model::F64;
+        use rtdb_typed_model::query::{RankedCursor, RankedPosition};
         use rtdb_storage_encoding::coord::Cut;
         use rtdb_value::error::{ConflictKind, Kind};
 
@@ -922,7 +923,7 @@ mod tests {
             ranking: [3; 32],
             position: RankedPosition {
                 table: None,
-                score: F64(0.75), cell: 0, key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() },
+                score: F64(0.75), cell: 0, key: rtdb_schema::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() },
                 version: Version(11), ordinal: 7, valid_from: -10,
             },
         });

@@ -1,5 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_domain;
+extern crate self as rtdb_schema;
+pub mod typed_tables { pub use crate::table_name; }
+
 extern crate self as rtdb_value;
 extern crate self as rtdb_typed_model;
 
@@ -59,7 +63,7 @@ pub mod scan;
 #[path = "../../../rust/crates/typed-model/src/bound/timeline/at_order.rs"]
 pub mod at_order;
 
-#[path = "../../../rust/crates/typed-model/src/seen.rs"]
+#[path = "../../../rust/crates/schema/src/seen.rs"]
 mod seen;
 #[path = "../../../rust/crates/query/src/judge/removals.rs"]
 mod removals;

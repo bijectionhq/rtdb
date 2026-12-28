@@ -24,7 +24,7 @@ pub(crate) fn erased_epoch_place(effect: &Effect) -> Option<(&TableRef, Vec<u8>)
         Effect::Erase { table, id } | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, .. } => (table, id),
         _ => return None,
     };
-    rtdb_typed_model::model::TableName::new(&table.schema, &table.table)?;
+    rtdb_schema::model::TableName::new(&table.schema, &table.table)?;
     let EntityId::Binary(key) = id else { return None };
     let (place, _) = split_key(key)?;
     Some((table, place.to_vec()))

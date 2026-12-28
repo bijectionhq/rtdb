@@ -196,7 +196,7 @@ impl<'a> FeedReader<'a> {
             return Err(missing_source());
         }
 
-        use rtdb_typed_model::model::{EXPIRES, KEY_PREFIX, UNITS};
+        use rtdb_schema::model::{EXPIRES, KEY_PREFIX, UNITS};
         let identity_names = || std::iter::once("_id")
             .chain(unit_mask_columns(snapshot.lineage_erasures(), table).iter().copied());
         let names = || identity_names()
@@ -597,7 +597,7 @@ pub fn feed_put_key(events: &[StoredEvent]) -> Result<Option<&[u8]>> {
 /// Without either bound, the ledger IID alone cannot rule any key out of the range.
 pub fn feed_iid_bounds(row_iids: &RowIids, lo: &[u8], hi: Option<&[u8]>) -> std::ops::RangeInclusive<Iid> {
     let table = row_iids.table_iids().table();
-    if !step::ids_follow_keys(rtdb_typed_model::model::typed_table(&table.schema, &table.table)) {
+    if !step::ids_follow_keys(rtdb_schema::model::typed_table(&table.schema, &table.table)) {
         return Iid::MIN..=Iid::MAX;
     }
     let hi = hi.unwrap_or_default();

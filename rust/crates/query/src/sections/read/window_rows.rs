@@ -10,7 +10,7 @@
 #![allow(unexpected_cfgs)]
 
 use crate::sections::key_walk;
-use rtdb_typed_model::read::primary_cmp;
+use rtdb_storage_encoding::primary_order::primary_cmp;
 use std::cmp::Ordering;
 
 use rtdb_storage_encoding::algebra::cut;
@@ -19,7 +19,7 @@ use rtdb_scalar::lex;
 use vstd::prelude::*;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
-use {crate::sections::key_walk::leads, rtdb_typed_model::primary_order::{precedes_in, Coordinate}};
+use {crate::sections::key_walk::leads, rtdb_storage_encoding::primary_order::{precedes_in, Coordinate}};
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 verus! {

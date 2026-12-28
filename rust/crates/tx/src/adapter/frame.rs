@@ -366,10 +366,10 @@ fn invalid_frame() -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_typed_model::submit::{AddResult, Lineage};
-    use rtdb_typed_model::model::{TableDef, TableName};
+    use rtdb_schema::model::{TableDef, TableName};
 
     fn counter_put(id: u8) -> Write {
-        use rtdb_typed_model::model::{PrimaryKey, Row, ValidTime, Value};
+        use rtdb_schema::model::{PrimaryKey, Row, ValidTime, Value};
         Write::Put {
             table: TableName::new("app", "notes").unwrap(),
             row: Row {
@@ -603,7 +603,7 @@ mod tests {
 
     #[test]
     fn a_stage_frame_round_trips_with_an_applied_receipt() {
-        use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, StagedIndex, Value};
+        use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, StagedIndex, Value};
         let notes = TableName::new("app", "notes").unwrap();
         let def = TableDef { table: notes, columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None };
         let staged = vec![StagedIndex {

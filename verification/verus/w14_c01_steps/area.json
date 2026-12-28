@@ -8,7 +8,7 @@
     "rust/crates/cell/src/agent/mover.rs",
     "rust/crates/adapter-api/src/typed/read_admission.rs",
     "rust/crates/adapter-api/src/typed/answer.rs",
-    "rust/crates/typed-model/src/model.rs",
+    "rust/crates/schema/src/model.rs",
     "rust/crates/typed-model/src/query.rs",
     "rust/crates/typed-model/src/query/row_admission.rs",
     "rust/crates/query/src/sections/query/ranked.rs",
@@ -116,8 +116,8 @@
     "proof::answer_admission::fused_rank_in_window": "rust/crates/typed-model/src/query/answer_admission.rs",
     "proof::answer_admission::join_limit": "rust/crates/typed-model/src/query/answer_admission.rs",
     "proof::answer_admission::valid_distance": "rust/crates/typed-model/src/query/answer_admission.rs",
-    "proof::answer_admission::valid_recall": "rust/crates/typed-model/src/query/answer_admission.rs",
-    "proof::answer_admission::vector_options_valid": "rust/crates/typed-model/src/query/answer_admission.rs",
+    "proof::vector::valid_recall": "rust/crates/schema/src/vector.rs",
+    "proof::vector::vector_options_valid": "rust/crates/schema/src/vector.rs",
     "proof::answer_admission::vector_domain": "rust/crates/typed-model/src/query/answer_admission.rs",
     "proof::answer_admission::mode_recall": "rust/crates/typed-model/src/query/answer_admission.rs",
     "proof::answer_admission::vector_answers": "rust/crates/typed-model/src/query/answer_admission.rs",
@@ -308,14 +308,14 @@
       "defect": "Rejects the full recall endpoint in vector declarations, probes and reports.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/answer_admission.rs",
+          "file": "rust/crates/schema/src/vector.rs",
           "find": "recall != 0 && recall <= 0x3ff0_0000_0000_0000",
           "replace": "recall != 0 && recall < 0x3ff0_0000_0000_0000"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/answer_admission.rs",
+          "file": "rust/crates/schema/src/vector.rs",
           "function": "valid_recall",
           "category": "postcondition not satisfied"
         }
@@ -325,14 +325,14 @@
       "defect": "Accepts a present but empty model name.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/answer_admission.rs",
+          "file": "rust/crates/schema/src/vector.rs",
           "find": "valid && !matches!(model_bytes, Some(0))",
           "replace": "valid"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/answer_admission.rs",
+          "file": "rust/crates/schema/src/vector.rs",
           "function": "vector_options_valid",
           "category": "postcondition not satisfied"
         }

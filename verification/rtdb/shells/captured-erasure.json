@@ -326,7 +326,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/model.rs"
+        "rust/crates/schema/src/model.rs"
       ],
       "require": {
         "typed declarations exclude the engine prefix and share the stored attachment name": "(?s)pub use rtdb_domain::typed_tables::\\{[^}]*\\bdeclared_identifier\\b[^}]*\\};.*?pub fn declared_column\\(name: &str\\) -> bool \\{\\s*model_step::column_name_admitted\\(\\s*name\\.len\\(\\), MAX_NAME_BYTES, declared_identifier\\(name\\),\\s*name\\.strip_prefix\\('_'\\)\\.map\\(declared_identifier\\), rtdb_storage_encoding::id::reserved_column\\(name\\),\\s*\\)\\s*\\}.*?pub use rtdb_storage_encoding::key_id::UNITS;.*?if self\\.columns\\.iter\\(\\)\\.any\\(\\|column\\| !declared_column\\(&column\\.name\\)\\)\\s*\\|\\| self\\.indexes\\.iter\\(\\)\\.any\\(\\|index\\| !declared_identifier\\(&index\\.name\\)\\)\\s*\\{\\s*return Err\\("

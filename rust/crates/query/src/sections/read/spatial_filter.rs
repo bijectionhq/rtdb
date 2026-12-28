@@ -2,10 +2,13 @@
 //! A count, group or independently ordered page depends on the entire cover, including empty ranges.
 
 use rtdb_typed_model::{
-    index_projection::section_key, model::{Defined, Row},
-    planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis}, query::{Answer, Query, ReadFootprint, Shape},
-    read::{invalid_predicate, AccessPath, AdapterOrigin, AdapterRow}, query_witness::{AnswerErasure, RowEvidence},
+    index_projection::section_key,
+    planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis},
+    query::{Answer, Query, ReadFootprint, Shape},
+    read::{invalid_predicate, AccessPath, AdapterOrigin, AdapterRow},
+    query_witness::{AnswerErasure, RowEvidence},
 };
+use rtdb_schema::model::{Defined, Row};
 use super::{
     answer_step, index, range_footprint, require_point_groups, row_answer_bounded, row_key, spatial_ranges, Admission, BTreeSet,
     KeyRange, KeyRanges, QueryWork, RankedAccess, Result, SectionKey, SectionSource, SignedEntry, Sought, SpatialProbe, Timestamp, VersionId,
@@ -190,11 +193,8 @@ pub(super) async fn answer<S: SectionSource>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::{
-        filter::{Filter, Predicate, ValidSelect},
-        model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, TableDef, TableName, ValidTime}, query::SpatialArea,
-        workspace::Workspace,
-    };
+    use rtdb_typed_model::{filter::{Filter, Predicate, ValidSelect}, query::SpatialArea, workspace::Workspace};
+    use rtdb_schema::model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, TableDef, TableName, ValidTime};
 
     #[test]
     fn only_visible_nominated_versions_spend_work_and_only_kept_slices_hold_bytes() {
@@ -218,7 +218,7 @@ mod tests {
         let hidden = VersionId { version: 2, ..version };
         let other = VersionId { version: 3, ..version };
         let slice = |from| Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime { from, to: Some(from + 1) },
+            key: rtdb_schema::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime { from, to: Some(from + 1) },
             expires: None, units: Default::default(), columns: Default::default(),
         };
         let mut budget = Workspace::default();

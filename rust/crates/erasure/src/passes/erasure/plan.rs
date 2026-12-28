@@ -321,7 +321,7 @@ impl Erased<'_> {
         let restored = head.undid_versions();
         for table in catalog.table_catalog().tables().keys() {
             let posting = rtdb_domain::typed_tables::is_units(table);
-            let rows = rtdb_typed_model::model::TableName::new(&table.schema, &table.table).is_some();
+            let rows = rtdb_schema::model::TableName::new(&table.schema, &table.table).is_some();
             // A restore undoes no receipt, and each is searched in every root anyway.
             if !plan_w34_step::is_searched(rtdb_storage_encoding::id::survives_restore(table), posting, rows) { continue; }
             let shown_from = plan_w34_step::shown_from(posting, head.shown_now(table));

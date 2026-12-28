@@ -6,11 +6,8 @@ use rtdb_history::archive::{Digest, Refusal, RowKey, Relation, SourceTip};
 use {rtdb_storage_encoding::{coord::TimedCut, key_id::KeyId}, rtdb_domain::scope::{ScopeFilter}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
-use crate::{
-    filter::{Column, Filter, Keyset, Predicate, ValidSelect},
-    model::{Row as TypedRow, TableDef, TableName, ValidMode, Value},
-    query::{Projection, Query, Shape},
-};
+use crate::{filter::{Column, Filter, Keyset, Predicate, ValidSelect}, query::{Projection, Query, Shape}};
+use rtdb_schema::model::{Row as TypedRow, TableDef, TableName, ValidMode, Value};
 use super::{Continuation, Frontier, replication_w33_step::{is_span, names_relations}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -112,7 +109,7 @@ fn encoded_size(value: &impl Serialize) -> Result<usize, Refusal> {
 
 fn name(relation: &Relation) -> Result<TableName, Refusal> {
     let table = TableName::try_from(relation.table.clone()).map_err(|_| Refusal::InvalidHistory)?;
-    if !step::names_rows(relation.place.len(), table.schema != crate::model::OWN) { return Err(Refusal::InvalidHistory); }
+    if !step::names_rows(relation.place.len(), table.schema != rtdb_schema::model::OWN) { return Err(Refusal::InvalidHistory); }
     Ok(table)
 }
 

@@ -7,9 +7,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_model::{
-    filter::{byte_match, leaf, meaning::is_null, Column, Compare}, model::{F64, Value}, seek::term::holds,
-};
+use rtdb_typed_model::{filter::{byte_match, leaf, meaning::is_null, Column, Compare}, seek::term::holds};
+use rtdb_schema::model::{F64, Value};
 use super::cells::{self, Cells, Units};
 
 pub(super) use super::cells::{Mask, Page, Result, both, either, filled, flipped, settled, unsupported};

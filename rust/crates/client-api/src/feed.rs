@@ -1,7 +1,6 @@
 //! Pages of whole commits.
-use rtdb_typed_model::{
-    changes::{ChangeAction, ChangeGroup, LastRestore, Replaced, RowChange}, interest::Selection, model::TableName,
-};
+use rtdb_typed_model::{changes::{ChangeAction, ChangeGroup, LastRestore, Replaced, RowChange}, interest::Selection};
+use rtdb_schema::model::TableName;
 use rtdb_storage_encoding::coord::Version;
 
 use crate::client_api_step::{commit_cursor, page_start};

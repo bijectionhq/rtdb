@@ -11,8 +11,8 @@
 use std::collections::BTreeMap;
 
 #[cfg(all(verus_keep_ghost, tx_area))]
-use rtdb_typed_model::model::{DECIMAL_END, MAX_DECIMAL_PRECISION};
-use rtdb_typed_model::model::{decimal_scale, Value, F32, F64};
+use rtdb_schema::model::{DECIMAL_END, MAX_DECIMAL_PRECISION};
+use rtdb_schema::model::{decimal_scale, Value, F32, F64};
 use rtdb_scalar::signed_bytes;
 #[cfg(all(verus_keep_ghost, tx_area))]
 use rtdb_scalar::text_order::texts_are_ordered;

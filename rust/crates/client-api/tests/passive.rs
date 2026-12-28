@@ -1,9 +1,7 @@
 #![forbid(unsafe_code)]
 
-use rtdb_client_api::{
-    changes::whole::coalesce,
-    model::{ColumnRules, ColumnType, MAX_VECTOR_DIMS},
-};
+use rtdb_client_api::changes::whole::coalesce;
+use rtdb_schema::model::{ColumnRules, ColumnType, MAX_VECTOR_DIMS};
 
 #[test]
 fn overlapping_interests_preserve_copies_within_one_selection() {

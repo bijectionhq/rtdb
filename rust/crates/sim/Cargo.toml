@@ -24,6 +24,7 @@ rtdb-value.workspace = true
 tokio = { workspace = true, features = ["rt", "sync"] }
 
 [dev-dependencies]
+rtdb-schema.workspace = true
 rtdb-storage-encoding = { workspace = true, features = ["owned"] }
 rtdb-guidance.workspace = true
 rtdb-buggify = { workspace = true, features = ["deterministic"] }

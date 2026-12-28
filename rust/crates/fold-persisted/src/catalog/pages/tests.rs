@@ -530,11 +530,17 @@ async fn published_table_bodies_reload_through_the_shared_page_cache() {
 #[tokio::test]
 async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<()> {
     use crate::history::InstantSeriesDelta;
+    use rtdb_schema::instant::Sample;
     use rtdb_typed_model::{
-        filter::{Predicate, ValidSelect}, instant::{Edit, Op, Sample}, model::{TableName, ValidTime},
-        query::{Query, SeriesDirection, Shape}, read::series::Purpose, series_buckets::SeriesMeasure,
-        series_query::{encode_fields_with_attachment, Input, Operator, Reduction}, workspace::Workspace,
+        filter::{Predicate, ValidSelect},
+        instant::{Edit, Op},
+        query::{Query, SeriesDirection, Shape},
+        read::series::Purpose,
+        series_buckets::SeriesMeasure,
+        series_query::{encode_fields_with_attachment, Input, Operator, Reduction},
+        workspace::Workspace,
     };
+    use rtdb_schema::model::{TableName, ValidTime};
     use rtdb_budget::admission::Admission;
     use {rtdb_storage_encoding::coord::{Cut, TimedCut}, rtdb_domain::scope::RowAccess};
 
@@ -2725,10 +2731,15 @@ fn an_owned_table_install_would_refuse_is_never_registered() {
 #[tokio::test]
 async fn one_series_update_reuses_radix_subtrees_and_matches_a_cold_writer() -> Result<()> {
     use crate::history::{InstantSeriesDelta, InstantSeriesManifest};
+    use rtdb_schema::instant::Sample;
     use rtdb_typed_model::{
-        filter::{Predicate, ValidSelect}, instant::{Edit, Op, Sample}, model::TableName,
-        query::{Query, SeriesDirection, Shape}, read::series::{Purpose, Values}, workspace::Workspace,
+        filter::{Predicate, ValidSelect},
+        instant::{Edit, Op},
+        query::{Query, SeriesDirection, Shape},
+        read::series::{Purpose, Values},
+        workspace::Workspace,
     };
+    use rtdb_schema::model::TableName;
     use {rtdb_storage_encoding::coord::{Cut, TimedCut}, rtdb_domain::scope::RowAccess};
 
     let media = rtdb_unit_store::memory::MemoryUnits::new();
@@ -2827,7 +2838,9 @@ async fn one_series_update_reuses_radix_subtrees_and_matches_a_cold_writer() -> 
 #[tokio::test]
 async fn retiring_feed_and_erasing_shared_slots_releases_only_the_last_reference() -> Result<()> {
     use crate::history::{InstantSeriesDelta, InstantSeriesManifest};
-    use rtdb_typed_model::{instant::{Edit, Op, Sample}, model::TableName};
+    use rtdb_schema::instant::Sample;
+    use rtdb_typed_model::instant::{Edit, Op};
+    use rtdb_schema::model::TableName;
     use rtdb_storage_encoding::{coord::{Cut, TimedCut}, key_id::KeyId};
 
     let media = rtdb_unit_store::memory::MemoryUnits::new();
@@ -2894,7 +2907,9 @@ async fn retiring_feed_and_erasing_shared_slots_releases_only_the_last_reference
 #[test]
 fn log_and_transaction_series_folds_share_times_and_radix_root() -> Result<()> {
     use crate::history::InstantSeriesDelta;
-    use rtdb_typed_model::{instant::{Edit, Op}, model::TableName};
+    use rtdb_schema::instant::Sample;
+    use rtdb_typed_model::instant::{Edit, Op};
+    use rtdb_schema::model::TableName;
     use rtdb_storage_encoding::coord::{Cut, TimedCut};
 
     let inventory = crate::catalog::roots::base_inventory();
@@ -2923,7 +2938,9 @@ fn log_and_transaction_series_folds_share_times_and_radix_root() -> Result<()> {
 #[tokio::test]
 async fn cold_series_open_keeps_one_catalog_charge_across_inline_and_overflow_records() -> Result<()> {
     use crate::history::{InstantSeriesDelta, InstantSeriesManifest};
-    use rtdb_typed_model::{instant::{Edit, Op}, model::TableName};
+    use rtdb_schema::instant::Sample;
+    use rtdb_typed_model::instant::{Edit, Op};
+    use rtdb_schema::model::TableName;
     use rtdb_storage_encoding::coord::{Cut, TimedCut};
 
     let store = rtdb_unit_store::memory::writer();
@@ -2972,7 +2989,9 @@ async fn cold_series_open_keeps_one_catalog_charge_across_inline_and_overflow_re
 async fn cold_series_open_settles_disjoint_retractions_to_the_reserved_head_price() -> Result<()> {
     use crate::history::{InstantSeriesDelta, InstantSeriesManifest};
     use rtdb_storage_encoding::coord::{Cut, TimedCut};
-    use rtdb_typed_model::{instant::{Edit, Op, Sample}, model::TableName};
+    use rtdb_schema::instant::Sample;
+    use rtdb_typed_model::instant::{Edit, Op};
+    use rtdb_schema::model::TableName;
 
     let store = rtdb_unit_store::memory::writer();
     let inventory = crate::catalog::roots::base_inventory();
@@ -3017,7 +3036,9 @@ async fn cold_series_open_settles_disjoint_retractions_to_the_reserved_head_pric
 #[tokio::test]
 async fn cold_open_enforces_head_memory_before_decompressing_series_blocks() -> Result<()> {
     use crate::history::{InstantSeriesDelta, InstantSeriesManifest};
-    use rtdb_typed_model::{instant::{Edit, Op, Sample}, model::TableName};
+    use rtdb_schema::instant::Sample;
+    use rtdb_typed_model::instant::{Edit, Op};
+    use rtdb_schema::model::TableName;
     use rtdb_storage_encoding::coord::{Cut, TimedCut};
 
     let media = rtdb_unit_store::memory::MemoryUnits::new();
@@ -3082,7 +3103,9 @@ async fn cold_open_enforces_head_memory_before_decompressing_series_blocks() -> 
 #[tokio::test]
 async fn live_writer_checkpoints_retain_compacted_series_floor_and_stay_incremental() -> Result<()> {
     use crate::history::{InstantSeriesDelta, InstantSeriesManifest};
-    use rtdb_typed_model::{instant::{Edit, Op, Sample}, model::TableName};
+    use rtdb_schema::instant::Sample;
+    use rtdb_typed_model::instant::{Edit, Op};
+    use rtdb_schema::model::TableName;
     use rtdb_storage_encoding::coord::{Cut, TimedCut};
 
     let media = rtdb_unit_store::memory::MemoryUnits::new();

@@ -1,6 +1,6 @@
 //! Encoded seek bounds and the row identities recovered from secondary keys.
 
-use crate::key_span::after_row;
+use rtdb_storage_encoding::key_span::after_row;
 use rtdb_storage_encoding::{
     index_key::{KeyRange, ordered_component},
     row_key::split_key,
@@ -21,7 +21,7 @@ pub fn places_key(place: &[u8]) -> Vec<u8> { ordered_component(place) }
 
 /// The `units` entry of the unit whose digest is `digest` on the row at storage key `key`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == digest@ + key@))]
-pub fn posted_key(digest: &[u8; 32], key: &[u8]) -> Vec<u8> { crate::key_span::unit_entry(digest, key) }
+pub fn posted_key(digest: &[u8; 32], key: &[u8]) -> Vec<u8> { rtdb_storage_encoding::key_span::unit_entry(digest, key) }
 
 /// The storage key of the row a `units` entry names: the key after the entry's unit digest.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -29,7 +29,7 @@ pub fn posted_key(digest: &[u8; 32], key: &[u8]) -> Vec<u8> { crate::key_span::u
         (out is Some) == (entry@.len() > 32),
         out matches Some(key) ==> key@ == entry@.skip(32),
 ))]
-pub fn unit_row(entry: &[u8]) -> Option<Vec<u8>> { crate::key_span::entry_row(entry) }
+pub fn unit_row(entry: &[u8]) -> Option<Vec<u8>> { rtdb_storage_encoding::key_span::entry_row(entry) }
 
 /// Every key: the whole of a table or an index as one range.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.0@.len() == 0, out.1@.len() == 0))]
@@ -57,7 +57,7 @@ pub fn entry_row(key: &[u8], skip: usize) -> Option<Vec<u8>> {
         return None;
     }
     let (_, id) = rest.split_at(skip);
-    let row = crate::model::encode_row_key(&place, id);
+    let row = rtdb_schema::model::encode_row_key(&place, id);
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(id@ =~= rest@.skip(skip as int));

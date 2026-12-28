@@ -103848,7 +103848,15 @@
         "rtdb_storage_encoding::zone::zone_step::suffix_of": "rust/crates/storage-encoding/src/zone/zone_step.rs",
         "rtdb_storage_encoding::zone::zone_step::total_seconds": "rust/crates/storage-encoding/src/zone/zone_step.rs",
         "rtdb_storage_encoding::zone::zone_w35_step::lacks_a_digit": "rust/crates/storage-encoding/src/zone/zone_w35_step.rs",
-        "rtdb_storage_encoding::zone::zone_w35_step::names_offset": "rust/crates/storage-encoding/src/zone/zone_w35_step.rs"
+        "rtdb_storage_encoding::zone::zone_w35_step::names_offset": "rust/crates/storage-encoding/src/zone/zone_w35_step.rs",
+        "rtdb_storage_encoding::primary_order::compare": "rust/crates/storage-encoding/src/primary_order.rs",
+        "rtdb_storage_encoding::primary_order::primary_cmp": "rust/crates/storage-encoding/src/primary_order.rs",
+        "rtdb_storage_encoding::key_span::after_row": "rust/crates/storage-encoding/src/key_span.rs",
+        "rtdb_storage_encoding::key_span::below_next": "rust/crates/storage-encoding/src/key_span.rs",
+        "rtdb_storage_encoding::key_span::disjoint": "rust/crates/storage-encoding/src/key_span.rs",
+        "rtdb_storage_encoding::key_span::entry_row": "rust/crates/storage-encoding/src/key_span.rs",
+        "rtdb_storage_encoding::key_span::precedes": "rust/crates/storage-encoding/src/key_span.rs",
+        "rtdb_storage_encoding::key_span::unit_entry": "rust/crates/storage-encoding/src/key_span.rs"
       },
       "controls": {
         "a_literal_is_cut_to_microseconds": {
@@ -133216,38 +133224,6 @@
         "rtdb_typed_model::maintained::shown::Shown::new": "rust/crates/typed-model/src/maintained/shown.rs",
         "rtdb_typed_model::maintained::shown::Shown::partial_cmp": "rust/crates/typed-model/src/maintained/shown.rs",
         "rtdb_typed_model::maintained::shown::shown_are_ordered": "rust/crates/typed-model/src/maintained/shown.rs",
-        "rtdb_typed_model::model::model_step::column_name_admitted": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::primary_key::PrimaryKey::encoded": "rust/crates/typed-model/src/model/primary_key.rs",
-        "rtdb_typed_model::model::primary_key::PrimaryKey::decode": "rust/crates/typed-model/src/model/primary_key.rs",
-        "rtdb_typed_model::model::charge::compared": "rust/crates/typed-model/src/model/charge.rs",
-        "rtdb_typed_model::model::charge::distinct": "rust/crates/typed-model/src/model/charge.rs",
-        "rtdb_typed_model::model::charge::ordered": "rust/crates/typed-model/src/model/charge.rs",
-        "rtdb_typed_model::model::charge::prefix": "rust/crates/typed-model/src/model/charge.rs",
-        "rtdb_typed_model::model::charge::row": "rust/crates/typed-model/src/model/charge.rs",
-        "rtdb_typed_model::model::charge::same_bytes": "rust/crates/typed-model/src/model/charge.rs",
-        "rtdb_typed_model::model::model_step::added_column_evolution_ok": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::column_has_stored_label_key": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::column_predates_version": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::geometry_bytes_within_limit": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::instant_series_schema_valid": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::kept_column_evolution_verdict": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::row_column_admission_verdict": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::row_key_sizes_valid": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::primary_shape_step": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::primary_column_step": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::primary_part_step": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::primary_suffix_step": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::row_times_verdict": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::row_unit_count_valid": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::row_unit_len_valid": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::struct_field_fits": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::table_bounds_within_limits": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::table_evolution_header_verdict": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::total_index_policy_verdict": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::valid_mode_from_bool": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::valid_mode_from_i32": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_step::vector_dims_valid": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::model_w41_step::row_bytes": "rust/crates/typed-model/src/model/model_w41_step.rs",
         "rtdb_typed_model::owner_counter::address::Address::cmp": "rust/crates/typed-model/src/owner_counter/address.rs",
         "rtdb_typed_model::owner_counter::address::Address::eq": "rust/crates/typed-model/src/owner_counter/address.rs",
         "rtdb_typed_model::owner_counter::address::Address::partial_cmp": "rust/crates/typed-model/src/owner_counter/address.rs",
@@ -133271,8 +133247,6 @@
         "rtdb_typed_model::planning::scope_admitted::RejectionReason::is_shown": "rust/crates/typed-model/src/planning/scope_admitted.rs",
         "rtdb_typed_model::planning::scope_admitted::SelectionBasis::shown": "rust/crates/typed-model/src/planning/scope_admitted.rs",
         "rtdb_typed_model::planning::scope_admitted::is_public_clear": "rust/crates/typed-model/src/planning/scope_admitted.rs",
-        "rtdb_typed_model::primary_order::compare": "rust/crates/typed-model/src/primary_order.rs",
-        "rtdb_typed_model::primary_order::primary_cmp": "rust/crates/typed-model/src/primary_order.rs",
         "rtdb_typed_model::purge::purge_step::attests_destruction": "rust/crates/typed-model/src/purge_step.rs",
         "rtdb_typed_model::purge::purge_step::backup_matches": "rust/crates/typed-model/src/purge_step.rs",
         "rtdb_typed_model::purge::purge_step::complete_reviews": "rust/crates/typed-model/src/purge_step.rs",
@@ -133316,8 +133290,6 @@
         "rtdb_typed_model::query::answer_admission::valid_distance": "rust/crates/typed-model/src/query/answer_admission.rs",
         "rtdb_typed_model::query::answer_admission::vector_answers": "rust/crates/typed-model/src/query/answer_admission.rs",
         "rtdb_typed_model::query::answer_admission::vector_consistent": "rust/crates/typed-model/src/query/answer_admission.rs",
-        "rtdb_typed_model::query::answer_admission::valid_recall": "rust/crates/typed-model/src/query/answer_admission.rs",
-        "rtdb_typed_model::query::answer_admission::vector_options_valid": "rust/crates/typed-model/src/query/answer_admission.rs",
         "rtdb_typed_model::query::answer_admission::vector_domain": "rust/crates/typed-model/src/query/answer_admission.rs",
         "rtdb_typed_model::query::binding::a_digest_names_one_read": "rust/crates/typed-model/src/query/binding.rs",
         "rtdb_typed_model::query::binding::a_seal_names_one_page": "rust/crates/typed-model/src/query/binding.rs",
@@ -133667,9 +133639,6 @@
         "rtdb_typed_model::seek::term::negated": "rust/crates/typed-model/src/seek/term.rs",
         "rtdb_typed_model::seek::term::next": "rust/crates/typed-model/src/seek/term.rs",
         "rtdb_typed_model::seek::term::relation": "rust/crates/typed-model/src/seek/term.rs",
-        "rtdb_typed_model::seen::Seen::enter": "rust/crates/typed-model/src/seen.rs",
-        "rtdb_typed_model::seen::Seen::holds": "rust/crates/typed-model/src/seen.rs",
-        "rtdb_typed_model::seen::Seen::new": "rust/crates/typed-model/src/seen.rs",
         "rtdb_typed_model::series_axis::Cut::count": "rust/crates/typed-model/src/series_axis.rs",
         "rtdb_typed_model::series_axis::Cut::edge": "rust/crates/typed-model/src/series_axis.rs",
         "rtdb_typed_model::series_axis::Cut::edges": "rust/crates/typed-model/src/series_axis.rs",
@@ -133870,12 +133839,6 @@
         "rtdb_typed_model::submit::window_step::newer_basis": "rust/crates/typed-model/src/submit/window_step.rs",
         "rtdb_typed_model::submit::window_step::valid_between": "rust/crates/typed-model/src/submit/window_step.rs",
         "rtdb_typed_model::bound::own_write::OwnTable::owner": "rust/crates/typed-model/src/bound/own_write.rs",
-        "rtdb_typed_model::key_span::after_row": "rust/crates/typed-model/src/key_span.rs",
-        "rtdb_typed_model::key_span::below_next": "rust/crates/typed-model/src/key_span.rs",
-        "rtdb_typed_model::key_span::disjoint": "rust/crates/typed-model/src/key_span.rs",
-        "rtdb_typed_model::key_span::entry_row": "rust/crates/typed-model/src/key_span.rs",
-        "rtdb_typed_model::key_span::precedes": "rust/crates/typed-model/src/key_span.rs",
-        "rtdb_typed_model::key_span::unit_entry": "rust/crates/typed-model/src/key_span.rs",
         "rtdb_typed_model::ordered_merge::page::refine": "rust/crates/typed-model/src/ordered_merge/page.rs",
         "rtdb_typed_model::ordered_merge::page::row_follows": "rust/crates/typed-model/src/ordered_merge/page.rs",
         "rtdb_typed_model::total_rule::counts_ended": "rust/crates/typed-model/src/total_rule.rs",
@@ -133888,8 +133851,7 @@
         "rtdb_typed_model::submit::incarnation::DatabaseIncarnation::bytes": "rust/crates/typed-model/src/submit/incarnation.rs",
         "rtdb_typed_model::seek::keys::entry_row": "rust/crates/typed-model/src/seek/keys.rs",
         "rtdb_typed_model::bound::addresses::parent_key_of": "rust/crates/typed-model/src/bound/addresses.rs",
-        "rtdb_typed_model::bound::addresses::block_key_of": "rust/crates/typed-model/src/bound/addresses.rs",
-        "rtdb_typed_model::model::primary_key::encode_row_key": "rust/crates/typed-model/src/model/primary_key.rs"
+        "rtdb_typed_model::bound::addresses::block_key_of": "rust/crates/typed-model/src/bound/addresses.rs"
       },
       "areas_only": [
         "rust/crates/typed-model/src/changes/prior_slices.rs",
@@ -133899,7 +133861,6 @@
         "rust/crates/typed-model/src/filter/needs.rs",
         "rust/crates/typed-model/src/filter/shape.rs",
         "rust/crates/typed-model/src/interest/ordered_key.rs",
-        "rust/crates/typed-model/src/model/index_value.rs",
         "rust/crates/typed-model/src/ordered_merge/keyset.rs",
         "rust/crates/typed-model/src/ordered_merge/position.rs",
         "rust/crates/typed-model/src/query/tuple_expr/alike.rs",
@@ -134459,12 +134420,6 @@
           "find": "impl PartialOrd for Key {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(key_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }\n}",
           "replace": "impl PartialOrd for Key {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(key_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }\n}"
         },
-        "met_key_is_not_kept": {
-          "function": "rtdb_typed_model::seen::Seen::enter",
-          "file": "rust/crates/typed-model/src/seen.rs",
-          "find": "        self.0.insert(key);\n",
-          "replace": ""
-        },
         "native_change_group_overflow": {
           "function": "rtdb_typed_model::changes::delivery::native_charge",
           "file": "rust/crates/typed-model/src/changes/delivery.rs",
@@ -134476,12 +134431,6 @@
           "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "if bytes > hard { return None; }",
           "replace": "if used != 0 && bytes > hard { return None; }"
-        },
-        "no_key_was_met": {
-          "function": "rtdb_typed_model::seen::Seen::holds",
-          "file": "rust/crates/typed-model/src/seen.rs",
-          "find": "        found\n    }",
-          "replace": "        false\n    }"
         },
         "no_line_meets_a_window": {
           "function": "rtdb_typed_model::changes::window_step::meeting",
@@ -134831,12 +134780,6 @@
           "find": ") -> bool {\n    base_admitted && all_access && !has_patterns\n}",
           "replace": ") -> bool {\n    base_admitted && all_access\n}"
         },
-        "repeated_unit_is_charged_twice": {
-          "function": "rtdb_typed_model::model::charge::compared",
-          "file": "rust/crates/typed-model/src/model/charge.rs",
-          "find": "fn compared(units: &[&[u8]]) -> usize {",
-          "replace": "fn compared(units: &[&[u8]]) -> usize {\n    if units.len() == 2 && same_bytes(units[0], units[1]) { return plus(units[0].len(), units[1].len()); }"
-        },
         "reservation_step_posting_read": {
           "function": "rtdb_typed_model::reservation::reservation_step::posting_read",
           "file": "rust/crates/typed-model/src/reservation_step.rs",
@@ -134862,18 +134805,6 @@
           "file": "rust/crates/typed-model/src/query/row_admission_step.rs",
           "find": "valid && advanced.unwrap_or(true) && covered.unwrap_or(true)",
           "replace": "valid && advanced.unwrap_or(true)"
-        },
-        "row_charge_counts_the_place_terminator_twice": {
-          "function": "rtdb_typed_model::model::charge::prefix",
-          "file": "rust/crates/typed-model/src/model/charge.rs",
-          "find": "plus(bytes.len(), escapes)",
-          "replace": "plus(plus(bytes.len(), escapes), 2)"
-        },
-        "row_charge_omits_the_expiry": {
-          "function": "rtdb_typed_model::model::charge::row",
-          "file": "rust/crates/typed-model/src/model/charge.rs",
-          "find": "if expires { 24 } else { 16 }",
-          "replace": "if expires { 16 } else { 16 }"
         },
         "series_answer_lasts_at_next_start": {
           "function": "rtdb_typed_model::read::series::window::holds_until",
@@ -135068,29 +134999,11 @@
           "find": "staged > limit - committed",
           "replace": "staged >= limit - committed"
         },
-        "unit_choice_charges_nothing": {
-          "function": "rtdb_typed_model::model::charge::distinct",
-          "file": "rust/crates/typed-model/src/model/charge.rs",
-          "find": "{ compared(units) } else",
-          "replace": "{ 0 } else"
-        },
         "unit_continues_without_a_row": {
           "function": "rtdb_typed_model::query::row_admission_step::unit_end",
           "file": "rust/crates/typed-model/src/query/row_admission_step.rs",
           "find": "matches!(resume, None | Some(Some(true)))",
           "replace": "matches!(resume, None | Some(None) | Some(Some(true)))"
-        },
-        "unit_lists_of_equal_length_are_equal": {
-          "function": "rtdb_typed_model::model::charge::same_bytes",
-          "file": "rust/crates/typed-model/src/model/charge.rs",
-          "find": "matches!(a.cmp(b), Ordering::Equal)",
-          "replace": "a.len() == b.len()"
-        },
-        "unit_of_a_long_list_is_not_charged": {
-          "function": "rtdb_typed_model::model::charge::ordered",
-          "file": "rust/crates/typed-model/src/model/charge.rs",
-          "find": "fn ordered(units: &[&[u8]]) -> usize {",
-          "replace": "fn ordered(units: &[&[u8]]) -> usize {\n    if units.len() > 0 { return 0; }"
         },
         "validselect_at_commit_confuses_other": {
           "function": "rtdb_typed_model::filter::valid::ValidSelect::at_commit",
@@ -135115,18 +135028,6 @@
           "file": "rust/crates/typed-model/src/filter/valid.rs",
           "find": "Self::Present(instant) => Some(*instant),",
           "replace": "Self::Present(instant) => None,"
-        },
-        "vector_recall_rejects_full": {
-          "function": "rtdb_typed_model::query::answer_admission::valid_recall",
-          "file": "rust/crates/typed-model/src/query/answer_admission.rs",
-          "find": "recall != 0 && recall <= 0x3ff0_0000_0000_0000",
-          "replace": "recall != 0 && recall < 0x3ff0_0000_0000_0000"
-        },
-        "vector_model_allows_empty": {
-          "function": "rtdb_typed_model::query::answer_admission::vector_options_valid",
-          "file": "rust/crates/typed-model/src/query/answer_admission.rs",
-          "find": "valid && !matches!(model_bytes, Some(0))",
-          "replace": "valid"
         },
         "vector_bound_excludes_two": {
           "function": "rtdb_typed_model::query::answer_admission::vector_domain",
@@ -137879,13 +137780,6 @@
           "replace": "    places == 1 && families == 0 && !staged\n",
           "defect": "Takes a page that goes on inside a section for an exact one."
         },
-        "w41-c09-model-row-bytes": {
-          "function": "rtdb_typed_model::model::model_w41_step::row_bytes",
-          "file": "rust/crates/typed-model/src/model/model_w41_step.rs",
-          "find": " + units as u128 + fields as u128;",
-          "replace": " + fields as u128;",
-          "defect": "Leaves the units of a row out of its bytes."
-        },
         "w41-c10-client-write-is-versioned": {
           "function": "rtdb_typed_model::client_write::client_write_w41_step::is_versioned",
           "file": "rust/crates/typed-model/src/client_write_w41_step.rs",
@@ -138063,198 +137957,6 @@
           "file": "rust/crates/typed-model/src/bound/bound_step.rs",
           "find": "        LedgerTableKind::Times => TIME_ID_LEN,",
           "replace": "        LedgerTableKind::Times => BOUND_ID_LEN,"
-        },
-        "w7_model_added_col_ignores_backfill": {
-          "function": "rtdb_typed_model::model::model_step::added_column_evolution_ok",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "pub fn added_column_evolution_ok(nullable: bool, has_non_null_backfill: bool) -> bool {\n    nullable || has_non_null_backfill\n}",
-          "replace": "pub fn added_column_evolution_ok(nullable: bool, has_non_null_backfill: bool) -> bool {\n    nullable && has_non_null_backfill\n}"
-        },
-        "w7_model_evolution_allows_dropping_lifetime": {
-          "function": "rtdb_typed_model::model::model_step::table_evolution_header_verdict",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "    } else if current_expires && !next_expires {\n        EvolutionHeaderVerdict::LifetimeRemoved\n    }",
-          "replace": "    } else if current_expires && !next_expires {\n        EvolutionHeaderVerdict::Ok\n    }"
-        },
-        "w7_model_geometry_limit_off_by_one": {
-          "function": "rtdb_typed_model::model::model_step::geometry_bytes_within_limit",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "pub fn geometry_bytes_within_limit(len: usize) -> bool {\n    len <= MAX_GEOMETRY_BYTES\n}",
-          "replace": "pub fn geometry_bytes_within_limit(len: usize) -> bool {\n    len < MAX_GEOMETRY_BYTES\n}"
-        },
-        "w7_model_instant_series_allows_an_index": {
-          "function": "rtdb_typed_model::model::model_step::instant_series_schema_valid",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "    (col_count == 2 || (col_count == 3 && accepted_micros_ok))\n        && value_and_label_ok\n        && indexes_empty",
-          "replace": "    (col_count == 2 || (col_count == 3 && accepted_micros_ok))\n        && value_and_label_ok"
-        },
-        "w7_model_kept_col_allows_required": {
-          "function": "rtdb_typed_model::model::model_step::kept_column_evolution_verdict",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "    } else if current_nullable && !next_nullable {\n        KeptColumnVerdict::BecameRequired\n    }",
-          "replace": "    } else if current_nullable && !next_nullable {\n        KeptColumnVerdict::Ok\n    }"
-        },
-        "w7_model_label_key_ignores_backfill": {
-          "function": "rtdb_typed_model::model::model_step::column_has_stored_label_key",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "pub fn column_has_stored_label_key(is_binary_or_id: bool, backfill_is_none_or_null: bool) -> bool {\n    is_binary_or_id && backfill_is_none_or_null\n}",
-          "replace": "pub fn column_has_stored_label_key(is_binary_or_id: bool, backfill_is_none_or_null: bool) -> bool {\n    is_binary_or_id\n}"
-        },
-        "w7_model_predates_includes_defining_version": {
-          "function": "rtdb_typed_model::model::model_step::column_predates_version",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "pub fn column_predates_version(added_at: Option<u64>, written: Option<u64>) -> bool {\n    match added_at {\n        Some(a) => match written {\n            Some(w) => w < a,",
-          "replace": "pub fn column_predates_version(added_at: Option<u64>, written: Option<u64>) -> bool {\n    match added_at {\n        Some(a) => match written {\n            Some(w) => w <= a,"
-        },
-        "w7_model_row_col_allows_null_nonnull": {
-          "function": "rtdb_typed_model::model::model_step::row_column_admission_verdict",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "        if nullable {\n            RowColumnVerdict::Ok\n        } else {\n            RowColumnVerdict::NullNotAllowed\n        }",
-          "replace": "        if nullable {\n            RowColumnVerdict::Ok\n        } else {\n            RowColumnVerdict::Ok\n        }"
-        },
-        "column_accepts_reserved_name": {
-          "function": "rtdb_typed_model::model::model_step::column_name_admitted",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "&& !reserved && length <= limit",
-          "replace": "&& length <= limit",
-          "defect": "Admits a system column with a valid identifier after its underscore."
-        },
-        "column_refuses_last_byte": {
-          "function": "rtdb_typed_model::model::model_step::column_name_admitted",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "&& !reserved && length <= limit",
-          "replace": "&& !reserved && length < limit",
-          "defect": "Refuses an application column exactly at the name limit."
-        },
-        "primary_key_reverses_parts": {
-          "function": "rtdb_typed_model::model::primary_key::PrimaryKey::encoded",
-          "file": "rust/crates/typed-model/src/model/primary_key.rs",
-          "find": "encode_row_key(&self.prefix, &self.suffix)",
-          "replace": "encode_row_key(&self.suffix, &self.prefix)",
-          "defect": "Routes by the suffix and stores the partition as the suffix."
-        },
-        "primary_key_excludes_maximum": {
-          "function": "rtdb_typed_model::model::primary_key::PrimaryKey::decode",
-          "file": "rust/crates/typed-model/src/model/primary_key.rs",
-          "find": "bytes.len() > MAX_KEY_BYTES * 3 + 2",
-          "replace": "bytes.len() >= MAX_KEY_BYTES * 3 + 2",
-          "defect": "Rejects a full-width key with a fully escaped prefix."
-        },
-        "primary_key_forgets_suffix": {
-          "function": "rtdb_typed_model::model::primary_key::PrimaryKey::decode",
-          "file": "rust/crates/typed-model/src/model/primary_key.rs",
-          "find": "Some(Self { prefix, suffix: suffix.to_vec() })",
-          "replace": "Some(Self { prefix, suffix: Vec::new() })",
-          "defect": "Drops the admitted suffix when reconstructing the primary key."
-        },
-        "primary_key_ignores_partition": {
-          "function": "rtdb_typed_model::model::model_step::primary_shape_step",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "if let Some(false) = partition_leads { return PrimaryShape::Misplaced; }",
-          "replace": "if let Some(true) = partition_leads { return PrimaryShape::Misplaced; }",
-          "defect": "Accepts a partition that does not lead the primary key."
-        },
-        "primary_key_accepts_empty": {
-          "function": "rtdb_typed_model::model::model_step::primary_shape_step",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "if count == 0 { PrimaryShape::Empty } else { PrimaryShape::Columns }",
-          "replace": "if count == 0 { PrimaryShape::Implicit } else { PrimaryShape::Columns }",
-          "defect": "Treats the missing key as the implicit id."
-        },
-        "primary_key_repeats_column": {
-          "function": "rtdb_typed_model::model::model_step::primary_column_step",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "fresh && !nullable && ordered,",
-          "replace": "!nullable && ordered,",
-          "defect": "Accepts a repeated primary key column."
-        },
-        "primary_key_nullable_column": {
-          "function": "rtdb_typed_model::model::model_step::primary_column_step",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "fresh && !nullable && ordered,",
-          "replace": "fresh && ordered,",
-          "defect": "Permits a nullable primary key column."
-        },
-        "primary_key_misroutes_second": {
-          "function": "rtdb_typed_model::model::model_step::primary_part_step",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "if index == 0 { PrimaryPart::Prefix }",
-          "replace": "if index <= 1 { PrimaryPart::Prefix }",
-          "defect": "Routes the second component into the prefix."
-        },
-        "primary_key_null_admitted": {
-          "function": "rtdb_typed_model::model::model_step::primary_part_step",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "if null || !admitted { return PrimaryPart::Invalid; }",
-          "replace": "if null && !admitted { return PrimaryPart::Invalid; }",
-          "defect": "Accepts a non-null component of the wrong type."
-        },
-        "primary_key_wrong_sentinel": {
-          "function": "rtdb_typed_model::model::model_step::primary_suffix_step",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "if out.is_empty() { out.push(0u8); }",
-          "replace": "if out.is_empty() { out.push(1u8); }",
-          "defect": "Changes the id of a key without any trailing fields."
-        },
-        "w7_model_row_keys_allows_empty_id": {
-          "function": "rtdb_typed_model::model::model_step::row_key_sizes_valid",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "pub fn row_key_sizes_valid(id_len: usize, place_len: usize) -> bool {\n    id_len > 0 && id_len <= MAX_KEY_BYTES && place_len > 0 && place_len <= MAX_KEY_BYTES\n}",
-          "replace": "pub fn row_key_sizes_valid(id_len: usize, place_len: usize) -> bool {\n    id_len <= MAX_KEY_BYTES && place_len > 0 && place_len <= MAX_KEY_BYTES\n}"
-        },
-        "w7_model_row_times_ignores_lifetime": {
-          "function": "rtdb_typed_model::model::model_step::row_times_verdict",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "    } else if !has_expires && expires_is_some {\n        RowTimesVerdict::NoLifetime\n    }",
-          "replace": "    } else if !has_expires && expires_is_some {\n        RowTimesVerdict::Ok\n    }"
-        },
-        "w7_model_row_unit_rejects_last_slot": {
-          "function": "rtdb_typed_model::model::model_step::row_unit_count_valid",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "    count <= MAX_ROW_UNITS\n}",
-          "replace": "    count < MAX_ROW_UNITS\n}"
-        },
-        "w7_model_row_unit_allows_empty": {
-          "function": "rtdb_typed_model::model::model_step::row_unit_len_valid",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "pub fn row_unit_len_valid(len: usize) -> bool {\n    len > 0 && len <= MAX_KEY_BYTES\n}",
-          "replace": "pub fn row_unit_len_valid(len: usize) -> bool {\n    len <= MAX_KEY_BYTES\n}"
-        },
-        "w7_model_struct_field_allows_explicit_null": {
-          "function": "rtdb_typed_model::model::model_step::struct_field_fits",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "    } else if is_null {\n        false\n    } else {\n        inner_fits\n    }",
-          "replace": "    } else if is_null {\n        nullable\n    } else {\n        inner_fits\n    }"
-        },
-        "w7_model_table_bounds_ignores_indexes": {
-          "function": "rtdb_typed_model::model::model_step::table_bounds_within_limits",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "pub fn table_bounds_within_limits(columns_len: usize, indexes_len: usize) -> bool {\n    columns_len <= MAX_COLUMNS && indexes_len <= MAX_INDEXES\n}",
-          "replace": "pub fn table_bounds_within_limits(columns_len: usize, indexes_len: usize) -> bool {\n    columns_len <= MAX_COLUMNS\n}"
-        },
-        "w7_model_total_policy_allows_grouped_bound": {
-          "function": "rtdb_typed_model::model::model_step::total_index_policy_verdict",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "    } else if (keeps_erased || on_expire_fold) && has_group_or_sum && has_bound {\n        TotalIndexPolicyVerdict::GroupedKeptTotalCannotBind\n    }",
-          "replace": "    } else if (keeps_erased || on_expire_fold) && has_group_or_sum && has_bound {\n        TotalIndexPolicyVerdict::Ok\n    }"
-        },
-        "w7_model_valid_mode_bool_flips": {
-          "function": "rtdb_typed_model::model::model_step::valid_mode_from_bool",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "    if period {\n        ValidModeTag::Period\n    } else {",
-          "replace": "    if period {\n        ValidModeTag::None\n    } else {"
-        },
-        "w7_model_valid_mode_i32_accepts_unknown": {
-          "function": "rtdb_typed_model::model::model_step::valid_mode_from_i32",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "        2 => Some(ValidModeTag::Instant),\n        _ => None,",
-          "replace": "        2 => Some(ValidModeTag::Instant),\n        _ => Some(ValidModeTag::None),"
-        },
-        "w7_model_vector_dims_allows_zero": {
-          "function": "rtdb_typed_model::model::model_step::vector_dims_valid",
-          "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "pub fn vector_dims_valid(dims: u16, maximum: u16) -> bool {\n    dims >= 1 && dims <= maximum\n}",
-          "replace": "pub fn vector_dims_valid(dims: u16, maximum: u16) -> bool {\n    dims <= maximum\n}"
         },
         "w9_plan_may_reject_ignores_domain": {
           "function": "rtdb_typed_model::planning::planning_step::may_reject_candidate",
@@ -138740,13 +138442,6 @@
           "find": "encode_row_key(&big_endian::encode(owner), id)",
           "replace": "encode_row_key(&PARENT_PREFIX, id)",
           "defect": "Writes an owner block at the parent place."
-        },
-        "borrowed_key_loses_suffix": {
-          "function": "rtdb_typed_model::model::primary_key::encode_row_key",
-          "file": "rust/crates/typed-model/src/model/primary_key.rs",
-          "find": "row_key_into(prefix, suffix, &mut bytes)",
-          "replace": "row_key_into(prefix, &[], &mut bytes)",
-          "defect": "Drops the opaque suffix when encoding a borrowed key."
         }
       }
     },
@@ -141979,6 +141674,320 @@
           "file": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
           "find": "    limit <= MAX_PAGE_SIZE\n",
           "replace": "    limit < MAX_PAGE_SIZE\n"
+        }
+      }
+    },
+    "rust/crates/schema": {
+      "required": {
+        "rtdb_schema::model::model_step::column_name_admitted": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::primary_key::PrimaryKey::encoded": "rust/crates/schema/src/model/primary_key.rs",
+        "rtdb_schema::model::primary_key::PrimaryKey::decode": "rust/crates/schema/src/model/primary_key.rs",
+        "rtdb_schema::model::charge::compared": "rust/crates/schema/src/model/charge.rs",
+        "rtdb_schema::model::charge::distinct": "rust/crates/schema/src/model/charge.rs",
+        "rtdb_schema::model::charge::ordered": "rust/crates/schema/src/model/charge.rs",
+        "rtdb_schema::model::charge::prefix": "rust/crates/schema/src/model/charge.rs",
+        "rtdb_schema::model::charge::row": "rust/crates/schema/src/model/charge.rs",
+        "rtdb_schema::model::charge::same_bytes": "rust/crates/schema/src/model/charge.rs",
+        "rtdb_schema::model::model_step::added_column_evolution_ok": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::column_has_stored_label_key": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::column_predates_version": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::geometry_bytes_within_limit": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::instant_series_schema_valid": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::kept_column_evolution_verdict": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::row_column_admission_verdict": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::row_key_sizes_valid": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::primary_shape_step": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::primary_column_step": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::primary_part_step": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::primary_suffix_step": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::row_times_verdict": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::row_unit_count_valid": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::row_unit_len_valid": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::struct_field_fits": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::table_bounds_within_limits": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::table_evolution_header_verdict": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::total_index_policy_verdict": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::valid_mode_from_bool": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::valid_mode_from_i32": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::vector_dims_valid": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_w41_step::row_bytes": "rust/crates/schema/src/model/model_w41_step.rs",
+        "rtdb_schema::seen::Seen::enter": "rust/crates/schema/src/seen.rs",
+        "rtdb_schema::seen::Seen::holds": "rust/crates/schema/src/seen.rs",
+        "rtdb_schema::seen::Seen::new": "rust/crates/schema/src/seen.rs",
+        "rtdb_schema::model::primary_key::encode_row_key": "rust/crates/schema/src/model/primary_key.rs",
+        "rtdb_schema::vector::valid_recall": "rust/crates/schema/src/vector.rs",
+        "rtdb_schema::vector::vector_options_valid": "rust/crates/schema/src/vector.rs"
+      },
+      "areas_only": [
+        "rust/crates/schema/src/expiry.rs",
+        "rust/crates/schema/src/model/index_value.rs"
+      ],
+      "controls": {
+        "met_key_is_not_kept": {
+          "function": "rtdb_schema::seen::Seen::enter",
+          "file": "rust/crates/schema/src/seen.rs",
+          "find": "        self.0.insert(key);\n",
+          "replace": ""
+        },
+        "no_key_was_met": {
+          "function": "rtdb_schema::seen::Seen::holds",
+          "file": "rust/crates/schema/src/seen.rs",
+          "find": "        found\n    }",
+          "replace": "        false\n    }"
+        },
+        "repeated_unit_is_charged_twice": {
+          "function": "rtdb_schema::model::charge::compared",
+          "file": "rust/crates/schema/src/model/charge.rs",
+          "find": "fn compared(units: &[&[u8]]) -> usize {",
+          "replace": "fn compared(units: &[&[u8]]) -> usize {\n    if units.len() == 2 && same_bytes(units[0], units[1]) { return plus(units[0].len(), units[1].len()); }"
+        },
+        "row_charge_counts_the_place_terminator_twice": {
+          "function": "rtdb_schema::model::charge::prefix",
+          "file": "rust/crates/schema/src/model/charge.rs",
+          "find": "plus(bytes.len(), escapes)",
+          "replace": "plus(plus(bytes.len(), escapes), 2)"
+        },
+        "row_charge_omits_the_expiry": {
+          "function": "rtdb_schema::model::charge::row",
+          "file": "rust/crates/schema/src/model/charge.rs",
+          "find": "if expires { 24 } else { 16 }",
+          "replace": "if expires { 16 } else { 16 }"
+        },
+        "unit_choice_charges_nothing": {
+          "function": "rtdb_schema::model::charge::distinct",
+          "file": "rust/crates/schema/src/model/charge.rs",
+          "find": "{ compared(units) } else",
+          "replace": "{ 0 } else"
+        },
+        "unit_lists_of_equal_length_are_equal": {
+          "function": "rtdb_schema::model::charge::same_bytes",
+          "file": "rust/crates/schema/src/model/charge.rs",
+          "find": "matches!(a.cmp(b), Ordering::Equal)",
+          "replace": "a.len() == b.len()"
+        },
+        "unit_of_a_long_list_is_not_charged": {
+          "function": "rtdb_schema::model::charge::ordered",
+          "file": "rust/crates/schema/src/model/charge.rs",
+          "find": "fn ordered(units: &[&[u8]]) -> usize {",
+          "replace": "fn ordered(units: &[&[u8]]) -> usize {\n    if units.len() > 0 { return 0; }"
+        },
+        "vector_recall_rejects_full": {
+          "function": "rtdb_schema::vector::valid_recall",
+          "file": "rust/crates/schema/src/vector.rs",
+          "find": "recall != 0 && recall <= 0x3ff0_0000_0000_0000",
+          "replace": "recall != 0 && recall < 0x3ff0_0000_0000_0000"
+        },
+        "vector_model_allows_empty": {
+          "function": "rtdb_schema::vector::vector_options_valid",
+          "file": "rust/crates/schema/src/vector.rs",
+          "find": "valid && !matches!(model_bytes, Some(0))",
+          "replace": "valid"
+        },
+        "w41-c09-model-row-bytes": {
+          "function": "rtdb_schema::model::model_w41_step::row_bytes",
+          "file": "rust/crates/schema/src/model/model_w41_step.rs",
+          "find": " + units as u128 + fields as u128;",
+          "replace": " + fields as u128;",
+          "defect": "Leaves the units of a row out of its bytes."
+        },
+        "w7_model_added_col_ignores_backfill": {
+          "function": "rtdb_schema::model::model_step::added_column_evolution_ok",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "pub fn added_column_evolution_ok(nullable: bool, has_non_null_backfill: bool) -> bool {\n    nullable || has_non_null_backfill\n}",
+          "replace": "pub fn added_column_evolution_ok(nullable: bool, has_non_null_backfill: bool) -> bool {\n    nullable && has_non_null_backfill\n}"
+        },
+        "w7_model_evolution_allows_dropping_lifetime": {
+          "function": "rtdb_schema::model::model_step::table_evolution_header_verdict",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "    } else if current_expires && !next_expires {\n        EvolutionHeaderVerdict::LifetimeRemoved\n    }",
+          "replace": "    } else if current_expires && !next_expires {\n        EvolutionHeaderVerdict::Ok\n    }"
+        },
+        "w7_model_geometry_limit_off_by_one": {
+          "function": "rtdb_schema::model::model_step::geometry_bytes_within_limit",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "pub fn geometry_bytes_within_limit(len: usize) -> bool {\n    len <= MAX_GEOMETRY_BYTES\n}",
+          "replace": "pub fn geometry_bytes_within_limit(len: usize) -> bool {\n    len < MAX_GEOMETRY_BYTES\n}"
+        },
+        "w7_model_instant_series_allows_an_index": {
+          "function": "rtdb_schema::model::model_step::instant_series_schema_valid",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "    (col_count == 2 || (col_count == 3 && accepted_micros_ok))\n        && value_and_label_ok\n        && indexes_empty",
+          "replace": "    (col_count == 2 || (col_count == 3 && accepted_micros_ok))\n        && value_and_label_ok"
+        },
+        "w7_model_kept_col_allows_required": {
+          "function": "rtdb_schema::model::model_step::kept_column_evolution_verdict",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "    } else if current_nullable && !next_nullable {\n        KeptColumnVerdict::BecameRequired\n    }",
+          "replace": "    } else if current_nullable && !next_nullable {\n        KeptColumnVerdict::Ok\n    }"
+        },
+        "w7_model_label_key_ignores_backfill": {
+          "function": "rtdb_schema::model::model_step::column_has_stored_label_key",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "pub fn column_has_stored_label_key(is_binary_or_id: bool, backfill_is_none_or_null: bool) -> bool {\n    is_binary_or_id && backfill_is_none_or_null\n}",
+          "replace": "pub fn column_has_stored_label_key(is_binary_or_id: bool, backfill_is_none_or_null: bool) -> bool {\n    is_binary_or_id\n}"
+        },
+        "w7_model_predates_includes_defining_version": {
+          "function": "rtdb_schema::model::model_step::column_predates_version",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "pub fn column_predates_version(added_at: Option<u64>, written: Option<u64>) -> bool {\n    match added_at {\n        Some(a) => match written {\n            Some(w) => w < a,",
+          "replace": "pub fn column_predates_version(added_at: Option<u64>, written: Option<u64>) -> bool {\n    match added_at {\n        Some(a) => match written {\n            Some(w) => w <= a,"
+        },
+        "w7_model_row_col_allows_null_nonnull": {
+          "function": "rtdb_schema::model::model_step::row_column_admission_verdict",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "        if nullable {\n            RowColumnVerdict::Ok\n        } else {\n            RowColumnVerdict::NullNotAllowed\n        }",
+          "replace": "        if nullable {\n            RowColumnVerdict::Ok\n        } else {\n            RowColumnVerdict::Ok\n        }"
+        },
+        "column_accepts_reserved_name": {
+          "function": "rtdb_schema::model::model_step::column_name_admitted",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "&& !reserved && length <= limit",
+          "replace": "&& length <= limit",
+          "defect": "Admits a system column with a valid identifier after its underscore."
+        },
+        "column_refuses_last_byte": {
+          "function": "rtdb_schema::model::model_step::column_name_admitted",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "&& !reserved && length <= limit",
+          "replace": "&& !reserved && length < limit",
+          "defect": "Refuses an application column exactly at the name limit."
+        },
+        "primary_key_reverses_parts": {
+          "function": "rtdb_schema::model::primary_key::PrimaryKey::encoded",
+          "file": "rust/crates/schema/src/model/primary_key.rs",
+          "find": "encode_row_key(&self.prefix, &self.suffix)",
+          "replace": "encode_row_key(&self.suffix, &self.prefix)",
+          "defect": "Routes by the suffix and stores the partition as the suffix."
+        },
+        "primary_key_excludes_maximum": {
+          "function": "rtdb_schema::model::primary_key::PrimaryKey::decode",
+          "file": "rust/crates/schema/src/model/primary_key.rs",
+          "find": "bytes.len() > MAX_KEY_BYTES * 3 + 2",
+          "replace": "bytes.len() >= MAX_KEY_BYTES * 3 + 2",
+          "defect": "Rejects a full-width key with a fully escaped prefix."
+        },
+        "primary_key_forgets_suffix": {
+          "function": "rtdb_schema::model::primary_key::PrimaryKey::decode",
+          "file": "rust/crates/schema/src/model/primary_key.rs",
+          "find": "Some(Self { prefix, suffix: suffix.to_vec() })",
+          "replace": "Some(Self { prefix, suffix: Vec::new() })",
+          "defect": "Drops the admitted suffix when reconstructing the primary key."
+        },
+        "primary_key_ignores_partition": {
+          "function": "rtdb_schema::model::model_step::primary_shape_step",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "if let Some(false) = partition_leads { return PrimaryShape::Misplaced; }",
+          "replace": "if let Some(true) = partition_leads { return PrimaryShape::Misplaced; }",
+          "defect": "Accepts a partition that does not lead the primary key."
+        },
+        "primary_key_accepts_empty": {
+          "function": "rtdb_schema::model::model_step::primary_shape_step",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "if count == 0 { PrimaryShape::Empty } else { PrimaryShape::Columns }",
+          "replace": "if count == 0 { PrimaryShape::Implicit } else { PrimaryShape::Columns }",
+          "defect": "Treats the missing key as the implicit id."
+        },
+        "primary_key_repeats_column": {
+          "function": "rtdb_schema::model::model_step::primary_column_step",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "fresh && !nullable && ordered,",
+          "replace": "!nullable && ordered,",
+          "defect": "Accepts a repeated primary key column."
+        },
+        "primary_key_nullable_column": {
+          "function": "rtdb_schema::model::model_step::primary_column_step",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "fresh && !nullable && ordered,",
+          "replace": "fresh && ordered,",
+          "defect": "Permits a nullable primary key column."
+        },
+        "primary_key_misroutes_second": {
+          "function": "rtdb_schema::model::model_step::primary_part_step",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "if index == 0 { PrimaryPart::Prefix }",
+          "replace": "if index <= 1 { PrimaryPart::Prefix }",
+          "defect": "Routes the second component into the prefix."
+        },
+        "primary_key_null_admitted": {
+          "function": "rtdb_schema::model::model_step::primary_part_step",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "if null || !admitted { return PrimaryPart::Invalid; }",
+          "replace": "if null && !admitted { return PrimaryPart::Invalid; }",
+          "defect": "Accepts a non-null component of the wrong type."
+        },
+        "primary_key_wrong_sentinel": {
+          "function": "rtdb_schema::model::model_step::primary_suffix_step",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "if out.is_empty() { out.push(0u8); }",
+          "replace": "if out.is_empty() { out.push(1u8); }",
+          "defect": "Changes the id of a key without any trailing fields."
+        },
+        "w7_model_row_keys_allows_empty_id": {
+          "function": "rtdb_schema::model::model_step::row_key_sizes_valid",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "pub fn row_key_sizes_valid(id_len: usize, place_len: usize) -> bool {\n    id_len > 0 && id_len <= MAX_KEY_BYTES && place_len > 0 && place_len <= MAX_KEY_BYTES\n}",
+          "replace": "pub fn row_key_sizes_valid(id_len: usize, place_len: usize) -> bool {\n    id_len <= MAX_KEY_BYTES && place_len > 0 && place_len <= MAX_KEY_BYTES\n}"
+        },
+        "w7_model_row_times_ignores_lifetime": {
+          "function": "rtdb_schema::model::model_step::row_times_verdict",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "    } else if !has_expires && expires_is_some {\n        RowTimesVerdict::NoLifetime\n    }",
+          "replace": "    } else if !has_expires && expires_is_some {\n        RowTimesVerdict::Ok\n    }"
+        },
+        "w7_model_row_unit_rejects_last_slot": {
+          "function": "rtdb_schema::model::model_step::row_unit_count_valid",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "    count <= MAX_ROW_UNITS\n}",
+          "replace": "    count < MAX_ROW_UNITS\n}"
+        },
+        "w7_model_row_unit_allows_empty": {
+          "function": "rtdb_schema::model::model_step::row_unit_len_valid",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "pub fn row_unit_len_valid(len: usize) -> bool {\n    len > 0 && len <= MAX_KEY_BYTES\n}",
+          "replace": "pub fn row_unit_len_valid(len: usize) -> bool {\n    len <= MAX_KEY_BYTES\n}"
+        },
+        "w7_model_struct_field_allows_explicit_null": {
+          "function": "rtdb_schema::model::model_step::struct_field_fits",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "    } else if is_null {\n        false\n    } else {\n        inner_fits\n    }",
+          "replace": "    } else if is_null {\n        nullable\n    } else {\n        inner_fits\n    }"
+        },
+        "w7_model_table_bounds_ignores_indexes": {
+          "function": "rtdb_schema::model::model_step::table_bounds_within_limits",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "pub fn table_bounds_within_limits(columns_len: usize, indexes_len: usize) -> bool {\n    columns_len <= MAX_COLUMNS && indexes_len <= MAX_INDEXES\n}",
+          "replace": "pub fn table_bounds_within_limits(columns_len: usize, indexes_len: usize) -> bool {\n    columns_len <= MAX_COLUMNS\n}"
+        },
+        "w7_model_total_policy_allows_grouped_bound": {
+          "function": "rtdb_schema::model::model_step::total_index_policy_verdict",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "    } else if (keeps_erased || on_expire_fold) && has_group_or_sum && has_bound {\n        TotalIndexPolicyVerdict::GroupedKeptTotalCannotBind\n    }",
+          "replace": "    } else if (keeps_erased || on_expire_fold) && has_group_or_sum && has_bound {\n        TotalIndexPolicyVerdict::Ok\n    }"
+        },
+        "w7_model_valid_mode_bool_flips": {
+          "function": "rtdb_schema::model::model_step::valid_mode_from_bool",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "    if period {\n        ValidModeTag::Period\n    } else {",
+          "replace": "    if period {\n        ValidModeTag::None\n    } else {"
+        },
+        "w7_model_valid_mode_i32_accepts_unknown": {
+          "function": "rtdb_schema::model::model_step::valid_mode_from_i32",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "        2 => Some(ValidModeTag::Instant),\n        _ => None,",
+          "replace": "        2 => Some(ValidModeTag::Instant),\n        _ => Some(ValidModeTag::None),"
+        },
+        "w7_model_vector_dims_allows_zero": {
+          "function": "rtdb_schema::model::model_step::vector_dims_valid",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "pub fn vector_dims_valid(dims: u16, maximum: u16) -> bool {\n    dims >= 1 && dims <= maximum\n}",
+          "replace": "pub fn vector_dims_valid(dims: u16, maximum: u16) -> bool {\n    dims <= maximum\n}"
+        },
+        "borrowed_key_loses_suffix": {
+          "function": "rtdb_schema::model::primary_key::encode_row_key",
+          "file": "rust/crates/schema/src/model/primary_key.rs",
+          "find": "row_key_into(prefix, suffix, &mut bytes)",
+          "replace": "row_key_into(prefix, &[], &mut bytes)",
+          "defect": "Drops the opaque suffix when encoding a borrowed key."
         }
       }
     }

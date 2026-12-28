@@ -20,7 +20,8 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_typed_model::{model::TableName, submit::{self as tx, HistoryWindow}};
+use rtdb_schema::model::TableName;
+use rtdb_typed_model::submit::{self as tx, HistoryWindow};
 use rtdb_budget::memory::MemoryBudget;
 use {
     rtdb_value::{error::Anomaly, timestamp::Timestamp},
@@ -346,7 +347,7 @@ fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, SubmitBatch>) -> Resul
 
 fn commit_assignment(term: &proto::CommitTerm) -> Result<native_step::Assignment, Status> {
     use proto::commit_term::Term;
-    use rtdb_typed_model::model::{EXPIRES, VALID_FROM, VALID_TO};
+    use rtdb_schema::model::{EXPIRES, VALID_FROM, VALID_TO};
     let plus = match term.term.as_ref().ok_or_else(|| invalid_request_status("missing commit term"))? {
         Term::CommitTimePlusMicros(plus) => Some(*plus),
         Term::CommitPosition(_) => None,
@@ -377,7 +378,7 @@ fn apply_term(put_row: &mut tx::PutRow, term: &proto::CommitTerm) -> Result<(), 
 
 /// Scope keys form one bounded set per mutation.
 fn scope_keys(wire: &[Bytes]) -> Result<std::collections::BTreeSet<Vec<u8>>, Status> {
-    if !native_step::unit_limit(wire.len(), rtdb_typed_model::model::MAX_ROW_UNITS) {
+    if !native_step::unit_limit(wire.len(), rtdb_schema::model::MAX_ROW_UNITS) {
         return Err(invalid_request_status("too many scope keys"));
     }
     let units: std::collections::BTreeSet<_> = wire.iter().map(|unit| unit.to_vec()).collect();
@@ -505,7 +506,7 @@ mod tests {
     fn scope_keys_are_distinct_and_bounded() {
         let key = Bytes::from_static(&[0, 255]);
         assert!(scope_keys(&[key.clone(), key]).is_err());
-        let keys = (0..=rtdb_typed_model::model::MAX_ROW_UNITS)
+        let keys = (0..=rtdb_schema::model::MAX_ROW_UNITS)
             .map(|index| Bytes::copy_from_slice(&index.to_be_bytes())).collect::<Vec<_>>();
         assert!(scope_keys(&keys).is_err());
         assert!(scope_keys(&keys[1..]).is_ok());
@@ -584,7 +585,8 @@ mod tests {
     #[test]
     fn typed_submit_round_trips_atomic_add_and_puts_across_tables() {
         use prost::Message;
-        use rtdb_typed_model::{filter::{Predicate, ValidSelect}, model::{TableDef, Value}};
+        use rtdb_typed_model::filter::{Predicate, ValidSelect};
+        use rtdb_schema::model::{TableDef, Value};
         use rtdb_storage_encoding::coord::{LogId, WriterEpoch};
 
         let database = DatabaseId([7; 16]);
@@ -599,7 +601,7 @@ mod tests {
         let make_put = |table: &TableName, id: &[u8], data, valid_from, valid_to| tx::Mutation::Put {
             table: table.clone(),
             row: tx::PutRow {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: [b"unit/unit".to_vec(), first.clone(), second.clone()].into(),
+                key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: [b"unit/unit".to_vec(), first.clone(), second.clone()].into(),
                 valid_from, valid_to,
                 expires: Some(tx::Instant::CommitTime { plus_micros: 5 }),
                 columns: [
@@ -614,7 +616,7 @@ mod tests {
             valid: ValidSelect::All, filter: None,
         } };
         let delta = tx::Mutation::AtomicAdd(tx::AtomicAdd {
-            table: table.clone(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"counter".to_vec() }, column: "counter".into(),
+            table: table.clone(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"counter".to_vec() }, column: "counter".into(),
             delta: -2, min: Some(0), max: None,
         });
         let single = tx::Submit {
@@ -646,10 +648,10 @@ mod tests {
                     make_put(&another, b"other", Value::Struct(BTreeMap::new()), Some(tx::Instant::At(i64::MIN)), None),
                     tx::Mutation::Define(def.clone()),
                     tx::Mutation::Delete {
-                        table: table.clone(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"old".to_vec() }, units: [first.clone()].into(),
+                        table: table.clone(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"old".to_vec() }, units: [first.clone()].into(),
                     },
                     tx::Mutation::Retract {
-                        table: table.clone(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"prior".to_vec() }, from: Some(tx::Instant::At(6)),
+                        table: table.clone(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"prior".to_vec() }, from: Some(tx::Instant::At(6)),
                         to: None, units: [first.clone(), second.clone()].into(),
                     },
                     delta.clone(),

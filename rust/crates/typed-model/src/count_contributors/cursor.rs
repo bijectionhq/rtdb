@@ -6,9 +6,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
-use crate::primary_order::{Coordinate, before};
+use rtdb_storage_encoding::primary_order::{Coordinate, before};
 
-use crate::primary_order::primary_cmp;
+use rtdb_storage_encoding::primary_order::primary_cmp;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const PAGE_OCCURRENCES: usize = 128;

@@ -26,7 +26,7 @@ use rtdb_fold_core::erasure::{EraseMark, LedgerBoundary, LedgerTarget, LineageEr
 use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, ReadKey, ReadSet, Shown, ShownRead};
 use rtdb_fold_persisted::sections::{KeyedRowAddress, RowAddress as ChangeAddress, RowAddresses, RowSlot, SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteProjections, TextWriteUpdates};
 use rtdb_storage_encoding::schema::Schema;
-use rtdb_typed_model::model::TableName;
+use rtdb_schema::model::TableName;
 use crate::{claim_step::{EraseSeen, erase_after}, index_derive::DueRoom, record_effect::{Effect, KeptCount, LedgerChange, RowChange}, typed::derive::RowHistories};
 use super::keyed_row::{PlacedRow, PlacedWrite, note};
 use super::row_shown::{Did, Stored, shown};
@@ -116,7 +116,7 @@ pub(crate) fn point(lineage_keys: &LineageKeys, table: &TableRef, id: &EntityId)
 }
 
 /// Whether `table` is a typed table, never one of the index tables (`name$index`) that hold its entries.
-pub(crate) fn typed_data_table(table: &TableRef) -> bool { rtdb_typed_model::model::typed_table(&table.schema, &table.table) }
+pub(crate) fn typed_data_table(table: &TableRef) -> bool { rtdb_schema::model::typed_table(&table.schema, &table.table) }
 
 /// The byte key of the typed row that `effect` puts, whichever decision recorded it: a batch, or a record of the writer's own.
 /// A typed row has no other id, so a record that puts one under another is refused.

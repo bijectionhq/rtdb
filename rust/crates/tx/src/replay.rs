@@ -3896,7 +3896,7 @@ mod stream_index_tests {
         catalogs.roots.erase_reader = Arc::new(ErasureReader::new(Arc::clone(&catalogs.store), "test".into(), Uuid::nil(), Some(marks.clone())));
         let head = roots::empty(database, &catalogs);
         let unit = rtdb_storage_encoding::key_id::KeyId::of(b"unit/closed");
-        let sample = |at, attachment: &[u8]| rtdb_typed_model::instant::Sample {
+        let sample = |at, attachment: &[u8]| rtdb_schema::instant::Sample {
             at_micros: at, label: vec![1], value: vec![2], units: [attachment.to_vec()].into(),
             accepted_micros: Some(1), expires_micros: None, expires_after_micros: None,
         };

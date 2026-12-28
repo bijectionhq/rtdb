@@ -1589,10 +1589,8 @@ impl Node {
     }
 
     async fn put_typed_docs(&self, db: Db, rows: &[(&[u8], &[u8], &str)], define: bool, expires: Option<i64>) -> Result<()> {
-        use rtdb_typed_model::{
-            model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-            submit::{Evidence, Instant, Mutation, PutRow, Submit, Term},
-        };
+        use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
+        use rtdb_typed_model::submit::{Evidence, Instant, Mutation, PutRow, Submit, Term};
         let db_id = DatabaseId::from(db.0);
         let (verdict, hold) = self.agent.residency().wake(db_id, WakeKind::Demand).await?;
         let _hold = hold.ok_or_else(|| Anomaly::from_code(NOT_ACCEPTED, format!("{verdict:?}")))?;
@@ -1607,7 +1605,7 @@ impl Node {
         let writes = rows.iter().map(|&(place, id, text)| Mutation::Put {
             table: table.clone(),
             row: PutRow {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() }, units: Default::default(),
+                key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() }, units: Default::default(),
                 valid_from: None, valid_to: None, expires: expires.map(Instant::At),
                 columns: [("v".into(), Term::Value(Value::Utf8(text.into())))].into(),
             },

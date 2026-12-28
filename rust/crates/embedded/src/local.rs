@@ -12,9 +12,12 @@ use rtdb_journal::AnswerGuard;
 use rtdb_query::sections::read::{ReadRefusal, WorkClock};
 use rtdb_storage_encoding::{coord::{LogId, TimedCut, Version}, hash::Digest, schema::{Framed, Schema}};
 use rtdb_typed_model::{
-    erase::row_ends::ShownEnd, model::TableName, query::Query, seek,
+    erase::row_ends::ShownEnd,
+    query::Query,
+    seek,
     submit::{Evidence, ExpiryEntry, Head, Mutation, Refusal, SWEEP_PAGE_SIZE, SWEEP_PRINCIPAL, Submit, maintenance_key},
 };
+use rtdb_schema::model::TableName;
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 

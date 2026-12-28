@@ -47,7 +47,7 @@ pub enum Effect {
     /// database. It names only those of rows that its batch changes in another way too. The later ones add at most `subjects` to what the readers of its ledger hold.
     RowsOwed { subjects: u64 },
     FoldExpired {
-        table: rtdb_typed_model::model::TableName, place: Vec<u8>, projection: [u8; 32],
+        table: rtdb_schema::model::TableName, place: Vec<u8>, projection: [u8; 32],
         events: BTreeSet<rtdb_typed_model::submit::ExpiredEvent>,
     },
 }

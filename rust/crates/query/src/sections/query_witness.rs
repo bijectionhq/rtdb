@@ -1,8 +1,8 @@
 use crate::sections::total_rule::Carry;
 use crate::sections::index_seek as seek;
 use rtdb_typed_model::{
-    filter::{Keyset, PartitionSelection, ValidSelect, WitnessSelection}, index_projection::{index_targets, section_key, Image},
-    model::{Defined, F64, IndexKind, Row, TableDef, TableName},
+    filter::{Keyset, PartitionSelection, ValidSelect, WitnessSelection},
+    index_projection::{index_targets, section_key, Image},
     query::{spatial::Met, AggregateFragment, Answer, Group, Nearness, Query, RankedPage, SectionPosition, Shape},
     read::{primary_position, ReadSections, TypedAnswer},
     query_witness::{
@@ -10,8 +10,10 @@ use rtdb_typed_model::{
         AGGREGATE_PAGE_ENCODING, AnswerErasure, HELD_ENCODING, LIVE_AGGREGATE_ENCODING,
         RecordedBody, RecordedKind, RowEvidence,
     },
-    summary_witness::SummaryWitness, workspace::Workspace,
+    summary_witness::SummaryWitness,
+    workspace::Workspace,
 };
+use rtdb_schema::model::{Defined, F64, IndexKind, Row, TableDef, TableName};
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
 
 use bincode::Options;
@@ -72,7 +74,7 @@ type SpatialPieces<'a> = BTreeMap<(&'a [u8], &'a [u8], (Version, u64)), Vec<&'a 
 /// A ranked resume without its physical origin: score, spatial cell, id and place.
 type LogicalPosition<'a> = (F64, u64, &'a [u8], &'a [u8]);
 
-struct ProjectedColumns<'a>(&'a BTreeMap<String, rtdb_typed_model::model::Value>);
+struct ProjectedColumns<'a>(&'a BTreeMap<String, rtdb_schema::model::Value>);
 
 impl Serialize for ProjectedColumns<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
@@ -94,7 +96,7 @@ struct ProjectedRow<'a> {
     id: &'a Vec<u8>,
     place: &'a Vec<u8>,
     units: &'a BTreeSet<Vec<u8>>,
-    valid: rtdb_typed_model::model::ValidTime,
+    valid: rtdb_schema::model::ValidTime,
     expires: Option<i64>,
     columns: ProjectedColumns<'a>,
 }
@@ -102,7 +104,7 @@ struct ProjectedRow<'a> {
 impl<'a> ProjectedRow<'a> {
     #[inline]
     fn new(row: &'a Row) -> Self {
-        let Row { key: rtdb_typed_model::model::PrimaryKey { prefix: place, suffix: id }, units, valid, expires, columns } = row;
+        let Row { key: rtdb_schema::model::PrimaryKey { prefix: place, suffix: id }, units, valid, expires, columns } = row;
         Self { id, place, units, valid: *valid, expires: *expires, columns: ProjectedColumns(columns) }
     }
 }
@@ -692,7 +694,7 @@ impl QueryReplay {
         &self, defined: &Defined, generation: u64, rows: impl Iterator<Item = &'a Row>, members: Option<&BTreeSet<Vec<u8>>>,
         time: Timestamp, access: RowAccess, visibility: Option<&str>,
         carries: impl FnOnce(&SectionKey, &dyn Fn(&[u8]) -> bool, Timestamp) -> Result<u64>,
-        grouped_carries: impl FnOnce(&SectionKey, &dyn Fn(&[u8]) -> bool, &[rtdb_typed_model::model::Value], Timestamp, usize) -> Result<WideSummary>,
+        grouped_carries: impl FnOnce(&SectionKey, &dyn Fn(&[u8]) -> bool, &[rtdb_schema::model::Value], Timestamp, usize) -> Result<WideSummary>,
     ) -> Result<bool> {
         let Shape::Total { index, group, frame } = &self.query.shape else { return Err(AnswerReadToken::invalid()); };
         let def = &defined.def;
@@ -709,17 +711,17 @@ impl QueryReplay {
     #[allow(clippy::too_many_arguments)]
     fn agrees_total_fold<'a>(
         &self,
-        target: rtdb_index::derive::IndexTarget<'_, rtdb_typed_model::model::ColumnDef>,
+        target: rtdb_index::derive::IndexTarget<'_, rtdb_schema::model::ColumnDef>,
         basis: &TotalBasis<'_>,
         key: SectionKey,
-        group: &[rtdb_typed_model::model::Value],
+        group: &[rtdb_schema::model::Value],
         sums_len: usize,
         overflow: &rtdb_index::total::Overflow,
         rows: impl Iterator<Item = &'a Row>,
         access: RowAccess,
         visibility: Option<&str>,
         carries: impl FnOnce(&SectionKey, &dyn Fn(&[u8]) -> bool, Timestamp) -> Result<u64>,
-        grouped_carries: impl FnOnce(&SectionKey, &dyn Fn(&[u8]) -> bool, &[rtdb_typed_model::model::Value], Timestamp, usize) -> Result<WideSummary>,
+        grouped_carries: impl FnOnce(&SectionKey, &dyn Fn(&[u8]) -> bool, &[rtdb_schema::model::Value], Timestamp, usize) -> Result<WideSummary>,
     ) -> Result<bool> {
         let mut summary = WideSummary::zero(sums_len);
         Self::fold_total_rows(target, basis, group, rows, access, visibility, &mut summary)?;
@@ -727,9 +729,9 @@ impl QueryReplay {
     }
 
     fn fold_total_rows<'a>(
-        target: rtdb_index::derive::IndexTarget<'_, rtdb_typed_model::model::ColumnDef>,
+        target: rtdb_index::derive::IndexTarget<'_, rtdb_schema::model::ColumnDef>,
         basis: &TotalBasis<'_>,
-        group: &[rtdb_typed_model::model::Value],
+        group: &[rtdb_schema::model::Value],
         rows: impl Iterator<Item = &'a Row>,
         access: RowAccess,
         visibility: Option<&str>,
@@ -753,12 +755,12 @@ impl QueryReplay {
         &self,
         basis: &TotalBasis<'_>,
         key: SectionKey,
-        group: &[rtdb_typed_model::model::Value],
+        group: &[rtdb_schema::model::Value],
         sums_len: usize,
         overflow: &rtdb_index::total::Overflow,
         mut summary: WideSummary,
         carries: impl FnOnce(&SectionKey, &dyn Fn(&[u8]) -> bool, Timestamp) -> Result<u64>,
-        grouped_carries: impl FnOnce(&SectionKey, &dyn Fn(&[u8]) -> bool, &[rtdb_typed_model::model::Value], Timestamp, usize) -> Result<WideSummary>,
+        grouped_carries: impl FnOnce(&SectionKey, &dyn Fn(&[u8]) -> bool, &[rtdb_schema::model::Value], Timestamp, usize) -> Result<WideSummary>,
     ) -> Result<bool> {
         let window = basis.window();
         let carried = |place: &[u8]| basis.carries_at(place);
@@ -1025,9 +1027,8 @@ mod tests {
 
     #[test]
     fn a_refused_staged_spatial_test_retains_custody_and_expiry() {
-        use rtdb_typed_model::{
-            filter::{Filter, Predicate}, model::{ValidTime, Value}, query::{SpatialArea, Staged},
-        };
+        use rtdb_typed_model::{filter::{Filter, Predicate}, query::{SpatialArea, Staged}};
+        use rtdb_schema::model::{ValidTime, Value};
 
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(39) };
         let predicate = Predicate {
@@ -1038,7 +1039,7 @@ mod tests {
             }),
         };
         let staged = Staged::new(vec![Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: Some(40), units: [vec![3]].into(),
+            key: rtdb_schema::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: Some(40), units: [vec![3]].into(),
             columns: [("shape".into(), Value::Geometry(vec![0]))].into(),
         }], vec![]).unwrap();
         let answer = QueryReplay {
@@ -1054,10 +1055,8 @@ mod tests {
 
     #[test]
     fn a_fused_guard_rechecks_only_staged_inputs_live_at_capture() {
-        use rtdb_typed_model::{
-            filter::{Column, Compare, Filter, Predicate}, model::{ValidTime, Value},
-            query::{FuseComponent, FuseRank, Projection, Staged},
-        };
+        use rtdb_typed_model::{filter::{Column, Compare, Filter, Predicate}, query::{FuseComponent, FuseRank, Projection, Staged}};
+        use rtdb_schema::model::{ValidTime, Value};
 
         let predicate = Predicate {
             table: TableName::new("app", "docs").unwrap(), partition_in: [b"one".to_vec()].into(),
@@ -1065,7 +1064,7 @@ mod tests {
             filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"target".to_vec()) }),
         };
         let staged = Staged::new(vec![Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: b"only-in-corpus".to_vec() }, valid: ValidTime::ALWAYS, expires: Some(40),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"one".to_vec(), suffix: b"only-in-corpus".to_vec() }, valid: ValidTime::ALWAYS, expires: Some(40),
             units: BTreeSet::new(), columns: [("body".into(), Value::Utf8("fox".into()))].into(),
         }], Vec::new()).unwrap();
         let component = FuseComponent {
@@ -1094,10 +1093,10 @@ mod tests {
 
     #[test]
     fn projected_row_and_streaming_digest_match_owned_bincode_encoding() {
-        use rtdb_typed_model::model::{ValidTime, Value};
+        use rtdb_schema::model::{ValidTime, Value};
 
         let row = Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant-a".to_vec(), suffix: b"row-1".to_vec() },
+            key: rtdb_schema::model::PrimaryKey { prefix: b"tenant-a".to_vec(), suffix: b"row-1".to_vec() },
             units: [b"u1".to_vec(), b"u2".to_vec()].into(),
             valid: ValidTime { from: 10, to: Some(20) },
             expires: Some(99),
@@ -1133,10 +1132,8 @@ mod tests {
     #[test]
     fn primary_rows_with_system_from_does_not_record_answer_witness() {
         use std::sync::Arc;
-        use rtdb_typed_model::{
-            filter::{Predicate, ValidSelect}, model::{TableDef, TableName, ValidMode},
-            query::{Projection, Query, Shape}, read::TypedAnswer,
-        };
+        use rtdb_typed_model::{filter::{Predicate, ValidSelect}, query::{Projection, Query, Shape}, read::TypedAnswer};
+        use rtdb_schema::model::{TableDef, TableName, ValidMode};
 
         let def = TableDef {
             table: TableName::new("app", "orders").unwrap(),

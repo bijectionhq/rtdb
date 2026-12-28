@@ -15,10 +15,8 @@ pub use ranked_step::RankedPageOrder;
 
 use super::answer_admission as admission;
 use super::{binding::{self, at_cut, same_digest, Taken}, Projection};
-use crate::{
-    filter::{Keyset, Predicate}, maintained::{RankedIndexVersion, TextCorpusMode, TextStatistics},
-    model::{ColumnDef, F64, IndexDef, Row, TableName}, read::{Described, DescribedStage},
-};
+use crate::{filter::{Keyset, Predicate}, maintained::{RankedIndexVersion, TextCorpusMode, TextStatistics}, read::{Described, DescribedStage}};
+use rtdb_schema::model::{ColumnDef, F64, IndexDef, Row, TableName};
 
 /// The most hits a text, vector or fused page holds. A spatial page holds up to the answer limit.
 pub const MAX_RANKED_HITS: usize = 128;
@@ -148,7 +146,7 @@ pub struct RankedPosition {
     pub score: F64,
     /// The leaf cell that orders a spatial region's hits, or zero.
     pub cell: u64,
-    pub key: crate::model::PrimaryKey,
+    pub key: rtdb_schema::model::PrimaryKey,
     pub version: Version,
     pub ordinal: u64,
     pub valid_from: i64,
@@ -443,7 +441,7 @@ impl RankedPageOrder {
         ranked_step::ranked_identity(
             ranked_step::ranked_score_valid(hit.score.0.is_finite(), hit.score.0 >= 0.0),
             self == Self::SpatialRegion, hit.score == F64(0.0), hit.table.is_some(), self == Self::Fused,
-            hit.id.len(), hit.place.len(), crate::model::MAX_KEY_BYTES,
+            hit.id.len(), hit.place.len(), rtdb_schema::model::MAX_KEY_BYTES,
         )
     }
 
@@ -565,7 +563,7 @@ mod tests {
     fn projected_region_pages_require_progress_even_when_every_candidate_is_filtered() {
         let cursor = |cell, id: u8| {
             let position = RankedPosition {
-                table: None, score: F64(0.0), cell, key: crate::model::PrimaryKey { prefix: vec![1], suffix: vec![id] },
+                table: None, score: F64(0.0), cell, key: rtdb_schema::model::PrimaryKey { prefix: vec![1], suffix: vec![id] },
                 version: Version(u64::MAX), ordinal: u64::MAX, valid_from: i64::MAX,
             };
             RankedCursor {
@@ -590,7 +588,7 @@ mod tests {
     #[test]
     fn projected_resumption_requires_the_last_slice_except_for_filtered_regions() {
         let position = RankedPosition {
-            table: None, score: F64(0.0), cell: 0, key: crate::model::PrimaryKey { prefix: vec![2], suffix: vec![1] },
+            table: None, score: F64(0.0), cell: 0, key: rtdb_schema::model::PrimaryKey { prefix: vec![2], suffix: vec![1] },
             version: Version(1), ordinal: 0, valid_from: 7,
         };
         let resume = RankedCursor {
@@ -626,8 +624,8 @@ mod tests {
     #[test]
     fn projected_rank_keys_bind_table_cell_score_and_both_address_widths() {
         let table = TableName::new("app", "docs").unwrap();
-        let bytes = vec![1; crate::model::MAX_KEY_BYTES];
-        let oversized = vec![1; crate::model::MAX_KEY_BYTES + 1];
+        let bytes = vec![1; rtdb_schema::model::MAX_KEY_BYTES];
+        let oversized = vec![1; rtdb_schema::model::MAX_KEY_BYTES + 1];
         let hit = RankedHitKey { score: F64(0.0), table: None, id: &bytes, place: &bytes, valid_from: 0 };
         let named = RankedHitKey { table: Some(&table), ..hit };
         assert!(RankedPageOrder::Fused.admits_key(named));
@@ -641,7 +639,7 @@ mod tests {
             assert!(!RankedPageOrder::SpatialRegion.admits_key(RankedHitKey { score: F64(score), ..hit }));
         }
         let at = RankedPosition {
-            table: None, score: F64(0.0), cell: 1, key: crate::model::PrimaryKey { prefix: vec![2], suffix: vec![1] },
+            table: None, score: F64(0.0), cell: 1, key: rtdb_schema::model::PrimaryKey { prefix: vec![2], suffix: vec![1] },
             version: Version(1), ordinal: 0, valid_from: 0,
         };
         assert!(RankedPageOrder::SpatialRegion.admits_position(&at));

@@ -1,6 +1,6 @@
 //! How many bytes one row holds in memory.
 //!
-//! `verification/verus/w41_c09_steps` mounts this file and `rust/crates/typed-model` verifies it in place.
+//! `verification/verus/w41_c09_steps` mounts this file and `rust/crates/schema` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

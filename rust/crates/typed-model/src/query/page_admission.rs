@@ -8,7 +8,7 @@ use super::{
     RankedCursor, RankedHitKey, RankedPageOrder, SpatialArea, VectorServed,
     answer_admission as bounds, fusion_score, valid_weights,
 };
-use crate::model::{F64, TableName};
+use rtdb_schema::model::{F64, TableName};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_admission_step;
@@ -230,7 +230,7 @@ pub fn mergeable(measure: &super::Measure, term: &super::MeasureFragment) -> boo
 }
 
 pub fn groups(
-    width: usize, measures: &[super::Measure], groups: &[super::Group], values: impl Fn(&[crate::model::Value]) -> bool,
+    width: usize, measures: &[super::Measure], groups: &[super::Group], values: impl Fn(&[rtdb_schema::model::Value]) -> bool,
 ) -> bool {
     groups.iter().all(|group| {
         step::group_shape(group.key.len(), group.measures.len(), width, measures.len())
@@ -240,7 +240,7 @@ pub fn groups(
 }
 
 pub fn fragments(
-    width: usize, measures: &[super::Measure], groups: &[super::GroupFragment], values: impl Fn(&[crate::model::Value]) -> bool,
+    width: usize, measures: &[super::Measure], groups: &[super::GroupFragment], values: impl Fn(&[rtdb_schema::model::Value]) -> bool,
 ) -> bool {
     groups.iter().all(|group| {
         step::group_shape(group.key.len(), group.measures.len(), width, measures.len()) && values(&group.key)
@@ -273,7 +273,8 @@ mod tests {
 
     #[test]
     fn groups_check_order_arity_and_the_host_value_boundary() {
-        use crate::{model::Value, query::{Group, GroupFragment, Measure, MeasureFragment}};
+        use rtdb_schema::model::Value;
+        use crate::query::{Group, GroupFragment, Measure, MeasureFragment};
         let group = |n| Group { key: vec![Value::Int64(n)], measures: vec![Value::Int64(8)] };
         for n in [i64::MIN, -1, 0, i64::MAX] {
             let term = MeasureFragment::Value(Value::Int64(n));

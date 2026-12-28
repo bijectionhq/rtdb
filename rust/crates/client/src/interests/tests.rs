@@ -8,9 +8,8 @@ use rtdb_client_api::{
     ReadPage, ReadRequest, Rebuild, Schema, SchemaError, SchemaStatus, SubmitError,
 };
 use rtdb_client_api::RaisedFloor;
-use rtdb_typed_model::{
-    changes::{ChangeGroup, LastRestore}, interest::ChangeProjection, model::TableName, submit::Submit,
-};
+use rtdb_typed_model::{changes::{ChangeGroup, LastRestore}, interest::ChangeProjection, submit::Submit};
+use rtdb_schema::model::TableName;
 use rtdb_storage_encoding::coord::{Cut, DatabaseId};
 use rtdb_value::{error::{Kind, UnavailableKind}, timestamp::Timestamp};
 
@@ -561,7 +560,8 @@ async fn a_view_refreshes_on_a_selected_change_and_after_idle_expiry() {
 
 #[tokio::test(start_paused = true)]
 async fn row_watch_replaces_all_selections_at_one_cut_after_an_unnamed_change() {
-    use rtdb_client_api::{Answered, ReadAt, model::TableDef, query::Answer};
+    use rtdb_client_api::{Answered, ReadAt, query::Answer};
+    use rtdb_schema::model::TableDef;
     let setup = Setup::new();
     let mut watch = setup.hub.watch_rows(vec![selection("notes"), selection("tasks")]).unwrap();
     watch.resume(Version(2)).unwrap();

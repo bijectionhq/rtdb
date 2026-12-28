@@ -5,7 +5,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod arrow_rows_step;
 
-use crate::model::ColumnRules;
+use rtdb_schema::model::ColumnRules;
 use std::sync::Arc;
 
 use arrow_array::{
@@ -20,7 +20,7 @@ use super::{
     ARROW_ORIGIN, ARROW_ORIGIN_DATABASE, ARROW_SYSTEM_FROM, AdapterOrigin, AdapterRow, arrow_answer::SCORE, arrow_field,
     primary::{arrow_point_fields, arrow_struct_fields, arrow_timestamp_type},
 };
-use crate::model::{ColumnDef, ColumnType, EXPIRES, F32, F64, FieldType, ID, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value};
+use rtdb_schema::model::{ColumnDef, ColumnType, EXPIRES, F32, F64, FieldType, ID, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value};
 
 /// The columns that every stream of typed rows begins with.
 pub fn system_fields() -> Vec<Field> {

@@ -594,7 +594,7 @@ mod tests {
 
     #[test]
     fn expiry_folded_counts_compact_only_below_the_retained_floor() {
-        use rtdb_typed_model::model::{IndexDef, IndexKind, OnExpire, TableDef, TableName};
+        use rtdb_schema::model::{IndexDef, IndexKind, OnExpire, TableDef, TableName};
         use rtdb_storage_encoding::schema::Schema;
 
         let section = |on_expire, keeps_erased| {

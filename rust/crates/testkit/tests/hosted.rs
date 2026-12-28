@@ -1,9 +1,9 @@
 use std::num::NonZeroU16;
+use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
 use rtdb_client::{
     admin::CreateDatabase,
     api::{
         CommitProver, Database, DatabaseId, Decision, LogId, Mutation, ReadRequest, RetryIdentity, Submit, Verify,
-        model::{ColumnDef, ColumnType, TableDef, TableName, Value},
         submit::{PutRow, Term},
     },
 };
@@ -28,7 +28,7 @@ fn hosted_cut_survives_a_keeper_restart_and_a_client_partition() {
                 Mutation::Put {
                     table,
                     row: PutRow {
-                        key: rtdb_client::api::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
+                        key: rtdb_schema::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
                         columns: [("text".into(), Term::Value(Value::Utf8("entry".into())))].into(),
                     },
                 },

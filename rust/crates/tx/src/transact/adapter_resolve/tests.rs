@@ -340,7 +340,7 @@ fn an_erase_by_unit_finds_no_version_below_an_erase_of_the_whole_entity() {
 
 fn row(id: &[u8], units: &[&[u8]], expires: Option<i64>) -> typed::Row {
     typed::Row {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant\0a".to_vec(), suffix: id.to_vec() }, units: units.iter().map(|unit| unit.to_vec()).collect(),
+        key: rtdb_schema::model::PrimaryKey { prefix: b"tenant\0a".to_vec(), suffix: id.to_vec() }, units: units.iter().map(|unit| unit.to_vec()).collect(),
         valid: typed::ValidTime::ALWAYS, expires, columns: BTreeMap::new(),
     }
 }
@@ -486,7 +486,7 @@ fn a_placed_table_keys_its_rows_and_entries_at_the_place_its_key_carries() {
     let table = placed_table();
     let placed = |checked: &TableRef| *checked == table.table_ref();
     let put = typed::Row {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() }, units: [b"u1".to_vec()].into(), valid: typed::ValidTime::ALWAYS,
+        key: rtdb_schema::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() }, units: [b"u1".to_vec()].into(), valid: typed::ValidTime::ALWAYS,
         expires: Some(900), columns: BTreeMap::new(),
     };
     let ops = lower(&[adapter::Write::Put { table: table.clone(), row: put.clone() }], &BTreeSet::new(), 7, Timestamp(20), &placed).unwrap();
@@ -522,7 +522,7 @@ fn a_placed_table_keys_its_rows_and_entries_at_the_place_its_key_carries() {
 
 #[test]
 fn a_table_defined_in_the_same_batch_is_placed_from_its_define_on() {
-    let key = typed::Row { key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() }, units: BTreeSet::new(), valid: typed::ValidTime::ALWAYS, expires: None, columns: BTreeMap::new() };
+    let key = typed::Row { key: rtdb_schema::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() }, units: BTreeSet::new(), valid: typed::ValidTime::ALWAYS, expires: None, columns: BTreeMap::new() };
     let writes = [
         adapter::Write::Define { def: placed_def(), lineage: adapter::Lineage::Fresh, visibility: None, uncovered_fields: Default::default() },
         adapter::Write::Delete { table: placed_table(), key: key.key(), valid: adapter::DeleteValidTime::FromCommit, units: Default::default() },
@@ -909,7 +909,7 @@ async fn a_mask_that_the_ledger_does_not_explain_retires_the_basis() -> Result<(
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
     let mut state = TransactState::new(head, Arc::clone(&memory));
     let put = |from, to| Mutation::Put { table: table(), row: PutRow {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"here".to_vec(), suffix: vec![1] }, units: Default::default(), columns: Default::default(),
+        key: rtdb_schema::model::PrimaryKey { prefix: b"here".to_vec(), suffix: vec![1] }, units: Default::default(), columns: Default::default(),
         valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(to)), expires: None,
     } };
     let define = Mutation::Define(TableDef {
@@ -1002,7 +1002,7 @@ async fn an_unchanged_guard_reads_only_the_rows_that_ended_since_its_basis() -> 
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
     let mut state = TransactState::new(head, Arc::clone(&memory));
     let put = |place: &[u8], id: u8, expires| Mutation::Put { table: table(), row: PutRow {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: vec![id] }, units: Default::default(), columns: Default::default(),
+        key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: vec![id] }, units: Default::default(), columns: Default::default(),
         valid_from: None, valid_to: None, expires: Some(Instant::At(expires)),
     } };
     let define = Mutation::Define(TableDef {
@@ -1025,7 +1025,7 @@ async fn an_unchanged_guard_reads_only_the_rows_that_ended_since_its_basis() -> 
 
     let entries = Index::Expires.of(&table());
     let here = Predicate { partition_in: [b"here".to_vec()].into(), ..every_place(None) };
-    let one = Predicate { filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: rtdb_typed_model::model::Value::Id(vec![1]) }), ..here.clone() };
+    let one = Predicate { filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: rtdb_schema::model::Value::Id(vec![1]) }), ..here.clone() };
     for commit in [60, 61, 79, 80, 81, 95].map(Timestamp) {
         let ended = |predicate: &Predicate| {
             let predicate = predicate.clone();
@@ -1083,7 +1083,7 @@ async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories
         (seed >> 33) % below
     };
     let unit = |at: u64| format!("unit/{at}").into_bytes();
-    let delete = |id: u8| Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"here".to_vec(), suffix: vec![id] }, units: Default::default() };
+    let delete = |id: u8| Mutation::Delete { table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"here".to_vec(), suffix: vec![id] }, units: Default::default() };
     let mut carried = Vec::new();
     let (mut masks, mut cuts) = (LineageErasures::default(), Vec::new());
     for at in 1..=LAST {
@@ -1105,7 +1105,7 @@ async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories
                 let (id, from) = if last { (9, 1 << 40) } else { (id, any(50) as i64) };
                 carried.push(at);
                 Mutation::Put { table: table(), row: PutRow {
-                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"here".to_vec(), suffix: vec![id] }, units: [unit(at)].into(), columns: Default::default(),
+                    key: rtdb_schema::model::PrimaryKey { prefix: b"here".to_vec(), suffix: vec![id] }, units: [unit(at)].into(), columns: Default::default(),
                     valid_from: (last || kind != 2).then_some(Instant::At(from)),
                     valid_to: (kind > 4).then_some(Instant::At(from + 1 + any(50) as i64)),
                     expires: None,

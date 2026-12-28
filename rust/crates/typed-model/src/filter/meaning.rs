@@ -10,7 +10,7 @@
 use std::cmp::Ordering;
 
 use crate::filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey};
-use crate::model::Value;
+use rtdb_schema::model::Value;
 use crate::ordered_merge::position::settle;
 use crate::seek::term::holds;
 use super::byte_match;

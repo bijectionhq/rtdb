@@ -1003,14 +1003,14 @@ impl HostedDatabase {
 
     /// The definition of a typed table at the confirmed head; an undefined table is refused `UNKNOWN_TABLE`.
     pub async fn adapter_definition(
-        &self, table: &rtdb_typed_model::model::TableName, _cancellation: &CancellationToken,
-    ) -> Result<rtdb_typed_model::model::Defined> {
+        &self, table: &rtdb_schema::model::TableName, _cancellation: &CancellationToken,
+    ) -> Result<rtdb_schema::model::Defined> {
         self.linearizable_head().await?.definition(&self.storage, table).await
     }
 
     /// The definition that a feed page after version `after`, or `inside` its commit, reads the rows of `table` under.
     pub async fn adapter_feed_definition(
-        &self, table: &rtdb_typed_model::model::TableName, after: u64, inside: bool,
+        &self, table: &rtdb_schema::model::TableName, after: u64, inside: bool,
     ) -> Result<rtdb_adapter_feeds::feeds::FeedDefinition> {
         self.linearizable_head().await?.feed_definition(&self.storage, table, after, inside).await
     }

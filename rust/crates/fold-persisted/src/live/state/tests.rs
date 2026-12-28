@@ -14,7 +14,7 @@ fn a_frozen_cut_masks_unit_versions_and_their_signed_entries_without_a_resolutio
         origin: None, entity_key: None, commit_position: 0, iid: Iid([id; 16]), system_from: at,
         valid_time: Interval::new(Timestamp(12), Timestamp(19)).unwrap(), recency: None,
         operation: StoredOperation::Put(StructFields::from([
-            (rtdb_typed_model::model::UNITS.into(), Value::list(vec![Value::Binary(unit.to_vec())])),
+            (rtdb_schema::model::UNITS.into(), Value::list(vec![Value::Binary(unit.to_vec())])),
         ])),
     };
     let closed = put(1, b"closed");

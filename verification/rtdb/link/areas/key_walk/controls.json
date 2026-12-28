@@ -22,7 +22,7 @@
   },
   {
     "name": "unbounded_ranges_separate",
-    "file": "rust/crates/typed-model/src/key_span.rs",
+    "file": "rust/crates/storage-encoding/src/key_span.rs",
     "find": "bounded && !overlaps",
     "replace": "bounded || !overlaps",
     "theorem": "link_disjoint_spec"

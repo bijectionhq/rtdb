@@ -7,10 +7,8 @@ use bytes::Bytes;
 use prost::Message;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_index::read_token::READ_ENVELOPE_BYTES;
-use rtdb_typed_model::{
-    model::{MAX_KEY_BYTES, TableName},
-    submit::{SUBMIT_ENVELOPE, SubmitEnvelope, SubmitRecords},
-};
+use rtdb_schema::model::{MAX_KEY_BYTES, TableName};
+use rtdb_typed_model::submit::{SUBMIT_ENVELOPE, SubmitEnvelope, SubmitRecords};
 use rtdb_value::error::Anomaly;
 use rtdb_wire::status::Status;
 
@@ -306,7 +304,7 @@ fn table(table: Option<&proto::Table>) -> Result<(), Status> {
 }
 
 /// Charges a typed submission's envelope (`AppendEnvelope`) with the key and value bytes of the typed row each put of
-/// the batch names, each time it names it ([`rtdb_typed_model::model::Row::charged_bytes`]): a put with its row is one operation, and the
+/// the batch names, each time it names it ([`rtdb_schema::model::Row::charged_bytes`]): a put with its row is one operation, and the
 /// append bytes and every charged row are the whole. A row a thousand puts name costs a thousand times its
 /// bytes, so a submission can materialise no more than its envelope however its puts share rows.
 /// Over either bound it refuses `AppendEnvelopeExceeded`, before anything is lowered; [`framing`] bounds the wire size before row decoding.

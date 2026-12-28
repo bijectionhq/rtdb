@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_schema;
+
 extern crate self as rtdb_typed_model;
 
 #[path = "../../../rust/crates/value/src/model/decimal_type.rs"]

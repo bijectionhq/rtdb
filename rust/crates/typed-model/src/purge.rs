@@ -207,8 +207,8 @@ pub fn decode_shredded_positions<'de, D: serde::Deserializer<'de>>(d: D) -> Resu
 
 fn valid_total(total: &KeptTotalIdentity) -> bool {
     step::kept_total_valid(total.database == [0; 16], total.generation)
-        && crate::model::typed_table(&total.table.schema, &total.table.table)
-        && crate::model::declared_identifier(&total.index)
+        && rtdb_schema::model::typed_table(&total.table.schema, &total.table.table)
+        && rtdb_schema::model::declared_identifier(&total.index)
 }
 
 /// Admit the complete identity, including projection, in native identity order.

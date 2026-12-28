@@ -85,9 +85,8 @@ async fn a_batch_that_waits_for_room_behind_its_first_group_hears_that_the_write
 async fn a_wall_years_ahead_ends_no_live_turn() {
     use std::{num::{NonZeroU32, NonZeroU64}, sync::atomic::{AtomicI64, Ordering}};
     use crate::test_support::{Cell, DATABASE};
-    use rtdb_typed_model::{
-        model::TableName, reservation::{AfterConflict, Limits, DecidingConflict, Footprint},
-    };
+    use rtdb_schema::model::TableName;
+    use rtdb_typed_model::reservation::{AfterConflict, Limits, DecidingConflict, Footprint};
     const START: i64 = 1_000_000_000;
     const MINUTE: i64 = 60_000_000;
 
@@ -530,10 +529,11 @@ async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
     use rtdb_typed_model::{
-        filter::{Predicate, ValidSelect}, model::TableName,
+        filter::{Predicate, ValidSelect},
         reservation::{AfterConflict, Limits, DecidingConflict, Footprint, Ticket, Turn},
         submit::Evidence,
     };
+    use rtdb_schema::model::TableName;
     use rtdb_storage_encoding::coord::{DatabaseId, LogId};
 
     let cell = Cell::new();
@@ -586,7 +586,8 @@ async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
 async fn a_publication_installs_a_home_global_and_placed_rows_at_one_version() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed_model::{model::{ColumnDef, ColumnType, TableDef}, submit::{Evidence, Mutation, Submit}};
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableDef};
+    use rtdb_typed_model::submit::{Evidence, Mutation, Submit};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1457,7 +1458,8 @@ async fn a_unit_closed_after_stage_preparation_prevents_root_installation() {
 async fn staged_unchanged_guards_survive_reopen_and_conflict_only_on_their_covered_rows() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed_model::{model::TableDef, submit::{Evidence, PutRow, Refusal, Submit}};
+    use rtdb_schema::model::TableDef;
+    use rtdb_typed_model::submit::{Evidence, PutRow, Refusal, Submit};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1472,7 +1474,7 @@ async fn staged_unchanged_guards_survive_reopen_and_conflict_only_on_their_cover
     });
     let row = |place: &[u8]| adapter::Mutation::Put {
         table: table(), row: PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: b"row".to_vec() }, units: BTreeSet::new(),
+            key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: b"row".to_vec() }, units: BTreeSet::new(),
             valid_from: None, valid_to: None, expires: None, columns: Default::default(),
         },
     };
@@ -1627,7 +1629,7 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
 
     let blocked = submission(2, vec![adapter_put(b"reserved", b"blocked", &[])]);
     let mut definition = adapter_definition();
-    definition.table = rtdb_typed_model::model::TableName::new("app", "unrelated").unwrap();
+    definition.table = rtdb_schema::model::TableName::new("app", "unrelated").unwrap();
     let sibling = submission(3, vec![Mutation::Define(definition)]);
     let claims = VerifiedClaims::default();
     let decisions = writer.writes().decide_group(vec![

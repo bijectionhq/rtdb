@@ -8,7 +8,8 @@ use std::borrow::Borrow;
 use rtdb_storage_encoding::coord::Cut;
 
 use super::{ChangeAction, RowChange, changes_step};
-use crate::{Sha256Writer, filter::ValidSelect, interest::{ChangeProjection, Selection}, model::{Row, TableDef, ValidTime, Value}};
+use crate::{Sha256Writer, filter::ValidSelect, interest::{ChangeProjection, Selection}};
+use rtdb_schema::model::{Row, TableDef, ValidTime, Value};
 
 #[path = "transition_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -41,7 +42,7 @@ pub fn transition_columns<'a>(
 
 /// Selected nulls remain distinct from omitted columns.
 pub fn transition_image(row: &Row) -> [u8; 32] {
-    let Row { key: crate::model::PrimaryKey { prefix: place, suffix: id }, units: _, valid: _, expires: _, columns } = row;
+    let Row { key: rtdb_schema::model::PrimaryKey { prefix: place, suffix: id }, units: _, valid: _, expires: _, columns } = row;
     transition_columns(place, id, columns.iter().map(|(key, value)| (key.as_str(), value)))
 }
 
@@ -140,7 +141,7 @@ impl<Image: Borrow<Row>> RowChange<Image> {
 #[cfg(test)]
 mod tests {
     use super::{Value, changes_step, stable_cell, transition_columns};
-    use crate::model::{F32, F64};
+    use rtdb_schema::model::{F32, F64};
 
     #[test]
     fn a_transition_has_zero_or_one_predecessors_at_both_checks() {

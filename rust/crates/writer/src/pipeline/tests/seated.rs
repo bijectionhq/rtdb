@@ -4994,7 +4994,8 @@ async fn a_failover_opens_its_segment_with_a_boundary_cut_whose_empty_root_retir
 /// row, its receipt, its batch time and the typed definition are in the root's own files.
 #[tokio::test]
 async fn a_boundary_root_holds_a_table_no_flush_ever_wrote() {
-    use rtdb_typed_model::{model::{ColumnDef, ColumnType, TableDef, TableName}, submit::{Mutation, Submit}};
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName};
+    use rtdb_typed_model::submit::{Mutation, Submit};
     use rtdb_storage_encoding::coord::{DatabaseId, LogId};
 
     let cell = Cell::new();

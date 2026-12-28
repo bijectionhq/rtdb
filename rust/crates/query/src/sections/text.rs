@@ -8,9 +8,12 @@ mod text_step;
 mod text_w35_step;
 
 use rtdb_typed_model::{
-    filter::{Filter, ValidSelect}, index_projection::CoveredFilter, model::{F64, Row, TextAnalyzer, Value},
-    query::{ranked::rank_prefix, RankedPosition, Staged}, summary_witness::SummaryWitness,
+    filter::{Filter, ValidSelect},
+    index_projection::CoveredFilter,
+    query::{ranked::rank_prefix, RankedPosition, Staged},
+    summary_witness::SummaryWitness,
 };
+use rtdb_schema::model::{F64, Row, TextAnalyzer, Value};
 use crate::sections::query::RankedWindow;
 use sha2::{Digest, Sha256};
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}};
@@ -706,7 +709,8 @@ fn posting(entry: &SignedEntry) -> Result<Posting<'_>> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_typed_model::{index_projection::Image, model::ValidTime, query::ranked::rank_prefix};
+    use rtdb_typed_model::{index_projection::Image, query::ranked::rank_prefix};
+    use rtdb_schema::model::ValidTime;
     use rtdb_index::section::Sign;
     use rtdb_index::{
         derive::{IndexTarget, signed}, projection::{Kind, Projection}, section::{EraseMask, Section},
@@ -719,7 +723,7 @@ mod tests {
     fn negation_matches_empty_text_but_never_null_or_absent_text() {
         let read = TextRead::new(TextAnalyzer::default(), "NOT spam", &ValidSelect::All, 0).unwrap();
         let mut row = Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: vec![1], suffix: vec![1] }, units: BTreeSet::new(), valid: ValidTime::ALWAYS,
+            key: rtdb_schema::model::PrimaryKey { prefix: vec![1], suffix: vec![1] }, units: BTreeSet::new(), valid: ValidTime::ALWAYS,
             expires: None, columns: BTreeMap::new(),
         };
         assert!(!read.matches_row(&row, "body"));
@@ -754,7 +758,7 @@ mod tests {
         let document = |id, body: &str| Image {
             version: VersionId { iid: [id; 16], system_from: 1, version: 1, ordinal: u64::from(id) },
             row: Row {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] }, units: Default::default(), valid: ValidTime::ALWAYS,
+                key: rtdb_schema::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] }, units: Default::default(), valid: ValidTime::ALWAYS,
                 expires: None, columns: [("body".into(), Value::Utf8(body.into()))].into(),
             },
         };
@@ -906,7 +910,7 @@ mod tests {
                 let image = Image {
                     version: VersionId { iid: [id; 16], system_from: 1, version: 1, ordinal: u64::from(id) },
                     row: Row {
-                        key: rtdb_typed_model::model::PrimaryKey { prefix: PLACES[draw(PLACES.len())].to_vec(), suffix: vec![id] }, units: Default::default(),
+                        key: rtdb_schema::model::PrimaryKey { prefix: PLACES[draw(PLACES.len())].to_vec(), suffix: vec![id] }, units: Default::default(),
                         valid: ValidTime::ALWAYS, expires: None, columns: [("body".into(), Value::Utf8(body))].into(),
                     },
                 };
@@ -967,7 +971,7 @@ mod tests {
             Image {
                 version: VersionId { iid, system_from: 1, version: 1, ordinal: u64::from(id) },
                 row: Row {
-                    key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_be_bytes().to_vec() }, units: Default::default(),
+                    key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_be_bytes().to_vec() }, units: Default::default(),
                     valid: ValidTime::ALWAYS, expires: None, columns: [("body".into(), Value::Utf8(body.into()))].into(),
                 },
             }
@@ -1052,7 +1056,7 @@ mod tests {
         }
 
         let position = |(id, place, bits): &Ranked| RankedPosition {
-            table: None, score: F64(f64::from_bits(*bits)), cell: 0, key: rtdb_typed_model::model::PrimaryKey { prefix: place.clone(), suffix: id.clone() },
+            table: None, score: F64(f64::from_bits(*bits)), cell: 0, key: rtdb_schema::model::PrimaryKey { prefix: place.clone(), suffix: id.clone() },
             version: rtdb_storage_encoding::coord::Version(9), ordinal: 7, valid_from: 99,
         };
         for resume in 0..=reference.len() {

@@ -8,9 +8,12 @@ use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 use tokio_util::sync::CancellationToken;
 use rtdb_history::archive::{Digest, Refusal};
 use rtdb_typed_model::{
-    filter::Keyset, model::{KEY_PREFIX, Row, TableDef, TableName}, query::{Answer, Query}, read::{Read, TypedAnswer},
+    filter::Keyset,
+    query::{Answer, Query},
+    read::{Read, TypedAnswer},
     replication::{observation::{Capture, Captured, ClosureBasis, HostedCapture, Request}, Frontier},
 };
+use rtdb_schema::model::{KEY_PREFIX, Row, TableDef, TableName};
 use rtdb_query::sections::read::ReadReport;
 use {rtdb_storage_encoding::coord::TimedCut as Cut, rtdb_value::error::{Anomaly, BusyKind, ForbiddenKind, IncorrectKind, Kind, Result}, rtdb_domain::scope::ScopeFilter};
 use sha2::{Digest as _, Sha256};

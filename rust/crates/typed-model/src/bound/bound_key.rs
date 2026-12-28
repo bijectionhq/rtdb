@@ -8,9 +8,9 @@
 
 use std::cmp::Ordering;
 
-use crate::model::TableName;
+use rtdb_schema::model::TableName;
 #[cfg(verus_keep_ghost)]
-use crate::model::table_name::{name_order, names_are_ordered, one_name, table_name_specs, two_names};
+use rtdb_domain::typed_tables::table_name::{name_order, names_are_ordered, one_name, table_name_specs, two_names};
 #[cfg(verus_keep_ghost)]
 use {
     rtdb_scalar::byte_order_keys::{byte_order, byte_strings_are_ordered, byte_strings_compare_lexicographically, two_byte_strings},

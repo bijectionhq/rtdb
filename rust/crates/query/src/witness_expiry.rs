@@ -3,9 +3,8 @@
 //! A row that expires is gone for every reader from that instant on, and its sweep may come much later.
 //! The judge of a witness finds the rows, as they stand at the head that it judges, and asks here for each.
 
-use rtdb_typed_model::{
-    index_projection::{index_targets, Image}, model::{Defined, Row}, summary_witness::SummaryWitness,
-};
+use rtdb_typed_model::{index_projection::{index_targets, Image}, summary_witness::SummaryWitness};
+use rtdb_schema::model::{Defined, Row};
 use rtdb_index::{derive::signed, projection::VersionId, section::{IndexDelta, Sign}};
 use rtdb_index_witness::{footprint::Effect, witness::{DerivedFootprint, DerivedMatcher}};
 use rtdb_value::timestamp::Timestamp;

@@ -18,7 +18,7 @@ pub use text_top_k::{TextAnalyzerKind, TextCandidate, TextCorpusMode, TextQuery,
 pub use top_k::RankedIndexVersion;
 
 use maintained_w45_step::Live;
-use crate::model::{F64, Value};
+use rtdb_schema::model::{F64, Value};
 use crate::shown_sum::{self, Exact, Shown};
 
 impl std::fmt::Display for Refusal {

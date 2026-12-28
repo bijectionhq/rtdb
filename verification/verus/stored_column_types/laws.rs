@@ -4,7 +4,7 @@
 
 use crate::column_types::*;
 use rtdb_tx_contract::proto::{typed_column_type::Kind, TypedColumnType};
-use rtdb_typed_model::model::ColumnType;
+use rtdb_schema::model::ColumnType;
 use vstd::prelude::*;
 
 verus! {

@@ -3,12 +3,10 @@
 //! rejected row and call `finish` even for an empty page. The caller still
 //! checks projection, staged origins and the definition at the served cut
 //! (see [`super::Query::check_row_page`] for table-dependent tie rules).
+use rtdb_storage_encoding::primary_order::primary_cmp;
 use super::{binding, effective_limit, row_admission_step as step, unit_page_key};
-use crate::{
-    filter::{Keyset, OrderKey, Predicate},
-    model::{MAX_KEY_BYTES, Value},
-    read::{primary_cmp, primary_position},
-};
+use crate::{filter::{Keyset, OrderKey, Predicate}, read::primary_position};
+use rtdb_schema::model::{MAX_KEY_BYTES, Value};
 
 fn selected(predicate: &Predicate, place: &[u8], id: &[u8]) -> bool {
     step::row_address(id.len(), Some(place.len()), MAX_KEY_BYTES) && predicate.admits_place(place)
@@ -153,7 +151,8 @@ impl<'a> StoragePage<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{filter::{Column, ValidSelect}, model::TableName};
+    use crate::filter::{Column, ValidSelect};
+    use rtdb_schema::model::TableName;
 
     fn predicate() -> Predicate {
         Predicate {

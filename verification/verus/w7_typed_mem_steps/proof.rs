@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-model/src/model/model_step.rs"]
+#[path = "../../../rust/crates/schema/src/model/model_step.rs"]
 mod model_step;
 #[path = "../../../rust/crates/typed-model/src/bound/bound_step.rs"]
 mod bound_step;

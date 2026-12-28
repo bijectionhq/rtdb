@@ -7,7 +7,8 @@ use crate::{
     Decided, EmbeddedConfig, Standalone, Lifetime, OpenError, SubmitError, WhenAbsent, replica::{InstallError, Page, Position},
 };
 
-use rtdb_typed_model::{model::TableName, submit::{Evidence, Mutation, Submit}};
+use rtdb_schema::model::TableName;
+use rtdb_typed_model::submit::{Evidence, Mutation, Submit};
 use crate::local::MAX_IMAGE_LIMIT;
 use {rtdb_storage_encoding::coord::Version, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::DecisionScope};
 
@@ -398,7 +399,7 @@ fn a_database_at_its_limit_refuses_to_grow_and_goes_on() {
     let refused = database.submit(&more, PRINCIPAL, &DecisionScope::unrestricted());
     assert!(matches!(refused, Err(SubmitError::TooLarge)));
     assert_eq!(database.cut().unwrap(), cut);
-    let delete = Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![1] }, units: Default::default() };
+    let delete = Mutation::Delete { table: table(), key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![1] }, units: Default::default() };
     decide(&mut database, &request(3, vec![delete]));
     assert_eq!(texts(&database), [] as [String; 0]);
 }

@@ -1,4 +1,5 @@
-use rtdb_typed_model::{model::TableName, submit::{self as adapter, AtomicAdd, EraseScope}};
+use rtdb_schema::model::TableName;
+use rtdb_typed_model::submit::{self as adapter, AtomicAdd, EraseScope};
 
 use super::*;
 
@@ -9,12 +10,12 @@ pub(super) fn erase() -> adapter::Mutation {
 }
 
 fn delete() -> adapter::Mutation {
-    adapter::Mutation::Delete { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() }, units: Default::default() }
+    adapter::Mutation::Delete { table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() }, units: Default::default() }
 }
 
 pub(super) fn add() -> AtomicAdd {
     AtomicAdd {
-        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() }, column: "n".into(),
+        table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() }, column: "n".into(),
         delta: 1, min: Some(0), max: Some(10),
     }
 }
@@ -23,9 +24,9 @@ pub(super) fn staged_row(units: BTreeSet<Vec<u8>>) -> adapter::Mutation {
     adapter::Mutation::Put {
         table: table(),
         row: adapter::PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() }, units,
+            key: rtdb_schema::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() }, units,
             valid_from: None, valid_to: None, expires: None,
-            columns: [("n".into(), adapter::Term::Value(rtdb_typed_model::model::Value::Int64(1)))].into(),
+            columns: [("n".into(), adapter::Term::Value(rtdb_schema::model::Value::Int64(1)))].into(),
         },
     }
 }

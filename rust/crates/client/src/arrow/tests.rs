@@ -6,7 +6,7 @@ use rtdb_adapter_api::v1::tables::{
     self as wire, answer::{Answer, Rows},
     Reason, refusal::{LimitKind},
 };
-use rtdb_typed_model::model::Value;
+use rtdb_schema::model::Value;
 use rtdb_storage_encoding::coord::{DatabaseId, Version};
 
 use super::{*, admission::Admitted, refusal::ERASED_SINCE_BASIS};

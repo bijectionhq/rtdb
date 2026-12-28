@@ -3,7 +3,7 @@
 //! Validate the page before filtering any fragments or acknowledging the cursor.
 use super::{ChangeCursor, ChangeGroup, ChangeLimits, RangeCompleteness, ReceiptedChange, Replaced, RowChange, ChangeAction,
     ChangeTransition, delivery, group_limit, series_event_bytes};
-use crate::model::Row;
+use rtdb_schema::model::Row;
 use rtdb_storage_encoding::coord::Cut;
 
 #[path = "change_page_step.rs"]
@@ -30,7 +30,7 @@ impl ChangeActionTag {
     ) -> Result<(), InvalidPage> {
         let (place, id) = address;
         super::changes_step::delivery_shape(
-            self, positioned, receipt, admission, place.len(), id.len(), before, crate::model::MAX_KEY_BYTES,
+            self, positioned, receipt, admission, place.len(), id.len(), before, rtdb_schema::model::MAX_KEY_BYTES,
         )
     }
 }
@@ -268,7 +268,8 @@ mod tests {
     use super::*;
     use std::num::NonZeroU64;
     use rtdb_storage_encoding::coord::Version;
-    use crate::{changes::ChangeReceipt, model::TableName};
+    use crate::changes::ChangeReceipt;
+    use rtdb_schema::model::TableName;
 
     #[test]
     fn disclosure_requires_the_action_address_and_a_positioned_receipt() {
@@ -281,7 +282,7 @@ mod tests {
         assert_eq!(Erased.admit_delivery(true, true, true, prefix, 0), Err(InvalidPage::Receipt));
         assert_eq!(ErasedAddress.admit_delivery(true, true, false, prefix, 0), Err(InvalidPage::PartialEvidence));
         assert_eq!(Put.admit_delivery(true, true, false, prefix, 0), Err(InvalidPage::PartialEvidence));
-        let limit = vec![1; crate::model::MAX_KEY_BYTES];
+        let limit = vec![1; rtdb_schema::model::MAX_KEY_BYTES];
         assert_eq!(Put.admit_delivery(true, true, false, (&limit, &limit), 2), Ok(()));
         let over = vec![1; limit.len() + 1];
         assert_eq!(Put.admit_delivery(true, true, false, (&limit, &over), 0), Err(InvalidPage::PartialEvidence));

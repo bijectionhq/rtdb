@@ -2,10 +2,8 @@
 
 use rtdb_tx::transact::GuardedWrite;
 use rtdb_tx_contract::receipt::Receipt;
-use rtdb_typed_model::{
-    model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-    submit::{EraseScope, Evidence, Mutation, PutRow, Submit, Term},
-};
+use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
+use rtdb_typed_model::submit::{EraseScope, Evidence, Mutation, PutRow, Submit, Term};
 use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_storage_encoding::id::TableRef, rtdb_domain::retry_identity::RetryIdentity};
 use uuid::Uuid;
 
@@ -27,7 +25,7 @@ pub fn put(place: &[u8], id: u8, text: &str, unit: Option<&[u8]>) -> Mutation {
     Mutation::Put {
         table: name(),
         row: PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: vec![id] }, units: unit.into_iter().map(<[u8]>::to_vec).collect(),
+            key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: vec![id] }, units: unit.into_iter().map(<[u8]>::to_vec).collect(),
             valid_from: None, valid_to: None, expires: None,
             columns: [("text".into(), Term::Value(Value::Utf8(text.into())))].into(),
         },

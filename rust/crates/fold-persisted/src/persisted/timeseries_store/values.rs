@@ -304,7 +304,7 @@ impl InlineExtent {
 
 #[test]
 fn independently_packed_columns_reuse_the_projection_but_take_the_latest_masks() -> Result<()> {
-    let table = rtdb_typed_model::model::TableName::new("app", "samples").unwrap();
+    let table = rtdb_schema::model::TableName::new("app", "samples").unwrap();
     let edit = |op| Edit {
         table: table.clone(), place: vec![1], series_id: vec![2], key_payload: vec![], label: vec![3], op,
     };

@@ -1,5 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_schema;
+#[path = "../../../rust/crates/schema/src/vector.rs"]
+mod vector;
+
 extern crate self as rtdb_value;
 extern crate self as rtdb_storage_encoding;
 

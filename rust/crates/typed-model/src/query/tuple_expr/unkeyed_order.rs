@@ -17,7 +17,8 @@ use vstd::prelude::*;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 use crate::count_contributors::value_bytes::{Said, code, formed, means, one_reading, room, sound};
-use crate::{count_contributors::shown_value, model::Value};
+use crate::count_contributors::shown_value;
+use rtdb_schema::model::Value;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 verus! {

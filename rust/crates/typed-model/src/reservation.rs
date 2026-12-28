@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 use rtdb_storage_encoding::{hash::Digest, index_key::{KeyRange, KeySpan, prefix_range}};
 use {rtdb_value::{codec::{CanonicalCodec, image}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
-use crate::{filter::Predicate, model::TableName, submit::TableChanges, summary_witness::SummaryWitness};
+use crate::{filter::Predicate, submit::TableChanges, summary_witness::SummaryWitness};
+use rtdb_schema::model::TableName;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -226,7 +227,8 @@ mod tests {
 
 
     use super::*;
-    use crate::{filter::ValidSelect, model::TableName};
+    use crate::filter::ValidSelect;
+    use rtdb_schema::model::TableName;
 
     fn footprint(place: &[u8]) -> Footprint {
         Footprint::Predicate(Predicate {
@@ -237,14 +239,15 @@ mod tests {
 
     #[test]
     fn unreadable_geometry_conflicts_even_without_a_signed_posting() {
-        use crate::{filter::Filter, model::{F64, Row, ValidTime, Value}, query::SpatialArea};
+        use crate::{filter::Filter, query::SpatialArea};
+        use rtdb_schema::model::{F64, Row, ValidTime, Value};
 
         let mut predicate = footprint(b"a").predicate().clone();
         predicate.filter = Some(Filter::Spatial {
             column: "shape".into(), area: SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(1.0) },
         });
         let row = Row {
-            key: crate::model::PrimaryKey { prefix: b"a".to_vec(), suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"a".to_vec(), suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
             columns: [("shape".into(), Value::Geometry(vec![0]))].into(),
         };
         let change = TableChanges { images: vec![(rtdb_storage_encoding::coord::Version(1), row)], ..Default::default() };

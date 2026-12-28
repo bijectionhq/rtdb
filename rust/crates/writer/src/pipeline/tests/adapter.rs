@@ -6,7 +6,7 @@ use bytes::Bytes;
 use rtdb_log::physical::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::census::Totals;
 use crate::recovery::Won;
-use rtdb_typed_model::model::COUNT;
+use rtdb_schema::model::COUNT;
 use rtdb_typed_model::submit::{self as adapter, AddResult, Evidence, Guard, Key, Refusal};
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
@@ -172,7 +172,7 @@ async fn the_successors_of_a_loss_take_over_each_owed_counter_and_a_fork_takes_n
 #[tokio::test]
 async fn an_inherited_exact_mask_captures_the_source_deadline_and_every_kept_total() {
     use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
-    use rtdb_typed_model::model::{IndexDef, IndexKind, OnExpire};
+    use rtdb_schema::model::{IndexDef, IndexKind, OnExpire};
     use rtdb_value::timestamp::Timestamp;
 
     let cell = Cell::new();
@@ -223,7 +223,7 @@ async fn an_inherited_exact_mask_captures_the_source_deadline_and_every_kept_tot
 #[tokio::test(start_paused = true)]
 async fn a_forks_kept_totals_equal_its_parents_after_the_parents_erase() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_typed_model::model::{IndexDef, IndexKind, OnExpire};
+    use rtdb_schema::model::{IndexDef, IndexKind, OnExpire};
     use rtdb_value::timestamp::Timestamp;
 
     let cell = Cell::new();
@@ -277,8 +277,8 @@ async fn a_forks_kept_totals_equal_its_parents_after_the_parents_erase() {
 
 /// The rows `b"live"` and `b"expired"` of the unit that the erase names, the second one over at 1 800, with one total that keeps
 /// erased rows, one that folds expired rows and one that does both.
-async fn kept_total_rows(cell: &Cell, parent: &mut WriterCore, epoch: u64) -> rtdb_typed_model::model::TableDef {
-    use rtdb_typed_model::model::{IndexDef, IndexKind, OnExpire};
+async fn kept_total_rows(cell: &Cell, parent: &mut WriterCore, epoch: u64) -> rtdb_schema::model::TableDef {
+    use rtdb_schema::model::{IndexDef, IndexKind, OnExpire};
 
     let mut definition = adapter_definition();
     definition.expires = true;
@@ -298,7 +298,7 @@ async fn kept_total_rows(cell: &Cell, parent: &mut WriterCore, epoch: u64) -> rt
 }
 
 /// What the totals of [`kept_total_rows`] keep of ended rows.
-fn kept_totals(head: &rtdb_fold_persisted::head::HeadState, definition: &rtdb_typed_model::model::TableDef) -> [i64; 3] {
+fn kept_totals(head: &rtdb_fold_persisted::head::HeadState, definition: &rtdb_schema::model::TableDef) -> [i64; 3] {
     let generation = head.meta.table(&definition.table.table_ref()).unwrap().generation;
     let through = (head.cut().system_time, head.cut().basis.position());
     ["kept", "folded", "both"].map(|name| {
@@ -559,7 +559,7 @@ async fn row_expiry_sweep_pages_and_arms_the_earliest_remaining_place() {
 #[tokio::test(start_paused = true)]
 async fn a_table_is_told_of_once_before_a_fork_of_it_refuses_writes() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
+    use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
 
     const TERMS: usize = 30_000;
     let cell = Cell::new();
@@ -598,7 +598,7 @@ async fn a_table_is_told_of_once_before_a_fork_of_it_refuses_writes() {
 #[tokio::test(start_paused = true)]
 async fn an_expired_row_whose_removal_fits_no_record_holds_up_no_other() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableName, Value as CellValue};
+    use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableName, Value as CellValue};
 
     const TERMS: usize = 30_000;
     let cell = Cell::new();
@@ -644,7 +644,7 @@ async fn an_expired_row_whose_removal_fits_no_record_holds_up_no_other() {
 #[tokio::test(start_paused = true)]
 async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_row_cut() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
+    use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -702,7 +702,7 @@ async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_ro
 #[tokio::test(start_paused = true)]
 async fn a_lineage_mask_of_a_build_with_another_analyzer_replays_to_the_same_rows() {
     use rtdb_fold_persisted::{head::HeadState, persisted::history::ForkFrom};
-    use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
+    use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
 
     let mut definition = adapter_definition();
     definition.columns.push(ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
@@ -762,7 +762,7 @@ async fn a_lineage_mask_of_a_build_with_another_analyzer_replays_to_the_same_row
 
 #[tokio::test]
 async fn row_expiry_sweep_preserves_the_text_epoch_inside_the_drift_box() {
-    use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
+    use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -890,7 +890,7 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     use rtdb_catalog::Admission;
     use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-    use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
+    use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
     use rtdb_domain::scope::ScopeTagColumn;
 
     let cell = Cell::new();
@@ -992,7 +992,8 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
 async fn an_index_finds_an_ended_version_that_the_archive_holds() {
     use rtdb_fold_persisted::index::{Repair, SectionDerivation, repaired_sections_at, section_missing};
     use rtdb_index::section::{Section, SectionKey};
-    use rtdb_typed_model::{model::{IndexDef, IndexKind, Value as CellValue}, seek::ordered_prefix};
+    use rtdb_schema::model::{IndexDef, IndexKind, Value as CellValue};
+    use rtdb_typed_model::seek::ordered_prefix;
 
     struct Stored;
 
@@ -1059,10 +1060,8 @@ async fn a_total_counts_each_row_once_after_a_stop_inside_a_flush_group() {
     use rtdb_fold_core::temporal::time_map::batches_table;
     use rtdb_fold_persisted::index::{Repair, SectionDerivation, repaired_sections_at, section_missing};
     use rtdb_index::section::{Section, SectionKey};
-    use rtdb_typed_model::{
-        index_projection::{section_key, total_group_range},
-        model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue},
-    };
+    use rtdb_typed_model::index_projection::{section_key, total_group_range};
+    use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
 
     struct Stored;
 
@@ -1154,7 +1153,7 @@ async fn a_total_counts_each_row_once_after_a_stop_inside_a_flush_group() {
 /// whose retraction names a source it never counted.
 #[tokio::test]
 async fn a_text_index_maintained_again_counts_the_rows_written_while_it_was_not() {
-    use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
+    use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
 
     let mut indexed = adapter_definition();
     indexed.columns.push(ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
@@ -1521,7 +1520,7 @@ fn put_in_family(name: &[u8], value: &[u8], units: &[&[u8]]) -> adapter::Mutatio
 }
 
 fn delete_in_family(name: &[u8]) -> adapter::Mutation {
-    adapter::Mutation::Delete { table: adapter_table(), key: rtdb_typed_model::model::PrimaryKey { prefix: family_place(name), suffix: name.to_vec() }, units: Default::default() }
+    adapter::Mutation::Delete { table: adapter_table(), key: rtdb_schema::model::PrimaryKey { prefix: family_place(name), suffix: name.to_vec() }, units: Default::default() }
 }
 
 /// What the census of `database` holds of the adapter table.
@@ -1636,7 +1635,7 @@ async fn a_log_whose_mask_signs_the_census_of_an_earlier_build_opens_and_counts_
 
 fn zero_counter(id: &[u8]) -> adapter::Mutation {
     let adapter::Mutation::Put { table, mut row } = put_value(id, b"") else { unreachable!() };
-    row.columns.insert(rtdb_typed_model::model::COUNT.to_owned(), adapter::Term::Value(rtdb_typed_model::model::Value::Int64(0)));
+    row.columns.insert(rtdb_schema::model::COUNT.to_owned(), adapter::Term::Value(rtdb_schema::model::Value::Int64(0)));
     adapter::Mutation::Put { table, row }
 }
 
@@ -1957,7 +1956,7 @@ async fn a_closing_request_settles_an_unrecorded_refusal_and_never_displaces_a_r
 
 #[tokio::test]
 async fn ordered_uniqueness_subtracts_the_holder_ended_at_the_signed_cut() {
-    use rtdb_typed_model::model::{IndexDef, IndexKind, Value as CellValue};
+    use rtdb_schema::model::{IndexDef, IndexKind, Value as CellValue};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1977,7 +1976,7 @@ async fn ordered_uniqueness_subtracts_the_holder_ended_at_the_signed_cut() {
     assert!(matches!(submit(&mut writer, epoch, duplicate).await.adapter, Some(Evidence::Unrecorded(Refusal::Duplicate { .. }))));
     assert_eq!(adapter_rows(&writer).await, [(b"first".to_vec(), b"same".to_vec())]);
     cell.at(3_000);
-    let remove = adapter::Mutation::Delete { table: definition.table, key: rtdb_typed_model::model::PrimaryKey { prefix: ADAPTER_PLACE.to_vec(), suffix: b"first".to_vec() }, units: Default::default() };
+    let remove = adapter::Mutation::Delete { table: definition.table, key: rtdb_schema::model::PrimaryKey { prefix: ADAPTER_PLACE.to_vec(), suffix: b"first".to_vec() }, units: Default::default() };
     let replace = submission(&cell, &writer, 3, vec![], vec![condition, put_value(b"second", b"same"), remove]);
     assert!(matches!(submit(&mut writer, epoch, replace).await.adapter, Some(Evidence::Applied { .. })));
     assert_eq!(adapter_rows(&writer).await, [(b"second".to_vec(), b"same".to_vec())]);
@@ -3528,7 +3527,7 @@ async fn a_submit_whose_record_no_append_carries_is_refused_alone_and_its_neighb
 
 #[tokio::test]
 async fn a_sweep_gives_an_expired_row_back_to_its_bound_and_its_record_replays() {
-    use rtdb_typed_model::model::{IndexDef, IndexKind, TotalBound};
+    use rtdb_schema::model::{IndexDef, IndexKind, TotalBound};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -3563,7 +3562,8 @@ async fn a_sweep_gives_an_expired_row_back_to_its_bound_and_its_record_replays()
 
 #[tokio::test]
 async fn an_ended_bound_is_reclaimed_in_pages_and_a_successor_finishes_the_walk() {
-    use rtdb_typed_model::{bound, model::{IndexDef, IndexKind, TotalBound}};
+    use rtdb_typed_model::bound;
+    use rtdb_schema::model::{IndexDef, IndexKind, TotalBound};
 
     async fn ledger(writer: &WriterCore) -> Vec<usize> {
         let mut held = Vec::new();
@@ -3615,7 +3615,8 @@ async fn an_ended_bound_is_reclaimed_in_pages_and_a_successor_finishes_the_walk(
 
 #[tokio::test]
 async fn a_bound_begun_on_a_table_with_rows_is_seeded_in_pages_and_a_successor_finishes_the_walk() {
-    use rtdb_typed_model::{bound, model::{IndexDef, IndexKind, TotalBound}};
+    use rtdb_typed_model::bound;
+    use rtdb_schema::model::{IndexDef, IndexKind, TotalBound};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -3673,7 +3674,7 @@ async fn a_bound_begun_on_a_table_with_rows_is_seeded_in_pages_and_a_successor_f
 
 #[tokio::test]
 async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_scope() {
-    use rtdb_typed_model::model::{IndexDef, IndexKind, TotalBound};
+    use rtdb_schema::model::{IndexDef, IndexKind, TotalBound};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -4307,7 +4308,8 @@ fn frame_sealed_exactly(exact: Option<rtdb_log::sealed_frame::SealedFrame>, posi
 #[tokio::test]
 async fn a_follower_and_a_reopened_reader_derive_the_leaders_head_sections() {
     use rtdb_index::section::Sign;
-    use rtdb_typed_model::{index_projection::section_key, model::{IndexDef, IndexKind}};
+    use rtdb_typed_model::index_projection::section_key;
+    use rtdb_schema::model::{IndexDef, IndexKind};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -4609,7 +4611,7 @@ impl rtdb_fold_persisted::obligations::DueReporter for SilentTimers {
 async fn a_seek_at_the_head_holds_the_visible_versions_and_answers_as_the_retained_history() {
     use rtdb_catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::{KeySeek, ReadKey, seek_ranges};
-    use {rtdb_tx::typed::cells, rtdb_typed_model::model::Defined};
+    use {rtdb_tx::typed::cells, rtdb_schema::model::Defined};
     use rtdb_storage_encoding::id::TypedRange;
 
     let cell = Cell::new();
@@ -4715,9 +4717,9 @@ async fn a_plain_put_names_no_unit() {
     let (mut writer, _) = writer_with_history(&cell).await;
     let mut request = put(20, 20, "carried");
     let RowEffect::Put { rows, .. } = &mut request.then.rows[0] else { unreachable!() };
-    rows[0].cells.insert(rtdb_typed_model::model::UNITS.into(), rtdb_tx::transact::Cell::Value(Value::list(vec![Value::Binary(UNIT.to_vec())])));
+    rows[0].cells.insert(rtdb_schema::model::UNITS.into(), rtdb_tx::transact::Cell::Value(Value::list(vec![Value::Binary(UNIT.to_vec())])));
     let refused = writer.apply_transaction(&request).await.unwrap_err();
-    let reserved = rtdb_storage_encoding::key_id::require_application_column(rtdb_typed_model::model::UNITS).unwrap_err();
+    let reserved = rtdb_storage_encoding::key_id::require_application_column(rtdb_schema::model::UNITS).unwrap_err();
     assert_eq!(refused.code, reserved.code);
 }
 
@@ -5487,7 +5489,7 @@ async fn a_section_beside_a_version_that_a_fork_ended_before_its_mask_is_punctur
     use rtdb_erasure::footprint::{may_end, may_hold};
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-    use rtdb_typed_model::model::{IndexDef, IndexKind};
+    use rtdb_schema::model::{IndexDef, IndexKind};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -5643,7 +5645,7 @@ async fn an_inherited_mask_is_recorded_only_after_the_family_erase_is_resolved()
 #[tokio::test(start_paused = true)]
 async fn a_fork_takes_writes_again_once_a_family_erase_ended_its_bounded_row() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_typed_model::model::{IndexDef, IndexKind, TotalBound};
+    use rtdb_schema::model::{IndexDef, IndexKind, TotalBound};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -6253,8 +6255,8 @@ async fn purges_the_key_of_a_row_that_is_gone(cell: &Cell, root: &mut WriterCore
     assert!(!versions_named_by_sections(cell, root).await.contains(&version), "the retraction's key holds the erased value");
 }
 
-fn indexed_by_value() -> rtdb_typed_model::model::TableDef {
-    use rtdb_typed_model::model::{IndexDef, IndexKind};
+fn indexed_by_value() -> rtdb_schema::model::TableDef {
+    use rtdb_schema::model::{IndexDef, IndexKind};
 
     let mut definition = adapter_definition();
     definition.indexes.push(IndexDef { name: "by_value".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } });
@@ -6478,7 +6480,7 @@ async fn a_visibility_that_the_catalog_refuses_is_a_typed_refusal_and_a_deletion
     let governed = |column: &str| adapter::Mutation::DefineGoverned {
         def: adapter_definition(), visibility: ScopeTagColumn { column: column.into() },
     };
-    let place = rtdb_typed_model::model::KEY_PREFIX;
+    let place = rtdb_schema::model::KEY_PREFIX;
     let refused = |mutation| Some(Evidence::Unrecorded(Refusal::IncompatibleDefinition { mutation, table: adapter_table() }));
     let steps = [
         (vec![put_value(b"k", b"one"), governed(place)], refused(1)),
@@ -6789,7 +6791,7 @@ async fn flush_with_units(writer: &mut WriterCore, target: &TableRef, column: &s
         for event in &mut events {
             let StoredOperation::Put(cells) = &mut event.operation else { continue };
             let Some((_, unit)) = units.iter().find(|(value, _)| cells.get(column) == Some(value)) else { continue };
-            cells.insert(rtdb_typed_model::model::UNITS.into(), Value::list(vec![Value::Binary(unit.to_vec())]));
+            cells.insert(rtdb_schema::model::UNITS.into(), Value::list(vec![Value::Binary(unit.to_vec())]));
         }
         let written = IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
         rows = rows.append(&TableWrite::new(StructFields::new(), Some(written)), events[0].system_from).unwrap();
@@ -6962,7 +6964,7 @@ async fn section_entries(cell: &Cell, writer: &WriterCore) -> Vec<rtdb_index::se
 /// and the restore leaves no entry that names the version.
 #[tokio::test]
 async fn a_purge_takes_the_retraction_of_an_undone_version_out_of_another_file_s_section() {
-    use rtdb_typed_model::model::{IndexDef, IndexKind};
+    use rtdb_schema::model::{IndexDef, IndexKind};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -6996,7 +6998,7 @@ async fn the_audit_of_the_stored_rows_alone_finds_a_key_whose_row_holds_no_image
     use rtdb_flush_cut::write_sections;
     use rtdb_erasure::{EraseAudit, ErasureAudit};
     use rtdb_index::section::{Section, SectionKey};
-    use rtdb_typed_model::model::{IndexDef, IndexKind};
+    use rtdb_schema::model::{IndexDef, IndexKind};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -7140,7 +7142,9 @@ async fn the_committed_family_mask_precedes_local_unsharded_resolutions() {
 /// counts would name two snapshots. (Unrun.)
 #[tokio::test]
 async fn an_erase_names_the_labels_of_the_samples_that_it_removes() {
-    use rtdb_typed_model::{instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode}};
+    use rtdb_schema::instant::Sample;
+    use rtdb_typed_model::instant::{Edit, Op};
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode};
 
     let samples = TableName::new("app", "samples").unwrap();
     let define = adapter::Mutation::Define(TableDef {

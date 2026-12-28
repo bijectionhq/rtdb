@@ -25,8 +25,9 @@ use rtdb_domain::cell::KeyHashRange;
 use rtdb_storage_encoding::coord::Version;
 use rtdb_typed_model::{
     changes::{BeforeImages, CHANGE_WINDOW, Keep, KeyedSelection, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, change_before_images, erase_notice, FeedEnd, WhyEnded, feed_end, keep},
-    interest::IndexedSelection, model::ValidTime,
+    interest::IndexedSelection,
 };
+use rtdb_schema::model::ValidTime;
 use rtdb_query::{
     changes::{IntervalErase, IntervalErases, PastRestore},
     interest::{IndexedChangeWindow, RegistryHistory, RegistrySnapshot, indexed_change_window},
@@ -38,7 +39,8 @@ use crate::ordered_reads::{EraseLine, RangeErasures, SeenRangeErase};
 use rtdb_fold_core::erasure::Slot;
 use rtdb_fold_persisted::persisted::{FeedRanges, timeseries_store::{Displaced, DisplacedSamples, Revisions}};
 use rtdb_storage_encoding::id::RowIids;
-use rtdb_typed_model::instant::{Edit, Op, Sample};
+use rtdb_schema::instant::Sample;
+use rtdb_typed_model::instant::{Edit, Op};
 use crate::read_files::{DatabaseFiles, ReadBudget};
 use super::adapter_changes_step as step;
 use adapter_changes_w29_step as page_step;
@@ -113,9 +115,9 @@ impl AdapterTouch {
     /// The row that `cells` of this touch's key hold over `valid`, read under `defined` with the columns that the caller needs.
     /// `budget` pays for the defaults that the stored version did not carry.
     pub fn row(
-        &self, defined: &rtdb_typed_model::model::Defined, valid: Interval, cells: &StructFields<Value>, columns: Option<&BTreeSet<String>>,
+        &self, defined: &rtdb_schema::model::Defined, valid: Interval, cells: &StructFields<Value>, columns: Option<&BTreeSet<String>>,
         budget: &mut ReadBudget,
-    ) -> Result<rtdb_typed_model::model::Row> {
+    ) -> Result<rtdb_schema::model::Row> {
         rtdb_tx::typed::cells::projected_row(defined, &self.key, valid, cells, columns, |bytes| budget.charge(bytes))
     }
 }
@@ -152,7 +154,7 @@ pub struct AdapterChangesRequest {
 
 impl AdapterChangesRequest {
     fn keeps(&self, name: &str) -> bool {
-        use rtdb_typed_model::model::{EXPIRES, KEY_PREFIX, UNITS};
+        use rtdb_schema::model::{EXPIRES, KEY_PREFIX, UNITS};
         matches!(name, KEY_PREFIX | UNITS | EXPIRES)
             || name == rtdb_schema_vocab::SystemColumn::WrittenBasis.name()
             || self.columns.as_ref().is_none_or(|columns| columns.contains(name))
@@ -995,7 +997,7 @@ impl Nomination {
         let (meta, first) = (&head.fold().meta, request.start().first());
         let eligible = step::nomination_signed_eligible(
             head.cut().basis == order.cut().basis, meta.placed(),
-            rtdb_typed_model::model::typed_table(&table.schema, &table.table),
+            rtdb_schema::model::typed_table(&table.schema, &table.table),
             meta.instant_series().is_instant_series_table(table),
             crate::read_progress::activity_uncertain(head.fold(), first.saturating_sub(1)),
         );
@@ -1307,7 +1309,7 @@ impl TouchWindow<'_> {
         let told = FeedWindow { since: change_policy::window_since(self.request.start().first()), through: self.through };
         let (erased, ended) = self.erased_iids(erasures, row_iids, told, scratch)?;
         if change_policy::named_histories(
-            self.nomination.rows.is_some(), rtdb_typed_model::model::typed_table(&table.schema, &table.table),
+            self.nomination.rows.is_some(), rtdb_schema::model::typed_table(&table.schema, &table.table),
         ) {
             let selects = |key: &[u8]| self.request.selects(key);
             let rows = PageRows { signed: self.nomination.rows.as_ref(), asked: &self.nomination.asked, selects: &selects, erased: &erased };
@@ -3243,7 +3245,7 @@ mod tests {
 
     fn keyed_feed(range: std::ops::Range<u64>) -> KeyedSelection {
         let range = KeyHashRange::new(u32::try_from(range.start).unwrap(), range.end).unwrap();
-        KeyedSelection::new(rtdb_typed_model::model::TableName::new("app", "jobs").unwrap(), b"site".to_vec(), range, false).unwrap()
+        KeyedSelection::new(rtdb_schema::model::TableName::new("app", "jobs").unwrap(), b"site".to_vec(), range, false).unwrap()
     }
 
     /// The closing names no row, so it has no key to route it, and each range that stands before it is told once. (Unrun.)

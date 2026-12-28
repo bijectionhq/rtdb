@@ -17,7 +17,7 @@ use rtdb_fold_persisted::{
 use rtdb_index::{router::CommittedRouter, section::{IndexDelta, SectionKey}};
 use rtdb_log::segment_log::{RecordRoom, record_excess};
 use rtdb_text_epochs::epochs::SourceDeltas;
-use rtdb_typed_model::model::TableName;
+use rtdb_schema::model::TableName;
 use rtdb_storage_encoding::schema::Framed;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::id::TableRef};
 
@@ -291,10 +291,8 @@ mod tests {
     use rtdb_text_epochs::epochs::SourceErase;
     use rtdb_format::event::{StoredEvent, StoredOperation};
     use rtdb_schema_vocab::index_declaration::IndexDeclaration;
-    use rtdb_typed_model::{
-        index_projection::index_targets,
-        model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value},
-    };
+    use rtdb_typed_model::index_projection::index_targets;
+    use rtdb_schema::model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value};
     use rtdb_storage_encoding::{coord::{Cut, SpaceId, TimedCut}, id::Iid, position::{TransactionKey, TxId}, schema::Schema};
     use {rtdb_storage_encoding::{
         id::TableRef,
@@ -400,7 +398,7 @@ mod tests {
         let tx_key = TransactionKey { tx_id: TxId(3), system_time: now.system_time };
         let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key, memory)?;
         let typed_row = Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"n1".to_vec() },
+            key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"n1".to_vec() },
             units: Default::default(),
             valid: ValidTime::ALWAYS,
             expires: None,

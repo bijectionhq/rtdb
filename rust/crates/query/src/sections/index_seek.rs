@@ -1,14 +1,14 @@
 //! Static access choices for declared indexes and predicates.
 //! A plan describes the ranges to ask for without opening any of them.
 
-use rtdb_typed_model::model::IndexValue;
+use rtdb_schema::model::IndexValue;
 use rtdb_typed_model::{
     filter::{needs::{discharged, needed, Needs, Sought}, Column, Compare, Filter, Keyset, OrderKey, Predicate},
-    model::{ColumnType, IndexKind, Row, TableDef, Value},
     query::{tuple_expr::number_form, Measure, Query, Shape},
     read::{point_ids::point_ids, read_step, reader_reach::ScopeReach},
     seek::{aggregate_prefix, conjuncts, ordered_tuple_key, reach::prefixed, sought_posting, AggregateFields, AggregatePrefix, Posting},
 };
+use rtdb_schema::model::{ColumnType, IndexKind, Row, TableDef, Value};
 use crate::sections::{key_walk::{self, KeyIs}, ordered_merge::{page, step_parts::unless_empty}};
 pub use crate::sections::ordered_merge::observed::OrderedRun;
 use std::collections::BTreeSet;
@@ -278,7 +278,7 @@ impl OrderedWindow {
         seek_step::ordered_window_range_count(crate::sections::key_walk::open(&self.next.0, &self.next.1), self.prefixes.len())
     }
 
-    pub fn admits_row(&self, columns: &[String], row: &rtdb_typed_model::model::Row) -> bool {
+    pub fn admits_row(&self, columns: &[String], row: &rtdb_schema::model::Row) -> bool {
         ordered_row_key(columns, row).is_some_and(|key| self.ranges(&row.key.prefix).any(|range| KeySpan::of(&range).holds(&key)))
     }
 
@@ -433,7 +433,7 @@ impl OrderedPage {
     pub fn arity(&self) -> usize { self.columns.len() }
 
     /// A point read can return versions whose indexed fields differ from the candidate's.
-    pub fn matches_entry(&self, entry: &[u8], row: &rtdb_typed_model::model::Row) -> bool {
+    pub fn matches_entry(&self, entry: &[u8], row: &rtdb_schema::model::Row) -> bool {
         ordered_row_key(&self.columns, row).is_some_and(|key| key == entry)
     }
 
@@ -457,7 +457,7 @@ impl OrderedPage {
     }
 }
 
-pub fn ordered_row_key(columns: &[String], row: &rtdb_typed_model::model::Row) -> Option<Vec<u8>> {
+pub fn ordered_row_key(columns: &[String], row: &rtdb_schema::model::Row) -> Option<Vec<u8>> {
     let values = columns.iter().map(|column| row.columns.get(column).unwrap_or(&Value::Null));
     let mut key = ordered_tuple_key(&row.key.prefix, values)?;
     key.reserve(row.key.suffix.len().saturating_add(2));
@@ -674,13 +674,14 @@ pub fn predicate_seeks(def: &TableDef, predicate: &Predicate) -> Vec<ReadSeek> {
 mod tests {
     use super::*;
     use crate::sections::ordered_merge::observed::observed;
-    use rtdb_typed_model::{model::TableName, seek::{ordered_prefix, whole_range}};
+    use rtdb_schema::model::TableName;
+    use rtdb_typed_model::seek::{ordered_prefix, whole_range};
 
     fn within(range: &KeyRange, key: &[u8]) -> bool { KeySpan::of(range).holds(key) }
 
     #[test]
     fn a_decimal_seeks_the_integer_that_equals_it_and_bounds_no_window() {
-        use rtdb_typed_model::model::{ColumnDef, IndexDef};
+        use rtdb_schema::model::{ColumnDef, IndexDef};
         let def = TableDef {
             table: TableName::new("app", "t").unwrap(),
             columns: vec![ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: true, backfill: None }],
@@ -691,7 +692,7 @@ mod tests {
         let decimal = |unscaled, scale| Value::Decimal { scale, unscaled };
         let test = |op, value| Filter::Compare { column: field(), op, value };
         let row = |n| Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, valid: Default::default(), expires: None, units: BTreeSet::new(),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, valid: Default::default(), expires: None, units: BTreeSet::new(),
             columns: std::collections::BTreeMap::from([("n".to_owned(), Value::Int64(n))]),
         };
         for filter in [
@@ -740,7 +741,7 @@ mod tests {
     }
 
     fn parts_table() -> TableDef {
-        use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef};
+        use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef};
         let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
         TableDef {
             table: TableName::new("sys", "unit_parts").unwrap(),
@@ -760,8 +761,8 @@ mod tests {
         let encode = |value: &Value| { let mut out = Vec::new(); assert!(ordered_field(&value.field(), &mut out)); out };
         let values = [
             Value::Null, Value::Bool(false), Value::Bool(true), Value::Int64(i64::MIN), Value::Int64(-1), Value::Int64(0),
-            Value::Int64(7), Value::Float64(rtdb_typed_model::model::F64(-2.5)), Value::Float64(rtdb_typed_model::model::F64(0.0)),
-            Value::Float64(rtdb_typed_model::model::F64(3.0)), Value::Utf8(String::new()), Value::Utf8("a".to_owned()),
+            Value::Int64(7), Value::Float64(rtdb_schema::model::F64(-2.5)), Value::Float64(rtdb_schema::model::F64(0.0)),
+            Value::Float64(rtdb_schema::model::F64(3.0)), Value::Utf8(String::new()), Value::Utf8("a".to_owned()),
             Value::Utf8("a\0".to_owned()), Value::Utf8("ab".to_owned()), Value::Binary(vec![0]), Value::Binary(vec![1]),
             Value::Timestamp(-5), Value::Timestamp(5), Value::Id(vec![]), Value::Id(vec![9]),
         ];
@@ -776,7 +777,8 @@ mod tests {
 
     #[test]
     fn an_ordered_tuple_names_all_rows_with_the_same_indexed_values() {
-        use rtdb_typed_model::{index_projection::{projection, Image}, model::ValidTime};
+        use rtdb_typed_model::index_projection::{projection, Image};
+        use rtdb_schema::model::ValidTime;
         use rtdb_index::{derive::ProjectableImage, projection::{FlatRouting, VersionId}};
 
         let def = parts_table();
@@ -790,7 +792,7 @@ mod tests {
         assert_eq!(range.0, tuple);
         let entry = |id: u8, rank: Option<i64>| {
             let mut row = Row {
-                key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: vec![id] },
+                key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: vec![id] },
                 columns: [("part".to_owned(), part.clone())].into(),
                 units: BTreeSet::new(),
                 valid: ValidTime::ALWAYS,
@@ -956,7 +958,7 @@ mod tests {
 
     #[test]
     fn a_float_seek_agrees_with_predicates_at_signed_zero_infinities_and_nan() {
-        use rtdb_typed_model::model::{F64, IndexDef};
+        use rtdb_schema::model::{F64, IndexDef};
 
         let mut def = parts_table();
         def.columns.iter_mut().find(|column| column.name == "rank").unwrap().ty = ColumnType::Float64;
@@ -1001,11 +1003,11 @@ mod tests {
     #[test]
     fn a_bound_of_another_type_cuts_the_keys_where_the_row_test_does() {
         let mut def = parts_table();
-        def.indexes = vec![rtdb_typed_model::model::IndexDef {
+        def.indexes = vec![rtdb_schema::model::IndexDef {
             name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into()] },
         }];
         let values = [
-            Value::Bool(true), Value::Int64(5), Value::Float64(rtdb_typed_model::model::F64(5.0)), Value::Utf8("5".into()),
+            Value::Bool(true), Value::Int64(5), Value::Float64(rtdb_schema::model::F64(5.0)), Value::Utf8("5".into()),
             Value::Binary(vec![5]), Value::Timestamp(5), Value::Id(vec![5]),
         ];
         for bound in &values {
@@ -1082,7 +1084,7 @@ mod tests {
     #[test]
     fn ordered_pages_refine_singletons_without_expanding_runs_or_losing_id_ties() {
         let mut def = parts_table();
-        def.indexes.insert(0, rtdb_typed_model::model::IndexDef {
+        def.indexes.insert(0, rtdb_schema::model::IndexDef {
             name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into()] },
         });
         let part = Value::Binary(vec![1]);

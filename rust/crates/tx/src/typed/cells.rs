@@ -27,7 +27,7 @@ use {rtdb_value::{
     value::Value as Stored,
 }};
 
-use rtdb_typed_model::model::{
+use rtdb_schema::model::{
     ColumnType, Defined, EXPIRES, F32, F64, KEY_PREFIX, Row, TableDef, TableName, UNITS, ValidTime, Value,
 };
 
@@ -255,7 +255,7 @@ fn read_row(
         None => ValidTime::ALWAYS,
     };
     let columns = read_columns(defined, written, selected, admit_default, value)?;
-    Ok(Row { key: rtdb_typed_model::model::PrimaryKey { prefix: keyed.to_vec(), suffix: id.to_vec() }, units, valid, expires: cells_step::shown_expiry(def.expires, expires), columns })
+    Ok(Row { key: rtdb_schema::model::PrimaryKey { prefix: keyed.to_vec(), suffix: id.to_vec() }, units, valid, expires: cells_step::shown_expiry(def.expires, expires), columns })
 }
 
 /// The declared columns that `selected` names, all where it is none. A default costs its demand before it is copied.
@@ -290,7 +290,7 @@ pub struct StoredGroups;
 
 impl rtdb_fold_persisted::head::StoredKeptGroups for StoredGroups {
     fn group(
-        &self, defined: &Defined, projection: &rtdb_index::projection::Projection, added: &[rtdb_typed_model::model::ColumnDef],
+        &self, defined: &Defined, projection: &rtdb_index::projection::Projection, added: &[rtdb_schema::model::ColumnDef],
         key: &[u8], valid: Interval, version: rtdb_index::projection::VersionId, cells: &StructFields<Stored>,
     ) -> Result<Option<rtdb_index::kept_total::KeptGroup>> {
         use rtdb_index::derive::ProjectableImage;
@@ -344,7 +344,7 @@ pub(crate) fn visible_versions_as<'e>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::model::{ColumnDef, FieldType};
+    use rtdb_schema::model::{ColumnDef, FieldType};
 
     fn def() -> TableDef {
         let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: true, backfill: None };
@@ -370,7 +370,7 @@ mod tests {
     #[test]
     fn an_erased_row_is_read_without_its_place_cell_and_says_what_it_cannot_tell() {
         let row_of = Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::new(), valid: ValidTime { from: 10, to: Some(20) },
+            key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::new(), valid: ValidTime { from: 10, to: Some(20) },
             expires: None, columns: BTreeMap::new(),
         };
         let defined = Defined { added: BTreeMap::from([("owner".to_owned(), 7)]), ..Defined::fresh(def()) };
@@ -382,13 +382,13 @@ mod tests {
         assert_eq!(untold, BTreeSet::from([KEY_PREFIX.to_owned()]));
         assert_eq!(erased_row(&defined, &row_of.key(), valid, &cells, &untold).unwrap().key.prefix, b"p");
         let untold = untold_columns(&defined, BTreeSet::from([SystemColumn::WrittenBasis.name().to_owned()]));
-        assert!(untold.contains("owner") && untold.contains(rtdb_typed_model::model::WRITTEN_BASIS) && !untold.contains("at"));
+        assert!(untold.contains("owner") && untold.contains(rtdb_schema::model::WRITTEN_BASIS) && !untold.contains("at"));
     }
 
     #[test]
     fn a_stored_row_reads_back_under_its_definition() {
         let row = Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::from([b"u".to_vec()]),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::from([b"u".to_vec()]),
             valid: ValidTime { from: 10, to: Some(20) }, expires: Some(99),
             columns: BTreeMap::from([
                 ("owner".into(), Value::Id(b"o".to_vec())),
@@ -448,11 +448,11 @@ mod tests {
             ("extra".into(), Value::Struct(BTreeMap::from([("n".into(), Value::Int64(3))]))),
         ]);
         let prior = Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::from([b"u".to_vec()]),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::from([b"u".to_vec()]),
             valid: ValidTime { from: -10, to: Some(20) }, expires: Some(99), columns,
         };
         let later = Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::new(),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::new(),
             valid: ValidTime { from: 20, to: None }, expires: None,
             columns: BTreeMap::from([("extra".into(), Value::Struct(BTreeMap::new()))]),
         };
@@ -519,7 +519,7 @@ mod tests {
             ])),
         ]);
         let row = Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::from([b"u".to_vec()]),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::from([b"u".to_vec()]),
             valid: ValidTime { from: 10, to: None }, expires: Some(99), columns,
         };
         let mut cells = cells(&row).unwrap();
@@ -551,7 +551,7 @@ mod tests {
 
     fn written_at(position: u64, columns: BTreeMap<String, Value>) -> StructFields<Stored> {
         let row = Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::new(), valid: ValidTime { from: 10, to: None }, expires: None, columns,
+            key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::new(), valid: ValidTime { from: 10, to: None }, expires: None, columns,
         };
         let mut stored = cells(&row).unwrap();
         stored.insert(SystemColumn::WrittenBasis.name().to_owned(), Stored::Binary(Basis::new([0; 16], position).to_bytes().to_vec()));

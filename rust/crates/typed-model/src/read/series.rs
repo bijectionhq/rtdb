@@ -3,14 +3,10 @@
 use std::{cmp::Ordering, collections::BTreeMap};
 use {rtdb_storage_encoding::{coord::Version, key_id::KeyId}, rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
 use sha2::{Digest, Sha256};
-use crate::{
-    filter::{Keyset, ValidSelect},
-    instant::{Reduction, Sample},
-    model::Value,
-    query::{Answer, Query, Shape, effective_limit},
-    query_witness::AnswerErasure,
-};
-use crate::key_span::after_row;
+use rtdb_schema::instant::Sample;
+use crate::{filter::{Keyset, ValidSelect}, instant::Reduction, query::{Answer, Query, Shape, effective_limit}, query_witness::AnswerErasure};
+use rtdb_schema::model::Value;
+use rtdb_storage_encoding::key_span::after_row;
 use super::{AdapterOrigin, AdapterRow, Admission, SectionPageCut, invalid_predicate};
 
 #[path = "series_step.rs"]
@@ -570,7 +566,7 @@ fn fold_probes(plan: &crate::series_query::Reduction, (from, to): (i64, i64)) ->
 }
 
 fn hash_point(
-    hash: &mut Sha256, version: Version, sample: &Sample, reference: Option<ValueRef>, row: &mut crate::model::Row,
+    hash: &mut Sha256, version: Version, sample: &Sample, reference: Option<ValueRef>, row: &mut rtdb_schema::model::Row,
     bytes: u64, budget: &mut impl Admission,
 ) -> Result<()> {
     budget.charge(bytes)?;
@@ -583,7 +579,7 @@ fn hash_point(
 }
 
 async fn load_value(
-    values: &impl Values, row: &mut crate::model::Row, id: [u8; 32], len: u64, budget: &mut impl Admission,
+    values: &impl Values, row: &mut rtdb_schema::model::Row, id: [u8; 32], len: u64, budget: &mut impl Admission,
 ) -> Result<()> {
     let extra = values.load_scratch(len);
     budget.charge(len.saturating_mul(2).saturating_add(extra))?;
@@ -689,7 +685,7 @@ impl SeriesKeys<'_> {
 }
 
 /// The reduction and the window of a read that folds frames.
-fn framed(query: &Query) -> Option<(&crate::series_query::Reduction, crate::model::ValidTime)> {
+fn framed(query: &Query) -> Option<(&crate::series_query::Reduction, rtdb_schema::model::ValidTime)> {
     match (&query.shape, query.predicate.valid) {
         (Shape::InstantSeries { reduction: Some(plan), .. }, ValidSelect::Overlaps(window)) if plan.input == crate::series_query::Input::Frames =>
             Some((plan, window)),
@@ -758,7 +754,8 @@ impl Selection {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{filter::Predicate, instant::{Edit, Op}, model::{TableName, ValidTime}, workspace::Workspace};
+    use crate::{filter::Predicate, instant::{Edit, Op}, workspace::Workspace};
+    use rtdb_schema::model::{TableName, ValidTime};
     use crate::{series_query::{Input, Operator, Reduction as Plan, encode_fields_with_attachment, encode_frame},
         series_buckets::SeriesMeasure, series_frames::Spacing, series_resample::Method};
     use rtdb_storage_encoding::coord::{Cut, TimedCut};
@@ -998,12 +995,12 @@ mod tests {
         assert_eq!(replay.erasure, result.erasure);
         assert_eq!(replay.boundaries, result.boundaries);
         let groups = result.groups.unwrap();
-        assert_eq!(groups[0].measures, [Value::Float64(crate::model::F64(5.))]);
-        assert_eq!(groups[1].measures, [Value::Float64(crate::model::F64(15.))]);
+        assert_eq!(groups[0].measures, [Value::Float64(rtdb_schema::model::F64(5.))]);
+        assert_eq!(groups[1].measures, [Value::Float64(rtdb_schema::model::F64(15.))]);
         q.shape = shape(Operator::Resample { instants: vec![-2, 1], field: "x".into(), method: Method::Previous, max_gap: 1 });
         let groups = read(&q, Purpose::Page).groups.unwrap();
-        assert_eq!(groups[0].measures[0], Value::Float64(crate::model::F64(2.)));
-        assert_eq!(groups[1].measures[0], Value::Float64(crate::model::F64(8.)));
+        assert_eq!(groups[0].measures[0], Value::Float64(rtdb_schema::model::F64(2.)));
+        assert_eq!(groups[1].measures[0], Value::Float64(rtdb_schema::model::F64(8.)));
     }
 
     #[test]
@@ -1084,7 +1081,8 @@ mod tests {
 
     #[test]
     fn a_series_read_takes_no_filter_but_the_instant_its_samples_are_live_at() {
-        use crate::{filter::{Column, Compare, Filter}, model::{ColumnDef, ColumnType, TableDef, ValidMode}};
+        use crate::filter::{Column, Compare, Filter};
+        use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, ValidMode};
 
         let def = TableDef {
             table: TableName::new("app", "ticks").unwrap(), valid_mode: ValidMode::Instant, indexes: vec![],

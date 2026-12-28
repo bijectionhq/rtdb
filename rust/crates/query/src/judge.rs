@@ -1,13 +1,9 @@
 //! Resolves adapter submissions against one authenticated log predecessor.
 
-use rtdb_typed_model::model::ColumnRules;
+use rtdb_schema::model::ColumnRules;
 use rtdb_typed_model::{
     filter::{places::each_pair, Predicate, ValidSelect},
     bound::own_write::Ended,
-    model::{
-        valid_time::kept_parts, ColumnType, Defined, IndexDef, Row, StagedIndex, TableDef,
-        TableName, ValidTime, Value,
-    },
     submit::{
         window_step, BatchOutcome, edit_time::written, erasure_id, sorts::Ask, AddResult, ChangeError, DeleteValidTime,
         ExpiredEvent, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, PutRow, Recorded, Refusal,
@@ -15,6 +11,10 @@ use rtdb_typed_model::{
         UniqueCondition, UniqueRead, VersionAt, WitnessError, Write,
     },
 };
+use rtdb_schema::model::{
+        valid_time::kept_parts, ColumnType, Defined, IndexDef, Row, StagedIndex, TableDef,
+        TableName, ValidTime, Value,
+    };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -252,7 +252,7 @@ impl WrittenKeys {
     fn of<V: Predecessor>(view: &AtCommit<'_, V>, submit: &Submit) -> Self {
         let mut keys = Self(BTreeMap::new());
         if !view.visibility.may_write() { return keys; }
-        let mut write = |table: &TableName, key: &rtdb_typed_model::model::PrimaryKey| {
+        let mut write = |table: &TableName, key: &rtdb_schema::model::PrimaryKey| {
             keys.0.entry(table.clone()).or_default().insert(key.encoded());
         };
         for op in submit.all_ops() {
@@ -428,7 +428,7 @@ fn int64_column(def: &TableDef, column: &str, mutation: usize) -> Result<(), Ref
 
 #[test]
 fn atomic_add_rejects_each_key_column_before_checking_its_type() {
-    use rtdb_typed_model::model::ColumnDef;
+    use rtdb_schema::model::ColumnDef;
 
     let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: false, backfill: None };
     let def = TableDef {
@@ -452,7 +452,7 @@ fn required_sum(before: i64, delta: i64, min: i64, max: i64, mutation: usize) ->
 }
 
 fn has_invalid_unit_len(units: &BTreeSet<Vec<u8>>) -> bool {
-    units.iter().any(|unit| judge_w30_step::misses_unit_length(unit.len(), rtdb_typed_model::model::MAX_KEY_BYTES))
+    units.iter().any(|unit| judge_w30_step::misses_unit_length(unit.len(), rtdb_schema::model::MAX_KEY_BYTES))
 }
 
 fn classify_guard_result(
@@ -692,7 +692,7 @@ fn declare_indexes(
 ) -> Result<Vec<StagedIndex>, Refusal> {
     let pending: BTreeSet<String> = rtdb_typed_model::index_projection::unmaintained(next, &committed.def)
         .map(|(index, _)| index.name.clone())
-        .chain(rtdb_typed_model::bound::beginning(next, &committed.def).map(|(index, _)| index.name.clone()))
+        .chain(rtdb_schema::model::beginning(next, &committed.def).map(|(index, _)| index.name.clone()))
         .collect();
     let mut staged = Vec::new();
     let mut active = Vec::new();
@@ -748,8 +748,8 @@ fn admit_removal(
     view: &impl Predecessor,
     closing: &BTreeSet<Vec<u8>>, units: &BTreeSet<Vec<u8>>, mutation: usize,
 ) -> Result<(), Refusal> {
-    let bad = units.iter().any(|unit| unit.is_empty() || unit.len() > rtdb_typed_model::model::MAX_KEY_BYTES);
-    if !decision_step::removal_units_valid(rtdb_typed_model::model::admitted_row_units(units), bad) {
+    let bad = units.iter().any(|unit| unit.is_empty() || unit.len() > rtdb_schema::model::MAX_KEY_BYTES);
+    if !decision_step::removal_units_valid(rtdb_schema::model::admitted_row_units(units), bad) {
         return Err(Refusal::InvalidMutation { mutation });
     }
     unclosed(view, closing, units, mutation)
@@ -878,11 +878,11 @@ struct MutationAt<'a, 'v, V> {
 fn check_definition_label(def: &TableDef, label: Option<&str>, mutation: usize) -> Result<(), Refusal> {
     let invalid = || Refusal::InvalidMutation { mutation };
     if !judge_w32_step::series_label_admitted(
-        def.instant_series(), label.map(|name| matches!(name, rtdb_typed_model::model::KEY_PREFIX | "label")),
+        def.instant_series(), label.map(|name| matches!(name, rtdb_schema::model::KEY_PREFIX | "label")),
     ) {
         return Err(invalid());
     }
-    if let Some(column) = label && column != rtdb_typed_model::model::KEY_PREFIX
+    if let Some(column) = label && column != rtdb_schema::model::KEY_PREFIX
         && !accepts_column_label(def, column)
     {
         return Err(invalid());
@@ -894,9 +894,9 @@ fn accepts_column_label(def: &TableDef, column: &str) -> bool {
     judge_w32_step::column_label_admitted(
         def.column(column).is_some_and(|declared| declared.ty == ColumnType::Binary),
         def.indexes.iter().any(|index| matches!(index.kind,
-            rtdb_typed_model::model::IndexKind::Total { on_expire: rtdb_typed_model::model::OnExpire::Fold, .. })),
+            rtdb_schema::model::IndexKind::Total { on_expire: rtdb_schema::model::OnExpire::Fold, .. })),
         def.indexes.iter().any(|index| matches!(&index.kind,
-            rtdb_typed_model::model::IndexKind::Total { keeps_erased: true, group_by, sums, .. }
+            rtdb_schema::model::IndexKind::Total { keeps_erased: true, group_by, sums, .. }
                 if !group_by.is_empty() || !sums.is_empty())),
     )
 }
@@ -984,7 +984,7 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
         if mutation_policy::invalid_series_edit(def.instant_series(), edit.names_no_series()) { return Err(invalid()); }
         let edit = edit.at_commit(identity.time.0).ok_or_else(invalid)?;
         let column = overlay.label_column(&edit.table);
-        if judge_w32_step::series_label_strays(column == Some(rtdb_typed_model::model::KEY_PREFIX), edit.label == edit.place) { return Err(invalid()); }
+        if judge_w32_step::series_label_strays(column == Some(rtdb_schema::model::KEY_PREFIX), edit.label == edit.place) { return Err(invalid()); }
         self.check_series_labels(column, &edit, series)?;
         if let rtdb_typed_model::instant::Op::Put(row) = &edit.op {
             if judge_w32_step::undeclared_end(def.expires, row.expires_micros) { return Err(invalid()); }
@@ -1002,7 +1002,7 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
         let view = judged.view;
         judged.require_write()?;
         match column {
-            Some(rtdb_typed_model::model::KEY_PREFIX) | None => {}
+            Some(rtdb_schema::model::KEY_PREFIX) | None => {}
             Some(_) => {
                 let key = (edit.table.clone(), edit.place.clone(), edit.series_id.clone());
                 let prior = series.entry(key).or_default();
@@ -1047,7 +1047,7 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
     fn check_retract_address(&self, table: &TableName, place: &[u8], id: &[u8]) -> Result<(), Refusal> {
         let def = self.overlay.defined(table)?;
         if !decision_step::retract_args_valid(
-            def.instant_series(), def.valid_time(), place.len(), id.len(), rtdb_typed_model::model::MAX_KEY_BYTES,
+            def.instant_series(), def.valid_time(), place.len(), id.len(), rtdb_schema::model::MAX_KEY_BYTES,
         ) {
             return Err(Refusal::InvalidMutation { mutation: self.ordinal as usize });
         }
@@ -1094,7 +1094,7 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
         let mutation = self.ordinal as usize;
         let def = overlay.defined(&d.table)?;
         if mutation_policy::invalid_delta_address(
-            def.instant_series(), d.key.prefix.len(), d.key.suffix.len(), rtdb_typed_model::model::MAX_KEY_BYTES,
+            def.instant_series(), d.key.prefix.len(), d.key.suffix.len(), rtdb_schema::model::MAX_KEY_BYTES,
         )
         {
             return Err(Refusal::InvalidMutation { mutation });
@@ -1240,7 +1240,7 @@ fn emit_request<'v, V: Predecessor>(
         Mutation::SettleOwnerCounter(settlement) =>
             decision_step::owner_counter_settle_valid(settlement.valid(), submit.ops.len()),
         Mutation::SetGlobal { key, value_digest } => {
-            if !decision_step::set_global_key_valid(key.len(), rtdb_typed_model::model::MAX_KEY_BYTES) {
+            if !decision_step::set_global_key_valid(key.len(), rtdb_schema::model::MAX_KEY_BYTES) {
                 return Err(Refusal::InvalidMutation { mutation });
             }
             emitted.push(Write::SetGlobal { key: key.clone(), value_digest: *value_digest });
@@ -1471,7 +1471,8 @@ fn resolve_unique_index<V: Predecessor>(
     index_name: &str,
     mutation: usize,
 ) -> Result<(IndexDef, rtdb_storage_encoding::hash::Digest, bool), Refusal> {
-    use rtdb_typed_model::{index_projection, model::IndexKind};
+    use rtdb_typed_model::index_projection;
+    use rtdb_schema::model::IndexKind;
     let invalid = || Refusal::InvalidMutation { mutation };
     let time = overlay.view.time;
     let ordered = |index: &IndexDef| matches!(index.kind, IndexKind::Ordered { .. });
@@ -1496,7 +1497,7 @@ fn resolve_unique_index<V: Predecessor>(
 }
 
 fn check_unique<V: Predecessor>(changed: &mut ChangedHolders<'_, '_, V>, condition: &UniqueCondition, mutation: usize) -> Result<(), Refusal> {
-    use rtdb_typed_model::model::{IndexKind, MAX_KEY_BYTES};
+    use rtdb_schema::model::{IndexKind, MAX_KEY_BYTES};
 
     let overlay = changed.overlay;
     let UniqueCondition { table, index, partition_key: place, values } = condition;

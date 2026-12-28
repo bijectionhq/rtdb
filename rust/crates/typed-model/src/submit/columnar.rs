@@ -1,11 +1,11 @@
 //! Zero-`BTreeMap` columnar submit batch representation over Arrow `RecordBatch`es.
 //!
 //! Validates submitted Arrow IPC batches directly over column arrays, computes exact
-//! [`Row::charged_bytes`](crate::model::Row::charged_bytes) without materializing per-row
+//! [`Row::charged_bytes`](rtdb_schema::model::Row::charged_bytes) without materializing per-row
 //! `BTreeMap`s, and extracts [`PutRow`]s on demand when lowering into [`crate::submit::Submit`].
 
 use rtdb_value::model::charge as wire_charge;
-use crate::model::ColumnRules;
+use rtdb_schema::model::ColumnRules;
 use std::collections::{BTreeMap, BTreeSet};
 
 use arrow_array::{
@@ -16,7 +16,7 @@ use arrow_array::{
 use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
 use rtdb_columnar::{page::{fixed_span, row_span}, parts::{page, texts}};
 
-use crate::model::{
+use rtdb_schema::model::{
     charge,
     ColumnDef, ColumnType, EXPIRES, F32, F64, FieldType, ID, TableDef, TableName,
     UNITS, VALID_FROM, VALID_TO, ValidTime, Value,
@@ -206,7 +206,7 @@ impl ColumnarSubmitBatch {
         let columns = self.put_columns(batch, row)?;
 
         Ok(PutRow {
-            key: crate::model::PrimaryKey { prefix: place, suffix: id },
+            key: rtdb_schema::model::PrimaryKey { prefix: place, suffix: id },
             units,
             valid_from: valid_from.map(Instant::At),
             valid_to: valid_to.map(Instant::At),
@@ -374,7 +374,7 @@ fn validate_decimals(ty: &ColumnType, scale: u8, array: &Decimal128Array) -> Res
 
 fn validate_geometries(array: &BinaryArray) -> Result<(), &'static str> {
     let shapes = texts(array, 0..array.len()).map_err(|_| MISMATCH)?;
-    let canonical = |at| shapes.get(at).flatten().is_none_or(crate::model::canonical_geometry);
+    let canonical = |at| shapes.get(at).flatten().is_none_or(rtdb_schema::model::canonical_geometry);
     (0..array.len()).all(canonical).then_some(()).ok_or(MISMATCH)
 }
 
@@ -429,7 +429,7 @@ fn validate_element_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resu
 }
 
 fn validate_geometry_at(array: &BinaryArray, index: usize) -> Result<(), &'static str> {
-    if !crate::model::canonical_geometry(bytes_at(array, index).ok_or(MISMATCH)?) {
+    if !rtdb_schema::model::canonical_geometry(bytes_at(array, index).ok_or(MISMATCH)?) {
         return Err(MISMATCH);
     }
     Ok(())
@@ -685,7 +685,7 @@ mod tests {
     use arrow_schema::{DataType, Field};
 
     use super::{arrow_value_at, column_type_from_field, validate_column_array, NO_INSTANT, TYPED_KEY};
-    use crate::model::{ColumnRules, ColumnType, F32, FieldType, Value};
+    use rtdb_schema::model::{ColumnRules, ColumnType, F32, FieldType, Value};
 
     #[test]
     fn list_validity_and_declaration_bounds_precede_projection() {

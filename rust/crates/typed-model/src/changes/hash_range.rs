@@ -7,7 +7,8 @@ use rtdb_domain::{
     cell::KeyHashRange,
 };
 
-use crate::{interest::{ChangeProjection, Selection}, model::{MAX_KEY_BYTES, TableName}};
+use crate::interest::{ChangeProjection, Selection};
+use rtdb_schema::model::{MAX_KEY_BYTES, TableName};
 
 /// One feed over the rows of a table at an exact place whose ids hash into a range.
 pub struct KeyedSelection {

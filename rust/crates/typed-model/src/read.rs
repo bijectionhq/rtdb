@@ -14,10 +14,11 @@ use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange};
 use crate::query_witness::RowEvidence;
 use rtdb_index::lifecycle::SectionCoverage;
 use crate::{
-    filter::{Predicate, ValidSelect}, model::{Row, TableDef, TableName},
+    filter::{Predicate, ValidSelect},
     query::{binding::before_request, Answer, Query, ReadFootprint, SectionCursor, Shape},
     seek::{self as index, Posting},
 };
+use rtdb_schema::model::{Row, TableDef, TableName};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer_charge;
@@ -41,7 +42,6 @@ pub mod read_step;
 pub mod series;
 mod work;
 
-pub use crate::primary_order::primary_cmp;
 pub use primary::{primary_order, primary_position};
 #[cfg(feature = "arrow")]
 pub use primary::{
@@ -76,7 +76,7 @@ impl From<Read> for Query {
 /// One logical row key and the R57 cell the pool binds it to at the read cut.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RowCell {
-    pub key: crate::model::PrimaryKey,
+    pub key: rtdb_schema::model::PrimaryKey,
     pub cell: u64,
 }
 
@@ -301,7 +301,7 @@ mod point_keys_tests {
 
     #[test]
     fn exact_row_footprint_windows_deduplicate_the_last_cell() {
-        let row = RowCell { key: crate::model::PrimaryKey { prefix: b"a".to_vec(), suffix: b"x".to_vec() }, cell: u64::MAX };
+        let row = RowCell { key: rtdb_schema::model::PrimaryKey { prefix: b"a".to_vec(), suffix: b"x".to_vec() }, cell: u64::MAX };
         assert_eq!(RowCell::windows(&[row.clone(), row]), vec![CellRange { start: u64::MAX, end: None }]);
     }
 }

@@ -1,6 +1,6 @@
 //! The tag and payload written for each typed value in a canonical audit row.
 
-use rtdb_typed_model::model::{F32, F64, Value};
+use rtdb_schema::model::{F32, F64, Value};
 use std::collections::BTreeMap;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

@@ -4,10 +4,8 @@ use std::{future::Future, pin::pin, sync::{Arc, atomic::{AtomicI64, Ordering}}, 
 
 use bijection_effects::{WallClock, WallTime};
 use super::EmbeddedConfig;
-use rtdb_typed_model::{
-    model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-    submit::{EraseScope, Instant, Mutation, PutRow, Submit, Term},
-};
+use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
+use rtdb_typed_model::submit::{EraseScope, Instant, Mutation, PutRow, Submit, Term};
 use {rtdb_storage_encoding::{coord::{DatabaseId, LogId}, hash::Digest}, rtdb_domain::{retry_identity::RetryIdentity}};
 
 pub const ID: [u8; 16] = [7; 16];
@@ -62,7 +60,7 @@ pub fn define() -> Mutation {
 
 pub fn row(id: u8, text: &str) -> PutRow {
     PutRow {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![id] }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
+        key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![id] }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
         columns: [("text".into(), Term::Value(Value::Utf8(text.into())))].into(),
     }
 }

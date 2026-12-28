@@ -9,7 +9,7 @@ use rtdb_storage_encoding::index_key::ordered_component;
 use rtdb_storage_encoding::signed_word::ordered_instant;
 
 use super::posting::Entry;
-use crate::key_span::unit_entry;
+use rtdb_storage_encoding::key_span::unit_entry;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 use {

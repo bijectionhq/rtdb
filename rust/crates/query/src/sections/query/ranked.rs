@@ -2,8 +2,9 @@
 use vstd::prelude::*;
 
 use rtdb_typed_model::{
-    errors::read_page_bytes_exceeded, filter::Predicate, maintained::{RankedIndexVersion, TextCorpusMode},
-    model::{F64, Row, TableName},
+    errors::read_page_bytes_exceeded,
+    filter::Predicate,
+    maintained::{RankedIndexVersion, TextCorpusMode},
     query::{
         binding::{self, Ranking}, checked_footprint_bytes, checked_ranked_page_meta_bytes,
         ranked::{
@@ -14,6 +15,7 @@ use rtdb_typed_model::{
         ReadFootprint, VectorServed,
     },
 };
+use rtdb_schema::model::{F64, Row, TableName};
 use std::{cmp::Ordering, collections::BTreeSet};
 
 use rtdb_storage_encoding::coord::{Cut, Version};
@@ -255,14 +257,14 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
                 return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "A fused image lacks a required field"));
             }
             null_bytes = rtdb_typed_model::workspace::checked_add_bytes(null_bytes,
-                rtdb_typed_model::workspace::checked_field_bytes(name, &rtdb_typed_model::model::Value::Null)?)?;
+                rtdb_typed_model::workspace::checked_field_bytes(name, &rtdb_schema::model::Value::Null)?)?;
         }
         self.add_hit(Some(table), row, score.into(), (Version(0), 0),
             || (project.held_bytes(row) as u64).saturating_add(null_bytes),
             || {
                 let mut selected = project.copy(row);
                 for name in missing() {
-                    selected.columns.insert(name.clone(), rtdb_typed_model::model::Value::Null);
+                    selected.columns.insert(name.clone(), rtdb_schema::model::Value::Null);
                 }
                 (selected, extra)
             }, budget)
@@ -387,8 +389,8 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
 mod tests {
     use rtdb_value::error::public;
     use super::*;
+    use rtdb_schema::model::{ValidTime, Value};
     use rtdb_typed_model::{
-        model::{ValidTime, Value},
         query::{
             checked_footprint_bytes, checked_projected_hit_bytes, checked_ranked_page_meta_bytes,
             ranked::{position_heap_bytes, MAX_RANKED_HITS}, Rank, RankedCursor, RankedPage, RankedPageMeta,
@@ -402,7 +404,7 @@ mod tests {
 
     fn row(place: &str, id: &str, valid_from: i64) -> Row {
         Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: place.as_bytes().to_vec(), suffix: id.as_bytes().to_vec() }, units: BTreeSet::new(),
+            key: rtdb_schema::model::PrimaryKey { prefix: place.as_bytes().to_vec(), suffix: id.as_bytes().to_vec() }, units: BTreeSet::new(),
             valid: ValidTime { from: valid_from, to: None }, expires: None, columns: Default::default(),
         }
     }
@@ -500,7 +502,7 @@ mod tests {
             derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let position = RankedPosition {
-            table: None, score: F64(2.0), cell: 0, key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"id".to_vec() },
+            table: None, score: F64(2.0), cell: 0, key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"id".to_vec() },
             version: Version(7), ordinal: 1, valid_from: 5,
         };
         let cursor = RankedCursor {
@@ -567,7 +569,7 @@ mod tests {
             derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let cut = |cell: u64, id: &str| RankedPosition {
-            table: None, score: F64(0.0), cell, key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: id.as_bytes().to_vec() },
+            table: None, score: F64(0.0), cell, key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: id.as_bytes().to_vec() },
             version: Version(u64::MAX), ordinal: u64::MAX, valid_from: i64::MAX,
         };
         // A staged hit at cell 9 ranks after the cut and waits for the next page.

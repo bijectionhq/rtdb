@@ -5,7 +5,8 @@ mod state_step;
 use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::Arc};
 
 use rtdb_client_api::{COMMANDS_IN_FLIGHT, ChangeEvent, CursorEnd, Feed, Follow, InterestEvent, InterestPage, Rebuild};
-use rtdb_typed_model::{changes::{series_event_bytes, ChangeAction, ChangeGroup}, interest::Selection, model::Row};
+use rtdb_typed_model::{changes::{series_event_bytes, ChangeAction, ChangeGroup}, interest::Selection};
+use rtdb_schema::model::Row;
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind};
 use tokio::sync::Notify;

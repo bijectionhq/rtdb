@@ -148,8 +148,8 @@ impl observation::Capture for Engine {
     }
 
     async fn describe(
-        &self, table: &rtdb_typed_model::model::TableName, position: u64,
-    ) -> Result<rtdb_typed_model::model::TableDef, archive::Refusal> {
+        &self, table: &rtdb_schema::model::TableName, position: u64,
+    ) -> Result<rtdb_schema::model::TableDef, archive::Refusal> {
         let cut = self.stamp(Version(position)).await.map_err(|_| archive::Refusal::OutsideArchive)?;
         let head = self.capture(cut).map_err(|_| archive::Refusal::InvalidHistory)?;
         let files = rtdb_adapter_feeds::read_files::DatabaseFiles::from(self.buffers().clone());
@@ -160,7 +160,7 @@ impl observation::Capture for Engine {
 
     async fn read(
         &self, position: u64, query: Query, scope: &ScopeFilter,
-    ) -> Result<(Vec<rtdb_typed_model::model::Row>, Option<rtdb_typed_model::filter::Keyset>), archive::Refusal> {
+    ) -> Result<(Vec<rtdb_schema::model::Row>, Option<rtdb_typed_model::filter::Keyset>), archive::Refusal> {
         let cut = self.stamp(Version(position)).await.map_err(|_| archive::Refusal::OutsideArchive)?;
         let page = self.read(&[query], Some(position), scope, 64 << 20, cut.system_time, None).await
             .map_err(|_| archive::Refusal::InvalidHistory)?;

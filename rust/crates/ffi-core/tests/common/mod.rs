@@ -11,10 +11,8 @@ use prost::Message;
 use rtdb_adapter_api::{v1::tables as data, typed};
 use rtdb_ffi_core::{RtdbKey, RtdbKeystore, RtdbSlice};
 use crate::abi;
-use rtdb_typed_model::{
-    filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName},
-    query::{Projection, Query, Shape},
-};
+use rtdb_typed_model::{filter::{Predicate, ValidSelect}, query::{Projection, Query, Shape}};
+use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName};
 
 /// The messages of `include/rtdb.proto`, as another program would generate them.
 pub mod wire {

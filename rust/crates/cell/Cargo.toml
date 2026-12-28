@@ -12,7 +12,8 @@ verify = true
 
 [features]
 test-support = ["rtdb-cell-registers/test-fixtures", "rtdb-erasure/test-support", "rtdb-writer/test-support"]
-verus = ["rtdb-identity-records/verus",     "rtdb-pool-feed/verus",
+verus = ["rtdb-schema/verus", "rtdb-identity-records/verus",
+    "rtdb-pool-feed/verus",
     "rtdb-dr-export/verus",
     "rtdb-cell-bridge/verus",
     "bijection-effects/verus",
@@ -39,6 +40,7 @@ verus = ["rtdb-identity-records/verus",     "rtdb-pool-feed/verus",
 ]
 
 [dependencies]
+rtdb-schema.workspace = true
 rtdb-identity-records.workspace = true
 rtdb-pool-feed.workspace = true
 rtdb-dr-export.workspace = true

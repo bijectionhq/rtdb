@@ -2,10 +2,8 @@ use std::{collections::VecDeque, sync::{Arc, Mutex}};
 
 use async_trait::async_trait;
 use crate::RaisedFloor;
-use rtdb_typed_model::{
-    filter::{Keyset, ValidSelect}, model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime},
-    read::AdapterOrigin, submit::Submit,
-};
+use rtdb_typed_model::{filter::{Keyset, ValidSelect}, read::AdapterOrigin, submit::Submit};
+use rtdb_schema::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime};
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, Version};
 use rtdb_value::timestamp::Timestamp;
 
@@ -70,7 +68,7 @@ fn request() -> ViewRequest {
 
 fn row(id: u8) -> AdapterRow {
     let row = Row {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+        key: rtdb_schema::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
         columns: [("at".into(), Value::Int64(id.into()))].into(),
     };
     (row, AdapterOrigin::Committed { database: None, position: 4 })

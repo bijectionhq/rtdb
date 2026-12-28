@@ -23,25 +23,17 @@ pub mod client_write;
 pub mod errors;
 pub mod index_projection;
 mod expiry;
+#[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_domain::liveness;
 pub mod filter;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod model;
 pub mod maintained;
 mod ordered_merge;
 pub mod owner_counter;
 pub mod planning;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod key_span;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod primary_order;
 pub mod query;
 pub mod replication;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod seek;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod seen;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod shown_sum;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -149,19 +141,10 @@ impl std::io::Write for Sha256Writer {
     }
 }
 
-impl instant::Sample {
-    /// Each attachment independently closes the whole sample, including at historical cuts.
-    pub fn is_erased(&self, mut closed: impl FnMut(&rtdb_storage_encoding::key_id::KeyId) -> bool) -> bool {
-        self.units.iter().any(|unit| closed(&rtdb_storage_encoding::key_id::KeyId::of(unit)))
-    }
-}
-
 /// Records with optional fields that require a self-describing checkpoint representation.
 pub mod checkpoint {
-    use crate::{
-        model::Defined,
-        submit::Recorded,
-    };
+    use rtdb_schema::model::Defined;
+    use crate::submit::Recorded;
 
     #[derive(serde::Serialize, serde::Deserialize)]
     pub struct Catalog {

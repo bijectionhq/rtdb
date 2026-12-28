@@ -180,6 +180,7 @@ tracing.workspace = true
 rtdb-crypto.workspace = true
 
 [dev-dependencies]
+rtdb-schema.workspace = true
 bijection-sim-wire.workspace = true
 rtdb-storage-encoding = { workspace = true, features = ["owned"] }
 rtdb-keys-fs.workspace = true

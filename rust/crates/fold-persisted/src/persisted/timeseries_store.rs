@@ -6,7 +6,8 @@ use std::collections::BTreeSet;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_typed_model::changes::{EraseMarks, EraseSpan};
-use rtdb_typed_model::instant::{Edit, Op, Reduction, Sample};
+use rtdb_schema::instant::Sample;
+use rtdb_typed_model::instant::{Edit, Op, Reduction};
 use rtdb_typed_model::read::series::range::Index;
 use rtdb_format::timeseries::{TimeSeriesColumn, TimeSeriesValueRef, TimeSeriesValueType};
 use prost::Message;
@@ -1646,7 +1647,7 @@ pub fn decode_edit(wire: rtdb_tx_contract::fold::InstantSeriesEdit) -> Result<Ed
 fn read_edit(wire: rtdb_tx_contract::fold::InstantSeriesEdit) -> Result<Edit> {
     use rtdb_tx_contract::fold::instant_series_edit::Op as Wire;
     Ok(Edit {
-        table: rtdb_typed_model::model::TableName::new(&wire.schema, &wire.table).ok_or_else(|| invalid("Invalid series table"))?,
+        table: rtdb_schema::model::TableName::new(&wire.schema, &wire.table).ok_or_else(|| invalid("Invalid series table"))?,
         place: wire.place, series_id: wire.series_id, key_payload: SNAPSHOT.required(wire.key_payload, "the key of a series edit")?, label: wire.label,
         op: match wire.op.ok_or_else(|| invalid("Missing series operation"))? {
             Wire::Put(row) => Op::Put(decode_sample(row)?),

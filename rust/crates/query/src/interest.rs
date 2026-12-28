@@ -2,9 +2,10 @@
 
 use rtdb_typed_model::{
     filter::{Filter, Predicate, WitnessSelection},
-    interest::{interest_step, scan, ChangeProjection, IndexedSelection, Selection}, model::{Defined, TableName},
+    interest::{interest_step, scan, ChangeProjection, IndexedSelection, Selection},
     summary_witness::SummaryWitness,
 };
+use rtdb_schema::model::{Defined, TableName};
 
 use std::collections::{BTreeMap, BTreeSet};
 

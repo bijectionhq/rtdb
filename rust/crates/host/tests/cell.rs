@@ -4223,10 +4223,8 @@ async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
     use rtdb_database::DatabaseHandle;
     use rtdb_typed_model::purge::ErasureState;
     use rtdb_erase_ledger::erase_ledger;
-    use rtdb_typed_model::{
-        model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-        submit::{EraseScope, Mutation, PutRow, Submit, Term},
-    };
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
+    use rtdb_typed_model::submit::{EraseScope, Mutation, PutRow, Submit, Term};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -4237,7 +4235,7 @@ async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
     let put = |id: u8| Mutation::Put {
         table: table.clone(),
         row: PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] }, units: [b"unit/private".to_vec()].into(),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] }, units: [b"unit/private".to_vec()].into(),
             valid_from: None, valid_to: None, expires: None,
             columns: [("value".to_owned(), Term::Value(Value::Binary(vec![id])))].into(),
         },
@@ -4349,9 +4347,8 @@ async fn a_maintenance_pass_tells_the_feeds_of_an_awake_fork_of_its_parents_eras
 #[tokio::test(flavor = "multi_thread")]
 async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both_record() {
     use rtdb_cell::agent::{mover::AdapterOrigin, residency::WakeKind};
-    use rtdb_typed_model::{
-        model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Evidence, Mutation, PutRow, Submit, Term},
-    };
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
+    use rtdb_typed_model::submit::{Evidence, Mutation, PutRow, Submit, Term};
     use rtdb_storage_encoding::coord::{DatabaseId, LogId};
     use rtdb_value::error::Kind;
 
@@ -4374,7 +4371,7 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
     let rows = [(1, "erased"), (2, "erased too"), (3, "kept")].into_iter().map(|(id, value)| Mutation::Put {
         table: table.clone(),
         row: PutRow {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] },
+            key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] },
             units: [unit(id)].into(), valid_from: None, valid_to: None, expires: None,
             columns: [("value".into(), Term::Value(Value::Utf8(value.into())))].into(),
         },

@@ -479,7 +479,8 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     use rtdb_frame_evidence::certificate::Selection;
     use rtdb_store::register::{Cell as CellId, Db, Pool};
     use rtdb_auth::policy_cache::PolicyCache;
-    use rtdb_typed_model::{model::{TableDef, TableName}, submit::{Mutation, PutRow, Submit}};
+    use rtdb_schema::model::{TableDef, TableName};
+    use rtdb_typed_model::submit::{Mutation, PutRow, Submit};
     use rtdb_storage_encoding::{coord::LogId};
     use rtdb_domain::{cell::CellRange};
 
@@ -532,7 +533,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
         table: table.clone(), columns: vec![], indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     })).await.unwrap().0.basis.position();
     let receipt = submit(2, Mutation::Put { table: table.clone(), row: PutRow {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"orders".to_vec(), suffix: b"one".to_vec() }, columns: Default::default(), units: Default::default(),
+        key: rtdb_schema::model::PrimaryKey { prefix: b"orders".to_vec(), suffix: b"one".to_vec() }, columns: Default::default(), units: Default::default(),
         valid_from: None, valid_to: None, expires: None,
     }}).await.unwrap().0;
     let through = receipt.basis.position();
@@ -1601,7 +1602,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
     use rtdb_history::attachment::placement::AttachmentGeneration;
     use rtdb_session::serving::Attachment;
     use crate::fixtures::hosted_cell::HostedCell;
-    use rtdb_typed_model::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
+    use rtdb_schema::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
     use rtdb_storage_encoding::coord::DatabaseId;
     use rtdb_value::timestamp::Timestamp;
     use uuid::Uuid;
@@ -1634,7 +1635,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
 
     fn row(id: &[u8], unit: &[u8]) -> Row {
         Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.to_vec() },
+            key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.to_vec() },
             units: [unit.to_vec()].into(),
             valid: ValidTime::ALWAYS,
             expires: None,

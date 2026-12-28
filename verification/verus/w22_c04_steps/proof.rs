@@ -24,9 +24,9 @@ pub mod comparison;
 #[path = "../../../rust/crates/storage-encoding/src/index_key/ordered.rs"]
 pub mod index_key;
 
-#[path = "../../../rust/crates/typed-model/src/seen.rs"]
+#[path = "../../../rust/crates/schema/src/seen.rs"]
 mod seen;
-#[path = "../../../rust/crates/typed-model/src/model/charge.rs"]
+#[path = "../../../rust/crates/schema/src/model/charge.rs"]
 mod charge;
 
 #[path = "../../../rust/crates/fold-persisted/src/history/schema_step.rs"]

@@ -556,9 +556,8 @@ async fn ticket_basis_is_immutable_and_update_ticket_redemption_is_effect_free()
 /// committed while the row was alive. The count that follows reads at the copy's commit.
 #[tokio::test]
 async fn flight_sql_counts_and_copies_no_row_whose_lifetime_ended() {
-    use rtdb_typed_model::{
-        model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Instant, Mutation, PutRow, Submit, Term},
-    };
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
+    use rtdb_typed_model::submit::{Instant, Mutation, PutRow, Submit, Term};
 
     let running = Running::start(None, parallel_transport()).await;
     let mut client = Client::connect(&running.server, None).await;
@@ -568,7 +567,7 @@ async fn flight_sql_counts_and_copies_no_row_whose_lifetime_ended() {
     let table = TableName::new("app", "sessions").unwrap();
     let expires = running.node.now().0 + 60_000_000;
     let put = |id: &[u8], n, expires: Option<i64>| Mutation::Put { table: table.clone(), row: PutRow {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: Default::default(),
+        key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: Default::default(),
         valid_from: None, valid_to: None, expires: expires.map(Instant::At),
         columns: [("n".to_owned(), Term::Value(Value::Int64(n)))].into(),
     } };
@@ -603,9 +602,8 @@ async fn flight_sql_counts_and_copies_no_row_whose_lifetime_ended() {
 
 #[tokio::test]
 async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on() {
-    use rtdb_typed_model::{
-        model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Mutation, PutRow, Submit, Term},
-    };
+    use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
+    use rtdb_typed_model::submit::{Mutation, PutRow, Submit, Term};
 
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
@@ -619,7 +617,7 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
         table: table.clone(), columns, indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     });
     let put = |id: &[u8], cells: &[(&str, Value)]| Mutation::Put { table: table.clone(), row: PutRow {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: Default::default(),
+        key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: Default::default(),
         valid_from: None, valid_to: None, expires: None,
         columns: cells.iter().map(|(name, value)| ((*name).to_owned(), Term::Value(value.clone()))).collect(),
     } };

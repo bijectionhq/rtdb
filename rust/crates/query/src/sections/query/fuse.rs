@@ -2,7 +2,7 @@
 mod fuse_w34_step;
 use rtdb_value::error::public;
 use rtdb_typed_model::{
-    filter::Predicate, model::{F64, Row, TableName},
+    filter::Predicate,
     query::{
         checked_fused_report_bytes, fuse::{fuse_step as step, invalid_fuse_legs, FuseCandidates, FuseKey, FuseLegs},
         Answer, ComponentRanks, FuseComponent, FuseRank, Projection, Query, RankedPage, RankedPageOrder, ReadFootprint,
@@ -10,6 +10,7 @@ use rtdb_typed_model::{
     },
     workspace,
 };
+use rtdb_schema::model::{F64, Row, TableName};
 
 use std::collections::BTreeMap;
 
@@ -88,7 +89,8 @@ pub(super) fn fused_side_bytes(footprints: &[ReadFootprint], served: &[Option<rt
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::{model::Value, query::{FuseComponent, FuseRank}};
+    use rtdb_schema::model::Value;
+    use rtdb_typed_model::query::{FuseComponent, FuseRank};
     use crate::sections::query::RankQuery;
     use rtdb_storage_encoding::coord::{Cut, TimedCut};
     use rtdb_value::timestamp::Timestamp;
@@ -139,8 +141,8 @@ mod tests {
 
     fn row(id: &str) -> Row {
         Row {
-            key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: id.as_bytes().to_vec() }, units: Default::default(),
-            valid: rtdb_typed_model::model::ValidTime { from: 0, to: None }, expires: None, columns: Default::default(),
+            key: rtdb_schema::model::PrimaryKey { prefix: b"one".to_vec(), suffix: id.as_bytes().to_vec() }, units: Default::default(),
+            valid: rtdb_schema::model::ValidTime { from: 0, to: None }, expires: None, columns: Default::default(),
         }
     }
 

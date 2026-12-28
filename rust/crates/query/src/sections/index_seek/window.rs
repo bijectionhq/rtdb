@@ -17,7 +17,7 @@ use rtdb_storage_encoding::index_key::{KeyRange, RangeCut, Scalar, append_scalar
 use rtdb_scalar::truth::Relation;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
-use {crate::sections::key_walk::holds as spans, rtdb_typed_model::key_span::bytes};
+use {crate::sections::key_walk::holds as spans, rtdb_storage_encoding::key_span::bytes};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_storage_encoding::index_key::{
     Key, below_successor, code, cuts_answer, extends, extension_is_not_before, has_successor, key, key_before, placed,
