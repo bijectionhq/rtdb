@@ -17,6 +17,30 @@ pub open spec fn target_format(cold: bool) -> DataFormat {
 }
 }
 
+/// Workload profile governing cold Parquet Row Group granularity for a table.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum ColdTableProfile {
+    /// Table declares secondary/accelerated indexes or serves selective point/range historical reads.
+    Indexed,
+    /// Append-heavy archive or time-series table optimized for analytical columnar scans.
+    Archive,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ColdTableProfile {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if self is Archive { archive } else { indexed },
+    ))]
+    pub(super) const fn rows(self, indexed: usize, archive: usize) -> usize {
+        match self {
+            Self::Indexed => indexed,
+            Self::Archive => archive,
+        }
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if small { 64usize } else { rows },
 ))]

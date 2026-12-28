@@ -8,7 +8,7 @@
 #[path = "cold_target.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cold_target;
-pub use cold_target::ColdTarget;
+pub use cold_target::{ColdTableProfile, ColdTarget};
 
 #[path = "cold_tier_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -52,15 +52,6 @@ pub const MAX_TARGET_COLD_FILE_BYTES: u64 = 256 * 1024 * 1024;
 /// Default maximum share of patched pages (25% = 2,500 bps) before `PageView` falls back to a full-file rewrite.
 pub const DEFAULT_MAX_PATCH_RATIO_BPS: u32 = rtdb_unit_store::page_view::DEFAULT_MAX_PATCH_RATIO_BPS;
 
-/// Workload profile governing cold Parquet Row Group granularity for a table.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ColdTableProfile {
-    /// Table declares secondary/accelerated indexes or serves selective point/range historical reads.
-    Indexed,
-    /// Append-heavy archive or time-series table optimized for analytical columnar scans.
-    Archive,
-}
-
 /// Policy governing cold Parquet promotion, file sizing, Row Group granularity, and `PageView` patching thresholds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ColdTierPolicy {
@@ -93,15 +84,9 @@ impl Default for ColdTierPolicy {
 impl ColdTarget {
     /// Cold Parquet write options matching this target's Row Group size (`16,384` indexed vs `65,536` archive).
     pub const fn parquet_write_options(&self) -> ParquetWriteOptions {
-        if self.row_group_rows == ARCHIVE_COLD_ROW_GROUP_ROWS {
-            ParquetWriteOptions::archive_cold()
-        } else if self.row_group_rows == INDEXED_COLD_ROW_GROUP_ROWS {
-            ParquetWriteOptions::indexed_cold()
-        } else {
-            ParquetWriteOptions {
-                max_row_group_rows: self.row_group_rows,
-                zstd_level: DEFAULT_ZSTD_LEVEL,
-            }
+        ParquetWriteOptions {
+            max_row_group_rows: self.row_group_rows,
+            zstd_level: DEFAULT_ZSTD_LEVEL,
         }
     }
 }
@@ -159,10 +144,7 @@ impl ColdTierPolicy {
 
     /// Cold Parquet Row Group size for `profile` (`16,384` indexed vs `65,536` archive by default).
     pub const fn row_group_rows(&self, profile: ColdTableProfile) -> usize {
-        match profile {
-            ColdTableProfile::Indexed => self.indexed_row_group_rows,
-            ColdTableProfile::Archive => self.archive_row_group_rows,
-        }
+        profile.rows(self.indexed_row_group_rows, self.archive_row_group_rows)
     }
 
     /// Selects the output format and page/Row-Group row count for one compaction target.
@@ -295,6 +277,22 @@ mod tests {
     use super::*;
 
     const DAY_MICROS: i64 = 86_400 * 1_000_000;
+
+    #[test]
+    fn writer_options_preserve_each_profiles_custom_group_size() {
+        let policy = ColdTierPolicy {
+            indexed_row_group_rows: 713,
+            archive_row_group_rows: 4099,
+            ..ColdTierPolicy::default()
+        };
+        for (profile, rows) in [(ColdTableProfile::Indexed, 713), (ColdTableProfile::Archive, 4099)] {
+            let target = ColdTarget::parquet(policy.row_group_rows(profile), false);
+            assert_eq!(target.parquet_write_options(), ParquetWriteOptions {
+                max_row_group_rows: rows,
+                zstd_level: DEFAULT_ZSTD_LEVEL,
+            });
+        }
+    }
 
     #[test]
     fn only_a_small_cold_group_overrides_the_configured_row_count() {

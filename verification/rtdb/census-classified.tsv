@@ -23752,10 +23752,8 @@ rust/crates/log/src/writer_seal.rs	opens_checkpoint	shell	rejects an absent seal
 rust/crates/maintenance/src/allocation.rs	put_fresh	shell	stores the scratch file under the unit name and describes it by the seal, the digest and the length that the store returned
 rust/crates/maintenance/src/compact/cold_tier.rs	cold_data_key	shell	wraps the canonical table data path in an object key
 rust/crates/maintenance/src/compact/cold_tier.rs	default	shell	assembles the published cold policy defaults
-rust/crates/maintenance/src/compact/cold_tier.rs	parquet_write_options	shell	maps canonical group sizes to the format presets and forwards custom sizes
 rust/crates/maintenance/src/compact/cold_tier.rs	partition_ceiling	shell	Passes the civil year and epoch day to cold_tier_step::ceiling_micros and wraps the returned microseconds in Timestamp.
 rust/crates/maintenance/src/compact/cold_tier.rs	publish_cold_manifest_offload	shell	offload_to_cold_manifest decides; then the manifest is put; open callees: offload_to_cold_manifest (catalog/src/trie_catalog.rs)
-rust/crates/maintenance/src/compact/cold_tier.rs	row_group_rows	shell	reads the configured size of the selected profile
 rust/crates/maintenance/src/compact/cold_tier.rs	select_offloadable_cold_runs	shell	collects archive_step eligible runs up to the cold_tier_step manifest bound
 rust/crates/maintenance/src/compact/cold_tier.rs	select_target	shell	Uses cold_eligible and cold_output to select ColdTarget::parquet or ColdTarget::arrow and samples the size override for the selected format.
 rust/crates/maintenance/src/compact/cold_tier.rs	select_target_for_trie	shell	maps the cold_tier_step level and date decisions to a file class and recency bound

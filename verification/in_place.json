@@ -71060,6 +71060,7 @@
         "rtdb_maintenance::carry_step::run_to_store": "rust/crates/maintenance/src/carry_step.rs",
         "rtdb_maintenance::compact::archive_step::archived": "rust/crates/maintenance/src/compact/archive_step.rs",
         "rtdb_maintenance::compact::archive_step::cold_eligible": "rust/crates/maintenance/src/compact/archive_step.rs",
+        "rtdb_maintenance::compact::cold_tier::cold_target::ColdTableProfile::rows": "rust/crates/maintenance/src/compact/cold_target.rs",
         "rtdb_maintenance::compact::cold_tier::cold_target::ColdTarget::arrow": "rust/crates/maintenance/src/compact/cold_target.rs",
         "rtdb_maintenance::compact::cold_tier::cold_target::ColdTarget::parquet": "rust/crates/maintenance/src/compact/cold_target.rs",
         "rtdb_maintenance::compact::cold_tier::cold_target::cold_rows": "rust/crates/maintenance/src/compact/cold_target.rs",
@@ -71413,6 +71414,12 @@
         "rtdb_maintenance::walk::walk_step::tag_answer": "rust/crates/maintenance/src/walk_step.rs"
       },
       "controls": {
+        "an_archive_uses_the_indexed_group_size": {
+          "function": "rtdb_maintenance::compact::cold_tier::cold_target::ColdTableProfile::rows",
+          "file": "rust/crates/maintenance/src/compact/cold_target.rs",
+          "find": "Self::Archive => archive,",
+          "replace": "Self::Archive => indexed,"
+        },
         "a_warm_target_uses_parquet": {
           "function": "rtdb_maintenance::compact::cold_tier::cold_target::ColdTarget::arrow",
           "file": "rust/crates/maintenance/src/compact/cold_target.rs",
