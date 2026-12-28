@@ -8,6 +8,20 @@ def boundFull (room : Nat) : Bool := decide (room = 0)
 theorem headroom_available (room : Nat) : boundFull room = false ↔ 0 < room := by
   simp [boundFull, Nat.pos_iff_ne_zero]
 
+/-- The crossing mutation is always disclosed, preceded only by a positive debit. -/
+def debitContributors (first : Int) : List Nat :=
+  if first > 0 then [0, 1] else [1]
+
+theorem contributor_membership (first : Int) (index : Nat) :
+    index ∈ debitContributors first ↔ index = 1 ∨ (index = 0 ∧ first > 0) := by
+  by_cases positive : first > 0 <;> simp [debitContributors, positive, or_comm]
+
+def priorMatches (images : Nat) : Bool := decide (images ≤ 1)
+
+theorem point_transition (images : Nat) :
+    priorMatches images = true ↔ images = 0 ∨ images = 1 := by
+  simp [priorMatches] <;> omega
+
 def pageLimit : Nat := 32
 
 /-- The fixture exercises an embedded zero between the tenant and its local key. -/

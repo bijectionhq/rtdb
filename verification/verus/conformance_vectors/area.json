@@ -26,7 +26,8 @@
     "proof::builders::fixture_micros": "rust/crates/conformance/src/vectors/builders.rs",
     "proof::builders::frame_selector": "rust/crates/conformance/src/vectors/builders.rs",
     "proof::builders::bound_full": "rust/crates/conformance/src/vectors/builders.rs",
-    "proof::builders::debit_contributors": "rust/crates/conformance/src/vectors/builders.rs"
+    "proof::builders::debit_contributors": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::prior_matches": "rust/crates/conformance/src/vectors/builders.rs"
   },
   "controls": {
     "vector_column": {
@@ -416,6 +417,23 @@
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
           "function": "debit_contributors",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_vectors_prior_matches": {
+      "defect": "Reports a replacement with a prior image as an entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "        1 => Some(1),",
+          "replace": "        1 => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "prior_matches",
           "category": "postcondition not satisfied"
         }
       ]

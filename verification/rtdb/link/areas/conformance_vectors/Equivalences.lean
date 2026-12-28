@@ -13,6 +13,14 @@ theorem link_bound_full_spec (room : Nat) :
     bound_full_spec room ↔ boundFull room = true := by
   simp [bound_full_spec, boundFull]
 
+theorem link_debit_contributors_spec (first : Int) :
+    debit_contributors_spec first = debitContributors first := by
+  by_cases positive : first > 0 <;> simp [debit_contributors_spec, debitContributors, positive]
+
+theorem link_prior_matches_spec (images : Nat) :
+    prior_matches_spec images ↔ priorMatches images = true := by
+  simp [prior_matches_spec, priorMatches]
+
 theorem link_page_limit_spec : page_limit_spec = pageLimit := by
   simp [page_limit_spec, pageLimit]
 
@@ -21,6 +29,10 @@ theorem link_home_spec : home_spec = home := by decide
 #print axioms link_keeps_erased_spec
 #print axioms link_bound_full_spec
 #print axioms RTDB.Serve.ConformanceVectors.headroom_available
+#print axioms link_debit_contributors_spec
+#print axioms link_prior_matches_spec
+#print axioms RTDB.Serve.ConformanceVectors.contributor_membership
+#print axioms RTDB.Serve.ConformanceVectors.point_transition
 #print axioms link_page_limit_spec
 #print axioms link_home_spec
 #print axioms RTDB.Serve.ConformanceVectors.retention_exact

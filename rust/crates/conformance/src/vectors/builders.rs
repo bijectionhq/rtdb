@@ -40,6 +40,16 @@ pub open spec fn bound_full_spec(room: u64) -> bool {
     room == 0
 }
 
+// lean-link: conformance_vectors = RTDB.Serve.ConformanceVectors.debitContributors
+pub open spec fn debit_contributors_spec(first: i64) -> Seq<u32> {
+    if first > 0 { seq![0u32, 1u32] } else { seq![1u32] }
+}
+
+// lean-link: conformance_vectors = RTDB.Serve.ConformanceVectors.priorMatches
+pub open spec fn prior_matches_spec(images: usize) -> bool {
+    images <= 1
+}
+
 pub open spec fn body_index(index: IndexDef) -> bool {
     index.name@ == "by_body"@ && match index.kind {
         IndexKind::Text { column, analyzer, filter_fields } =>
@@ -338,8 +348,21 @@ pub(super) fn bound_full(headroom: u64) -> bool {
 
 /// The second mutation crosses the bound. Only a positive first debit contributes with it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out@ == if first > 0 { seq![0u32, 1u32] } else { seq![1u32] },
+    ensures out@ == debit_contributors_spec(first),
 ))]
 pub(super) fn debit_contributors(first: i64) -> Vec<u32> {
     if first > 0 { vec![0, 1] } else { vec![1] }
+}
+
+/// A point transition has at most one matching prior image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.is_some() <==> prior_matches_spec(images),
+        out matches Some(count) ==> count == images,
+))]
+pub(super) fn prior_matches(images: usize) -> Option<u32> {
+    match images {
+        0 => Some(0),
+        1 => Some(1),
+        _ => None,
+    }
 }

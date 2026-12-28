@@ -26,5 +26,19 @@
     "find": "    room == 0",
     "replace": "    room <= 1",
     "theorem": "link_bound_full_spec"
+  },
+  {
+    "name": "zero_contributes",
+    "file": "rust/crates/conformance/src/vectors/builders.rs",
+    "find": "if first > 0 { seq![0u32, 1u32] }",
+    "replace": "if first >= 0 { seq![0u32, 1u32] }",
+    "theorem": "link_debit_contributors_spec"
+  },
+  {
+    "name": "accept_two_prior_images",
+    "file": "rust/crates/conformance/src/vectors/builders.rs",
+    "find": "    images <= 1",
+    "replace": "    images <= 2",
+    "theorem": "link_prior_matches_spec"
   }
 ]

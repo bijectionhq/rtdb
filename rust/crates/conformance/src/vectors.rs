@@ -700,7 +700,7 @@ impl Fixture {
                     },
                 }),
                 expected: Expected::ChangeImages(vec![Change {
-                    matched: Some(u32::try_from(before.len()).expect("one prior image at most")), place: HERE.to_vec(), id: vec![1],
+                    matched: Some(prior_matches(before.len()).expect("one prior image at most")), place: HERE.to_vec(), id: vec![1],
                     before, action,
                 }]),
             }

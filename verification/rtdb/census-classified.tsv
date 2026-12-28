@@ -9859,7 +9859,7 @@ rust/crates/conformance/src/vectors.rs	bound_exact_after_reclaim	shell	Supplies 
 rust/crates/conformance/src/vectors.rs	bound_prefixes	shell	Builds two prefix examples using bound_full and debit_contributors for their disclosure.
 rust/crates/conformance/src/vectors.rs	bounded_request	shell	Packages schema and write batches with the supplied body and time and fixed retry ids.
 rust/crates/conformance/src/vectors.rs	cells	shell	Collects the supplied named values into one expected row.
-rust/crates/conformance/src/vectors.rs	change_transition	shell	Supplies explicit before and after images and copies the before count into the transition.
+rust/crates/conformance/src/vectors.rs	change_transition	shell	Supplies point edits with explicit before and after images and uses prior_matches for the transition count.
 rust/crates/conformance/src/vectors.rs	closed_delete	shell	Supplies the closed unit, absent reads and refusal examples.
 rust/crates/conformance/src/vectors.rs	complete_summary_witnesses	shell	Supplies count and group witnesses with fixed redemption steps.
 rust/crates/conformance/src/vectors.rs	count_contributor_redemption	shell	Supplies the recorded query, projection, cut and expected page.
