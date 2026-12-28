@@ -46,7 +46,7 @@ impl ConfirmedHead {
     pub(crate) fn require_keyed_history(&self) -> Result<()> {
         let (placed, signed) = self.0.keyed_history();
         if !crate::handle_step::keyed_history(placed, signed) {
-            return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Keyed Changes requires complete signed receipt history"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::INCOMPLETE, "Keyed Changes requires complete signed receipt history"));
         }
         Ok(())
     }

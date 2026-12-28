@@ -19,6 +19,7 @@ pub const CORRUPT_DATA_FILE: rtdb_format::errors::Damage = rtdb_format::errors::
 /// lie. Our writers have cleared their pages since. A merge and an erase read such a page, and what they write is clear.
 pub const UNCLEARED_PAGE: rtdb_format::errors::Damage = rtdb_format::errors::Damage::of("rtdb.query/uncleared-page");
 pub const CORRUPT_PAGE: Code = public::CORRUPT_OBJECT.named("rtdb.catalog/corrupt-page");
+pub const INCOMPLETE: Code = Code::new("rtdb.shard/incomplete", Kind::Busy(BusyKind::Busy));
 pub const CROSS_SHARD: Code = Code::new("rtdb.shard/cross-shard", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const CUT_REGRESSED: Code = Code::new("rtdb.census/cut-regressed", Kind::Fault(FaultKind::Internal));
 pub const CUT_RETIRED: Code = public::CUT_RETIRED.named(rtdb_value::error::CUT_RETIRED);

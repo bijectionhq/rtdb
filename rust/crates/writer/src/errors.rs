@@ -84,7 +84,6 @@ pub const FRAME_UNAVAILABLE: Code = public::INCOMPLETE_HISTORY.named("rtdb.adapt
 pub const FRESH_UNCOMMITTED: Code = Code::new("rtdb/fresh-uncommitted", Kind::Busy(BusyKind::Busy));
 pub const FRESH_UNPROBED: Code = Code::new("rtdb/fresh-unprobed", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const GENESIS_MISSING: Code = Code::new("rtdb/genesis-missing", Kind::Fault(FaultKind::Internal));
-pub const INCOMPLETE: Code = Code::new("rtdb.shard/incomplete", Kind::Busy(BusyKind::Busy));
 pub const LOG_FLUSH_PRESSURE: Code = public::FLUSH_PRESSURE.named("rtdb/log-flush-pressure");
 pub const MISSING_RECEIPT: Code = Code::new("rtdb/missing-receipt", Kind::Fault(FaultKind::Internal));
 pub const NO_ROOT: Code = Code::new("rtdb/no-root", Kind::NotFound(NotFoundKind::NotFound));

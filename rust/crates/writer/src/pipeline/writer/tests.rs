@@ -266,8 +266,8 @@ async fn a_submission_deferred_again_and_again_ends_with_its_deferral_at_the_reo
     assert_eq!(ended.code, rtdb_tx_contract::errors::RESERVATION_DEFERRED);
     assert_eq!(reordering.deadline, Some(deadline));
     assert!(handle.monotonic.now() >= deadline);
-    let other = Anomaly::from_code(crate::errors::INCOMPLETE, "not a refusal to wait on");
-    assert_eq!(handle.reorder(&mut Reordering::new(None), &mut applied, other).await.unwrap_err().code, crate::errors::INCOMPLETE);
+    let other = Anomaly::from_code(rtdb_fold_persisted::errors::INCOMPLETE, "not a refusal to wait on");
+    assert_eq!(handle.reorder(&mut Reordering::new(None), &mut applied, other).await.unwrap_err().code, rtdb_fold_persisted::errors::INCOMPLETE);
 }
 
 #[tokio::test]

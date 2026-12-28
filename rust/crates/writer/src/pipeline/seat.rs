@@ -728,7 +728,7 @@ impl SeatLifecycle<'_> {
         &mut self, log: DatabaseLog, head: Versioned<Head>, read: TerminalRead,
     ) -> Result<()> {
         let database = &mut *self.database;
-        let incomplete = || Anomaly::from_code(crate::errors::INCOMPLETE, "The ended member has no settled readable suffix");
+        let incomplete = || Anomaly::from_code(rtdb_fold_persisted::errors::INCOMPLETE, "The ended member has no settled readable suffix");
         let (image, suffix) = match database.options.parent_roots.image_of_head(&log.db, &head).await? {
             Some(image) => (image, None),
             None => {

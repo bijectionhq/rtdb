@@ -2282,7 +2282,7 @@ async fn at_one_shard_a_pin_holds_one_snapshot_across_writes_and_a_flush_and_a_f
     assert_eq!(held.cut().basis.position(), at.0, "both phases read the head the pin opened on");
     assert!(writer.head().cut().basis.position() > at.0);
     let error = writer.pin_read(rtdb_storage_encoding::coord::Version(at.0 + 1_000)).err().unwrap();
-    assert_eq!(error.code, crate::errors::INCOMPLETE);
+    assert_eq!(error.code, rtdb_fold_persisted::errors::INCOMPLETE);
 }
 
 #[tokio::test]

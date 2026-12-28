@@ -44,7 +44,7 @@ pub const UNAVAILABLE: Code = Code::new(
 
 /// A family read could not obtain the current cut of a member.
 pub fn incomplete_family_member(message: &'static str) -> Anomaly {
-    Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, message)
+    Anomaly::from_code(rtdb_fold_persisted::errors::INCOMPLETE, message)
 }
 
 /// The requested cut still needs a verifying certificate.

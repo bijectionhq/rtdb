@@ -365,7 +365,7 @@ fn group_keyed_receipts(
         }
         scratch.charge((384 + size_of::<KeyedOwnerReceipt>() + size_of::<EventPosition>()) as u64)?;
         if !addressed.insert(position) {
-            return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The certified owner window repeats a keyed receipt"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::INCOMPLETE, "The certified owner window repeats a keyed receipt"));
         }
         by_row.entry(iid).or_default().insert(position);
     }
@@ -753,7 +753,7 @@ pub async fn read_adapter_keyed_changes(
     keyed: &KeyedSelection,
 ) -> Result<AdapterChanges> {
     if head.state().meta.placed() {
-        return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Keyed Changes requires certified historical owner coverage"));
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::INCOMPLETE, "Keyed Changes requires certified historical owner coverage"));
     }
     let (head, _rows) = head.telling(storage, |table| *table == request.table, request.start().first()).await?;
     let head = &*head;
@@ -1208,7 +1208,7 @@ fn passes_over_row(
     row: &RowAddress, at: Version, key: [u8; 32], request: &AdapterChangesRequest, touches: &[AdapterTouch],
     cells: Option<rtdb_domain::cell::CellRange>,
 ) -> bool {
-    row.table != request.table || row.owner != rtdb_writer::cut_evidence::HOME_OWNER || !request.retains_event(at.0, key)
+    row.table != request.table || row.owner != rtdb_storage_encoding::coord::HOME_OWNER || !request.retains_event(at.0, key)
         || cells.is_some_and(|cells| !cells.contains(row.cell))
         || !request.scope.access().is_allowed()
         || touches.binary_search_by_key(&(at.0, key), |touch| (touch.at, touch.event_key)).is_ok()
@@ -1402,7 +1402,7 @@ impl TouchWindow<'_> {
         }
         let ends = self.cells.map(|cells| [possible.start(), possible.end()].map(|iid| cells.contains(rtdb_domain::cell::Cell::At(iid.cell()))));
         if erase_step::passes_owner(ends.map(|[first, last]| (first, last)), !erases.is_empty()) {
-            return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "An erased range has no retained key within the certified owner scope"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::INCOMPLETE, "An erased range has no retained key within the certified owner scope"));
         }
         Ok(erases)
     }

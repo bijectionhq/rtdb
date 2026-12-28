@@ -881,7 +881,7 @@ impl WriterCore {
         let head = self.applied_head()?;
         let cut = head.meta.head();
         if pipeline_step::pin_read_incomplete(cut.basis.position(), at.0) {
-            return Err(Anomaly::from_code(crate::errors::INCOMPLETE, "The writer has not applied the version a pin names")
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::INCOMPLETE, "The writer has not applied the version a pin names")
                 .with_context("version", at.0.into()));
         }
         let time = if cut.basis.position() == at.0 { cut.system_time } else { Timestamp::MIN };
