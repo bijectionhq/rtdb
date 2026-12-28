@@ -440,6 +440,7 @@
 -- The mount refuses active retention, legal holds and reported soft deletion.
 -- An Azure container must report its versioning state and explicitly exclude immutability and legal holds.
 -- Only the node opens the separate retirement handle.
+-- The two cloud handles share the same bucket probe, credential source and granted transport.
 -- Retirement requires the same provider namespace and the entire configured storage root.
 -- The register mount determines that root for durable retirement, and the lease mount determines it for leases.
 -- Each request obtains its bearer access token from the configured absolute file and refuses unreadable, malformed or oversized credentials.

@@ -1,7 +1,7 @@
 {
   "summary": "Copy publication, credential lifetimes, routed origins, successor replacement and peer framing.",
   "caller_sources": [
-    "rust/crates/s3/src/aws_credentials/mod.rs",
+    "rust/crates/deploy/src/providers/object_token.rs",
     "rust/crates/grpc/src/origin.rs",
     "rust/crates/keys/src/keyrings/keyring/rotation.rs",
     "rust/crates/tx/src/transact/peer.rs"

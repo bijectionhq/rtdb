@@ -57,6 +57,10 @@ The native leaf binds a `ForkReply` to the namespace, qualified key, operation a
 Decorators forward that reply unchanged.
 The mounted `ForkSpace` opens it against the original request before issuing a transfer receipt or using Logkeeper's cancellation rules.
 The leaf remains responsible for attributing provider metadata to the creating operation and verifying bytes under the observed tag.
+A cloud mount probes one bucket and binds both normal access and any node retirement authority to that result.
+`bijection-object-store` owns the provider byte and version operations.
+Deployment supplies the bearer file and pinned origin for Azure and GCS.
+`rtdb-s3` supplies lifecycle admission, strong preconditions and owner-constrained issuer reads with the process AWS grant.
 S3, Azure and GCS rely on single-use operation identifiers, filesystem storage on the stage generation, and memory on its stored creator token.
 A reply for another handle cannot supply a fence, a successful transfer or even a negative observation for this one.
 `rtdb-read-tiers` owns the sealed-byte disk cache and peer read tiers with no keys or plaintext; `rtdb-scratch` owns always-sealed local spill storage.

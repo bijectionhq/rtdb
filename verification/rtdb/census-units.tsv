@@ -10,7 +10,6 @@ rust/crates/adapter-services	kernel	3655	624	35	101	0	0	24	1473	1203	195	33.67	6
 rust/crates/arrow-ipc	trusted	1214	0	0	0	977	0	0	0	190	47	0.00	0	0.00	0
 rust/crates/auth	kernel	430	58	0	25	0	2	4	190	128	23	29.75	58	20.79	0
 rust/crates/aws-dr	kernel	32	14	0	2	0	6	0	2	8	0	66.67	14	58.33	0
-rust/crates/azure	out-of-scope	11	0	0	0	0	0	0	0	11	0	-	0	-	0
 rust/crates/blob	kernel+out-of-scope	940	206	0	62	0	0	4	410	206	52	39.30	206	30.21	0
 rust/crates/budget	kernel	599	156	11	113	0	8	0	184	104	23	59.32	167	35.38	8
 rust/crates/buggify	kernel	3	0	0	0	0	0	0	2	1	0	0.00	0	0.00	0
@@ -53,7 +52,6 @@ rust/crates/format	kernel	3335	841	99	179	0	0	0	1340	755	121	45.51	940	38.23	0
 rust/crates/format-keys	kernel	348	115	6	38	0	0	0	117	50	22	57.61	121	43.84	0
 rust/crates/frame-evidence	kernel	583	260	4	18	0	15	0	133	116	37	65.58	257	59.77	0
 rust/crates/gc	kernel	339	196	22	10	0	1	0	23	51	36	90.48	217	86.11	0
-rust/crates/gcs	out-of-scope	7	0	0	0	0	0	0	0	7	0	-	0	-	0
 rust/crates/geometry	kernel	2101	691	24	38	0	179	0	762	295	112	44.45	706	41.68	0
 rust/crates/grpc	kernel	365	86	1	27	0	0	15	110	107	19	47.70	87	36.40	0
 rust/crates/grpc-flight	kernel	132	24	0	7	0	15	0	42	42	2	35.23	24	27.27	0

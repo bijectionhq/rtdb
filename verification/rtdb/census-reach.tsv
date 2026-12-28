@@ -10,7 +10,6 @@ rust/crates/adapter-services/src/lib.rs	rust/crates/adapter-services	kernel	reac
 rust/crates/adapter-services/src/protocol	rust/crates/adapter-services	kernel	reachable	rtdb.data.v1, cell.v1, operator.v1, maintenance.v1	28	7382	6256	98	112	rust/crates/host/src/runtime.rs:342-344; host/src/control.rs
 rust/crates/adapter-services/src/verbs	rust/crates/adapter-services	kernel	reachable	rtdb.data.v1, cell.v1, operator.v1, maintenance.v1	4	2898	2644	100	0	rust/crates/host/src/runtime.rs:342-344; host/src/control.rs
 rust/crates/auth/	rust/crates/auth	kernel	reachable	writer, recovery, reads and background jobs	6	2585	2188	88	111	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
-rust/crates/azure/	rust/crates/azure	out-of-scope	closed	other clouds	4	1936	1754	-	-	built only for CloudObjects::Azure and Gcs (deploy/src/providers.rs:508, :517); aws/terraform/rtdb-cell/main.tf:50 states s3
 rust/crates/blob/	rust/crates/blob	kernel	reachable	writer, recovery, reads and background jobs	19	5240	4264	96	131	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/blob/src/consulted.rs	rust/crates/blob	out-of-scope	test	test feature	1	248	215	-	-	compiled only under a test feature: rust/crates/blob/src/lib.rs:5; no production root enables one (dev/architecture/README.md, Roots)
 rust/crates/budget/	rust/crates/budget	kernel	reachable	writer, recovery, reads and background jobs	11	2416	1907	92	112	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
@@ -102,7 +101,6 @@ rust/crates/flight-sql/	rust/crates/flight-sql	kernel	sql	Flight SQL	15	4165	377
 rust/crates/fold-core/	rust/crates/fold-core	kernel	reachable	writer, recovery, reads and background jobs	27	3346	2552	86	119	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/fold-persisted/	rust/crates/fold-persisted	kernel	reachable	writer, recovery, reads and background jobs	159	44712	36620	89	2625	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/format/	rust/crates/format	kernel	reachable	writer, recovery, reads and background jobs	87	29646	25603	85	2400	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
-rust/crates/gcs/	rust/crates/gcs	out-of-scope	closed	other clouds	3	1829	1653	-	-	built only for CloudObjects::Azure and Gcs (deploy/src/providers.rs:508, :517); aws/terraform/rtdb-cell/main.tf:50 states s3
 rust/crates/geometry/src/affine.rs	rust/crates/geometry	kernel	reachable	typed spatial reads	1	120	113	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
 rust/crates/geometry/src/arcs	rust/crates/geometry	kernel	reachable	typed spatial reads	1	1796	1492	99	13	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
 rust/crates/geometry/src/binding.rs	rust/crates/geometry	kernel	reachable	typed spatial reads	1	432	405	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it

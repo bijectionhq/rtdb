@@ -29,6 +29,7 @@ use standing_step::{Phase, hand_off_at, next_change, phase};
 mod evidence;
 mod head_look;
 mod key_home;
+mod cloud;
 mod object_token;
 mod keepers;
 mod recovery;
@@ -528,48 +529,26 @@ async fn cloud_objects(
     objects: &CloudObjects, root: &rtdb_blob::StorageRoot, effects: &Effects, aws: &Aws, with_retirement: bool,
 ) -> Result<OpenedObjects> {
     let io = rtdb_blob::IoRegion::new(Arc::clone(effects.monotonic()));
-    let wall = Arc::clone(effects.wall());
-    match objects {
+    let provider = match objects {
         CloudObjects::S3(location) => {
             let scope = aws.scope(AwsService::S3 { bucket: &location.bucket }, aws.region()?)?;
             let mut config = rtdb_s3::S3Config::new(location.bucket.clone());
             config.prefix = location.prefix.clone();
-            config.region = Some(scope.region().to_owned());
-            let creds: Arc<dyn rtdb_s3::credential_port::S3CredentialPort> =
-                Arc::new(rtdb_s3::aws_credentials::AwsBoundCredentials::from_provider(scope.credentials().clone(), wall));
-            let http = scope.http().clone();
-            let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), Arc::clone(effects.entropy()), root).await?;
-            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, Arc::clone(effects.entropy()), root).await?)) } else { None };
-            Ok(OpenedObjects { opened, retirement })
+            rtdb_s3::open::probe(&config, &scope, io, effects.entropy().clone()).await?
         }
         CloudObjects::Azure { storage_account, container, prefix, token_file, ca_certificate } => {
-            let mut config = rtdb_azure::AzureConfig::new(storage_account, container);
-            config.prefix = prefix.clone();
-            let http = object_http(config.endpoint()?.as_str(), ca_certificate, effects)?;
-            let creds: Arc<dyn rtdb_azure::credential_port::AzureCredentialPort> = Arc::new(object_token::ObjectToken::new(token_file.clone(), Arc::clone(&wall)));
-            let ports = rtdb_azure::AzurePorts { wall, entropy: Arc::clone(effects.entropy()) };
-            let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), ports.clone(), root).await?;
-            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, ports, root).await?)) } else { None };
-            Ok(OpenedObjects { opened, retirement })
+            let origin = format!("https://{storage_account}.blob.core.windows.net");
+            let grant = cloud::Grant::bind(&origin, ca_certificate, token_file, effects)?;
+            cloud::azure(grant, storage_account, container, prefix.as_deref(), io, effects).await?
         }
         CloudObjects::Gcs { project_id, bucket, prefix, token_file, ca_certificate } => {
-            let mut config = rtdb_gcs::GcsConfig::new(project_id, bucket);
-            config.prefix = prefix.clone();
-            let http = object_http(config.endpoint()?.as_str(), ca_certificate, effects)?;
-            let creds: Arc<dyn rtdb_gcs::credential_port::GcsCredentialPort> = Arc::new(object_token::ObjectToken::new(token_file.clone(), Arc::clone(&wall)));
-            let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), Arc::clone(effects.entropy()), root).await?;
-            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, Arc::clone(effects.entropy()), root).await?)) } else { None };
-            Ok(OpenedObjects { opened, retirement })
+            let grant = cloud::Grant::bind("https://storage.googleapis.com", ca_certificate, token_file, effects)?;
+            cloud::gcs(grant, project_id, bucket, prefix.as_deref(), None, io, effects).await?
         }
-    }
-}
-
-fn object_http(url: &str, ca: &str, effects: &Effects) -> Result<rtdb_outbound::HttpClient<rtdb_outbound::Infrastructure>> {
-    use rtdb_outbound::{InfrastructureEndpoint, Infrastructure, TrustAnchors, HttpClient};
-    let network = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));
-    let endpoint = InfrastructureEndpoint::new(url, Some(TrustAnchors::from_pem(ca.as_bytes())?))?;
-    let grant = Infrastructure::new(network, vec![endpoint], None)?;
-    Ok(HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(128 << 20)))
+    };
+    let opened = provider.clone().open(root)?;
+    let retirement = if with_retirement { Some(Arc::new(provider.retirement(root)?)) } else { None };
+    Ok(OpenedObjects { opened, retirement })
 }
 
 /// The client-facing TLS configuration: the cell's public certificate, never the node identity.

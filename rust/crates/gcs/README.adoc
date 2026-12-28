@@ -1,9 +1,0 @@
-= RTDB Google Cloud Storage
-
-The process grants a storage origin and supplies a rotating bearer credential.
-The mount probes the bucket's location, versioning and object retention.
-The credential supplies the billing project for requester-pays requests, including metadata and retirement.
-The mount refuses retention policies, default event holds and active soft deletion.
-Retirement lists and deletes exact generations even when versioning has been disabled.
-The shared GCS driver owns byte requests, generation preconditions, listings and multipart publication.
-RTDB supplies the deployment prefix, storage root and upload receipts.

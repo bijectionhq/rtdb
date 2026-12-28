@@ -30,11 +30,10 @@ rtdb-value.workspace = true
 serde.workspace = true
 url.workspace = true
 async-trait.workspace = true
-aws-credential-types = "=1.4.0"
 aws-sdk-s3.workspace = true
-zeroize = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]
+aws-credential-types = "=1.4.0"
 rtdb-s3 = { path = ".", features = ["provider"] }
 bytes.workspace = true
 tokio.workspace = true

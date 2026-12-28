@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/s3/src/aws_credentials/source_step.rs"]
-mod source_step;
 #[path = "../../../rust/crates/query/src/sections/read/operator_cases_step.rs"]
 mod operator_cases_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs"]

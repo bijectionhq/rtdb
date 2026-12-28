@@ -29078,9 +29078,6 @@ rust/crates/s3/src/acts.rs	get_bucket_replication	shell	starts the one SDK reque
 rust/crates/s3/src/acts.rs	get_object	shell	starts the one SDK request of its name
 rust/crates/s3/src/acts.rs	get_object_lock_configuration	shell	starts the one SDK request of its name
 rust/crates/s3/src/acts.rs	head_bucket	shell	starts the one SDK request of its name
-rust/crates/s3/src/aws_credentials/mod.rs	credential	shell	Fetches credentials from the bound provider through the refresh monitor and passes the expiry and lifetime to provider_issue.
-rust/crates/s3/src/aws_credentials/mod.rs	credential_pair	shell	Converts the issued expiry to wall time and assembles the S3 credential and lifetime.
-rust/crates/s3/src/credential_port.rs	fmt	shell	writes the key id and the expiry, hides the secret and says only whether a session token is held
 rust/crates/s3/src/lib.rs	new	shell	Binds the bucket to the default S3 addressing mode.
 rust/crates/s3/src/lib.rs	open	shell	Probes the configured provider and opens its storage handles under the supplied root.
 rust/crates/s3/src/lib.rs	open_retirement	shell	Probes the configured provider and requests its retirement handle under the supplied root.

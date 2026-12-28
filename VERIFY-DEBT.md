@@ -12807,3 +12807,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Verify the manual lockfile changes and the keys AWS, host, simulation, test-support and Verus feature closures after the Logkeeper pin is settled.
   Run the crate-graph quarantine cases and targeted custody, pool rotation, repair counters, lineage loss, regional recovery, IAM context, injected KMS, snapshot and erasure tests.
   Recheck the affected proof mounts and refresh the source census.
+
+- [ ] Wave 38 lane 5, cloud objects (implementation only).
+  Verify the hand-edited workspace lock and provider feature combinations, including blob without cloud features, S3 with and without provider support, and deployment.
+  Run the targeted S3 session, lifecycle, strong ETag and issuer tests, deployment bearer rotation, billing, holds and inventory tests, and blob staging and exact-version retirement cases.
+  Recheck the SDK refresh and expiry behavior with temporary credentials and requalify the shared node and reader mounts against S3, GCS and Azure.
+  Reconcile the affected verification census and caller paths, then replay credential_life, w26_c15_steps, w27_c15_steps, w47_a04_steps and the blob version controls.

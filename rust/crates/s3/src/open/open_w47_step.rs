@@ -32,13 +32,6 @@ pub(super) open spec fn single_tag(tag: Seq<u8>) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out as int == if micros < 0 { 0int } else { micros as int },
-))]
-pub(super) fn expiry_micros(micros: i64) -> u64 {
-    if micros < 0 { 0 } else { micros as u64 }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> https && host && !username && !password && !query && !fragment,
 ))]
 pub(super) fn valid_endpoint(

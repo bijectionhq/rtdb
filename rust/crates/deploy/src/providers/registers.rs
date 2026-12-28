@@ -148,12 +148,9 @@ async fn controls(
     location: &RegistersBucket, effects: &Effects, scope: &AwsScope, endpoint: Option<&str>,
 ) -> Result<rtdb_blob::RegisterSpace> {
     let mut cfg = rtdb_s3::S3Config::new(location.bucket.clone());
-    cfg.region = Some(scope.region().to_owned());
     cfg.endpoint = endpoint.map(str::to_owned);
-    let creds = Arc::new(rtdb_s3::aws_credentials::AwsBoundCredentials::from_provider(
-        scope.credentials().clone(), Arc::clone(effects.wall()),
-    ));
-    let opened = cfg.open(scope.http().clone(), creds, rtdb_blob::IoRegion::new(Arc::clone(effects.monotonic())), Arc::clone(effects.entropy()), &StorageRoot::root()).await?;
+    let io = rtdb_blob::IoRegion::new(Arc::clone(effects.monotonic()));
+    let opened = rtdb_s3::open::probe(&cfg, scope, io, Arc::clone(effects.entropy())).await?.open(&StorageRoot::root())?;
     Ok(opened.registers)
 }
 

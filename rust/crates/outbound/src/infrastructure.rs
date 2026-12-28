@@ -38,6 +38,11 @@ impl InfrastructureEndpoint {
         };
         Ok(Self { origin, security })
     }
+
+    /// One pinned pool for a foundation driver that never changes origin.
+    pub fn bind(&self, network: Arc<dyn Network>) -> Result<bijection_outbound::HttpClient> {
+        crate::http_client::pool(network, &self.origin, &self.security, configured(self.origin.host()))
+    }
 }
 
 /// An operating environment's instance-metadata service.
@@ -86,8 +91,7 @@ impl Infrastructure {
             }
         }
         let endpoints = endpoints.into_iter().map(|endpoint| {
-            let client = crate::http_client::pool(network.clone(), &endpoint.origin, &endpoint.security,
-                configured(endpoint.origin.host()))?;
+            let client = endpoint.bind(network.clone())?;
             Ok((endpoint.origin, client))
         }).collect::<Result<Vec<_>>>()?;
         Ok(Self { network, endpoints: endpoints.into(), metadata })

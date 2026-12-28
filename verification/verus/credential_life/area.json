@@ -2,7 +2,7 @@
   "summary": "How long a storage credential is used. Neither the cache nor the way out of a failed refresh gives a credential that is over, an old one stands in only where the source was out of reach and the credential states its end, and a file gives only a live one. Premises: Kind::Unavailable names a source that gave no answer, and the clock is the host's.",
   "caller_sources": [
     "rust/crates/outbound/src/refresh.rs",
-    "rust/crates/s3/src/aws_credentials/mod.rs"
+    "rust/crates/deploy/src/providers/object_token.rs"
   ],
   "flags": [
     "--no-external-by-default",

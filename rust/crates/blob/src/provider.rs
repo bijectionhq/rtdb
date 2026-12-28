@@ -84,14 +84,6 @@ pub(crate) fn children<'a>(
     Ok(ChildPage::from_provider_entries(entries, prefix, None, &dir, limit, tail, false))
 }
 
-/// An operation borrows the current credential. The grant and its connection pool
-/// live on the opener, so refreshing a token never widens the authorized origins.
-#[async_trait]
-pub trait Driver: Send + Sync {
-    fn check_precondition(&self, _tag: &Tag) -> Result<()> { Ok(()) }
-    async fn objects(&self) -> Result<Arc<dyn ObjectStore>>;
-}
-
 const UPLOAD: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/object-upload/v1\0");
 
 const FORK: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/object-fork/v1\0");
@@ -108,36 +100,29 @@ mod versions {
 
 #[derive(Clone)]
 pub enum Storage {
-    Unversioned(Arc<dyn Driver>),
-    /// Versioning is disabled, but older generations can still survive.
-    #[cfg(feature = "gcs")]
-    Generations(Arc<dyn versions::VersionDriver>),
+    Unversioned(Arc<dyn ObjectStore>),
     #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
-    Versioned {
-        driver: Arc<dyn versions::VersionDriver>,
-        namespace: rtdb_storage_encoding::position::ObjectNamespace,
-    },
+    Cloud(versions::Source, versions::History),
 }
 
 impl Storage {
-    #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
-    fn retirement_versions(&self) -> Option<&Arc<dyn versions::VersionDriver>> {
+    async fn objects(&self) -> Result<Arc<dyn ObjectStore>> {
         match self {
-            Self::Unversioned(_) => None,
-            #[cfg(feature = "gcs")]
-            Self::Generations(driver) => Some(driver),
-            Self::Versioned { driver, .. } => Some(driver),
+            Self::Unversioned(store) => Ok(store.clone()),
+            #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
+            Self::Cloud(source, _) => {
+                let objects = source.current().await?;
+                Ok(objects)
+            }
         }
     }
 
-    fn driver(&self) -> &dyn Driver {
-        match self {
-            Self::Unversioned(driver) => driver.as_ref(),
-            #[cfg(feature = "gcs")]
-            Self::Generations(driver) => driver.as_ref(),
-            #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
-            Self::Versioned { driver, .. } => driver.as_ref(),
+    fn check_precondition(&self, _tag: &Tag) -> Result<()> {
+        #[cfg(feature = "s3")]
+        if let Self::Cloud(versions::Source::S3 { precondition, .. }, _) = self {
+            return precondition(_tag);
         }
+        Ok(())
     }
 }
 
@@ -184,12 +169,15 @@ impl Provider {
     pub fn open(self: Arc<Self>, root: &StorageRoot) -> Result<OpenedProvider> {
         let versioning = match &self.storage {
             Storage::Unversioned(_) => crate::Versioning::Unversioned { observed: format!("{}:unversioned", self.provider) },
-            #[cfg(feature = "gcs")]
-            Storage::Generations(_) => crate::Versioning::Unversioned { observed: format!("{}:versioning-disabled", self.provider) },
             #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
-            Storage::Versioned { driver, namespace } => crate::Versioning::Versioned(Arc::new(versions::Inventory {
-                provider: self.clone(), driver: driver.clone(), namespace: namespace.clone(), root: root.clone(),
-            })),
+            Storage::Cloud(source, history) => match history {
+                versions::History::Current => crate::Versioning::Unversioned { observed: format!("{}:unversioned", self.provider) },
+                #[cfg(feature = "gcs")]
+                versions::History::Generations => crate::Versioning::Unversioned { observed: "gcs:versioning-disabled".into() },
+                versions::History::Versions(namespace) => crate::Versioning::Versioned(Arc::new(versions::Inventory {
+                    provider: self.clone(), source: source.clone(), namespace: namespace.clone(), root: root.clone(),
+                })),
+            },
         };
         let profile = ProviderProfile {
             namespace: self.namespace.clone(),
@@ -217,7 +205,7 @@ impl Provider {
         Fut: Future<Output = Result<T>> + Send + 'static,
     {
         let storage = self.storage.clone();
-        self.io.run_async_sized(ctx, cost, async move { work(storage.driver().objects().await?).await }).await
+        self.io.run_async_sized(ctx, cost, async move { work(storage.objects().await?).await }).await
     }
 
     async fn inventory(&self, prefix: Option<&ObjectKey>, ctx: &ReadContext) -> Result<Vec<ObjectKey>> {
@@ -308,7 +296,7 @@ impl BlobStore for Provider {
     }
 
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
-        self.storage.driver().check_precondition(tag)?;
+        self.storage.check_precondition(tag)?;
         let key = self.physical(key)?;
         let tag = tag.clone();
         self.run(&ReadContext::foreground(), bytes.len() as u64, move |store| async move {
@@ -317,7 +305,7 @@ impl BlobStore for Provider {
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
-        self.storage.driver().check_precondition(tag)?;
+        self.storage.check_precondition(tag)?;
         let key = self.physical(key)?;
         let tag = tag.clone();
         self.run(&ReadContext::foreground(), 0, move |store| async move {
@@ -344,7 +332,7 @@ impl BlobStore for Provider {
     }
 
     async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> Result<TaggedObject> {
-        self.storage.driver().check_precondition(known)?;
+        self.storage.check_precondition(known)?;
         let key = self.physical(key)?;
         let known = known.clone();
         self.run(ctx, 0, move |store| async move {
@@ -505,9 +493,11 @@ impl BlobRetirement for Provider {
         let key = self.physical(key)?;
         let ctx = ReadContext::foreground();
         #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
-        if let Some(driver) = self.storage.retirement_versions() {
-            let driver = driver.clone();
-            return self.io.run_async(&ctx, async move { versions::erase(driver.as_ref(), key.as_str()).await }).await;
+        if let Storage::Cloud(source, history) = &self.storage
+            && !matches!(history, versions::History::Current)
+        {
+            let source = source.clone();
+            return self.io.run_async(&ctx, async move { versions::erase(&source, key.as_str()).await }).await;
         }
         self.run(&ctx, 0, move |store| async move {
             let name = key.as_str();
@@ -530,13 +520,6 @@ impl BlobRetirement for Provider {
 mod tests {
     use super::*;
     use bijection_object_store::ObjectOperation;
-
-    struct TestDriver(Arc<bijection_object_store::Memory>);
-
-    #[async_trait]
-    impl Driver for TestDriver {
-        async fn objects(&self) -> Result<Arc<dyn ObjectStore>> { Ok(self.0.clone()) }
-    }
 
     #[test]
     fn zero_limit_still_advances_past_the_cursor() {
@@ -611,7 +594,7 @@ mod tests {
 
     #[tokio::test]
     async fn unversioned_retirement_is_scoped_and_repeatable() {
-        let backend = Arc::new(TestDriver(Arc::default()));
+        let backend = Arc::new(bijection_object_store::Memory::new());
         let provider = Provider::remote(Storage::Unversioned(backend.clone()), Some(ObjectKey::new("deployment").unwrap()),
             IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), NamespaceId::from_probe("test"), "memory",
             "none".into(), crate::StageExpiry { observed: "test".into(), max_age: std::time::Duration::from_secs(60) });
@@ -623,13 +606,13 @@ mod tests {
         for _ in 0..2 {
             assert_eq!(provider.erase(&key).await.unwrap(), EraseOutcome::Settled);
         }
-        assert!(backend.0.get("deployment/immutable/one").await.unwrap().is_none());
-        assert!(backend.0.get("deployment/immutable/one-more").await.unwrap().is_some());
+        assert!(backend.get("deployment/immutable/one").await.unwrap().is_none());
+        assert!(backend.get("deployment/immutable/one-more").await.unwrap().is_some());
     }
 
     #[tokio::test]
     async fn upload_fence_and_receipt_survive_reopening_the_driver() {
-        let backend = Arc::new(TestDriver(Arc::default()));
+        let backend = Arc::new(bijection_object_store::Memory::new());
         let open = || Provider::remote(Storage::Unversioned(backend.clone()), Some(ObjectKey::new("deployment").unwrap()),
             IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), NamespaceId::from_probe("test"), "memory",
             "none".into(), crate::StageExpiry { observed: "test".into(), max_age: std::time::Duration::from_secs(60) });
@@ -642,7 +625,7 @@ mod tests {
         let CreateOutcome::Created(tag) = open().complete(&upload).await.unwrap() else { panic!() };
         assert_eq!(open().completed(&upload).await.unwrap().unwrap().tag, tag);
         assert!(open().completed(&revoked).await.unwrap().is_none());
-        assert_eq!(backend.0.get("deployment/immutable/one").await.unwrap().unwrap().0, bytes);
+        assert_eq!(backend.get("deployment/immutable/one").await.unwrap().unwrap().0, bytes);
     }
 
     #[test]

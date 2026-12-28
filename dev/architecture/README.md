@@ -23,7 +23,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-pool-feed`, `rtdb-cell-custody`, `rtdb-cell-ingress`, `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-head-look` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-records`, `rtdb-identity-aws`, `rtdb-outbound` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log`, `rtdb-served` |
-| `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-dr-recovery`, `rtdb-recovery-proof`, `rtdb-unit-store`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-token-issuer`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-keys-fs`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-aws-dr`, `rtdb-azure`, `rtdb-gcs` |
+| `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-dr-recovery`, `rtdb-recovery-proof`, `rtdb-unit-store`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-token-issuer`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-keys-fs`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-aws-dr` |
 | `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-typed-model`, `rtdb-query`, `rtdb-tx`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
 | `search` | [search.allium](../../spec/search.allium) | `RTDB.Search` | [search.md](search.md) | `rtdb-text`, `rtdb-lang`, `rtdb-sql-indexes` |
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-sql-indexes` |
@@ -692,7 +692,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 ## 13. Provider leaves
 
-**Crates.** `rtdb-aws-dr`, `rtdb-azure`, `rtdb-gcs`, `rtdb-identity-aws`, `rtdb-keys-fs`, `rtdb-s3`, `rtdb-store-fs`, `rtdb-telemetry`.
+**Crates.** `rtdb-aws-dr`, `rtdb-identity-aws`, `rtdb-keys-fs`, `rtdb-s3`, `rtdb-store-fs`, `rtdb-telemetry`.
 
 **Owns.** Storage adapters connect the `rtdb-blob` port to their services.
 `rtdb-telemetry` records process logs, metrics and spans and exports them to OTLP or CloudWatch.
@@ -705,7 +705,7 @@ The sole test exception is the regional recovery fixture in `rtdb-cell`, which u
 
 **Allowed dependencies.** Foundation plus these named edges.
 
-- `rtdb-azure` and `rtdb-gcs` use `rtdb-blob`, `bijection-object-store` and `rtdb-outbound` for storage, the meaning of an HTTP answer, and transport.
+- `rtdb-deploy` admits GCS and Azure mounts and binds the drivers in `bijection-object-store` to an exact `bijection-outbound` origin.
 - `rtdb-s3` implements the read-only issuer port of `rtdb-identity-records`.
   Its `provider` feature uses `rtdb-outbound` to open a bucket with deployment credentials.
 - `rtdb-aws-dr` uses `rtdb-dr-recovery` and `rtdb-keys`.

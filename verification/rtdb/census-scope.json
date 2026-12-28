@@ -1802,19 +1802,14 @@
       }
     },
     {
-      "prefix": "rust/crates/azure/",
+      "prefix": "rust/crates/deploy/src/providers/cloud.rs",
       "tier": "out-of-scope",
-      "reason": "Azure objects: built only for CloudObjects::Azure (rust/crates/deploy/src/providers.rs:543). A deployment choice: CloudObjects has no default, and the cell module states s3 (aws/terraform/rtdb-cell/main.tf:66)"
-    },
-    {
-      "prefix": "rust/crates/gcs/",
-      "tier": "out-of-scope",
-      "reason": "GCS objects: built only for CloudObjects::Gcs (rust/crates/deploy/src/providers.rs:552). A deployment choice: CloudObjects has no default, and the cell module states s3 (aws/terraform/rtdb-cell/main.tf:66)"
+      "reason": "Azure and GCS admission is selected only for non-S3 CloudObjects deployments."
     },
     {
       "prefix": "rust/crates/deploy/src/providers/object_token.rs",
       "tier": "out-of-scope",
-      "reason": "credential ports of the Azure and GCS providers only (rust/crates/deploy/src/providers.rs:547, :556)"
+      "reason": "Bearer-token source for Azure and GCS only."
     },
     {
       "prefix": "rust/crates/ffi-core/",

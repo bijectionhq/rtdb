@@ -1,17 +1,9 @@
-//! Composition laws for credential binding, operator coverage, recovery, cancellation, trimming and S3.
+//! Composition laws for operator coverage, recovery, cancellation, trimming and S3.
 
-use crate::{assembly_step, cancel_step, operator_cases_step, prefix_step, source_step, trim_basis_step};
+use crate::{assembly_step, cancel_step, operator_cases_step, prefix_step, trim_basis_step};
 use vstd::prelude::*;
 
 verus! {
-
-proof fn the_session_and_expiry_travel_together<T, L>(id: T, secret: T, token: Option<T>, end: Option<i64>, life: L)
-    ensures
-        source_step::bound(source_step::material(id, secret, token), (end, life)).keys.session_token == token,
-        source_step::bound(source_step::material(id, secret, token), (end, life)).expires_at == end,
-        source_step::bound(source_step::material(id, secret, token), (end, life)).lifetime == life,
-{
-}
 
 proof fn the_ordered_count_uses_a_numeric_index()
     ensures

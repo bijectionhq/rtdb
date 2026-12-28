@@ -3972,26 +3972,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-azure"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "base64 0.22.1",
- "bijection-effects",
- "bijection-object-store",
- "bijection-outbound",
- "rtdb-blob",
- "rtdb-effects",
- "rtdb-outbound",
- "rtdb-storage-encoding",
- "rtdb-value",
- "serde",
- "tokio",
- "url",
- "zeroize",
-]
-
-[[package]]
 name = "rtdb-blob"
 version = "0.1.0"
 dependencies = [
@@ -4554,6 +4534,7 @@ dependencies = [
  "base64 0.22.1",
  "bijection-effects",
  "bijection-object-store",
+ "bijection-outbound",
  "bytes",
  "logkeeper",
  "logkeeper-contract",
@@ -4566,7 +4547,6 @@ dependencies = [
  "rtdb-adapter-services",
  "rtdb-auth",
  "rtdb-aws-dr",
- "rtdb-azure",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-cell",
@@ -4579,7 +4559,6 @@ dependencies = [
  "rtdb-domain",
  "rtdb-dr-recovery",
  "rtdb-effects",
- "rtdb-gcs",
  "rtdb-head-look",
  "rtdb-host",
  "rtdb-iam",
@@ -4606,6 +4585,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "url",
  "uuid",
  "zeroize",
 ]
@@ -5263,25 +5243,6 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
-]
-
-[[package]]
-name = "rtdb-gcs"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bijection-effects",
- "bijection-object-store",
- "bijection-outbound",
- "rtdb-blob",
- "rtdb-effects",
- "rtdb-outbound",
- "rtdb-storage-encoding",
- "rtdb-value",
- "serde",
- "tokio",
- "url",
- "zeroize",
 ]
 
 [[package]]
@@ -6452,7 +6413,6 @@ dependencies = [
  "serde",
  "tokio",
  "url",
- "zeroize",
 ]
 
 [[package]]

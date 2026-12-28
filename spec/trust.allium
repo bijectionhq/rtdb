@@ -139,6 +139,7 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- RTDB's AWS clients for Logkeeper storage and segment keys authenticate each exact granted origin with pinned anchors.
 -- A process reads its AWS settings once from its root environment and selects exactly one credential source: supplied material, ECS task metadata, EC2 IMDSv2, web identity or a named profile.
 -- The selected source acquires its first credential before any AWS service client exists, and a failed acquisition refuses startup.
+-- The S3 mount binds that provider directly to the SDK, including its session token and expiry.
 -- Refresh reuses the selected provider; no ambient credential chain or fallback provider is reachable.
 -- An executable credential source, including one reached through a nested source profile, is refused before anything can spawn.
 -- Each AWS service client admits only the configured origins of its own service in its own region, and admits no metadata.

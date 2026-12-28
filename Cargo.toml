@@ -11,7 +11,6 @@ default-members = [
     "rust/crates/arrow-ipc",
     "rust/crates/auth",
     "rust/crates/aws-dr",
-    "rust/crates/azure",
     "rust/crates/blob",
     "rust/crates/budget",
     "rust/crates/buggify",
@@ -57,7 +56,6 @@ default-members = [
     "rust/crates/format-keys",
     "rust/crates/frame-evidence",
     "rust/crates/gc",
-    "rust/crates/gcs",
     "rust/crates/geometry",
     "rust/crates/grpc",
     "rust/crates/grpc-flight",
@@ -236,8 +234,6 @@ rtdb-log = { path = "rust/crates/log" }
 rtdb-session = { path = "rust/crates/session" }
 rtdb-aws-dr = { path = "rust/crates/aws-dr" }
 rtdb-s3 = { path = "rust/crates/s3" }
-rtdb-gcs = { path = "rust/crates/gcs" }
-rtdb-azure = { path = "rust/crates/azure" }
 rtdb-pg-codec = { path = "rust/crates/pg-codec" }
 rtdb-pgwire = { path = "rust/crates/pgwire" }
 rtdb-engine = { path = "rust/crates/engine" }

@@ -93619,14 +93619,8 @@
         "provider"
       ],
       "required": {
-        "rtdb_s3::aws_credentials::source_step::issue": "rust/crates/s3/src/aws_credentials/source_step.rs",
-        "rtdb_s3::aws_credentials::source_step::key_pair": "rust/crates/s3/src/aws_credentials/source_step.rs",
-        "rtdb_s3::aws_credentials::source_step::keys": "rust/crates/s3/src/aws_credentials/source_step.rs",
-        "rtdb_s3::aws_credentials::source_step::provider_issue": "rust/crates/s3/src/aws_credentials/source_step.rs",
-        "rtdb_s3::aws_credentials::source_step::refresh_margin_secs": "rust/crates/s3/src/aws_credentials/source_step.rs",
         "rtdb_s3::open::open_w47_step::abort_days": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::abort_seconds": "rust/crates/s3/src/open/open_w47_step.rs",
-        "rtdb_s3::open::open_w47_step::expiry_micros": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::is_null_version": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::path_style": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::strong_etag": "rust/crates/s3/src/open/open_w47_step.rs",
@@ -93635,36 +93629,6 @@
         "rtdb_s3::registers::registers_w44_step::extended_size": "rust/crates/s3/src/registers/registers_w44_step.rs"
       },
       "controls": {
-        "w27_c15_source_issue": {
-          "function": "rtdb_s3::aws_credentials::source_step::issue",
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "find": "    let (expires_at, lifetime) = window;\n    Issued { keys, expires_at, lifetime }\n",
-          "replace": "    let (_, lifetime) = window;\n    Issued { keys, expires_at: None, lifetime }\n"
-        },
-        "w27_c15_source_key_pair": {
-          "function": "rtdb_s3::aws_credentials::source_step::key_pair",
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "find": "    (id, secret)\n",
-          "replace": "    (secret, id)\n"
-        },
-        "w27_c15_source_keys": {
-          "function": "rtdb_s3::aws_credentials::source_step::keys",
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "find": "    Keys { access_key_id: pair.0, secret_access_key: pair.1, session_token: token }\n",
-          "replace": "    Keys { access_key_id: pair.0, secret_access_key: pair.1, session_token: None }\n"
-        },
-        "w27_c15_source_provider_issue": {
-          "function": "rtdb_s3::aws_credentials::source_step::provider_issue",
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "find": "    issue(keys(key_pair(id, secret), token), window)\n",
-          "replace": "    issue(keys(key_pair(secret, id), token), window)\n"
-        },
-        "w27_c15_source_refresh_margin_secs": {
-          "function": "rtdb_s3::aws_credentials::source_step::refresh_margin_secs",
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "find": "    60\n",
-          "replace": "    0\n"
-        },
         "w44-a08-registers-extended-size": {
           "function": "rtdb_s3::registers::registers_w44_step::extended_size",
           "file": "rust/crates/s3/src/registers/registers_w44_step.rs",
@@ -93682,12 +93646,6 @@
           "file": "rust/crates/s3/src/open/open_w47_step.rs",
           "find": "    days as u64 * 86_400",
           "replace": "    days as u64 * 3_600"
-        },
-        "w47-a04-open-expiry-micros": {
-          "function": "rtdb_s3::open::open_w47_step::expiry_micros",
-          "file": "rust/crates/s3/src/open/open_w47_step.rs",
-          "find": "    if micros < 0 { 0 } else { micros as u64 }",
-          "replace": "    if micros < 0 { 1 } else { micros as u64 }"
         },
         "w47-a04-open-is-null-version": {
           "function": "rtdb_s3::open::open_w47_step::is_null_version",

@@ -31,7 +31,7 @@ BANDS = {
     'Control plane': 'cell-records cell-registers seal-history cell-bridge cell-membership cell head-look cell-ingress cell-custody pool-feed',
     'Data plane': 'session',
     'Protocols': 'adapter-api adapter-server adapter-services client flight-sql grpc grpc-flight native-api pgwire',
-    'Provider leaves': 'aws-dr azure gcs identity-aws keys-fs s3 store-fs telemetry',
+    'Provider leaves': 'aws-dr identity-aws keys-fs s3 store-fs telemetry',
     'Assembly': 'deploy deploy-config engine engine-memory ffi-core host iam',
     'Artifacts': 'acceptance cli conformance ffi ffi-ephemeral ffi-sql identity-issuer sim testkit',
 }
@@ -121,8 +121,6 @@ USES = {
     'token-issuer': 'blob keys store unit-store',
     'lineage': '',
     'reclaim-ledger': 'blob keys log reclaim store unit-store',
-    'azure': 'blob outbound',
-    'gcs': 'blob outbound',
     's3': 'blob identity-records outbound',
     'aws-dr': 'dr-recovery keys',  # The keystore over KMS and the recovery witness over DynamoDB.
     'keys-fs': 'blob keys',

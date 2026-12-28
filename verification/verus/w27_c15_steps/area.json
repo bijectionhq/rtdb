@@ -1,7 +1,6 @@
 {
-  "summary": "AWS credential binding, operator cases, recovery cadence, cancellation cuts, log trim prefixes and S3 object prefixes.",
+  "summary": "Operator cases, recovery cadence, cancellation cuts, log trim prefixes and S3 object prefixes.",
   "caller_sources": [
-    "rust/crates/s3/src/aws_credentials/mod.rs",
     "rust/crates/query/src/sections/read/operator_cases.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/assembly.rs",
     "rust/crates/effects/src/cancel.rs",
@@ -24,11 +23,6 @@
     "proof::assembly_step::shipper_period": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
     "proof::assembly_step::designated": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
     "proof::assembly_step::source_periods": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
-    "proof::source_step::refresh_margin_secs": "rust/crates/s3/src/aws_credentials/source_step.rs",
-    "proof::source_step::key_pair": "rust/crates/s3/src/aws_credentials/source_step.rs",
-    "proof::source_step::keys": "rust/crates/s3/src/aws_credentials/source_step.rs",
-    "proof::source_step::issue": "rust/crates/s3/src/aws_credentials/source_step.rs",
-    "proof::source_step::provider_issue": "rust/crates/s3/src/aws_credentials/source_step.rs",
     "proof::cancel_step::drop_now": "rust/crates/effects/src/cancel_step.rs",
     "proof::cancel_step::after_wait": "rust/crates/effects/src/cancel_step.rs",
     "proof::cancel_step::pending": "rust/crates/effects/src/cancel_step.rs",
@@ -59,7 +53,6 @@
     "proof::operator_cases_step::page_limit": "rust/crates/query/src/sections/read/operator_cases_step.rs",
     "proof::operator_cases_step::count_predicate": "rust/crates/query/src/sections/read/operator_cases_step.rs",
     "proof::operator_cases_step::selection": "rust/crates/query/src/sections/read/operator_cases_step.rs",
-    "proof::laws::the_session_and_expiry_travel_together": "verification/verus/w27_c15_steps/laws.rs",
     "proof::laws::the_ordered_count_uses_a_numeric_index": "verification/verus/w27_c15_steps/laws.rs",
     "proof::laws::buckets_check_the_interval_used_by_holders": "verification/verus/w27_c15_steps/laws.rs",
     "proof::laws::the_completing_cut_counts_exactly_the_previous_waits": "verification/verus/w27_c15_steps/laws.rs",
@@ -200,91 +193,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
           "function": "source_periods",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c15_source_refresh_margin_secs": {
-      "defect": "Waits until expiry to refresh credentials.",
-      "mutate": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "find": "    60\n",
-          "replace": "    0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "function": "refresh_margin_secs",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c15_source_key_pair": {
-      "defect": "Exposes the secret as the key identifier.",
-      "mutate": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "find": "    (id, secret)\n",
-          "replace": "    (secret, id)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "function": "key_pair",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c15_source_keys": {
-      "defect": "Loses a temporary credential's session token.",
-      "mutate": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "find": "    Keys { access_key_id: pair.0, secret_access_key: pair.1, session_token: token }\n",
-          "replace": "    Keys { access_key_id: pair.0, secret_access_key: pair.1, session_token: None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "function": "keys",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c15_source_issue": {
-      "defect": "Hides the expiry of a bounded credential.",
-      "mutate": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "find": "    let (expires_at, lifetime) = window;\n    Issued { keys, expires_at, lifetime }\n",
-          "replace": "    let (_, lifetime) = window;\n    Issued { keys, expires_at: None, lifetime }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "function": "issue",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c15_source_provider_issue": {
-      "defect": "Binds provider credentials with exchanged key fields.",
-      "mutate": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "find": "    issue(keys(key_pair(id, secret), token), window)\n",
-          "replace": "    issue(keys(key_pair(secret, id), token), window)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "function": "provider_issue",
           "category": "postcondition not satisfied"
         }
       ]

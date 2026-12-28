@@ -1,23 +1,11 @@
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
 use bytes::Bytes;
 use rtdb_blob::{CreateOutcome, DeleteOutcome, Error, Holds, IoRegion, ObjectKey, ReadContext, ReplaceOutcome, StorageRoot, Versioning};
-use rtdb_s3::{S3Config, credential_port::{S3Credential, S3CredentialPort}};
+use rtdb_s3::{S3Config, open::probe};
+use rtdb_outbound::AwsScope;
+use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-struct TestCredentials;
-
-#[async_trait::async_trait]
-impl S3CredentialPort for TestCredentials {
-    async fn credential(&self) -> rtdb_value::error::Result<S3Credential> {
-        Ok(S3Credential {
-            access_key_id: "fixture".into(),
-            secret_access_key: "test-secret".into(),
-            session_token: None,
-            expires_at: None,
-        })
-    }
-}
 
 #[tokio::test]
 async fn s3_probes_and_streams_signed_registers_over_pinned_memory_network() {
@@ -84,6 +72,7 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
             let target = format!("{} {}", method.to_ascii_uppercase(), path.replace("/?", "?"));
             assert!(target.starts_with(request), "{target}");
             assert!(head.contains("\r\nauthorization: aws4-hmac-sha256 credential=fixture/"));
+            assert!(head.contains("\r\nx-amz-security-token: session\r\n"));
             if let Some(condition) = condition {
                 let (name, expected) = condition.split_once(": ").unwrap();
                 let values = original.lines().filter_map(|line| line.split_once(':'))
@@ -109,10 +98,18 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
         let mut config = S3Config::new("test-bucket");
         config.endpoint = Some(origin);
         config.requester_pays = true;
-        let missing_region = config.open(http.clone(), Arc::new(TestCredentials), IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &StorageRoot::root()).await;
-        assert!(matches!(missing_region, Err(Error::ProbeRefused { .. })));
-        config.region = Some("us-east-1".into());
-        let opened = config.open(http, Arc::new(TestCredentials), IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &StorageRoot::root()).await;
+        let scope = |region: &str| AwsScope::new(http.clone(), region.into(), SharedCredentialsProvider::new(
+            Credentials::new("fixture", "test-secret", Some("session".into()), None, "test"),
+        ));
+        let open = |scope: AwsScope| {
+            let config = config.clone();
+            async move {
+                probe(&config, &scope, IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy())
+                    .await?.open(&StorageRoot::root())
+            }
+        };
+        assert!(matches!(open(scope("")).await, Err(Error::ProbeRefused { .. })));
+        let opened = open(scope("us-east-1")).await;
         if !matches!(reply, Lifecycle::Complete) {
             assert!(matches!(opened, Err(Error::ProbeRefused { .. })));
             return;

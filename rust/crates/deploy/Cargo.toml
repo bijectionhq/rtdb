@@ -46,7 +46,7 @@ verus = ["rtdb-identity-records/verus", "logkeeper-pki/verus", "bijection-object
 [dependencies]
 rtdb-identity-records.workspace = true
 logkeeper-pki.workspace = true
-bijection-object-store = { workspace = true, features = ["s3", "fs"] }
+bijection-object-store = { workspace = true, features = ["s3", "fs", "gcs", "azure"] }
 rtdb-cell-custody.workspace = true
 rtdb-cell-ingress.workspace = true
 rtdb-cell-records.workspace = true
@@ -74,7 +74,7 @@ logkeeper-contract.workspace = true
 logkeeper-net.workspace = true
 rtdb-adapter-services.workspace = true
 rtdb-auth.workspace = true
-rtdb-blob.workspace = true
+rtdb-blob = { workspace = true, features = ["s3", "gcs", "azure"] }
 rtdb-cell.workspace = true
 rtdb-cell-registers.workspace = true
 rtdb-crypto.workspace = true
@@ -88,8 +88,8 @@ rtdb-log = { workspace = true, features = ["stream"] }
 rtdb-net = { workspace = true, features = ["tls"] }
 rtdb-recovery-proof.workspace = true
 rtdb-s3 = { workspace = true, features = ["provider"] }
-rtdb-azure.workspace = true
-rtdb-gcs.workspace = true
+bijection-outbound.workspace = true
+url.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-store.workspace = true
 rtdb-store-fs.workspace = true
@@ -105,6 +105,7 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+rtdb-outbound = { workspace = true, features = ["test-support"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-store = { workspace = true, features = ["test-support"] }
 aws-smithy-runtime-api = { version = "1", features = ["client"] }
