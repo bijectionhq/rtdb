@@ -1,5 +1,8 @@
 //! The action and diagnostic name a caller receives with a refusal.
 
+use crate::error::Overload;
+#[cfg(verus_keep_ghost)]
+use crate::error::{BusyKind, ConflictKind, IncorrectKind, Kind, LimitKind, RouteRefusal, UnavailableKind};
 use super::{Anomaly, class::{self, ErrorClass}, error_w46_step, public};
 #[cfg(verus_keep_ghost)]
 use super::reading;
@@ -85,4 +88,44 @@ impl Anomaly {
     pub(super) fn name_told<'a>(&'a self, otherwise: &'a str) -> &'a str {
         self.kind.told_name(self.received_code(), self.code.name, otherwise)
     }
+
+    /// The unit an `Erased` refusal names.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some <==> (self.kind matches Kind::Conflict(conflict) && conflict is Erased),
+        self.kind matches Kind::Conflict(ConflictKind::Erased { unit }) ==>
+            (out matches Some(closed) && closed@ == unit@),
+    ))]
+    pub fn erased_unit(&self) -> Option<&[u8]> { self.kind.erased_unit() }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (self.kind == Kind::Unavailable(UnavailableKind::VectorUncalibrated)
+            || self.kind == Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount))),
+    ))]
+    pub fn admits_calibration_bound(&self) -> bool { self.kind.admits_calibration_bound() }
+
+    /// The pool and route generation of a `Moved` refusal.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some <==> (self.kind matches Kind::Route(route) && route is Moved),
+        self.kind matches Kind::Route(RouteRefusal::Moved { pool, generation }) ==>
+            (out matches Some((holder, at)) && holder@ == pool@ && at == generation),
+    ))]
+    pub fn moved_to(&self) -> Option<(&str, u64)> { self.kind.moved_to() }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (self.kind matches Kind::Route(RouteRefusal::Gone)),
+    ))]
+    pub fn is_gone(&self) -> bool { self.kind.is_gone() }
+
+    /// This node does not hold the database the call names; another node may take the call.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (self.kind matches Kind::Route(route) && route is NotHere),
+    ))]
+    pub fn is_not_here(&self) -> bool { self.kind.is_not_here() }
+
+    /// The overload dimension that refused this call, if it is an overload refusal.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out matches Some(dimension) ==> self.kind == Kind::Busy(BusyKind::Overloaded(dimension)),
+        out is None ==> !(self.kind matches Kind::Busy(busy) && busy is Overloaded),
+    ))]
+    pub fn overload(&self) -> Option<Overload> { self.kind.overload() }
 }

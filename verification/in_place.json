@@ -113727,6 +113727,12 @@
         "rust/crates/value/src/tree.rs": 2
       },
       "required": {
+        "rtdb_value::error::anomaly::Anomaly::erased_unit": "rust/crates/value/src/error/report.rs",
+        "rtdb_value::error::anomaly::Anomaly::admits_calibration_bound": "rust/crates/value/src/error/report.rs",
+        "rtdb_value::error::anomaly::Anomaly::moved_to": "rust/crates/value/src/error/report.rs",
+        "rtdb_value::error::anomaly::Anomaly::is_gone": "rust/crates/value/src/error/report.rs",
+        "rtdb_value::error::anomaly::Anomaly::is_not_here": "rust/crates/value/src/error/report.rs",
+        "rtdb_value::error::anomaly::Anomaly::overload": "rust/crates/value/src/error/report.rs",
         "rtdb_value::algebra::cut::a_cut_descends": "rust/crates/value/src/algebra/cut.rs",
         "rtdb_value::hll::registers::Unsound::reason": "rust/crates/value/src/hll/registers.rs",
         "rtdb_value::id::placement_rule::ClassFault::text": "rust/crates/value/src/id/placement_rule.rs",
@@ -115297,6 +115303,42 @@
         "rtdb_value::zone_label::zone_label_w41_step::hashed_length": "rust/crates/value/src/zone_label/zone_label_w41_step.rs"
       },
       "controls": {
+        "anomaly_misreports_erased_unit": {
+          "function": "rtdb_value::error::anomaly::Anomaly::erased_unit",
+          "file": "rust/crates/value/src/error/report.rs",
+          "find": "self.kind.erased_unit()",
+          "replace": "None"
+        },
+        "anomaly_misreports_admits_calibration_bound": {
+          "function": "rtdb_value::error::anomaly::Anomaly::admits_calibration_bound",
+          "file": "rust/crates/value/src/error/report.rs",
+          "find": "self.kind.admits_calibration_bound()",
+          "replace": "false"
+        },
+        "anomaly_misreports_moved_to": {
+          "function": "rtdb_value::error::anomaly::Anomaly::moved_to",
+          "file": "rust/crates/value/src/error/report.rs",
+          "find": "self.kind.moved_to()",
+          "replace": "None"
+        },
+        "anomaly_misreports_is_gone": {
+          "function": "rtdb_value::error::anomaly::Anomaly::is_gone",
+          "file": "rust/crates/value/src/error/report.rs",
+          "find": "self.kind.is_gone()",
+          "replace": "self.kind.is_not_here()"
+        },
+        "anomaly_misreports_is_not_here": {
+          "function": "rtdb_value::error::anomaly::Anomaly::is_not_here",
+          "file": "rust/crates/value/src/error/report.rs",
+          "find": "self.kind.is_not_here()",
+          "replace": "self.kind.is_gone()"
+        },
+        "anomaly_misreports_overload": {
+          "function": "rtdb_value::error::anomaly::Anomaly::overload",
+          "file": "rust/crates/value/src/error/report.rs",
+          "find": "self.kind.overload()",
+          "replace": "None"
+        },
         "sketch_shape_blames_rank": {
           "function": "rtdb_value::hll::registers::Unsound::reason",
           "file": "rust/crates/value/src/hll/registers.rs",

@@ -269,9 +269,6 @@ impl Anomaly {
         Self::from_code(Code::new(ERASED_UNIT, Kind::Conflict(ConflictKind::Erased { unit })), message)
     }
 
-    /// The unit an `Erased` refusal names.
-    pub fn erased_unit(&self) -> Option<&[u8]> { self.kind.erased_unit() }
-
     pub fn with_rejected_grant_root(self, root: RejectedGrantRoot<'_>) -> Self {
         self.with_context("root-id", root.id.into()).with_context("root-version", root.version.into())
             .with_known(ROOT_VERSION, root.current_version.map(|version| version.into()))
@@ -294,17 +291,12 @@ impl Anomaly {
         self.context.get("expected-calibration-bound")?.as_f64()
     }
 
-    pub fn admits_calibration_bound(&self) -> bool { self.kind.admits_calibration_bound() }
-
     pub fn with_expected_calibration_bound(self, bound: f64) -> Self {
         match serde_json::Number::from_f64(bound) {
             Some(bound) => self.with_context("expected-calibration-bound", Value::Number(bound)),
             None => self,
         }
     }
-
-    /// The pool and route generation of a `Moved` refusal.
-    pub fn moved_to(&self) -> Option<(&str, u64)> { self.kind.moved_to() }
 
     pub fn cut_undone(database: [u8; 16], marker: u64, cap: u64, cap_time: Option<i64>) -> Self {
         Self::undone_by(
@@ -318,14 +310,6 @@ impl Anomaly {
     pub fn undone_by(code: Code, message: impl Wording, database: [u8; 16], marker: u64, cap: u64, cap_time: Option<i64>) -> Self {
         Self::from_code(Code::new(code.name, Kind::Conflict(ConflictKind::CutUndone)), message).with_undone(UndoneBy { database, marker, cap, cap_time_micros: cap_time })
     }
-
-    pub fn is_gone(&self) -> bool { self.kind.is_gone() }
-
-    /// This node does not hold the database the call names; another node may take the call.
-    pub fn is_not_here(&self) -> bool { self.kind.is_not_here() }
-
-    /// The overload dimension that refused this call, if it is an overload refusal.
-    pub fn overload(&self) -> Option<Overload> { self.kind.overload() }
 
     /// Adds what is known under `key`, and no entry where nothing is.
     fn with_known(mut self, key: &str, known: Option<Value>) -> Self {

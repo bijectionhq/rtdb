@@ -9,6 +9,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::anomaly::Anomaly::erased_unit": "rust/crates/value/src/error/report.rs",
+    "proof::anomaly::Anomaly::admits_calibration_bound": "rust/crates/value/src/error/report.rs",
+    "proof::anomaly::Anomaly::moved_to": "rust/crates/value/src/error/report.rs",
+    "proof::anomaly::Anomaly::is_gone": "rust/crates/value/src/error/report.rs",
+    "proof::anomaly::Anomaly::is_not_here": "rust/crates/value/src/error/report.rs",
+    "proof::anomaly::Anomaly::overload": "rust/crates/value/src/error/report.rs",
     "proof::reservation_order::reservation_order_refusal": "rust/crates/tx-contract/src/reservation/order.rs",
     "proof::key_range::KeyRange::new": "rust/crates/value/src/errors/key_range.rs",
     "proof::key_range::KeyRange::bounded": "rust/crates/value/src/errors/key_range.rs",
@@ -65,6 +71,108 @@
     "proof::write_end::WriteEnd::into_anomaly": "rust/crates/value/src/error/write_end.rs"
   },
   "controls": {
+    "anomaly_misreports_erased_unit": {
+      "defect": "An erase refusal loses the erased unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "find": "self.kind.erased_unit()",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "function": "erased_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_misreports_admits_calibration_bound": {
+      "defect": "A vector refusal never admits a calibration bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "find": "self.kind.admits_calibration_bound()",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "function": "admits_calibration_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_misreports_moved_to": {
+      "defect": "A moved refusal omits its new pool and generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "find": "self.kind.moved_to()",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "function": "moved_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_misreports_is_gone": {
+      "defect": "A routing miss is reported as a deleted database.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "find": "self.kind.is_gone()",
+          "replace": "self.kind.is_not_here()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "function": "is_gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_misreports_is_not_here": {
+      "defect": "A deleted database is treated as a routing miss.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "find": "self.kind.is_not_here()",
+          "replace": "self.kind.is_gone()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "function": "is_not_here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_misreports_overload": {
+      "defect": "An overloaded refusal drops its dimension.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "find": "self.kind.overload()",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "function": "overload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "reservation_order_forgets_undone": {
       "defect": "An undone order no longer marks the earlier use of the key as unknown.",
       "mutate": [
