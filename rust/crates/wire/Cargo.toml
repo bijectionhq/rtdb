@@ -11,13 +11,12 @@ verify = true
 
 [features]
 grpc = ["dep:tonic", "dep:http-body", "tonic/codegen"]
-verus = ["rtdb-domain/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
+verus = ["rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
 http-body = { version = "=1.1.0", optional = true }
 base64.workspace = true
 rtdb-buggify.workspace = true
-rtdb-domain.workspace = true
 bytes.workspace = true
 prost.workspace = true
 prost-types.workspace = true

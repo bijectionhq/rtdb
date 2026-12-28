@@ -15,7 +15,6 @@ verus = ["logkeeper-primitives/verus", "logkeeper-law/verus", "bijection-object-
     "bijection-effects/verus",
     "keyhome/verus",
     "logkeeper-contract/verus",
-    "logkeeper-proto/verus",
     "rtdb-crypto/verus",
     "rtdb-domain/verus",
     "rtdb-effects/verus",
@@ -37,7 +36,6 @@ bytes.workspace = true
 futures.workspace = true
 keyhome.workspace = true
 logkeeper-contract.workspace = true
-logkeeper-proto.workspace = true
 parking_lot.workspace = true
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true
@@ -56,6 +54,7 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }

@@ -12500,3 +12500,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - [ ] refactor(deploy): own regional failover requests and reports (unverified)
   - [ ] `cargo test --locked -p rtdb-cli failover_region`, `cargo test --locked -p rtdb-deploy failover_region`. Exercise all three operator commands against Control, including mismatched replies, fresh cut challenges, JSON fields and operator errors.
+
+- [ ] build(deps): prune six unused edges and restrict two test dependencies (unverified)
+  - [ ] `cargo check --locked -p rtdb-keys -p rtdb-dr-recovery -p rtdb-wire -p rtdb-store -p rtdb-blob -p rtdb-deploy`, `cargo check --locked -p rtdb-keys --features test-support`, `cargo test --locked -p rtdb-dr-recovery witness`.
+  - [ ] Verify the affected in-place Verus targets, including keys with and without test support, and compare the resolved package graph against the manifest-only checks.

@@ -11,14 +11,13 @@ verify = true
 
 [features]
 test-support = []
-verus = ["bijection-effects/verus", "logkeeper-primitives/verus", "logkeeper-law/verus", "rtdb-blob/verus", "rtdb-effects/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "logkeeper-primitives/verus", "rtdb-blob/verus", "rtdb-effects/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
 bijection-effects.workspace = true
 logkeeper-primitives.workspace = true
 rtdb-register-schema.workspace = true
 rtdb-buggify.workspace = true
-logkeeper-law.workspace = true
 rtdb-blob.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-storage-encoding.workspace = true

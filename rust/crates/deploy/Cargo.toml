@@ -18,7 +18,6 @@ verus = ["logkeeper-primitives/verus", "logkeeper-pki/verus", "logkeeper-objects
     "logkeeper-contract/verus",
     "bijection-effects/verus",
     "rtdb-adapter-services/verus",
-    "logkeeper-segment-keys/verus",
     "rtdb-auth/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
@@ -76,7 +75,6 @@ logkeeper.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-net.workspace = true
 rtdb-adapter-services.workspace = true
-logkeeper-segment-keys.workspace = true
 rtdb-auth.workspace = true
 rtdb-blob.workspace = true
 rtdb-cell.workspace = true

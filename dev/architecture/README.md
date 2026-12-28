@@ -360,7 +360,7 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 **Allowed dependencies.** Foundation plus these named edges.
 
   It takes the evidence that a cell's region still answers from `rtdb-domain`, so nothing that checks a release links the log.
-- `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes, plus Logkeeper's pure `logkeeper-law` for shared tagged mutation settlement and send-doubt rules.
+- `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes.
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
 - `rtdb-keys`, `rtdb-read-tiers`, `rtdb-store-fs`, `rtdb-local-log` and `rtdb-ffi-core` may use dependency-free `logkeeper-durable` for publication barriers.
 - `rtdb-typed-memory` owns the checksum and stamp of its local decision log.
