@@ -91,8 +91,7 @@ pub(crate) fn slice_arrow_batch_for_filter(
     for col in &batch.columns {
         let Column::Arrow { array, field, logical } = col else { return Ok(None) };
         let sliced = array.slice(range.start, range.len());
-        let visible = sliced.to_data().get_slice_memory_size().unwrap_or(0);
-        slice_bytes = step::charge(slice_bytes, visible);
+        slice_bytes = step::slice_charge(slice_bytes, sliced.to_data().get_slice_memory_size());
         columns.push(Column::Arrow {
             array: sliced,
             field: Arc::clone(field),
@@ -202,11 +201,9 @@ where
     Init: Fn(usize) -> Result<MorselOutcome<State>> + Sync,
     Step: Fn(&mut State, usize, &T, &AtomicBool) -> Result<MorselOutcome<()>> + Sync,
 {
-    let total = morsels.len();
-    if total == 0 {
+    let Some((workers, additional)) = step::worker_plan(config.max_threads, morsels.len()) else {
         return Ok(MorselOutcome::Done(Vec::new()));
-    }
-    let workers = step::workers(config.max_threads, total);
+    };
     let group = WorkerGroup::default();
     let worker_fn = |id| {
         if group.aborted.load(Ordering::Acquire) {
@@ -216,7 +213,7 @@ where
         group.consume(state, morsels, &check_cancelled, &step)
     };
     let slots: Vec<_> = (0..workers).map(|_| Mutex::new(None)).collect();
-    executor.run(step::spawn_count(workers), &|id| {
+    executor.run(additional, &|id| {
         if let Some(slot) = slots.get(id) {
             let state = worker_fn(id);
             *slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = state;

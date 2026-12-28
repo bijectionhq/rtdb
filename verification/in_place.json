@@ -80725,10 +80725,12 @@
         "rtdb_query_operators::morsel::morsel_step::metadata": "rust/crates/query-operators/src/morsel_step.rs",
         "rtdb_query_operators::morsel::morsel_step::ordered_threads": "rust/crates/query-operators/src/morsel_step.rs",
         "rtdb_query_operators::morsel::morsel_step::report_error": "rust/crates/query-operators/src/morsel_step.rs",
+        "rtdb_query_operators::morsel::morsel_step::slice_charge": "rust/crates/query-operators/src/morsel_step.rs",
         "rtdb_query_operators::morsel::morsel_step::spawn_count": "rust/crates/query-operators/src/morsel_step.rs",
         "rtdb_query_operators::morsel::morsel_step::thread_limit": "rust/crates/query-operators/src/morsel_step.rs",
         "rtdb_query_operators::morsel::morsel_step::use_fallback": "rust/crates/query-operators/src/morsel_step.rs",
         "rtdb_query_operators::morsel::morsel_step::winner": "rust/crates/query-operators/src/morsel_step.rs",
+        "rtdb_query_operators::morsel::morsel_step::worker_plan": "rust/crates/query-operators/src/morsel_step.rs",
         "rtdb_query_operators::morsel::morsel_step::workers": "rust/crates/query-operators/src/morsel_step.rs",
         "rtdb_query_operators::part_merge::one_of_two_wins": "rust/crates/query-operators/src/part_merge.rs",
         "rtdb_query_operators::part_merge::refuses": "rust/crates/query-operators/src/part_merge.rs",
@@ -85256,6 +85258,18 @@
           "file": "rust/crates/query-operators/src/morsel_step.rs",
           "find": "            (None, Some(i)) => Some((i, error)),\n",
           "replace": "            (_, Some(i)) => Some((i, error)),\n"
+        },
+        "morsel_spawns_caller": {
+          "function": "rtdb_query_operators::morsel::morsel_step::worker_plan",
+          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "find": "Some((slots, spawn_count(slots)))",
+          "replace": "Some((slots, slots))"
+        },
+        "morsel_loses_metadata_on_measurement_error": {
+          "function": "rtdb_query_operators::morsel::morsel_step::slice_charge",
+          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "find": "Err(_) => held,",
+          "replace": "Err(_) => 0,"
         },
         "w23_c15_morsel_workers": {
           "function": "rtdb_query_operators::morsel::morsel_step::workers",

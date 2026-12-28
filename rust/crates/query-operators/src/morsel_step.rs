@@ -69,6 +69,21 @@ pub(crate) fn spawn_count(workers: usize) -> usize {
     workers - 1
 }
 
+/// Empty input needs no slots.
+/// Otherwise the caller occupies one slot in the worker group.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> total == 0,
+        out matches Some((slots, additional)) ==> (
+            slots == worker_count(limit, total) && 1 <= slots <= total && additional + 1 == slots
+        ),
+))]
+pub(crate) fn worker_plan(limit: usize, total: usize) -> Option<(usize, usize)> {
+    if total == 0 { return None; }
+    let slots = workers(limit, total);
+    Some((slots, spawn_count(slots)))
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out as int == if width * descriptor + 256 > usize::MAX {
         usize::MAX as int
@@ -86,6 +101,42 @@ pub(crate) fn metadata(width: usize, descriptor: usize) -> usize {
 ))]
 pub(crate) fn charge(held: usize, visible: usize) -> usize {
     if visible > usize::MAX - held { usize::MAX } else { held + visible }
+}
+
+/// A missing Arrow measurement leaves metadata and earlier slices charged.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out >= held,
+        match measured {
+            Ok(bytes) => out as int == if held + bytes > usize::MAX { usize::MAX as int } else { held + bytes },
+            Err(_) => out == held,
+        },
+))]
+pub(crate) fn slice_charge<E>(held: usize, measured: Result<usize, E>) -> usize {
+    match measured {
+        Ok(bytes) => charge(held, bytes),
+        Err(_) => held,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn the_caller_occupies_one_slot_only_for_nonempty_work() {
+    assert_eq!(worker_plan(8, 0), None);
+    assert_eq!(worker_plan(0, 3), Some((1, 0)));
+    assert_eq!(worker_plan(8, 3), Some((3, 2)));
+    assert_eq!(worker_plan(3, 8), Some((3, 2)));
+    assert_eq!(worker_plan(usize::MAX, usize::MAX), Some((usize::MAX, usize::MAX - 1)));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_missing_slice_measurement_preserves_the_charge_and_overflow_saturates() {
+    let held = slice_charge(256, Ok::<_, ()>(8));
+    assert_eq!(held, 264);
+    assert_eq!(slice_charge(held, Err(())), held);
+    assert_eq!(slice_charge(held, Ok::<_, ()>(usize::MAX - held)), usize::MAX);
+    assert_eq!(slice_charge(held, Ok::<_, ()>(usize::MAX)), usize::MAX);
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

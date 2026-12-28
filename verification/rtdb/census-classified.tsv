@@ -27478,9 +27478,9 @@ rust/crates/query-operators/src/morsel.rs	finish	shell	Reads the joined group's 
 rust/crates/query-operators/src/morsel.rs	memory	shell	borrows the parent work budget for a scoped worker
 rust/crates/query-operators/src/morsel.rs	outcome	shell	publishes fallback or the chosen worker error under the shared abort flag
 rust/crates/query-operators/src/morsel.rs	record_earliest_error	shell	updates the mutex slot under the error precedence decision
-rust/crates/query-operators/src/morsel.rs	run_morsel_workers	shell	starts the workers over one group and gathers their states; morsel_step::workers and spawn_count size it and WorkerGroup::finish answers
+rust/crates/query-operators/src/morsel.rs	run_morsel_workers	shell	Allocates the slots and starts the additional workers specified by worker_plan, then passes joined states to WorkerGroup::finish.
 rust/crates/query-operators/src/morsel.rs	run_morsels_ordered	shell	places joined results in index order and reports missing slots
-rust/crates/query-operators/src/morsel.rs	slice_arrow_batch_for_filter	shell	reserves the accumulated visible bytes of the Arrow slices
+rust/crates/query-operators/src/morsel.rs	slice_arrow_batch_for_filter	shell	Slices Arrow columns and reserves the metadata and visible bytes accumulated by slice_charge.
 rust/crates/query-operators/src/morsel.rs	slice_arrow_batch_readonly	shell	slices Arrow columns under the computed descriptor reservation
 rust/crates/query-operators/src/patch.rs	batch_iid	shell	Reads a valid fixed-width Arrow identifier or decodes the materialized value
 rust/crates/query-operators/src/patch.rs	batch_time	shell	Projects Arrow validity and zone metadata for patch_step before timestamp conversion

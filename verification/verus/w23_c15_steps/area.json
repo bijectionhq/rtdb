@@ -79,7 +79,9 @@
     "proof::laws::a_birth_recovers_the_version_of_its_edge": "verification/verus/w23_c15_steps/laws.rs",
     "proof::laws::a_distinct_time_prevents_cap_reuse": "verification/verus/w23_c15_steps/laws.rs",
     "proof::laws::invalid_high_digit_rejects_the_octet": "verification/verus/w23_c15_steps/laws.rs",
-    "proof::laws::a_span_exhausts_the_interval_exactly_when_it_fits_in_the_page": "verification/verus/w23_c15_steps/laws.rs"
+    "proof::laws::a_span_exhausts_the_interval_exactly_when_it_fits_in_the_page": "verification/verus/w23_c15_steps/laws.rs",
+    "proof::morsel_step::worker_plan": "rust/crates/query-operators/src/morsel_step.rs",
+    "proof::morsel_step::slice_charge": "rust/crates/query-operators/src/morsel_step.rs"
   },
   "controls": {
     "w23_c15_morsel_thread_limit": {
@@ -1030,6 +1032,40 @@
         {
           "file": "rust/crates/query-operators/src/morsel_step.rs",
           "function": "use_fallback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_single_morsel": {
+      "defect": "A single morsel is treated as empty and never runs on the caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "find": "if total == 0 { return None; }",
+          "replace": "if total <= 1 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "function": "worker_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_measured_slice": {
+      "defect": "A measured Arrow slice adds no bytes to the worker reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "find": "Ok(bytes) => charge(held, bytes),",
+          "replace": "Ok(_) => held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "function": "slice_charge",
           "category": "postcondition not satisfied"
         }
       ]
