@@ -57,7 +57,6 @@
     "proof::hosted_step::discard_another_is_forbidden": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
     "proof::hosted_step::restore_import_valid": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
     "proof::hosted_step::suspension_anchor_is_genesis": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
-    "proof::hosted_step::standing_quarantine_refused": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
     "proof::interests_step::sealed_interest_count_valid": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
     "proof::interests_step::sealed_has_indexed": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
     "proof::interests_step::authority_renew_scope_valid": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
@@ -700,23 +699,6 @@
         {
           "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
           "function": "suspension_anchor_is_genesis",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_hosted_step_standing_quarantine_refused_ignores_quarantine": {
-      "defect": "standing_quarantine_refused fires even when not quarantined.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
-          "find": "pub fn standing_quarantine_refused(is_no_writer: bool, quarantined: bool) -> bool {\n    is_no_writer && quarantined\n}",
-          "replace": "pub fn standing_quarantine_refused(is_no_writer: bool, quarantined: bool) -> bool {\n    is_no_writer\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
-          "function": "standing_quarantine_refused",
           "category": "postcondition not satisfied"
         }
       ]

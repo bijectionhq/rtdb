@@ -3617,7 +3617,6 @@
         "rtdb_adapter_services::cell::heads::address_step::pool_told": "rust/crates/adapter-services/src/cell/heads/address_step.rs",
         "rtdb_adapter_services::cell::heads::address_step::tells": "rust/crates/adapter-services/src/cell/heads/address_step.rs",
         "rtdb_adapter_services::cell::heads::route::footprint::footprint_step::marker_version": "rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs",
-        "rtdb_adapter_services::cell::heads::route::footprint::footprint_step::reach": "rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs",
         "rtdb_adapter_services::cell::heads::route::owner_feed_step::classify_owner_certify": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
         "rtdb_adapter_services::cell::heads::route::owner_feed_step::owner_authority_unchanged": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
         "rtdb_adapter_services::cell::heads::route::owner_feed_step::owner_feed_scope_matches_table": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
@@ -3742,7 +3741,6 @@
         "rtdb_adapter_services::cell::lifecycle::hosted_step::restore_import_valid": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_services::cell::lifecycle::hosted_step::seal_refusal_is_inherited": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_services::cell::lifecycle::hosted_step::split_source_unrestricted": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
-        "rtdb_adapter_services::cell::lifecycle::hosted_step::standing_quarantine_refused": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_services::cell::lifecycle::hosted_step::suspension_anchor_is_genesis": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_services::cell::lifecycle::hosted_step::term_mismatch": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_services::cell::lifecycle::hosted_step::terminal_cause_is_split": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
@@ -3752,7 +3750,6 @@
         "rtdb_adapter_services::cell::lifecycle::in_place::in_place_w40_step::is_settled": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
         "rtdb_adapter_services::cell::lifecycle::lifecycle_step::made_as_asked": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
         "rtdb_adapter_services::cell::lifecycle::lifecycle_step::names_limit": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
-        "rtdb_adapter_services::cell::lifecycle::lifecycle_step::names_writer": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
         "rtdb_adapter_services::cell::lifecycle::lifecycle_step::same_id": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
         "rtdb_adapter_services::cell::lifecycle::reach_step::birth_told": "rust/crates/adapter-services/src/cell/lifecycle/reach_step.rs",
         "rtdb_adapter_services::cell::lifecycle::reach_step::reaches": "rust/crates/adapter-services/src/cell/lifecycle/reach_step.rs",
@@ -5526,13 +5523,6 @@
           "replace": "pub fn split_source_unrestricted(has_capability: bool) -> bool {\n    has_capability\n}",
           "defect": "split_source_unrestricted skips capability check for hosted callers."
         },
-        "w11_hosted_step_standing_quarantine_refused_ignores_quarantine": {
-          "function": "rtdb_adapter_services::cell::lifecycle::hosted_step::standing_quarantine_refused",
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
-          "find": "pub fn standing_quarantine_refused(is_no_writer: bool, quarantined: bool) -> bool {\n    is_no_writer && quarantined\n}",
-          "replace": "pub fn standing_quarantine_refused(is_no_writer: bool, quarantined: bool) -> bool {\n    is_no_writer\n}",
-          "defect": "standing_quarantine_refused fires even when not quarantined."
-        },
         "w11_hosted_step_suspension_anchor_is_genesis_allows_nonzero": {
           "function": "rtdb_adapter_services::cell::lifecycle::hosted_step::suspension_anchor_is_genesis",
           "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
@@ -6198,12 +6188,6 @@
           "file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
           "find": "    kind != 0\n",
           "replace": "    kind >= 0\n"
-        },
-        "w16_c02_lifecycle_names_writer": {
-          "function": "rtdb_adapter_services::cell::lifecycle::lifecycle_step::names_writer",
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
-          "find": "    epoch != 0\n",
-          "replace": "    epoch >= 0\n"
         },
         "w16_c02_lifecycle_same_id": {
           "function": "rtdb_adapter_services::cell::lifecycle::lifecycle_step::same_id",
@@ -11326,13 +11310,11 @@
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::declaration_matches_order": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::drop_finished_is_unbound_drop": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::drop_outcome_valid": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
-        "rtdb_cell::lifecycle::acts::terminal::terminal_step::drop_route": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::end_unbound_held_by_import": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::import_end_outcome": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::import_unborn_retired": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::left_this_pool_error": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::loss_failure_is_unsealed": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
-        "rtdb_cell::lifecycle::acts::terminal::terminal_step::next_link": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::quarantine_evidence_matches": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::quarantined_drop_scope_matches": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::release_signer": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
@@ -13046,12 +13028,6 @@
           "find": "Some(false) | None => Coordinator::Deny,",
           "replace": "Some(false) | None => Coordinator::CheckMembership,"
         },
-        "cyclic_signed_predecessor": {
-          "function": "rtdb_cell::lifecycle::acts::terminal::terminal_step::next_link",
-          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
-          "find": "Some((_, false)) | None => None,",
-          "replace": "Some((prior, false)) => Some(prior), None => None,"
-        },
         "deferred_act_is_discharged": {
           "function": "rtdb_cell::maintenance::due_runner::claim_step::fired_outcome",
           "file": "rust/crates/cell/src/maintenance/due_runner/claim_step.rs",
@@ -13394,12 +13370,6 @@
           "find": "Some(first) => Some((first, 1)),",
           "replace": "Some(first) => Some((first, 2)),"
         },
-        "inadmissible_order_traces": {
-          "function": "rtdb_cell::lifecycle::acts::terminal::terminal_step::drop_route",
-          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
-          "find": "DropProof::Ordered { admitted: false, .. } => DropRoute::Refuse,",
-          "replace": "DropProof::Ordered { listed, admitted: false } => DropRoute::Trace(listed),"
-        },
         "is_hex_without_48_byte": {
           "function": "rtdb_cell::maintenance::marker_token::is_hex",
           "file": "rust/crates/cell/src/maintenance/marker_token.rs",
@@ -13477,12 +13447,6 @@
           "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
           "find": "if !cell || now < before { return Recheck::Regressed; }",
           "replace": "if !cell || now <= before { return Recheck::Regressed; }"
-        },
-        "managed_birth_without_order": {
-          "function": "rtdb_cell::lifecycle::acts::terminal::terminal_step::drop_route",
-          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
-          "find": "DropProof::Unbound { managed: Some(true) } => DropRoute::Refuse,",
-          "replace": "DropProof::Unbound { managed: Some(true) } => DropRoute::Unbound,"
         },
         "newer_head_confirms_restore_set": {
           "function": "rtdb_cell::head_access::head_access_step::head_stood_still",

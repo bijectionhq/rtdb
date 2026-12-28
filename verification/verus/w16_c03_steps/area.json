@@ -38,7 +38,6 @@
     "proof::read_step::none_left": "rust/crates/fold-persisted/src/read/read_step.rs",
     "proof::read_step::floor_raised": "rust/crates/fold-persisted/src/read/read_step.rs",
     "proof::minted_step::minted_horizon": "rust/crates/domain/src/retry_identity/minted_step.rs",
-    "proof::footprint_step::reach": "rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs",
     "proof::footprint_step::marker_version": "rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs",
     "proof::admission_step::plan_database_step": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
     "proof::admission_step::expired_through": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",

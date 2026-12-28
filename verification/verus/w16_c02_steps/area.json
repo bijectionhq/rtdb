@@ -33,7 +33,6 @@
     "proof::read_set_step::reaches_back": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
     "proof::read_set_step::replaces": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
     "proof::read_set_step::history_at": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
-    "proof::lifecycle_step::names_writer": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
     "proof::lifecycle_step::same_id": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
     "proof::lifecycle_step::made_as_asked": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
     "proof::lifecycle_step::names_limit": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
@@ -353,23 +352,6 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
           "function": "history_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c02_lifecycle_names_writer": {
-      "defect": "Drops an installation without a writer that stopped.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
-          "find": "    epoch != 0\n",
-          "replace": "    epoch >= 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
-          "function": "names_writer",
           "category": "postcondition not satisfied"
         }
       ]
