@@ -164,4 +164,13 @@ verification/verus/typed_value_order/model.rs	model::F64	model	crate	The real `F
 verification/verus/typed_value_order/model.rs	model::Value	carrier	crate	The real `Value` has the same kinds. A struct and a geometry hold more there, which no contract here reads
 verification/verus/typed_value_order/model.rs	model::plain_components	model	crate	Nothing: it has no contract, so no proof takes anything from the numbers of a vector
 verification/verus/typed_value_order/outside.rs	unkeyed	model	law	The answer is a function of the two values. The area `every_value_order` proves it of the shipped file, and which function it is, where each map in the two was built by the order of its names
+verification/verus/w13_c10_steps/proof.rs	proto::AtomicAdd	carrier	crate	The native route passes the AtomicAdd payload to its decoder unchanged. The token distinguishes values without inspecting the fields.
+verification/verus/w13_c10_steps/proof.rs	proto::Delete	carrier	crate	The native route passes the Delete payload to its decoder unchanged. The token distinguishes values without inspecting the fields.
+verification/verus/w13_c10_steps/proof.rs	proto::DropTable	carrier	crate	The native route passes the DropTable payload to its decoder unchanged. The token distinguishes values without inspecting the fields.
+verification/verus/w13_c10_steps/proof.rs	proto::EraseScope	carrier	crate	The native route passes the EraseScope payload to its decoder unchanged. The token distinguishes values without inspecting the fields.
+verification/verus/w13_c10_steps/proof.rs	proto::InstantSeriesEdit	carrier	crate	The native route passes the InstantSeriesEdit payload to its decoder unchanged. The token distinguishes values without inspecting the fields.
+verification/verus/w13_c10_steps/proof.rs	proto::Put	carrier	crate	The native route passes the Put payload to its decoder unchanged. The token distinguishes values without inspecting the fields.
+verification/verus/w13_c10_steps/proof.rs	proto::Retract	carrier	crate	The native route passes the Retract payload to its decoder unchanged. The token distinguishes values without inspecting the fields.
+verification/verus/w13_c10_steps/proof.rs	proto::TableDef	carrier	crate	The native route passes the TableDef payload to its decoder unchanged. The token distinguishes values without inspecting the fields.
+verification/verus/w13_c10_steps/proof.rs	proto::UniqueCondition	carrier	crate	The native route passes the UniqueCondition payload to its decoder unchanged. The token distinguishes values without inspecting the fields.
 verification/verus/w13_c10_steps/proof.rs	proto::mutation::Op	model	crate	The wire oneof has the same 14 constructors. Each forwarded field is an arbitrary token and refused fields are never read.

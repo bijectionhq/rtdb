@@ -19,15 +19,15 @@ mod laws;
 
 // Payload tokens distinguish requests of the same kind without interpreting their fields.
 mod proto {
-    pub type TableDef = u64;
-    pub type UniqueCondition = u64;
-    pub type DropTable = u64;
-    pub type Put = u64;
-    pub type InstantSeriesEdit = u64;
-    pub type Delete = u64;
-    pub type Retract = u64;
-    pub type AtomicAdd = u64;
-    pub type EraseScope = u64;
+    pub struct TableDef(pub u64);
+    pub struct UniqueCondition(pub u64);
+    pub struct DropTable(pub u64);
+    pub struct Put(pub u64);
+    pub struct InstantSeriesEdit(pub u64);
+    pub struct Delete(pub u64);
+    pub struct Retract(pub u64);
+    pub struct AtomicAdd(pub u64);
+    pub struct EraseScope(pub u64);
 
     pub mod mutation {
         pub enum Op {

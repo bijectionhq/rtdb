@@ -137,6 +137,23 @@
     "proof::native_step::validates": "rust/crates/adapter-services/src/protocol/native/native_step.rs"
   },
   "controls": {
+    "native_put_dropped": {
+      "defect": "Report a present row put as a missing mutation.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/native/operation.rs",
+          "find": "Some(Op::Put(value)) => Action::Row(RowEdit::Put(value)),",
+          "replace": "Some(Op::Put(_)) => Action::Missing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/native/operation.rs",
+          "function": "action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "native_empty_erase": {
       "defect": "Admit an erase without any scope key.",
       "mutate": [
