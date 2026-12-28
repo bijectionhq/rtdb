@@ -40,9 +40,9 @@ rust/crates/adapter-api/src/evidence/answer.rs	decode_cbor	shell	reads the items
 rust/crates/adapter-api/src/evidence/answer.rs	digest	shell	hashes each part behind its length; answer_step::part_word gives the word
 rust/crates/adapter-api/src/evidence/answer.rs	encode_cbor	shell	writes the four items of a claim; answer_step::claim_items counts them
 rust/crates/adapter-api/src/evidence/answer.rs	erasure	shell	Hashes the database and issuer and encodes the certificate with its proof cleared for the signed claim.
-rust/crates/adapter-api/src/evidence/answer.rs	pool_watch	shell	gathers what the statement over a page binds
+rust/crates/adapter-api/src/evidence/answer.rs	pool_watch	shell	Builds the PoolWatch statement from the registered intervals and the encoded page with its seal cleared.
 rust/crates/adapter-api/src/evidence/answer.rs	seal_erasure	shell	Stores the pool signature over the erasure statement in the certificate proof.
-rust/crates/adapter-api/src/evidence/answer.rs	seal_pool_page	shell	signs the statement over the page and keeps its seal; open callees: pool_watch (this file)
+rust/crates/adapter-api/src/evidence/answer.rs	seal_pool_page	shell	Signs the pool_watch statement for the supplied origin and stores the returned seal only on success.
 rust/crates/adapter-api/src/evidence/answer.rs	selection	shell	hashes the encoded intervals in their order
 rust/crates/adapter-api/src/evidence/answer.rs	sign	shell	signs the claim of a statement
 rust/crates/adapter-api/src/evidence/answer.rs	verify	shell	opens the signed claim; judge::answers decides
@@ -603,7 +603,7 @@ rust/crates/adapter-api/src/typed/append.rs	erases_fit	shell	with_erase adds up 
 rust/crates/adapter-api/src/typed/append.rs	framing	shell	runs the checks of a request in their order; each of them decides for itself
 rust/crates/adapter-api/src/typed/append.rs	guard	shell	charges each mutation or guard under the append budget
 rust/crates/adapter-api/src/typed/append.rs	inline	shell	lease_fits admits the attached width and inline_bytes reserves the attempt while the meter takes and restores the transient fields
-rust/crates/adapter-api/src/typed/append.rs	limits	shell	passes whether the request expects epochs to SubmitEnvelope::limits; open callees: limits (typed/src/submit.rs)
+rust/crates/adapter-api/src/typed/append.rs	limits	shell	Forwards the version premise unchanged to rtdb_typed_model::submit::SubmitEnvelope::limits.
 rust/crates/adapter-api/src/typed/append.rs	measure	shell	charges each mutation or guard under the append budget
 rust/crates/adapter-api/src/typed/append.rs	mutations	shell	charges each mutation or guard under the append budget
 rust/crates/adapter-api/src/typed/append.rs	named_rows	shell	refuses a table named twice
