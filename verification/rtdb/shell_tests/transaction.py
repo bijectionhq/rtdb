@@ -1233,7 +1233,7 @@ class TransactionShellTests(ShellCase):
              ("watch.touched_feed(&head, observed, through) || self.applied_router_touches(&watch, &head, after, through).await",
               "watch.touched_feed(&head, after, through)")),
             ("witness progress is the judged version and advances separately from the row cursor (R43)",
-             "witness_position = witness_position.max(observed);", ("witness_position = position;",)),
+             "witness_position = answer_step::witness_progress(witness_position, advances.observed);", ("witness_position = position;",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
         self.check_rejected_replacements(

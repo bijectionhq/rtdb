@@ -128,6 +128,18 @@ pub(super) fn proceed(held: Next, met: Met) -> Next {
     }
 }
 
+/// A row page can move the witness cursor only by reporting a later judgment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    judged is None ==> out == previous,
+    judged matches Some(at) ==> out == (if at > previous { at } else { previous }),
+))]
+pub(super) fn witness_progress(previous: u64, judged: Option<u64>) -> u64 {
+    match judged {
+        Some(at) if at > previous => at,
+        Some(_) | None => previous,
+    }
+}
+
 /// A missing floor position starts its watch at genesis.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     position is None ==> out == 0,

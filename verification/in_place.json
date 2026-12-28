@@ -3690,6 +3690,7 @@
         "rust/crates/adapter-services/src/protocol/native/typed_rights.rs"
       ],
       "required": {
+        "rtdb_adapter_services::verbs::answer_step::witness_progress": "rust/crates/adapter-services/src/verbs/answer_step.rs",
         "rtdb_adapter_services::verbs::answer_step::floor_position": "rust/crates/adapter-services/src/verbs/answer_step.rs",
         "rtdb_adapter_services::verbs::answer_step::collection_observation": "rust/crates/adapter-services/src/verbs/answer_step.rs",
         "rtdb_adapter_services::verbs::acknowledge_step::event_reach": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs",
@@ -4350,6 +4351,12 @@
         "rtdb_adapter_services::verbs::verbs_step::watch_event_valid": "rust/crates/adapter-services/src/verbs/verbs_step.rs"
       },
       "controls": {
+        "witness_cursor_regresses": {
+          "function": "rtdb_adapter_services::verbs::answer_step::witness_progress",
+          "file": "rust/crates/adapter-services/src/verbs/answer_step.rs",
+          "find": "Some(at) if at > previous => at,",
+          "replace": "Some(at) => at,"
+        },
         "missing_floor_skips_genesis": {
           "function": "rtdb_adapter_services::verbs::answer_step::floor_position",
           "file": "rust/crates/adapter-services/src/verbs/answer_step.rs",

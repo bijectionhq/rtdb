@@ -12,6 +12,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::answer_step::witness_progress": "rust/crates/adapter-services/src/verbs/answer_step.rs",
     "proof::answer_step::floor_position": "rust/crates/adapter-services/src/verbs/answer_step.rs",
     "proof::answer_step::collection_observation": "rust/crates/adapter-services/src/verbs/answer_step.rs",
     "proof::answer_step::restore_meets": "rust/crates/adapter-services/src/verbs/answer_step.rs",
@@ -34,6 +35,23 @@
     "proof::answer_step::erased_evidence": "rust/crates/adapter-services/src/verbs/answer_step.rs"
   },
   "controls": {
+    "witness_cursor_regresses": {
+      "defect": "An older judgment rewinds the witness cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/answer_step.rs",
+          "find": "Some(at) if at > previous => at,",
+          "replace": "Some(at) => at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/answer_step.rs",
+          "function": "witness_progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "missing_floor_skips_genesis": {
       "defect": "A missing floor starts the watch above genesis.",
       "mutate": [

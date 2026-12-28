@@ -3016,6 +3016,14 @@ async fn a_feed_on_a_listener_serving_no_floors_waits_on_no_raise() {
 }
 
 #[test]
+fn a_witness_moves_only_on_a_later_judgment() {
+    assert_eq!(answer_step::witness_progress(7, None), 7);
+    assert_eq!(answer_step::witness_progress(7, Some(4)), 7);
+    assert_eq!(answer_step::witness_progress(7, Some(7)), 7);
+    assert_eq!(answer_step::witness_progress(7, Some(9)), 9);
+}
+
+#[test]
 fn collection_watches_never_regress_or_repeat_an_advance() {
     assert_eq!(floor_position(None), 0);
     assert_eq!(floor_position(Some(u64::MAX)), u64::MAX);

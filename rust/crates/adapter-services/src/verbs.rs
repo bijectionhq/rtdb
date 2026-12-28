@@ -586,7 +586,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                         for (id, recheck) in advances.stable {
                             interests.witness_observed(id, recheck);
                         }
-                        if let Some(observed) = advances.observed { witness_position = witness_position.max(observed); }
+                        witness_position = answer_step::witness_progress(witness_position, advances.observed);
                         let mut delivered = pending_invalidations.drain(|id, observed| {
                             let Some(Target::Witnessed(witness)) = interests.target(id) else { return true; };
                             witness.interest.drained(position, after_event.is_some(), observed)
