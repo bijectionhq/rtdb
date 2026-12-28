@@ -14,7 +14,7 @@ key-home = ["rtdb-keys/key-home"]
 default = []
 arrow = ["dep:arrow-array", "dep:rtdb-format"]
 test-support = ["key-home", "rtdb-keys/test-support"]
-verus = ["rtdb-format-keys/verus", "bijection-effects/verus", "rtdb-domain/verus", "rtdb-blob/verus", "rtdb-budget/verus", "rtdb-effects/verus", "rtdb-format?/verus", "rtdb-recovery-proof/verus", "rtdb-store/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
+verus = ["rtdb-format-keys/verus", "bijection-effects/verus", "rtdb-domain/verus", "rtdb-blob/verus", "rtdb-budget/verus", "rtdb-effects/verus", "rtdb-format?/verus", "rtdb-recovery-proof/verus", "rtdb-store/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus", "rtdb-register-schema/verus", "rtdb-observe/verus", "rtdb-index/verus", "rtdb-seal/verus", "rtdb-read-tiers/verus", "rtdb-reclaim/verus", "rtdb-crypto/verus", "rtdb-keys/verus", "rtdb-scratch/verus"]
 
 [dependencies]
 rtdb-scalar.workspace = true

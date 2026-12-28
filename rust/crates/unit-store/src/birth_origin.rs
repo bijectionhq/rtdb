@@ -10,6 +10,7 @@ use crate::{
     unit_store::UnitStore,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 
 pub(crate) const FAMILY_FORMAT: u8 = 3;

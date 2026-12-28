@@ -11,7 +11,7 @@ use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 #[cfg(verus_keep_ghost)]
 use rtdb_storage_encoding::object::path::{child, private_root};
 
-pub(super) const ADMISSION: &str = "collection/object-admission";
+pub(crate) const ADMISSION: &str = "collection/object-admission";
 pub(crate) const FLOOR: &str = "collection/held-answer-floor";
 
 #[cfg(verus_keep_ghost)]

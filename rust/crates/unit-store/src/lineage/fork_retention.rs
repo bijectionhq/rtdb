@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 use super::{CHILD_PAGE_SIZE, MAX_CLOSURE_MEMBERS, malformed, reach_limit};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fork_retention_w41_step;

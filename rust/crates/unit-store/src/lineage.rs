@@ -60,6 +60,7 @@ mod lineage_w29_step;
 mod lineage_w50_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod membership;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 pub mod unconfirmed_holds;
 pub mod lost_mark;

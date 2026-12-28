@@ -42,6 +42,7 @@ use rtdb_value::codec::{image, read_image};
 mod ephemeral_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fence_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 
 use ephemeral_step::Space;

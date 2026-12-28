@@ -30,7 +30,8 @@ impl AsRef<[u8]> for CacheLease {
 
 impl DecodedLease {
     pub fn admits(&self, pool: &BufferPool, key: &ObjectKey) -> bool {
-        let expected: std::sync::Weak<dyn std::any::Any + Send + Sync> = Arc::downgrade(&pool.budget);
+        let budget = Arc::downgrade(&pool.budget);
+        let expected: std::sync::Weak<dyn std::any::Any + Send + Sync> = budget;
         let here = cache_step::decoded_lease_here(
             self.pool == pool.id,
             self.unit == *key,
