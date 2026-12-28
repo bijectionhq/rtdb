@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_refused_seek_keeps_costing",
+    "file": "rust/crates/query/src/sections/read/cost_step.rs",
+    "find": "    !exhausted && ranges > 0",
+    "replace": "    ranges > 0",
+    "theorem": "link_may_cost_spec"
+  },
+  {
     "name": "a_dependent_join_is_expanded_with_fusion",
     "file": "rust/crates/query/src/sections/read/page_policy.rs",
     "find": "    !joins && fusion",

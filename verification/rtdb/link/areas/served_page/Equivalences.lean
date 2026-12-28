@@ -9,6 +9,13 @@ namespace RTDB.Link.served_page
 
 open RTDB.Read.VisibleWindow RTDB.Read.ServedPage RTDB.Read
 
+theorem link_may_cost_spec (exhausted : Bool) (ranges : Nat) :
+    may_cost_spec exhausted ranges ↔ PageLaws.mayCost exhausted ranges := by
+  cases exhausted <;> simp [may_cost_spec, PageLaws.mayCost]
+
+#print axioms link_may_cost_spec
+#print axioms PageLaws.costing_stops
+
 theorem link_expand_batch (joins fusion : Bool) :
     expand_batch joins fusion ↔ PageLaws.expandBatch joins fusion := by
   cases joins <;> simp [expand_batch, PageLaws.expandBatch]

@@ -79568,6 +79568,14 @@
         "rtdb_query::sections::read::bound_step::read_entries": "rust/crates/query/src/sections/read/bound_step.rs",
         "rtdb_query::sections::read::bound_step::reports_parts": "rust/crates/query/src/sections/read/bound_step.rs",
         "rtdb_query::sections::read::bound_step::unit_exhausted": "rust/crates/query/src/sections/read/bound_step.rs",
+        "rtdb_query::sections::read::cost::cost_step::ceiling": "rust/crates/query/src/sections/read/cost_step.rs",
+        "rtdb_query::sections::read::cost::cost_step::ended": "rust/crates/query/src/sections/read/cost_step.rs",
+        "rtdb_query::sections::read::cost::cost_step::may_cost": "rust/crates/query/src/sections/read/cost_step.rs",
+        "rtdb_query::sections::read::cost::cost_step::narrowed": "rust/crates/query/src/sections/read/cost_step.rs",
+        "rtdb_query::sections::read::cost::cost_step::ranges_after": "rust/crates/query/src/sections/read/cost_step.rs",
+        "rtdb_query::sections::read::cost::cost_step::scan_receipt": "rust/crates/query/src/sections/read/cost_step.rs",
+        "rtdb_query::sections::read::cost::cost_step::seek_cost": "rust/crates/query/src/sections/read/cost_step.rs",
+        "rtdb_query::sections::read::cost::cost_step::without": "rust/crates/query/src/sections/read/cost_step.rs",
         "rtdb_query::sections::read::ended_page::page_told": "rust/crates/query/src/sections/read/ended_page.rs",
         "rtdb_query::sections::read::held::held_step::last_start": "rust/crates/query/src/sections/read/held/held_step.rs",
         "rtdb_query::sections::read::held_windows::a_joined_range_opens_no_more": "rust/crates/query/src/sections/read/held_windows.rs",
@@ -82486,6 +82494,62 @@
           "find": "pub(super) fn reports_parts(clocked: bool, parts: usize) -> bool {\n    clocked && parts > 0",
           "replace": "pub(super) fn reports_parts(clocked: bool, parts: usize) -> bool {\n    clocked",
           "defect": "Reports a join of which no part ran."
+        },
+        "cost_step_ceiling": {
+          "function": "rtdb_query::sections::read::cost::cost_step::ceiling",
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "find": "u64::MAX - charged { u64::MAX } else { charged + allowance }",
+          "replace": "u64::MAX - charged { u64::MAX } else { allowance }",
+          "defect": "Drops the existing debit when setting the cap."
+        },
+        "cost_step_ended": {
+          "function": "rtdb_query::sections::read::cost::cost_step::ended",
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "find": "if memory { Ended::Released }",
+          "replace": "if !memory { Ended::Released }",
+          "defect": "Releases a non-memory failure instead of propagating it."
+        },
+        "cost_step_may_cost": {
+          "function": "rtdb_query::sections::read::cost::cost_step::may_cost",
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "find": "!exhausted && ranges != 0",
+          "replace": "ranges != 0",
+          "defect": "Continues speculation after a memory refusal."
+        },
+        "cost_step_narrowed": {
+          "function": "rtdb_query::sections::read::cost::cost_step::narrowed",
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "find": "0xffff } else { count as u16 }",
+          "replace": "0 } else { count as u16 }",
+          "defect": "Reports no alternatives on count overflow."
+        },
+        "cost_step_ranges_after": {
+          "function": "rtdb_query::sections::read::cost::cost_step::ranges_after",
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "find": "exhausted || width > ranges",
+          "replace": "exhausted || width >= ranges",
+          "defect": "Rejects an exact fit in the remaining slots."
+        },
+        "cost_step_scan_receipt": {
+          "function": "rtdb_query::sections::read::cost::cost_step::scan_receipt",
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "find": "higher_cost: costed > 1 ||",
+          "replace": "higher_cost: costed > 0 ||",
+          "defect": "Reports the sole costed winner as a rejected alternative."
+        },
+        "cost_step_seek_cost": {
+          "function": "rtdb_query::sections::read::cost::cost_step::seek_cost",
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "find": "entries as u128 + ranges as u128",
+          "replace": "entries as u128",
+          "defect": "Omits range starts from a nonempty seek."
+        },
+        "cost_step_without": {
+          "function": "rtdb_query::sections::read::cost::cost_step::without",
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "find": "if taken >= held { 0 } else { held - taken }",
+          "replace": "if taken >= held { 0 } else { held }",
+          "defect": "Restores spent allowance after a partial charge."
         },
         "w22_c02_held_last_start": {
           "function": "rtdb_query::sections::read::held::held_step::last_start",

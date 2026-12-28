@@ -22,6 +22,14 @@ still holds show what the whole log shows at the page's cut. That is the law of 
 
 namespace RTDB.Read.PageLaws
 
+/-- Speculative costing stops on memory refusal or when no range slot remains. -/
+def mayCost (exhausted : Bool) (ranges : Nat) : Prop :=
+  exhausted = false ∧ ranges > 0
+
+theorem costing_stops {exhausted : Bool} {ranges : Nat} :
+    ¬ mayCost exhausted ranges ↔ exhausted = true ∨ ranges = 0 := by
+  cases exhausted <;> simp [mayCost]
+
 /-- A dependent join requires its left page before its right reads can be planned. -/
 def expandBatch (joins fusion : Bool) : Prop :=
   joins = false ∧ fusion = true

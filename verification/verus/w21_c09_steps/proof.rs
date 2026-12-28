@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/query/src/sections/read/cost_step.rs"]
+mod cost_step;
 #[path = "../../../rust/crates/index/src/generation_step.rs"]
 mod generation_step;
 #[path = "../../../rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs"]

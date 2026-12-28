@@ -90,14 +90,6 @@ impl Choice {
     }
 }
 
-fn uncosted_rejection_reason(choice: &Choice) -> RejectionReason {
-    if choice.reason == Reason::CompleteZero {
-        RejectionReason::HigherEstimatedCost
-    } else {
-        RejectionReason::SpeculationBudgetExhausted
-    }
-}
-
 /// Translate an RTDB [`Choice`] from speculative ordered-index
 /// costing into a closed, scope-safe [`PlanReceipt`].
 pub(super) fn scan_receipt_from_choice(
@@ -106,7 +98,9 @@ pub(super) fn scan_receipt_from_choice(
     allow_cost_alternatives: bool,
     subsumed_by_whole_table: bool,
 ) -> PlanReceipt {
-    if subsumed_by_whole_table {
+    let cost_step::ScanReceipt::Seek { higher_cost, exhausted } = cost_step::scan_receipt(
+        subsumed_by_whole_table, choice.reason == Reason::CompleteZero, choice.costed, choice.uncosted,
+    ) else {
         return PlanReceipt::with_rejected(
             PlanDomain::Scan, PhysicalStrategy::WholeTableScan, SelectionBasis::DeclarativePreference,
             [RejectedCandidate::new(PhysicalStrategy::OrderedIndexSeek, RejectionReason::HigherEstimatedCost)],
@@ -119,11 +113,11 @@ pub(super) fn scan_receipt_from_choice(
         Reason::StaticOrder => SelectionBasis::DeterministicFallback,
     };
     let mut receipt = PlanReceipt::new(PlanDomain::Scan, PhysicalStrategy::OrderedIndexSeek, basis);
-    if choice.costed > 1 {
+    if higher_cost {
         receipt.push_rejected(PhysicalStrategy::OrderedIndexSeek, RejectionReason::HigherEstimatedCost);
     }
-    if choice.uncosted > 0 {
-        receipt.push_rejected(PhysicalStrategy::OrderedIndexSeek, uncosted_rejection_reason(choice));
+    if exhausted {
+        receipt.push_rejected(PhysicalStrategy::OrderedIndexSeek, RejectionReason::SpeculationBudgetExhausted);
     }
     receipt.sanitize_for_scope(access_predicate, allow_cost_alternatives)
 }
@@ -200,7 +194,10 @@ impl Speculation {
 
 #[cfg(test)]
 mod tests {
-    use super::{Cost, Speculation, SPECULATIVE_BYTES, SPECULATIVE_RANGES};
+    use super::{
+        AccessPredicate, Choice, Cost, Estimate, PhysicalStrategy, Reason, RejectedCandidate, RejectionReason,
+        SelectionBasis, Speculation, SPECULATIVE_BYTES, SPECULATIVE_RANGES, scan_receipt_from_choice,
+    };
     use rtdb_budget::admission::Admission;
     use rtdb_value::error::Result;
 
@@ -217,6 +214,27 @@ mod tests {
         fn charged(&self) -> u64 { self.charged }
         fn release(&mut self, bytes: u64) { self.charged = self.charged.saturating_sub(bytes); }
         fn ceiling(&mut self) -> &mut Option<u64> { &mut self.ceiling }
+    }
+
+    #[test]
+    fn scan_receipts_distinguish_zero_from_budget_exhaustion_and_hide_both_when_scoped() {
+        let mut choice = Choice {
+            estimate: Estimate::Exact(0), reason: Reason::CompleteZero, costed: 2, uncosted: 1, discarded_bytes: 0,
+        };
+        let receipt = |choice: &Choice, clear, whole| scan_receipt_from_choice(choice, &AccessPredicate::PUBLIC, clear, whole);
+        let higher = RejectedCandidate::new(PhysicalStrategy::OrderedIndexSeek, RejectionReason::HigherEstimatedCost);
+        let budget = RejectedCandidate::new(PhysicalStrategy::OrderedIndexSeek, RejectionReason::SpeculationBudgetExhausted);
+        assert_eq!(receipt(&choice, true, false).rejected, vec![higher]);
+        assert!(receipt(&choice, false, false).rejected.is_empty());
+        choice.estimate = Estimate::Exact(1);
+        choice.reason = Reason::LeastCost;
+        assert_eq!(receipt(&choice, true, false).rejected, vec![higher, budget]);
+        let scoped = receipt(&choice, false, false);
+        assert!(scoped.rejected.is_empty());
+        assert_eq!(scoped.basis, SelectionBasis::DeterministicFallback);
+        let whole = receipt(&choice, true, true);
+        assert_eq!(whole.chosen, PhysicalStrategy::WholeTableScan);
+        assert_eq!(whole.rejected, vec![higher]);
     }
 
     #[test]

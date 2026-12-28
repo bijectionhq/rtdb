@@ -14,8 +14,19 @@ pub enum Ended<T, E> {
     Failed(E),
 }
 
+/// Distinct alternatives reported before sanitizing for the reader's scope.
+pub(super) enum ScanReceipt {
+    WholeTable,
+    Seek { higher_cost: bool, exhausted: bool },
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: served_page = RTDB.Read.PageLaws.mayCost
+pub open spec fn may_cost_spec(exhausted: bool, ranges: usize) -> bool {
+    !exhausted && ranges > 0
+}
+
 pub open spec fn narrow(count: int) -> int {
     if count > 0xffff { 0xffff } else { count }
 }
@@ -55,10 +66,29 @@ pub(crate) fn seek_cost(entries: u64, ranges: u64) -> (u128, u64) {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !exhausted && ranges != 0,
+    ensures out == may_cost_spec(exhausted, ranges),
 ))]
 pub(crate) fn may_cost(exhausted: bool, ranges: usize) -> bool {
-    !exhausted && ranges > 0
+    !exhausted && ranges != 0
+}
+
+/// A complete zero beats even the uncounted windows. Otherwise they were skipped for lack of budget.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if whole {
+        ScanReceipt::WholeTable
+    } else {
+        ScanReceipt::Seek {
+            higher_cost: costed >= 2 || (zero && uncosted != 0),
+            exhausted: !zero && uncosted != 0,
+        }
+    },
+))]
+pub(super) fn scan_receipt(whole: bool, zero: bool, costed: u16, uncosted: u16) -> ScanReceipt {
+    if whole { return ScanReceipt::WholeTable; }
+    ScanReceipt::Seek {
+        higher_cost: costed > 1 || (uncosted > 0 && zero),
+        exhausted: uncosted > 0 && !zero,
+    }
 }
 
 /// The range slots left after a candidate took its own, or none where it may take no slot.

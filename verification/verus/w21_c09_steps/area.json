@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for owner-time sessions, answer egress, router generations, revoked principals and peer caches.",
+  "summary": "Pure decisions for owner-time sessions, speculative seek costs, router generations, revoked principals and peer caches.",
   "caller_sources": [
     "rust/crates/cell/src/peer/idle_owner.rs",
     "rust/crates/index/src/generation.rs",
@@ -41,7 +41,15 @@
     "proof::laws::an_outsider_learns_nothing": "verification/verus/w21_c09_steps/laws.rs",
     "proof::idle_owner_step::mark_result": "rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs",
     "proof::idle_owner_step::mark_fields": "rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs",
-    "proof::idle_owner_step::mark_reply": "rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs"
+    "proof::idle_owner_step::mark_reply": "rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs",
+    "proof::cost_step::ceiling": "rust/crates/query/src/sections/read/cost_step.rs",
+    "proof::cost_step::ended": "rust/crates/query/src/sections/read/cost_step.rs",
+    "proof::cost_step::may_cost": "rust/crates/query/src/sections/read/cost_step.rs",
+    "proof::cost_step::narrowed": "rust/crates/query/src/sections/read/cost_step.rs",
+    "proof::cost_step::ranges_after": "rust/crates/query/src/sections/read/cost_step.rs",
+    "proof::cost_step::scan_receipt": "rust/crates/query/src/sections/read/cost_step.rs",
+    "proof::cost_step::seek_cost": "rust/crates/query/src/sections/read/cost_step.rs",
+    "proof::cost_step::without": "rust/crates/query/src/sections/read/cost_step.rs"
   },
   "controls": {
     "w21_c09_idle_owner_session_failure": {
@@ -414,6 +422,142 @@
         {
           "file": "rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs",
           "function": "mark_reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cost_step_ceiling": {
+      "defect": "Drops the existing debit when setting the cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "find": "u64::MAX - charged { u64::MAX } else { charged + allowance }",
+          "replace": "u64::MAX - charged { u64::MAX } else { allowance }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "function": "ceiling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cost_step_ended": {
+      "defect": "Releases a non-memory failure instead of propagating it.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "find": "if memory { Ended::Released }",
+          "replace": "if !memory { Ended::Released }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "function": "ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cost_step_may_cost": {
+      "defect": "Continues speculation after a memory refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "find": "!exhausted && ranges != 0",
+          "replace": "ranges != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "function": "may_cost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cost_step_narrowed": {
+      "defect": "Reports no alternatives on count overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "find": "0xffff } else { count as u16 }",
+          "replace": "0 } else { count as u16 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "function": "narrowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cost_step_ranges_after": {
+      "defect": "Rejects an exact fit in the remaining slots.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "find": "exhausted || width > ranges",
+          "replace": "exhausted || width >= ranges"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "function": "ranges_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cost_step_scan_receipt": {
+      "defect": "Reports the sole costed winner as a rejected alternative.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "find": "higher_cost: costed > 1 ||",
+          "replace": "higher_cost: costed > 0 ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "function": "scan_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cost_step_seek_cost": {
+      "defect": "Omits range starts from a nonempty seek.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "find": "entries as u128 + ranges as u128",
+          "replace": "entries as u128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "function": "seek_cost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cost_step_without": {
+      "defect": "Restores spent allowance after a partial charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "find": "if taken >= held { 0 } else { held - taken }",
+          "replace": "if taken >= held { 0 } else { held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/cost_step.rs",
+          "function": "without",
           "category": "postcondition not satisfied"
         }
       ]
