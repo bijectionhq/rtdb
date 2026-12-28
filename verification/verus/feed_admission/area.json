@@ -53,23 +53,6 @@
         }
       ]
     },
-    "an_owner_feed_registers_an_answer": {
-      "defect": "An owner feed registers an answer that its reader holds.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
-          "find": "InterestKind::Answer => !form.of_owner,",
-          "replace": "InterestKind::Answer => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
-          "function": "registers",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "an_unknown_target_registers": {
       "defect": "A target that the server does not know is registered.",
       "mutate": [
@@ -134,6 +117,23 @@
         {
           "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
           "function": "subscribes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owner_feed_registers_a_witness": {
+      "defect": "An owner feed registers a witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+          "find": "InterestKind::Witness => !form.of_owner,",
+          "replace": "InterestKind::Witness => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+          "function": "registers",
           "category": "postcondition not satisfied"
         }
       ]

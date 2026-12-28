@@ -7,27 +7,26 @@ verus! {
 
 /// Only a local, unordered submission can consume the admitted byte charge.
 fn data_writer_admission(
-    bytes: Option<usize>, named: [u8; 16], writer: [u8; 16], tag: bool, lease: bool,
-    epochs: bool, quorum: bool, fences: bool, custody: bool,
+    bytes: Option<usize>, named: [u8; 16], writer: [u8; 16],
+    versions: bool, quorum: bool,
 ) {
-    let ordered = native::ordered_frame(tag, lease, epochs, quorum);
+    let ordered = native::ordered_frame(versions, quorum);
     let route = native::data_frame(bytes, ordered, named, writer);
-    let control = native::ordered_transaction(fences, custody);
-    assert((route is Decode && !control) <==> (bytes is Some && named == writer
-        && !tag && !lease && !epochs && !quorum && !fences && !custody));
+    assert((route is Decode) <==> (bytes is Some && named == writer
+        && !versions && !quorum));
     assert(route matches native::DataFrame::Decode(charge) ==> bytes == Some(charge));
     assert(bytes is None ==> route is EnvelopeExceeded);
-    assert(bytes is Some && (tag || lease || epochs || quorum) ==> route is RequiresOrder);
+    assert(bytes is Some && (versions || quorum) ==> route is RequiresOrder);
 }
 
-/// A receipt validates only for this database and log, and never where it carries fences.
+/// A receipt validates only for this database and log.
 fn validation_names_both_owners(
-    requested: [u8; 16], basis: [u8; 16], log: [u8; 32], head: [u8; 32], fences: Option<u64>,
+    requested: [u8; 16], basis: [u8; 16], log: [u8; 32], head: [u8; 32],
 ) {
-    let evidence = native::receipt(requested, basis, Some((head, fences)));
-    if let Some((at, carried)) = evidence {
-        let answer = native::validates(log, at, carried.is_some());
-        assert(answer <==> requested == basis && log == head && fences is None);
+    let evidence = native::receipt(requested, basis, Some(head));
+    if let Some(at) = evidence {
+        let answer = native::validates(log, at);
+        assert(answer <==> requested == basis && log == head);
     } else {
         assert(requested != basis);
     }
@@ -191,9 +190,9 @@ proof fn opening_requires_a_position(at: u64)
         feed::plan(false, Some(at)) is Skip,
 {}
 
-proof fn unordered_submit_has_no_control_inputs(tag: bool, lease: bool, epochs: bool, quorum: bool, fences: bool, custody: bool)
-    requires !native::frame_control(tag, lease, epochs, quorum), !native::transaction_control(fences, custody),
-    ensures !tag && !lease && !epochs && !quorum && !fences && !custody,
+proof fn unordered_submit_has_no_control_inputs(versions: bool, quorum: bool)
+    requires !native::frame_control(versions, quorum),
+    ensures !versions && !quorum,
 {}
 
 proof fn read_provenance_agrees(origin: u64, named: bool, present: bool)

@@ -54,7 +54,6 @@
     "proof::typed_step::section_cursor_allowed": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::ranked_cursor_bounds_valid": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::change_projection_kind": "rust/crates/adapter-api/src/typed_step.rs",
-    "proof::typed_step::guard_recipe_consistent": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::residency_step::node_may_hold": "rust/crates/cell/src/agent/residency_step.rs",
     "proof::residency_step::active_writer_scope_matches": "rust/crates/cell/src/agent/residency_step.rs",
     "proof::residency_step::active_writer_holding_matches": "rust/crates/cell/src/agent/residency_step.rs",
@@ -798,23 +797,6 @@
         {
           "file": "rust/crates/adapter-api/src/typed_step.rs",
           "function": "change_projection_kind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "typed_guard_recipe_requires_empty_always": {
-      "defect": "Guard recipe refuses non-empty recipe even on Answer guard.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed_step.rs",
-          "find": "    recipe_empty || is_answer_guard\n}",
-          "replace": "    recipe_empty\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed_step.rs",
-          "function": "guard_recipe_consistent",
           "category": "postcondition not satisfied"
         }
       ]

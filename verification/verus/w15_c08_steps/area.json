@@ -630,23 +630,6 @@
         }
       ]
     },
-    "erased_address_reveals_id": {
-      "defect": "A receipt-bound erased address leaks the row id when the place is empty.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
-          "find": "=> place == 0 && id == 0 && !before,\n",
-          "replace": "=> place == 0 && !before,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
-          "function": "images_asked",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w15_c08_fields_images_asked": {
       "defect": "Admits rows from before beside an erase.",
       "mutate": [
@@ -966,6 +949,23 @@
         {
           "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
           "function": "arm_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erased_address_reveals_key": {
+      "defect": "An erased address discloses a nonempty primary key.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+          "find": "Shown::ErasedAddress(key) => key == 0 && !before,",
+          "replace": "Shown::ErasedAddress(key) => !before,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+          "function": "images_asked",
           "category": "postcondition not satisfied"
         }
       ]
