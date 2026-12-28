@@ -262,7 +262,9 @@ class SystemShellTests(ShellCase):
     def test_exact_sum_output(self):
         for law, original, mutant in (
             ("the coefficient is widened once on input and narrowed once on output",
-             "self.add(sum_step::wide_integer(value));", "self.add(sum_step::wide_integer(0));"),
+             "let words = sum_step::wide_integer(value);", "let words = sum_step::wide_integer(0);"),
+            ("the coefficient is widened once on input and narrowed once on output",
+             "self.add(words);", "self.add([0; 4]);"),
             ("the coefficient is widened once on input and narrowed once on output",
              "sum_step::read_integer(self.narrowed()?)", "sum_step::read_integer([0; 4])"),
             ("only the contributor count determines whether a decimal is empty",
