@@ -27644,7 +27644,6 @@ rust/crates/query/src/catalog_relation.rs	visible_table	shell	Projects catalog m
 rust/crates/query/src/context.rs	as_one_read	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	at	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	binding	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
-rust/crates/query/src/context.rs	cancelled	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	cap_system_time	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	check	shell	Checks both cancellation tokens around a judged delivery and records service on success. Materialized results forward their saved tokens to the same check.
 rust/crates/query/src/context.rs	check_cancellation	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
@@ -27655,20 +27654,17 @@ rust/crates/query/src/context.rs	check_guard	shell	Passes the query and owner ca
 rust/crates/query/src/context.rs	clear_text_bindings	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	create_spill	shell	creates one spill file
 rust/crates/query/src/context.rs	default	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
-rust/crates/query/src/context.rs	delivery_grant	shell	grant_delivery decides under the held view and its lease; open callees: held_view (query/src/context/snapshot.rs), with_held_view (blob/src/io_region.rs), with_lease (query/src/capture.rs)
 rust/crates/query/src/context.rs	effective_monotonic	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	ended_by	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	enter_reading	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	for_scan_admission	shell	returns a query context scoped to admission-only scan opening for zero-row limits
 rust/crates/query/src/context.rs	functions	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
-rust/crates/query/src/context.rs	grant	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
-rust/crates/query/src/context.rs	grant_delivery	shell	the grant of the delivery decides; open callees: grant (this file)
 rust/crates/query/src/context.rs	hosted	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	install_opened_snapshots	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	judge_held	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	judged_until	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	lost_file	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
-rust/crates/query/src/context.rs	materialize	shell	enter_reading and read_before_cutoff decide around the work; open callees: enter_reading (this file), read_before_cutoff (this file)
+rust/crates/query/src/context.rs	materialize	shell	Runs the work through read_while_served, copies the delivery handles and releases the source capture.
 rust/crates/query/src/context.rs	monotonic_now	shell	reads the clock once; open callees: effective_monotonic (this file)
 rust/crates/query/src/context.rs	new	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	observed	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
@@ -27681,7 +27677,7 @@ rust/crates/query/src/context.rs	query_tracer	shell	thin query context wrapper d
 rust/crates/query/src/context.rs	queue_unopened_table	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	read_context_source	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	read_while_served	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
-rust/crates/query/src/context.rs	reading	shell	enter_reading, read_before_cutoff and grant_delivery decide around the work; open callees: enter_reading (this file), read_before_cutoff (this file)
+rust/crates/query/src/context.rs	reading	shell	Enters the held source, runs the cancellable work through read_while_served and calls check_guard before returning.
 rust/crates/query/src/context.rs	reserve_application_name	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	session_env	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	settled	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
@@ -27709,7 +27705,6 @@ rust/crates/query/src/context/admission.rs	start_preparation_span	shell	starts a
 rust/crates/query/src/context/admission.rs	two_defaults	shell	the one refusal of two default valid times
 rust/crates/query/src/context/admission.rs	with_default_valid_time	shell	instant_check decides whether the instant is taken
 rust/crates/query/src/context/admission.rs	with_default_valid_time_range	shell	defaults_agree decides whether the range is taken
-rust/crates/query/src/context/admission.rs	with_narrowed_reader_scope	shell	narrow_to_read_labels decides; the kind of visibility is kept
 rust/crates/query/src/context/admission.rs	with_scan_iid_range	shell	range_is_reversed decides whether the range is taken
 rust/crates/query/src/context/held_judgement.rs	begins	shell	reads the clock of the holder
 rust/crates/query/src/context/held_judgement.rs	erased	shell	compares the code and the kind of an anomaly and hands both to is_erased
@@ -27775,7 +27770,7 @@ rust/crates/query/src/context/snapshot.rs	require_system_relation	shell	thin sna
 rust/crates/query/src/context/snapshot.rs	row_iids	shell	thin snapshot catalog/OID/visibility shell delegating decisions to verified snapshot_step
 rust/crates/query/src/context/snapshot.rs	samples_metrics	shell	thin snapshot catalog/OID/visibility shell delegating decisions to verified snapshot_step
 rust/crates/query/src/context/snapshot.rs	schema_oid	shell	thin snapshot catalog/OID/visibility shell delegating decisions to verified snapshot_step
-rust/crates/query/src/context/snapshot.rs	scratch_parent	shell	reads the scratch directory of the object store that the default database stands on
+rust/crates/query/src/context/snapshot.rs	scratch_store	shell	Projects the object store of the default database held by the captured catalog.
 rust/crates/query/src/context/snapshot.rs	source_for	shell	thin snapshot catalog/OID/visibility shell delegating decisions to verified snapshot_step
 rust/crates/query/src/context/snapshot.rs	stats_seed	shell	thin snapshot catalog/OID/visibility shell delegating decisions to verified snapshot_step
 rust/crates/query/src/context/snapshot.rs	stored_binding_bytes	shell	thin snapshot catalog/OID/visibility shell delegating decisions to verified snapshot_step
