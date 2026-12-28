@@ -81,10 +81,13 @@ pub fn fit_geometry(capacity: u64, block_bytes: u64, extent_bytes: u64) -> Optio
         assert(1 <= block && block <= quarter);
         assert(block <= clamped_extent && clamped_extent <= quarter);
         let q: int = (clamped_extent as int) / (block as int);
-        assert(q >= 1) by (nonlinear_arith)
-            requires block > 0, clamped_extent >= block, q == (clamped_extent as int) / (block as int);
-        assert(q * (block as int) <= clamped_extent as int && q * (block as int) >= block as int && (q * (block as int)) % (block as int) == 0) by (nonlinear_arith)
-            requires block > 0, q >= 1, q == (clamped_extent as int) / (block as int);
+        let (e, b) = (clamped_extent as int, block as int);
+        vstd::arithmetic::div_mod::lemma_div_non_zero(e, b);
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod(e, b);
+        vstd::arithmetic::mul::lemma_mul_is_commutative(b, q);
+        vstd::arithmetic::mul::lemma_mul_inequality(1, q, b);
+        vstd::arithmetic::div_mod::lemma_mod_multiples_basic(q, b);
+        assert(b <= q * b <= e && (q * b) % b == 0);
     }
     let extent = (clamped_extent / block) * block;
     Some((block, extent, region))

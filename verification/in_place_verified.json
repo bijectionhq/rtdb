@@ -9566,6 +9566,94 @@
         }
       }
     },
+    "rust/crates/read-tiers": {
+      "source": "e1996e742e5d2d284173b913787d193216856b6ea40f2a8874767f947fdf7fc2",
+      "functions": {
+        "rust/crates/read-tiers/src/cache_step.rs": {
+          "55": "rtdb_read_tiers::cache_step::serves",
+          "58": "rtdb_read_tiers::cache_step::keeps",
+          "62": "rtdb_read_tiers::cache_step::outlives",
+          "80": "rtdb_read_tiers::cache_step::Erases::none",
+          "83": "rtdb_read_tiers::cache_step::Erases::count",
+          "90": "rtdb_read_tiers::cache_step::Erases::another"
+        },
+        "rust/crates/read-tiers/src/disk_cache/disk_cache_w29_step.rs": {
+          "46": "rtdb_read_tiers::disk_cache::disk_cache_w29_step::record_bytes",
+          "53": "rtdb_read_tiers::disk_cache::disk_cache_w29_step::drops_failed_region",
+          "67": "rtdb_read_tiers::disk_cache::disk_cache_w29_step::block_span",
+          "76": "rtdb_read_tiers::disk_cache::disk_cache_w29_step::holds_header",
+          "87": "rtdb_read_tiers::disk_cache::disk_cache_w29_step::recovered_span",
+          "107": "rtdb_read_tiers::disk_cache::disk_cache_w29_step::region_after",
+          "118": "rtdb_read_tiers::disk_cache::disk_cache_w29_step::standing_tombstone",
+          "131": "rtdb_read_tiers::disk_cache::disk_cache_w29_step::torn_log_length"
+        },
+        "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs": {
+          "34": "rtdb_read_tiers::disk_cache::lifetime_step::read_failure",
+          "41": "rtdb_read_tiers::disk_cache::lifetime_step::decoded",
+          "48": "rtdb_read_tiers::disk_cache::lifetime_step::record_id",
+          "55": "rtdb_read_tiers::disk_cache::lifetime_step::lifetime",
+          "66": "rtdb_read_tiers::disk_cache::lifetime_step::published"
+        },
+        "rust/crates/read-tiers/src/disk_cache_step.rs": {
+          "40": "rtdb_read_tiers::disk_cache_step::open_capacity_valid",
+          "58": "rtdb_read_tiers::disk_cache_step::fit_geometry",
+          "112": "rtdb_read_tiers::disk_cache_step::cached_range_bounds",
+          "142": "rtdb_read_tiers::disk_cache_step::block_storage_len",
+          "160": "rtdb_read_tiers::disk_cache_step::keep_fits_cache",
+          "179": "rtdb_read_tiers::disk_cache_step::should_seal_active",
+          "192": "rtdb_read_tiers::disk_cache_step::evict_step",
+          "219": "rtdb_read_tiers::disk_cache_step::stage_capacity_next",
+          "231": "rtdb_read_tiers::disk_cache_step::valid_tombstone_key_len",
+          "240": "rtdb_read_tiers::disk_cache_step::invalidate_key_admitted",
+          "255": "rtdb_read_tiers::disk_cache_step::valid_recovered_header",
+          "272": "rtdb_read_tiers::disk_cache_step::advance_recovered_seq",
+          "282": "rtdb_read_tiers::disk_cache_step::recovered_entry_replaces",
+          "300": "rtdb_read_tiers::disk_cache_step::record_block_offset",
+          "313": "rtdb_read_tiers::disk_cache_step::keep_buffered_matches"
+        },
+        "rust/crates/read-tiers/src/peer_cache_step.rs": {
+          "34": "rtdb_read_tiers::peer_cache::peer_cache_step::byte_permits",
+          "40": "rtdb_read_tiers::peer_cache::peer_cache_step::object_limit",
+          "49": "rtdb_read_tiers::peer_cache::peer_cache_step::object_bytes",
+          "61": "rtdb_read_tiers::peer_cache::peer_cache_step::range_length",
+          "72": "rtdb_read_tiers::peer_cache::peer_cache_step::permits",
+          "78": "rtdb_read_tiers::peer_cache::peer_cache_step::takes_answer",
+          "84": "rtdb_read_tiers::peer_cache::peer_cache_step::owed_bytes",
+          "90": "rtdb_read_tiers::peer_cache::peer_cache_step::is_other"
+        },
+        "rust/crates/read-tiers/src/peer_server_step.rs": {
+          "23": "rtdb_read_tiers::peer_server::peer_server_step::whole_bounds",
+          "30": "rtdb_read_tiers::peer_server::peer_server_step::range_limit",
+          "38": "rtdb_read_tiers::peer_server::peer_server_step::hit_length",
+          "45": "rtdb_read_tiers::peer_server::peer_server_step::reported_size",
+          "52": "rtdb_read_tiers::peer_server::peer_server_step::append_field",
+          "61": "rtdb_read_tiers::peer_server::peer_server_step::key_frame",
+          "69": "rtdb_read_tiers::peer_server::peer_server_step::range_frame",
+          "77": "rtdb_read_tiers::peer_server::peer_server_step::request_frame"
+        },
+        "rust/crates/read-tiers/src/peer_wire_step.rs": {
+          "67": "rtdb_read_tiers::peer_server::peer_wire_step::key_length",
+          "74": "rtdb_read_tiers::peer_server::peer_wire_step::key_fits",
+          "83": "rtdb_read_tiers::peer_server::peer_wire_step::request_bytes",
+          "90": "rtdb_read_tiers::peer_server::peer_wire_step::answer_tag",
+          "97": "rtdb_read_tiers::peer_server::peer_wire_step::answered",
+          "108": "rtdb_read_tiers::peer_server::peer_wire_step::is_whole",
+          "118": "rtdb_read_tiers::peer_server::peer_wire_step::stated_length",
+          "136": "rtdb_read_tiers::peer_server::peer_wire_step::asked",
+          "152": "rtdb_read_tiers::peer_server::peer_wire_step::keeps_channel"
+        },
+        "rust/crates/read-tiers/src/read_tiers_step.rs": {
+          "37": "rtdb_read_tiers::read_tiers::read_tiers_step::range_bytes",
+          "44": "rtdb_read_tiers::read_tiers::read_tiers_step::chunk_size",
+          "52": "rtdb_read_tiers::read_tiers::read_tiers_step::chunk_end",
+          "59": "rtdb_read_tiers::read_tiers::read_tiers_step::next_chunk",
+          "66": "rtdb_read_tiers::read_tiers::read_tiers_step::miss_charge",
+          "76": "rtdb_read_tiers::read_tiers::read_tiers_step::keep_object",
+          "86": "rtdb_read_tiers::read_tiers::read_tiers_step::cache_effects",
+          "93": "rtdb_read_tiers::read_tiers::read_tiers_step::local_hit"
+        }
+      }
+    },
     "rust/crates/read-token": {
       "source": "dfdbd1c1fc55c4d986e16ce7bb29ffff798c835c73743d7685f9b598abdf1464",
       "functions": {
