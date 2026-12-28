@@ -351,6 +351,41 @@ fn gather_column(
     Ok(Some(()))
 }
 
+#[derive(Debug)]
+struct FundedPages(Vec<rtdb_columnar::FundedBatch>);
+
+pub fn literal_pages(pages: Vec<rtdb_columnar::FundedBatch>) -> rtdb_plan::LiteralArrowPages {
+    rtdb_plan::LiteralArrowPages::new(FundedPages(pages))
+}
+
+fn funded_pages(source: &dyn rtdb_plan::LiteralPageSource) -> Option<&FundedPages> {
+    (source as &dyn std::any::Any).downcast_ref()
+}
+
+impl rtdb_plan::LiteralPageSource for FundedPages {
+    fn page_count(&self) -> usize { self.0.len() }
+
+    fn rows(&self, page: usize) -> usize {
+        self.0.get(page).map_or(0, |batch| batch.as_record_batch().num_rows())
+    }
+
+    fn columns(&self, page: usize) -> usize {
+        self.0.get(page).map_or(0, |batch| batch.as_record_batch().num_columns())
+    }
+
+    fn value(&self, page: usize, row: usize, column: usize) -> Result<Value> {
+        let missing = || invalid(crate::errors::PAGE_SOURCE, "Missing literal cell");
+        let batch = self.0.get(page).ok_or_else(missing)?.as_record_batch();
+        let field = batch.schema_ref().fields().get(column).ok_or_else(missing)?;
+        rtdb_columnar::read_value(field, batch.columns().get(column).ok_or_else(missing)?.as_ref(), row)
+    }
+
+    fn same_pages(&self, other: &dyn rtdb_plan::LiteralPageSource) -> bool {
+        funded_pages(other).is_some_and(|other| self.0.iter().map(|page| page.as_record_batch())
+            .eq(other.0.iter().map(|page| page.as_record_batch())))
+    }
+}
+
 pub struct ArrowLiteralCursor { physical: Arc<PhysicalNode>, next: usize, context: Arc<dyn BatchWork + Send> }
 
 impl ArrowLiteralCursor {
@@ -365,7 +400,8 @@ impl rtdb_columnar::BatchCursor for ArrowLiteralCursor {
         use rtdb_columnar::{Column, ColumnBatch};
         self.context.check_cancelled()?;
         let PhysicalOperator::ArrowLiteralPages { pages } = self.physical.operator() else { return Err(invalid(crate::errors::PAGE_SOURCE, "Expected Arrow literal pages")); };
-        let Some((page, next)) = replay_page(pages.pages(), self.next) else { return Ok(None); };
+        let pages = funded_pages(pages.source()).ok_or_else(|| invalid(crate::errors::PAGE_SOURCE, "Expected funded literal pages"))?;
+        let Some((page, next)) = replay_page(&pages.0, self.next) else { return Ok(None); };
         self.next = next;
         let batch = page.as_record_batch();
         let bytes = batch.schema_ref().fields().iter().try_fold(256usize, |bytes, field| {

@@ -603,7 +603,6 @@ async fn group_ids_put_nulls_together_at_any_depth() {
 async fn grouping_packs_computed_text_keys_under_pressure() -> Result<()> {
     use arrow_array::{RecordBatch, StringArray};
     use rtdb_columnar::{FundedBatch, to_field};
-    use rtdb_plan::LiteralArrowPages;
 
     let context = query_context(Default::default());
     let memory = &context.memory;
@@ -623,7 +622,7 @@ async fn grouping_packs_computed_text_keys_under_pressure() -> Result<()> {
         FundedBatch::admit_raw(batch, memory)
     };
     let input = Arc::new(Relation::new(Schema::new(vec![field(0, "name", text.clone())])?, RelationNode::ArrowLiteralPages {
-        pages: LiteralArrowPages::new(vec![page(1)?, page(128)?]),
+        pages: rtdb_query_operators::literals::literal_pages(vec![page(1)?, page(128)?]),
     })?);
     let group = NamedExpr {
         field: field(1, "key", text),
@@ -641,7 +640,6 @@ async fn grouping_packs_computed_text_keys_under_pressure() -> Result<()> {
 async fn arrow_coalesce_text_lane_projects_selected_run_text_with_offset_and_limit() -> Result<()> {
     use arrow_array::{Int64Array, RecordBatch};
     use rtdb_columnar::{FundedBatch, copy_array, to_field};
-    use rtdb_plan::LiteralArrowPages;
     use rtdb_value::logical::RunEndWidth;
 
     let (tracer, mut spans) = rtdb_observe::recording::trace_recording(16, true, false)?;
@@ -658,7 +656,7 @@ async fn arrow_coalesce_text_lane_projects_selected_run_text_with_offset_and_lim
         Arc::new(Int64Array::from(vec![0, 1, 2, 3, 4, 5])), array,
     ]).unwrap();
     let relation = Relation::new(Schema::new(fields.clone())?, RelationNode::ArrowLiteralPages {
-        pages: LiteralArrowPages::new(vec![FundedBatch::admit_raw(page.slice(1, input.len() - 1), &context.memory)?]),
+        pages: rtdb_query_operators::literals::literal_pages(vec![FundedBatch::admit_raw(page.slice(1, input.len() - 1), &context.memory)?]),
     })?;
     let filtered = Arc::new(relation).filter(Expr::binary(
         BinaryOp::NotEq,

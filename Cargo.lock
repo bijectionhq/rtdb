@@ -5987,13 +5987,10 @@ dependencies = [
 name = "rtdb-plan"
 version = "0.1.0"
 dependencies = [
- "arrow-array",
- "arrow-schema",
  "async-trait",
  "futures",
  "rtdb-budget",
  "rtdb-buggify",
- "rtdb-columnar",
  "rtdb-domain",
  "rtdb-index",
  "rtdb-keys",

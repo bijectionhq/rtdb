@@ -289,7 +289,7 @@ fn estimated_rows(relation: &Relation, statistics: &mut dyn TableStatistics) -> 
         RelationNode::LiteralPages { pages } =>
             Ok(Some(pages.iter().fold(0u64, |total, page| step::literal_total(total, page.len() as u64)))),
         RelationNode::ArrowLiteralPages { pages } =>
-            Ok(Some(pages.pages().iter().fold(0u64, |total, page| step::literal_total(total, page.as_record_batch().num_rows() as u64)))),
+            Ok(Some(pages.row_counts().fold(0u64, |total, rows| step::literal_total(total, rows as u64)))),
         RelationNode::Project { input, .. } | RelationNode::Extend { input, .. } | RelationNode::Rename { input, .. }
         | RelationNode::Sort { input, .. } | RelationNode::Ordinality { input, .. } | RelationNode::Window { input, .. }
         | RelationNode::Distinct { input } => estimated_rows(input, statistics),

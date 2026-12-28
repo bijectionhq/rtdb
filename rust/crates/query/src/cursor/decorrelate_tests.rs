@@ -993,7 +993,6 @@ async fn left_unnest_keeps_validation_of_unused_arrow_cells() {
     use arrow_array::{Array, Int64Array, ListArray, RecordBatch, StringArray, types::Int64Type};
     use arrow_schema::{Field as ArrowField, Schema as ArrowSchema};
     use rtdb_columnar::{FundedBatch, to_field};
-    use rtdb_plan::LiteralArrowPages;
 
     let uri = typed(45, "uri", LogicalType::Scalar(ScalarType::Uri));
     let uri_field = to_field("uri", &uri.data_type).unwrap();
@@ -1006,7 +1005,7 @@ async fn left_unnest_keeps_validation_of_unused_arrow_cells() {
     let record = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![1, 2])), Arc::new(lists), Arc::new(uris)]).unwrap();
     let page = FundedBatch::admit_raw(record, &context().memory).unwrap();
     let input = Arc::new(Relation::new(Schema::new(vec![customer_id(), tags(), uri]).unwrap(), RelationNode::ArrowLiteralPages {
-        pages: LiteralArrowPages::new(vec![page]),
+        pages: rtdb_query_operators::literals::literal_pages(vec![page]),
     }).unwrap());
     let relation = left_filtered_tags(&input, Expr::binary(BinaryOp::Gt, integer(41, "tag").expression(), literal(10)), Vec::new());
     let output = relation.schema().get(ColumnId(41)).unwrap().clone();
@@ -1021,7 +1020,6 @@ async fn left_unnest_reuses_apply_for_a_page_with_an_incompatible_list_layout() 
     use arrow_array::{Array, FixedSizeListArray, Int64Array, RecordBatch};
     use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema};
     use rtdb_columnar::{FundedBatch, to_field};
-    use rtdb_plan::LiteralArrowPages;
 
     let item = Arc::new(ArrowField::new("item", DataType::Int64, true));
     let lists = FixedSizeListArray::new(item, 2, Arc::new(Int64Array::from(vec![Some(10), Some(20), Some(30), None])), None);
@@ -1031,7 +1029,7 @@ async fn left_unnest_reuses_apply_for_a_page_with_an_incompatible_list_layout() 
     let record = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![1, 2])), Arc::new(lists)]).unwrap();
     let page = FundedBatch::admit_raw(record, &context().memory).unwrap();
     let input = Arc::new(Relation::new(Schema::new(vec![customer_id(), tags()]).unwrap(), RelationNode::ArrowLiteralPages {
-        pages: LiteralArrowPages::new(vec![page]),
+        pages: rtdb_query_operators::literals::literal_pages(vec![page]),
     }).unwrap());
     let predicate = equals(typed(42, "n", int()).expression(), literal(2));
     let relation = left_filtered_tags(&input, predicate, Vec::new());
@@ -1048,7 +1046,6 @@ async fn left_unnest_batches_dense_unions_and_refuses_mixed_ordering_at_bind_tim
     use arrow_array::RecordBatch;
     use arrow_schema::Schema as ArrowSchema;
     use rtdb_columnar::{FundedBatch, build_array, to_field};
-    use rtdb_plan::LiteralArrowPages;
 
     let ordinal = typed(42, "n", int());
     let context = context();
@@ -1062,7 +1059,7 @@ async fn left_unnest_batches_dense_unions_and_refuses_mixed_ordering_at_bind_tim
             FundedBatch::admit_raw(record, &context.memory).unwrap()
         }).collect();
         let input = Arc::new(Relation::new(Schema::new(vec![list.clone()]).unwrap(), RelationNode::ArrowLiteralPages {
-            pages: LiteralArrowPages::new(pages),
+            pages: rtdb_query_operators::literals::literal_pages(pages),
         }).unwrap());
         let table = Arc::new(Relation::new(Schema::new(vec![element.clone()]).unwrap(),
             RelationNode::ColumnTable { expr: parameter(0, &list), element: element.clone() }).unwrap());
@@ -1180,7 +1177,7 @@ fn filtered_fixed_size_tags(
     let mut fields = vec![customer_id(), tags.clone()];
     fields.extend(payload);
     let input = Arc::new(Relation::new(Schema::new(fields).unwrap(), RelationNode::ArrowLiteralPages {
-        pages: rtdb_plan::LiteralArrowPages::new(pages),
+        pages: rtdb_query_operators::literals::literal_pages(pages),
     }).unwrap());
     let element = integer(41, "tag");
     let table = Arc::new(Relation::new(Schema::new(vec![element.clone()]).unwrap(),

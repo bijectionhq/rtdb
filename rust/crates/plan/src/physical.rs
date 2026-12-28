@@ -21,7 +21,7 @@ impl EmissionMode {
     pub fn field_type(self, ty: &rtdb_value::logical::LogicalType) -> rtdb_value::logical::LogicalType {
         match self {
             Self::ArrowFields => ty.clone(),
-            Self::Execution => rtdb_columnar::execution_type(ty),
+            Self::Execution => rtdb_value::logical::execution_type(ty),
         }
     }
 }
@@ -102,7 +102,8 @@ impl WindowNumericOrderColumn {
     fn bind(schema: &Schema, order: &SortExpr) -> Option<Self> {
         let Expr::Column { id, .. } = &order.expr else { return None; };
         let position = schema.position(*id)?;
-        let LogicalType::Scalar(scalar) = rtdb_columnar::nonnull(&schema.fields().get(position)?.data_type) else {
+        let ty = &schema.fields().get(position)?.data_type;
+        let LogicalType::Scalar(scalar) = (match ty { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty }) else {
             return None;
         };
         let storage = projection_step::numeric_storage_step(scalar);

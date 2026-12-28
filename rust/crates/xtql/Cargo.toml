@@ -15,7 +15,7 @@ verus = ["rtdb-budget/verus", "rtdb-lang/verus", "rtdb-plan/verus", "rtdb-storag
 [dependencies]
 rtdb-budget.workspace = true
 rtdb-storage-encoding.workspace = true
-rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-value = { workspace = true, features = ["owned"] }
 rtdb-lang.workspace = true
 rtdb-plan.workspace = true
 serde.workspace = true

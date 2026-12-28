@@ -499,7 +499,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     pub fn bounds(&self) -> TemporalBounds { self.read.bounds }
 
     fn iid_scope(&self) -> Option<IidScope<'_>> {
-        self.candidate_iids.as_ref().map(IidScope::Arrow)
+        self.candidate_iids.as_ref().map(IidScope::Sorted)
             .or_else(|| self.read.scan.access.points().map(IidScope::Set))
     }
 

@@ -290,38 +290,50 @@ impl WindowFunction {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WindowExpr { pub field: Field, pub function: WindowFunction }
 
+/// A retained literal source. Planning inspects only dimensions, except when serializing literal rows.
+pub trait LiteralPageSource: std::any::Any + Send + Sync + std::fmt::Debug {
+    fn page_count(&self) -> usize;
+    fn rows(&self, page: usize) -> usize;
+    fn columns(&self, page: usize) -> usize;
+    fn value(&self, page: usize, row: usize, column: usize) -> Result<Value>;
+    fn same_pages(&self, other: &dyn LiteralPageSource) -> bool;
+}
+
 #[derive(Clone, Debug)]
-pub struct LiteralArrowPages(Arc<[rtdb_columnar::FundedBatch]>);
+pub struct LiteralArrowPages(Arc<dyn LiteralPageSource>);
 
 impl LiteralArrowPages {
-    pub fn new(pages: Vec<rtdb_columnar::FundedBatch>) -> Self { Self(pages.into()) }
-    pub fn pages(&self) -> &[rtdb_columnar::FundedBatch] { &self.0 }
+    pub fn new(source: impl LiteralPageSource) -> Self { Self(Arc::new(source)) }
+    pub fn source(&self) -> &dyn LiteralPageSource { self.0.as_ref() }
+    pub fn row_counts(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.0.page_count()).map(|page| self.0.rows(page))
+    }
 }
 
 impl Serialize for LiteralArrowPages {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.0.iter().map(LegacyLiteralPage))
+        serializer.collect_seq((0..self.0.page_count()).map(|page| LiteralPage(self.source(), page)))
     }
 }
 
-struct LegacyLiteralPage<'a>(&'a rtdb_columnar::FundedBatch);
+struct LiteralPage<'a>(&'a dyn LiteralPageSource, usize);
 
-impl Serialize for LegacyLiteralPage<'_> {
+impl Serialize for LiteralPage<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        serializer.collect_seq((0..self.0.as_record_batch().num_rows()).map(|row| LegacyLiteralRow(self.0, row)))
+        serializer.collect_seq((0..self.0.rows(self.1)).map(|row| LiteralRow(self.0, self.1, row)))
     }
 }
 
-struct LegacyLiteralRow<'a>(&'a rtdb_columnar::FundedBatch, usize);
+struct LiteralRow<'a>(&'a dyn LiteralPageSource, usize, usize);
 
-impl Serialize for LegacyLiteralRow<'_> {
+impl Serialize for LiteralRow<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         use serde::ser::{Error, SerializeSeq};
 
-        let batch = self.0.as_record_batch();
-        let mut row = serializer.serialize_seq(Some(batch.num_columns()))?;
-        for (field, column) in batch.schema_ref().fields().iter().zip(batch.columns()) {
-            let value = rtdb_columnar::read_value(field, column.as_ref(), self.1).map_err(S::Error::custom)?;
+        let columns = self.0.columns(self.1);
+        let mut row = serializer.serialize_seq(Some(columns))?;
+        for column in 0..columns {
+            let value = self.0.value(self.1, self.2, column).map_err(S::Error::custom)?;
             row.serialize_element(&Expr::Literal(value))?;
         }
         row.end()
@@ -330,8 +342,7 @@ impl Serialize for LegacyLiteralRow<'_> {
 
 impl PartialEq for LiteralArrowPages {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-            || self.0.iter().map(|page| page.as_record_batch()).eq(other.0.iter().map(|page| page.as_record_batch()))
+        Arc::ptr_eq(&self.0, &other.0) || self.0.same_pages(other.source())
     }
 }
 
@@ -830,7 +841,7 @@ impl Relation {
     }
 
     fn validate_literal_pages(&self, pages: &LiteralArrowPages) -> Result<()> {
-        if pages.pages().iter().any(|page| page.as_record_batch().num_columns() != self.schema.len()) {
+        if (0..pages.source().page_count()).any(|page| pages.source().columns(page) != self.schema.len()) {
             return Self::invalid_relation("Literal page row width differs from schema");
         }
         Ok(())

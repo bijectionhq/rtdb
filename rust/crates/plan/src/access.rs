@@ -1,19 +1,21 @@
 use std::{collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync::Arc};
 
-use arrow_array::{Array, cast::AsArray};
-use arrow_schema::DataType;
-use rtdb_columnar::ArrowCell;
 use {rtdb_domain::claim::footprint::{ClaimFootprint, ClaimRegion}, rtdb_storage_encoding::id::{Iid, Place, RowKeying}, rtdb_value::{error::Result, id::EntityId, value::Value}};
 
 use crate::access_step::{
-    self, ClaimScope, Coverage, IdentityRead, IdentityTag, ParameterArray, PointClause, PointRead, Restriction, ScanRoute, UuidCell,
+    self, ClaimScope, Coverage, PointClause, PointRead, Restriction, ScanRoute,
 };
 use crate::{Expr, PlaceDemand, QualifiedTable, Relation, RelationNode, Scan, TableSource, TemporalFilter, SystemCatalog};
 
+pub use crate::access_step::{IdentityRead, IdentityTag, ParameterArray, UuidCell, array_cell_step, identity_read, plain_run, uuid_cell};
+
+pub type IdentityArray<'a, I> = ParameterArray<I, rtdb_value::list_value::ListView<'a>>;
+
 /// The bound parameter cells relevant to point access and routing.
 pub trait IdentityParameters {
-    fn known(&self, index: usize) -> Option<&Value>;
-    fn arrow_cell(&self, index: usize) -> Option<ArrowCell<'_>>;
+    fn id(&self, index: usize, cast_uuid: bool) -> Option<EntityId>;
+    /// Decode elements lazily so the selection limit applies before any cell is read.
+    fn array(&self, index: usize) -> Option<IdentityArray<'_, impl Iterator<Item = Option<Option<EntityId>>> + '_>>;
 }
 
 /// Places and, when bounded, the row keys a table access can read.
@@ -283,20 +285,25 @@ fn point_clause(clause: &Expr) -> Option<PointClause<'_, Expr>> {
 }
 
 fn point_id(expr: &Expr, parameters: &(impl IdentityParameters + ?Sized)) -> Option<EntityId> {
-    if let Some(uuid) = uuid_constant(expr, parameters) {
-        return Some(EntityId::Uuid(uuid));
-    }
-    let value = match expr {
-        Expr::Literal(value) => value,
-        Expr::Parameter { index, .. } => {
-            if let Some(cell) = parameters.arrow_cell(*index) {
-                return arrow_parameter_id(cell);
-            }
-            parameters.known(*index)?
-        }
-        _ => return None,
+    let uuid = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Uuid);
+    let (operand, cast) = match expr {
+        Expr::Cast { expr, plan } if *plan.result_type() == uuid => (expr.as_ref(), true),
+        _ => (expr, false),
     };
-    value.entity_id().ok()
+    match operand {
+        Expr::Literal(value) => value_id(value, cast),
+        Expr::Parameter { index, .. } => parameters.id(*index, cast),
+        _ => None,
+    }
+}
+
+pub fn value_id(value: &Value, cast_uuid: bool) -> Option<EntityId> {
+    if !cast_uuid { return value.entity_id().ok(); }
+    match value {
+        Value::Uuid(bytes) => Some(EntityId::Uuid(*bytes)),
+        Value::Utf8(text) => EntityId::uuid(text).ok(),
+        _ => None,
+    }
 }
 
 /// Every id in a column of `data_type` that SQL finds equal to `id`: byte-backed values of any two types compare by
@@ -340,11 +347,11 @@ fn collect_array_ids(
     index: usize,
     ids: &mut Vec<EntityId>,
 ) -> Option<()> {
-    let input = array_input(parameters, index)?;
+    let input = parameters.array(index)?;
     match access_step::array_points(ids.len(), input)? {
         ParameterArray::Null => {}
-        ParameterArray::Arrow(_, cells) => {
-            for cell in cells { ids.extend(array_cell_id(cell)?); }
+        ParameterArray::Cells(_, cells) => {
+            for cell in cells { ids.extend(cell?); }
         }
         ParameterArray::Values(_, values) => {
             for value in values.iter() {
@@ -356,130 +363,14 @@ fn collect_array_ids(
     Some(())
 }
 
-fn array_input<'a>(
-    parameters: &'a (impl IdentityParameters + ?Sized), index: usize,
-) -> Option<ParameterArray<impl ExactSizeIterator<Item = ArrowCell<'a>> + 'a, rtdb_value::list_value::ListView<'a>>> {
-    Some(if let Some(array) = parameters.arrow_cell(index) {
-        if array.is_null().ok()? {
-            ParameterArray::Null
-        } else {
-            let cells = array.list()?;
-            ParameterArray::Arrow(cells.len(), cells)
+pub fn value_array<I>(parameter: &Value) -> Option<IdentityArray<'_, I>> {
+    match parameter {
+        Value::Null | Value::Undefined => Some(ParameterArray::Null),
+        Value::List(_) => {
+            let values = parameter.list_view()?;
+            Some(ParameterArray::Values(values.len(), values))
         }
-    } else {
-        let parameter = parameters.known(index)?;
-        match parameter {
-            Value::Null | Value::Undefined => ParameterArray::Null,
-            Value::List(_) => {
-                let values = parameter.list_view()?;
-                ParameterArray::Values(values.len(), values)
-            }
-            _ => return None,
-        }
-    })
-}
-
-fn array_cell_id(cell: ArrowCell<'_>) -> Option<Option<EntityId>> {
-    let cell = cell.physical().ok()?;
-    access_step::array_cell_step(cell.is_null().ok()?, || arrow_parameter_id(cell))
-}
-
-/// The UUID a literal or parameter is, or that the cast of a string one to UUID gives, which is how `UUID '...'` is bound.
-fn uuid_constant(expr: &Expr, parameters: &(impl IdentityParameters + ?Sized)) -> Option<[u8; 16]> {
-    let uuid = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Uuid);
-    let (operand, cast) = match expr {
-        Expr::Cast { expr, plan } if *plan.result_type() == uuid => (expr.as_ref(), true),
-        _ => (expr, false),
-    };
-    let value = match operand {
-        Expr::Literal(value) => value,
-        Expr::Parameter { index, .. } => {
-            if let Some(cell) = parameters.arrow_cell(*index) { return arrow_uuid(cell, cast); }
-            parameters.known(*index)?
-        }
-        _ => return None,
-    };
-    scalar_uuid(value, cast)
-}
-
-fn scalar_uuid(value: &Value, cast: bool) -> Option<[u8; 16]> {
-    match value {
-        Value::Uuid(bytes) => Some(*bytes),
-        Value::Utf8(text) if matches!(access_step::uuid_cell(IdentityRead::Text, cast, false), UuidCell::Parse) => parse_uuid(text),
         _ => None,
-    }
-}
-
-fn parse_uuid(text: &str) -> Option<[u8; 16]> {
-    match EntityId::uuid(text).ok()? {
-        EntityId::Uuid(bytes) => Some(bytes),
-        _ => None,
-    }
-}
-
-fn arrow_uuid(cell: ArrowCell<'_>, cast: bool) -> Option<[u8; 16]> {
-    let cell = identity_parameter_cell(cell)?;
-    match access_step::uuid_cell(arrow_identity_read(&cell), cast, cell.array.is_null(cell.row)) {
-        UuidCell::Bytes => cell
-            .array
-            .as_fixed_size_binary()
-            .value(cell.row)
-            .try_into()
-            .ok(),
-        UuidCell::Parse => parse_uuid(cell.array.as_string::<i32>().value(cell.row)),
-        UuidCell::NoUuid => None,
-    }
-}
-
-fn identity_parameter_cell(cell: ArrowCell<'_>) -> Option<ArrowCell<'_>> {
-    if let DataType::RunEndEncoded(_, child) = cell.field.data_type()
-        && access_step::plain_run(
-            child.data_type() == &DataType::Utf8,
-            cell.field.metadata().len(),
-            child.metadata().len(),
-        )
-    {
-        return cell.physical().ok();
-    }
-    Some(cell)
-}
-
-fn arrow_identity_read(cell: &ArrowCell<'_>) -> IdentityRead {
-    let tag = match cell.field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY) {
-        None => IdentityTag::Plain,
-        Some(name) => match rtdb_columnar::ExtensionType::from_name(name) {
-            Some(rtdb_columnar::ExtensionType::Uuid) => IdentityTag::Uuid,
-            Some(rtdb_columnar::ExtensionType::Keyword) => IdentityTag::Keyword,
-            _ => IdentityTag::Other,
-        },
-    };
-    let width = match cell.field.data_type() {
-        DataType::FixedSizeBinary(size) => Some(*size),
-        _ => None,
-    };
-    access_step::identity_read(width, cell.field.data_type() == &DataType::Utf8, tag)
-}
-
-fn arrow_parameter_id(cell: ArrowCell<'_>) -> Option<EntityId> {
-    let cell = identity_parameter_cell(cell)?;
-    if cell.array.is_null(cell.row) {
-        return None;
-    }
-    match arrow_identity_read(&cell) {
-        IdentityRead::Uuid => Some(EntityId::Uuid(
-            cell.array
-                .as_fixed_size_binary()
-                .value(cell.row)
-                .try_into()
-                .ok()?,
-        )),
-        IdentityRead::Text => Some(EntityId::String(
-            cell.array.as_string::<i32>().value(cell.row).to_owned(),
-        )),
-        IdentityRead::Keyword => Some(EntityId::Keyword(
-            rtdb_value::id::Keyword::from_name(cell.array.as_string::<i32>().value(cell.row)),
-        )),
-        IdentityRead::TryInteger => cell.signed_integer().map(EntityId::Integer),
     }
 }
 
@@ -489,11 +380,10 @@ mod tests {
     use super::*;
 
     impl IdentityParameters for [Value] {
-        fn known(&self, index: usize) -> Option<&Value> {
-            self.get(index)
-        }
-        fn arrow_cell(&self, _: usize) -> Option<ArrowCell<'_>> {
-            None
+        fn id(&self, index: usize, cast: bool) -> Option<EntityId> { value_id(self.get(index)?, cast) }
+
+        fn array(&self, index: usize) -> Option<IdentityArray<'_, impl Iterator<Item = Option<Option<EntityId>>> + '_>> {
+            value_array::<std::iter::Empty<Option<Option<EntityId>>>>(self.get(index)?)
         }
     }
     use crate::{ColumnId, Field, QualifiedTable, TemporalFilter};
@@ -799,20 +689,6 @@ mod tests {
         assert!(found.contains(&iids.of(&EntityId::Binary(bytes.to_vec()))), "{found:?}");
         let number = scan(ScalarType::I64, Expr::Literal(Value::I32(7)));
         assert_eq!(TableKeys::for_scan(&number, &[] as &[Value], &rows).into_iids(), Some([iids.of(&EntityId::Integer(7))].into()));
-
-        let field = arrow_schema::Field::new("?_0", DataType::Utf8, false).with_metadata(
-            [(
-                rtdb_columnar::EXTENSION_NAME_KEY,
-                rtdb_columnar::ExtensionType::Keyword.name(),
-            )],
-        );
-        let array = arrow_array::StringArray::from(vec!["solo"]);
-        let cell = ArrowCell {
-            field: &field,
-            array: &array,
-            row: 0,
-        };
-        assert_eq!(arrow_parameter_id(cell).map(|id| iids.of(&id)), Some(solo));
 
         let uuid = LogicalType::Scalar(ScalarType::Uuid);
         let typed = Expr::cast_target(

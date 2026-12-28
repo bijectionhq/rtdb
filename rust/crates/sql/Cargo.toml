@@ -27,7 +27,7 @@ rtdb-budget.workspace = true
 rtdb-buggify.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-storage-encoding.workspace = true
-rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-value = { workspace = true, features = ["owned"] }
 rtdb-lang.workspace = true
 rtdb-plan.workspace = true
 rtdb-sql-syntax.workspace = true

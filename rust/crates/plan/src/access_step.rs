@@ -152,12 +152,12 @@ pub(crate) fn point_read<'a, T>(requested: u32, prior: usize, clause: PointClaus
 /// A null array contributes no keys.
 /// A present array must fit before any null elements are skipped.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum ParameterArray<A, V> { Null, Arrow(usize, A), Values(usize, V) }
+pub enum ParameterArray<A, V> { Null, Cells(usize, A), Values(usize, V) }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match array {
         ParameterArray::Null => Some(array),
-        ParameterArray::Arrow(count, _) | ParameterArray::Values(count, _) => {
+        ParameterArray::Cells(count, _) | ParameterArray::Values(count, _) => {
             if prior + count <= 4096 { Some(array) } else { None }
         },
     },
@@ -165,7 +165,7 @@ pub(crate) enum ParameterArray<A, V> { Null, Arrow(usize, A), Values(usize, V) }
 pub(crate) fn array_points<A, V>(prior: usize, array: ParameterArray<A, V>) -> Option<ParameterArray<A, V>> {
     match &array {
         ParameterArray::Null => Some(array),
-        ParameterArray::Arrow(count, _) | ParameterArray::Values(count, _) => {
+        ParameterArray::Cells(count, _) | ParameterArray::Values(count, _) => {
             if selection_fits(prior, *count) { Some(array) } else { None }
         }
     }
@@ -332,24 +332,24 @@ pub(crate) fn claim_order(
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (utf8 && outer_metadata == 0 && child_metadata == 0),
 ))]
-pub(crate) fn plain_run(utf8: bool, outer_metadata: usize, child_metadata: usize) -> bool {
+pub fn plain_run(utf8: bool, outer_metadata: usize, child_metadata: usize) -> bool {
     utf8 && outer_metadata == 0 && child_metadata == 0
 }
 
 /// Unknown extensions must remain distinct from an absent extension.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum IdentityTag { Plain, Uuid, Keyword, Other }
+pub enum IdentityTag { Plain, Uuid, Keyword, Other }
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum IdentityRead { Uuid, Text, Keyword, TryInteger }
+pub enum IdentityRead { Uuid, Text, Keyword, TryInteger }
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum UuidCell { Bytes, Parse, NoUuid }
+pub enum UuidCell { Bytes, Parse, NoUuid }
 
 /// Plain text is a UUID candidate only under a cast to UUID.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -357,7 +357,7 @@ pub(crate) enum UuidCell { Bytes, Parse, NoUuid }
     out is Parse <==> (!null && cast && read is Text),
     out is NoUuid <==> (null || (!(read is Uuid) && !(cast && read is Text))),
 ))]
-pub(crate) fn uuid_cell(read: IdentityRead, cast: bool, null: bool) -> UuidCell {
+pub fn uuid_cell(read: IdentityRead, cast: bool, null: bool) -> UuidCell {
     if null { return UuidCell::NoUuid; }
     match read {
         IdentityRead::Uuid => UuidCell::Bytes,
@@ -373,7 +373,7 @@ pub(crate) fn uuid_cell(read: IdentityRead, cast: bool, null: bool) -> UuidCell 
     out is TryInteger <==> (!(width == Some(16i32) && tag is Uuid)
         && !(utf8 && (tag is Plain || tag is Keyword))),
 ))]
-pub(crate) fn identity_read(width: Option<i32>, utf8: bool, tag: IdentityTag) -> IdentityRead {
+pub fn identity_read(width: Option<i32>, utf8: bool, tag: IdentityTag) -> IdentityRead {
     match tag {
         IdentityTag::Uuid if matches!(width, Some(16)) => IdentityRead::Uuid,
         IdentityTag::Plain if utf8 => IdentityRead::Text,
@@ -403,11 +403,11 @@ mod tests {
 
     #[test]
     fn parameter_arrays_share_the_budget_and_keep_their_representation() {
-        use ParameterArray::{Arrow, Null, Values};
+        use ParameterArray::{Cells, Null, Values};
         assert!(matches!(array_points::<u32, u32>(4096, Null), Some(Null)));
-        assert!(matches!(array_points::<_, u32>(4095, Arrow(1, 17)), Some(Arrow(1, 17))));
+        assert!(matches!(array_points::<_, u32>(4095, Cells(1, 17)), Some(Cells(1, 17))));
         assert!(matches!(array_points::<u32, _>(4095, Values(1, 13)), Some(Values(1, 13))));
-        assert!(array_points::<_, u32>(4095, Arrow(2, 17)).is_none());
+        assert!(array_points::<_, u32>(4095, Cells(2, 17)).is_none());
         assert!(array_points::<u32, _>(1, Values(usize::MAX, 13)).is_none());
     }
 
@@ -505,7 +505,7 @@ pub(crate) fn retain_original_step<T>(mut expanded: Vec<T>, original: T, represe
             Some(None) => false,
         },
 ))]
-pub(crate) fn array_cell_step<T, F: FnOnce() -> Option<T>>(null: bool, decode: F) -> Option<Option<T>> {
+pub fn array_cell_step<T, F: FnOnce() -> Option<T>>(null: bool, decode: F) -> Option<Option<T>> {
     if null { return Some(None); }
     match decode() {
         Some(id) => Some(Some(id)),

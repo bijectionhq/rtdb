@@ -10,9 +10,9 @@ pub use rtdb_budget::traffic_lane::{
 };
 use bijection_effects::Tick;
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_plan::{Scan, access::{IdentityParameters, TableKeys}};
+use rtdb_plan::{Scan, access::TableKeys};
 use rtdb_storage_encoding::id::Iid;
-use rtdb_value::{error::{Anomaly, Result}, value::Value};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::{CatalogSnapshot, QueryContext};
 
@@ -65,10 +65,7 @@ fn check_deadline(deadline: Option<Tick>, now: Tick) -> Result<()> {
 /// The IIDs the scan's `_id` predicate selects, under the key of the database the catalog captured for it.
 pub(crate) struct ScanParameters<'a>(pub(crate) rtdb_eval::Parameters<'a>);
 
-impl IdentityParameters for ScanParameters<'_> {
-    fn known(&self, index: usize) -> Option<&Value> { self.0.known(index) }
-    fn arrow_cell(&self, index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> { self.0.arrow_cell(index) }
-}
+mod identity;
 
 pub(crate) struct ScanAdmission;
 

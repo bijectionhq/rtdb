@@ -93,7 +93,7 @@ mod candidate_tests {
         let set = BTreeSet::from(ids);
         let arrow = CandidateIids::from_set(set.clone(), &memory).unwrap();
         let path = PageRange { lower: id(1), upper: id(8) };
-        for scope in [IidScope::Set(&set), IidScope::Arrow(&arrow)] {
+        for scope in [IidScope::Set(&set), IidScope::Sorted(&arrow)] {
             let clipped = path.confined(Some((id(2), id(9))));
             assert!(scope.intersects(path.lower, path.upper));
             assert!(!scope.intersects(clipped.lower, clipped.upper));

@@ -2,17 +2,17 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod candidates_step;
 
+#[cfg(test)]
 use rtdb_value::error::Anomaly;
 use std::{collections::BTreeSet, sync::Arc};
 
-use arrow_array::{Array, FixedSizeBinaryArray, builder::FixedSizeBinaryBuilder};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_storage_encoding::{algebra::cut, id::Iid};
 use rtdb_value::error::Result;
 
 #[derive(Clone)]
 pub struct CandidateIids {
-    values: FixedSizeBinaryArray,
+    values: Arc<Vec<Iid>>,
     _reservation: Arc<MemoryReservation>,
 }
 
@@ -31,31 +31,27 @@ impl CandidateIids {
 
     fn build(capacity: usize, iids: impl IntoIterator<Item = Iid>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let reservation = memory.reserve(candidates_step::reservation_bytes(capacity))?;
-        let mut values = FixedSizeBinaryBuilder::with_capacity(capacity, 16);
-        for iid in iids { values.append_value(iid.0).map_err(|error| Anomaly::from_code(crate::errors::CANDIDATE_IID, error.to_string()))?; }
-        Ok(Self { values: values.finish(), _reservation: reservation })
+        let mut values = Vec::with_capacity(capacity);
+        values.extend(iids);
+        Ok(Self { values: Arc::new(values), _reservation: reservation })
     }
 
     pub fn len(&self) -> usize { self.values.len() }
     pub fn is_empty(&self) -> bool { candidates_step::empty(self.len()) }
-    #[allow(clippy::expect_used, reason = "`build` makes the array 16 bytes wide.")]
-    fn iid_at(&self, row: usize) -> Iid {
-        Iid(self.values.value(row).try_into().expect("fixed width iid"))
-    }
 
     pub fn iter(&self) -> impl Iterator<Item = Iid> + '_ {
-        (0..self.len()).map(|row| self.iid_at(row))
+        self.values.iter().copied()
     }
 
     fn candidate(&self, row: usize) -> Option<u128> {
-        candidates_step::row_at(row, self.len()).map(|at| u128::from_be_bytes(self.iid_at(at).0))
+        self.values.get(candidates_step::row_at(row, self.len())?).map(|iid| u128::from_be_bytes(iid.0))
     }
 
     /// How many of the ids, which strictly increase, lie below `iid`.
     fn lower_bound(&self, iid: Iid) -> usize {
         let lower = u128::from_be_bytes(iid.0);
-        cut::partition_point(self.values.value_data().as_chunks::<16>().0, |held| {
-            candidates_step::precedes(u128::from_be_bytes(*held), lower)
+        cut::partition_point(self.values.as_slice(), |held| {
+            candidates_step::precedes(u128::from_be_bytes(held.0), lower)
         })
     }
 
@@ -89,34 +85,34 @@ impl CandidateIids {
 
 #[derive(Clone, Copy)]
 pub enum IidScope<'a> {
-    Arrow(&'a CandidateIids),
+    Sorted(&'a CandidateIids),
     Set(&'a BTreeSet<Iid>),
 }
 
 impl<'a> IidScope<'a> {
     pub fn len(self) -> usize {
-        match self { Self::Arrow(iids) => iids.len(), Self::Set(iids) => iids.len() }
+        match self { Self::Sorted(iids) => iids.len(), Self::Set(iids) => iids.len() }
     }
 
     pub fn is_empty(self) -> bool { candidates_step::empty(self.len()) }
 
     pub fn contains(self, iid: &Iid) -> bool {
-        match self { Self::Arrow(iids) => iids.contains(*iid), Self::Set(iids) => iids.contains(iid) }
+        match self { Self::Sorted(iids) => iids.contains(*iid), Self::Set(iids) => iids.contains(iid) }
     }
 
     pub fn intersects(self, lower: Iid, upper: Iid) -> bool {
         candidates_step::scope_intersects(u128::from_be_bytes(lower.0), u128::from_be_bytes(upper.0), || match self {
-            Self::Arrow(iids) => iids.intersects(lower, upper),
+            Self::Sorted(iids) => iids.intersects(lower, upper),
             Self::Set(iids) => iids.range(lower..=upper).next().is_some(),
         })
     }
 
     pub fn iter(self) -> impl Iterator<Item = Iid> + 'a {
-        let (arrow, set) = match self {
-            Self::Arrow(iids) => (Some(iids), None),
+        let (sorted, set) = match self {
+            Self::Sorted(iids) => (Some(iids), None),
             Self::Set(iids) => (None, Some(iids)),
         };
-        arrow.into_iter().flat_map(CandidateIids::iter).chain(set.into_iter().flat_map(|iids| iids.iter().copied()))
+        sorted.into_iter().flat_map(CandidateIids::iter).chain(set.into_iter().flat_map(|iids| iids.iter().copied()))
     }
 }
 
@@ -129,8 +125,8 @@ mod tests {
         let low = Iid(255_u128.to_be_bytes());
         let high = Iid(256_u128.to_be_bytes());
         let set = BTreeSet::new();
-        let arrow = CandidateIids::from_set(set.clone(), &MemoryBudget::new(256)).unwrap();
-        for scope in [IidScope::Arrow(&arrow), IidScope::Set(&set)] {
+        let sorted = CandidateIids::from_set(set.clone(), &MemoryBudget::new(256)).unwrap();
+        for scope in [IidScope::Sorted(&sorted), IidScope::Set(&set)] {
             assert!(scope.intersects(high, low));
             assert!(!scope.intersects(low, high));
             assert!(!scope.intersects(low, low));
@@ -162,13 +158,13 @@ mod tests {
     }
 
     #[test]
-    fn ordered_index_candidate_scope_stays_in_sorted_arrow_storage() {
+    fn ordered_index_candidate_scope_stays_in_sorted_storage() {
         let memory = MemoryBudget::new(4096);
         let first = Iid([1; 16]);
         let last = Iid([9; 16]);
         let scope = CandidateIids::from_sorted(&[first, last], &memory).unwrap();
-        assert_eq!(scope.values.value(0), first.as_bytes());
-        assert_eq!(scope.values.value(1), last.as_bytes());
+        assert_eq!(scope.values[0], first);
+        assert_eq!(scope.values[1], last);
         assert!(scope.intersects(Iid([0; 16]), first));
         assert!(!scope.intersects(Iid([2; 16]), Iid([8; 16])));
         assert_eq!(scope.iter().collect::<Vec<_>>(), [first, last]);
@@ -206,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn visibility_keeps_the_grant_for_an_unchanged_arrow_scope() {
+    fn visibility_keeps_the_grant_for_an_unchanged_sorted_scope() {
         let memory = MemoryBudget::new(4096);
         let first = Iid([1; 16]);
         let last = Iid([9; 16]);
