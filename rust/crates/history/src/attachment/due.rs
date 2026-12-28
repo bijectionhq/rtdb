@@ -125,7 +125,6 @@ struct ScopeJobWire {
     job: ScopeJobKind,
     owner: u32,
     database: Uuid,
-    #[serde(default)]
     erase: u64,
 }
 
@@ -499,7 +498,7 @@ mod tests {
         assert_eq!(DueSet::from_iter([purpose(90), purpose(50)]).entries, [purpose(50)]);
         assert_eq!(serde_json::from_str::<DuePurpose>(wire).unwrap(), purpose(50));
         assert_eq!(serde_json::to_string(&purpose(50)).unwrap(), wire);
-        assert_eq!(serde_json::from_str::<DuePurpose>(&wire.replace(r#","erase":0"#, "")).unwrap(), purpose(50));
+        assert!(serde_json::from_str::<DuePurpose>(&wire.replace(r#","erase":0"#, "")).is_err());
         assert!(serde_json::from_str::<DuePurpose>(&wire.replace(r#""owner":0"#, r#""owner":1"#)).is_err());
         assert!(serde_json::from_str::<DuePurpose>(&wire.replace(r#""erase":0"#, r#""erase":1"#)).is_err());
     }
