@@ -8,7 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::selection::select": "rust/crates/history/src/basis/selection.rs",
+    "proof::selection::classify_version": "rust/crates/history/src/basis/selection.rs",
     "proof::selection::before_time_floor": "rust/crates/history/src/basis/selection.rs",
     "proof::selection::uses_head_time": "rust/crates/history/src/basis/selection.rs",
     "proof::laws::both_ends_of_a_restore_open": "verification/verus/basis_selection/laws.rs",
@@ -20,8 +20,8 @@
       "mutate": [
         {
           "file": "verification/verus/basis_selection/laws.rs",
-          "find": "select(floor, head, restores, asked))",
-          "replace": "{ let _ = asked; select(floor, head, restores, link.cap) })"
+          "find": "classify_version(floor, head, restores, asked))",
+          "replace": "{ let _ = asked; classify_version(floor, head, restores, link.cap) })"
         }
       ],
       "expect": [
@@ -37,8 +37,8 @@
       "mutate": [
         {
           "file": "verification/verus/basis_selection/laws.rs",
-          "find": "    (select(floor, head, restores, version), select(later_floor, later_head, later, version))\n",
-          "replace": "    (select(later_floor, later_head, later, version), select(floor, head, restores, version))\n"
+          "find": "    (classify_version(floor, head, restores, version), classify_version(later_floor, later_head, later, version))\n",
+          "replace": "    (classify_version(later_floor, later_head, later, version), classify_version(floor, head, restores, version))\n"
         }
       ],
       "expect": [
@@ -61,7 +61,7 @@
       "expect": [
         {
           "file": "rust/crates/history/src/basis/selection.rs",
-          "function": "select",
+          "function": "classify_version",
           "category": "invariant not satisfied before loop"
         }
       ]
@@ -78,7 +78,7 @@
       "expect": [
         {
           "file": "rust/crates/history/src/basis/selection.rs",
-          "function": "select",
+          "function": "classify_version",
           "category": "postcondition not satisfied"
         }
       ]

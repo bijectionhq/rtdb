@@ -34,13 +34,14 @@ pub(super) open spec fn survives(restores: Seq<RestoreLink>, version: Version) -
         Selection::Undone(link) => {
             &&& link.cap.0 < version.0 < link.marker.0
             &&& exists|i: int| 0 <= i < restores@.len() && link == #[trigger] restores@[i]
+                && survives(restores@.take(i), version)
         },
         Selection::Retired => survives(restores@, version) && version.0 < floor.0,
-        Selection::Ahead => survives(restores@, version) && head.0 < version.0,
+        Selection::Ahead => survives(restores@, version) && floor.0 <= version.0 && head.0 < version.0,
         Selection::Admitted => survives(restores@, version) && floor.0 <= version.0 <= head.0,
     },
 ))]
-pub(super) fn select(floor: Version, head: Version, restores: &[RestoreLink], version: Version) -> Selection {
+pub(super) fn classify_version(floor: Version, head: Version, restores: &[RestoreLink], version: Version) -> Selection {
     let mut next: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -50,7 +51,11 @@ pub(super) fn select(floor: Version, head: Version, restores: &[RestoreLink], ve
     ))]
     while next < restores.len() {
         let link = restores[next];
-        if link.span().contains(version.0) { return Selection::Undone(link); }
+        if link.span().contains(version.0) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(survives(restores@.take(next as int), version)); }
+            return Selection::Undone(link);
+        }
         next += 1;
     }
     match select_cut(floor.0, head.0, version.0) {

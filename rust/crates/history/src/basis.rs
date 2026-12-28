@@ -41,7 +41,7 @@ pub use interval::{RestoreLink, UndoneSpan};
 pub use interval::{clear, covers, wins};
 pub use reverse::{RestoreBoundary, RestoreStep};
 pub use selection::{Selection, before_time_floor};
-use selection::select;
+use selection::classify_version;
 use time_search::{FirstReached, LastSeen};
 use time_span::first_surviving;
 
@@ -100,7 +100,7 @@ impl History {
     /// This also lets a client preserve the exact reason for a failed open.
     pub fn selection(&self, version: Version, restores: &[RestoreLink]) -> Selection {
         let Self { head, version_floor, .. } = *self;
-        select(version_floor, head.version(), restores, version)
+        classify_version(version_floor, head.version(), restores, version)
     }
 
     fn select_basis(&self, selector: BasisSelector, restores: &[RestoreLink]) -> Result<Cut> {
@@ -297,6 +297,9 @@ mod tests {
             RestoreLink { cap: Version(9), cap_time: Some(Timestamp(90)), marker: Version(30), marker_commit: Some(Timestamp(300)) },
             RestoreLink { cap: Version(10), cap_time: Some(Timestamp(100)), marker: Version(20), marker_commit: Some(Timestamp(200)) },
         ];
+        let history = History::new(Cut::new([2; 16], 30), Version(33), None);
+        assert!(matches!(history.selection(Version(15), &restores), Selection::Undone(link) if link == restores[0]));
+        assert!(matches!(history.selection(Version(31), &restores), Selection::Retired));
         assert_eq!(History::first_surviving_version(Version(15), &restores), Version(30));
         assert_eq!(History::first_surviving_version(Version(9), &restores), Version(9));
         assert_eq!(History::first_surviving_version(Version(30), &restores), Version(30));

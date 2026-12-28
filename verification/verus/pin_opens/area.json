@@ -9,7 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::selection::select": "rust/crates/history/src/basis/selection.rs",
+    "proof::selection::classify_version": "rust/crates/history/src/basis/selection.rs",
     "proof::selection::before_time_floor": "rust/crates/history/src/basis/selection.rs",
     "proof::time_floor::trailing": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
     "proof::time_floor::CatalogFloor::raise": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",

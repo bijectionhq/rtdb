@@ -57198,7 +57198,7 @@
         "rtdb_history::basis::reverse::partition": "rust/crates/history/src/basis/reverse.rs",
         "rtdb_history::basis::reverse::retain": "rust/crates/history/src/basis/reverse.rs",
         "rtdb_history::basis::selection::before_time_floor": "rust/crates/history/src/basis/selection.rs",
-        "rtdb_history::basis::selection::select": "rust/crates/history/src/basis/selection.rs",
+        "rtdb_history::basis::selection::classify_version": "rust/crates/history/src/basis/selection.rs",
         "rtdb_history::basis::selection::uses_head_time": "rust/crates/history/src/basis/selection.rs",
         "rtdb_history::basis::time_search::Candidates::far": "rust/crates/history/src/basis/time_search.rs",
         "rtdb_history::basis::time_search::Candidates::holds": "rust/crates/history/src/basis/time_search.rs",
@@ -57480,6 +57480,20 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "history_names_an_older_restore": {
+          "function": "rtdb_history::basis::selection::classify_version",
+          "file": "rust/crates/history/src/basis/selection.rs",
+          "find": "return Selection::Undone(link);",
+          "replace": "if next + 1 < restores.len() && restores[next + 1].span().contains(version.0) { return Selection::Undone(restores[next + 1]); } return Selection::Undone(link);",
+          "defect": "Names an older restore when both it and the newest restore undid the version."
+        },
+        "history_reports_ahead_before_retirement": {
+          "function": "rtdb_history::basis::selection::classify_version",
+          "file": "rust/crates/history/src/basis/selection.rs",
+          "find": "CutSelection::Retired => Selection::Retired,",
+          "replace": "CutSelection::Retired => if head.0 < version.0 { Selection::Ahead } else { Selection::Retired },",
+          "defect": "Reports a retired version as ahead when the observed head is behind the floor."
+        },
         "history_envelope_writes_zero": {
           "function": "rtdb_history::proof::proof_w45_step::envelope_fields",
           "file": "rust/crates/history/src/proof_w45_step.rs",

@@ -13,7 +13,7 @@
 
 use crate::basis::RestoreLink;
 use crate::coord::Version;
-use crate::selection::{Selection, before_time_floor, select, survives};
+use crate::selection::{Selection, before_time_floor, classify_version, survives};
 use crate::time_floor::{CatalogFloor, trailing};
 use crate::timestamp::Timestamp;
 use crate::version_floor::{kept_floor, lowest};
@@ -61,7 +61,7 @@ fn a_held_version_opens(
     a_root_leaves_the_time_of_a_pin(floor, opening, oldest, Ghost(pin));
     proof { the_lowest_is_at_most_a_hold(readable, holds@, holds@.len() as int, held); }
     let lowest_version = Version(kept_floor(readable, holds, raised));
-    let admitted = match select(lowest_version, head, restores, at) {
+    let admitted = match classify_version(lowest_version, head, restores, at) {
         Selection::Admitted => true,
         _ => false,
     };

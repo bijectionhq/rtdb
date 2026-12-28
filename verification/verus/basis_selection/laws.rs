@@ -30,7 +30,7 @@ fn both_ends_of_a_restore_open(floor: Version, head: Version, restores: &[Restor
             if i < which { assert(restores@.take(which as int)[i] == restores@[i]); }
         }
     }
-    (select(floor, head, restores, link.cap), select(floor, head, restores, link.marker), select(floor, head, restores, asked))
+    (classify_version(floor, head, restores, link.cap), classify_version(floor, head, restores, link.marker), classify_version(floor, head, restores, asked))
 }
 
 /// BASIS-SELECTION-2: a version that opens at one head opens at every later head too, until a restore undoes it or the floor
@@ -41,7 +41,7 @@ fn an_admitted_version_stays_open(
     requires head.0 <= later_head.0, later_floor.0 <= version.0, survives(later@, version),
     ensures out.0 is Admitted ==> out.1 is Admitted,
 {
-    (select(floor, head, restores, version), select(later_floor, later_head, later, version))
+    (classify_version(floor, head, restores, version), classify_version(later_floor, later_head, later, version))
 }
 
 }
