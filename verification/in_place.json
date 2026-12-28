@@ -111260,6 +111260,426 @@
           "find": "(true, true) => Some(Order::Equal),",
           "replace": "(true, true) => None,",
           "defect": "Leaves two absent keys to be compared by value."
+        },
+        "a_number_ends_one_too_high": {
+          "function": "rtdb_scalar::varint::append",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "    out.push(value as u8);\n",
+          "replace": "    out.push(value as u8 + 1);\n",
+          "defect": "Writes the last byte of a number one too high."
+        },
+        "a_wide_number_ends_one_too_high": {
+          "function": "rtdb_scalar::varint::append_u128",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "    out.push(wide as u8);\n",
+          "replace": "    out.push(wide as u8 + 1);\n",
+          "defect": "Writes the last byte of a wide number one too high."
+        },
+        "a_padded_number_overflows": {
+          "function": "rtdb_scalar::varint::take",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "if high == 0 { return Err(Issue::NonMinimal); }",
+          "replace": "if high == 0 { return Err(Issue::Overflow); }",
+          "defect": "Reports a padded number as one that exceeds its width."
+        },
+        "a_padded_wide_number_is_cut": {
+          "function": "rtdb_scalar::varint::take_u128",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "if upper == 0 { return Err(Issue::NonMinimal); }",
+          "replace": "if upper == 0 { return Err(Issue::Truncated); }",
+          "defect": "Reports a padded wide number as one that ends early."
+        },
+        "a_read_number_stays_in_the_input": {
+          "function": "rtdb_scalar::varint::consume",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "let (n, tail) = split(*cursor)?;\n    *cursor = tail;",
+          "replace": "let (n, _tail) = split(*cursor)?;",
+          "defect": "Leaves the cursor in front of the number that it read."
+        },
+        "a_read_wide_number_stays_in_the_input": {
+          "function": "rtdb_scalar::varint::consume_u128",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "let (n, after) = split_u128(*cursor)?;\n    *cursor = after;",
+          "replace": "let (n, _after) = split_u128(*cursor)?;",
+          "defect": "Leaves the cursor in front of the wide number that it read."
+        },
+        "a_number_is_sized_one_byte_long": {
+          "function": "rtdb_scalar::varint::encoded_len",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "        left /= 128;\n    }\n    count\n",
+          "replace": "        left /= 128;\n    }\n    count + 1\n",
+          "defect": "Counts one byte more than a number is written with."
+        },
+        "a_decoder_reads_half_a_number": {
+          "function": "rtdb_scalar::varint::read",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "match consume(cursor) {\n        Ok(n) => Ok(n),",
+          "replace": "match consume(cursor) {\n        Ok(n) => Ok(n / 2),",
+          "defect": "Hands a decoder half of the number that stands in its input."
+        },
+        "each_wide_refusal_has_one_reason": {
+          "function": "rtdb_scalar::varint::read_u128",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "match consume_u128(cursor) {\n        Ok(n) => Ok(n),\n        Err(issue) => Err(refuse(issue.reason())),",
+          "replace": "match consume_u128(cursor) {\n        Ok(n) => Ok(n),\n        Err(_) => Err(refuse(Issue::Truncated.reason())),",
+          "defect": "Refuses each malformed wide number as one that ends early."
+        },
+        "an_overflow_gives_the_reason_of_a_cut": {
+          "function": "rtdb_scalar::varint::Issue::reason",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "Self::Overflow => \"a number exceeds its width\",",
+          "replace": "Self::Overflow => \"it ends inside a number\",",
+          "defect": "Gives a number that exceeds its width the reason of one that ends early."
+        },
+        "a_negative_number_takes_an_even_code": {
+          "function": "rtdb_scalar::varint::zigzag",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "{ (-1 - n) as u64 * 2 + 1 }",
+          "replace": "{ (-1 - n) as u64 * 2 }",
+          "defect": "Writes a negative number with the code of one that is not."
+        },
+        "a_wide_number_takes_an_odd_code": {
+          "function": "rtdb_scalar::varint::zigzag_u128",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "{ n as u128 * 2 }",
+          "replace": "{ n as u128 * 2 + 1 }",
+          "defect": "Writes a wide number without a sign with the code of a negative one."
+        },
+        "an_odd_code_loses_its_sign": {
+          "function": "rtdb_scalar::varint::unzigzag",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "let half = (code / 2) as i64;\n    if code % 2 == 0 { half } else { -1 - half }",
+          "replace": "let half = (code / 2) as i64;\n    if code % 2 == 0 { half } else { half }",
+          "defect": "Reads an odd code as a number without a sign."
+        },
+        "a_wide_code_swaps_its_signs": {
+          "function": "rtdb_scalar::varint::unzigzag_u128",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "let half = (code / 2) as i128;\n    if code % 2 == 0",
+          "replace": "let half = (code / 2) as i128;\n    if code % 2 == 1",
+          "defect": "Reads the even wide codes as the negative numbers."
+        },
+        "a_short_text_is_a_word": {
+          "function": "rtdb_scalar::ordered_hex::fixed::decode",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+          "find": "if text.len() != 16 { return None; }",
+          "replace": "if text.len() > 16 { return None; }",
+          "defect": "Reads a word from fewer than sixteen digits."
+        },
+        "no_bytes_have_no_text": {
+          "function": "rtdb_scalar::ordered_hex::fixed::decode_bytes",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+          "find": "if text.len() / 2 != N || text.len() % 2 != 0 {",
+          "replace": "if text.len() / 2 != N || text.len() % 2 != 0 || N == 0 {",
+          "defect": "Refuses the empty text of no bytes."
+        },
+        "an_empty_run_of_digits_is_refused": {
+          "function": "rtdb_scalar::ordered_hex::fixed::decode_digits",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+          "find": "let mut value = 0u64;\n    let mut i = 0usize;",
+          "replace": "if text.len() == 0 { return None; }\n    let mut value = 0u64;\n    let mut i = 0usize;",
+          "defect": "Refuses a run without digits, which spells zero."
+        },
+        "a_decimal_digit_is_worth_one_more": {
+          "function": "rtdb_scalar::ordered_hex::fixed::digit_of",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+          "find": "Some(byte - b'0')",
+          "replace": "Some(byte - b'0' + 1)",
+          "defect": "Reads the digit zero as one."
+        },
+        "a_word_ends_in_a_zero": {
+          "function": "rtdb_scalar::ordered_hex::fixed::encode",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+          "find": "        rest /= 16;\n    }\n    out\n",
+          "replace": "        rest /= 16;\n    }\n    out[15] = b'0';\n    out\n",
+          "defect": "Writes a zero in the place of the last digit."
+        },
+        "a_digit_is_pushed_from_the_other_end": {
+          "function": "rtdb_scalar::ordered_hex::fixed::push_digit",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+          "find": "let code = write_digit(digit);",
+          "replace": "let code = write_digit(15 - digit);",
+          "defect": "Appends the digit that lies as far from the highest one."
+        },
+        "a_single_byte_is_not_spelled": {
+          "function": "rtdb_scalar::ordered_hex::fixed::append",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+          "find": "pub fn append(out: &mut String, bytes: &[u8]) {\n",
+          "replace": "pub fn append(out: &mut String, bytes: &[u8]) {\n    if bytes.len() == 1 { return; }\n",
+          "defect": "Appends nothing for a single byte."
+        },
+        "a_byte_is_sized_as_one_digit": {
+          "function": "rtdb_scalar::ordered_hex::fixed::text_len",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+          "find": "bytes.len().saturating_mul(2)",
+          "replace": "bytes.len().saturating_mul(1)",
+          "defect": "Counts one digit for each byte."
+        },
+        "a_high_digit_is_a_capital": {
+          "function": "rtdb_scalar::ordered_hex::fixed::write_digit",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+          "find": "{ b'a' - 10 + digit }",
+          "replace": "{ b'A' - 10 + digit }",
+          "defect": "Writes the digits above nine as capitals."
+        },
+        "a_signed_number_takes_a_further_byte": {
+          "function": "rtdb_scalar::signed_bytes::encode",
+          "file": "rust/crates/scalar/src/signed_bytes.rs",
+          "find": "proof! { assert(out@ =~= bytes(number)); }\n    out\n",
+          "replace": "proof! { assert(out@ =~= bytes(number)); }\n    out.push(0);\n    out\n",
+          "defect": "Writes a seventeenth byte behind a number."
+        },
+        "a_signed_number_is_read_inverted": {
+          "function": "rtdb_scalar::signed_bytes::read",
+          "file": "rust/crates/scalar/src/signed_bytes.rs",
+          "find": "    Some(number)\n",
+          "replace": "    Some(-1 - number)\n",
+          "defect": "Answers with each bit of the number turned over."
+        },
+        "each_name_is_looked_up_as_the_empty_one": {
+          "function": "rtdb_scalar::text_lookup::under",
+          "file": "rust/crates/scalar/src/text_lookup.rs",
+          "find": "    map.get(name)\n",
+          "replace": "    map.get(\"\")\n",
+          "defect": "Looks up the empty name in the place of the asked one."
+        },
+        "a_held_key_is_not_found": {
+          "function": "rtdb_scalar::lookup::at",
+          "file": "rust/crates/scalar/src/lookup.rs",
+          "find": "    found\n}",
+          "replace": "    None\n}",
+          "defect": "Answers that a map holds nothing at a key that it holds."
+        },
+        "a_tie_away_from_zero_stays": {
+          "function": "rtdb_scalar::nearest_integer::takes_next",
+          "file": "rust/crates/scalar/src/nearest_integer.rs",
+          "find": "Tie::Away => true,",
+          "replace": "Tie::Away => false,",
+          "defect": "Rounds a half toward zero where it goes away from it."
+        },
+        "equal_operands_are_less_natively": {
+          "function": "rtdb_scalar::native_order::native",
+          "file": "rust/crates/scalar/src/native_order.rs",
+          "find": "Order::Equal => Ordering::Equal,",
+          "replace": "Order::Equal => Ordering::Less,",
+          "defect": "Tells the standard library that two equal operands are ordered."
+        },
+        "a_native_greater_is_read_as_less": {
+          "function": "rtdb_scalar::native_order::read",
+          "file": "rust/crates/scalar/src/native_order.rs",
+          "find": "Ordering::Greater => Order::Greater,",
+          "replace": "Ordering::Greater => Order::Less,",
+          "defect": "Reads the native greater as less."
+        },
+        "a_greater_operand_ties": {
+          "function": "rtdb_scalar::native_order::ties",
+          "file": "rust/crates/scalar/src/native_order.rs",
+          "find": "matches!(native, Ordering::Equal)",
+          "replace": "!matches!(native, Ordering::Less)",
+          "defect": "Holds a greater operand for a tie."
+        },
+        "native_strings_compare_by_length": {
+          "function": "rtdb_scalar::lex_native::compare",
+          "file": "rust/crates/scalar/src/lex_native.rs",
+          "find": "    left.cmp(right)\n",
+          "replace": "    left.len().cmp(&right.len())\n",
+          "defect": "Compares two byte strings by their lengths alone."
+        },
+        "a_negative_count_has_no_total": {
+          "function": "rtdb_scalar::sum_total::integer_total",
+          "file": "rust/crates/scalar/src/sum_total.rs",
+          "find": "if contributors == 0 { None } else { Some(sum) }\n}\n\n/// The once",
+          "replace": "if contributors <= 0 { None } else { Some(sum) }\n}\n\n/// The once",
+          "defect": "Answers null for a net count below zero."
+        },
+        "the_highest_sum_overflows": {
+          "function": "rtdb_scalar::sum_total::narrow",
+          "file": "rust/crates/scalar/src/sum_total.rs",
+          "find": "if low <= sum && sum <= high {",
+          "replace": "if low <= sum && sum < high {",
+          "defect": "Refuses the highest sum that the range holds."
+        },
+        "a_higher_rank_sorts_first": {
+          "function": "rtdb_scalar::key_order::by_rank",
+          "file": "rust/crates/scalar/src/key_order.rs",
+          "find": "} else if left > right {\n        Some(Order::Greater)",
+          "replace": "} else if left > right {\n        Some(Order::Less)",
+          "defect": "Sorts a family of a higher rank first."
+        },
+        "an_ascending_order_is_reversed": {
+          "function": "rtdb_scalar::key_order::directed",
+          "file": "rust/crates/scalar/src/key_order.rs",
+          "find": "if !descending {",
+          "replace": "if descending {",
+          "defect": "Reverses the ascending direction in the place of the descending one."
+        },
+        "an_equal_value_replaces_a_minimum": {
+          "function": "rtdb_scalar::extremum::replaces",
+          "file": "rust/crates/scalar/src/extremum.rs",
+          "find": "Some(Order::Equal) => false,",
+          "replace": "Some(Order::Equal) => minimum,",
+          "defect": "Replaces the candidate of a minimum by a value that is equal to it."
+        },
+        "each_byte_of_a_word_is_its_last": {
+          "function": "rtdb_scalar::big_endian::encode",
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "find": "bytes(n)); };\n    encoded\n}",
+          "replace": "bytes(n)); };\n    [n as u8; 8]\n}",
+          "defect": "Writes the last byte of a word in each place."
+        },
+        "a_word_leaves_its_last_byte": {
+          "function": "rtdb_scalar::big_endian::split",
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "find": "Some((n, &data[8..]))",
+          "replace": "Some((n, &data[7..]))",
+          "defect": "Leaves the last byte of a word in front of the next field."
+        },
+        "a_last_byte_is_subtracted_from_the_right": {
+          "function": "rtdb_scalar::byte_difference::difference",
+          "file": "rust/crates/scalar/src/byte_difference.rs",
+          "find": "return Some(left[at] as i32 - right[at] as i32);",
+          "replace": "return Some(right[at] as i32 - left[at] as i32);",
+          "defect": "Turns the sign of a difference in the last odd byte."
+        },
+        "a_subtraction_swaps_its_operands": {
+          "function": "rtdb_scalar::arithmetic::whole",
+          "file": "rust/crates/scalar/src/arithmetic.rs",
+          "find": "left.checked_sub(right)",
+          "replace": "right.checked_sub(left)",
+          "defect": "Subtracts the left operand from the right one."
+        },
+        "a_prefix_ties_with_its_extensions": {
+          "function": "rtdb_scalar::lex::compare",
+          "file": "rust/crates/scalar/src/lex.rs",
+          "find": "    left.len().cmp(&right.len())\n",
+          "replace": "    Ordering::Equal\n",
+          "defect": "Holds a proper prefix for equal to its extensions."
+        },
+        "packed_bits_show_no_words": {
+          "function": "rtdb_scalar::packed_bits::PackedBits::words",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
+          "find": "{ self.words.as_slice() }",
+          "replace": "{ &self.words.as_slice()[self.words.len()..] }",
+          "defect": "Shows none of the words that hold the bits."
+        },
+        "a_decimal_name_starts_with_a_one": {
+          "function": "rtdb_scalar::decimal20::encode",
+          "file": "rust/crates/scalar/src/decimal20.rs",
+          "find": "out@.skip(0) =~= out@); }\n    out\n",
+          "replace": "out@.skip(0) =~= out@); }\n    out[0] = b'1';\n    out\n",
+          "defect": "Writes a one in the place of the first digit."
+        },
+        "the_largest_word_has_no_name": {
+          "function": "rtdb_scalar::decimal20::parse",
+          "file": "rust/crates/scalar/src/decimal20.rs",
+          "find": "if value <= u64::MAX as u128 {",
+          "replace": "if value < u64::MAX as u128 {",
+          "defect": "Refuses the text of the largest number of 64 bits."
+        },
+        "a_finer_left_decimal_compares_from_the_right": {
+          "function": "rtdb_scalar::decimal_order::decimals",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "if wider { scalar_order::integers(left, scaled) }",
+          "replace": "if wider { scalar_order::integers(scaled, left) }",
+          "defect": "Compares a decimal of a finer scale from the other side."
+        },
+        "equal_digits_are_ordered": {
+          "function": "rtdb_scalar::decimal_order::magnitudes",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "        at += 1;\n    }\n    Order::Equal\n",
+          "replace": "        at += 1;\n    }\n    Order::Less\n",
+          "defect": "Orders two magnitudes with the same places and digits."
+        },
+        "two_positive_numerals_order_in_reverse": {
+          "function": "rtdb_scalar::decimal_order::numerals",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "Some(if left_negative { scalar_order::reversed(magnitude) } else { magnitude })",
+          "replace": "Some(scalar_order::reversed(magnitude))",
+          "defect": "Orders two positive numerals against their magnitudes."
+        },
+        "a_numeral_loses_its_sign": {
+          "function": "rtdb_scalar::decimal_order::read_numeral",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "Some((negative, first))\n}",
+          "replace": "Some((false, first))\n}",
+          "defect": "Reads a negative numeral as one without a sign."
+        },
+        "a_reduced_decimal_loses_its_sign": {
+          "function": "rtdb_scalar::decimal_order::reduced",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "(if negative { -(rest as i128) } else { rest as i128 }, left)",
+          "replace": "(rest as i128, left)",
+          "defect": "Drops the sign of a decimal with its trailing zeros."
+        },
+        "more_places_turn_the_sign": {
+          "function": "rtdb_scalar::decimal_row::at_more_places",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "Some(size) => settled(&Signed { negative: number.negative, size }, shape),",
+          "replace": "Some(size) => settled(&Signed { negative: !number.negative, size }, shape),",
+          "defect": "Turns the sign of a coefficient that is brought to more places."
+        },
+        "one_has_a_negative_scale": {
+          "function": "rtdb_scalar::decimal_row::one",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "Exact { limbs: [1, 0, 0, 0], scale: 0 }",
+          "replace": "Exact { limbs: [1, 0, 0, 0], scale: -1 }",
+          "defect": "Gives ten for the number one."
+        },
+        "a_long_dividend_is_a_long_divisor": {
+          "function": "rtdb_scalar::decimal_row::parts",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "(None, _) => Parts::LongDividend,",
+          "replace": "(None, _) => Parts::LongDivisor,",
+          "defect": "Reports a dividend past 640 bits as a divisor that is."
+        },
+        "a_remainder_past_its_type_is_no_division": {
+          "function": "rtdb_scalar::decimal_row::remainder_of",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "match settled(&left_over, shape) { Some(limbs) => Ok(limbs), None => Err(DecimalFault::Overflow) }",
+          "replace": "match settled(&left_over, shape) { Some(limbs) => Ok(limbs), None => Err(DecimalFault::NoDivision) }",
+          "defect": "Blames the division for a remainder that its type does not hold."
+        },
+        "a_remainder_is_taken_at_the_coarser_scale": {
+          "function": "rtdb_scalar::decimal_row::remainder_parts",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "let scale = if left.scale >= right.scale { left.scale as i64 } else { right.scale as i64 };",
+          "replace": "let scale = if left.scale <= right.scale { left.scale as i64 } else { right.scale as i64 };",
+          "defect": "Divides at the coarser scale of the two operands."
+        },
+        "one_is_rescaled_by_the_number": {
+          "function": "rtdb_scalar::decimal_row::rescaled",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "quotient_of(number, unit, shape, quotient, rest)",
+          "replace": "quotient_of(unit, number, shape, quotient, rest)",
+          "defect": "Divides one by the number that is brought to another scale."
+        },
+        "a_size_is_never_positive": {
+          "function": "rtdb_scalar::decimal_row::sign_changed",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "negative: !absolute && !number.negative,",
+          "replace": "negative: absolute || !number.negative,",
+          "defect": "Answers with the size of a number below zero."
+        },
+        "a_decimal_without_a_fraction_is_refused": {
+          "function": "rtdb_scalar::decimal_row::whole_of",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "if scale <= 0 { return Some(limbs); }",
+          "replace": "if scale <= 0 { return None; }",
+          "defect": "Refuses the whole number of a decimal that has no fraction."
+        },
+        "a_whole_number_divides_by_twice_its_places": {
+          "function": "rtdb_scalar::decimal_row::whole_parts",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "parts(&number.size, 0, &of(1), scale as i64)",
+          "replace": "parts(&number.size, 0, &of(2), scale as i64)",
+          "defect": "Divides by twice the power of ten of the scale."
+        },
+        "a_negative_scale_becomes_zero": {
+          "function": "rtdb_scalar::decimal_row::whole_scale",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "if scale > 0 { 0 } else { scale }",
+          "replace": "if scale > 0 { 0 } else { 0 }",
+          "defect": "Gives a decimal without a fraction the scale zero."
         }
       }
     },
