@@ -4080,6 +4080,7 @@ rust/crates/cell-custody/src/logkeeper_logs.rs	ended_node_logs	shell	addresses t
 rust/crates/cell-custody/src/logkeeper_logs.rs	fed	shell	Opens the requested database on the node's own pool log.
 rust/crates/cell-custody/src/logkeeper_logs.rs	feed_key	shell	Returns the cached key or derives and caches it from the database birth record.
 rust/crates/cell-custody/src/logkeeper_logs.rs	keepers	shell	Reads the shared keeper roster on the tier clock.
+rust/crates/cell-custody/src/logkeeper_logs.rs	lifecycle_logs	shell	Clones the pool log and parent root handles into the lifecycle ports.
 rust/crates/cell-custody/src/logkeeper_logs.rs	member	shell	gives the certificate of a member, or refuses
 rust/crates/cell-custody/src/logkeeper_logs.rs	members	shell	Reads the held head and forwards its value to open_members, treating retired or absent heads as missing.
 rust/crates/cell-custody/src/logkeeper_logs.rs	observe	shell	Passes the claim and the feed standing read to the shared head reader.
@@ -4149,6 +4150,7 @@ rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	register	shell	Regis
 rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	report	shell	Logs the incident with the fields of one break.
 rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	standing	shell	Reads the break that stands and keeps its count where same_break says so.
 rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	standing_still	shell	Reads the break that stands and keeps the one of same_break.
+rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	told	shell	Reads the break number and notification flag under the lock and passes them to served_watch_step::was_told.
 rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	told_break	shell	Hands the break that stands to break_told.
 rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	untold	shell	Hands the break that stands to owes_word.
 rust/crates/cell-custody/src/logkeeper_logs/writer_key.rs	register_writer_key	shell	registers one process counter with a reader of the rival batches that the log counted
@@ -4159,6 +4161,7 @@ rust/crates/cell-custody/src/read_only_reclaim.rs	default	shell	passes on to new
 rust/crates/cell-custody/src/read_only_reclaim.rs	dispose_ended	shell	a read follower refuses it
 rust/crates/cell-custody/src/read_only_reclaim.rs	erase_retirement_windows	shell	a read follower has none
 rust/crates/cell-custody/src/read_only_reclaim.rs	erasure_behind	shell	a read follower has the default
+rust/crates/cell-custody/src/read_only_reclaim.rs	followed_successors	shell	Forwards the store, units and database to ByReachability::followed_successors.
 rust/crates/cell-custody/src/read_only_reclaim.rs	new	shell	takes the reach that retires nothing
 rust/crates/cell-custody/src/read_only_reclaim.rs	owe_root	shell	a read follower refuses it
 rust/crates/cell-custody/src/read_only_reclaim.rs	page_kept_suspension	shell	a read follower holds no suspension
