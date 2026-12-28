@@ -1454,18 +1454,52 @@
       ]
     },
     "conformance_checks_row_change": {
-      "defect": "Rejects an ordinary row change as an unnamed event.",
+      "defect": "Transposes the place and row id in the public feed.",
       "mutate": [
         {
           "file": "rust/crates/conformance/src/checks.rs",
-          "find": "ChangeEvent::Row { change, .. } => Some(change),",
-          "replace": "ChangeEvent::Row { .. } => None,"
+          "find": "Some(Change { matched: None, place, id, before, action })",
+          "replace": "Some(Change { matched: None, place: id, id: place, before, action })"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/conformance/src/checks.rs",
           "function": "row_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_public_transition": {
+      "defect": "Invents a zero match count when the public feed omits transition evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "Some(Change { matched: None, place, id, before, action })",
+          "replace": "Some(Change { matched: Some(0), place, id, before, action })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "row_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_row_expectation": {
+      "defect": "Skips the query shape check for fixtures that specify only cells.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "if !matches!(expected, Expected::Rows { .. }) { return true; }",
+          "replace": "if matches!(expected, Expected::Rows { .. }) { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "row_shape",
           "category": "postcondition not satisfied"
         }
       ]

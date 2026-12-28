@@ -86,12 +86,25 @@ pub enum ChangeEvent {
 }
 pub mod changes {
     use super::Version;
-    pub struct RowChange(pub u64);
+    pub struct RowChange {
+        pub table: super::model::TableName,
+        pub place: Vec<u8>,
+        pub id: Vec<u8>,
+        pub before: Vec<u64>,
+        pub action: ChangeAction,
+    }
     pub struct ChangeGroup<T = RowChange> {
         pub at: Version,
         pub events: Vec<T>,
     }
     pub enum ChangeAction<Image = u64> { InstantSeries(u64), Put(Image), Touched, Delete, Erased, ErasedAddress, Schema }
+}
+pub struct Change {
+    pub matched: Option<u32>,
+    pub place: Vec<u8>,
+    pub id: Vec<u8>,
+    pub before: Vec<u64>,
+    pub action: changes::ChangeAction,
 }
 pub struct Described(pub u64);
 pub mod query {
@@ -135,6 +148,7 @@ pub enum Expected {
     Validated,
     Refused(Refusal),
     Read(ReadAnswer),
+    Rows { cells: u64 },
     Other(u64),
 }
 pub enum Database { Parent, Fork }

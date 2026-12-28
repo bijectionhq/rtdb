@@ -106,10 +106,7 @@ impl Client<'_> {
             assert!(page.follows(self.database.id(), &follow));
             let events = checks::window_events(page.commits, through).expect("expected at most one commit");
             for event in events {
-                let change = checks::row_change(event).ok_or("expected a row change")?;
-                rows.push(Change {
-                    matched: None, place: change.place, id: change.id, before: change.before, action: change.action,
-                });
+                rows.push(checks::row_change(event).ok_or("expected a row change")?);
             }
             follow.after = page.through.basis.version();
         }

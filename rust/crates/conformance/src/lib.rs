@@ -527,10 +527,8 @@ impl Observations {
 
     fn check_read(&mut self, vector: &Vector, query: &Query, cut: Option<u64>, position: u64, answer: ReadAnswer, expected: &Expected) {
         assert!(checks::at_cut(cut, position), "expected cut {cut:?}, received {}", position);
-        if matches!(expected, Expected::Rows { .. }) {
-            assert!(checks::row_shape(&query.shape, &answer),
-                "{}: wrong answer shape: {:?}", vector.name, answer);
-        }
+        assert!(checks::row_shape(expected, &query.shape, &answer),
+            "{}: wrong answer shape: {:?}", vector.name, answer);
         self.answer(answer, expected);
     }
 

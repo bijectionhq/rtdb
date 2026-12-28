@@ -8,7 +8,7 @@ use rtdb_client_api::{
     changes::{ChangeAction, ChangeGroup, RowChange}, model::F64,
     query::{Answer, FusedHit, Group, RankedPage, Shape}, submit::{Head, Refusal},
 };
-use crate::{ClientDecision, Decision, Expected, ReadAnswer, Receipt};
+use crate::{Change, ClientDecision, Decision, Expected, ReadAnswer, Receipt};
 
 /// Disjoint vector scopes keep the same retry ordinal in different vectors independent.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -275,15 +275,20 @@ pub(crate) fn window_events<T>(commits: Vec<ChangeGroup<T>>, through: Version) -
     }
 }
 
+/// The public feed carries images but supplies no native transition count.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match event {
-        ChangeEvent::Row { change: row, .. } => Some(row),
+        ChangeEvent::Row { change: row, .. } => Some(Change {
+            matched: None, place: row.place, id: row.id, before: row.before, action: row.action,
+        }),
         ChangeEvent::ErasedRange { .. } | ChangeEvent::Unnamed { .. } => None,
     },
 ))]
-pub(crate) fn row_change(event: ChangeEvent) -> Option<RowChange> {
+pub(crate) fn row_change(event: ChangeEvent) -> Option<Change> {
     match event {
-        ChangeEvent::Row { change, .. } => Some(change),
+        ChangeEvent::Row { change: RowChange { place, id, before, action, .. }, .. } => {
+            Some(Change { matched: None, place, id, before, action })
+        }
         ChangeEvent::ErasedRange { .. } | ChangeEvent::Unnamed { .. } => None,
     }
 }
@@ -327,8 +332,9 @@ pub(crate) fn whole_answer<R, C, D>(answer: Answer<R, C, D>) -> Result<WholeAnsw
     }
 }
 
+/// Cell fixtures omit the answer tag, so the query determines it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> match *shape {
+    ensures out <==> !(*expected is Rows) || match *shape {
         Shape::Rows { .. } | Shape::PrimaryRows { .. } => *answer is Rows,
         Shape::Text { .. } | Shape::Spatial { .. } => *answer is Ranked,
         Shape::Vector { .. } => *answer is Nearest,
@@ -336,7 +342,8 @@ pub(crate) fn whole_answer<R, C, D>(answer: Answer<R, C, D>) -> Result<WholeAnsw
         _ => false,
     },
 ))]
-pub(crate) fn row_shape(shape: &Shape, answer: &ReadAnswer) -> bool {
+pub(crate) fn row_shape(expected: &Expected, shape: &Shape, answer: &ReadAnswer) -> bool {
+    if !matches!(expected, Expected::Rows { .. }) { return true; }
     matches!((shape, answer),
         (Shape::Rows { .. } | Shape::PrimaryRows { .. }, ReadAnswer::Rows(_))
         | (Shape::Text { .. } | Shape::Spatial { .. }, ReadAnswer::Ranked(_))

@@ -7,17 +7,18 @@ verification/verus/attachment_access/proof.rs	carried::ExplicitCeilings	carrier	
 verification/verus/attachment_access/proof.rs	carried::TenantMember	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/attachment_access/proof.rs	carried::TenantSelectors	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/conformance_checks/proof.rs	Applied	carrier	crate	The complete applied payload passes unchanged to receipt comparison.
+verification/verus/conformance_checks/proof.rs	Change	carrier	crate	The key, prior images, action and optional match count remain distinct. Each row image is an opaque token.
 verification/verus/conformance_checks/proof.rs	ChangeEvent	carrier	crate	Each event retains its tag. Only a row supplies a change and the replacement metadata is opaque.
 verification/verus/conformance_checks/proof.rs	ChangePage	carrier	crate	The page passes through feed admission unchanged for the client to validate its cursor.
 verification/verus/conformance_checks/proof.rs	ClientDecision	carrier	crate	All three public decision variants retain their distinct payloads. Refusal metadata is opaque.
 verification/verus/conformance_checks/proof.rs	Described	carrier	crate	A whole description passes through page admission unchanged.
-verification/verus/conformance_checks/proof.rs	Expected	carrier	crate	Application, replay, validation, refusal and read expectations retain distinct tags. Other expectations cannot match a public submission.
+verification/verus/conformance_checks/proof.rs	Expected	carrier	crate	Application, replay, validation, refusal, typed reads and cell fixtures retain distinct tags. The shape check ignores the cell contents.
 verification/verus/conformance_checks/proof.rs	Feed	carrier	crate	Page, restored and expired outcomes stay distinct. Recovery payloads are opaque.
 verification/verus/conformance_checks/proof.rs	ReadAnswer	carrier	crate	The count retains its value. The four row shapes and both refusal answers retain distinct tags.
 verification/verus/conformance_checks/proof.rs	Receipt	carrier	crate	Setup observes only the position of an applied receipt.
 verification/verus/conformance_checks/proof.rs	Rejection	carrier	crate	The public rejection passes through unchanged for class and key comparison.
 verification/verus/conformance_checks/proof.rs	changes::ChangeAction	carrier	crate	Put carries the generic image unchanged. Instant series edits are opaque and every action tag is retained.
-verification/verus/conformance_checks/proof.rs	changes::RowChange	carrier	crate	The row event passes the whole change through without inspecting its fields.
+verification/verus/conformance_checks/proof.rs	changes::RowChange	carrier	crate	Both key components and the ordered prior images pass through separately from the action. The table name and row contents are opaque.
 verification/verus/conformance_checks/proof.rs	interest::ChangeProjection	carrier	crate	Full and Ids are the implicit projection choices. Explicit column sets retain their own tag with opaque contents.
 verification/verus/conformance_checks/proof.rs	model::F64	carrier	crate	Scores are opaque bits passed through with the rows.
 verification/verus/conformance_checks/proof.rs	model::TableDef	carrier	crate	Catalogue installation borrows the entire schema without inspecting its fields.
@@ -26,7 +27,7 @@ verification/verus/conformance_checks/proof.rs	query::Answer	carrier	crate	Rows 
 verification/verus/conformance_checks/proof.rs	query::FusedHit	carrier	crate	The row and its opaque fusion metadata travel together through page admission.
 verification/verus/conformance_checks/proof.rs	query::Group	carrier	crate	Group payloads are opaque and their order and multiplicity are preserved.
 verification/verus/conformance_checks/proof.rs	query::RankedPage	carrier	crate	Page admission inspects cursor presence and retains the ordered row and score pairs. Footprints and cursor contents are opaque.
-verification/verus/conformance_checks/proof.rs	query::Shape	carrier	crate	Only the six row-producing fixture shapes are distinguished. Other queries cannot pass the shape check.
+verification/verus/conformance_checks/proof.rs	query::Shape	carrier	crate	Only the six row-producing fixture shapes are distinguished. Other queries cannot serve a cell fixture.
 verification/verus/conformance_checks/proof.rs	submit::Head	carrier	crate	Validation preserves the entire head for the caller to check its log.
 verification/verus/conformance_checks/proof.rs	submit::Mutation	carrier	crate	The three definition forms and table drop retain distinct tags. The remaining operations do not edit the catalogue.
 verification/verus/conformance_checks/proof.rs	submit::Refusal	carrier	crate	All refusal tags are distinct. Public submission matching passes the expected reason unchanged to the client.
