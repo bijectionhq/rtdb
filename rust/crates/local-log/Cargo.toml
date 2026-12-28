@@ -12,26 +12,15 @@ description = "The directory, log and images of one database in a process, over 
 sim = ["logkeeper-local/sim"]
 
 [dependencies]
-logkeeper-proto.workspace = true
-logkeeper-primitives.workspace = true
-rtdb-log = { workspace = true, features = ["local"] }
+rtdb-log.workspace = true
 bytes.workspace = true
 logkeeper.workspace = true
-logkeeper-contract.workspace = true
-logkeeper-durable.workspace = true
 bijection-effects.workspace = true
 logkeeper-local.workspace = true
-parking_lot.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
-rtdb-frame-evidence.workspace = true
-rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
-sha2.workspace = true
 tokio.workspace = true
 zeroize.workspace = true
-
-[dev-dependencies]
-tempfile.workspace = true
 
 [lints]
 workspace = true

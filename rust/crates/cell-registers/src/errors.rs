@@ -248,5 +248,5 @@ pub const CELL: Code = Code::new("rtdb.multi/cell", Kind::Incorrect(IncorrectKin
 pub const CERTIFICATE_ROLE: Code = Code::new("rtdb.host/certificate-role", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const LOG_TIER: Code = Code::new("rtdb.multi/log-tier", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const LOG_TIER_INPUT: Code = Code::new("rtdb.multi/log-tier-input", Kind::Incorrect(IncorrectKind::Invalid));
-/// The node's keeper port and its certificate name different keys (`LogkeeperLogs::over`).
+/// The node's keeper port and its certificate name different keys (`PoolCustody::over`).
 pub const WRITER_KEY_MISMATCH: Code = Code::new("rtdb.multi/writer-key-mismatch", Kind::Fault(FaultKind::Internal));

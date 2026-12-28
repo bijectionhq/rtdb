@@ -5,7 +5,7 @@ use bijection_effects::Entropy;
 use parking_lot::Mutex;
 use rtdb_effects::deterministic::{DEFAULT_EPOCH, Seed, SeededEntropy};
 use rtdb_embedded::{
-    DiskFaults, EmbeddedConfig, EmbeddedDatabase, FaultDisk, OpenError, SimDisk as _, Simulation, WhenAbsent,
+    DiskFaults, EmbeddedConfig, EmbeddedDatabase, FaultDisk, OpenError, Simulation, WhenAbsent,
 };
 use rtdb_domain::scope::ScopeFilter;
 use rtdb_storage_encoding::coord::{DatabaseId, Version};

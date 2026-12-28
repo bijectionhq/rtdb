@@ -12,7 +12,7 @@ verify = true
 
 [features]
 writer = ["dep:rtdb-writer"]
-test-support = ["writer", "rtdb-unit-store/test-support", "rtdb-effects/deterministic", "rtdb-keys/test-support", "rtdb-log/test-fixtures", "rtdb-log/sim", "rtdb-writer/test-support"]
+test-support = ["writer", "rtdb-unit-store/test-support", "rtdb-effects/deterministic", "rtdb-keys/test-support", "rtdb-writer/test-support"]
 verus = [
     "rtdb-format-keys/verus",
     "bijection-effects/verus",
@@ -87,7 +87,6 @@ rtdb-catalog = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
-rtdb-log = { workspace = true, features = ["test-fixtures", "sim"] }
 rtdb-writer = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
 rtdb-ipc.workspace = true

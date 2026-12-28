@@ -3,10 +3,10 @@ use std::{io, path::PathBuf};
 
 use rtdb_domain::{scope::{DecisionScope, ScopeFilter}, table_versions::{ObservedVersions, VersionExpectation, VersionRefusal}};
 use rtdb_history::{archive, history_pin::{FeedPinRequest, PinRegister, PinTerms}};
-use rtdb_local_log::Directory;
+use crate::directory::Directory;
 use rtdb_query::sections::read::{AnswerWitness, ReadRefusal, ReadResult, WorkClock};
 use crate::{engine::{Engine, ReadOptions, inline, invalid}, local::Local};
-use rtdb_frame_evidence::decision_log::OpenLog;
+use crate::decision_log::OpenLog;
 use rtdb_tx::transact::TransactState;
 use rtdb_fold_persisted::{HeadState, history::restore::Restore};
 use rtdb_index_witness::witness::WitnessEvidence;

@@ -13,7 +13,7 @@ verify = true
 key-home = ["dep:keyhome"]
 aws = ["key-home", "keyhome/aws", "dep:aws-sdk-kms"]
 test-support = ["key-home"]
-verus = ["logkeeper-primitives/verus", "bijection-object-store/verus",
+verus = ["bijection-object-store/verus",
     "bijection-effects/verus",
     "keyhome?/verus",
     "rtdb-blob/verus",
@@ -30,7 +30,6 @@ verus = ["logkeeper-primitives/verus", "bijection-object-store/verus",
 [dependencies]
 aws-sdk-kms = { workspace = true, optional = true }
 rtdb-scalar.workspace = true
-logkeeper-primitives.workspace = true
 bijection-object-store.workspace = true
 rtdb-buggify.workspace = true
 bijection-effects.workspace = true

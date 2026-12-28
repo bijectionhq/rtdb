@@ -1,6 +1,6 @@
 [package]
 name = "rtdb-pool-feed"
-description = "RTDB subscription and replay over the commits of single keepers"
+description = "RTDB subscription and replay over logical commit streams"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,7 +15,7 @@ verus = [
     "bijection-effects/verus",
     "rtdb-domain/verus",
     "rtdb-effects/verus",
-    "rtdb-frame-evidence/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-log/verus",
     "rtdb-value/verus",
 ]
@@ -28,7 +28,7 @@ bijection-effects.workspace = true
 rtdb-buggify.workspace = true
 rtdb-domain.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
-rtdb-frame-evidence.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-log.workspace = true
 rtdb-value.workspace = true
 tokio-util.workspace = true
@@ -37,7 +37,6 @@ uuid.workspace = true
 [dev-dependencies]
 parking_lot.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
-rtdb-log = { workspace = true, features = ["test-fixtures"] }
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

@@ -1,4 +1,4 @@
-//! The longest value of each service state, for the tests that hold an annex body to [`rtdb_log::head_annex::CONTROL_ROOM`].
+//! The longest value of each service state for cell register round trips.
 
 use rtdb_history::attachment::due::{DuePurpose, DueSet};
 

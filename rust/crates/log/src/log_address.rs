@@ -10,7 +10,7 @@
 //! Every RTDB name is a Logkeeper name, so that direction is total. Logkeeper admits longer names in a wider alphabet, so the
 //! other direction is checked. No crate above this one names a Logkeeper identity.
 
-use logkeeper_contract::{ClusterId, GroupId, GroupRef, LogId, LogRef, OwnerGroup, ScopeId};
+use logkeeper::{ClusterId, GroupId, GroupRef, LogId, LogRef, OwnerGroup, ScopeId};
 use rtdb_domain::{names::{CellName, DomainName, PoolName}, placement::{DbRef, PoolId, Scope}};
 use rtdb_value::error::Result;
 use uuid::Uuid;
@@ -24,9 +24,9 @@ impl ServicePool {
     pub fn as_str(self) -> &'static str { log_address_w40_step::name_of(self) }
 }
 
-#[allow(clippy::expect_used, reason = "A cell name has 1 to 63 bytes, and a cluster name 1 to 255.")]
+#[allow(clippy::expect_used, reason = "A cell name has 1 to 63 bytes, with the cluster grammar.")]
 pub fn cluster(cell: &CellName) -> ClusterId {
-    ClusterId::new(cell.as_str()).expect("a cell name is a cluster name")
+    ClusterId::new(cell.as_str()).expect("validated cell names use the cluster grammar")
 }
 
 #[allow(clippy::expect_used, reason = "A domain name is 1 to 63 bytes of [a-z0-9-], which is one path segment.")]
@@ -117,8 +117,7 @@ mod tests {
 
     #[test]
     fn a_name_outside_the_grammar_of_rtdb_is_refused() {
-        let upper = ClusterId::new("Cell_1").unwrap();
-        assert!(cell(&upper).is_err());
+        assert!(ClusterId::new("Cell_1").is_none());
         let domain = DomainName::try_from("d1".to_owned()).unwrap();
         for service in [ServicePool::Control, ServicePool::Ingress] {
             assert!(pool_id(&service_group(&domain, service)).is_err());

@@ -43,7 +43,7 @@ enum Store<'a> {
     Invalid,
 }
 
-// The publication markers of rtdb_local_log::site. A cache lock alone does not identify a store.
+// The publication markers of crate::site. A cache lock alone does not identify a store.
 fn identify(names: &BTreeSet<String>) -> Option<Store<'_>> {
     let mut site = None;
     for name in names {
@@ -334,7 +334,7 @@ fn image_entry(name: &str) -> Option<(&str, ImageEntry)> {
 mod tests {
     use std::{collections::BTreeMap, fs, io, path::{Path, PathBuf}};
 
-    use rtdb_local_log::site::Kind;
+    use crate::site::Kind;
     use sha2::{Digest as _, Sha256};
 
     use crate::{EmbeddedConfig, ScrubIssue, ScrubReport, ScrubSeverity, Standalone, is_store_directory, scrub_directory};

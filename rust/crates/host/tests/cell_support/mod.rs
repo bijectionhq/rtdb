@@ -58,7 +58,7 @@ use {bijection_object_store::{Condition, RegisterError, Objects, Tag}, logkeeper
 use logkeeper_testkit::MemoryKeepers;
 use rtdb_log::keeper::LogTier;
 use logkeeper_proto::HeadRecord;
-use {logkeeper_primitives::Key32, logkeeper_proto::{ListedSegmentKey, SegmentKeyError, SegmentKeys}, logkeeper_contract::LogRef};
+use {bijection_effects::Key32, logkeeper_proto::{ListedSegmentKey, SegmentKeyError, SegmentKeys}, logkeeper_contract::LogRef};
 use logkeeper_proto::SegmentKey as ContractSegmentKey;
 use {logkeeper_proto::{BoxFuture, Head, SegmentRef, TimeWitness}, logkeeper_contract::{Checkpoint, ClusterId, HeadVersion, KeeperId, Lsn, NodeId as KeeperNodeId, Record, SegmentId}};
 use {logkeeper_contract::KeyDigest, logkeeper_proto::{ReadResult, WriteResult}};
@@ -76,9 +76,10 @@ use rtdb_cell::lifecycle::desk::{ActDispatcher, CallerScope, DropScope, Lifecycl
 use rtdb_cell::lifecycle::seats::Seats;
 use rtdb_cell_registers::name::DatabaseName;
 use rtdb_cell_records::records::ControlFamily;
+use rtdb_store::register::ScopeRef;
 use rtdb_cell_registers::records::{
     DropRecord, DueReportRecord, LifecycleOutcome, RestoreBasis, RestoreReceipt, RestoreStatement,
-    ScopeRef, ServingScope,
+    ServingScope,
 };
 use rtdb_cell_registers::standing::{ReceiptKey, SuspensionId};
 use rtdb_cell::databases::catalog_name;
@@ -806,10 +807,9 @@ impl Cell {
     /// recorded before it is written, so every key file's create is here once the file exists.
     pub fn created_keys(&self) -> Vec<(SegmentId, [u8; 32])> { self.created_keys.lock().unwrap().clone() }
 
-    /// The heads, and beside them in the cell's registers what a node keeps of each, as a process of the host sees them.
+    /// Log storage has no access to the cell register bucket.
     fn head_registers(&self) -> Arc<dyn Objects> {
-        let heads = Arc::new(HeadRegisters { store: self.heads.clone(), cases: Arc::clone(&self.head_cases) });
-        Arc::new(rtdb_cell_custody::head_objects::HeadObjects::new(heads, self.register_store.space().clone()))
+        Arc::new(HeadRegisters { store: self.heads.clone(), cases: Arc::clone(&self.head_cases) })
     }
 
     /// Every database and segment with an object under `keys/e2e/log/<log>/seg/` in the key home's primary bucket,

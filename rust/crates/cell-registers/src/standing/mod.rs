@@ -1,4 +1,4 @@
-//! Per-database seal-gating state stored in the head annex's control section (Pass C §3.1, T5,
+//! Per-database seal-gating state stored in the cell standing register (Pass C §3.1, T5,
 //! T5a, and binding Amendment 8).
 //!
 //! [`Standing`] replaces the separate `suspension/`, `quarantine/` (status), and `terminal/`
@@ -44,7 +44,7 @@ use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_storage_encoding::counter::follows;
 use rtdb_storage_encoding::coord::{Lsn, SuspensionFence, TerminalCut, Version};
 use rtdb_value::error::{Anomaly, HeldScope, Result};
-use rtdb_log::ScopeRef;
+use rtdb_store::register::ScopeRef;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -54,7 +54,10 @@ use carried_step::{Carried, carries};
 use lawful_step::{Place, Stand, annex_keeps, may_follow};
 use next_step::{Change, Completion, Fence, Marking, Parking, Resumption};
 use parked_step::{EraseStep, Erasures, ParkedHead, ResumeStep, erase_step, resume_step};
-use rtdb_log::{EvidenceDigest, EvidenceKind, head_annex::STANDING_TAG};
+use rtdb_log::{CommitProof, LogCursor, ProofKind, RtdbLog, VerifiedAppend};
+use sha2::{Digest, Sha256};
+
+const STANDING_TAG: &[u8] = b"rtdb/standing/v1\0";
 
 /// Identity of a held suspension, preserved across pool moves and returned on CAS mismatches
 /// (Amendment 8).
@@ -199,50 +202,43 @@ pub struct SuspensionCut {
     pub frame_digest: Option<[u8; 32]>,
 }
 
-/// The writer's exact seal of the batch that holds a cut, and the frame at the cut. The seal names log positions, and the frame
-/// states the version. The frame is a header and the hashes that place it in the batch: it holds no record and no key of a row.
-///
-/// The genesis in the seal carries certificate chains and does not fit a head. It is stored as an object of its own before the
-/// head names it, and [`Standing`] holds its [`EvidenceDigest`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct KeptSeal {
-    /// [`rtdb_log::writer_seal::WriterSeal::bytes`].
-    pub seal: Vec<u8>,
-    /// [`rtdb_log::sealed_frame::FrameProof::encode`].
-    pub frame: Vec<u8>,
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
+pub struct EvidenceDigest([u8; 32]);
+
+impl EvidenceDigest {
+    pub fn stored(bytes: [u8; 32]) -> Self { Self(bytes) }
+    pub fn bytes(&self) -> &[u8; 32] { &self.0 }
 }
 
-impl KeptSeal {
-    pub fn of(cut: &rtdb_log::sealed_frame::SealedFrame) -> Result<Self> {
-        let seal = cut.witness.bytes().ok_or_else(rtdb_log::seal_pack::malformed)?;
-        Ok(Self { seal, frame: cut.frame.encode()? })
-    }
+/// An opaque receipt for the packet that ended at a suspension fence.
+/// Opening verifies the evidence with the same scoped backend that issued it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeptSeal(CommitProof);
 
-    /// The body of the object that holds this seal: the length of the seal in four bytes, the seal and the frame.
-    pub fn encode(&self) -> Result<Bytes> {
-        let length = u32::try_from(self.seal.len()).map_err(|_| rtdb_log::seal_pack::malformed())?;
-        Ok([&length.to_be_bytes()[..], &self.seal, &self.frame].concat().into())
-    }
+impl KeptSeal {
+    pub fn of(cut: &VerifiedAppend) -> Self { Self(cut.proof().clone()) }
+
+    pub fn encode(&self) -> Bytes { self.0.bytes.clone() }
 
     pub fn decode(body: &[u8]) -> Result<Self> {
-        let parts = || {
-            let (length, rest) = body.split_first_chunk::<4>()?;
-            rest.split_at_checked(usize::try_from(u32::from_be_bytes(*length)).ok()?)
-        };
-        let (seal, frame) = parts().ok_or_else(rtdb_log::seal_pack::malformed)?;
-        Ok(Self { seal: seal.to_vec(), frame: frame.to_vec() })
+        CommitProof::from_wire(ProofKind::Append as u32, Bytes::copy_from_slice(body)).map(Self)
+            .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::CUT_EVIDENCE, "Empty suspension receipt"))
     }
 
-    /// The name of the object that [`Self::encode`] is the body of.
-    pub fn digest(&self) -> Result<EvidenceDigest> { Ok(EvidenceKind::FenceSeal.digest(&self.encode()?)) }
+    pub fn digest(&self) -> EvidenceDigest {
+        let mut digest = Sha256::new();
+        digest.update(b"rtdb/fence-proof/v1\0");
+        digest.update(&self.0.bytes);
+        EvidenceDigest::stored(digest.finalize().into())
+    }
 
-    pub fn opened(&self, replication: rtdb_log::physical::Replication) -> Result<rtdb_log::sealed_frame::SealedFrame> {
-        Ok(rtdb_log::sealed_frame::SealedFrame {
-            witness: rtdb_log::writer_seal::WriterSeal::decode(&self.seal).ok_or_else(rtdb_log::seal_pack::malformed)?,
-            frame: rtdb_log::sealed_frame::FrameProof::decode(&self.frame, replication)?,
-            commit: Default::default(),
-        })
+    pub fn opened(&self, log: &dyn RtdbLog, database: Db, fence: Lsn) -> Result<LogCursor> {
+        let id = rtdb_storage_encoding::coord::DatabaseId(database.0.into_bytes());
+        let cursor = log.verify_commit_proof(id, &self.0).map_err(rtdb_log::StorageRefusal::anomaly)?;
+        if cursor.through() != fence {
+            return Err(Anomaly::from_code(rtdb_log::errors::CUT_EVIDENCE, "Suspension receipt names a different position"));
+        }
+        Ok(cursor)
     }
 }
 
@@ -255,7 +251,7 @@ impl SuspensionCut {
     /// How far the versions of this database lie above its log positions. This record states both numbers, and the distance never
     /// changes.
     pub fn line(&self) -> Result<rtdb_frame_evidence::frame_header::FrameCoordinates> {
-        rtdb_frame_evidence::frame_header::FrameCoordinates::aligned_at(logkeeper_contract::Lsn(self.head_position), self.cut_version)
+        rtdb_frame_evidence::frame_header::FrameCoordinates::aligned_at(Lsn(self.head_position), self.cut_version)
     }
 
     /// The cut as callers are told it.
@@ -499,7 +495,7 @@ pub enum TerminalDecision {
     Lost { successor: Uuid, end_position: u64 },
 }
 
-/// Seal-gating control state stored in the head annex's control section.
+/// Seal-gating control state stored in the cell standing register.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Standing {
@@ -918,7 +914,7 @@ impl Standing {
         matches!(self, Self::Live { service: Service::Suspended { relied_on: true, .. }, .. })
     }
 
-    /// Refuses an edit of the head annex that would begin or end a suspension, a Resume or the database. Each of those has a seal
+    /// Refuses an edit of the cell register that would begin or end a suspension, a Resume or the database. Each of those has a seal
     /// of its own.
     pub fn require_annex_preserves_suspension(&self, next: &Self) -> Result<()> {
         let one_suspension = match (self, next) {
@@ -930,7 +926,7 @@ impl Standing {
         };
         if !annex_keeps(self.stand(), next.stand(), one_suspension) {
             return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE,
-                "An edit of the head annex begins and ends no suspension, no Resume and no database"));
+                "An edit of the cell register begins and ends no suspension, no Resume and no database"));
         }
         Ok(())
     }
@@ -1085,11 +1081,11 @@ impl Standing {
         })
     }
 
-    pub fn require_due_work(&self, log: &rtdb_log::DatabaseLog) -> Result<()> {
-        self.require_unquarantined(rtdb_store::register::Db(log.database()))?;
+    pub fn require_due_work(&self, db: &rtdb_domain::placement::DbRef) -> Result<()> {
+        self.require_unquarantined(rtdb_store::register::Db(db.db))?;
         self.require_not_resuming()?;
         let Some((identity, cut)) = self.closing() else { return Ok(()) };
-        Err(identity.refusal(cut, &Pool::new(log.db.pool.name.as_str()), &Cell::new(log.db.cell.as_str())))
+        Err(identity.refusal(cut, &Pool::new(db.pool.name.as_str()), &Cell::new(db.cell.as_str())))
     }
 
     /// Refuses `db` while this standing records a quarantine: a quarantined database has no writer and serves no
@@ -1116,7 +1112,7 @@ impl Standing {
         })
     }
 
-    /// Encodes `Standing` for the head annex's opaque control section.
+    /// Encodes `Standing` for the cell register's opaque control section.
     /// The default live state (`Serving { retired_through: 0 }`, unquarantined) encodes to empty
     /// bytes so untouched heads pay zero annex overhead.
     pub fn encode(&self) -> Result<Bytes> {
@@ -1131,13 +1127,13 @@ impl Standing {
         Ok(out.into())
     }
 
-    /// Decodes `Standing` from the head annex's control section, refusing unknown tags.
+    /// Decodes `Standing` from the cell standing register, refusing unknown tags.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         if standing_step::standing_decode_is_empty(bytes.is_empty()) {
             return Ok(Self::default());
         }
         let body = bytes.strip_prefix(STANDING_TAG).ok_or_else(|| {
-            Anomaly::from_code(rtdb_store::errors::FORMAT_UNSUPPORTED, "Unknown Standing control annex tag")
+            Anomaly::from_code(rtdb_store::errors::FORMAT_UNSUPPORTED, "Unknown standing record tag")
         })?;
         let standing: Self = serde_json::from_slice(body)
             .map_err(|error| Anomaly::from_code(rtdb_store::errors::CODEC, error.to_string()))?;
@@ -1205,30 +1201,29 @@ mod tests {
         assert_eq!(id().began_at(&SuspensionCut { time_micros: None, ..cut(0, 5) }, now), None);
     }
 
-    /// Unrun. The genesis in a seal carries a certificate of each member with its chain, and the head names the seal by digest only.
     #[test]
-    fn the_longest_standing_of_each_kind_fits_in_the_room_that_an_annex_has_for_it() {
-        let chains = KeptSeal { seal: vec![255; 5 * 3 * 1_200], frame: vec![255; 512] };
-        assert_eq!(KeptSeal::decode(&chains.encode().unwrap()).unwrap(), chains);
+    fn the_longest_standing_of_each_kind_round_trips() {
+        let chains = KeptSeal::decode(&vec![255; 18_512]).unwrap();
+        assert_eq!(KeptSeal::decode(&chains.encode()).unwrap(), chains);
         for standing in [longest::suspended(), longest::resuming(), longest::resumed()] {
             let body = standing.encode().unwrap();
             assert_eq!(Standing::decode(&body).unwrap(), standing);
-            assert!(body.len() <= rtdb_log::head_annex::CONTROL_ROOM, "{}", body.len());
         }
     }
 
     /// Unrun.
     #[test]
-    fn a_kept_seal_that_is_cut_short_is_refused() {
-        let body = KeptSeal { seal: vec![1; 9], frame: Vec::new() }.encode().unwrap();
-        assert!(KeptSeal::decode(&body[..body.len() - 1]).is_err());
-        assert!(KeptSeal::decode(&body[..3]).is_err());
+    fn parsing_a_receipt_never_authenticates_its_bytes() {
+        assert!(KeptSeal::decode(&[]).is_err());
+        let proof = KeptSeal::decode(&[1, 2, 3]).unwrap();
+        assert_ne!(proof.digest(), KeptSeal::decode(&[1, 2]).unwrap().digest());
     }
 
-    /// Unrun. `rtdb-log` reads the fence out of this encoding, and the floor of the history stops there.
     #[test]
-    fn the_log_reads_the_fence_until_the_suspension_ends() {
-        use rtdb_log::head_annex::suspension_fence;
+    fn the_register_keeps_the_fence_until_the_suspension_ends() {
+        let suspension_fence = |body: &[u8]| Standing::decode(body).ok().map(|value| {
+            value.suspension().and_then(|(_, held, _)| held.map(|(cut, _)| cut.fence()))
+        });
 
         let fence = Some(Some(SuspensionFence { at: Lsn(10), version: Version(110), time_micros: Some(1_000) }));
         let read = |standing: &Standing| suspension_fence(&standing.encode().unwrap());
@@ -1435,6 +1430,7 @@ mod tests {
 
     #[test]
     fn a_suspension_refuses_with_its_fence_and_the_log_reads_a_quarantine_from_the_standing() {
+        let quarantine_in = |bytes: &[u8]| Standing::decode(bytes).ok().map(|value| value.is_quarantined());
         let suspended = Standing::default()
             .step(StandingEvent::BeginSuspend { identity: id(), cut: cut(9, 5) })
             .and_then(|suspending| suspending.step(StandingEvent::CompleteSuspend { identity: id(), cut: cut(9, 5), fence_sealed: Some(kept(5)) }))
@@ -1455,10 +1451,10 @@ mod tests {
         for (standing, marked) in [(&quarantined, true), (&suspended, false), (&Standing::default(), false),
             (&Standing::Ended(TerminalDecision::Dropped { end_position: 1 }), false)]
         {
-            assert_eq!(rtdb_log::head_annex::quarantined(&standing.encode().unwrap()), Some(marked), "{standing:?}");
+            assert_eq!(quarantine_in(&standing.encode().unwrap()), Some(marked), "{standing:?}");
         }
-        assert_eq!(rtdb_log::head_annex::quarantined(&suspended_too.unwrap().encode().unwrap()), Some(true));
-        assert_eq!(rtdb_log::head_annex::quarantined(b"unknown"), None);
+        assert_eq!(quarantine_in(&suspended_too.unwrap().encode().unwrap()), Some(true));
+        assert_eq!(quarantine_in(b"unknown"), None);
     }
 
     #[test]

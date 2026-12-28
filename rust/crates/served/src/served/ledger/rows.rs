@@ -1,11 +1,10 @@
-//! One cell per (database, segment) and one ordered incident feed.
+//! One cell per (database, epoch) and one ordered incident feed.
 //! The cell retains only a standing maximum and the end that can still
 //! affect a future answer. A loss can arrive before the first claim.
 
 use std::collections::BTreeMap;
 
-use logkeeper_law::claim_survives_loss;
-use logkeeper_contract::{LogId, Lsn, SegmentId};
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn, WriterEpoch};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
@@ -15,10 +14,10 @@ use vstd::std_specs::btree::btree_map_inv;
 mod rows_step;
 
 use rows_step::{Cell, Phase};
-pub(super) use rows_step::{each_once, span};
 
-/// A claim a reader served from an unended tail: the segment's log through
-/// `position`, as the reader verified it against the segment's chain (Lean
+
+/// A claim a reader served from an unended tail: the epoch's log through
+/// `position`, as the reader verified it against the epoch's chain (Lean
 /// `(p, ())`: what the log holds at a position is fixed by the verified
 /// chain, so the position names the claim). By `covered_iff` the claim
 /// survives iff `position` is at or below the frontier.
@@ -29,15 +28,15 @@ pub struct ServedClaim {
     pub position: Lsn,
 }
 
-/// One incident: the reader served `segment` of `db` through
+/// One incident: the reader served `epoch` of `db` through
 /// `claim.position`, above the declared loss's frontier, so the positions
 /// `(frontier, claim.position]` it served rest on a revoked store.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RevocationIncident {
-    pub db: LogId,
-    pub segment: SegmentId,
+    pub db: DatabaseId,
+    pub epoch: WriterEpoch,
     pub claim: ServedClaim,
     pub frontier: Lsn,
 }
@@ -47,31 +46,31 @@ pub struct RevocationIncident {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ServedRecord {
-    /// The reader serves `segment` of `db`, whose first position is `base`,
+    /// The reader serves `epoch` of `db`, whose first position is `base`,
     /// through `position`. Appended before the position is served.
-    Claim { db: LogId, segment: SegmentId, base: Lsn, position: Lsn },
-    /// The segment's surviving end keeps every claim through `through`; a
+    Claim { db: DatabaseId, epoch: WriterEpoch, base: Lsn, position: Lsn },
+    /// The epoch's surviving end keeps every claim through `through`; a
     /// claim above it stays open.
-    Kept { db: LogId, segment: SegmentId, through: Lsn },
-    /// A declared loss of the segment with `frontier` revokes the claim.
-    Revoked { db: LogId, segment: SegmentId, frontier: Lsn },
+    Kept { db: DatabaseId, epoch: WriterEpoch, through: Lsn },
+    /// A declared loss of the epoch with `frontier` revokes the claim.
+    Revoked { db: DatabaseId, epoch: WriterEpoch, frontier: Lsn },
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ServedRecord {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == record_key(*self).0))]
-    pub fn db(&self) -> LogId {
+    pub fn db(&self) -> DatabaseId {
         match self {
             ServedRecord::Claim { db, .. } | ServedRecord::Kept { db, .. } | ServedRecord::Revoked { db, .. } => *db,
         }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == record_key(*self).1))]
-    pub fn segment(&self) -> SegmentId {
+    pub fn epoch(&self) -> WriterEpoch {
         match self {
-            ServedRecord::Claim { segment, .. }
-            | ServedRecord::Kept { segment, .. }
-            | ServedRecord::Revoked { segment, .. } => *segment,
+            ServedRecord::Claim { epoch, .. }
+            | ServedRecord::Kept { epoch, .. }
+            | ServedRecord::Revoked { epoch, .. } => *epoch,
         }
     }
 }
@@ -93,13 +92,13 @@ pub enum State {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub type Key = (LogId, SegmentId);
+pub type Key = (DatabaseId, WriterEpoch);
 
 pub open spec fn record_key(record: ServedRecord) -> Key {
     match record {
-        ServedRecord::Claim { db, segment, .. } => (db, segment),
-        ServedRecord::Kept { db, segment, .. } => (db, segment),
-        ServedRecord::Revoked { db, segment, .. } => (db, segment),
+        ServedRecord::Claim { db, epoch, .. } => (db, epoch),
+        ServedRecord::Kept { db, epoch, .. } => (db, epoch),
+        ServedRecord::Revoked { db, epoch, .. } => (db, epoch),
     }
 }
 
@@ -219,7 +218,7 @@ impl State {
     ))]
     fn judge_loss(claim: Option<Lsn>, frontier: Lsn) -> (Self, Option<(Lsn, Lsn)>) {
         if let Some(position) = claim {
-            if !claim_survives_loss(frontier.0, position.0) {
+            if position > frontier {
                 return (Self::Revoked(frontier), Some((position, frontier)));
             }
         }
@@ -278,12 +277,12 @@ impl State {
     }
 }
 
-/// A reader's claim on one segment. Only the first claim supplies its base.
+/// A reader's claim on one epoch. Only the first claim supplies its base.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ServedTail {
-    segment: SegmentId,
+    epoch: WriterEpoch,
     base: Lsn,
     state: State,
 }
@@ -291,8 +290,8 @@ pub struct ServedTail {
 #[cfg(verus_keep_ghost)]
 verus! {
 impl ServedTail {
-    pub closed spec fn snapshot(&self) -> (SegmentId, Lsn, State) {
-        (self.segment, self.base, self.state)
+    pub closed spec fn snapshot(&self) -> (WriterEpoch, Lsn, State) {
+        (self.epoch, self.base, self.state)
     }
 }
 }
@@ -300,7 +299,7 @@ impl ServedTail {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ServedTail {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.snapshot().0))]
-    pub fn segment(&self) -> SegmentId { self.segment }
+    pub fn epoch(&self) -> WriterEpoch { self.epoch }
 
     #[cfg(test)]
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.snapshot().1))]
@@ -337,7 +336,7 @@ impl ServedTail {
     }
 }
 
-/// A loss has no segment base of its own. Preserve it until the first
+/// A loss has no epoch base of its own. Preserve it until the first
 /// claim supplies that metadata.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
@@ -348,25 +347,25 @@ pub enum Row {
 }
 
 /// A reader's ordered log projected onto its independent tails. The feed
-/// preserves the interleaving across databases and segments.
+/// preserves the interleaving across databases and epochs.
 #[derive(Clone)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub struct ServedLedger {
-    pub(super) tails: BTreeMap<(u128, u128), Row>,
+    pub(super) tails: BTreeMap<([u8; 16], u64), Row>,
     incidents: Vec<RevocationIncident>,
 }
 
-/// A tail's database and segment, which order the ledger.
-pub type Index = (u128, u128);
+/// A tail's database and epoch, which order the ledger.
+pub type Index = ([u8; 16], u64);
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
 pub open spec fn record_index(event: ServedRecord) -> Index {
-    let (db, segment) = record_key(event);
-    (db.0, segment.0)
+    let (db, epoch) = record_key(event);
+    (db.0, epoch.0)
 }
 
 pub open spec fn contents(row: Option<Row>) -> (Option<Lsn>, State) {
@@ -392,7 +391,7 @@ pub open spec fn valid_row(row: Option<Row>, key: Index) -> bool {
 }
 
 pub open spec fn advance(row: Option<Row>, event: ServedRecord) -> (Option<Row>, Option<RevocationIncident>) {
-    let (db, segment) = record_key(event);
+    let (db, epoch) = record_key(event);
     let (first, prior) = contents(row);
     let (next, raised) = prior.transition(event);
     let base = match (first, event) {
@@ -400,7 +399,7 @@ pub open spec fn advance(row: Option<Row>, event: ServedRecord) -> (Option<Row>,
         _ => first,
     };
     let cell = match base {
-        Some(base) => Some(Row::Claimed(tail(segment, base, next))),
+        Some(base) => Some(Row::Claimed(tail(epoch, base, next))),
         None => match next.frontier() {
             Some(f) => Some(Row::BeforeClaim(f)),
             None => None,
@@ -408,15 +407,15 @@ pub open spec fn advance(row: Option<Row>, event: ServedRecord) -> (Option<Row>,
     };
     let incident = match raised {
         Some((position, frontier)) => Some(RevocationIncident {
-            db, segment, claim: ServedClaim { position }, frontier,
+            db, epoch, claim: ServedClaim { position }, frontier,
         }),
         None => None,
     };
     (cell, incident)
 }
 
-pub closed spec fn tail(segment: SegmentId, base: Lsn, state: State) -> ServedTail {
-    ServedTail { segment, base, state }
+pub closed spec fn tail(epoch: WriterEpoch, base: Lsn, state: State) -> ServedTail {
+    ServedTail { epoch, base, state }
 }
 
 pub open spec fn append(feed: Seq<RevocationIncident>, raised: Option<RevocationIncident>) -> Seq<RevocationIncident> {
@@ -434,8 +433,8 @@ pub open spec fn update(rows: Map<Index, Row>, event: ServedRecord) -> Map<Index
     }
 }
 
-pub proof fn tail_fields(segment: SegmentId, base: Lsn, state: State)
-    ensures tail(segment, base, state).snapshot() == (segment, base, state),
+pub proof fn tail_fields(epoch: WriterEpoch, base: Lsn, state: State)
+    ensures tail(epoch, base, state).snapshot() == (epoch, base, state),
 {
 }
 
@@ -522,19 +521,19 @@ impl Row {
             None => (None, State::Empty),
         };
         let (next, raised) = state.step(event);
-        let segment = event.segment();
+        let epoch = event.epoch();
         let claimed = match event {
             ServedRecord::Claim { base, .. } => Some(base),
             _ => None,
         };
         let row = match rows_step::cell(rows_step::first_base(first, claimed), next.loss()) {
-            Cell::Claimed(base) => Some(Self::Claimed(ServedTail { segment, base, state: next })),
+            Cell::Claimed(base) => Some(Self::Claimed(ServedTail { epoch, base, state: next })),
             Cell::BeforeClaim(f) => Some(Self::BeforeClaim(f)),
             Cell::Absent => None,
         };
         let incident = match raised {
             Some((position, frontier)) => Some(RevocationIncident {
-                db: event.db(), segment, claim: ServedClaim { position }, frontier,
+                db: event.db(), epoch, claim: ServedClaim { position }, frontier,
             }),
             None => None,
         };
@@ -594,7 +593,7 @@ impl ServedLedger {
                 old(self).cell(record_index(*record)).transition(*record).0,
     ))]
     pub fn apply(&mut self, record: &ServedRecord) -> Option<RevocationIncident> {
-        let key = (record.db().0, record.segment().0);
+        let key = (record.db().0, record.epoch().0);
         let incident = match self.tails.get_mut(&key) {
             Some(slot) => {
                 let (next, raised) = Row::observe(Some(*slot), *record);
@@ -619,10 +618,10 @@ impl ServedLedger {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.invariant(),
-        ensures out == self.cell((db.0, segment.0))
+        ensures out == self.cell((db.0, epoch.0))
     ))]
-    fn lookup(&self, db: LogId, segment: SegmentId) -> State {
-        match self.tails.get(&(db.0, segment.0)) {
+    fn lookup(&self, db: DatabaseId, epoch: WriterEpoch) -> State {
+        match self.tails.get(&(db.0, epoch.0)) {
             Some(row) => row.state(),
             None => State::Empty,
         }
@@ -631,13 +630,13 @@ impl ServedLedger {
     /// Record every raise, including one over a previously recorded loss.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.invariant(),
-        ensures out == (if self.cell((db.0, segment.0)).owes(position) {
-            Some(ServedRecord::Claim { db, segment, base, position })
+        ensures out == (if self.cell((db.0, epoch.0)).owes(position) {
+            Some(ServedRecord::Claim { db, epoch, base, position })
         } else { None })
     ))]
-    pub fn claim(&self, db: LogId, segment: SegmentId, base: Lsn, position: Lsn) -> Option<ServedRecord> {
-        if self.lookup(db, segment).owes_claim(position) {
-            Some(ServedRecord::Claim { db, segment, base, position })
+    pub fn claim(&self, db: DatabaseId, epoch: WriterEpoch, base: Lsn, position: Lsn) -> Option<ServedRecord> {
+        if self.lookup(db, epoch).owes_claim(position) {
+            Some(ServedRecord::Claim { db, epoch, base, position })
         } else {
             None
         }
@@ -646,14 +645,14 @@ impl ServedLedger {
     /// Refuse every position above the loss even after the first incident.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.invariant(),
-        ensures out == match self.cell((db.0, segment.0)).frontier() {
+        ensures out == match self.cell((db.0, epoch.0)).frontier() {
             Some(f) if f.0 < position.0 => Some(f),
             _ => None,
         }
     ))]
-    pub fn above_loss(&self, db: LogId, segment: SegmentId, position: Lsn) -> Option<Lsn> {
-        match self.lookup(db, segment).loss() {
-            Some(f) if !claim_survives_loss(f.0, position.0) => Some(f),
+    pub fn above_loss(&self, db: DatabaseId, epoch: WriterEpoch, position: Lsn) -> Option<Lsn> {
+        match self.lookup(db, epoch).loss() {
+            Some(f) if position > f => Some(f),
             _ => None,
         }
     }

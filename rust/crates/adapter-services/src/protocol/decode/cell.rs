@@ -7,8 +7,9 @@ use prost::Message as _;
 use rtdb_cell_registers::{name::DatabaseName, records::{RestoreBasis, RestoreStatement}};
 use rtdb_adapter_api::carried::{self, RestoreForm};
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
+use rtdb_store::register::ScopeRef;
 use rtdb_cell_registers::records::{
-    Cell, Db, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef,
+    Cell, Db, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, 
 };
 use rtdb_seal_history::HistoryStart;
 use rtdb_domain::feed_key::FeedInterval;

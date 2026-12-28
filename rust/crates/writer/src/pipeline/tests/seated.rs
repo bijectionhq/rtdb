@@ -362,7 +362,7 @@ async fn cold_park_archives_exact_evidence_before_the_head_is_sealed() {
 /// The grant of a database suspended at `fence`.
 fn suspended_at(fence: u64) -> crate::SeatGrant {
     crate::SeatGrant::from_admission(crate::WriterAdmission::Suspended {
-        scope: rtdb_log::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: 1 },
+        scope: rtdb_store::register::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: 1 },
         fence: Some(rtdb_storage_encoding::coord::SuspensionFence { at: rtdb_storage_encoding::coord::Lsn(fence), version: rtdb_storage_encoding::coord::Version(fence), time_micros: None }),
         retired_through: 0,
     })
@@ -958,7 +958,7 @@ async fn a_successor_opens_over_a_deferred_parked_segment_whose_seal_the_registe
     woken.apply_transaction(&put(5, 5, "by the woken writer")).await.unwrap();
     let epoch = woken.authority().unwrap();
     woken.seat.admission.suspension = crate::WriterAdmission::Suspended {
-        scope: rtdb_log::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch.epoch.0 },
+        scope: rtdb_store::register::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch.epoch.0 },
         fence: Some(rtdb_storage_encoding::coord::SuspensionFence { at: rtdb_storage_encoding::coord::Lsn(0), version: rtdb_storage_encoding::coord::Version(0), time_micros: None }),
         retired_through: 0,
     };
@@ -6747,7 +6747,7 @@ async fn a_suspended_writer_gives_up_no_segment_that_it_has_not_read() {
 
     let epoch = second.authority().unwrap();
     second.seat.admission.suspension = crate::WriterAdmission::Suspended {
-        scope: rtdb_log::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch.epoch.0 },
+        scope: rtdb_store::register::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch.epoch.0 },
         fence: Some(rtdb_storage_encoding::coord::SuspensionFence { at: rtdb_storage_encoding::coord::Lsn(0), version: rtdb_storage_encoding::coord::Version(0), time_micros: None }),
         retired_through: 0,
     };

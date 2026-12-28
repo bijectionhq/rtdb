@@ -10,9 +10,8 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod due_signing;
-pub mod head_objects;
 #[cfg(feature = "keeper")]
-pub mod logkeeper_logs;
+pub mod pools;
 pub mod pool_kek;
 pub mod read_only_reclaim;
 pub mod second_key_bucket;

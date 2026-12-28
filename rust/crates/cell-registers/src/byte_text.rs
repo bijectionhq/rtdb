@@ -1,11 +1,7 @@
-//! The one text form of a byte field in a control that a head annex holds: unpadded URL-safe Base64.
-//!
-//! JSON writes bytes as a list of numbers, up to four characters for each, and the annex has little room
-//! ([`rtdb_log::head_annex::CONTROL_ROOM`]). A field takes this form with `#[serde(with = "crate::byte_text")]`. A value has
-//! one text, and any other form is refused: a list, padding, another alphabet, and trailing bits that are not zero.
+//! Canonical unpadded URL-safe Base64 for cell register byte fields.
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use rtdb_log::EvidenceDigest;
+use crate::standing::EvidenceDigest;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use uuid::Uuid;
 

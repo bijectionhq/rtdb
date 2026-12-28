@@ -17,6 +17,14 @@ pub mod capability;
 #[cfg(test)]
 mod conformance;
 mod database;
+pub mod decision_log;
+mod directory;
+mod images;
+mod log;
+mod record;
+mod site;
+#[cfg(feature = "sim")]
+mod simulation;
 mod checkpoint;
 mod engine;
 mod local;
@@ -42,7 +50,9 @@ pub use registered::{HostProjection, Linked, Registered, RegisteredOpening};
 pub use scrub::offline::{ScrubFinding, ScrubIssue, ScrubReport, ScrubSeverity, is_store_directory, scrub_directory};
 pub use rtdb_local_log::{ClockReading, InstallationId};
 #[cfg(feature = "sim")]
-pub use rtdb_local_log::{DiskFaults, FaultDisk, Idle, SimDisk, Simulation};
+pub use rtdb_local_log::{DiskFaults, Idle};
+#[cfg(feature = "sim")]
+pub use simulation::{FaultDisk, Simulation};
 pub use session::{DriveError, DriveReport, EmbeddedDatabase};
 
 pub use rtdb_client_api::{Database, Pin, PinClass, PinLease, RetryKey, STORAGE_CONTRACT_VERSION, storage_fingerprint};

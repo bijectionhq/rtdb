@@ -1,0 +1,127 @@
+//! The backend owns writer takeover, ordering, rotation and the outcome of an append.
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn, WriterEpoch};
+
+use crate::{AppendBatch, CommitProof, LogCursor, MutationError, StorageRefusal, proof::portable};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Generation(pub(crate) logkeeper::Generation);
+
+impl Generation {
+    pub fn epoch(self) -> WriterEpoch { WriterEpoch(self.0.seen_at().0) }
+    pub fn bytes(self) -> [u8; 24] { self.0.bytes() }
+    pub fn decode(bytes: &[u8]) -> Option<Self> { logkeeper::Generation::decode(bytes).map(Self) }
+}
+
+#[derive(Clone, Debug)]
+pub struct Claim(pub(crate) logkeeper::Claim);
+
+impl Claim {
+    pub fn at(&self) -> Lsn { Lsn(self.0.at().0) }
+    pub fn through(&self) -> Lsn { Lsn(self.0.last().0) }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Settlement {
+    Admitted,
+    Excluded,
+    Undecided,
+    DeclaredLoss { covered: bool },
+}
+
+impl From<logkeeper::Settled> for Settlement {
+    fn from(verdict: logkeeper::Settled) -> Self {
+        match verdict {
+            logkeeper::Settled::Landed => Self::Admitted,
+            logkeeper::Settled::NotLanded => Self::Excluded,
+            logkeeper::Settled::Undecided => Self::Undecided,
+            logkeeper::Settled::LogLost { kept } => Self::DeclaredLoss { covered: kept },
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RollReason {
+    GenerationChanged,
+    Lifetime,
+    Capacity,
+    Reseal,
+}
+
+#[derive(Clone, Debug)]
+pub struct VerifiedAppend {
+    at: Lsn,
+    cursor: LogCursor,
+    proof: CommitProof,
+}
+
+impl VerifiedAppend {
+    pub fn at(&self) -> Lsn { self.at }
+    pub fn cursor(&self) -> &LogCursor { &self.cursor }
+    pub fn proof(&self) -> &CommitProof { &self.proof }
+}
+
+#[must_use]
+#[derive(Debug)]
+pub enum AppendOutcome {
+    Committed(VerifiedAppend),
+    Refused(StorageRefusal),
+    Unknown(Claim),
+    NeedsRoll(RollReason),
+}
+
+impl From<logkeeper::AppendOutcome> for AppendOutcome {
+    fn from(reply: logkeeper::AppendOutcome) -> Self {
+        match reply {
+            logkeeper::AppendOutcome::Committed(verified) => Self::Committed(VerifiedAppend {
+                at: Lsn(verified.at.0),
+                cursor: LogCursor(verified.through_cursor),
+                proof: portable(verified.proof),
+            }),
+            logkeeper::AppendOutcome::Refused(reason) => Self::Refused(reason.into()),
+            logkeeper::AppendOutcome::Unknown(claim) => Self::Unknown(Claim(claim)),
+            logkeeper::AppendOutcome::NeedsRoll(reason) => Self::NeedsRoll(match reason {
+                logkeeper::Reason::GenerationChanged => RollReason::GenerationChanged,
+                logkeeper::Reason::Lifetime => RollReason::Lifetime,
+                logkeeper::Reason::Capacity => RollReason::Capacity,
+                logkeeper::Reason::Reseal => RollReason::Reseal,
+            }),
+        }
+    }
+}
+
+pub struct Writer(pub(crate) logkeeper::Writer);
+
+impl Writer {
+    pub fn database(&self) -> DatabaseId { DatabaseId::from_log_number(self.0.log_ref().log.0) }
+    pub fn generation(&self) -> Generation { Generation(self.0.generation()) }
+    pub fn leads(&self) -> bool { self.0.leads() }
+
+    /// A generation-bound decision must be reconsidered by the caller after a roll.
+    pub async fn append_on(&self, expected: Generation, batch: AppendBatch) -> AppendOutcome {
+        if batch.database != self.database() { return AppendOutcome::Refused(StorageRefusal::Invalid); }
+        self.0.append_on(expected.0, logkeeper::Lsn(batch.at.0), batch.payloads).await.into()
+    }
+
+    /// For frames whose meaning survives a change of generation.
+    pub async fn append_payloads(&self, batch: AppendBatch) -> AppendOutcome {
+        if batch.database != self.database() { return AppendOutcome::Refused(StorageRefusal::Invalid); }
+        self.0.append_payloads(logkeeper::Lsn(batch.at.0), batch.payloads).await.into()
+    }
+
+    pub async fn settle(&self, claim: &Claim) -> Result<Settlement, MutationError> {
+        self.0.settle(&claim.0).await.map(Into::into).map_err(Into::into)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_loss_never_decides_an_unknown_append() {
+        for kept in [true, false] {
+            let verdict = Settlement::from(logkeeper::Settled::LogLost { kept });
+            assert_eq!(verdict, Settlement::DeclaredLoss { covered: kept });
+        }
+    }
+}

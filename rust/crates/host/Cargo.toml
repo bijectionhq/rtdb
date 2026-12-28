@@ -36,21 +36,19 @@ cloudwatch = ["rtdb-telemetry/cloudwatch"]
 # With `sim` it also adds the interruptions of a seated writer (`handle::physical`).
 test-support = ["memory", "rtdb-auth/test-support", "rtdb-cell/test-support", "rtdb-telemetry/test-support", "dep:rcgen", "dep:rtdb-typed-model", "dep:tempfile"]
 # Memory media (`memory::MemoryMedia`): one ephemeral in-process cell. Only tests enable it.
-memory = ["rtdb-log/memory"]
+memory = []
 # `MemoryMedia::simulated`: virtual-clock keepers for deterministic simulation. No production build enables it.
-sim = ["memory", "rtdb-format/sim", "rtdb-identity/sim", "rtdb-log/sim", "rtdb-read-tiers/sim"]
+sim = ["memory", "rtdb-format/sim", "rtdb-identity/sim", "rtdb-read-tiers/sim"]
 # The host and cluster simulations share the same fault decorators and history oracle.
 test-fixtures = [
     "sim", "test-support", "rtdb-blob/test-support", "rtdb-effects/deterministic",
-    "rtdb-keys/test-support", "rtdb-log/test-fixtures", "rtdb-net/test-support",
+    "rtdb-keys/test-support", "rtdb-net/test-support",
 ]
 verus = ["rtdb-identity-records/verus", "rtdb-format-keys/verus", "bijection-object-store/verus",
     "rtdb-cell-custody/verus",
     "rtdb-cell-ingress/verus",
     "rtdb-reclaim/verus",
-    "logkeeper-contract/verus",
     "bijection-effects/verus",
-    "logkeeper-segment-keys/verus",
     "rtdb-adapter-api?/verus",
     "rtdb-adapter-services?/verus",
     "rtdb-auth/verus",
@@ -125,10 +123,6 @@ rtdb-format.workspace = true
 rtdb-history.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
-logkeeper.workspace = true
-logkeeper-contract.workspace = true
-logkeeper-proto.workspace = true
-logkeeper-segment-keys.workspace = true
 rtdb-sql.workspace = true
 rtdb-keys = { workspace = true, features = ["key-home"] }
 rtdb-unit-store = { workspace = true, features = ["key-home"] }
@@ -224,9 +218,6 @@ arrow-flight = { workspace = true, features = ["flight-sql"] }
 arrow-ipc.workspace = true
 arrow-schema.workspace = true
 base64.workspace = true
-logkeeper-law.workspace = true
-logkeeper-primitives.workspace = true
-logkeeper-testkit.workspace = true
 rcgen = "=0.14.10"
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-blob = { workspace = true, features = ["test-support"] }
@@ -241,7 +232,6 @@ rtdb-eval.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-history.workspace = true
 rtdb-keys = { workspace = true, features = ["test-support"] }
-rtdb-log = { workspace = true, features = ["test-fixtures", "sim"] }
 rtdb-net = { workspace = true, features = ["test-support"] }
 rtdb-maintenance.workspace = true
 rtdb-native-api.workspace = true

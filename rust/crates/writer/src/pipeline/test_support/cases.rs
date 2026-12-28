@@ -368,7 +368,7 @@ macro_rules! suspended_writer_fixture {
                 DATABASE,
                 1,
                 crate::SeatGrant::from_admission(WriterAdmission::Suspended {
-                    scope: rtdb_log::ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },
+                    scope: rtdb_store::register::ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },
                     fence: Some(rtdb_storage_encoding::coord::SuspensionFence { at: rtdb_storage_encoding::coord::Lsn(fence), version: rtdb_storage_encoding::coord::Version(fence), time_micros: None }),
                     retired_through: 0,
                 }),

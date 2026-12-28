@@ -2,7 +2,7 @@
 //! read after a gap.
 
 use bytes::BufMut;
-use {rtdb_log::physical::CommitPage, rtdb_log::physical::{KeeperId, StoreIncarnation}};
+use rtdb_log::{CommitPage, FeedCursor, SourceId, StoreId};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{cursor_step, errors, position_step, ring_step::{self, Ring, Until}};
@@ -15,12 +15,12 @@ pub enum KeeperPoint {
     /// The keeper joined the pool's segments after the reader began, and was not read yet. Nothing is missing only if its
     /// log still holds its first row.
     Joined,
-    At { store: StoreIncarnation, wal_seq: u64 },
+    At { store: StoreId, wal_seq: u64 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeeperCursor {
-    pub keeper: KeeperId,
+    pub keeper: SourceId,
     pub point: KeeperPoint,
 }
 
@@ -36,8 +36,8 @@ impl KeeperCursor {
     /// Whether `page` goes on from here without a gap.
     pub(crate) fn is_continued_by(&self, page: &CommitPage) -> bool {
         match self.point {
-            KeeperPoint::Joined => page.from_wal_seq == 0,
-            KeeperPoint::At { store, wal_seq } => page.continues(store, wal_seq),
+            KeeperPoint::Joined => page.from.source == self.keeper && page.from.sequence == 0,
+            KeeperPoint::At { store, wal_seq } => page.continues(FeedCursor { source: self.keeper, store, sequence: wal_seq }),
         }
     }
 }
@@ -63,10 +63,10 @@ impl FeedPosition {
 
     pub(crate) fn set_ring(&mut self, ring: Option<Ring>) { self.owed = ring; }
 
-    pub(crate) fn holds(&self, keeper: KeeperId) -> bool { self.cursors.iter().any(|held| held.keeper == keeper) }
+    pub(crate) fn holds(&self, keeper: SourceId) -> bool { self.cursors.iter().any(|held| held.keeper == keeper) }
 
     /// Begins to read each of `keepers` that the reader does not read yet.
-    pub(crate) fn join(&mut self, keepers: &[KeeperId]) {
+    pub(crate) fn join(&mut self, keepers: &[SourceId]) {
         for keeper in keepers {
             if !self.holds(*keeper) {
                 self.cursors.push(KeeperCursor { keeper: *keeper, point: KeeperPoint::Joined });
@@ -76,20 +76,20 @@ impl FeedPosition {
 
     /// Moves past `page` of `keeper`. A page that does not go on from where the reader stands leaves every head to read,
     /// because a commit of any database can be missing before it.
-    pub(crate) fn take(&mut self, keeper: KeeperId, page: &CommitPage) {
+    pub(crate) fn take(&mut self, keeper: SourceId, page: &CommitPage) {
         let Some(held) = self.cursors.iter_mut().find(|held| held.keeper == keeper) else { return };
         let continued = held.is_continued_by(page);
-        held.point = KeeperPoint::At { store: page.store, wal_seq: page.next_wal_seq };
+        held.point = KeeperPoint::At { store: page.next.store, wal_seq: page.next.sequence };
         if !continued {
             self.owe_heads();
         }
     }
 
     /// Stops reading `keeper`.
-    pub(crate) fn leave(&mut self, keeper: KeeperId) { self.cursors.retain(|held| held.keeper != keeper); }
+    pub(crate) fn leave(&mut self, keeper: SourceId) { self.cursors.retain(|held| held.keeper != keeper); }
 
     /// Lets the keepers that `read` does not hold be read first.
-    pub(crate) fn pass_turn(&mut self, read: &[KeeperId]) {
+    pub(crate) fn pass_turn(&mut self, read: &[SourceId]) {
         self.cursors.sort_by_key(|held| read.contains(&held.keeper));
     }
 
@@ -164,9 +164,9 @@ fn decode_body(input: &mut &[u8]) -> Option<FeedPosition> {
 }
 
 fn decode_cursor(input: &mut &[u8]) -> Option<KeeperCursor> {
-    let keeper = KeeperId(take_u128(input)?);
+    let keeper = SourceId(take_u128(input)?);
     let point = if position_step::is_present(take_u8(input)?)? {
-        KeeperPoint::At { store: StoreIncarnation(take_u128(input)?), wal_seq: take_u64(input)? }
+        KeeperPoint::At { store: StoreId(take_u128(input)?), wal_seq: take_u64(input)? }
     } else {
         KeeperPoint::Joined
     };
@@ -208,16 +208,17 @@ mod tests {
     use super::*;
 
     fn cursor(keeper: u128, store: u128, wal_seq: u64) -> KeeperCursor {
-        KeeperCursor { keeper: KeeperId(keeper), point: KeeperPoint::At { store: StoreIncarnation(store), wal_seq } }
+        KeeperCursor { keeper: SourceId(keeper), point: KeeperPoint::At { store: StoreId(store), wal_seq } }
     }
 
     fn page(store: u128, from_wal_seq: u64, next_wal_seq: u64) -> CommitPage {
-        CommitPage { store: StoreIncarnation(store), from_wal_seq, next_wal_seq, commits: Vec::new() }
+        let cursor = |sequence| FeedCursor { source: SourceId(1), store: StoreId(store), sequence };
+        CommitPage { from: cursor(from_wal_seq), next: cursor(next_wal_seq), hints: Vec::new() }
     }
 
     #[test]
     fn a_position_reads_back_as_it_was_written() {
-        let joined = KeeperCursor { keeper: KeeperId(u128::MAX), point: KeeperPoint::Joined };
+        let joined = KeeperCursor { keeper: SourceId(u128::MAX), point: KeeperPoint::Joined };
         for ring in [
             None,
             Some(Ring { after: None, until: Until::End }),
@@ -251,7 +252,7 @@ mod tests {
     fn a_page_from_another_place_or_store_leaves_every_head_to_read() {
         let after = |page: CommitPage| {
             let mut position = FeedPosition::new(vec![cursor(1, 7, 4)]);
-            position.take(KeeperId(1), &page);
+            position.take(SourceId(1), &page);
             (position.cursors().to_vec(), position.owes_heads())
         };
         assert_eq!(after(page(7, 4, 9)), (vec![cursor(1, 7, 9)], false));
@@ -263,9 +264,9 @@ mod tests {
     fn a_keeper_that_joins_is_whole_only_from_its_first_row() {
         let after = |from| {
             let mut position = FeedPosition::new(Vec::new());
-            position.join(&[KeeperId(1), KeeperId(1)]);
+            position.join(&[SourceId(1), SourceId(1)]);
             assert_eq!(position.cursors().len(), 1);
-            position.take(KeeperId(1), &page(7, from, 9));
+            position.take(SourceId(1), &page(7, from, 9));
             position.owes_heads()
         };
         assert!(!after(0));

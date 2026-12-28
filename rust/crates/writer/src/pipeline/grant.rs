@@ -10,7 +10,7 @@
 //!   returned to the acting side as [`EquivocationReport`] so the cell releases the seat and records what
 //!   the recorder could not.
 
-use rtdb_log::ScopeRef;
+use rtdb_store::register::ScopeRef;
 use rtdb_domain::placement::DbRef;
 use rtdb_store::{register::Db};
 use rtdb_storage_encoding::coord::SuspensionFence;

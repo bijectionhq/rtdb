@@ -1577,7 +1577,7 @@ mod tests {
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
         let first = authority.next;
         authority.admission = crate::WriterAdmission::Suspended {
-            scope: rtdb_log::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch.epoch.0 },
+            scope: rtdb_store::register::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch.epoch.0 },
             fence: None, retired_through: 0,
         };
         assert!(matches!(authority.prepare(vec![write]).await,

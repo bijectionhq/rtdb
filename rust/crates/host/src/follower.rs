@@ -32,7 +32,7 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::database_runtime;
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
-use rtdb_cell_custody::logkeeper_logs::LogkeeperLogs;
+use rtdb_cell_custody::pools::PoolCustody;
 use crate::process::{PoolGrpc, PoolSeat, followed_attachment, follower_opener, staged_session_state_keyring};
 use crate::providers::FollowerProviders;
 use crate::spec::FollowerSections;
@@ -162,7 +162,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     // A follower writes nothing, so nodes of its pool keep what it serves, and it does not start until one can.
     let claims = served_by_pool(&network, &identity, &effects, records.clone(), &cell, &pool)?;
     let opened_media = storage.opened.clone();
-    let logs = LogkeeperLogs::over(&identity, &storage.domain, log, heads, records, limits, scale, keeper_verifier,
+    let logs = PoolCustody::over(&identity, &storage.domain, log, heads, records, limits, scale, keeper_verifier,
         segment_keys, None, None, runtime.frame_facts(), &effects, Some(claims.clone()))?;
     if let Err(error) = logs.tier().refresh_keepers().await.map_err(rtdb_log::log_error) {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the follower retries");

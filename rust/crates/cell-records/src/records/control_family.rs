@@ -95,6 +95,8 @@ pub enum ControlFamily {
     ReceiptSweep,
     /// Cell-scoped monotone keeper-witnessed restore time fence.
     RestoreTimeFence,
+    /// Per-database lifecycle decisions in the cell register bucket.
+    DatabaseStanding,
     /// Cell-scoped evidence of a database's newest parked end.
     ParkedSeal,
     /// Cell-scoped create-only reverse index `(db -> pool/name)` used by register disposal.
@@ -161,7 +163,7 @@ impl ControlFamily {
             Self::TerminalPrincipalRevocation => GrantClass::CellTrustCreateOnly,
             Self::NameBinding | Self::DeclaredLoss | Self::TerminalSealEvidence | Self::QuarantineEvidence
             | Self::NameIndex | Self::EndedDatabase | Self::UnbornBirth => GrantClass::CellCreateOnly,
-            Self::RestoreTimeFence | Self::ParkedSeal | Self::Quarantine => GrantClass::CellMutable,
+            Self::RestoreTimeFence | Self::ParkedSeal | Self::Quarantine | Self::DatabaseStanding => GrantClass::CellMutable,
             Self::Member => GrantClass::SelfOwned,
             Self::PoolClass => GrantClass::PoolCreateOnly,
             Self::Name | Self::DropEvidence | Self::ControlMembers | Self::MembershipHistory(_)
@@ -186,7 +188,7 @@ impl ControlFamily {
             | Self::ReceiptSweep | Self::GrantRoots | Self::PrincipalReceiptBirthFloor | Self::AuthorityCut
             | Self::FounderAuthority | Self::FounderTrust | Self::PoolSigner | Self::ReservationLimits
             | Self::RegionImport | Self::StoreAdmission | Self::PoolKekOrder | Self::PoolClockStatement
-            | Self::ServedExit => WriteDiscipline::Cas,
+            | Self::ServedExit | Self::DatabaseStanding => WriteDiscipline::Cas,
             Self::Route | Self::Name | Self::Member | Self::DueReport | Self::DueItemState | Self::Receipt
             | Self::RestoreTimeFence | Self::ParkedSeal | Self::Quarantine | Self::LifecycleRetry
             | Self::PoolSegmentHold => WriteDiscipline::CasThenDelete,
@@ -203,7 +205,7 @@ impl ControlFamily {
             | Self::TerminalPrincipalRevocation | Self::AuthorityCut | Self::FounderTrust | Self::PoolSigner
             | Self::StoreAdmission | Self::PoolSegmentHold | Self::EndedDatabase | Self::UnbornBirth
             | Self::PoolKekOrder | Self::PoolClockStatement | Self::ServedLog | Self::ServedExit
-            | Self::ServedLogGivenUp => 1,
+            | Self::ServedLogGivenUp | Self::DatabaseStanding => 1,
             Self::RoutePoolClosure | Self::RoutePoolReference | Self::Name | Self::TerminalSealEvidence
             | Self::QuarantineEvidence | Self::MembershipSummary | Self::Receipt | Self::ParkedSeal
             | Self::ReservationLimits | Self::RegionImport => 2,
@@ -273,6 +275,8 @@ pub open spec fn family_named(word: Seq<char>) -> Option<ControlFamily> {
         Some(ControlFamily::ReceiptSweep)
     } else if word == "restore-time-fence"@ {
         Some(ControlFamily::RestoreTimeFence)
+    } else if word == "database-standing"@ {
+        Some(ControlFamily::DatabaseStanding)
     } else if word == "parked-seal"@ {
         Some(ControlFamily::ParkedSeal)
     } else if word == "name-index"@ {
@@ -400,6 +404,7 @@ impl ControlFamily {
                 GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "receipt-sweep", 3,
             ),
             Self::RestoreTimeFence => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "restore-time-fence", 1),
+            Self::DatabaseStanding => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "database-standing", 1),
             Self::ParkedSeal => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
             Self::NameIndex => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-index", 1),
             Self::Quarantine => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "quarantine", 1),

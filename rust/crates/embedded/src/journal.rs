@@ -10,18 +10,15 @@ use rtdb_effects::Effects;
 use rtdb_journal::{
     AnswerGuard, CommitError, Expectation, Held, Journal, Position, RekeyError, Replay, Settlement, Write,
 };
-use rtdb_frame_evidence::{
-    decision_log::{Decision, DecisionLog as _, ReplayLog as _, Settled, Tip},
-    frame_header::DecisionKind,
-};
+use crate::decision_log::{Decision, DecisionLog as _, ReplayLog as _, Settled, Tip};
+use rtdb_frame_evidence::frame_header::DecisionKind;
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest, Sha256};
 
-use rtdb_local_log::{
-    Client,
+use rtdb_local_log::{Client, own_installation};
+use crate::{
     log::{self, EmbeddedLog, Opened, Unfinished},
-    own_installation,
     site::{self, Kind, Site},
 };
 use self::{
@@ -538,7 +535,7 @@ mod tests {
     fn a_lost_write_settles_as_the_reopened_journal_shows_it() -> io::Result<()> {
         use std::sync::Arc;
 
-        use crate::{DiskFaults, FaultDisk, SimDisk as _, Simulation};
+        use crate::{DiskFaults, FaultDisk, Simulation};
 
         for seed in 0..4 {
             for position in [Position::Decision(2), Position::Checkpoint(1)] {

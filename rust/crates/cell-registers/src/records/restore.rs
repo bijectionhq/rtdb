@@ -29,7 +29,7 @@ pub struct RestoredCut {
 impl RestoredCut {
     /// The physical successor of the authenticated source checkpoint.
     pub fn marker_lsn(&self) -> rtdb_value::error::Result<Lsn> {
-        self.source_through.next().ok_or_else(rtdb_log::segment_log::log_exhausted)
+        self.source_through.next().ok_or_else(|| Anomaly::from_code(rtdb_log::errors::LOG_EXHAUSTED, "The log has no next position"))
     }
 }
 
@@ -155,7 +155,7 @@ mod tests {
         let cut = ParkedCut { head_position: version - 30, head_version: 9, time_micros: Some(700), frame_digest: Some([7; 32]) }
             .suspended_at(Version(version));
         Standing::default().suspend_at(
-            SuspensionId { database_id: ID, writer_epoch: epoch, retry_key: key.to_vec(), began_by }, cut, Some(rtdb_log::EvidenceDigest::stored([1; 32])),
+            SuspensionId { database_id: ID, writer_epoch: epoch, retry_key: key.to_vec(), began_by }, cut, Some(crate::standing::EvidenceDigest::stored([1; 32])),
         ).unwrap()
     }
 

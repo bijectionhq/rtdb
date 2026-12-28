@@ -13,6 +13,9 @@ sim = ["rtdb-local-log/sim"]
 test-support = []
 
 [dependencies]
+futures.workspace = true
+bijection-effects = { workspace = true, features = ["fs"] }
+bytes.workspace = true
 rtdb-journal.workspace = true
 async-trait.workspace = true
 parking_lot.workspace = true
@@ -21,6 +24,7 @@ rtdb-domain.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true
 rtdb-local-log.workspace = true
+rtdb-log.workspace = true
 rtdb-query.workspace = true
 rtdb-typed-model = { workspace = true, features = ["arrow"] }
 bincode.workspace = true
@@ -51,12 +55,8 @@ zeroize.workspace = true
 
 [dev-dependencies]
 rtdb-guidance.workspace = true
-logkeeper-proto.workspace = true
 rtdb-conformance = { path = "../conformance" }
 arrow-array.workspace = true
-futures.workspace = true
-logkeeper-contract.workspace = true
-bijection-effects.workspace = true
 
 [[test]]
 name = "commit_allocations"

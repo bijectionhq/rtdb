@@ -2,7 +2,7 @@
 
 use rtdb_cell_registers::standing::Standing;
 use rtdb_domain::placement::DbRef;
-use rtdb_log::ScopeRef;
+use rtdb_store::register::ScopeRef;
 use rtdb_store::register::Db;
 use rtdb_storage_encoding::coord::{SuspensionFence, WriterEpoch};
 use rtdb_value::error::Result;

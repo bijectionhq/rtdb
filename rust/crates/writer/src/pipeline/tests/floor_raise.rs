@@ -788,7 +788,7 @@ async fn no_floor_passes_the_fence_of_a_standing_suspension() {
 
     let epoch = writer.authority().unwrap().epoch.0;
     writer.seat.admission.suspension = crate::WriterAdmission::Suspended {
-        scope: rtdb_log::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch },
+        scope: rtdb_store::register::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch },
         fence: Some(rtdb_storage_encoding::coord::SuspensionFence { at: rtdb_storage_encoding::coord::Lsn(fence.basis.position()), version: rtdb_storage_encoding::coord::Version(fence.basis.position()), time_micros: Some(fence.system_time.0) }),
         retired_through: 0,
     };

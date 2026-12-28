@@ -83,16 +83,12 @@ uuid.workspace = true
 
 [dev-dependencies]
 rtdb-store = { workspace = true, features = ["test-support"] }
-logkeeper-proto.workspace = true
 bijection-object-store.workspace = true
-logkeeper-contract.workspace = true
 rtdb-erase-ledger = { workspace = true, features = ["test-support"] }
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
-rtdb-log = { workspace = true, features = ["test-fixtures"] }
 rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
-logkeeper-testkit.workspace = true
 
 [lints]
 workspace = true

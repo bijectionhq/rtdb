@@ -2489,7 +2489,7 @@ async fn an_erase_waits_for_a_root_without_a_turn_from_before_it_on_a_quiet_data
 
 fn suspended_at(writer_epoch: u64, position: u64) -> crate::SeatGrant {
     crate::SeatGrant::from_admission(crate::WriterAdmission::Suspended {
-        scope: rtdb_log::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch },
+        scope: rtdb_store::register::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch },
         fence: Some(rtdb_storage_encoding::coord::SuspensionFence { at: rtdb_storage_encoding::coord::Lsn(position), version: rtdb_storage_encoding::coord::Version(position), time_micros: None }),
         retired_through: 0,
     })

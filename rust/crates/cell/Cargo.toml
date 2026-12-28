@@ -12,11 +12,9 @@ verify = true
 
 [features]
 test-support = ["rtdb-cell-registers/test-fixtures", "rtdb-erasure/test-support", "rtdb-writer/test-support"]
-verus = ["rtdb-identity-records/verus", "logkeeper-proto/verus", "logkeeper-law/verus",
-    "rtdb-pool-feed/verus",
+verus = ["rtdb-identity-records/verus",     "rtdb-pool-feed/verus",
     "rtdb-dr-export/verus",
     "rtdb-cell-bridge/verus",
-    "logkeeper-contract/verus",
     "bijection-effects/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
@@ -42,8 +40,6 @@ verus = ["rtdb-identity-records/verus", "logkeeper-proto/verus", "logkeeper-law/
 
 [dependencies]
 rtdb-identity-records.workspace = true
-logkeeper-proto.workspace = true
-logkeeper-law.workspace = true
 rtdb-pool-feed.workspace = true
 rtdb-dr-export.workspace = true
 rtdb-register-schema.workspace = true
@@ -82,7 +78,6 @@ rtdb-erase-ledger.workspace = true
 rtdb-catalog.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-unit-store = { workspace = true, features = ["key-home"] }
-logkeeper-contract.workspace = true
 rtdb-writer.workspace = true
 rtdb-erasure.workspace = true
 rtdb-maintenance.workspace = true
@@ -112,7 +107,6 @@ rtdb-format-keys.workspace = true
 rtdb-store = { workspace = true, features = ["test-support"] }
 rtdb-cell = { path = ".", features = ["test-support"] }
 bijection-object-store.workspace = true
-logkeeper.workspace = true
 rtdb-format.workspace = true
 rtdb-tx.workspace = true
 rtdb-erasure = { workspace = true, features = ["test-support"] }
@@ -126,9 +120,7 @@ rtdb-cell-membership = { workspace = true, features = ["test-fixtures"] }
 rtdb-cell-registers = { workspace = true, features = ["test-fixtures"] }
 rtdb-dr-recovery = { workspace = true, features = ["test-support"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
-logkeeper-testkit.workspace = true
 rtdb-fold-core.workspace = true
-rtdb-log = { workspace = true, features = ["test-fixtures", "sim"] }
 tokio = { workspace = true, features = ["test-util"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 tempfile.workspace = true

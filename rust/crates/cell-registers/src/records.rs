@@ -154,7 +154,9 @@ pub use routes::{
 pub use routes::appender::{AppendDispatch, JournalReply, JournalRequest, RouteAppendAuthority, RouteAppender, RouteAppends};
 pub use names::RoutePublication;
 pub use routes::{MoveAdmission, MovePhase, MoveRecoveryPage, MoveReservation, NamedMove, Relocation, UnfinishedMove};
-pub use rtdb_log::ScopeRef;
+mod database_standing;
+pub use database_standing::StandingRecord;
+use rtdb_store::register::ScopeRef;
 
 
 

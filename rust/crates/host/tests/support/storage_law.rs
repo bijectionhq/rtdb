@@ -19,7 +19,7 @@ use std::fmt;
 use {logkeeper_law::{
     DeadlineVerdict, Stamp, arm_deadline, claim_survives_loss, judge_witness, meet_ceiling, meet_floor, lease_holds_us,
     rate_max_elapsed_us, stamp, witness_before, witness_passed,
-}, logkeeper_primitives::{Observed, Verdict as Settled, observe_verdict}};
+}, bijection_effects::{Observed, Verdict as Settled, observe_verdict}};
 
 /// One law a storage oracle checks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,7 +66,7 @@ impl Law {
             Self::PublicationNamesOnlyWhatItSealed => "RTDB.Erase.KeyringProvenance.publication_names_only_what_it_sealed",
             Self::RetiredKeyringStaysRetired => "RTDB.Erase.KeyringProvenance.retired_keyring_stays_retired",
             Self::Settlement => {
-                "RTDB.System.Sim.settlementWatch (Logkeeper.Settlement.Writer.lines_mono, Writer.incident_once; logkeeper_primitives::observe_verdict)"
+                "RTDB.System.Sim.settlementWatch (Logkeeper.Settlement.Writer.lines_mono, Writer.incident_once; bijection_effects::observe_verdict)"
             }
             Self::SplitReads => "RTDB.System.Sim.splitReads (RTDB.System.Sim.split_invariant, Logkeeper.Fold.Fold.read_split, offload_preserves)",
             Self::WitnessedTime => {
@@ -335,7 +335,7 @@ impl KeyringWatch {
 }
 
 /// `RTDB.System.Sim.settlementWatch`: every observation of a settled claim's line (a purge receipt, a hold, a served
-/// claim, a lease end) goes through the one retraction rule `logkeeper_primitives::observe_verdict` (Lean
+/// claim, a lease end) goes through the one retraction rule `bijection_effects::observe_verdict` (Lean
 /// `Settlement.Verdict.observe`) as a reader of the line: it must rise in the information order
 /// `pending < decided < revoked` (`Observed::line_accepts`, `Verdict.line_accepts_iff`), so no observation retracts a
 /// decision (`Settlement.Writer.lines_mono`); a decided claim raised to `revoked` (`Observed::Revoked`) owes exactly one

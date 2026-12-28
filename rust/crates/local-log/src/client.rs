@@ -6,13 +6,13 @@
 use std::{future::Future, io, sync::{Arc, mpsc}};
 
 use bijection_effects::{Monotonic, Pause, Spawned, Task, Tick, WallTime, Work};
-use {logkeeper_proto::Clock as _, logkeeper_contract::{ClusterId, GroupId, GroupRef, OwnerGroup, ScopeId}, logkeeper_primitives::Key32};
-use logkeeper_local::{InstallationId, LocalConfig, LocalError, LocalLog};
-use rtdb_frame_evidence::frame_header::LOCAL_CELL;
+use logkeeper::{Clock as _, ClusterId, GroupId, GroupRef, OwnerGroup};
+use logkeeper_local::{Key32, LocalConfig, LocalError, LocalLog};
+use crate::InstallationId;
 use rtdb_value::timestamp::Timestamp;
 use tokio::runtime::{Builder, Runtime};
 
-use crate::site::Medium;
+use crate::Medium;
 
 mod client_w33_step;
 use client_w33_step::counted_on;
@@ -30,7 +30,10 @@ impl Worker {
     fn for_medium(medium: &Medium) -> io::Result<Self> {
         match medium {
             #[cfg(feature = "sim")]
-            Medium::Memory(_, Some(idle)) => Self::alone(idle.clone()),
+            Medium::Memory(_, idle) => match idle {
+                Some(idle) => Self::alone(idle.clone()),
+                None => Self::start(),
+            },
             _ => Self::start(),
         }
     }
@@ -143,14 +146,14 @@ pub struct Client {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum Opening { Create, Existing }
+pub enum Opening { Create, Existing }
 
 impl Client {
-    pub(crate) fn open(
+    pub fn open(
         medium: &Medium, key: Key32, installation: InstallationId, effects: rtdb_effects::Effects, opening: Opening,
     ) -> io::Result<Self> {
         let worker = Arc::new(Worker::for_medium(medium)?);
-        let mut config = LocalConfig::new(key, installation, group()?);
+        let mut config = LocalConfig::new(key, group(installation)?);
         config.ports = logkeeper::NodePorts {
             monotonic: effects.monotonic().clone(), entropy: effects.entropy().clone(), wall: effects.wall().clone(),
         };
@@ -172,7 +175,7 @@ impl Client {
             }
             #[cfg(feature = "sim")]
             Medium::Memory(memory, _) => {
-                let memory = memory.clone();
+                let memory = logkeeper_local::LocalMemory::on(memory.0.clone());
                 worker.run(move || async move {
                     if let Some(bound) = config.ports.monotonic.on_current_runtime() {
                         config.ports.monotonic = bound;
@@ -186,7 +189,8 @@ impl Client {
                 })?
             }
         };
-        Ok(Self { worker, log: log.map_err(unopened)?, monotonic })
+        let log = log.map_err(unopened)?;
+        Ok(Self { worker, log, monotonic })
     }
 
     /// Runs one call of the log and waits for it.
@@ -197,7 +201,15 @@ impl Client {
         self.worker.run(move || work(log))
     }
 
-    pub(crate) fn monotonic(&self) -> Arc<dyn Monotonic> { self.monotonic.clone() }
+    pub fn backend(&self) -> impl rtdb_log::RtdbLog + use<> {
+        rtdb_log::Adapter::bind(self.log.clone(), 0)
+    }
+
+    pub fn execute<T: Send + 'static, F: Future<Output = T>>(
+        &self, work: impl FnOnce(rtdb_log::Adapter) -> F + Send + 'static,
+    ) -> io::Result<T> {
+        self.run(move |log| work(rtdb_log::Adapter::bind(log, 0)))
+    }
 
     pub fn clock(&self) -> io::Result<ClockReading> {
         let (signed, withheld) = self.run(|log| async move {
@@ -220,7 +232,7 @@ impl Client {
     }
 
     /// Closes the keeper's files, so that the next opening need not ask for them.
-    pub(crate) fn close(&self) {
+    pub fn close(&self) {
         // The next opening asks for them if this fails.
         let _ = self.run(|log| async move { log.yield_keeper().await });
     }
@@ -233,11 +245,11 @@ fn unopened(error: LocalError) -> io::Error {
 }
 
 /// The log of every embedded database is in the one cluster that no hosted database may name.
-fn group() -> io::Result<GroupRef> {
+fn group(installation: InstallationId) -> io::Result<GroupRef> {
     let named = || {
         Some(GroupRef {
-            cluster: ClusterId::new(LOCAL_CELL)?,
-            owner: GroupId::new(ScopeId::new("local")?, OwnerGroup::new("main")?),
+            cluster: ClusterId::new("rtdb-embedded")?,
+            owner: GroupId::new(installation.0, OwnerGroup::new("main")?),
         })
     };
     named().ok_or_else(|| io::ErrorKind::InvalidInput.into())

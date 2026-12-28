@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use {logkeeper_proto::{
     BoxFuture, ListedSegmentKey, SegmentKey, SegmentKeyError, SegmentKeyObservationError, SegmentKeyRetirement, SegmentKeys,
-}, logkeeper_contract::{HeadVersion, LogId, LogRef, ScopeId, SegmentId}, logkeeper_primitives::Key32};
+}, logkeeper_contract::{HeadVersion, LogId, LogRef, ScopeId, SegmentId}, bijection_effects::Key32};
 use rtdb_effects::Effects;
 use rtdb_effects::deterministic::{
     CallSite, Consultation, DeterministicEffects, FaultPlan, ProcessIdentity, Seed, TraceEntry,

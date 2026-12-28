@@ -13,7 +13,7 @@ mod pool_keys_step;
 use std::sync::Arc;
 
 use futures::lock::Mutex;
-use {keyhome::{Change, Error, Held, KeyRuntime, Kms, Result}, logkeeper_primitives::Key32, bijection_object_store::Bucket};
+use {keyhome::{Change, Error, Held, KeyRuntime, Kms, Result}, bijection_effects::Key32, bijection_object_store::Bucket};
 use rtdb_domain::names::{CellName, DomainName, PoolName};
 use crate::keyrings::PublicationKeyHome;
 use pool_keys_step::{Lookup, Prepare, Resolution, Slot};

@@ -1,6 +1,6 @@
 //! What a node tells another one of its pool about the keepers: whether a new segment would find what it needs.
 //!
-//! [`NodeProbe`] asks the pool's log ([`LogHealth`]) at most once a minute ([`pace`]). The probe writes nothing, so it
+//! [`NodeProbe`] asks the pool's log ([`RtdbLog`]) at most once a minute ([`pace`]). The probe writes nothing, so it
 //! places no segment and holds no lease, and it can't prove that the next write succeeds. It says that enough keepers of a
 //! quorum of zones answered, that the head store answered, and that every copy of the key home did.
 
@@ -13,22 +13,15 @@ mod probe_w49_step;
 use std::sync::Arc;
 use std::time::Duration;
 
-use logkeeper_contract::WriteReadiness;
+use rtdb_log::RtdbLog;
 use bijection_effects::Monotonic;
 use rtdb_effects::HeldSince;
-use rtdb_log::served::LogDomain;
 use rtdb_served::served::Revocations;
 use rtdb_value::error::{Anomaly, Result};
 use pace::{LastProbe, Reply, reply};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pace;
-
-/// Whether the pool's log would take a new segment now. The log adapter answers it from Logkeeper's own health probe.
-#[async_trait::async_trait]
-pub trait LogHealth: Send + Sync {
-    async fn readiness(&self) -> WriteReadiness;
-}
 
 /// How long a probe may take. Longer counts as a failed one.
 const PROBE_WITHIN: Duration = Duration::from_secs(20);
@@ -38,8 +31,8 @@ type Probed = (HeldSince, bool);
 
 /// Monitor Object: what this node answers when another one of its pool asks whether a new segment would find what it needs.
 pub struct NodeProbe {
-    log: Arc<dyn LogHealth>,
-    served: Arc<Revocations<LogDomain>>,
+    log: Arc<dyn RtdbLog>,
+    served: Arc<Revocations>,
     clock: Arc<dyn Monotonic>,
     last: parking_lot::Mutex<Option<Probed>>,
     turn: tokio::sync::Mutex<()>,
@@ -47,7 +40,7 @@ pub struct NodeProbe {
 
 impl NodeProbe {
     /// `log` is the node's one client, and `served` its own served log. The probe only looks whether that one works.
-    pub fn new(log: Arc<dyn LogHealth>, served: Arc<Revocations<LogDomain>>, clock: Arc<dyn Monotonic>) -> Self {
+    pub fn new(log: Arc<dyn RtdbLog>, served: Arc<Revocations>, clock: Arc<dyn Monotonic>) -> Self {
         Self { log, served, clock, last: parking_lot::Mutex::default(), turn: tokio::sync::Mutex::new(()) }
     }
 

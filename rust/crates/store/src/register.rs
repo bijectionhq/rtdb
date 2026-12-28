@@ -105,6 +105,15 @@ scope_component!(
 #[serde(transparent)]
 pub struct Db(pub uuid::Uuid);
 
+/// One database served under one writer epoch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+#[serde(deny_unknown_fields)]
+pub struct ScopeRef {
+    pub database_id: Db,
+    pub writer_epoch: u64,
+}
+
 impl fmt::Display for Db {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{}", self.0.simple()) }
 }

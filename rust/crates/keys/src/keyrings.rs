@@ -17,7 +17,7 @@ use bijection_effects::{Entropy, Monotonic};
 #[cfg(feature = "key-home")]
 use rtdb_value::error::Anomaly;
 use uuid::Uuid;
-pub use logkeeper_primitives::Key32;
+pub use bijection_effects::Key32;
 
 /// Maximum life of a cached publication key, measured on the lease clock.
 pub const L_KEY: Duration = Duration::from_secs(30);
@@ -1522,7 +1522,7 @@ mod tests {
 
     use bytes::Bytes;
     use futures::future::BoxFuture;
-    use {logkeeper_primitives::Key32, bijection_object_store::{Bucket, RegisterError, Condition, BucketEntries, Objects, BucketListPage, Tag, Versioning}, keyhome::{MemoryKeyBucket, MemoryKms}};
+    use {bijection_effects::Key32, bijection_object_store::{Bucket, RegisterError, Condition, BucketEntries, Objects, BucketListPage, Tag, Versioning}, keyhome::{MemoryKeyBucket, MemoryKms}};
     use crate::memory::{ManualLeaseClock, memory_keyrings};
     use rtdb_blob::Observed;
     use rtdb_reclaim::{NameEvidence, RingClaims, RingKept};

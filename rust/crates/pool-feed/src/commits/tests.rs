@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use {rtdb_log::physical::{CommittedSeal, DurablePoint, Head, SealedCut}, rtdb_log::physical::{EMPTY_CHAIN, LogId, StoreIncarnation}};
+use rtdb_log::{CommitHint, FeedCursor, State, StoreId};
+use rtdb_storage_encoding::coord::DatabaseId;
 use parking_lot::Mutex;
 use rtdb_domain::placement::{PoolId, Scope};
 use tokio_util::sync::CancellationToken;
@@ -12,8 +13,8 @@ use super::*;
 const A: Uuid = Uuid::from_u128(1);
 const B: Uuid = Uuid::from_u128(2);
 const C: Uuid = Uuid::from_u128(3);
-const FIRST: KeeperId = KeeperId(11);
-const SECOND: KeeperId = KeeperId(12);
+const FIRST: SourceId = SourceId(11);
+const SECOND: SourceId = SourceId(12);
 
 /// One keeper's write-ahead log of the pool: rows with or without a commit, numbered from 1.
 struct Keeper {
@@ -21,46 +22,43 @@ struct Keeper {
     /// The rows up to this one are gone.
     trimmed: u64,
     rows: Vec<Option<(Uuid, u64)>>,
-    refuses: Option<Cause>,
+    refuses: Option<StorageRefusal>,
 }
 
 impl Keeper {
-    fn page(&self, since: u64, max: u32) -> ReadResult<CommitPage> {
+    fn page(&self, source: SourceId, since: u64, max: u32) -> std::result::Result<CommitPage, StorageRefusal> {
         if let Some(cause) = &self.refuses {
             return Err(cause.clone());
         }
         let end = self.rows.len() as u64;
         let from = if since < self.trimmed || since > end { self.trimmed } else { since };
-        let mut page = CommitPage { store: StoreIncarnation(self.store), from_wal_seq: from, next_wal_seq: from, commits: Vec::new() };
+        let start = FeedCursor { source, store: StoreId(self.store), sequence: from };
+        let mut page = CommitPage { from: start, next: start, hints: Vec::new() };
         for (at, row) in (1..).zip(&self.rows).filter(|(at, _)| *at > from) {
             if let Some((db, end)) = row {
-                if page.commits.len() == max as usize {
+                if page.hints.len() == max as usize {
                     break;
                 }
-                page.commits.push(CommittedSeal {
-                    log: LogId(db.as_u128()), segment: segment(), end_lsn: Lsn(*end), seal_digest: [0; 32],
-                });
+                page.hints.push(CommitHint { database: DatabaseId(db.into_bytes()), through: Lsn(*end) });
             }
-            page.next_wal_seq = at;
+            page.next.sequence = at;
         }
         Ok(page)
     }
 }
 
-fn segment() -> SegmentId { SegmentId(7) }
-
 struct Pool {
-    keepers: Mutex<BTreeMap<KeeperId, Keeper>>,
+    keepers: Mutex<BTreeMap<SourceId, Keeper>>,
     complete: Mutex<bool>,
     /// The feed key and the head version of each database.
     heads: Mutex<BTreeMap<Uuid, (&'static [u8], u64)>>,
     unread: Mutex<Option<Anomaly>>,
-    observed: Mutex<Vec<(Uuid, Option<(SegmentId, Lsn)>)>>,
+    observed: Mutex<Vec<(Uuid, Option<Lsn>)>>,
     reads: AtomicUsize,
 }
 
 impl Pool {
-    fn new(keepers: &[KeeperId], heads: &[(Uuid, &'static [u8])]) -> Arc<Self> {
+    fn new(keepers: &[SourceId], heads: &[(Uuid, &'static [u8])]) -> Arc<Self> {
         Arc::new(Self {
             keepers: Mutex::new(keepers.iter().map(|keeper| {
                 (*keeper, Keeper { store: keeper.0, trimmed: 0, rows: Vec::new(), refuses: None })
@@ -74,7 +72,7 @@ impl Pool {
     }
 
     /// Commits in `db`, on each of `keepers`.
-    fn commit(&self, keepers: &[KeeperId], db: Uuid) {
+    fn commit(&self, keepers: &[SourceId], db: Uuid) {
         let version = {
             let mut heads = self.heads.lock();
             let head = heads.get_mut(&db).unwrap();
@@ -86,7 +84,7 @@ impl Pool {
         }
     }
 
-    fn with(&self, keeper: KeeperId, change: impl FnOnce(&mut Keeper)) {
+    fn with(&self, keeper: SourceId, change: impl FnOnce(&mut Keeper)) {
         change(self.keepers.lock().get_mut(&keeper).unwrap());
     }
 
@@ -99,9 +97,9 @@ impl CommitSource for Pool {
         Ok(KeeperRoster { keepers: self.keepers.lock().keys().copied().collect(), complete: *self.complete.lock() })
     }
 
-    async fn read_commits(&self, keeper: KeeperId, since: u64, max: u32) -> ReadResult<CommitPage> {
+    async fn read_commits(&self, keeper: SourceId, since: u64, max: u32) -> std::result::Result<CommitPage, StorageRefusal> {
         self.reads.fetch_add(1, Ordering::Relaxed);
-        self.keepers.lock().get(&keeper).ok_or(Cause::Unreachable)?.page(since, max)
+        self.keepers.lock().get(&keeper).ok_or(StorageRefusal::Transient)?.page(keeper, since, max)
     }
 
     async fn feed_key(&self, db: Uuid) -> Result<Option<Bytes>> {
@@ -115,7 +113,7 @@ impl CommitSource for Pool {
         Ok(DatabasePage { databases: rest, more })
     }
 
-    async fn observe(&self, db: Uuid, feed_key: Bytes, claim: Option<(SegmentId, Lsn)>) -> Result<Option<FeedChange>> {
+    async fn observe(&self, db: Uuid, feed_key: Bytes, claim: Option<Lsn>) -> Result<Option<FeedChange>> {
         if let Some(error) = self.unread.lock().clone() {
             return Err(error);
         }
@@ -128,14 +126,11 @@ impl CommitSource for Pool {
             }.db(db),
             feed_key,
             head_version: version,
-            head: Head::Sealed {
-                cut: SealedCut { through: Lsn(version), chain: EMPTY_CHAIN, opaque_root_digest: [1; 32] },
-                proof: DurablePoint::Empty,
-            },
+            state: State::Parked { through: Lsn(version), digest: [1; 32] },
+            through: Lsn(version),
             source_id: 0,
             source_seq: 0,
             kind: FeedChangeKind::Cold { through: version },
-            seal: None,
             birth: None,
         }))
     }
@@ -270,14 +265,14 @@ async fn one_keeper_that_refuses_does_not_stop_the_feed() {
     let pool = Pool::new(&[FIRST, SECOND], &[(A, b"a")]);
     let feed = PoolFeed::new(rtdb_effects::system::monotonic(), pool.clone());
     let start = feed.lookup().await.unwrap();
-    pool.with(FIRST, |keeper| keeper.refuses = Some(Cause::Corrupted));
+    pool.with(FIRST, |keeper| keeper.refuses = Some(StorageRefusal::IntegrityFault));
     pool.commit(&[SECOND], A);
     let page = feed.read_page(&everything(), Some(&start), 10).await.unwrap();
     assert_eq!((told(&page), page.end), (vec![(A, 1)], FeedPageEnd::CaughtUp));
-    pool.with(SECOND, |keeper| keeper.refuses = Some(Cause::Unreachable));
+    pool.with(SECOND, |keeper| keeper.refuses = Some(StorageRefusal::Transient));
     assert_eq!(
         feed.read_page(&everything(), Some(&start), 10).await,
-        Err(FeedPollError::KeeperRefused(Cause::Unreachable)), "that keeper may answer later",
+        Err(FeedPollError::KeeperRefused(StorageRefusal::Transient)), "that keeper may answer later",
     );
 }
 
@@ -316,7 +311,7 @@ async fn a_wait_moves_past_other_databases_and_past_no_commit_of_its_own() {
     let mut position = feed.lookup().await.unwrap();
     pool.commit(&[FIRST], A);
     assert_eq!(feed.await_commit(&selection, &mut position, Duration::from_secs(1)).await, Ok(CommitWait::Elapsed));
-    let past = KeeperPoint::At { store: StoreIncarnation(FIRST.0), wal_seq: 1 };
+    let past = KeeperPoint::At { store: StoreId(FIRST.0), wal_seq: 1 };
     assert_eq!(position.cursors(), &[KeeperCursor { keeper: FIRST, point: past }]);
     pool.commit(&[FIRST], B);
     assert_eq!(feed.await_commit(&selection, &mut position, Duration::from_secs(1)).await, Ok(CommitWait::Due));
@@ -346,7 +341,7 @@ async fn a_missing_keeper_ends_a_wait_only_on_a_complete_roster() {
     *pool.complete.lock() = false;
     assert_eq!(feed.await_commit(&everything(), &mut position, Duration::from_secs(1)).await, Ok(CommitWait::Elapsed));
     pool.keepers.lock().remove(&FIRST);
-    assert_eq!(feed.await_commit(&everything(), &mut position, COMMIT_WAIT).await, Err(FeedPollError::KeeperRefused(Cause::Unreachable)));
+    assert_eq!(feed.await_commit(&everything(), &mut position, COMMIT_WAIT).await, Err(FeedPollError::KeeperRefused(StorageRefusal::Transient)));
     *pool.complete.lock() = true;
     assert_eq!(feed.await_commit(&everything(), &mut position, COMMIT_WAIT).await, Ok(CommitWait::Due));
 }
@@ -386,7 +381,7 @@ async fn a_subscription_tells_its_start_each_commit_and_where_it_stands_after_a_
     pool.with(FIRST, |keeper| keeper.rows.push(None));
     let quiet = delivered.recv().await.unwrap();
     assert!(quiet.changes.is_empty());
-    assert_eq!(quiet.position.cursors()[0].point, KeeperPoint::At { store: StoreIncarnation(FIRST.0), wal_seq: 2 });
+    assert_eq!(quiet.position.cursors()[0].point, KeeperPoint::At { store: StoreId(FIRST.0), wal_seq: 2 });
     assert!(tokio::time::timeout(COMMIT_WAIT * 4, delivered.recv()).await.is_err(), "nothing moved since");
     cancel.cancel();
     assert_eq!(run.await.unwrap(), FeedEnd::Cancelled);
@@ -414,13 +409,13 @@ async fn cancellation_waits_for_a_delivery_before_it_ends_the_subscription() {
 
 #[tokio::test(start_paused = true)]
 async fn a_subscription_ends_at_a_definite_refusal_and_after_too_many_others() {
-    let storage = Cause::StorageDenied { access: rtdb_log::physical::StorageAccess::Read, object: "chunk".to_owned() };
+    let storage = StorageRefusal::Gone;
     let config = SubscriptionConfig { max_consecutive_failures: 2, ..SubscriptionConfig::default() };
     for (cause, end) in [
-        (Cause::NotInScope, FeedEnd::NotInScope),
-        (Cause::Malformed, FeedEnd::MalformedRequest),
-        (Cause::Corrupted, FeedEnd::Corrupted),
-        (Cause::Unreachable, FeedEnd::Unavailable { position: None }),
+        (StorageRefusal::Unauthorized, FeedEnd::NotInScope),
+        (StorageRefusal::Invalid, FeedEnd::MalformedRequest),
+        (StorageRefusal::IntegrityFault, FeedEnd::Corrupted),
+        (StorageRefusal::Transient, FeedEnd::Unavailable { position: None }),
     ] {
         let pool = Pool::new(&[FIRST], &[(A, b"a")]);
         pool.with(FIRST, |keeper| keeper.refuses = Some(cause));

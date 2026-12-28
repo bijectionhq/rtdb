@@ -14,7 +14,6 @@ key-home = ["rtdb-keys/key-home"]
 test-support = ["key-home", "rtdb-keys/test-support", "rtdb-domain/test-support"]
 verus = ["bijection-object-store/verus",
     "bijection-effects/verus",
-    "logkeeper-contract/verus",
     "rtdb-crypto/verus",
     "rtdb-domain/verus",
     "rtdb-effects/verus",
@@ -32,7 +31,6 @@ bijection-effects.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true
-logkeeper-contract.workspace = true
 parking_lot.workspace = true
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true
@@ -53,8 +51,6 @@ zeroize.workspace = true
 [dev-dependencies]
 rtdb-dr-recovery = { path = ".", features = ["key-home"] }
 rtdb-domain = { workspace = true, features = ["test-support"] }
-logkeeper-proto.workspace = true
-logkeeper-testkit.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }

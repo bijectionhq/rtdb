@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use super::{common::*, test_data::texts};
-use crate::{DiskFaults, EmbeddedConfig, FaultDisk, OpenError, SimDisk as _, Simulation, Standalone, SubmitError, WhenAbsent};
-use rtdb_frame_evidence::decision_log::Settled;
+use crate::{DiskFaults, EmbeddedConfig, FaultDisk, OpenError, Simulation, Standalone, SubmitError, WhenAbsent};
+use crate::decision_log::Settled;
 use rtdb_domain::scope::DecisionScope;
 
 fn failing() -> DiskFaults {

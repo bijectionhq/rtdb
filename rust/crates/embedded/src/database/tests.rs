@@ -6,7 +6,7 @@ use super::{common::*, test_data::texts};
 use crate::{
     Decided, EmbeddedConfig, Standalone, Lifetime, OpenError, SubmitError, WhenAbsent, replica::{InstallError, Page, Position},
 };
-use rtdb_frame_evidence::certificate::single_log;
+
 use rtdb_typed_model::{model::TableName, submit::{Evidence, Mutation, Submit}};
 use crate::local::MAX_IMAGE_LIMIT;
 use {rtdb_storage_encoding::coord::Version, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::DecisionScope};
@@ -202,19 +202,9 @@ fn a_superseded_writer_withholds_clock_and_maintenance_answers() {
 
 #[test]
 fn declared_loss_preserves_coverage_without_deciding_packet_admission() {
-    use {logkeeper_contract::{FenceCertificate, SegmentId}, logkeeper_proto::{LossCertificate, LossEvidence, LostClaim}};
-
-    // Transport the evidence through both error layers. Logkeeper owns verification.
-    let certificate = LossCertificate {
-        segment: SegmentId(7), round: 3, members: vec![],
-        evidence: LossEvidence { keepers: vec![], statement: Default::default() },
-        fences: FenceCertificate { replies: vec![] },
-    };
     for covered in [true, false] {
-        let evidence = Box::new(LostClaim { certificate: certificate.clone(), covered });
-        let error = SubmitError::DeclaredLoss(evidence.into());
+        let error = SubmitError::DeclaredLoss(crate::decision_log::DeclaredLoss { covered });
         let SubmitError::DeclaredLoss(loss) = error else { panic!("missing database loss") };
-        assert_eq!(loss.certificate(), &certificate);
         assert_eq!(loss.covers_positions(), covered);
         assert!(loss.to_string().contains("append outcome undetermined"));
     }
@@ -228,22 +218,21 @@ fn the_evidence_shows_the_newest_version_also_behind_a_stationary_decision() {
     decide(&mut database, &request(1, vec![define(), put(1, "a")]));
     let (shown, frame) = database.evidence().unwrap();
     assert_eq!(shown.version, Version(1));
-    let position = single_log(&frame, ID, 1).unwrap();
-    assert!(single_log(&frame, ID, 2).is_err());
-    assert!(single_log(&frame, [8; 16], 1).is_err());
+    assert_eq!(frame.cursor().database().0, ID);
+    let position = frame.cursor().through();
 
     let later = Timestamp(database.cut().unwrap().system_time.0 + 1);
     database.resumed().unwrap().local.witness_time(later).unwrap();
     let tip = database.tip().unwrap();
     assert!(tip.sequence > shown.sequence && tip.version == shown.version && tip.ordinal > 0);
     let (behind, frame) = database.evidence().unwrap();
-    assert_eq!((behind, single_log(&frame, ID, 1).unwrap()), (shown, position));
+    assert_eq!((behind, frame.cursor().through()), (shown, position));
     drop(database);
 
     let database = Standalone::open_local(&path, config()).unwrap();
     let (opened, frame) = database.evidence().unwrap();
     assert_eq!(opened, tip);
-    assert!(single_log(&frame, ID, 1).unwrap() > position);
+    assert!(frame.cursor().through() > position);
 }
 
 /// Everything that is in the files below `path`. Empty lock files and 4-byte `RKX2` key-home tombstones hold no key or image.

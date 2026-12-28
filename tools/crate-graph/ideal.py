@@ -53,7 +53,7 @@ PROTOCOL_CONTRACTS = {'adapter-api'}
 PROTOCOL_CLIENTS = {'client'}
 
 EMBEDDED_USES = {
-    'rtdb-client-api', 'rtdb-domain', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-journal', 'rtdb-local-log', 'rtdb-storage-encoding',
+    'rtdb-client-api', 'rtdb-domain', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-journal', 'rtdb-local-log', 'rtdb-log', 'rtdb-storage-encoding',
     'rtdb-query', 'rtdb-typed-model', 'rtdb-value',
     'rtdb-arrow-ipc', 'rtdb-format',
     'rtdb-adapter-feeds', 'rtdb-blob', 'rtdb-budget', 'rtdb-catalog', 'rtdb-crypto', 'rtdb-effects',
@@ -108,7 +108,6 @@ USES = {
     'identity-records': 'store',
     'trust': 'identity',  # A relay carries the peer proof.
     'identity-aws': 'blob identity identity-records net outbound',
-    'log': 'blob scratch served store',  # In-process keepers write to a temporary directory.
     'outbound': 'net',
     'telemetry': 'net outbound',
     'store': 'blob',
@@ -532,8 +531,8 @@ def stream_problems(packages):
             requested = set(dep.get('features', ()))
             requested.update(item.split('/', 1)[1] for items in package.get('features', {}).values()
                              for item in items if item.startswith((f'{alias}/', f'{alias}?/')))
-            if src == 'rtdb-local-log' and requested != {'local'}:
-                problems.append('rtdb-local-log must request only rtdb-log/local')
+            if src == 'rtdb-local-log' and requested:
+                problems.append('rtdb-local-log must use the default rtdb-log port')
             elif 'stream' in requested:
                 problems.append(f'{src} enables rtdb-log/stream outside a process root')
     return problems

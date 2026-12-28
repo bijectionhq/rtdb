@@ -24,7 +24,7 @@ mod ggm_step;
 
 use std::{collections::BTreeSet, sync::{Arc, OnceLock}};
 
-use logkeeper_primitives::Key32;
+use bijection_effects::Key32;
 use rtdb_crypto::symmetric::HmacSha256;
 
 #[derive(Debug, PartialEq, Eq)]

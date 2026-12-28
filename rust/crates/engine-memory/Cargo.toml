@@ -9,20 +9,16 @@ description = "One SQL database in the memory of its process, over in-process ke
 
 [features]
 # `open_simulated`: keepers on virtual time. No production build enables it.
-sim = ["rtdb-engine/sim", "rtdb-log/sim"]
+sim = ["rtdb-engine/sim", ]
 
 [dependencies]
-logkeeper-proto.workspace = true
 bijection-object-store.workspace = true
 rtdb-served.workspace = true
 rtdb-recovery-proof.workspace = true
 rtdb-store.workspace = true
 async-trait.workspace = true
 futures.workspace = true
-logkeeper.workspace = true
-logkeeper-contract.workspace = true
 bijection-effects.workspace = true
-logkeeper-segment-keys.workspace = true
 parking_lot.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
@@ -39,7 +35,7 @@ rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true
 rtdb-index.workspace = true
 rtdb-keys = { workspace = true, features = ["key-home"] }
-rtdb-log = { workspace = true, features = ["memory"] }
+rtdb-log.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-observe.workspace = true
 rtdb-reclaim-ledger.workspace = true

@@ -1,7 +1,7 @@
 //! One typed database with its log, its clock and its budget.
 use std::{fmt, io, path::{Path, PathBuf}};
 
-use {rtdb_frame_evidence::{decision_log::{Claim, CreateLog, DecisionLog, DeclaredLoss, Refusal as LogRefusal, Settled, Tip}}, rtdb_history::history_pin::RaisedFloor};
+use {crate::{decision_log::{Claim, CreateLog, DecisionLog, DeclaredLoss, Refusal as LogRefusal, Settled, Tip}}, rtdb_history::history_pin::RaisedFloor};
 use rtdb_typed_model::{query::Query, submit::{Evidence, Refusal, Submit}};
 use rtdb_query::sections::read::{ReadRefusal, WorkClock};
 use rtdb_journal::AnswerGuard;
@@ -13,9 +13,8 @@ use {rtdb_storage_encoding::{coord::{TimedCut, Version}, hash::Digest}, rtdb_val
 use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
 
-use rtdb_local_log::{
-    AlreadyOpen, Client, ClockReading, InstallationId, log::{self, Opened}, own_installation, site::{self, Site},
-};
+use rtdb_local_log::{Client, ClockReading, InstallationId, own_installation};
+use crate::{log::{self, Opened}, site::{self, AlreadyOpen, Site}};
 
 use crate::replica;
 
@@ -503,10 +502,9 @@ impl Standalone {
     #[cfg(test)]
     pub fn tip(&self) -> io::Result<Tip> { self.running()?.local.tip() }
 
-    /// The newest signed frame that shows that a version was committed, with its place. `rtdb_frame_evidence::certificate::single_log`
-    /// checks it without its body.
+    /// The verified append that established the current version.
     #[cfg(test)]
-    pub fn evidence(&self) -> io::Result<(Tip, rtdb_frame_evidence::certificate::SealedFrame)> { self.running()?.local.witness() }
+    pub fn evidence(&self) -> io::Result<(Tip, rtdb_log::VerifiedAppend)> { self.running()?.local.witness() }
 
     #[cfg(all(test, feature = "sim"))]
     fn unsettled(&self) -> Option<Claim> { self.running.as_ref()?.local.unsettled() }

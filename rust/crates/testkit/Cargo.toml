@@ -15,12 +15,16 @@ rtdb-cell-registers.workspace = true
 rtdb-client = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-host = { path = "../host", default-features = false, features = ["servers", "sim", "test-support"] }
-rtdb-log = { workspace = true, features = ["sim"] }
+rtdb-log.workspace = true
 rtdb-net = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+logkeeper-testkit.workspace = true
+rtdb-domain.workspace = true
+rtdb-storage-encoding.workspace = true
+futures.workspace = true
 rtdb-conformance = { path = "../conformance" }
 
 [lints]

@@ -1,140 +1,203 @@
-//! One database's log (IDEAL §13 log): the records a writer appends to its seat's segments, as bytes the writer encodes,
-//! and the keeper-witnessed time folded into each entry.
-//! It is also where a database's id becomes the address Logkeeper knows it by ([`log_address`]), and where Logkeeper's
-//! refusals become RTDB's anomalies ([`refusal`]).
+//! Passive RTDB adapter for a scoped hosted or embedded log.
+//! The caller owns the recovery position and any pending append claim.
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 
-#![cfg_attr(not(test), deny(clippy::disallowed_types))]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+use std::sync::Arc;
 
-// The scoped head and its annex share the same integer codec.
-use rtdb_value::big_endian as head_word;
+use futures::{StreamExt, stream::BoxStream};
+use logkeeper::{Clock as _, LogBackend, ReadConsistency};
+use rtdb_domain::placement::Scope;
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
+use rtdb_value::timestamp::Timestamp;
 
-mod adapter;
-pub use adapter::{
-    AppendBatch, AppendOutcome, Claim, CommitConflict, CommitProof, CommitStreamItem, DurableRoot, LogCursor, NotSubmitted, PendingCommit,
-    RollReason, RtdbLog, Settlement, StorageRefusal, VerifiedAppend, WriterPort,
-};
-
-pub mod append_capacity;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod append_capacity_step;
-mod authority;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod clock_envelope;
-pub mod wall_gap;
-pub use authority::AppendAuthority;
-pub mod end_order;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod ends;
+mod admin;
 pub mod errors;
-mod fresh;
-pub mod held_votes;
-pub mod database_scope;
-mod scope_ref;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod scope_step;
-mod given_up;
-pub mod segment_log;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod segment_step;
-pub mod limits;
-pub mod refusal;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod uncovered;
-pub mod restorable_floor;
-pub mod recovery_history;
-mod retry;
-pub mod head_annex;
-pub mod physical;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod head_step;
-pub mod staged;
-pub mod version_ceiling;
-pub mod scoped_head;
-pub mod seat;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod seat_step;
-pub mod segment_continuity;
-pub mod served;
-pub mod signed_time;
-pub mod ended;
-pub mod ended_node;
-pub mod unread;
-pub mod terminal;
-pub mod terminal_register;
-pub mod time;
-mod parked_root;
-pub mod proven_root;
-pub mod settled_children;
-pub mod root_basis;
-pub mod succession;
-pub mod unborn;
-pub mod node_heads;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod released_record;
-mod trim_basis;
-pub mod release_evidence;
+mod frame;
+mod log_address;
+mod proof;
+mod refusal;
+mod stream;
+mod writer;
 
-pub use database_scope::{
-    CommittedRestore, DatabaseLog, HiddenBase, HiddenRestore, HistoryHolding, HistoryLoss, HistoryLossEvidence, HistoryRead, HistoryRelease,
-    LostRestore, PoolLog, QuorumFenced, RestoreFence, SegmentKeyState, SegmentSpan, ShreddedHistory,
-    fenced_end,
-};
-pub use segment_log::{AppliedWatch, SegmentLogError, SegmentLogResult, QuorumHead};
-pub use scope_ref::ScopeRef;
-pub use limits::{CellLimits, ROLL_LEAD, backstop, roll_lead, roll_bytes};
-pub use fresh::{FreshCut, FreshProbe, Join as RoundJoin, WeakFreshProbe, join as join_round};
-pub use refusal::{moving, basis_refused, read_elsewhere, same_policy, checked_head, log_anomaly, no_head, no_writer, write_anomaly, fence_refused, log_error, register_denial, storage_denied, unverified, write_error};
-pub use signed_time::{FoldedWitness, LatestWitness, WitnessedTime};
-pub use root_basis::RootBasis;
-pub use proven_root::{ProvenRoot, RootReadBack, RootedCheckpoint, StoredRoot};
-pub use settled_children::{ChildStanding, SettledChildren};
-pub use scoped_head::{EvidenceDigest, EvidenceKind, LastHead, delete_evidence};
-pub(crate) use scoped_head::staging;
-pub use parked_root::{ComparedEnd, KeptEnd, ParkedRoot, RecoveredEnd};
-pub use released_record::ReleasedRecord;
-pub use trim_basis::TrimBasis;
-/// The types alone. What makes one stays in [`release_evidence`], which only the ledger names beside this crate.
-///
-/// ```compile_fail,E0599
-/// let account = rtdb_log::AccountedHistory::by_archive(uuid::Uuid::nil(), logkeeper_contract::Lsn(1));
-/// ```
-///
-/// ```compile_fail,E0599
-/// fn cut(checkpoint: logkeeper_contract::Checkpoint) -> Option<rtdb_log::TrimCut> {
-///     rtdb_log::TrimCut::held(checkpoint, logkeeper_contract::Lsn(1))
-/// }
-/// ```
-pub use release_evidence::{AccountedHistory, HistoryGivenUp, TrimCut};
-pub use time::{Due, KeeperTime, Witnessed, WitnessedDeadline};
-pub use logkeeper_law::{
-    BoundedInterval, ClockBounds, DeadlineVerdict, DurableTimeFact, EvidenceOrigin, IrreversibleDeadline, OfflineBounds,
-    OnlineBounds, RealTimeBounds, SafeLowerBound, SignedReading,
-};
+pub use admin::{Admin, Operator, OperatorError, SourceId, StoreId};
+pub use frame::{AppendBatch, Frame, FRAME_HEADER_BYTES};
+pub use proof::{DurableRoot, LogCursor, LostCut, root_digest};
+pub use refusal::{MutationError, StorageRefusal};
+pub use rtdb_frame_evidence::commit_proof::{CommitProof, ProofKind};
+pub use stream::{CommitHint, CommitPage, CommitStream, FeedCursor};
+pub use writer::{AppendOutcome, Claim, Generation, RollReason, Settlement, VerifiedAppend, Writer};
 
-#[allow(clippy::unwrap_used, reason = "Only tests call it. A broken promise fails the test.")]
-pub mod contract;
-pub mod keeper;
-#[cfg(any(test, feature = "memory"))]
-pub mod memory;
+/// A conservative lower bound in microseconds. Only the authenticated clock may issue it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub struct TrustedTime(Timestamp);
 
-pub mod seal_pack;
+impl TrustedTime {
+    pub fn lower(self) -> Timestamp { self.0 }
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod search_window;
-pub mod sealed_frame;
+    fn from_reading(reading: i64, max_ahead_us: u64) -> Result<Self, StorageRefusal> {
+        let lower = reading.checked_sub_unsigned(max_ahead_us).ok_or(StorageRefusal::Invalid)?;
+        Ok(Self(Timestamp(lower)))
+    }
+}
 
-pub mod writer_seal;
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum State {
+    Writing(Generation),
+    Parked { through: Lsn, digest: [u8; 32] },
+    Closed { through: Lsn },
+    Lost { through: Lsn },
+}
 
+pub struct WriteReadiness {
+    pub keepers: Result<(), StorageRefusal>,
+    pub heads: Result<(), StorageRefusal>,
+    pub keys: Result<(), StorageRefusal>,
+}
 
-pub mod lost_end;
+pub type Frames = BoxStream<'static, Result<(Lsn, Frame), StorageRefusal>>;
 
-pub mod terminal_memo;
+#[async_trait::async_trait]
+pub trait RtdbLog: Send + Sync {
+    async fn readiness(&self) -> WriteReadiness;
+    async fn birth(&self, database: DatabaseId, digest: [u8; 32]) -> Result<(), MutationError>;
+    async fn open_writer(&self, database: DatabaseId) -> Result<Writer, MutationError>;
+    async fn adopt(&self, database: DatabaseId) -> Result<Writer, MutationError>;
+    async fn state(&self, database: DatabaseId) -> Result<Option<State>, StorageRefusal>;
+    async fn tip(&self, database: DatabaseId) -> Result<Lsn, StorageRefusal>;
+    async fn durable_root(&self, database: DatabaseId) -> Result<Option<DurableRoot>, StorageRefusal>;
+    async fn trusted_time(&self) -> Result<TrustedTime, StorageRefusal>;
+    async fn settle(&self, claim: &Claim) -> Result<Settlement, StorageRefusal>;
+    fn read(&self, database: DatabaseId, first: Lsn, through: Lsn) -> Result<Frames, StorageRefusal>;
+    fn verify_commit_proof(&self, database: DatabaseId, proof: &CommitProof) -> Result<LogCursor, StorageRefusal>;
+    fn verify_payloads(&self, batch: &AppendBatch, proof: &CommitProof) -> Result<LogCursor, StorageRefusal>;
+    fn verify_loss(&self, database: DatabaseId, proof: &CommitProof) -> Result<LostCut, StorageRefusal>;
+    fn commits(&self, source: SourceId) -> CommitStream;
+    fn admin(&self) -> Admin;
+}
 
-pub mod log_address;
+/// The backend and immutable deployment policy are the only inputs retained across calls.
+pub struct Adapter {
+    backend: Arc<dyn LogBackend>,
+    max_ahead_us: u64,
+}
 
-pub mod fence_backed;
+impl Adapter {
+    pub fn hosted(client: logkeeper::Log, scope: &Scope, max_ahead_us: u64) -> Result<Self, StorageRefusal> {
+        let actual = client.log_ref_of(logkeeper::LogId(0));
+        let expected = log_address::group_ref(scope);
+        if actual.cluster != expected.cluster || actual.owner != expected.owner {
+            return Err(StorageRefusal::Unauthorized);
+        }
+        Ok(Self::bind(client, max_ahead_us))
+    }
 
+    pub fn bind(backend: impl LogBackend + 'static, max_ahead_us: u64) -> Self {
+        Self { backend: Arc::new(backend), max_ahead_us }
+    }
+
+    fn address(&self, database: DatabaseId) -> logkeeper::LogRef {
+        self.backend.log_ref_of(log_address::log_id(database.uuid()))
+    }
+}
+
+#[async_trait::async_trait]
+impl RtdbLog for Adapter {
+    async fn readiness(&self) -> WriteReadiness {
+        let result = self.backend.reader().health_probe().await;
+        WriteReadiness {
+            keepers: result.keepers.map_err(Into::into),
+            heads: result.heads.map_err(Into::into),
+            keys: result.keys.map_err(Into::into),
+        }
+    }
+
+    async fn birth(&self, database: DatabaseId, digest: [u8; 32]) -> Result<(), MutationError> {
+        self.backend.writer().birth(&self.address(database), logkeeper::Birth::empty(digest)).await?;
+        Ok(())
+    }
+
+    async fn open_writer(&self, database: DatabaseId) -> Result<Writer, MutationError> {
+        self.backend.open_writer(log_address::log_id(database.uuid())).await.map(Writer).map_err(Into::into)
+    }
+
+    async fn adopt(&self, database: DatabaseId) -> Result<Writer, MutationError> {
+        self.backend.writer().adopt(&self.address(database)).await.map(Writer).map_err(Into::into)
+    }
+
+    async fn state(&self, database: DatabaseId) -> Result<Option<State>, StorageRefusal> {
+        let observed = self.backend.reader().state(&self.address(database)).await?;
+        let Some(state) = observed else { return Ok(None) };
+        if state.owner != self.address(database).owner { return Ok(None); }
+        Ok(Some(match state.phase {
+            logkeeper::Phase::Open { generation } => State::Writing(Generation(generation)),
+            logkeeper::Phase::Sealed { through, root } => State::Parked { through: Lsn(through.0), digest: root },
+            logkeeper::Phase::Ended { through, by: logkeeper::EndedBy::Close { .. }, .. } => State::Closed { through: Lsn(through.0) },
+            logkeeper::Phase::Ended { through, by: logkeeper::EndedBy::Loss, .. } => State::Lost { through: Lsn(through.0) },
+        }))
+    }
+
+    async fn tip(&self, database: DatabaseId) -> Result<Lsn, StorageRefusal> {
+        Ok(Lsn(self.backend.reader().tip(&self.address(database)).await?.0))
+    }
+
+    async fn durable_root(&self, database: DatabaseId) -> Result<Option<DurableRoot>, StorageRefusal> {
+        Ok(self.backend.durable_root(log_address::log_id(database.uuid())).await?.map(Into::into))
+    }
+
+    async fn trusted_time(&self) -> Result<TrustedTime, StorageRefusal> {
+        let address = self.backend.log_ref_of(logkeeper::LogId(0));
+        let group = logkeeper::GroupRef { cluster: address.cluster, owner: address.owner };
+        let round = self.backend.client().witness(&group).await
+            .map_err(|error| error.refusal(logkeeper::Lsn(0)))?;
+        TrustedTime::from_reading(round.time.lo, self.max_ahead_us)
+    }
+
+    async fn settle(&self, claim: &Claim) -> Result<Settlement, StorageRefusal> {
+        Ok(self.backend.reader().settle(&claim.0).await?.into())
+    }
+
+    fn read(&self, database: DatabaseId, first: Lsn, through: Lsn) -> Result<Frames, StorageRefusal> {
+        if first.0 == 0 || first > through { return Err(StorageRefusal::Invalid); }
+        let end = logkeeper::Lsn(through.0);
+        let records = self.backend.reader().read_range(
+            &self.address(database), logkeeper::Lsn(first.0)..=end, ReadConsistency::AtLeast(end),
+        );
+        Ok(records.map(move |item| {
+            let (position, record) = item?;
+            let at = Lsn(position.0);
+            Ok((at, Frame::decode(database, at, record.bytes)?))
+        }).boxed())
+    }
+
+    fn verify_commit_proof(&self, database: DatabaseId, proof: &CommitProof) -> Result<LogCursor, StorageRefusal> {
+        proof::verify(self.backend.as_ref(), database, proof, ProofKind::Append)
+    }
+
+    fn verify_payloads(&self, batch: &AppendBatch, proof: &CommitProof) -> Result<LogCursor, StorageRefusal> {
+        proof::verify_payloads(self.backend.as_ref(), batch, proof)
+    }
+
+    fn verify_loss(&self, database: DatabaseId, proof: &CommitProof) -> Result<LostCut, StorageRefusal> {
+        let cursor = proof::verify(self.backend.as_ref(), database, proof, ProofKind::Loss)?;
+        Ok(LostCut { cursor, proof: proof.clone() })
+    }
+
+    fn commits(&self, source: SourceId) -> CommitStream {
+        CommitStream { source, reader: self.backend.commits(logkeeper::KeeperId(source.0)) }
+    }
+
+    fn admin(&self) -> Admin { Admin(self.backend.admin()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clock_margin_is_applied_once_and_never_wraps() {
+        assert_eq!(TrustedTime::from_reading(20, 7).unwrap().lower(), Timestamp(13));
+        assert_eq!(TrustedTime::from_reading(i64::MIN, 1), Err(StorageRefusal::Invalid));
+    }
+}

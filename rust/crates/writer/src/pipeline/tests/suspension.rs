@@ -1,7 +1,7 @@
 use rtdb_value::error::public;
 use rtdb_store::register::Db;
 use crate::{Narrowing, SeatGrant, WriterAdmission};
-use rtdb_log::ScopeRef;
+use rtdb_store::register::ScopeRef;
 use rtdb_storage_encoding::coord::{Lsn, SuspensionFence, Version};
 use rtdb_value::error::{GONE, SUSPENDED, WRITER_EPOCH_STALE};
 

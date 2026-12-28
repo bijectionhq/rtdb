@@ -22,7 +22,7 @@ use crate::database_runtime::{self, Installation};
 #[cfg(feature = "servers")]
 use crate::spec::IngressSections;
 use crate::spec::NodeSections;
-use rtdb_cell_custody::logkeeper_logs::LogkeeperLogs;
+use rtdb_cell_custody::pools::PoolCustody;
 #[cfg(feature = "servers")]
 use crate::read_demand::{PoolReadDemand, ReadPlace, register_pool_read_demand};
 use crate::{HostedOptions, ServerDriver, config::{NodeConfiguration, PeerCacheSettings}};
@@ -114,7 +114,7 @@ pub struct NodeDomain {
 }
 
 /// A failed refresh leaves the previous hints in place.
-pub(crate) async fn run_keepers(logs: &LogkeeperLogs, cancellation: tokio_util::sync::CancellationToken) {
+pub(crate) async fn run_keepers(logs: &PoolCustody, cancellation: tokio_util::sync::CancellationToken) {
     const KEEPER_HINTS_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
     loop {
         tokio::select! {
@@ -129,7 +129,7 @@ pub(crate) async fn run_keepers(logs: &LogkeeperLogs, cancellation: tokio_util::
     }
 }
 
-/// The one resolver of the process, which [`LogkeeperLogs::over`] makes with the verifier of its log.
+/// The one resolver of the process, which [`PoolCustody::over`] makes with the verifier of its log.
 pub(crate) fn root_resolver(logs: &rtdb_cell_registers::pool_logs::LifecycleLogs<rtdb_fold_persisted::durable_roots::ParentRoots>) -> Result<Arc<rtdb_fold_persisted::durable_roots::ParentRoots>> {
     logs.parent_roots.clone().ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::LOG_TIER_INPUT, "The logs of the process name no resolver of roots"))
 }
@@ -430,9 +430,9 @@ struct NodeSettings {
     /// The process's Logkeeper client, whose counts the node exports.
     log_client: Arc<logkeeper::Log>,
     /// Reaches the served logs of nodes of the pool that ended.
-    node_logs: Arc<LogkeeperLogs>,
+    node_logs: Arc<PoolCustody>,
     /// Watches this node's served log. `None` in a process that keeps none.
-    served_watch: Option<Arc<rtdb_cell_custody::logkeeper_logs::ServedLogWatch>>,
+    served_watch: Option<Arc<rtdb_cell_custody::pools::ServedLogWatch>>,
     /// Shows other nodes of the pool that its keepers take a new segment.
     keeper_probe: Option<Arc<rtdb_cell_registers::probe::NodeProbe>>,
     access: rtdb_cell::head_access::HeadAccess,
@@ -763,7 +763,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     } else {
         None
     };
-    let logs = LogkeeperLogs::over(&identity, &domain.storage.domain, log, heads, records, limits, scale, keeper_verifier, segment_keys,
+    let logs = PoolCustody::over(&identity, &domain.storage.domain, log, heads, records, limits, scale, keeper_verifier, segment_keys,
         domain.storage.recovery_history.clone(),
         Some(admission.clone() as Arc<dyn rtdb_log::database_scope::CellWriteFence>),
         runtime.frame_facts(), &effects, readers.clone().map(|readers| readers as Arc<dyn rtdb_log::served::PoolClaims>))?;
@@ -997,9 +997,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 let demand_registration = (
                     read_demand,
                     own_log.append_capacity().map(|capacity| {
-                        rtdb_cell_custody::logkeeper_logs::register_append_metrics(metrics, &cell, &pool, Arc::clone(capacity))
+                        rtdb_cell_custody::pools::register_append_metrics(metrics, &cell, &pool, Arc::clone(capacity))
                     }).transpose()?,
-                    rtdb_cell_custody::logkeeper_logs::register_writer_key(metrics, Arc::clone(&settings.log_client))?,
+                    rtdb_cell_custody::pools::register_writer_key(metrics, Arc::clone(&settings.log_client))?,
                     settings.served_watch.as_ref().map(|watch| watch.register(metrics, Arc::clone(metrics.memory()))).transpose()?,
                     crate::meters::register_root_sizes(metrics, Arc::clone(opener.root_sizes()))?,
                     own_log.wall_gap().map(|gap| crate::meters::register_wall_gap(metrics, Arc::clone(gap))).transpose()?,
@@ -1305,7 +1305,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         });
     }
     {
-        let ended = rtdb_cell_custody::logkeeper_logs::EndedNodes {
+        let ended = rtdb_cell_custody::pools::EndedNodes {
             logs: Arc::clone(&settings.node_logs), own_log: settings.own_log.clone(),
             records: registers.control_records(), membership: Arc::clone(&membership),
             cell: agent.seats().cell().clone(), pool: pool.clone(), node: rtdb_store::register::NodeId::new(agent.node_id()),
@@ -1319,7 +1319,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         let node = rtdb_store::register::NodeId::new(agent.node_id());
         let dialer = Dialer::new(settings.network.clone(), settings.identity.clone(), ASK_WITHIN, Arc::clone(effects.wall()))?;
         let stopping = Arc::clone(&agent);
-        let leaving = rtdb_cell_custody::logkeeper_logs::Leaving {
+        let leaving = rtdb_cell_custody::pools::Leaving {
             watch,
             probes: Box::new(KeeperProbes::new(
                 dialer, registers.control_records(), agent.seats().cell().clone(), pool.clone(), node.clone(),

@@ -20,7 +20,7 @@ mod storage_law;
 use std::collections::BTreeMap;
 
 use history_law::{Act, Answer, Attempt, Clause, CutObservation, History, Linearized, Read, Receipt, Row, Version};
-use {logkeeper_law::{DeadlineVerdict, Lease, Stamp, judge_witness, stamp, witness_before}, logkeeper_primitives::Verdict as Settled};
+use {logkeeper_law::{DeadlineVerdict, Lease, Stamp, judge_witness, stamp, witness_before}, bijection_effects::Verdict as Settled};
 use storage_law::{Law, LeaseJudgement, LeaseSide, LeaseWatch, SettlementWatch, SplitReads, TimeJudgement, TimeWatch};
 
 /// SplitMix64: the whole schedule of a run is a function of its seed and its control.

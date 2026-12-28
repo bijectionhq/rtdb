@@ -15,7 +15,6 @@ founder = ["dep:prost", "dep:rtdb-identity", "dep:rustls-pki-types"]
 test-fixtures = ["founder", "rtdb-store/test-support"]
 verus = ["rtdb-identity-records/verus",
     "rtdb-cell-records/verus",
-    "logkeeper-contract/verus",
     "bijection-effects/verus",
     "rtdb-blob/verus",
     "rtdb-domain/verus",
@@ -42,7 +41,6 @@ async-trait.workspace = true
 base64.workspace = true
 bytes.workspace = true
 futures.workspace = true
-logkeeper-contract.workspace = true
 parking_lot.workspace = true
 prost = { workspace = true, optional = true }
 rtdb-blob.workspace = true

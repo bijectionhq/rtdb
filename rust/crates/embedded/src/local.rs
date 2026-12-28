@@ -5,10 +5,8 @@ use std::{collections::{BTreeMap, BTreeSet}, io, sync::Arc, time::Duration};
 use bincode::Options;
 use rtdb_domain::scope::{DecisionScope, ScopeFilter};
 use rtdb_fold_persisted::sections::{HistoryFloorRaised, HistoryPin, HistoryPinReleased};
-use rtdb_frame_evidence::{
-    decision_log::{Claim, CreateLog, Decision, DecisionLog, DeclaredLoss, Refusal as LogRefusal, ReplayLog, ReplayedLog, Settled, Tip},
-    frame_header::DecisionKind,
-};
+use crate::decision_log::{Claim, CreateLog, Decision, DecisionLog, DeclaredLoss, Refusal as LogRefusal, ReplayLog, ReplayedLog, Settled, Tip};
+use rtdb_frame_evidence::frame_header::DecisionKind;
 use rtdb_history::history_pin::{self, FeedPinRequest, FloorClamp, FloorHolder, PinRejection, PinTerms, RaisedFloor};
 use rtdb_journal::AnswerGuard;
 use rtdb_query::sections::read::{ReadRefusal, WorkClock};
@@ -140,7 +138,7 @@ impl Local {
     #[cfg(all(test, feature = "sim"))]
     pub fn unsettled(&self) -> Option<Claim> { self.log.unsettled().cloned() }
     #[cfg(test)]
-    pub fn witness(&self) -> io::Result<(Tip, rtdb_frame_evidence::certificate::SealedFrame)> { self.log.witness() }
+    pub fn witness(&self) -> io::Result<(Tip, rtdb_log::VerifiedAppend)> { self.log.witness() }
     #[cfg(test)]
     pub fn tip(&self) -> io::Result<Tip> { self.guard().map(|_| self.log.tip()) }
 

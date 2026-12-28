@@ -157,12 +157,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_stated_contract_version_is_the_log_format_that_is_linked() {
-        let stated: serde_json::Value = serde_json::from_str(include_str!("../../../../release/logkeeper-contract.json")).unwrap();
-        assert_eq!(stated["linked"]["version"], u64::from(logkeeper_contract::LOG_FORMAT));
-    }
-
-    #[test]
     fn a_node_on_keeper_hints_without_its_cells_zones_is_refused() {
         let refused = |names: &[&str]| keeper_zones(names.iter().map(|name| (*name).to_owned())).unwrap_err().code;
         assert_eq!(refused(&[]), crate::errors::NO_KEEPER_ZONES);

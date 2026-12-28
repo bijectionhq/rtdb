@@ -771,7 +771,7 @@ async fn a_subscription_tells_a_commit_that_a_keeper_names_before_it_reads_the_h
     subscription.next().await.unwrap().unwrap();
 
     writer.send(Lsn(2), vec![evidence_record(writer.segment().id, &2u64.to_be_bytes())]).unwrap().await.unwrap();
-    source.name(db, writer.segment().id, 2);
+    source.name(db, 2);
     let started = tokio::time::Instant::now();
     let (event, _) = subscription.next().await.unwrap().unwrap();
     let Some(proto::subscription_event::Event::Changed(changed)) = event.event else { panic!("expected a change") };
@@ -946,7 +946,7 @@ async fn a_poll_after_a_gap_tells_from_the_logs_what_the_keepers_forgot() {
         pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
     }.try_into().unwrap()).await.unwrap();
 
-    source.name(db, segment.id, 4);
+    source.name(db, 4);
     source.trim();
 
     let watch_req = |position| proto::PoolWatchRequest {
@@ -1569,7 +1569,7 @@ async fn serving_scope_tracks_a_wake_without_waking_the_parked_database() {
 /// A caller that knew an earlier writer learns from one read of the head whether it may go on under the later one.
 #[tokio::test]
 async fn a_later_writer_continues_an_earlier_one_from_one_read_of_the_head() {
-    use rtdb_cell_registers::records::ScopeRef;
+    use rtdb_store::register::ScopeRef;
     use rtdb_history::continuation::Break;
 
     let fixture = Fixture::new();

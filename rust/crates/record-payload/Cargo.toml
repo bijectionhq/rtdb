@@ -28,9 +28,7 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-logkeeper-proto.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
-logkeeper-contract.workspace = true
 rtdb-keys = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
 

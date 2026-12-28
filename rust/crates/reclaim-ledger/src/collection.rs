@@ -3365,7 +3365,7 @@ mod tests {
             panic!("unexpected retirement_candidates in isolated test port")
         }
 
-        fn create<'a>(&'a self, _: &'a logkeeper_contract::LogRef, _: logkeeper_contract::SegmentId, _: logkeeper_contract::HeadVersion, _: &'a logkeeper_primitives::Key32)
+        fn create<'a>(&'a self, _: &'a logkeeper_contract::LogRef, _: logkeeper_contract::SegmentId, _: logkeeper_contract::HeadVersion, _: &'a bijection_effects::Key32)
             -> logkeeper_proto::BoxFuture<'a, std::result::Result<(), logkeeper_proto::SegmentKeyError>> {
             unimplemented!("clock-only witness test harness")
         }

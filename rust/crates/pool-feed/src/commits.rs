@@ -16,9 +16,10 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures::future::{join_all, try_join_all};
-use {rtdb_log::physical::{Cause, CommitPage, MAX_COMMITS, ReadResult}, rtdb_log::physical::{KeeperId, Lsn, SegmentId}};
+use rtdb_log::{CommitPage, SourceId, StorageRefusal};
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_domain::feed_key::FeedInterval;
-use rtdb_log::log_address;
+
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -31,6 +32,7 @@ pub const COMMIT_POLL_PERIOD: Duration = Duration::from_millis(250);
 
 /// How often one page asks a keeper that always has more. The next page goes on.
 const PAGE_ROUNDS: usize = 16;
+const MAX_COMMITS: u32 = 128;
 
 /// How many pages a new reader passes at most to stand at the end of each keeper's log. A reader that stands earlier is
 /// told again of commits that it did not need.
@@ -42,7 +44,7 @@ const HEADS_AT_ONCE: usize = 16;
 /// The keepers whose commits make up the feed of a pool.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeeperRoster {
-    pub keepers: Vec<KeeperId>,
+    pub keepers: Vec<SourceId>,
     /// Every open segment of the pool was read for its members, so a keeper that is not here holds none of them.
     pub complete: bool,
 }
@@ -70,7 +72,7 @@ pub trait CommitSource: Send + Sync {
     async fn keepers(&self) -> Result<KeeperRoster>;
 
     /// The commits that `keeper` holds for the pool after `since` ([`the keeper commit feed`]). It answers at once.
-    async fn read_commits(&self, keeper: KeeperId, since: u64, max: u32) -> ReadResult<CommitPage>;
+    async fn read_commits(&self, keeper: SourceId, since: u64, max: u32) -> std::result::Result<CommitPage, StorageRefusal>;
 
     /// The feed key that `db` was born with, from its birth record. `None` for a database without one, which no feed tells.
     async fn feed_key(&self, db: Uuid) -> Result<Option<Bytes>>;
@@ -80,7 +82,7 @@ pub trait CommitSource: Send + Sync {
 
     /// What the register of `db` and the keepers of its segment say now. `None` once the pool no longer holds it. The reads
     /// begin after the commit of `claim`, or after this call where there is no claim. So callers with one claim can share them.
-    async fn observe(&self, db: Uuid, feed_key: Bytes, claim: Option<(SegmentId, Lsn)>) -> Result<Option<FeedChange>>;
+    async fn observe(&self, db: Uuid, feed_key: Bytes, claim: Option<Lsn>) -> Result<Option<FeedChange>>;
 }
 
 /// The databases that a reader may be told of.
@@ -118,25 +120,25 @@ pub enum CommitWait {
 /// The commits of one database on one page.
 #[derive(Clone, Copy)]
 struct Named {
-    keeper: KeeperId,
+    keeper: SourceId,
     wal_seq: u64,
     /// The commit that the others are not after, and `None` where they are of several segments.
-    claim: Option<(SegmentId, Lsn)>,
+    claim: Option<Lsn>,
 }
 
 /// One page while it is read.
 struct Reading {
     position: FeedPosition,
     /// The keepers that had nothing more to tell.
-    current: BTreeSet<KeeperId>,
-    refused: BTreeMap<KeeperId, Cause>,
+    current: BTreeSet<SourceId>,
+    refused: BTreeMap<SourceId, StorageRefusal>,
     named: BTreeMap<Uuid, Named>,
     /// The commits that the page still takes.
     left: usize,
 }
 
 impl Reading {
-    fn is_open(&self, keeper: KeeperId) -> bool {
+    fn is_open(&self, keeper: SourceId) -> bool {
         page_step::keeper_open(self.current.contains(&keeper), self.refused.contains_key(&keeper))
     }
 
@@ -144,7 +146,7 @@ impl Reading {
         self.position.cursors().iter().filter(|held| self.is_open(held.keeper)).copied().collect()
     }
 
-    fn take(&mut self, selection: &FeedSelection, keeper: KeeperId, reply: ReadResult<CommitPage>) {
+    fn take(&mut self, selection: &FeedSelection, keeper: SourceId, reply: std::result::Result<CommitPage, StorageRefusal>) {
         let page = match reply {
             Ok(page) => page,
             Err(cause) => {
@@ -156,18 +158,18 @@ impl Reading {
         if page.is_current() {
             self.current.insert(keeper);
         }
-        self.left = page_step::charge_commits(self.left, page.commits.len());
-        for commit in &page.commits {
-            let db = log_address::database_id(commit.log);
+        self.left = page_step::charge_commits(self.left, page.hints.len());
+        for commit in &page.hints {
+            let db = commit.database.uuid();
             if selection.may_tell(db) {
-                self.name(db, Named { keeper, wal_seq: page.next_wal_seq, claim: Some((commit.segment, commit.end_lsn)) });
+                self.name(db, Named { keeper, wal_seq: page.next.sequence, claim: Some(commit.through) });
             }
         }
     }
 
     fn name(&mut self, db: Uuid, named: Named) {
         self.named.entry(db).and_modify(|held| match (held.claim, named.claim) {
-            (Some((segment, through)), Some((other, end))) if segment == other => {
+            (Some(through), Some(end)) => {
                 if through < end {
                     *held = named;
                 }
@@ -182,7 +184,7 @@ impl Reading {
         if !roster.complete {
             return;
         }
-        let gone: Vec<KeeperId> = self.position.cursors().iter().map(|held| held.keeper)
+        let gone: Vec<SourceId> = self.position.cursors().iter().map(|held| held.keeper)
             .filter(|keeper| !roster.keepers.contains(keeper)).collect();
         for keeper in gone {
             if self.refused.contains_key(&keeper) {
@@ -205,19 +207,20 @@ impl PoolFeed {
     pub fn new(clock: Arc<dyn bijection_effects::Monotonic>, source: Arc<dyn CommitSource>) -> Self { Self { clock, source } }
 
     /// Reads one page of at most `max` commits. A page that goes backwards or holds more is no answer.
-    async fn read_commits(&self, cursor: &KeeperCursor, max: usize) -> ReadResult<CommitPage> {
+    async fn read_commits(&self, cursor: &KeeperCursor, max: usize) -> std::result::Result<CommitPage, StorageRefusal> {
         let max = page_step::request_size(max, MAX_COMMITS);
         let page = self.source.read_commits(cursor.keeper, cursor.since(), max).await?;
         if rtdb_buggify::buggify!("pool_feed::delay_commit_reply") {
             rtdb_effects::yield_now().await;
         }
-        if !page_step::admit_commits(page.from_wal_seq, page.next_wal_seq, page.commits.len(), max) {
-            return Err(Cause::Corrupted);
+        if page.from.source != cursor.keeper || page.next.source != cursor.keeper || page.from.store != page.next.store
+            || !page_step::admit_commits(page.from.sequence, page.next.sequence, page.hints.len(), max) {
+            return Err(StorageRefusal::IntegrityFault);
         }
         Ok(page)
     }
 
-    async fn read_each(&self, cursors: &[KeeperCursor], max: usize) -> Vec<(KeeperId, ReadResult<CommitPage>)> {
+    async fn read_each(&self, cursors: &[KeeperCursor], max: usize) -> Vec<(SourceId, std::result::Result<CommitPage, StorageRefusal>)> {
         join_all(cursors.iter().map(|cursor| async move { (cursor.keeper, self.read_commits(cursor, max).await) })).await
     }
 
@@ -244,11 +247,11 @@ impl PoolFeed {
         }
     }
 
-    async fn end_of(&self, keeper: KeeperId) -> ReadResult<KeeperCursor> {
+    async fn end_of(&self, keeper: SourceId) -> std::result::Result<KeeperCursor, StorageRefusal> {
         let mut cursor = KeeperCursor { keeper, point: KeeperPoint::Joined };
         for _ in 0..LOOKUP_ROUNDS {
             let page = self.read_commits(&cursor, MAX_COMMITS as usize).await?;
-            cursor.point = KeeperPoint::At { store: page.store, wal_seq: page.next_wal_seq };
+            cursor.point = KeeperPoint::At { store: page.next.store, wal_seq: page.next.sequence };
             if page.is_current() {
                 break;
             }
@@ -305,7 +308,7 @@ impl PoolFeed {
                 reading.take(selection, keeper, reply);
             }
             if cut {
-                let read: Vec<KeeperId> = open.iter().map(|held| held.keeper).collect();
+                let read: Vec<SourceId> = open.iter().map(|held| held.keeper).collect();
                 reading.position.pass_turn(&read);
             }
         }
@@ -423,7 +426,7 @@ impl PoolFeed {
     }
 
     async fn names_selected(&self, selection: &FeedSelection, page: &CommitPage) -> std::result::Result<bool, FeedPollError> {
-        let named: BTreeSet<Uuid> = page.commits.iter().map(|commit| log_address::database_id(commit.log)).collect();
+        let named: BTreeSet<Uuid> = page.hints.iter().map(|commit| commit.database.uuid()).collect();
         for db in named.into_iter().filter(|db| selection.may_tell(*db)) {
             let feed_key = self.source.feed_key(db).await.map_err(FeedPollError::Unread)?;
             if feed_key.is_some_and(|feed_key| selection.tells(db, &feed_key)) {
@@ -436,11 +439,11 @@ impl PoolFeed {
 
 /// The low half of the keeper's id, which names it in diagnostics.
 #[allow(clippy::cast_possible_truncation, reason = "The low half is what is meant.")]
-fn keeper_name(keeper: KeeperId) -> u64 { keeper.0 as u64 }
+fn keeper_name(keeper: SourceId) -> u64 { keeper.0 as u64 }
 
 /// The refusal that stands for those of several keepers. One that another attempt can change comes first, because that keeper
 /// may answer then.
-fn worst<'a>(causes: impl Iterator<Item = &'a Cause>) -> Option<Cause> {
+fn worst<'a>(causes: impl Iterator<Item = &'a StorageRefusal>) -> Option<StorageRefusal> {
     let mut definite = None;
     for cause in causes {
         if !is_definite(cause) {
@@ -452,8 +455,8 @@ fn worst<'a>(causes: impl Iterator<Item = &'a Cause>) -> Option<Cause> {
 }
 
 /// Whether no second attempt changes the refusal.
-fn is_definite(cause: &Cause) -> bool {
-    matches!(cause, Cause::Malformed | Cause::NotInScope | Cause::Corrupted | Cause::StorageDenied { .. })
+fn is_definite(cause: &StorageRefusal) -> bool {
+    matches!(cause, StorageRefusal::Invalid | StorageRefusal::Unauthorized | StorageRefusal::IntegrityFault | StorageRefusal::Gone | StorageRefusal::Unsupported)
 }
 
 #[cfg(test)]

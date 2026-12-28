@@ -38,7 +38,7 @@ mod tests {
 
     use bytes::Bytes;
     use futures::future::BoxFuture;
-    use {logkeeper_primitives::Key32, bijection_object_store::{Bucket, RegisterError, Condition, BucketEntries, Objects, BucketListPage, Tag, Versioning}, keyhome::{MemoryKeyBucket, MemoryKms}};
+    use {bijection_effects::Key32, bijection_object_store::{Bucket, RegisterError, Condition, BucketEntries, Objects, BucketListPage, Tag, Versioning}, keyhome::{MemoryKeyBucket, MemoryKms}};
     use rtdb_blob::key::ObjectKey;
 
     use super::*;

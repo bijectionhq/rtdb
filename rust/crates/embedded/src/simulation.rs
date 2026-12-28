@@ -1,0 +1,332 @@
+//! RTDB owns its site marker and encrypted images. Logkeeper owns its own
+//! simulated media. All handles on a machine share power and opening exclusion.
+use std::{io, sync::Arc};
+
+use rtdb_local_log::{DiskFaults, LogDisk, Idle};
+use parking_lot::Mutex;
+
+use crate::site::{Files, ImageTurns, Profile, Session, Shelf, Site};
+
+
+enum Publication {
+    Empty,
+    Creating(Profile),
+    Uncertain(Profile),
+    Ready(Profile),
+}
+
+struct Media {
+    log: Arc<LogDisk>,
+    images: Arc<Shelf>,
+    publication: Publication,
+    initialized: bool,
+    faults: DiskFaults,
+    capacity: Option<u64>,
+    off: bool,
+    seed: u64,
+}
+
+impl Media {
+    fn powered(&self) -> io::Result<()> {
+        if self.off || self.log.lost_power() { return Err(io::ErrorKind::NotConnected.into()); }
+        Ok(())
+    }
+
+    fn fails(&self, rate: u32) -> io::Result<bool> {
+        if rate == 0 { return Ok(false); }
+        Ok(self.log.draw()? % 1_000 < rate)
+    }
+
+    fn read(&self) -> io::Result<()> {
+        self.powered()?;
+        if self.fails(self.faults.failed_read)? { return Err(io::ErrorKind::Other.into()); }
+        Ok(())
+    }
+
+    fn publish(&mut self) -> io::Result<()> {
+        self.powered()?;
+        if self.fails(self.faults.failed_write)? || self.fails(self.faults.partial_write)? {
+            return Err(io::ErrorKind::WriteZero.into());
+        }
+        if self.fails(self.faults.power_loss)? {
+            self.off = true;
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        if self.fails(self.faults.failed_sync)? { return Err(io::ErrorKind::Interrupted.into()); }
+        Ok(())
+    }
+}
+
+/// A simulated machine, including the RTDB files outside the log directory.
+pub struct FaultDisk {
+    media: Mutex<Media>,
+    sessions: ImageTurns,
+}
+
+impl FaultDisk {
+    pub fn new(seed: u64, faults: DiskFaults) -> Self {
+        Self {
+            media: Mutex::new(Media {
+                log: Arc::new(LogDisk::new(seed, faults)), images: Arc::default(),
+                publication: Publication::Empty, initialized: false, faults, capacity: None, off: false, seed,
+            }),
+            sessions: ImageTurns::default(),
+        }
+    }
+
+    pub fn set_faults(&self, faults: DiskFaults) {
+        let mut media = self.media.lock();
+        media.log.set_faults(faults);
+        media.faults = faults;
+    }
+
+    pub fn set_capacity(&self, bytes: Option<u64>) {
+        let mut media = self.media.lock();
+        media.log.set_capacity(bytes);
+        media.capacity = bytes;
+    }
+
+    pub fn lost_power(&self) -> bool {
+        let media = self.media.lock();
+        media.off || media.log.lost_power()
+    }
+
+    pub fn crash(&self) {
+        let mut media = self.media.lock();
+        media.log.crash();
+        media.off = false;
+        if let Publication::Uncertain(profile) = media.publication {
+            media.publication = Publication::Creating(profile);
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Simulation {
+    disk: Arc<FaultDisk>,
+    idle: Option<Idle>,
+}
+
+impl Simulation {
+    pub fn over(disk: Arc<FaultDisk>) -> Self { Self { disk, idle: None } }
+    pub fn stepped(disk: Arc<FaultDisk>, idle: Idle) -> Self { Self { disk, idle: Some(idle) } }
+    pub(crate) fn idle(&self) -> Option<&Idle> { self.idle.as_ref() }
+
+    pub fn holds(&self, bytes: &[u8]) -> bool {
+        let media = self.disk.media.lock();
+        media.images.holds(bytes) || media.log.finds(bytes)
+    }
+
+    pub fn present(&self) -> io::Result<bool> {
+        let media = self.disk.media.lock();
+        media.read()?;
+        Ok(matches!(media.publication, Publication::Ready(_) | Publication::Uncertain(_)))
+    }
+
+    pub(crate) fn initialized(&self) { self.disk.media.lock().initialized = true; }
+
+    pub(crate) fn created(&self) -> io::Result<()> {
+        let mut media = self.disk.media.lock();
+        let Publication::Creating(profile) = media.publication else { return Err(io::ErrorKind::AlreadyExists.into()) };
+        if !media.initialized { return Err(io::ErrorKind::PermissionDenied.into()); }
+        if let Err(error) = media.publish() {
+            if error.kind() == io::ErrorKind::Interrupted { media.publication = Publication::Uncertain(profile); }
+            return Err(error);
+        }
+        media.publication = Publication::Ready(profile);
+        Ok(())
+    }
+
+    pub fn create(&self) -> io::Result<Site> { self.create_as(Profile::Standalone) }
+    pub fn open(&self) -> io::Result<Site> { self.open_as(Profile::Standalone) }
+
+    pub fn create_registered(&self, kind: crate::site::Kind) -> io::Result<Site> { self.create_as(kind.into()) }
+    pub fn open_registered(&self, kind: crate::site::Kind) -> io::Result<Site> { self.open_as(kind.into()) }
+
+    pub(crate) fn create_as(&self, profile: Profile) -> io::Result<Site> {
+        let session = self.disk.sessions.lock()?;
+        let mut media = self.disk.media.lock();
+        media.read()?;
+        match media.publication {
+            Publication::Empty if media.images.names()?.is_empty() => {}
+            Publication::Creating(old) if old == profile => {
+                media.seed = media.seed.wrapping_add(1);
+                media.log = Arc::new(LogDisk::new(media.seed, media.faults));
+                media.log.set_capacity(media.capacity);
+                media.images = Arc::default();
+            }
+            _ => return Err(io::ErrorKind::AlreadyExists.into()),
+        }
+        media.publication = Publication::Creating(profile);
+        media.initialized = false;
+        self.site(session, &media)
+    }
+
+    pub(crate) fn open_as(&self, profile: Profile) -> io::Result<Site> {
+        let session = self.disk.sessions.lock()?;
+        let mut media = self.disk.media.lock();
+        media.read()?;
+        match media.publication {
+            Publication::Ready(old) if old == profile => {}
+            Publication::Uncertain(old) if old == profile => {
+                media.publish()?;
+                media.publication = Publication::Ready(profile);
+            }
+            _ => return Err(io::ErrorKind::NotFound.into()),
+        }
+        self.site(session, &media)
+    }
+
+    fn site(&self, session: Session, media: &Media) -> io::Result<Site> {
+        let turn = media.images.lock_images()?;
+        Ok(Site::simulated(session, turn, media.log.clone(), Arc::new(self.clone()), self.clone()))
+    }
+}
+
+impl Files for Simulation {
+    fn lock_images(&self) -> io::Result<Session> { self.disk.media.lock().images.lock_images() }
+    fn guard_images(&self) -> io::Result<Session> { self.disk.media.lock().images.guard_images() }
+
+    fn put(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        let mut media = self.disk.media.lock();
+        media.publish()?;
+        media.images.put(name, bytes)
+    }
+
+    fn get(&self, name: &str) -> io::Result<Vec<u8>> {
+        let media = self.disk.media.lock();
+        media.read()?;
+        media.images.get(name)
+    }
+
+    fn names(&self) -> io::Result<Vec<String>> {
+        let media = self.disk.media.lock();
+        media.read()?;
+        media.images.names()
+    }
+
+    fn remove(&self, name: &str) -> io::Result<()> {
+        let mut media = self.disk.media.lock();
+        media.publish()?;
+        media.images.remove(name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+
+    use super::*;
+
+    fn initialize_keeper(site: &Site) -> io::Result<()> {
+        use rtdb_local_log::Opening;
+
+        let client = site.connect(
+            bijection_effects::Key32::new([7; 32]), rtdb_local_log::own_installation(&[3; 16])?,
+            rtdb_effects::system::effects(), Opening::Create,
+        )?;
+        client.close();
+        Ok(())
+    }
+
+    fn on(seed: u64) -> (Arc<FaultDisk>, Simulation) {
+        let disk = Arc::new(FaultDisk::new(seed, DiskFaults::NONE));
+        (disk.clone(), Simulation::over(disk))
+    }
+
+    fn cut_power() -> DiskFaults { DiskFaults { power_loss: 1_000, ..DiskFaults::NONE } }
+
+    #[test]
+    fn a_cut_before_the_creation_barrier_leaves_an_unpublished_site() -> io::Result<()> {
+        let (disk, simulation) = on(1);
+        let other = Simulation::over(disk.clone());
+        let site = simulation.create()?;
+        assert_eq!(other.create().err().unwrap().kind(), io::ErrorKind::ResourceBusy);
+        assert_eq!(site.created().unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        initialize_keeper(&site)?;
+        site.files.put("root", b"unfinished")?;
+        disk.set_faults(cut_power());
+        assert!(site.created().is_err());
+        assert!(disk.lost_power());
+        assert!(other.present().is_err());
+        drop(site);
+        disk.crash();
+        disk.set_faults(DiskFaults::NONE);
+
+        assert_eq!(other.open().err().unwrap().kind(), io::ErrorKind::NotFound);
+        let site = other.create()?;
+        assert!(site.files.names()?.is_empty());
+        initialize_keeper(&site)?;
+        site.files.put("root", b"finished")?;
+        site.created()?;
+        assert_eq!(simulation.open().err().unwrap().kind(), io::ErrorKind::ResourceBusy);
+        drop(site);
+        disk.crash();
+        assert_eq!(simulation.open()?.files.get("root")?, b"finished");
+        Ok(())
+    }
+
+    #[test]
+    fn reopening_settles_an_uncertain_creation_and_an_image_write_can_lose_power() -> io::Result<()> {
+        let (disk, simulation) = on(2);
+        let site = simulation.create()?;
+        initialize_keeper(&site)?;
+        site.files.put("root", b"before")?;
+        disk.set_faults(DiskFaults { failed_sync: 1_000, ..DiskFaults::NONE });
+        assert!(site.created().is_err());
+        drop(site);
+        disk.set_faults(DiskFaults::NONE);
+
+        let site = simulation.open()?;
+        disk.set_faults(cut_power());
+        assert!(site.files.put("root", b"after").is_err());
+        assert!(disk.lost_power());
+        drop(site);
+        disk.crash();
+        disk.set_faults(DiskFaults::NONE);
+        assert_eq!(simulation.open()?.files.get("root")?, b"before");
+        assert!(!simulation.holds(b"after"));
+        Ok(())
+    }
+
+    #[test]
+    fn an_unrelated_file_blocks_creation_before_any_image_is_removed() -> io::Result<()> {
+        let (_, simulation) = on(4);
+        simulation.put("keep", b"saved")?;
+        assert_eq!(simulation.create().err().unwrap().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(simulation.get("keep")?, b"saved");
+        Ok(())
+    }
+
+    #[test]
+    fn image_names_cannot_overwrite_publication_markers() -> io::Result<()> {
+        let (_, simulation) = on(5);
+        let site = simulation.create()?;
+        initialize_keeper(&site)?;
+        site.created()?;
+        let (_, ready) = crate::site::markers(Profile::Standalone);
+        site.files.put(ready, b"image")?;
+        assert_eq!(site.files.names()?, [ready]);
+        assert_eq!(site.files.get(ready)?, b"image");
+        site.files.remove(ready)?;
+        drop(site);
+        assert!(simulation.open().is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn one_disk_has_one_kind_of_site() -> io::Result<()> {
+        let (disk, simulation) = on(3);
+        drop(simulation.create()?);
+        disk.crash();
+        assert_eq!(simulation.create_as(Profile::Family).err().unwrap().kind(), io::ErrorKind::AlreadyExists);
+        let site = simulation.create()?;
+        initialize_keeper(&site)?;
+        site.created()?;
+        drop(site);
+        assert!(simulation.present()?);
+        assert_eq!(simulation.open_as(Profile::Family).err().unwrap().kind(), io::ErrorKind::NotFound);
+        assert_eq!(simulation.create_as(Profile::Family).err().unwrap().kind(), io::ErrorKind::AlreadyExists);
+        assert!(simulation.open().is_ok());
+        Ok(())
+    }
+}

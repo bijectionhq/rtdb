@@ -164,7 +164,7 @@ impl PartnerNode for StagedNode {
         assert_eq!(root, <[u8; 32]>::from(Sha256::digest(replacement.as_bytes())));
         assert_eq!(terms.statement, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
         Ok(rtdb_cell_registers::records::ServingScope {
-            r#ref: rtdb_cell_registers::records::ScopeRef { database_id: Db(replacement), writer_epoch: 1 },
+            r#ref: rtdb_store::register::ScopeRef { database_id: Db(replacement), writer_epoch: 1 },
             cell: Cell::new("partner"), pool: self.opened_pool.lock().clone(),
         })
     }

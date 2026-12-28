@@ -37,7 +37,7 @@ rtdb-cell-registers.workspace = true
 rtdb-columnar.workspace = true
 rtdb-history.workspace = true
 rtdb-host = { workspace = true, default-features = false, features = ["test-fixtures"] }
-rtdb-log = { workspace = true, features = ["sim"] }
+rtdb-log.workspace = true
 rtdb-session.workspace = true
 rtdb-store.workspace = true
 rtdb-tx-contract.workspace = true

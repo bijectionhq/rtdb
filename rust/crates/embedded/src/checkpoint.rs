@@ -8,7 +8,7 @@ use rtdb_fold_persisted::{
     BaseHead, HeadExtension, live::{FrozenLive, LiveTable, IndexBatch, StagedWrite, TableWrite}, persisted::rebuild_census,
 };
 use rtdb_format::event::{EncodedEvent, PageEvent};
-use rtdb_frame_evidence::decision_log::Tip;
+use crate::decision_log::Tip;
 use rtdb_history::Entry;
 use rtdb_index::section::IndexDelta;
 use rtdb_storage_encoding::{

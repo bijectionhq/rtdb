@@ -888,7 +888,8 @@ impl HeadAccess {
     /// committed. No single keeper's word takes part. `None` when the pool no longer holds the database.
     pub async fn read_feed_head(&self, pool: &str, database: Uuid) -> Result<Option<FeedChange>> {
         let Some(feed_key) = self.birth_feed_key(database).await? else { return Ok(None) };
-        read_feed_change(&self.logs.of(&Pool::new(pool)).await?.database(database), feed_key.into()).await
+        let scoped = self.logs.of(&Pool::new(pool)).await?;
+        read_feed_change(&self.registers.control_records(), scoped.log.as_ref(), scoped.scope.db(database), feed_key.into(), None).await
     }
 
     /// How far the versions of `database` lie above the positions of its log, which registers and seals name. It never

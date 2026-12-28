@@ -503,7 +503,7 @@ impl NodeServing {
     fn accept(&self, db: Db, writer_epoch: u64) -> Verdict {
         Verdict::Accept {
             scope: rtdb_cell_registers::records::ServingScope {
-                r#ref: rtdb_cell_registers::records::ScopeRef { database_id: db, writer_epoch },
+                r#ref: rtdb_store::register::ScopeRef { database_id: db, writer_epoch },
                 pool: self.seats.pool().clone(),
                 cell: self.seats.cell().clone(),
             },

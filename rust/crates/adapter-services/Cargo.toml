@@ -72,17 +72,12 @@ uuid.workspace = true
 
 [dev-dependencies]
 rtdb-cell-membership = { workspace = true, features = ["network"] }
-logkeeper-proto.workspace = true
-logkeeper-law.workspace = true
 bijection-object-store.workspace = true
 rtdb-writer-index.workspace = true
 rtdb-keys = { workspace = true, features = ["test-support"] }
-logkeeper-contract.workspace = true
 rtdb-head-look.workspace = true
 rtdb-read-token.workspace = true
 rtdb-auth = { workspace = true, features = ["test-support"] }
-logkeeper-testkit.workspace = true
-logkeeper.workspace = true
 rcgen = "=0.14.10"
 rtdb-blob.workspace = true
 rtdb-catalog.workspace = true
@@ -95,7 +90,6 @@ rtdb-erase-ledger.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-lineage.workspace = true
-rtdb-log = { workspace = true, features = ["test-fixtures"] }
 rtdb-maintenance.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-store = { workspace = true, features = ["test-support"] }

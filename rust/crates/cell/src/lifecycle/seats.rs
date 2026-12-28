@@ -88,8 +88,9 @@ use rtdb_fold_persisted::obligations::{Disposition, DueReporter, EndDisposition}
 use rtdb_history::attachment::due::{DuePurpose, DueSet, ReportPosition};
 use crate::maintenance::due_queue::{DueKind, DueMarker};
 use crate::fresh::FreshProbes;
+use rtdb_store::register::ScopeRef;
 use rtdb_cell_registers::records::{
-    AdmittedRestore, ControlRecords, MoveAuthority, MoveGuard, MovePhase, ParkedSeal, RestoreReceipt, RestoredCut, ScopeRef, ServingScope, later_commit,
+    AdmittedRestore, ControlRecords, MoveAuthority, MoveGuard, MovePhase, ParkedSeal, RestoreReceipt, RestoredCut, ServingScope, later_commit,
 };
 use crate::maintenance::due_store::DueStore;
 use crate::residency::{Opened, Residency, Seated, Tenancy, TenancyState};
@@ -186,8 +187,8 @@ pub fn seat_grant(standing: &Standing, kind: SeatKind, pool: &Pool, cell: &Cell)
 }
 
 /// The scope a suspension names: the database and the writer epoch it suspended, which `rtdb/suspended` carries.
-fn suspension_scope(identity: &rtdb_cell_registers::standing::SuspensionId) -> rtdb_cell_registers::records::ScopeRef {
-    rtdb_cell_registers::records::ScopeRef { database_id: Db(identity.database_id), writer_epoch: identity.writer_epoch }
+fn suspension_scope(identity: &rtdb_cell_registers::standing::SuspensionId) -> rtdb_store::register::ScopeRef {
+    rtdb_store::register::ScopeRef { database_id: Db(identity.database_id), writer_epoch: identity.writer_epoch }
 }
 
 /// The fence a suspension parked at, which `rtdb/suspended` carries.
@@ -783,7 +784,7 @@ mod tests {
         let grant = granted(&suspended(), SeatKind::Erasure).unwrap();
         assert_eq!(grant, SeatGrant::ErasureOnly {
             retired_through: 0,
-            scope: Some(rtdb_cell_registers::records::ScopeRef { database_id: Db(uuid::Uuid::from_u128(1)), writer_epoch: 4 }),
+            scope: Some(rtdb_store::register::ScopeRef { database_id: Db(uuid::Uuid::from_u128(1)), writer_epoch: 4 }),
             fence: Some(SuspensionFence { at: rtdb_storage_encoding::coord::Lsn(9), version: Version(109), time_micros: None }),
         });
         let db = rtdb_log::memory::named("cell", "pool").db(uuid::Uuid::from_u128(1));

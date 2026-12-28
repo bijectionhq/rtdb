@@ -4,7 +4,7 @@ use std::{path::Path, sync::Arc};
 use bijection_effects::Entropy;
 use futures::future::BoxFuture;
 use keyhome::{FileKms, Kms, MemoryKms};
-use logkeeper_primitives::Key32;
+use bijection_effects::Key32;
 use rtdb_value::error::Result;
 
 use crate::keyrings::custody_error;

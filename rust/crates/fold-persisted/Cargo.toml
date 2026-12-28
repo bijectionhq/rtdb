@@ -78,17 +78,13 @@ sha2.workspace = true
 
 [dev-dependencies]
 rtdb-fold-persisted = { path = ".", features = ["parquet"] }
-logkeeper-proto.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-recovery-proof.workspace = true
-logkeeper-contract.workspace = true
 rtdb-observe.workspace = true
 rtdb-catalog = { workspace = true, features = ["test-support"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
-rtdb-log = { workspace = true, features = ["test-fixtures"] }
 rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
-logkeeper-testkit.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

@@ -92,7 +92,7 @@ impl Objects for ChangingRegisters {
 /// database holds comes from its own log.
 #[derive(Default)]
 pub(super) struct NamedCommits {
-    commits: std::sync::Mutex<Vec<logkeeper_proto::CommittedSeal>>,
+    commits: std::sync::Mutex<Vec<rtdb_log::CommitHint>>,
     /// The commits up to this one are gone.
     trimmed: std::sync::atomic::AtomicU64,
     pub(super) reads: std::sync::atomic::AtomicUsize,
@@ -100,9 +100,9 @@ pub(super) struct NamedCommits {
 }
 
 impl NamedCommits {
-    pub(super) fn name(&self, db: Db, segment: logkeeper_contract::SegmentId, end: u64) {
-        self.commits.lock().unwrap().push(logkeeper_proto::CommittedSeal {
-            log: log_address::log_id(db.0), segment, end_lsn: logkeeper_contract::Lsn(end), seal_digest: [0; 32],
+    pub(super) fn name(&self, db: Db, end: u64) {
+        self.commits.lock().unwrap().push(rtdb_log::CommitHint {
+            database: db.0.into(), through: rtdb_storage_encoding::coord::Lsn(end),
         });
     }
 
@@ -117,12 +117,12 @@ impl NamedCommits {
 #[async_trait::async_trait]
 impl rtdb_pool_feed::CommitSource for NamedCommits {
     async fn keepers(&self) -> Result<rtdb_pool_feed::KeeperRoster> {
-        Ok(rtdb_pool_feed::KeeperRoster { keepers: vec![logkeeper_contract::KeeperId(1)], complete: true })
+        Ok(rtdb_pool_feed::KeeperRoster { keepers: vec![rtdb_log::SourceId(1)], complete: true })
     }
 
     async fn read_commits(
-        &self, _keeper: logkeeper_contract::KeeperId, since: u64, max: u32,
-    ) -> logkeeper_proto::ReadResult<logkeeper_proto::CommitPage> {
+        &self, source: rtdb_log::SourceId, since: u64, max: u32,
+    ) -> std::result::Result<rtdb_log::CommitPage, rtdb_log::StorageRefusal> {
         use std::sync::atomic::Ordering;
 
         self.reads.fetch_add(1, Ordering::Relaxed);
@@ -130,8 +130,9 @@ impl rtdb_pool_feed::CommitSource for NamedCommits {
         let trimmed = self.trimmed.load(Ordering::Relaxed);
         let from = if since < trimmed || since > commits.len() as u64 { trimmed } else { since };
         let told: Vec<_> = commits.iter().skip(from as usize).take(max as usize).cloned().collect();
-        Ok(logkeeper_proto::CommitPage {
-            store: logkeeper_contract::StoreIncarnation(1), from_wal_seq: from, next_wal_seq: from + told.len() as u64, commits: told,
+        let cursor = |sequence| rtdb_log::FeedCursor { source, store: rtdb_log::StoreId(1), sequence };
+        Ok(rtdb_log::CommitPage {
+            from: cursor(from), next: cursor(from + told.len() as u64), hints: told,
         })
     }
 
@@ -146,9 +147,12 @@ impl rtdb_pool_feed::CommitSource for NamedCommits {
     }
 
     async fn observe(
-        &self, db: Uuid, feed_key: Bytes, _claim: Option<(logkeeper_contract::SegmentId, logkeeper_contract::Lsn)>,
+        &self, db: Uuid, feed_key: Bytes, hint: Option<rtdb_storage_encoding::coord::Lsn>,
     ) -> Result<Option<rtdb_pool_feed::FeedChange>> {
-        rtdb_cell_registers::feed_standing::read_feed_change(&self.pool().0.of(&Pool::new("pool")).await?.database(db), feed_key).await
+        let scoped = self.pool().0.of(&Pool::new("pool")).await?;
+        rtdb_cell_registers::feed_standing::read_feed_change(
+            &self.pool().1, scoped.log.as_ref(), scoped.scope.db(db), feed_key, hint,
+        ).await
     }
 }
 

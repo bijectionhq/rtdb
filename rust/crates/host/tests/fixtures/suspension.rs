@@ -20,7 +20,7 @@ pub async fn successor(cell: &HostedCell, database: Uuid, node: u8, retired_thro
 /// Node `node`'s writer of `database`, seated suspended at writer epoch 1 behind a fence at log position `fence`.
 pub async fn suspended(cell: &HostedCell, database: Uuid, node: u8, fence: u64) -> WriterHandle {
     let admission = WriterAdmission::Suspended {
-        scope: rtdb_log::ScopeRef { database_id: Db(database), writer_epoch: 1 },
+        scope: rtdb_store::register::ScopeRef { database_id: Db(database), writer_epoch: 1 },
         fence: Some(SuspensionFence { at: Lsn(fence), version: Version(fence), time_micros: None }),
         retired_through: 0,
     };

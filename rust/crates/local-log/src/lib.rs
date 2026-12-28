@@ -1,71 +1,36 @@
-//! Where one database of a process keeps itself: its directory, its log, its images and its session.
-//!
-//! [`Directory`] and `Simulation` give a passive writer the ports [`CreateLog`] and [`OpenLog`] over
-//! Logkeeper's local log. This crate knows no table, no judge and no authority: `rtdb-embedded` composes it with the typed writer.
+//! Bind one local backend to the same scoped adapter used by hosted databases.
+//! The caller owns the session, replay position, claims and image lifecycle.
 #![forbid(unsafe_code)]
-#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
-#![cfg_attr(
-    not(test),
-    deny(
-        clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo,
-        clippy::unimplemented
-    )
-)]
+
+use std::{io, path::PathBuf};
 
 mod client;
-mod images;
-pub mod log;
-mod record;
+mod payload;
 #[cfg(feature = "sim")]
-mod simulation;
-pub mod site;
+mod disk;
 
-use std::{io, path::{Path, PathBuf}};
-
-pub use client::{Client, ClockReading, Stopwatch};
+pub use client::{Client, ClockReading, Opening, Stopwatch};
+pub use payload::{PayloadId, SealedPayload};
 #[cfg(feature = "sim")]
-pub use logkeeper_local::{DiskFaults, FaultDisk, SimDisk};
-pub use logkeeper_local::InstallationId;
-use rtdb_frame_evidence::decision_log::{CreateLog, DecisionLog, OpenLog, ReplayLog, Tip};
+pub use disk::{DiskFaults, LogDisk};
 #[cfg(feature = "sim")]
-pub use simulation::{Idle, Simulation};
-pub use site::AlreadyOpen;
+pub type Idle = std::sync::Arc<dyn Fn() + Send + Sync>;
 
-/// A directory that one log owns.
-#[derive(Clone)]
-pub struct Directory {
-    path: PathBuf,
-    effects: rtdb_effects::Effects,
+pub enum Medium {
+    Directory(PathBuf),
+    #[cfg(feature = "sim")]
+    Memory(std::sync::Arc<LogDisk>, Option<Idle>),
 }
 
-impl Directory {
-    pub fn new(path: impl AsRef<Path>, effects: rtdb_effects::Effects) -> Self {
-        Self { path: path.as_ref().to_owned(), effects }
-    }
+/// An installation is the scope of all decisions in its directory.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InstallationId(logkeeper::ScopeId);
 
-    /// False for an empty site or an interrupted creation. Only the same storage kind can restart it.
-    /// A published or unrecognized directory is occupied, even when it cannot be opened.
-    pub fn present(&self) -> io::Result<bool> { site::present(self.path()) }
-
-    pub(crate) fn path(&self) -> &Path { &self.path }
+impl InstallationId {
+    pub fn new(name: impl Into<String>) -> Option<Self> { logkeeper::ScopeId::new(name).map(Self) }
 }
-
 /// The installation that a database belongs to unless its host names one.
 pub fn own_installation(id: &[u8; 16]) -> io::Result<InstallationId> {
     let name: String = id.iter().map(|byte| format!("{byte:02x}")).collect();
     InstallationId::new(format!("rtdb-{name}")).ok_or_else(|| io::ErrorKind::InvalidInput.into())
-}
-
-impl CreateLog for Directory {
-    fn create(self, id: [u8; 16], key: [u8; 32], tip: Tip, image: &[u8]) -> io::Result<Box<dyn DecisionLog>> {
-        let site = site::create(self.path())?;
-        Ok(Box::new(log::create(site, id, &key, own_installation(&id)?, self.effects, tip, image)?.log))
-    }
-}
-
-impl OpenLog for Directory {
-    fn open(self, id: [u8; 16], key: [u8; 32]) -> io::Result<impl ReplayLog> {
-        let site = site::open(self.path())?;
-        log::open(site, id, &key, own_installation(&id)?, self.effects)
-    }
 }

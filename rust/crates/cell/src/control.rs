@@ -62,11 +62,12 @@ use crate::peer::{self, Answer, CANDIDATES, Dialer, Handler};
 use rtdb_cell_membership::pool_envelope::{PlacementCapacity, placement_pool};
 use rtdb_cell_registers::pool_class::PoolClass;
 use rtdb_cell_registers::standing::ReceiptKey;
+use rtdb_store::register::ScopeRef;
 use rtdb_cell_registers::records::{
     ControlRecords, DropOrigin, EndEvidence, FounderRaise, HistoryPolicy,
     JournalReply, JournalRequest, LifecycleOutcome, NamedRecord, Provisioned, QuarantineBound, QuarantineRecord, QuarantineStatus,
     ReceiptBirth, RetryId, RouteAppender, RouteAppends,
-    ScopeRef, ServingScope, unknown_birth,
+    ServingScope, unknown_birth,
 };
 use crate::maintenance::{due_queue::{DueKind, DueMarker}, due_store::DueStore};
 use rtdb_cell_registers::registers::Registers;

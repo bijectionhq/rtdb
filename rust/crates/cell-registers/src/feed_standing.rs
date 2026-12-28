@@ -1,13 +1,16 @@
 //! The lifecycle view shared by head reads and keeper subscriptions.
 
-use crate::standing::{Service, Standing};
+use crate::{records::ControlRecords, standing::{Service, Standing, TerminalDecision}};
+use rtdb_domain::placement::DbRef;
+use rtdb_log::{RtdbLog, State, StorageRefusal};
+use rtdb_pool_feed::{FeedChange, HeadEnd, classify_head};
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
+use rtdb_store::register::{Cell, Db};
 use rtdb_pool_feed::FeedStanding;
 use rtdb_value::error::{Anomaly, Result};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod feed_standing_w49_step;
 
 fn standing_feed_input(standing: &Standing) -> step::StandingFeedInput {
     match standing {
@@ -21,16 +24,23 @@ fn standing_feed_input(standing: &Standing) -> step::StandingFeedInput {
     }
 }
 
-/// Opens the control section of a head without an End and supplies the lifecycle state the pool feed needs. How a database
-/// ended comes from the End of its head alone ([`rtdb_log::ended::feed_end`]).
-pub fn decode_feed_standing(bytes: &[u8]) -> Result<FeedStanding> {
-    let input = standing_feed_input(&Standing::decode(bytes)?);
-    let Some(tag) = step::feed_standing_kind(input) else {
-        return Err(Anomaly::from_code(
-            crate::errors::STANDING_STEP, "A head without an End states that its database ended",
-        ));
-    };
-    Ok(match tag {
+fn disagreement() -> Anomaly {
+    Anomaly::from_code(crate::errors::STANDING_STEP, "The database standing does not cover this log position")
+}
+
+fn project(standing: &Standing, through: Lsn) -> Result<FeedStanding> {
+    if let Standing::Ended(terminal) = standing {
+        let (position, end) = match terminal {
+            TerminalDecision::Dropped { end_position } => (*end_position, HeadEnd::Dropped),
+            TerminalDecision::Sealed { successor, capture_digest, end_position, .. } => (*end_position,
+                HeadEnd::Decided { successor: DatabaseId(successor.into_bytes()), capture_digest: *capture_digest }),
+            TerminalDecision::Lost { successor, end_position } => (*end_position,
+                HeadEnd::Lost { successor: Some(DatabaseId(successor.into_bytes())) }),
+        };
+        if position != through.0 { return Err(disagreement()); }
+        return Ok(FeedStanding::Ended(end));
+    }
+    Ok(match step::feed_standing_kind(standing_feed_input(standing)).ok_or_else(disagreement)? {
         step::FeedStandingTag::Quarantined => FeedStanding::Quarantined,
         step::FeedStandingTag::Serving => FeedStanding::Serving,
         step::FeedStandingTag::Suspended => FeedStanding::Suspended,
@@ -38,54 +48,34 @@ pub fn decode_feed_standing(bytes: &[u8]) -> Result<FeedStanding> {
     })
 }
 
-use std::sync::Arc;
-use rtdb_log::{DatabaseLog, head_annex::{HeadAnnex, ControlKind}, log_error as keeper_refusal, refusal::is_retired_unborn, physical::{Head, Cause, Versioned}};
-use rtdb_pool_feed::FeedChange;
-use rtdb_log::scoped_head::HeadObservation;
-
-fn feed_head_standing(head: &Versioned<Head>, annex: &HeadAnnex) -> Result<FeedStanding> {
-    match &head.value {
-        Head::Ended { .. } => rtdb_log::ended::feed_end(head)?
-            .map(FeedStanding::Ended)
-            .ok_or_else(|| keeper_refusal(Cause::Corrupted)),
-        Head::Open { .. } | Head::Sealed { .. } =>
-            decode_feed_standing(&annex.control_body(ControlKind::Standing).map_err(keeper_refusal)?),
-    }
-}
-
-async fn observe_feed_head(log: &DatabaseLog) -> Result<Option<HeadObservation>> {
-    match log.observe_head().await {
-        Ok(observed) => Ok(log.holds_pool(&observed.head).then_some(observed)),
-        Err(error) if feed_standing_w49_step::absent(matches!(error, Cause::NotFound), is_retired_unborn(&error)) =>
-            Ok(None),
-        Err(error) => Err(keeper_refusal(error)),
-    }
-}
-
-/// What a pool feed tells of the database of `log`, born under `feed_key`: its head, read from its register, and the last
-/// batch that a quorum of its open segment's keepers holds committed. `None` when the pool of `log` no longer holds it.
-pub async fn read_feed_change(log: &DatabaseLog, feed_key: bytes::Bytes) -> Result<Option<FeedChange>> {
-    let Some(observed) = observe_feed_head(log).await? else { return Ok(None) };
-    let head = &observed.head;
-    let seal = match &head.value {
-        Head::Open { genesis, .. } =>
-            log.latest_seal_from(&observed).await.map_err(keeper_refusal)?.map(|seal| (Arc::new(genesis.clone()), seal)),
-        Head::Sealed { .. } | Head::Ended { .. } => None,
+/// Bracket the fresh log sample with the same standing revision.
+/// A commit hint only names work. It never authenticates the resulting position.
+pub async fn read_feed_change(
+    records: &ControlRecords, log: &dyn RtdbLog, db: DbRef, feed_key: bytes::Bytes, hint: Option<Lsn>,
+) -> Result<Option<FeedChange>> {
+    let cell = Cell::new(db.cell.as_str());
+    let id = DatabaseId(db.db.into_bytes());
+    let observed = records.read_standing(&cell, Db(db.db)).await?.ok_or_else(disagreement)?;
+    let Some(state) = log.state(id).await.map_err(StorageRefusal::anomaly)? else { return Ok(None) };
+    let through = match &state {
+        State::Writing(_) => {
+            let at = log.tip(id).await.map_err(StorageRefusal::anomaly)?;
+            if log.state(id).await.map_err(StorageRefusal::anomaly)?.as_ref() != Some(&state) {
+                return Err(StorageRefusal::Changed.anomaly());
+            }
+            at
+        }
+        State::Parked { through, .. } | State::Closed { through } | State::Lost { through } => *through,
     };
-    let annex = HeadAnnex::decode(&head.annex).ok_or_else(|| keeper_refusal(Cause::Corrupted))?;
-    let standing = feed_head_standing(head, &annex)?;
-    // An unreadable birth refuses the read. Left out, a fork would be told as a database that was never forked.
-    let birth = observed.birth(&log.db).map_err(keeper_refusal)?
-        .map(|birth| birth.encode()).transpose()?.map(bytes::Bytes::from);
+    if !matches!(state, State::Lost { .. }) && hint.is_some_and(|at| through < at) {
+        return Err(StorageRefusal::Transient.anomaly());
+    }
+    let current = records.read_standing(&cell, Db(db.db)).await?.ok_or_else(disagreement)?;
+    if observed.tag != current.tag { return Err(StorageRefusal::Changed.anomaly()); }
+    let standing = project(&observed.value.standing()?, through)?;
+    let kind = classify_head(&state, &standing)?;
     Ok(Some(FeedChange {
-        db: log.db.clone(),
-        feed_key,
-        head_version: head.version.0,
-        kind: rtdb_pool_feed::classify_head(&head.value, &annex, &standing)?,
-        head: head.value.clone(),
-        source_id: 0,
-        source_seq: 0,
-        seal,
-        birth,
+        birth: observed.value.birth().map(bytes::Bytes::copy_from_slice),
+        db, feed_key, head_version: observed.value.revision(), state, through, kind, source_id: 0, source_seq: 0,
     }))
 }

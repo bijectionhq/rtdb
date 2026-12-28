@@ -286,7 +286,7 @@ mod tests {
 }, rtdb_log::physical::{
     BatchSeal, KeeperId, LOG_FORMAT, Member, NO_ROOT, NodeId, PositionState, Record as KeeperRecord, Replication, Signer, Zone,
     chain_base, chain_step, plain_root,
-}, logkeeper_primitives::Key32};
+}, bijection_effects::Key32};
         let primary: Arc<dyn bijection_object_store::Bucket> = rtdb_keys::memory::memory_bucket("primary");
         let secondary: Arc<dyn bijection_object_store::Bucket> = rtdb_keys::memory::memory_bucket("secondary");
         let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, secondary, rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects())).await.unwrap();

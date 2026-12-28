@@ -89,7 +89,7 @@ pub const NO_WRITER: Code = Code::new("rtdb/no-writer", Kind::Route(RouteRefusal
 pub const QUOTA_BELOW_UNPUBLISHED: Code = Code::new("rtdb.log/quota-below-unpublished", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RECORD_OPENING: Code = Code::new("rtdb.log/record-opening", Kind::Fault(FaultKind::Internal));
 pub const RECORD_TOO_LARGE: Code = Code::new("rtdb/log-record-too-large", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RecordSize)));
-/// Logkeeper's definite refusals, one code per kind the refusal maps to ([`crate::refusal::log_error`]).
+/// Logkeeper's definite refusals, one code per kind the refusal maps to ([`crate::StorageRefusal::anomaly`]).
 pub const REFUSED_BUSY: Code = Code::new("rtdb.multi/log-refused-busy", Kind::Busy(BusyKind::Busy));
 pub const REFUSED_CONFLICT: Code = Code::new("rtdb.multi/log-refused-conflict", Kind::Conflict(ConflictKind::Conflict));
 pub const REFUSED_FAULT: Code = Code::new("rtdb.multi/log-refused-fault", Kind::Fault(FaultKind::Internal));
@@ -124,5 +124,5 @@ pub const UNWITNESSED: Code = Code::new("rtdb.clock/unwitnessed", Kind::Unavaila
 /// The code of an append a keeper answered as equivocation: an incident, since two processes hold one writer key.
 pub const WRITER_EQUIVOCATED: Code = Code::new("rtdb/writer-equivocated", Kind::Interrupted(InterruptedKind::Equivocated));
 pub const WRITER_FENCED: Code = Code::new("rtdb/writer-fenced", Kind::Conflict(ConflictKind::Fenced));
-pub const NOT_ENDED: Code = public::NOT_ENDED.named(crate::ended::NOT_ENDED);
+pub const NOT_ENDED: Code = public::NOT_ENDED.named("rtdb.multi/not-ended");
 pub const TERMINAL_REGISTER: Code = Code::new("rtdb/terminal-register", Kind::Fault(FaultKind::Internal));

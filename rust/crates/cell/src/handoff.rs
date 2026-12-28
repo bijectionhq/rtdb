@@ -528,7 +528,7 @@ mod tests {
         async fn handle(&self, request: Request, mut channel: rtdb_identity::network_caps::CellChannel) {
             self.0.lock().push(request);
             let _ = write_frame(&mut channel, &Answer::Verdict(Verdict::Accept { scope: rtdb_cell_registers::records::ServingScope {
-                r#ref: rtdb_cell_registers::records::ScopeRef {
+                r#ref: rtdb_store::register::ScopeRef {
                     database_id: rtdb_store::register::Db(uuid::Uuid::nil()), writer_epoch: 8,
                 },
                 pool: rtdb_store::register::Pool::new("p"), cell: rtdb_store::register::Cell::new("c"),

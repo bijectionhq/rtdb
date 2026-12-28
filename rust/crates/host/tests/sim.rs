@@ -340,7 +340,7 @@ fn identical_seed_and_fault_plan_reproduce_identical_decision_traces() {
 
 #[test]
 fn cell_media_decorates_follower_ingress_and_segment_key_ports() {
-    use {logkeeper_contract::{ClusterId, GroupId, HeadVersion, LogId, LogRef, OwnerGroup, ScopeId, SegmentId}, logkeeper_primitives::Key32};
+    use {logkeeper_contract::{ClusterId, GroupId, HeadVersion, LogId, LogRef, OwnerGroup, ScopeId, SegmentId}, bijection_effects::Key32};
 
     let refused_code = Code::new(
         "rtdb.test/seg-key-refused",
@@ -2421,7 +2421,7 @@ fn sim_storage_corrupt_object_bytes_fail_closed() {
 
 #[test]
 fn seeded_dynamic_faults_over_cell_media_replay_identical_trace_and_shrink() {
-    use {logkeeper_contract::{ClusterId, GroupId, HeadVersion, LogId, LogRef, OwnerGroup, ScopeId, SegmentId}, logkeeper_primitives::Key32};
+    use {logkeeper_contract::{ClusterId, GroupId, HeadVersion, LogId, LogRef, OwnerGroup, ScopeId, SegmentId}, bijection_effects::Key32};
 
     let refused = Anomaly::from_code(
         Code::new(

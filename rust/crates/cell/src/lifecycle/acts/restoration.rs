@@ -10,7 +10,8 @@ use rtdb_storage_encoding::coord::{Lsn, Version};
 use rtdb_value::error::{Anomaly, Remedy, Result};
 use super::*;
 use rtdb_fold_persisted::obligations::Disposition;
-use rtdb_cell_registers::records::{LifecycleOutcome, RestoreReceipt, RestoreRefusal, ScopeRef, ServingScope};
+use rtdb_store::register::ScopeRef;
+use rtdb_cell_registers::records::{LifecycleOutcome, RestoreReceipt, RestoreRefusal, ServingScope};
 use super::verbs::{quarantined_during, require_live};
 
 mod restore_run;

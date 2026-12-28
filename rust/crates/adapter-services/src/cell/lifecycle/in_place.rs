@@ -8,7 +8,8 @@
 //! serves as before. It stays suspended only behind an answer that leaves the order open, and a repeat ends that.
 
 use bytes::Bytes;
-use rtdb_cell_registers::records::{Db, RestoreBasis, RestoreStatement, ScopeRef};
+use rtdb_store::register::ScopeRef;
+use rtdb_cell_registers::records::{Db, RestoreBasis, RestoreStatement};
 use rtdb_storage_encoding::coord::TerminalCut;
 use sha2::{Digest, Sha256};
 

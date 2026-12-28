@@ -1,7 +1,7 @@
 //! The pool feed: which databases of a pool changed, and to what.
 //!
 //! [`PoolFeed`] pulls commits from each keeper and reads the heads they name ([`commits`]). [`FeedSubscription`] follows it
-//! for one subscriber, and [`PoolFeedVerifier`] judges what it tells.
+//! for one subscriber, and the scoped reader verifies each reported state.
 
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
@@ -16,23 +16,13 @@ use std::time::Duration;
 use bytes::Bytes;
 use following::{Cancellation, End, FeedAct, FeedNews, Following};
 use futures::{FutureExt, future::BoxFuture};
-use rtdb_log::physical::{
-    AcceptedPage, BatchSeal, DurablePoint, EndCause, Head, Lsn, Predecessor, ReadResult, Cause, SealedCut, SegmentGenesis,
-    SegmentRef, chain_base,
-};
-use rtdb_domain::placement::{DbRef, Scope};
+use rtdb_log::{State, StorageRefusal};
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
+use rtdb_domain::placement::DbRef;
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
-use rtdb_log::{ended::HeadEnd, head_annex::HeadAnnex, log_address};
-use rtdb_log::scoped_head::{HeadObservation, HeadProjection};
-use rtdb_log::segment_continuity::{ContinuityRefusal, SegmentContinuation};
-use rtdb_frame_evidence::writer_evidence::{BatchEnd, VerifiedSeal};
 use rtdb_value::error::{Anomaly, Result, Retry};
 use tokio_util::sync::CancellationToken;
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-mod advance;
-pub use advance::{IncompleteHistory, SealStep};
 pub mod commits;
 pub use commits::{
     COMMIT_POLL_PERIOD, CommitSource, CommitWait, DatabasePage, FeedSelection, KeeperRoster, PoolFeed,
@@ -41,8 +31,6 @@ pub mod position;
 pub use position::{FeedPosition, KeeperCursor, KeeperPoint};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod feed_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod pool_feed_w43_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cursor_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -68,9 +56,14 @@ pub const COMMIT_WAIT: Duration = Duration::from_secs(30);
 /// two of them in a row give no head.
 pub const HEAD_READ_PERIOD: Duration = Duration::from_secs(30);
 
-/// Pure classification of a committed head transition (Pass C §3.3, T28, T31, T32, Amendment 7).
-///
-/// Carries no cause field, no database-deadline `Due` kind, and no `RootsRotated` event
+/// Only a matching terminal cell record may explain a closed database.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HeadEnd {
+    Dropped,
+    Decided { successor: DatabaseId, capture_digest: [u8; 32] },
+    Lost { successor: Option<DatabaseId> },
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FeedChangeKind {
     Hot { writer_epoch: u64 },
@@ -89,62 +82,21 @@ pub enum FeedStanding {
     Suspended,
     Resuming,
     Quarantined,
-    /// How the End of the head says that the database ended ([`rtdb_log::ended::head_end`]). Every ended head comes with it.
     Ended(HeadEnd),
 }
 
-fn head_shape(head: &Head) -> feed_step::HeadShape {
-    match head {
-        Head::Open { .. } => feed_step::HeadShape::Hot,
-        Head::Sealed { .. } => feed_step::HeadShape::Cold,
-        Head::Ended { .. } => feed_step::HeadShape::End,
+pub fn classify_head(state: &State, standing: &FeedStanding) -> Result<FeedChangeKind> {
+    let invalid = || Anomaly::from_code(errors::POOL_FEED_CODEC, "The log and cell register disagree on the database end");
+    match (state, standing) {
+        (State::Closed { .. }, FeedStanding::Ended(end @ (HeadEnd::Dropped | HeadEnd::Decided { .. })))
+        | (State::Lost { .. }, FeedStanding::Ended(end @ HeadEnd::Lost { .. })) => Ok(FeedChangeKind::Ended(end.clone())),
+        (State::Closed { .. } | State::Lost { .. }, _) | (_, FeedStanding::Ended(_)) => Err(invalid()),
+        (_, FeedStanding::Quarantined) => Ok(FeedChangeKind::Quarantined),
+        (_, FeedStanding::Suspended) => Ok(FeedChangeKind::Suspended),
+        (_, FeedStanding::Resuming) => Ok(FeedChangeKind::Resuming),
+        (State::Writing(generation), FeedStanding::Serving) => Ok(FeedChangeKind::Hot { writer_epoch: generation.epoch().0 }),
+        (State::Parked { through, .. }, FeedStanding::Serving) => Ok(FeedChangeKind::Cold { through: through.0 }),
     }
-}
-
-fn standing_tag(standing: &FeedStanding) -> feed_step::StandingTag {
-    match standing {
-        FeedStanding::Serving => feed_step::StandingTag::Serving,
-        FeedStanding::Suspended => feed_step::StandingTag::Suspended,
-        FeedStanding::Resuming => feed_step::StandingTag::Resuming,
-        FeedStanding::Quarantined => feed_step::StandingTag::Quarantined,
-        FeedStanding::Ended(_) => feed_step::StandingTag::Ended,
-    }
-}
-
-fn classify_head_error(head: &Head) -> Anomaly {
-    let detail = match head {
-        Head::Ended { .. } => "An ended head came without how it ended",
-        Head::Open { .. } | Head::Sealed { .. } => "A head without an End came as ended",
-    };
-    Anomaly::from_code(errors::POOL_FEED_CODEC, detail)
-}
-
-fn materialize_change(change: feed_step::ClassifiedChange, head: &Head, standing: &FeedStanding) -> Result<FeedChangeKind> {
-    Ok(match change {
-        feed_step::ClassifiedChange::Ended => match standing {
-            FeedStanding::Ended(end) => FeedChangeKind::Ended(end.clone()),
-            _ => return Err(classify_head_error(head)),
-        },
-        feed_step::ClassifiedChange::Quarantined => FeedChangeKind::Quarantined,
-        feed_step::ClassifiedChange::Suspended => FeedChangeKind::Suspended,
-        feed_step::ClassifiedChange::Resuming => FeedChangeKind::Resuming,
-        feed_step::ClassifiedChange::Hot => FeedChangeKind::Hot { writer_epoch: head.recorded().0 },
-        feed_step::ClassifiedChange::Cold => {
-            FeedChangeKind::Cold { through: head.recorded().0 }
-        }
-    })
-}
-
-/// Pure head classifier (T28): inspects the committed `Head`, `HeadAnnex`, and projected standing. A head and a standing
-/// of which only one says that the database ended are refused, because a subscriber takes a drop for the proof that the data goes.
-pub fn classify_head(
-    head: &Head,
-    annex: &HeadAnnex,
-    standing: &FeedStanding,
-) -> Result<FeedChangeKind> {
-    let change = feed_step::classify_head_step(head_shape(head), standing_tag(standing))
-        .ok_or_else(|| classify_head_error(head))?;
-    materialize_change(change, head, standing)
 }
 
 /// One classified head change delivered in a [`FeedPage`].
@@ -153,13 +105,13 @@ pub struct FeedChange {
     pub db: DbRef,
     pub feed_key: Bytes,
     pub head_version: u64,
-    pub head: Head,
+    pub state: State,
+    pub through: Lsn,
     /// The low half of the id of the keeper that named the commit, and 0 for a head that was read without one.
     pub source_id: u64,
     /// Where the page of that keeper ended in its write-ahead log. Both only help to trace a change.
     pub source_seq: u64,
     pub kind: FeedChangeKind,
-    pub seal: Option<(Arc<SegmentGenesis>, BatchSeal)>,
     pub birth: Option<Bytes>,
 }
 
@@ -185,7 +137,7 @@ pub struct FeedPage {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FeedPollError {
     /// No keeper answered.
-    KeeperRefused(Cause),
+    KeeperRefused(StorageRefusal),
     /// RTDB's own records or a database's head could not be read.
     Unread(Anomaly),
 }
@@ -197,8 +149,7 @@ pub enum FeedEnd {
     NotInScope,
     /// The owner rejected the request as malformed.
     MalformedRequest,
-    /// Storage denied the request definitively.
-    StorageDenied { access: rtdb_log::physical::StorageAccess, object: String },
+    Refused(StorageRefusal),
     /// The keeper's reply failed integrity checks.
     Corrupted,
     /// Bounded backoff exhausted; carries the resumable [`FeedPosition`].
@@ -212,10 +163,10 @@ pub enum FeedEnd {
 impl FeedEnd {
     pub fn into_anomaly(self) -> Anomaly {
         match self {
-            Self::NotInScope => rtdb_log::log_error(Cause::NotInScope),
-            Self::StorageDenied { access, object } => rtdb_log::log_error(Cause::StorageDenied { access, object }),
-            Self::MalformedRequest => rtdb_log::log_error(Cause::Malformed),
-            Self::Corrupted => rtdb_log::log_error(Cause::Corrupted),
+            Self::NotInScope => StorageRefusal::Unauthorized.anomaly(),
+            Self::Refused(reason) => reason.anomaly(),
+            Self::MalformedRequest => StorageRefusal::Invalid.anomaly(),
+            Self::Corrupted => StorageRefusal::IntegrityFault.anomaly(),
             Self::Unavailable { .. } => Anomaly::from_code(errors::UNAVAILABLE, "Pool feed subscription ended after bounded backoff"),
             Self::Unread(error) => error,
             Self::Cancelled => Anomaly::from_code(errors::CANCELLED, "Pool feed subscription cancelled"),
@@ -386,12 +337,10 @@ impl<F> FeedDesk<F> {
         let end = match error {
             FeedPollError::Unread(error) if error.retry() == Retry::Never => FeedEnd::Unread(error),
             FeedPollError::Unread(_) => return FeedNews::Refused,
-            FeedPollError::KeeperRefused(Cause::Malformed) => FeedEnd::MalformedRequest,
-            FeedPollError::KeeperRefused(Cause::NotInScope) => FeedEnd::NotInScope,
-            FeedPollError::KeeperRefused(Cause::Corrupted) => FeedEnd::Corrupted,
-            FeedPollError::KeeperRefused(Cause::StorageDenied { access, object }) => {
-                FeedEnd::StorageDenied { access, object }
-            }
+            FeedPollError::KeeperRefused(StorageRefusal::Invalid) => FeedEnd::MalformedRequest,
+            FeedPollError::KeeperRefused(StorageRefusal::Unauthorized) => FeedEnd::NotInScope,
+            FeedPollError::KeeperRefused(StorageRefusal::IntegrityFault) => FeedEnd::Corrupted,
+            FeedPollError::KeeperRefused(reason @ (StorageRefusal::Gone | StorageRefusal::Unsupported)) => FeedEnd::Refused(reason),
             FeedPollError::KeeperRefused(_) => return FeedNews::Refused,
         };
         self.broken = Some(end);
@@ -399,326 +348,8 @@ impl<F> FeedDesk<F> {
     }
 }
 
-/// Head, genesis, and batch-seal continuity verification over a pool's log, runnable with every
-/// database detached.
-pub struct PoolFeedVerifier {
-    log: rtdb_log::PoolLog,
-}
-
-impl PoolFeedVerifier {
-    pub fn new(log: rtdb_log::PoolLog) -> Self {
-        Self { log }
-    }
-
-    pub fn scope(&self) -> &Scope { &self.log.scope }
-
-    /// Refuses a head that does not verify as `Corrupted`, and one of another replication policy as [`Cause::OtherReplication`].
-    pub fn verify_head(&self, address: &DbRef, observed: &HeadProjection) -> ReadResult<()> {
-        let log = self.log.database(address.db);
-        if !feed_step::head_binding_matches(&log.db == address, observed.head.owner == log_address::group_id(&address.pool)) {
-            return Err(Cause::Corrupted);
-        }
-        match &observed.head.value {
-            Head::Open { segment, writer, genesis } => {
-                if !feed_step::hot_genesis_matches(genesis.log_ref == log_address::log_ref(address), genesis.id() == *segment, genesis.writer == *writer) {
-                    return Err(Cause::Corrupted);
-                }
-                return self.verify_genesis(genesis);
-            }
-            Head::Ended { cause: EndCause::Closed { last: Some(last), .. }, .. } =>
-                rtdb_log::physical::Cause::refuse_other(self.log.verifier.now().replication(), &last.members)?,
-            _ => {}
-        }
-        log.check_head(&observed.head.value).map_err(|refusal| match refusal {
-            Cause::OtherReplication { .. } => refusal,
-            _ => Cause::Corrupted,
-        })
-    }
-
-    /// Refuses a segment that does not verify as `Corrupted`, and one of another replication policy as
-    /// [`Cause::OtherReplication`].
-    pub fn verify_genesis(&self, genesis: &SegmentGenesis) -> ReadResult<()> {
-        rtdb_log::physical::Cause::refuse_other(self.log.verifier.now().replication(), &genesis.members)?;
-        if !feed_step::genesis_scope_valid(
-            genesis.verify_kept(self.log.verifier.as_ref()).is_ok(),
-            genesis.log_ref.cluster == log_address::cluster(&self.log.scope.cell),
-            genesis.log_ref.owner == log_address::group_id(&self.log.scope.pool),
-        ) {
-            return Err(Cause::Corrupted);
-        }
-        Ok(())
-    }
-
-    /// A closing seal over a sealed head keeps the cut and the proof of that head.
-    fn links_sealed_to_closed(cut: &SealedCut, proof: &DurablePoint, next: &Head) -> std::result::Result<(), IncompleteHistory> {
-        if let Head::Ended { cut: ended, cause: EndCause::Closed { proof: ended_proof, last: None, .. } } = next
-            && !feed_step::sealed_end_matches(ended == cut, ended_proof == proof)
-        {
-            return Err(IncompleteHistory);
-        }
-        Ok(())
-    }
-
-    fn links_sealed_to_open(cut: &SealedCut, proof: &DurablePoint, next: &Head) -> std::result::Result<(), IncompleteHistory> {
-        use pool_feed_w43_step::Opening;
-
-        let Head::Open { genesis, .. } = next else { return Ok(()); };
-        let opening = match &genesis.predecessor {
-            Predecessor::Empty { opaque_root_digest } => Opening::Birth(feed_step::birth_predecessor_matches(
-                matches!(proof, DurablePoint::Empty), *opaque_root_digest == cut.opaque_root_digest,
-            )),
-            Predecessor::Checkpoint(checkpoint) =>
-                Opening::Checkpoint(proof.checkpoint().map(|held| held == checkpoint.as_ref())),
-            Predecessor::Segment { .. } => Opening::Segment,
-        };
-        if pool_feed_w43_step::links(opening) { Ok(()) } else { Err(IncompleteHistory) }
-    }
-
-    fn links_hot_head(
-        &self, previous: &SegmentGenesis, last: Option<VerifiedSeal>, next: &Head,
-    ) -> std::result::Result<bool, IncompleteHistory> {
-        let held = last.as_ref().filter(|seal| seal.end().segment == previous.id()).map(VerifiedSeal::seal);
-        let point = match next {
-            Head::Open { genesis, .. } if matches!(&genesis.predecessor, Predecessor::Segment { .. }) => {
-                return self.links_roll(previous, held, genesis);
-            }
-            Head::Open { .. } => return Err(IncompleteHistory),
-            Head::Sealed { .. } | Head::Ended { .. } => next.checkpoint()
-                .filter(|cp| cp.genesis().id() == previous.id()).map(|cp| (cp.through, cp.chain)),
-        };
-        match point {
-            Some((through, chain)) => check_hot_point(held, previous, through, chain),
-            None => Ok(true),
-        }
-    }
-
-    fn links_roll(
-        &self, previous: &SegmentGenesis, held: Option<&BatchSeal>, genesis: &SegmentGenesis,
-    ) -> std::result::Result<bool, IncompleteHistory> {
-        match genesis.continuation_of(previous, held, Some(self.log.verifier.as_ref())) {
-            Ok(end) => check_hot_point(held, previous, end.last, end.chain),
-            Err(ContinuityRefusal::HeldBehind) => Ok(false),
-            Err(_) => Err(IncompleteHistory),
-        }
-    }
-
-    pub fn links_head(
-        &self, previous: Option<Head>, last: Option<VerifiedSeal>, next: &Head, is_lost: bool,
-    ) -> std::result::Result<bool, IncompleteHistory> {
-        if is_lost { return Ok(true); }
-        let seal_bound = last.as_ref().map(VerifiedSeal::seal).map(|seal| cursor_step::seal_bound(seal.commit.0, seal.last.0));
-        match &previous {
-            Some(Head::Sealed { cut, proof }) => {
-                Self::links_sealed_to_closed(cut, proof, next)?;
-                Self::links_sealed_to_open(cut, proof, next)?;
-            }
-            Some(Head::Open { genesis, .. }) => {
-                if !self.links_hot_head(genesis, last, next)? {
-                    return Ok(false);
-                }
-            }
-            Some(Head::Ended { .. }) | None => {}
-        }
-        if !cursor_step::covers_bound(next.recorded().0, seal_bound) {
-            return Err(IncompleteHistory);
-        }
-        Ok(true)
-    }
-
-    /// Refuses a seal that does not verify.
-    pub fn verify_seal(&self, genesis: &SegmentGenesis, seal: &BatchSeal) -> ReadResult<VerifiedSeal> {
-        self.verify_genesis(genesis)?;
-        VerifiedSeal::verify(genesis, seal).map_err(|_| Cause::Corrupted)
-    }
-
-    pub async fn check_seal_step(
-        &self,
-        current: Option<Head>,
-        prior: Option<VerifiedSeal>,
-        genesis: &Arc<SegmentGenesis>,
-        seal: &BatchSeal,
-    ) -> ReadResult<SealStep> {
-        let target = self.verify_seal(genesis, seal)?;
-        let segment_id = target.end().segment;
-        if let Some(step) = non_hot_seal_step(&current, segment_id, seal) {
-            return Ok(step);
-        }
-        self.advance_hot_seal(prior, target, segment_id, genesis, seal).await
-    }
-
-    async fn advance_hot_seal(
-        &self,
-        prior: Option<VerifiedSeal>,
-        target: VerifiedSeal,
-        segment_id: rtdb_log::physical::SegmentId,
-        genesis: &Arc<SegmentGenesis>,
-        seal: &BatchSeal,
-    ) -> ReadResult<SealStep> {
-        let end = if let Some(held) = prior.filter(|held| held.end().segment == segment_id) {
-            let step = advance::classify(&held, &target).map_err(|_| Cause::Corrupted)?;
-            if step != SealStep::Wait { return Ok(step); }
-            held.end()
-        } else {
-            match genesis_seal_end(genesis, seal)? {
-                SealInit::Done(step) => return Ok(step),
-                SealInit::Bridge(end) => end,
-            }
-        };
-        self.bridge_seal_gap(end, target, genesis, seal).await
-    }
-
-    async fn bridge_seal_gap(
-        &self,
-        mut end: BatchEnd,
-        target: VerifiedSeal,
-        genesis: &Arc<SegmentGenesis>,
-        seal: &BatchSeal,
-    ) -> ReadResult<SealStep> {
-        let log = self.log.database(log_address::database_id(genesis.log_ref.log));
-        let segment = SegmentRef::new(genesis.as_ref().clone());
-        loop {
-            let page = match log.segments().seals_after(&segment, end.last, segment.genesis.last_allowed, 64).await {
-                Ok(page) if page_step::gives_seals(page.len()) => page,
-                Ok(_) | Err(Cause::NotFound | Cause::Trimmed { .. } | Cause::Punctured | Cause::Lapsed) => return Ok(SealStep::Wait),
-                Err(error) => return Err(error),
-            };
-            end = advance::bridge(end, &target, &page, |candidate| VerifiedSeal::verify(genesis, candidate).is_ok())
-                .ok_or(Cause::Corrupted)?;
-            if end.last == seal.previous_last { return Ok(SealStep::Advance); }
-        }
-    }
-
-    pub async fn current_head(&self, address: &DbRef) -> Result<HeadObservation> {
-        let log = self.log.database(address.db);
-        log.observe_head().await.map_err(rtdb_log::log_error)
-    }
-
-    /// How far a time this node reads can lie from the one a keeper stamps at the same moment, in microseconds.
-    pub fn clock_spread_us(&self) -> i64 {
-        let bounds = self.log.fleet_clock_bounds();
-        position_step::spread_us(bounds.max_behind_us, bounds.max_ahead_us)
-    }
-
-    /// The last batch a keeper quorum holds committed in `genesis`'s segment, `None` when it holds none or was dropped.
-    pub async fn segment_end(&self, genesis: &SegmentGenesis) -> Result<Option<BatchSeal>> {
-        let log = self.log.database(log_address::database_id(genesis.log_ref.log));
-        match log.segments().latest_seal(&SegmentRef::new(genesis.clone())).await {
-            Ok(seal) => Ok(seal),
-            Err(Cause::NotFound | Cause::Punctured | Cause::Lapsed | Cause::Trimmed { .. }) => Ok(None),
-            Err(error) => Err(rtdb_log::log_error(error)),
-        }
-    }
-
-    async fn read_time_window_page(
-        log: &rtdb_log::database_scope::DatabaseLog,
-        segment: &SegmentRef,
-        from: Lsn,
-        count: usize,
-        through: Lsn,
-    ) -> Result<Option<AcceptedPage>> {
-        let page = match log.segments().read(segment, from, count).await {
-            Ok(page) => page,
-            Err(Cause::NotFound | Cause::Punctured | Cause::Lapsed | Cause::Trimmed { .. }) => return Ok(None),
-            Err(error) => return Err(rtdb_log::log_anomaly(error)),
-        };
-        if feed_step::time_at_page_exact(page.from.0, from.0, page.records.len(), count) {
-            return Ok(Some(page));
-        }
-        match log.segments().read(segment, through, 1).await {
-            Ok(page) if position_step::holds_record(page.from.0, through.0, page.records.len()) => Ok(Some(page)),
-            Ok(_) | Err(Cause::NotFound | Cause::Punctured | Cause::Lapsed | Cause::Trimmed { .. }) => Ok(None),
-            Err(error) => Err(rtdb_log::log_anomaly(error)),
-        }
-    }
-
-    fn scan_page_for_batch_time(
-        log: &rtdb_log::database_scope::DatabaseLog,
-        segment: &SegmentRef,
-        page: AcceptedPage,
-    ) -> Result<Option<i64>> {
-        let segment = segment.clone();
-        for (at, _) in page.records.iter().rev() {
-            let frame = rtdb_log::segment_log::commitment::verify_opening(&segment, &page, *at, log.verifier.now().replication())?;
-            if let rtdb_frame_evidence::frame_facts::FrameClock::Batch(time) = log.facts().clock(&frame)? {
-                return Ok(Some(time.0));
-            }
-        }
-        Ok(None)
-    }
-
-    pub async fn time_at(&self, genesis: &SegmentGenesis, before: Lsn, at: Lsn) -> Result<WatchTime> {
-        let log = self.log.database(log_address::database_id(genesis.log_ref.log));
-        let segment = SegmentRef::new(genesis.clone());
-        let floor = position_step::scan_floor(before.0, genesis.predecessor_end().0);
-        let mut through = at;
-        while let Some((from, count)) = feed_step::time_at_window(floor, through.0) {
-            let Some(page) = Self::read_time_window_page(&log, &segment, Lsn(from), count, through).await? else {
-                return Ok(WatchTime::Missing);
-            };
-            through = Lsn(page_step::window_below(page.from.0));
-            if let Some(time) = Self::scan_page_for_batch_time(&log, &segment, page)? {
-                return Ok(WatchTime::Batch(time));
-            }
-        }
-        Ok(if position_step::read_whole_span(before.0, floor) { WatchTime::NoBatch } else { WatchTime::Missing })
-    }
-}
-
-fn check_hot_point(
-    held: Option<&BatchSeal>,
-    previous: &SegmentGenesis,
-    through: Lsn,
-    chain: [u8; 32],
-) -> std::result::Result<bool, IncompleteHistory> {
-    let (last, held_chain) = held.map_or_else(|| (previous.predecessor_end(), chain_base(previous.id())), |seal| (seal.last, seal.chain));
-    page_step::hot_point(last.0, through.0, held_chain == chain).ok_or(IncompleteHistory)
-}
-
-enum SealInit {
-    Done(SealStep),
-    Bridge(BatchEnd),
-}
-
-fn non_hot_seal_step(
-    current: &Option<Head>,
-    segment_id: rtdb_log::physical::SegmentId,
-    seal: &BatchSeal,
-) -> Option<SealStep> {
-    let is_lost_end = matches!(current, Some(Head::Ended { cause: EndCause::Lost { .. }, .. }));
-    let is_hot_here = matches!(current, Some(Head::Open { segment, .. }) if *segment == segment_id);
-    if position_step::still_writes(is_lost_end, is_hot_here) {
-        return None;
-    }
-    let recorded_ge = cursor_step::recorded_seal(current.as_ref().map(|head| head.recorded().0), seal.last.0);
-    Some(if feed_step::non_hot_seal_is_duplicate(is_lost_end, recorded_ge) {
-        SealStep::Duplicate
-    } else {
-        SealStep::Wait
-    })
-}
-
-fn genesis_seal_end(
-    genesis: &Arc<SegmentGenesis>,
-    seal: &BatchSeal,
-) -> ReadResult<SealInit> {
-    let initial = BatchEnd::genesis(genesis);
-    match position_step::first_seal(seal.previous_last.0, initial.last.0, seal.previous == initial.chain) {
-        position_step::FirstSeal::Follows => Ok(SealInit::Done(SealStep::Advance)),
-        position_step::FirstSeal::Gap => Ok(SealInit::Bridge(initial)),
-        position_step::FirstSeal::Conflicts => Err(Cause::Corrupted),
-    }
-}
-
-pub enum WatchTime {
-    Batch(i64),
-    NoBatch,
-    Missing,
-}
-
 #[cfg(test)]
 mod tests {
-    use rtdb_log::physical::{EMPTY_CHAIN, Lsn};
-
     use super::*;
 
     #[test]
@@ -742,33 +373,14 @@ mod tests {
         assert_eq!(page_step::hot_point(5, 4, true), None);
     }
 
-    fn cut_at(through: u64) -> SealedCut { SealedCut { through: Lsn(through), chain: EMPTY_CHAIN, opaque_root_digest: [1; 32] } }
-
-    fn sealed_at(through: u64) -> Head { Head::Sealed { cut: cut_at(through), proof: DurablePoint::Empty } }
-
-    fn closed_at(cut: SealedCut, memo: Bytes) -> Head {
-        Head::Ended { cut, cause: EndCause::Closed { proof: DurablePoint::Empty, last: None, held: None, memo } }
-    }
-
     #[test]
-    fn a_closing_of_a_sealed_head_keeps_its_cut() {
-        let links = |next: &Head| PoolFeedVerifier::links_sealed_to_closed(&cut_at(5), &DurablePoint::Empty, next).is_ok();
-        assert!(links(&closed_at(cut_at(5), Bytes::from_static(b"memo"))));
-        assert!(!links(&closed_at(cut_at(6), Bytes::new())));
-        assert!(!links(&closed_at(SealedCut { opaque_root_digest: [2; 32], ..cut_at(5) }, Bytes::new())));
-    }
-
-    #[test]
-    fn an_ended_head_is_never_classified_without_how_it_ended() {
-        for memo in [Bytes::new(), Bytes::from_static(b"memo")] {
-            let head = closed_at(cut_at(5), memo);
-            assert!(classify_head(&head, &HeadAnnex::default(), &FeedStanding::Serving, None).is_err());
-            for end in [HeadEnd::Dropped, HeadEnd::Lost { successor: None }] {
-                assert_eq!(
-                    classify_head(&head, &HeadAnnex::default(), &FeedStanding::Ended(end.clone()), None).unwrap(),
-                    FeedChangeKind::Ended(end),
-                );
-            }
-        }
+    fn only_a_declared_loss_can_be_told_as_a_loss() {
+        let lost = FeedStanding::Ended(HeadEnd::Lost { successor: None });
+        let closed = State::Closed { through: Lsn(3) };
+        let loss = State::Lost { through: Lsn(3) };
+        assert!(classify_head(&closed, &lost).is_err());
+        assert!(classify_head(&loss, &FeedStanding::Serving).is_err());
+        assert!(classify_head(&loss, &FeedStanding::Ended(HeadEnd::Dropped)).is_err());
+        assert_eq!(classify_head(&loss, &lost).unwrap(), FeedChangeKind::Ended(HeadEnd::Lost { successor: None }));
     }
 }

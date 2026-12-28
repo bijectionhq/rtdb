@@ -7,7 +7,8 @@ use std::collections::BTreeSet;
 
 use rtdb_log::physical::Lsn;
 use prost::Message;
-use rtdb_cell_registers::records::{Db, ScopeRef};
+use rtdb_store::register::ScopeRef;
+use rtdb_cell_registers::records::{Db};
 use rtdb_frame_evidence::frame_facts::FrameFacts;
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_storage_encoding::coord::{TerminalCut, Version};

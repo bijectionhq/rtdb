@@ -11,11 +11,10 @@ description = "RTDB deployment assembly: the configuration document, the real pr
 verify = true
 
 [features]
-verus = ["rtdb-identity-records/verus", "logkeeper-pki/verus", "bijection-object-store/verus",
+verus = ["rtdb-identity-records/verus", "bijection-object-store/verus",
     "rtdb-cell-custody/verus",
     "rtdb-cell-ingress/verus",
     "rtdb-deploy-config/verus",
-    "logkeeper-contract/verus",
     "bijection-effects/verus",
     "rtdb-adapter-services/verus",
     "rtdb-auth/verus",
@@ -45,7 +44,6 @@ verus = ["rtdb-identity-records/verus", "logkeeper-pki/verus", "bijection-object
 
 [dependencies]
 rtdb-identity-records.workspace = true
-logkeeper-pki.workspace = true
 bijection-object-store = { workspace = true, features = ["s3", "fs", "gcs", "azure"] }
 rtdb-cell-custody.workspace = true
 rtdb-cell-ingress.workspace = true
@@ -68,10 +66,6 @@ aws-sdk-s3.workspace = true
 aws-sdk-sts = { version = "=1.134.0", default-features = false, features = ["rt-tokio"] }
 base64.workspace = true
 bytes.workspace = true
-logkeeper-proto.workspace = true
-logkeeper.workspace = true
-logkeeper-contract.workspace = true
-logkeeper-net.workspace = true
 rtdb-adapter-services.workspace = true
 rtdb-auth.workspace = true
 rtdb-blob = { workspace = true, features = ["s3", "gcs", "azure"] }

@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use {logkeeper_primitives::Key32, bijection_object_store::Bucket, keyhome::{KeyRuntime, Kms, Result}};
+use {bijection_effects::Key32, bijection_object_store::Bucket, keyhome::{KeyRuntime, Kms, Result}};
 use rtdb_domain::names::{CellName, DomainName, PoolName};
 
 use crate::pool_keys::{PoolKeyPurpose, PoolKeys};

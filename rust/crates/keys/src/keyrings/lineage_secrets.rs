@@ -3,7 +3,7 @@
 
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
-use {keyhome::{Change, Error, Held, KeyHome, Kms, PrimaryReader, RecoveryReplica, ReplicaPolicy, Result}, logkeeper_primitives::Key32, crate::keyrings::KeyLeaseTime};
+use {keyhome::{Change, Error, Held, KeyHome, Kms, PrimaryReader, RecoveryReplica, ReplicaPolicy, Result}, bijection_effects::Key32, crate::keyrings::KeyLeaseTime};
 use rtdb_effects::plan::drive;
 use rtdb_domain::erasure_assurance::ErasureAssurance;
 use {rtdb_value::error::Anomaly, rtdb_storage_encoding::ordered_hex::hex_bytes};

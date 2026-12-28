@@ -14,7 +14,6 @@ verify = true
 keeper = ["dep:rtdb-identity"]
 verus = ["bijection-object-store/verus",
     "rtdb-pool-feed/verus",
-    "logkeeper-contract/verus",
     "bijection-effects/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
@@ -34,15 +33,13 @@ verus = ["bijection-object-store/verus",
 ]
 
 [dependencies]
+rtdb-storage-encoding.workspace = true
 bijection-object-store.workspace = true
 rtdb-pool-feed.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true
-logkeeper.workspace = true
-logkeeper-contract.workspace = true
 bijection-effects.workspace = true
-logkeeper-proto.workspace = true
 parking_lot.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
@@ -73,16 +70,13 @@ uuid.workspace = true
 [dev-dependencies]
 rtdb-cell-custody = { path = ".", features = ["keeper"] }
 rtdb-identity-records.workspace = true
-rtdb-storage-encoding.workspace = true
 rtdb-store = { workspace = true, features = ["test-support"] }
-logkeeper-segment-keys.workspace = true
-logkeeper-testkit.workspace = true
 rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-cell-membership = { workspace = true, features = ["test-fixtures"] }
 rtdb-cell-registers = { workspace = true, features = ["test-fixtures"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
-rtdb-log = { workspace = true, features = ["test-fixtures", "sim", "stream"] }
+rtdb-log = { workspace = true, features = ["stream"] }
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
 
