@@ -2811,43 +2811,43 @@ rust/crates/adapter-services/src/protocol/watch.rs	watch_bytes_refusal	shell	ren
 rust/crates/adapter-services/src/protocol/watch.rs	watch_resume_bytes	shell	measures a full Subscribe with prost and passes both field keys, the id and delimiter width to cursor_room
 rust/crates/adapter-services/src/protocol/watch.rs	watch_subscription_refusal	shell	Passes the subscription anomaly to routed_refusal at the subscription site
 rust/crates/adapter-services/src/verbs.rs	admit_interest_form	shell	Projects the owner, event mode, target kind and live id into registers and returns the admitted kind.
-rust/crates/adapter-services/src/verbs.rs	build_submit_reply	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	capabilities	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	check_read_page	shell	Validates the wire page and seal, then passes the bound database and pinned basis comparisons to read_page_basis_matches.
+rust/crates/adapter-services/src/verbs.rs	build_submit_reply	shell	Renders a resolved submission with submit_reply and maps rendering errors through status_after_handoff, or wraps the supplied refusal.
+rust/crates/adapter-services/src/verbs.rs	capabilities	shell	Packs the append envelope, build revisions and release features into the response before caller-specific limits are added.
+rust/crates/adapter-services/src/verbs.rs	check_read_page	shell	Validates the wire page and seal, then passes the identifies result and pinned basis comparisons to read_page_basis_matches.
 rust/crates/adapter-services/src/verbs.rs	check_read_page_seal	shell	validates provenance with fields, projects window presence and cut position into verbs_step, and checks the requested seal kind before page delivery
-rust/crates/adapter-services/src/verbs.rs	check_sealed_restore_meets	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	check_sealed_rows_page	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-services/src/verbs.rs	check_sealed_restore_meets	shell	Maps a failed restore_meets check to a non-applying internal status.
+rust/crates/adapter-services/src/verbs.rs	check_sealed_rows_page	shell	Checks the requested form with sealed_rows_page_admitted before passing the page to directory::sealed_change_page.
 rust/crates/adapter-services/src/verbs.rs	data_features	shell	Reads the feature names from the compiled release manifest once and borrows the cached list
 rust/crates/adapter-services/src/verbs.rs	database_route	shell	Dispatches the entire DecodedRoute including its optional fork reservation and echoes the decoded directory identity.
 rust/crates/adapter-services/src/verbs.rs	drain	shell	Moves the ready prefix of pending invalidations into delivery order and stops at the first witness still awaiting rows.
-rust/crates/adapter-services/src/verbs.rs	drop_database	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-services/src/verbs.rs	drop_database	shell	Decodes the drop, checks the receipt against the decoded database with identifies and renders order refusals through for_order.
 rust/crates/adapter-services/src/verbs.rs	erase_status	shell	Calls status only after database::admit accepts the requested identity and encodes the certificate with its issuer lineage or the refusal.
-rust/crates/adapter-services/src/verbs.rs	feed_position	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-services/src/verbs.rs	feed_position	shell	Decodes the feed position request and renders the directory response through UnaryAnswer::from_unerasable.
 rust/crates/adapter-services/src/verbs.rs	floors_rose	shell	Pairs writer incarnations by identity and sends the database and matched writer positions to floor_position and rose.
 rust/crates/adapter-services/src/verbs.rs	keep	shell	Retains pending invalidations only for ids that the supplied live-interest lookup still finds.
-rust/crates/adapter-services/src/verbs.rs	pool_envelope	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	pool_watch	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	pool_watch_reply	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-services/src/verbs.rs	pool_envelope	shell	Wraps the pool envelope or the refusal rendered for Verb::PoolEnvelope.
+rust/crates/adapter-services/src/verbs.rs	pool_watch	shell	Passes a decoded watch request to the bound heads port and its answer to UnaryAnswer::from_read.
+rust/crates/adapter-services/src/verbs.rs	pool_watch_reply	shell	Wraps a watch page or the refusal rendered for Verb::PoolWatch.
 rust/crates/adapter-services/src/verbs.rs	raise_floor	shell	Calls raise only after database::admit accepts the identity, settles rebound refusals and checks the answer against the original request with raised_floor.
 rust/crates/adapter-services/src/verbs.rs	read	shell	Streams validated pages and refusals, using read_stream_should_stop for strict scans and complete pages.
-rust/crates/adapter-services/src/verbs.rs	read_refusal_with_work	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-services/src/verbs.rs	read_refusal_with_work	shell	Attaches the work reported by the reader to the refusal rendered by for_verb.
 rust/crates/adapter-services/src/verbs.rs	register	shell	Checks the encoded registration with registration_fits, reserves entry_charge and installs the target only after port admission.
 rust/crates/adapter-services/src/verbs.rs	register_selection_target	shell	Decodes the selection and hands indexed admission the last complete cut from indexed_basis.
 rust/crates/adapter-services/src/verbs.rs	register_target	shell	Routes a selection, latest rows, keyed rows or a sealed witness to its admission port and wraps the admitted target.
 rust/crates/adapter-services/src/verbs.rs	reply	shell	projects the one reply of a step
-rust/crates/adapter-services/src/verbs.rs	restore	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	resume	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-services/src/verbs.rs	restore	shell	Routes decode failures and order refusals to their renderers and checks successful replies with lifecycle::restore_done.
+rust/crates/adapter-services/src/verbs.rs	resume	shell	Decodes the request and checks the returned receipt with lifecycle::resumption_receipt before wrapping it.
 rust/crates/adapter-services/src/verbs.rs	retained_floor	shell	Checks footprint rights and the decoded floor reply, then wraps valid history metadata in Cleared::unerasable.
-rust/crates/adapter-services/src/verbs.rs	route_changes	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	route_snapshot	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-services/src/verbs.rs	route_changes	shell	Decodes the route cursor request and wraps the directory outcome or route change refusal with UnaryAnswer::from_unerasable.
+rust/crates/adapter-services/src/verbs.rs	route_snapshot	shell	Decodes the snapshot request and wraps the directory page or snapshot refusal with UnaryAnswer::from_unerasable.
 rust/crates/adapter-services/src/verbs.rs	sealed_feed_next	shell	projects the end of a page into sealed_feed_continues
 rust/crates/adapter-services/src/verbs.rs	sealed_feed_step	shell	Checks each archive response, carries its closure over the feed frame and delegates continuation to sealed_feed_next.
 rust/crates/adapter-services/src/verbs.rs	sealed_page	shell	reads one page through the bound heads and passes it to sealed_feed_step
 rust/crates/adapter-services/src/verbs.rs	sealed_read	shell	Checks the sealed page against its request, delivers it under its release or uses no_archive to decide whether the live refusal stands.
 rust/crates/adapter-services/src/verbs.rs	set_authority	shell	Checks names_authority, reserves entry_charge and uses authority_renewal_admitted to report renewal under the same authority.
 rust/crates/adapter-services/src/verbs.rs	start_read_stream	shell	Admits an explicit database against the route with database::admit before opening the reader.
-rust/crates/adapter-services/src/verbs.rs	submit	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	suspend	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-services/src/verbs.rs	submit	shell	Admits the bound database and order before dispatch, attaches submitted work to refusals and delegates session closure to ends_submit_session.
+rust/crates/adapter-services/src/verbs.rs	suspend	shell	Decodes the request and checks the returned receipt against the scope and retry key with lifecycle::suspension_receipt.
 rust/crates/adapter-services/src/verbs.rs	through	shell	Reads the last observation position in the ordered pending invalidations.
 rust/crates/adapter-services/src/verbs/data.rs	answer_erased	shell	checks database identity with outcome_cut and delegates the proof fields to erased_evidence
 rust/crates/adapter-services/src/verbs/data.rs	applied	shell	checks the cut and fences, projects frame and decision widths to reply_step and verifies the Exact frame with exact_applied_frame

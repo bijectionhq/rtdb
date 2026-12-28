@@ -41,6 +41,7 @@ use crate::protocol::decode::data::{
 };
 use bijection_effects::WallTime;
 use rtdb_storage_encoding::coord::{DatabaseId, Version};
+use rtdb_wire::admission_rule::identifies;
 
 use crate::protocol::{
     APPEND_ENVELOPE, DecodedSubmit, EraseAnswer, Outcome,
@@ -187,7 +188,7 @@ fn check_read_page(
         (cut.clone(), evidence.cloned(), speculative)
     });
     if !verbs_step::read_page_basis_matches(
-        cut.database_id.as_ref() == bound.0,
+        identifies(&cut.database_id, &bound.0),
         admitted.2 == speculative,
         &admitted.0 == cut,
         admitted.1.as_ref() == evidence,
@@ -1153,17 +1154,17 @@ pub async fn drop_database(backend: &BoundLifecycle, request: proto::DropRequest
     use proto::drop_reply::Outcome;
     let verb = Verb::Drop;
     let decoded = DecodedDrop::try_from(request)?;
-    let database = Bytes::copy_from_slice(decoded.scope.database_id.0.as_bytes());
+    let database = decoded.scope.database_id.0;
     let outcome = match backend.drop_database(decoded).await {
         Ok(dropped) => {
-            if dropped.database_id != database {
+            if !identifies(&dropped.database_id, database.as_bytes()) {
                 return Err(internal_status("adapter drop ended another database", lost_effect(verb)));
             }
             Outcome::Dropped(dropped)
         }
         Err(refused) => Outcome::Refusal(proto::Refusal::for_order(verb, refused)),
     };
-    Ok(proto::DropReply { database_id: database, outcome: Some(outcome) })
+    Ok(proto::DropReply { database_id: Bytes::copy_from_slice(database.as_bytes()), outcome: Some(outcome) })
 }
 
 pub async fn restore(backend: &BoundLifecycle, request: proto::RestoreRequest) -> Result<proto::RestoreReply, Status> {

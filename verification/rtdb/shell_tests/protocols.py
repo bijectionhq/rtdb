@@ -730,6 +730,15 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("adapter-controls", law, original, mutants)
 
+    def test_read_and_drop_bind_the_answer_to_the_database(self):
+        for law, original in (
+            ("the read basis includes the complete route identifier",
+             "identifies(&cut.database_id, &bound.0)"),
+            ("drop rejects a receipt for a different database after handoff",
+             "identifies(&dropped.database_id, database.as_bytes())"),
+        ):
+            self.check_rejected_replacements("adapter-controls", law, original, ("true",))
+
     def test_erase_status_binds_the_database_and_decoded_ledger_position(self):
         for law, original, mutants in (
             ("erase status dispatches on the decoded database",

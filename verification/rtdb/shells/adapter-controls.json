@@ -121,6 +121,8 @@
         "rust/crates/adapter-services/src/verbs.rs"
       ],
       "require": {
+        "the read basis includes the complete route identifier": "if !verbs_step::read_page_basis_matches\\(\\s*identifies\\(&cut\\.database_id, &bound\\.0\\),\\s*admitted\\.2 == speculative,\\s*&admitted\\.0 == cut,\\s*admitted\\.1\\.as_ref\\(\\) == evidence,\\s*\\) \\{\\s*return Err\\(internal_status\\(\"adapter read changed its admitted cut or evidence\", RefusalEffect::NotApplied\\)\\);",
+        "drop rejects a receipt for a different database after handoff": "let database = decoded\\.scope\\.database_id\\.0;\\s*let outcome = match backend\\.drop_database\\(decoded\\)\\.await \\{\\s*Ok\\(dropped\\) => \\{\\s*if !identifies\\(&dropped\\.database_id, database\\.as_bytes\\(\\)\\) \\{\\s*return Err\\(internal_status\\(\"adapter drop ended another database\", lost_effect\\(verb\\)\\)\\);\\s*\\}\\s*Outcome::Dropped\\(dropped\\)",
         "a writing port gets only a request that names the bound database": "let answered = match admit\\(bound, \\&request\\.database\\.0\\) \\{\\s+Ok\\(\\(\\)\\) => raise\\(request\\.floor\\)\\.await,\\s+Err\\(reason\\) => Err\\(WriteRefused::settled\\(reason\\)\\),\\s+\\};",
         "a port gets only a request that names the bound database": "let answered = match admit\\(bound, \\&request\\.database\\.0\\) \\{\\s+Ok\\(\\(\\)\\) => status\\(request\\)\\.await,\\s+Err\\(reason\\) => Err\\(reason\\),\\s+\\};"
       }
