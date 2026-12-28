@@ -136,3 +136,62 @@ fn symmetric_difference_survives_a_sub_rounding_sliver_on_one_side() -> Result<(
     }
     Ok(())
 }
+
+#[test]
+fn sphere_polar_buffers_produce_valid_caps_around_both_poles() -> Result<(), GeometryRefusal> {
+    let radius_m = 6_371_000.0;
+    let space = GeometrySpace::wgs84_sphere(radius_m).expect("sphere space");
+    for lat in [90.0, -90.0] {
+        let pole = Geometry::new(Kind::Point, crate::Coords::Point([0.0, lat]), space.clone());
+        let cap = buffer(&pole, 50_000.0, 500.0, &mut GeometryWork::default())?;
+        assert_eq!(cap.kind, Kind::Polygon);
+        assert!(crate::predicates::covered_by(&pole, &cap, &mut GeometryWork::default())?);
+        let expected_area = 2.0 * core::f64::consts::PI * radius_m * radius_m
+            * (1.0 - libm::cos(50_000.0 / radius_m));
+        let measured = area(&cap)?;
+        assert!((measured - expected_area).abs() / expected_area < 0.05, "lat={lat} area={measured}");
+    }
+    Ok(())
+}
+
+#[test]
+fn geographic_buffer_measures_outward_chord_bow_past_quarter_meridian() -> Result<(), GeometryRefusal> {
+    let radius_m = 6_371_000.0;
+    let space = GeometrySpace::wgs84_sphere(radius_m).expect("sphere space");
+    let origin = Geometry::new(Kind::Point, crate::Coords::Point([0.0, 90.0]), space.clone());
+    // 15,000 km exceeds pi*R/2 (~10,007 km), so chords bow outward toward the south pole.
+    let metres = 15_000_000.0;
+    let budget = 50_000.0;
+    let (inner, deviation, _) = crate::offset::buffer(
+        &space,
+        &origin,
+        metres,
+        budget,
+        crate::generator::generator_step::Side::Inner,
+        &mut GeometryWork::default(),
+    )?;
+    assert!(deviation > 0.0 && deviation <= budget, "deviation={deviation}");
+    for ring in inner.polygons().into_iter().flatten() {
+        for pair in ring.windows(2) {
+            let mid = crate::generator::along(&space, (pair[0], pair[1]), 0.5);
+            let d = radius_m * crate::sphere::angle([0.0, 90.0], mid);
+            assert!(d <= metres, "inner chord midpoint {d} exceeded {metres}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn collapsed_buffer_stadium_refuses_precision_loss_not_invalid_geometry() {
+    let radius_m = 6_371_000.0;
+    let sphere = GeometrySpace::wgs84_sphere(radius_m).expect("sphere space");
+    let pole = Geometry::new(Kind::Point, crate::Coords::Point([0.0, 90.0]), sphere);
+    let antipode = buffer(&pole, core::f64::consts::PI * radius_m, 1_000.0, &mut GeometryWork::default())
+        .expect_err("antipodal stadium collapses");
+    assert_eq!(antipode.code, GeometryRefusalCode::SpatialPrecisionLoss);
+
+    let point = Geometry::new(Kind::Point, crate::Coords::Point([10.0, 20.0]), GeometrySpace::wgs84_xy());
+    let tiny = buffer(&point, 1e-12, 1.0, &mut GeometryWork::default())
+        .expect_err("sub-resolution stadium collapses");
+    assert_eq!(tiny.code, GeometryRefusalCode::SpatialPrecisionLoss);
+}

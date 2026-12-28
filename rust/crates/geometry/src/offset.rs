@@ -114,36 +114,63 @@ fn distance(space: &GeometrySpace, x: Pos, piece: (Pos, Pos), work: &mut Geometr
     crate::predicates::space_segment_distance(space, (x, x), piece, f64::INFINITY, work)
 }
 
-/// The least and greatest distance from a closed ring's chords to a piece:
-/// the greatest at the vertices, the least also minimized along each chord.
-fn measure(space: &GeometrySpace, ring: &[Pos], piece: (Pos, Pos), work: &mut GeometryWork) -> Result<(f64, f64), GeometryRefusal> {
+/// Golden-section search along `[0, 1]` for the interior minimum or maximum of `at`.
+fn chord_extremum(
+    mut at: impl FnMut(f64) -> Result<f64, GeometryRefusal>,
+    maximize: bool,
+) -> Result<f64, GeometryRefusal> {
     const R: f64 = 0.618_033_988_749_894_9;
+    let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
+    let (mut x1, mut x2) = (hi - R * (hi - lo), lo + R * (hi - lo));
+    let (mut f1, mut f2) = (at(x1)?, at(x2)?);
+    for _ in 0..36 {
+        let take_left = if maximize {
+            bounds::lies_before(f2, f1)
+        } else {
+            bounds::lies_before(f1, f2)
+        };
+        if take_left {
+            hi = x2;
+            x2 = x1;
+            f2 = f1;
+            x1 = hi - R * (hi - lo);
+            f1 = at(x1)?;
+        } else {
+            lo = x1;
+            x1 = x2;
+            f1 = f2;
+            x2 = lo + R * (hi - lo);
+            f2 = at(x2)?;
+        }
+    }
+    Ok(if maximize { f1.max(f2) } else { f1.min(f2) })
+}
+
+/// The least and greatest distance from a closed ring's chords to a piece:
+/// minimized along every chord, and also maximized on geographic frames where
+/// great-circle chords bow outward past a quarter meridian.
+fn measure(space: &GeometrySpace, ring: &[Pos], piece: (Pos, Pos), work: &mut GeometryWork) -> Result<(f64, f64), GeometryRefusal> {
+    let geographic = space.frame.is_geographic();
     let (mut least, mut most) = (f64::INFINITY, 0.0_f64);
     for pair in ring.windows(2) {
-        work.charge(40)?;
+        work.charge(if geographic { 80 } else { 40 })?;
         let chord = (pair[0], pair[1]);
-        let at = |t: f64, work: &mut GeometryWork| distance(space, crate::generator::along(space, chord, t), piece, work);
-        let ends = (at(0.0, work)?, at(1.0, work)?);
+        let ends = (
+            distance(space, chord.0, piece, work)?,
+            distance(space, chord.1, piece, work)?,
+        );
+        least = least.min(ends.0).min(ends.1);
         most = most.max(ends.0).max(ends.1);
-        let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
-        let (mut x1, mut x2) = (hi - R * (hi - lo), lo + R * (hi - lo));
-        let (mut f1, mut f2) = (at(x1, work)?, at(x2, work)?);
-        for _ in 0..36 {
-            if bounds::lies_before(f1, f2) {
-                hi = x2;
-                x2 = x1;
-                f2 = f1;
-                x1 = hi - R * (hi - lo);
-                f1 = at(x1, work)?;
-            } else {
-                lo = x1;
-                x1 = x2;
-                f1 = f2;
-                x2 = lo + R * (hi - lo);
-                f2 = at(x2, work)?;
-            }
+        least = least.min(chord_extremum(
+            |t| distance(space, crate::generator::along(space, chord, t), piece, work),
+            false,
+        )?);
+        if geographic {
+            most = most.max(chord_extremum(
+                |t| distance(space, crate::generator::along(space, chord, t), piece, work),
+                true,
+            )?);
         }
-        least = least.min(ends.0).min(ends.1).min(f1).min(f2);
     }
     Ok((least, most))
 }
@@ -167,7 +194,17 @@ fn stadium(space: &GeometrySpace, piece: (Pos, Pos), radius: f64, turn: usize, s
         return Err(refused("a buffer leaves the numerical domain"));
     }
     ring.dedup_by(|x, y| overlay::key(&space.frame, *x) == overlay::key(&space.frame, *y));
+    while ring.len() > 1
+        && ring.first().zip(ring.last()).is_some_and(|(first, last)| {
+            overlay::key(&space.frame, *first) == overlay::key(&space.frame, *last)
+        })
+    {
+        ring.pop();
+    }
     ring.extend(ring.first().copied());
+    if ring.len() < 4 {
+        return Err(bound_refusal("a buffer stadium collapses below coordinate resolution"));
+    }
     Ok(ring)
 }
 
@@ -259,7 +296,15 @@ pub(crate) fn buffer(space: &GeometrySpace, of: &Geometry, metres: f64, budget: 
         deviation = deviation.max(off);
         work.allocate(ring.len().saturating_mul(std::mem::size_of::<(Pos, Pos)>()))?;
         created.pieces.extend(ring.windows(2).map(|w| (w[0], w[1])));
-        components.push(overlay::construct(space, json!({ "type": "Polygon", "coordinates": [ring] }), work)?);
+        let stadium = overlay::construct(space, json!({ "type": "Polygon", "coordinates": [ring] }), work)
+            .map_err(|err| {
+                if err.code == GeometryRefusalCode::InvalidGeometry {
+                    bound_refusal("a buffer stadium collapses below coordinate resolution")
+                } else {
+                    err
+                }
+            })?;
+        components.push(stadium);
     }
     for polygon in of.polygons() {
         components.push(overlay::construct(space, json!({ "type": "Polygon", "coordinates": polygon }), work)?);

@@ -42,11 +42,9 @@ pub(crate) fn angle(p: Pos, q: Pos) -> f64 {
 /// The inverse problem: the central angle from p to q in radians and the
 /// forward azimuths at p and at q, in degrees clockwise from north.
 pub(crate) fn inverse(p: Pos, q: Pos) -> (f64, f64, f64) {
-    let (phi1, phi2) = (p[1].to_radians(), q[1].to_radians());
-    let dlon = (q[0] - p[0]).to_radians();
-    let (s1, c1) = (libm::sin(phi1), libm::cos(phi1));
-    let (s2, c2) = (libm::sin(phi2), libm::cos(phi2));
-    let (sd, cd) = (libm::sin(dlon), libm::cos(dlon));
+    let (s1, c1) = crate::geodesy::sincosd(p[1]);
+    let (s2, c2) = crate::geodesy::sincosd(q[1]);
+    let (sd, cd) = crate::geodesy::sincosd(q[0] - p[0]);
     let azi1 = libm::atan2(sd * c2, c1 * s2 - s1 * c2 * cd).to_degrees();
     let azi2 = libm::atan2(sd * c1, -s1 * c2 + c1 * s2 * cd).to_degrees();
     (angle(p, q), azi1, azi2)
@@ -55,22 +53,21 @@ pub(crate) fn inverse(p: Pos, q: Pos) -> (f64, f64, f64) {
 /// The direct problem: the position `sigma` radians from p along the great
 /// circle leaving at `azimuth` degrees, and the forward azimuth there.
 pub(crate) fn direct(p: Pos, azimuth: f64, sigma: f64) -> (Pos, f64) {
-    let (phi1, lon1) = (p[1].to_radians(), p[0].to_radians());
-    let theta = azimuth.to_radians();
-    let (s1, c1) = (libm::sin(phi1), libm::cos(phi1));
+    let (s1, c1) = crate::geodesy::sincosd(p[1]);
+    let (st, ct) = crate::geodesy::sincosd(azimuth);
     let (ss, cs) = (libm::sin(sigma), libm::cos(sigma));
-    let (st, ct) = (libm::sin(theta), libm::cos(theta));
-    let sine = s1 * cs + c1 * ss * ct;
-    let s2 = sphere_step::bounded(sine < -1.0, sine > 1.0, -1.0, sine, 1.0);
-    let phi2 = libm::asin(s2);
-    let lon2 = lon1 + libm::atan2(st * ss * c1, cs - s1 * s2);
+    let y = st * ss;
+    let x = c1 * cs - s1 * ss * ct;
+    let z = s1 * cs + c1 * ss * ct;
+    let lat = libm::atan2(z, libm::hypot(x, y)).to_degrees();
+    let lat = sphere_step::bounded(lat < -90.0, lat > 90.0, -90.0, lat, 90.0);
+    let raw_lon = p[0] + libm::atan2(y, x).to_degrees();
     let azi2 = libm::atan2(st * c1, c1 * cs * ct - s1 * ss).to_degrees();
-    let mut lon = lon2.to_degrees();
-    lon = (lon + 180.0).rem_euclid(360.0) - 180.0;
-    if sphere_step::east_dateline(lon == -180.0, lon2 > 0.0) {
+    let mut lon = (raw_lon + 180.0).rem_euclid(360.0) - 180.0;
+    if sphere_step::east_dateline(lon == -180.0, raw_lon > 0.0) {
         lon = 180.0;
     }
-    ([lon + 0.0, phi2.to_degrees()], azi2)
+    ([lon + 0.0, lat + 0.0], azi2)
 }
 
 /// The angle, in radians, from p to the nearest point of the minor arc ab.

@@ -18848,8 +18848,9 @@ rust/crates/geometry/src/measure.rs	turn	shell	reduces a difference of longitude
 rust/crates/geometry/src/measure.rs	zone_per_radian	shell	takes the zone area of the frame, a sphere or WGS84
 rust/crates/geometry/src/offset.rs	adjust	shell	hands an outer trial to pushed_out and an inner one to pulled_in
 rust/crates/geometry/src/offset.rs	bound_refusal	shell	Constructs the typed geometry refusal
-rust/crates/geometry/src/offset.rs	buffer	shell	valid_distance, unchanged and allows_none admit the buffer, and each piece goes through settle to the dissolve
+rust/crates/geometry/src/offset.rs	buffer	shell	valid_distance, unchanged and allows_none admit the buffer, each piece goes through settle and maps collapsed stadium construction to SpatialPrecisionLoss
 rust/crates/geometry/src/offset.rs	buffer_turn	shell	spans_distance and turn_fits judge the turn and turn_size sizes it
+rust/crates/geometry/src/offset.rs	chord_extremum	shell	golden section over one chord using lies_before to minimize or maximize distance
 rust/crates/geometry/src/offset.rs	deviation	shell	takes the difference on its side, and strays for both sides
 rust/crates/geometry/src/offset.rs	dissolve	shell	reassembles the exposed boundary, and passes_half and rounding_refused judge its rounding
 rust/crates/geometry/src/offset.rs	distance	shell	Dispatches the coordinate frame to its metric primitive
@@ -18859,7 +18860,7 @@ rust/crates/geometry/src/offset.rs	mapped_collection	shell	Dispatches geometry m
 rust/crates/geometry/src/offset.rs	mapped_edge	shell	subdivides one edge: middle_sample, passes_half and next_depth decide each interval
 rust/crates/geometry/src/offset.rs	mapped_lines	shell	Dispatches geometry members to the point or line mapper in input order
 rust/crates/geometry/src/offset.rs	mapped_points	shell	Dispatches geometry members to the point or line mapper in input order
-rust/crates/geometry/src/offset.rs	measure	shell	golden section over each chord: lies_before picks the half, and that 36 rounds find the least is not proved
+rust/crates/geometry/src/offset.rs	measure	shell	golden section over each chord: minimizes distance on every frame and maximizes geographic chords for outward bow
 rust/crates/geometry/src/offset.rs	new	shell	takes the sag, the turn and the margin from chord_sag, buffer_turn and side_margin, and the base by the side
 rust/crates/geometry/src/offset.rs	offset	shell	dispatches the coordinate frame to its direct solution
 rust/crates/geometry/src/offset.rs	parse	shell	reads the three names of a side
@@ -18870,7 +18871,7 @@ rust/crates/geometry/src/offset.rs	positions	shell	Reads coordinate arrays from 
 rust/crates/geometry/src/offset.rs	reexpress	shell	ground_map admits the spaces and exceeds judges the deviation of the walk
 rust/crates/geometry/src/offset.rs	refused	shell	Constructs the typed geometry refusal
 rust/crates/geometry/src/offset.rs	settle	shell	at most eight trials: exceeds, refine, adjust and is_used_up decide each
-rust/crates/geometry/src/offset.rs	stadium	shell	lays out a round or an edge stadium, refuses ordinates that are not finite, and closes the ring
+rust/crates/geometry/src/offset.rs	stadium	shell	lays out a round or an edge stadium, deduplicates adjacent and closing vertices, and refuses SpatialPrecisionLoss when collapsed
 rust/crates/geometry/src/offset.rs	towards	shell	dispatches the coordinate frame to its inverse solution
 rust/crates/geometry/src/offset.rs	walk	shell	dispatches a geometry by its type to its mapper
 rust/crates/geometry/src/operations.rs	admit_space	shell	operations_w29_step::space_refusal decides; told words the refusal
@@ -19200,8 +19201,8 @@ rust/crates/geometry/src/spatial_tree.rs	sort	shell	charges the account what tre
 rust/crates/geometry/src/spatial_tree.rs	take	shell	passes the item or the pair to the caller's visitor
 rust/crates/geometry/src/sphere.rs	angle	shell	binary64 angle of two positions
 rust/crates/geometry/src/sphere.rs	angle_between	shell	binary64 angle of two vectors
-rust/crates/geometry/src/sphere.rs	direct	shell	bounded and east_dateline of the verified sphere_step decide; binary64 trigonometry of the direct problem
-rust/crates/geometry/src/sphere.rs	inverse	shell	binary64 trigonometry of the inverse problem
+rust/crates/geometry/src/sphere.rs	direct	shell	bounded and east_dateline of the verified sphere_step decide; cancellation-free polar trigonometry using sincosd
+rust/crates/geometry/src/sphere.rs	inverse	shell	binary64 trigonometry of the inverse problem using exact degree sincosd
 rust/crates/geometry/src/sphere.rs	norm	shell	binary64 length of a vector
 rust/crates/geometry/src/sphere.rs	point_arc_angle	shell	can_project and between_planes of the verified sphere_step decide; binary64 distance to the arc
 rust/crates/geometry/src/sphere.rs	unit	shell	bounded of the verified sphere_step decides; binary64 trigonometry

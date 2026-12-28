@@ -31,6 +31,9 @@ use "./read.allium" as read
 -- A part that rounds away counts toward that bound, and only loss of the entire nonempty result forces refusal regardless of the bound.
 -- Overlay releases scratch on success and refusal while retaining the caller's accumulated work charges.
 -- A refused overlay or offset propagates its refusal even when another operand has empty support.
+-- Sphere direct and inverse steps use exact degree trigonometry without polar cancellation, so polar buffers remain nondegenerate caps.
+-- Geographic buffer measurement searches both the interior minimum and interior maximum along each chord, bounding outward chord bow past a quarter meridian.
+-- A buffer stadium that collapses below coordinate resolution refuses SpatialPrecisionLoss rather than InvalidGeometry.
 -- Geographic area uses the same edge turns for a polygon and the exposed boundary of a collection.
 -- Between nonpolar endpoints an edge crosses a pole only when its auxiliary directions are exactly coplanar with the polar axis and lie on opposite meridians.
 -- The initial tangent selects the crossed pole.
