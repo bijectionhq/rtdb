@@ -2166,8 +2166,9 @@ entity FollowedRead {
     -- The cap and the marker themselves stand, and a fork judges by the restores of the history that it was born from as well.
     -- A read naming an exact position is answered at exactly that position once the replica has applied it.
     -- Native exact-replica queries enter Session on the resolver's verified database birth and current enrollment before opening a selector or continuation.
-    -- Until the exact replica offers projected History openings, only all-label unrestricted authority may open a native raw selector and receive its cut.
-    -- A narrower reader receives Unsupported(row-visibility) with NotApplied before planning or replica I/O.
+    -- Native exact and minimum-cut queries require unrestricted database scope on every request, including continuations.
+    -- A narrower reader receives Unsupported(row-visibility) with NotApplied before selector validation, token issuance or resumption, planning or replica I/O.
+    -- A page token conveys no read authority, and refusal discloses neither the basis nor its system time.
     -- Bounded admission reads the active head register and durable family closure before waiting for replica apply.
     -- An exact mirror can be reused only when every current masking mark still agrees with its captured ledger prefix.
     -- A mirror captures its applied version, physical log position, lineage masks and matching ledger mark at installation.

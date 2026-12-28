@@ -75631,11 +75631,18 @@
           "replace": "token > 1",
           "defect": "Takes a token of one byte for none."
         },
+        "w19_c04_query_replica_scope": {
+          "function": "rtdb_native_api::grpc::query::query_step::serves_exact_read",
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "pub(super) fn serves_exact_read(unrestricted: bool, fixed: bool, tracks: bool, holds: bool, observes: bool, ranked: bool) -> bool {\n    unrestricted && fixed && !tracks && !holds && !observes && !ranked",
+          "replace": "pub(super) fn serves_exact_read(unrestricted: bool, fixed: bool, tracks: bool, holds: bool, observes: bool, ranked: bool) -> bool {\n    fixed && !tracks && !holds && !observes && !ranked",
+          "defect": "Lets a restricted reader open an exact replica query."
+        },
         "w19_c04_query_serves_exact_read": {
           "function": "rtdb_native_api::grpc::query::query_step::serves_exact_read",
           "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
-          "find": "pub(super) fn serves_exact_read(fixed: bool, tracks: bool, holds: bool, observes: bool, ranked: bool) -> bool {\n    fixed && !tracks && !holds && !observes && !ranked",
-          "replace": "pub(super) fn serves_exact_read(fixed: bool, tracks: bool, holds: bool, observes: bool, ranked: bool) -> bool {\n    fixed && !tracks && !holds && !observes",
+          "find": "pub(super) fn serves_exact_read(unrestricted: bool, fixed: bool, tracks: bool, holds: bool, observes: bool, ranked: bool) -> bool {\n    unrestricted && fixed && !tracks && !holds && !observes && !ranked",
+          "replace": "pub(super) fn serves_exact_read(unrestricted: bool, fixed: bool, tracks: bool, holds: bool, observes: bool, ranked: bool) -> bool {\n    unrestricted && fixed && !tracks && !holds && !observes",
           "defect": "Lets a replica answer a query that asks for a `ranked` proof."
         },
         "w19_c04_query_statement_clock": {

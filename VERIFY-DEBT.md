@@ -12945,3 +12945,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - fix(tests): expose public SQL bindings and shard routing to downstream tests (unverified)
   Compile the default libraries of rtdb-tx-contract and rtdb-cell-ingress and run the rtdb-resolve transaction SQL and returning tests and rtdb-host budgets_and_shards_cover_each_worker.
   The source scan found no remaining test-support gates without a matching crate feature.
+
+- fix(native-api): require database scope before exact replica selection and paging (unverified)
+  Compile rtdb-native-api and run its exact_replica unit tests and the rtdb-host flight exact_replica cases.
+  The unit cases inject Denied at the first post-admission decision because a configured Read grant currently yields Database.
+  Exercise a restricted admission against a real sealed continuation and confirm no token access, replica read or trailer release.
+  Verify the w19_c04_steps and in-place serves_exact_read postcondition and both rank and scope mutations, and review FollowedRead against the RTDB.Read proofs.

@@ -392,8 +392,8 @@ impl NativeService {
         checks: RankChecks,
         replica: ExactReplicaAttachment,
     ) -> Result<OpenedQuery, AttemptError> {
-        let reader_scope = self.admit_exact_replica(call, &replica)?.reader_scope().clone();
-        let selection = replica_selection(&request, checks)?;
+        let reader_scope = *self.admit_exact_replica(call, &replica)?.reader_scope();
+        let selection = replica_selection(reader_scope, &request, checks)?;
         let request_hash = fingerprint(&request);
         let (limit, after) = page_window(request.page.as_ref())?;
         let authority = request.page.is_some().then(|| replica.read.read_tokens());
@@ -669,10 +669,17 @@ fn stated_selection(request: &rtdb_adapter_api::v1::QueryRequest) -> Result<Opti
     Ok(selection)
 }
 
-/// What a query selects on an exact replica. Refused where it asks for more than a read at a stated basis.
-fn replica_selection(request: &rtdb_adapter_api::v1::QueryRequest, checks: RankChecks) -> Result<Option<&Selector>, Status> {
+/// Check visibility before opening a selector or consulting the replica's page token authority.
+fn replica_selection(
+    reader_scope: ScopeFilter, request: &proto::QueryRequest, checks: RankChecks,
+) -> Result<Option<&Selector>, Status> {
+    let unrestricted = reader_scope == ScopeFilter::Database;
+    if !unrestricted {
+        return Err(status::unsupported(rtdb_trust::principal::ROW_VISIBILITY));
+    }
     let selection = stated_selection(request)?;
     if !query_step::serves_exact_read(
+        unrestricted,
         matches!(selection, Some(Selector::At(_) | Selector::MinCut(_))),
         request.track, request.scoped_hold.is_some(), request.observe_applied_position,
         query_w29_step::asks_rank_proof(checks.clear_input, checks.artefacts),
@@ -771,6 +778,36 @@ mod tests {
                 assert_eq!(stated_selection(&request).is_ok(), positioned && bytes == 16);
             }
         }
+    }
+
+    #[test]
+    fn exact_replica_refuses_denied_readers_before_disclosing_progress_or_resuming_pages() {
+        let checks = RankChecks { clear_input: false, artefacts: false };
+        for selector in [Selector::At(42), Selector::MinCut(42)] {
+            let mut request = proto::QueryRequest {
+                identity: Some(Identity::DatabaseId(vec![7; 16].into())),
+                selector: Some(selector),
+                queries: vec![proto::tables::Query::statement("SELECT 1")],
+                ..Default::default()
+            };
+            let hash = fingerprint(&request);
+            for page in [None, Some(proto::Page { limit: 1, after: vec![] }), Some(proto::Page { limit: 1, after: vec![3] })] {
+                request.page = page;
+                assert_eq!(fingerprint(&request), hash);
+                assert!(replica_selection(ScopeFilter::Database, &request, checks).is_ok());
+                let refused = replica_selection(ScopeFilter::Denied, &request, checks).unwrap_err();
+                assert_eq!(refused.code(), tonic::Code::Unimplemented);
+                let error = rtdb_wire::grpc::decode_status_anomaly(&refused).unwrap();
+                assert_eq!(error.context.get("feature").and_then(|v| v.as_str()), Some(rtdb_trust::principal::ROW_VISIBILITY));
+                assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
+            }
+        }
+    }
+
+    #[test]
+    fn exact_replica_requires_database_scope_even_for_a_fixed_untracked_read() {
+        assert!(!query_step::serves_exact_read(false, true, false, false, false, false));
+        assert!(query_step::serves_exact_read(true, true, false, false, false, false));
     }
 
     #[test]

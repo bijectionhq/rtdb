@@ -80,12 +80,12 @@ pub(super) fn is_single_row(rows: usize) -> bool {
     rows == 1
 }
 
-/// Whether an exact replica may answer: the query fixes its basis, holds and tracks nothing, and asks for no `ranked` proof.
+/// Only an unrestricted reader may ask a replica for a fixed read without tracking, holds, progress or rank proofs.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (fixed && !tracks && !holds && !observes && !ranked),
+    ensures out <==> (unrestricted && fixed && !tracks && !holds && !observes && !ranked),
 ))]
-pub(super) fn serves_exact_read(fixed: bool, tracks: bool, holds: bool, observes: bool, ranked: bool) -> bool {
-    fixed && !tracks && !holds && !observes && !ranked
+pub(super) fn serves_exact_read(unrestricted: bool, fixed: bool, tracks: bool, holds: bool, observes: bool, ranked: bool) -> bool {
+    unrestricted && fixed && !tracks && !holds && !observes && !ranked
 }
 
 /// Whether a query that needs a clear rank input is refused: it has to track an exact read of every row.
