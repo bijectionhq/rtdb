@@ -35360,7 +35360,7 @@ rust/crates/typed-engine/src/interest.rs	rows	shell	reads the rows of one select
 rust/crates/typed-engine/src/judge.rs	absence_conflict	shell	Uses registry_at and reads to select the predicate and forwards its commit-time visibility question.
 rust/crates/typed-engine/src/judge.rs	accepts_column_label	shell	Projects binary type and retained total facts into column_label_admitted.
 rust/crates/typed-engine/src/judge.rs	activation_bounds	shell	Requires complete projection coverage and whole seeds before installing each bound generation.
-rust/crates/typed-engine/src/judge.rs	adds	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed-engine/src/judge.rs	adds	shell	Merges the erased versions and units for a row and reports whether either set grew.
 rust/crates/typed-engine/src/judge.rs	admit_removal	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	admits_tuple	shell	looks up each declared column and passes scope_value_admitted results and both widths to unique_tuple_admitted
 rust/crates/typed-engine/src/judge.rs	any_visible	shell	thin judge shell over verified decision_step and judge submodules
@@ -35368,7 +35368,7 @@ rust/crates/typed-engine/src/judge.rs	append	shell	thin judge shell over verifie
 rust/crates/typed-engine/src/judge.rs	assigned_position	shell	Projects head and grant positions through next_position and regresses_position, mapping either failure to unavailable evidence.
 rust/crates/typed-engine/src/judge.rs	at_log_position	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	builds	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	carrying	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed-engine/src/judge.rs	carrying	shell	Indexes predecessor versions by unit and collects matching positions in a sorted set so each version is visited once.
 rust/crates/typed-engine/src/judge.rs	changed_by_tuple	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	check_definition_label	shell	Checks the series label and sends non-key columns to accepts_column_label.
 rust/crates/typed-engine/src/judge.rs	check_guard	shell	Loads the definition and invokes guard_table_admitted, predicate validation and the written-key visibility check.

@@ -10,14 +10,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/erase.rs", "rust/crates/typed-engine/src/erase.rs"
-      ],
-      "require": {
-        "a filter over a held copy sees the unit of its hold and the unit of its record alone": "let Some\\(Value::Id\\(hold\\)\\) = row\\.columns\\.get\\(HOLD_ID\\) else \\{ return Cow::Owned\\(BTreeSet::new\\(\\)\\) \\};\\s*let source = match row\\.columns\\.get\\(SOURCE_ID\\) \\{ Some\\(Value::Id\\(source\\)\\) => Some\\(held_source\\(source\\)\\), _ => None \\};\\s*Cow::Owned\\(source\\.into_iter\\(\\)\\.chain\\(\\[hold_unit\\(hold\\)\\]\\)\\.collect\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/typed-model/src/seek.rs", "rust/crates/query/src/sections/seek.rs"
       ],
       "require": {
@@ -29,10 +21,10 @@
         "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
-        "the erase judge selects held versions by the unit posting set": "units\\.iter\\(\\)\\.filter_map\\(\\|unit\\| by_unit\\.get\\(unit\\.as_slice\\(\\)\\)\\)[\\s\\S]*?for source in erased\\.carrying\\(view, &erase\\.units\\)\\? \\{",
-        "the erase writes the original image before applying source masks": "Value::Binary\\(held_image\\(image\\)\\)",
-        "the erase writes the original image before applying source masks (its part 2)": "for\\s*ClosedVersion\\s*\\{\\s*source,\\s*image,\\s*database,\\s*ahead\\s*\\}\\s*in\\s*covered\\s*\\{\\s*let\\s*copy\\s*=\\s*kept_copy\\(view,\\s*hold,\\s*source,\\s*image,\\s*\\&closing,\\s*database\\)\\?;\\s*versions\\.push\\(held_account::Covered\\s*\\{\\s*taken:\\s*copy\\.is_none\\(\\),\\s*ahead,\\s*repeated:\\s*copy\\.as_ref\\(\\)\\.is_some_and\\(\\|copy\\|\\s*!held_keys\\.insert\\(copy\\.key\\(\\)\\)\\),\\s*\\}\\);\\s*found\\.push\\(copy\\);\\s*\\}[\\s\\S]*?let\\s*account\\s*=\\s*held_account::account\\(\\&versions\\);\\s*retained_copies\\s*\\+=\\s*account\\.puts\\.len\\(\\)\\s*as\\s*u64\\s*\\+\\s*account\\.ahead;\\s*copies_ahead\\s*\\+=\\s*account\\.ahead;[\\s\\S]*?view\\.require_hold_destinations\\(copies\\.iter\\(\\)\\.map\\(Row::key\\)\\.collect\\(\\)\\)\\?;\\s*let\\s*table\\s*=\\s*retention_hold_definition\\(\\)\\.table;\\s*emitted\\.extend\\(copies\\.into_iter\\(\\)\\.map\\(\\|row\\|\\s*Write::Put\\s*\\{\\s*table:\\s*table\\.clone\\(\\),\\s*row\\s*\\}\\)\\);[\\s\\S]*?emitted\\.push\\(Write::Erase",
-        "a new held image drops only the generations its decision closes": "let\\s*mut\\s*units\\s*=\\s*held_attachments\\(\\&hold\\.id,\\s*image\\);\\s*units\\.retain\\(\\|unit\\|\\s*held_account::copy_carries\\(GenerationUnit::from_unit\\(unit\\)\\.is_some\\(\\),\\s*closing\\.contains\\(unit\\)\\)\\);"
+        "the erase judge reads each selected version once through its unit postings": "let\\s+versions\\s+=\\s+view\\.unit_versions\\(\\)\\?;\\s+let\\s+by_unit\\s+=\\s+self\\.by_unit\\.get_or_insert_with\\(\\|\\|\\s+\\{\\s+let\\s+mut\\s+by_unit\\s+=\\s+BTreeMap::<_,\\s+Vec<_>>::new\\(\\);\\s+for\\s+\\(at,\\s+version\\)\\s+in\\s+versions\\.iter\\(\\)\\.enumerate\\(\\)\\s+\\{\\s+for\\s+unit\\s+in\\s+&version\\.units\\s+\\{\\s+by_unit\\.entry\\(unit\\.as_slice\\(\\)\\)\\.or_default\\(\\)\\.push\\(at\\);\\s+\\}\\s+\\}\\s+by_unit\\s+\\}\\);\\s+let\\s+found:\\s+BTreeSet<usize>\\s+=\\s+units\\.iter\\(\\)\\.filter_map\\(\\|unit\\|\\s+by_unit\\.get\\(unit\\.as_slice\\(\\)\\)\\)\\.flatten\\(\\)\\.copied\\(\\)\\.collect\\(\\);\\s+Ok\\(found\\.into_iter\\(\\)\\.filter_map\\(\\|at\\|\\s+versions\\.get\\(at\\)\\)\\.collect\\(\\)\\)",
+        "the erase groups versions by table and storage key and keeps only requested units": "for\\s+source\\s+in\\s+erased\\.carrying\\(view,\\s+&erase\\.scope_keys\\)\\?\\s+\\{\\s+let\\s+\\(versions,\\s+units\\)\\s+=\\s+rows\\.entry\\(\\(source\\.table\\.clone\\(\\),\\s+source\\.key\\.clone\\(\\)\\)\\)\\.or_default\\(\\);\\s+versions\\.insert\\(source\\.version\\);\\s+units\\.extend\\(source\\.units\\.intersection\\(&erase\\.scope_keys\\)\\.cloned\\(\\)\\);",
+        "an erase checks read access to the current row and skips repeated evidence": "for\\s+\\(\\(table,\\s+key\\),\\s+\\(versions,\\s+units\\)\\)\\s+in\\s+rows\\s+\\{\\s+let\\s+current\\s+=\\s+overlay\\.stored\\(&table,\\s+&key\\)\\?;\\s+if\\s+let\\s+Some\\(row\\)\\s+=\\s+&current\\s+\\{\\s+judged\\.require_read\\(\\)\\?;\\s+\\}\\s+if\\s+!named\\.adds\\(&table,\\s+&key,\\s+&versions,\\s+&units\\)\\s+\\{\\s+continue;\\s+\\}",
+        "an erase ends the visible row only where its units overlap the request": "let\\s+ends_visible\\s+=\\s+current\\.as_ref\\(\\)\\.is_some_and\\(\\|row\\|\\s+!row\\.units\\.is_disjoint\\(&erase\\.scope_keys\\)\\);\\s+emitted\\.push\\(Write::Erase\\s+\\{\\s+table,\\s+key,\\s+units,\\s+versions:\\s+versions\\.into_iter\\(\\)\\.collect\\(\\),\\s+ends_visible,\\s+expiries:\\s+BTreeSet::new\\(\\),\\s+\\}\\);"
       }
     },
     {

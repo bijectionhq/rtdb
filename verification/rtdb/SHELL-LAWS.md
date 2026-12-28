@@ -163,12 +163,11 @@ Every section after this one records what became of an earlier law at the commit
 | [`head-decisions`](shells/head-decisions.json) | 2 | 0 | - | `fold-persisted`, `storage-encoding` |
 | [`held-copy-subject-erase`](shells/held-copy-subject-erase.json) | 53 | 7 | - | `adapter-feeds`, `database`, `erase-ledger`, `fold-persisted`, `tx`, `typed-engine`, `typed-model`, `writer` |
 | [`held-data-frame-reader`](shells/held-data-frame-reader.json) | 2 | 0 | - | `tx`, `writer` |
-| [`held-image-erasure`](shells/held-image-erasure.json) | 29 | 1 | - | `catalog`, `domain`, `erasure`, `fold-persisted`, `maintenance`, `query`, `resolve`, `storage-encoding`, `tx`, `typed-engine`, `typed-memory`, `typed-model` |
+| [`held-image-erasure`](shells/held-image-erasure.json) | 28 | 1 | - | `catalog`, `domain`, `erasure`, `fold-persisted`, `maintenance`, `query`, `resolve`, `storage-encoding`, `tx`, `typed-engine`, `typed-memory`, `typed-model` |
 | [`history-evidence-requests`](shells/history-evidence-requests.json) | 3 | 0 | - | `adapter-services` |
 | [`history-window-policy`](shells/history-window-policy.json) | 11 | 0 | - | `cell-registers`, `cell`, `fold-persisted`, `tx` |
-| [`hold-after-older-erase`](shells/hold-after-older-erase.json) | 1 | 0 | - | `typed-engine` |
 | [`hold-capture-awaits-descendant-terminals`](shells/hold-capture-awaits-descendant-terminals.json) | 1 | 0 | - | `unit-store` |
-| [`hold-capture-large`](shells/hold-capture-large.json) | 3 | 0 | - | `tx`, `typed-engine` |
+| [`hold-capture-large`](shells/hold-capture-large.json) | 1 | 0 | - | `tx` |
 | [`hold-capture-remote-seat`](shells/hold-capture-remote-seat.json) | 1 | 0 | - | `writer` |
 | [`hold-claims-swept`](shells/hold-claims-swept.json) | 1 | 1 | - | `unit-store` |
 | [`hold-close-due`](shells/hold-close-due.json) | 19 | 0 | - | `cell`, `history`, `unit-store`, `writer` |

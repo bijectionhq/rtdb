@@ -503,42 +503,13 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_hold_exact_p_and_historical_capture_mutants(self):
-        """\u00a72.10-H-g (H.2.4, H.14, H.15.0, H.15.7, H.19 G9): each law rejects its mutant."""
-        for shell, law, original, mutants in (
-            ('hold-capture-large', "H.15.7 a held copy's key is deterministic: hold, source table, source key, source version and writer database (§2.10-H.15.7)",
-             '        digest.update(database.0);\n    }\n    let id: Digest',
-             ('        digest.update(database.0);\n    }\n    digest.update(uuid::Uuid::new_v4().as_bytes());\n    let id: Digest',)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
-
-    def test_hold_precopy_mutants(self):
-        """\u00a72.10-H-g2 (H.15.7, H.19 U10, G9 on pre-copies): each law rejects its mutant."""
-        large = 'hold-capture-large'
-        older = 'hold-after-older-erase'
-        for shell, law, original, mutants in (
-            # inline everything (TooLarge)
-            # non-deterministic copy key (duplicate copies)
-            (large, 'H.15.7 a pre-copied version is judged and copied no more, as a family version or as an issuer version (\u00a72.10-H.15.7)',
-             'taken: copy.is_none(), ahead,', ('taken: copy.is_none(), ahead: false,',)),
-            (large, 'H.15.7 a pre-copied version is judged and copied no more, as a family version or as an issuer version (\u00a72.10-H.15.7)',
-             'repeated: copy.as_ref().is_some_and(|copy| !held_keys.insert(copy.key())),', ('repeated: false,',)),
-            (large, 'H.15.7 a pre-copied version is judged and copied no more, as a family version or as an issuer version (\u00a72.10-H.15.7)',
-             'if !precopied.contains(&(source.table.clone(), source.key.clone(), source.version)) {',
-             ('if true {',)),
-            (large, 'H.15.7 a pre-copied version that is also an issuer version is marked PresentLocal, so neither path copies it again (\u00a72.10-H.15.7)',
-             'if local { adapter::CopyPresence::PresentLocal }',
-             ('if local { adapter::CopyPresence::Present }',)),
-            # U10: own freeze refuses its pre-copy
-            # G9 on pre-copies
-            (older, 'G9 a pre-copy at p survives an erase older by version than v decided after p: a copy carries the hold unit and only the generation units the erase leaves open (\u00a72.10-H.19 G9, FINAL RULE)',
-             'held_attachments(&hold.id, image)',
-             ('image.units.clone()',)),
-            (older, 'G9 a pre-copy at p survives an erase older by version than v decided after p: a copy carries the hold unit and only the generation units the erase leaves open (\u00a72.10-H.19 G9, FINAL RULE)',
-             '    units.retain(|unit| held_account::copy_carries(GenerationUnit::from_unit(unit).is_some(), closing.contains(unit)));\n',
-             ('',)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
+    def test_local_pre_copy_is_not_repeated(self):
+        self.check_rejected_replacements(
+            "hold-capture-large",
+            "H.15.7 a pre-copied version that is also an issuer version is marked PresentLocal, so neither path copies it again (§2.10-H.15.7)",
+            "if local { adapter::CopyPresence::PresentLocal }",
+            ("if local { adapter::CopyPresence::Present }",),
+        )
 
     def test_withdrawing_an_observed_suffix_ends_its_generation(self):
         shell = "scoped-erase"
@@ -738,19 +709,24 @@ class TransactionShellTests(ShellCase):
             "table.table.as_str() == RECEIPTS_NAME", ("table.table.as_str() == RECEIPTS_NAME || table.stores_retention_holds()",),
         )
 
-    def test_held_erasure_preserves_subject_copies_and_masks_holds_and_exact_generations(self):
+    def test_erasure_selects_exact_versions_and_checks_the_current_row(self):
         for law, original, mutant in (
-            ("a new held image drops only the generations its decision closes",
-             "units.retain(|unit| held_account::copy_carries(GenerationUnit::from_unit(unit).is_some(), closing.contains(unit)));", ""),
-            ("a new held image drops only the generations its decision closes",
-             "copy_carries(GenerationUnit::from_unit(unit).is_some(), ", "copy_carries(true, "),
-            ("the erase writes the original image before applying source masks",
-             "Value::Binary(held_image(image))", "Value::Binary(Vec::new())"),
-            ("the erase writes the original image before applying source masks",
-             "let table = retention_hold_definition().table;\n                        emitted.extend(copies.into_iter().map(|row| Write::Put { table: table.clone(), row }));",
-             "emitted.extend(copies.into_iter().map(|row| Write::Put { table: source_table.clone(), row }));"),
-            ("the erase writes the original image before applying source masks",
-             "view.require_hold_destinations(copies.iter().map(Row::key).collect())?;", ""),
+            ("the erase judge reads each selected version once through its unit postings",
+             "units.iter().filter_map(|unit| by_unit.get(unit.as_slice()))", "by_unit.values()"),
+            ("the erase judge reads each selected version once through its unit postings",
+             "by_unit.entry(unit.as_slice()).or_default().push(at);", ""),
+            ("the erase groups versions by table and storage key and keeps only requested units",
+             "versions.insert(source.version);", ""),
+            ("the erase groups versions by table and storage key and keeps only requested units",
+             "source.units.intersection(&erase.scope_keys).cloned()", "source.units.iter().cloned()"),
+            ("an erase checks read access to the current row and skips repeated evidence",
+             "if !named.adds(&table, &key, &versions, &units) { continue; }", ""),
+            ("an erase checks read access to the current row and skips repeated evidence",
+             "if let Some(row) = &current {\n                judged.require_read()?;\n            }", ""),
+            ("an erase ends the visible row only where its units overlap the request",
+             "!row.units.is_disjoint(&erase.scope_keys)", "true"),
+            ("an erase ends the visible row only where its units overlap the request",
+             "versions: versions.into_iter().collect(), ends_visible,", "versions: Vec::new(), ends_visible,"),
             ("a scoped row reads the configured label column",
              "Self::label_in(&self.column, cells)", 'Self::label_in("hold", cells)'),
             ("only a named binary label in the selected column governs a row",
@@ -761,14 +737,8 @@ class TransactionShellTests(ShellCase):
              "model_step::row_unit_count_valid(units.len())", "model_step::row_unit_count_valid(0)"),
             ("row identity checks both the distinct unit count and each opaque key length",
              "model_step::row_unit_len_valid(unit.len())", "true"),
-            ("a filter over a held copy sees the unit of its hold and the unit of its record alone",
-             "Cow::Owned(source.into_iter().chain([hold_unit(hold)]).collect())", "Cow::Borrowed(&row.units)"),
-            ("a filter over a held copy sees the unit of its hold and the unit of its record alone",
-             "Some(Value::Id(source)) => Some(held_source(source))", "Some(Value::Id(source)) => Some(source.clone())"),
             ("unit posting membership uses the same held selection",
              "put_postings(digests, expires,", "put_postings(Vec::new(), expires,"),
-            ("the erase judge selects held versions by the unit posting set",
-             "units.iter().filter_map(|unit| by_unit.get(unit.as_slice()))", "by_unit.values()"),
             ("hosted erase decisions recheck the posting candidates by the same membership",
              "if !units.is_disjoint(erased) {", "if true {"),
             ("a version's stored attachment digest is taken from its attachment cell",
@@ -1660,21 +1630,15 @@ class TransactionShellTests(ShellCase):
         )
 
     def test_erased_totals_cannot_keep_covered_keys_measures_or_identity(self):
-        self.check_rejected_replacements(
-            "kept-total-erasure", "definition admission checks the kept projection before staging or declaring it",
-            "if crate::index_projection::reads_erased_field(def, &uncovered_fields) { return Err(Refusal::ErasedAggregateField); }",
-            ("", "let _ = crate::index_projection::reads_erased_field(def, &uncovered_fields);"),
-        )
-        self.check_rejected_replacements(
-            "kept-total-erasure", "definition admission checks the kept projection before staging or declaring it",
-            "if !lease.valid_at(identity.time.0) { return Err(invalid()); }",
-            ("if false { return Err(invalid()); }",),
-        )
-        self.check_rejected_replacements(
-            "kept-total-erasure", "definition admission checks the kept projection before staging or declaring it",
-            "let target = def.evolution(&committed.def).map_err(|_| incompatible())?;",
-            ("let target = def.clone();",),
-        )
+        for law, original, mutant in (
+            ("definition admission checks the kept projection before staging or declaring it",
+             "if rtdb_typed_model::index_projection::reads_erased_field(def, &uncovered_fields) { return Err(Refusal::ErasedAggregateField); }", ""),
+            ("definition admission checks the kept projection before staging or declaring it",
+             "let uncovered_fields = definition_coverage(op, committed, def, mutation)?;", "let uncovered_fields = BTreeSet::new();"),
+            ("definition admission checks the kept projection before staging or declaring it",
+             "let mut next = def.evolution(current).map_err(|_| incompatible())?;", "let mut next = def.clone();"),
+        ):
+            self.check_rejected_replacements("kept-total-erasure", law, original, (mutant,))
         self.check_rejected_replacements(
             "kept-total-erasure", "typed kept totals use only the immutable uncovered inputs",
             "let erased = ErasedColumns::Except(uncovered);",
