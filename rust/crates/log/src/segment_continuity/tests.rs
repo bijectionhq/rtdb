@@ -118,6 +118,13 @@ fn continuity_across_pools_requires_the_same_domain_and_each_writer_binding() {
 }
 
 #[test]
+fn another_log_is_refused_before_asking_for_a_verifier() {
+    let mut roll = Roll::new();
+    roll.next.log_ref.log = logkeeper_contract::LogId(2);
+    assert_eq!(roll.next.continuation_of(&roll.prior, None, None), Err(ContinuityRefusal::OtherPredecessor));
+}
+
+#[test]
 fn segment_continuity_accepts_a_fenced_reseal() {
     let roll = Roll::new();
     assert_eq!(roll.check(), Ok(BatchEnd { segment: roll.prior.id(), last: roll.held.last, chain: roll.held.chain }));

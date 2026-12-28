@@ -50,9 +50,7 @@ impl SegmentContinuation for SegmentGenesis {
 
         // A live move changes the placement. Each writer binding is still
         // checked against its own pool below.
-        if !carried::same_stream(self.log_ref.same_log(&prior.log_ref), true) {
-            return Err(OtherPredecessor);
-        }
+        carried::same_stream(self.log_ref.same_log(&prior.log_ref))?;
         let (end, final_seal) = predecessor_end(self, prior)?;
         let verifier = verifier.ok_or(Unfenced)?;
         authenticate_roll(self, prior, verifier)?;

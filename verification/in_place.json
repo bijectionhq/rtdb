@@ -69529,8 +69529,8 @@
         "segment_continuity_loose_same_stream": {
           "function": "rtdb_log::segment_continuity::carried::same_stream",
           "file": "rust/crates/log/src/segment_continuity/carried.rs",
-          "find": "    same_database && same_feed",
-          "replace": "    same_database"
+          "find": "    if same_log { Ok(()) } else { Err(ContinuityRefusal::OtherPredecessor) }",
+          "replace": "    Ok(())"
         },
         "segment_log_landed_prefix_empty_nonzero_covering": {
           "function": "rtdb_log::segment_log::landed::Prefix::empty",

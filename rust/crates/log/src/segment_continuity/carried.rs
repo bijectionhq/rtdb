@@ -120,8 +120,10 @@ pub(crate) fn carried_end<C: Copy>(carried: Carried<C>, base: u64) -> Result<(u6
     Ok((end, chain))
 }
 
-/// Placement may change on a live move, but neither stream coordinate may change.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_database && same_feed)))]
-pub(crate) fn same_stream(same_database: bool, same_feed: bool) -> bool {
-    same_database && same_feed
+/// Logkeeper's log identity survives a move between groups in the same scope.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if same_log { Ok(()) } else { Err(ContinuityRefusal::OtherPredecessor) },
+))]
+pub(crate) fn same_stream(same_log: bool) -> Result<(), ContinuityRefusal> {
+    if same_log { Ok(()) } else { Err(ContinuityRefusal::OtherPredecessor) }
 }
