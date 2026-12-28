@@ -13,6 +13,7 @@ mod login_step;
 #[cfg(feature = "oidc")]
 mod oidc;
 mod password;
+pub mod admission;
 pub mod bearer;
 pub mod policy_cache;
 pub mod token;
@@ -639,6 +640,36 @@ impl Authenticator {
         })
     }
 
+    /// Resolves connection authentication when no explicit request credentials are supplied, applying one
+    /// canonical precedence across all protocol listeners (`grpc`, `flight-sql`, and `pgwire`):
+    /// 1. When `proof.is_keyed()`, authenticate the TLS client certificate ([`Self::admit_certificate`])
+    ///    without falling through to rule-selected methods (`Trust`, `Password`, etc.).
+    /// 2. Otherwise, select the listener's matching rule for `(user, peer)`:
+    ///    - `Some(Method::Trust)` -> admit the trusted principal immediately ([`ConnectionAuth::Trusted`]);
+    ///    - `Some(Method::Password | Method::ClientCredentials | Method::DeviceAuth)` -> [`ConnectionAuth::Challenge`];
+    ///    - `None` -> [`ConnectionAuth::NoRule`].
+    pub fn resolve_connection_auth(
+        &self,
+        listener: ListenerAuth,
+        proof: ConnectionProof,
+        user: Option<&str>,
+        peer: Option<&str>,
+    ) -> Result<ConnectionAuth> {
+        if proof.is_keyed() {
+            return Ok(ConnectionAuth::Certificate(self.admit_certificate(proof)?));
+        }
+        match listener.select(self, user, peer)? {
+            Some(Method::Trust) => {
+                let outcome = self.name_trusted(user, peer)?;
+                Ok(ConnectionAuth::Trusted(self.admit_configured(outcome)?))
+            }
+            Some(Method::Password) => Ok(ConnectionAuth::Challenge(AuthChallenge::Password)),
+            Some(Method::ClientCredentials) => Ok(ConnectionAuth::Challenge(AuthChallenge::ClientCredentials)),
+            Some(Method::DeviceAuth) => Ok(ConnectionAuth::Challenge(AuthChallenge::DeviceAuth)),
+            None => Ok(ConnectionAuth::NoRule),
+        }
+    }
+
     pub async fn admit_bearer(&self, token: &[u8], roots: &dyn PolicyLookup, now: WallTime) -> Result<Arc<Principal>> {
         let token = DatabaseToken::decode_base64url(token).map_err(|_| invalid_bearer())?;
         let keys = roots.policy_for(token.cell().as_str(), PolicyVersions::default()).await?;
@@ -772,6 +803,27 @@ impl<T> Login<T> {
 pub enum MethodOutcome {
     Proved(Login<ProvedAccount>),
     Named(Login<UserName>),
+    NoRule,
+}
+
+/// An authentication method selected by a listener rule that requires a protocol credential exchange.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AuthChallenge {
+    Password,
+    ClientCredentials,
+    DeviceAuth,
+}
+
+/// Canonical connection-authentication resolution when no explicit request credentials are supplied.
+#[derive(Clone, Debug)]
+pub enum ConnectionAuth {
+    /// Authenticated directly from the TLS client certificate carried by [`ConnectionProof`].
+    Certificate(Arc<Principal>),
+    /// Authenticated immediately via a rule-selected [`Method::Trust`].
+    Trusted(Arc<Principal>),
+    /// The listener rule selected a method requiring an interactive or explicit credential proof.
+    Challenge(AuthChallenge),
+    /// No authentication rule matched this connection.
     NoRule,
 }
 
@@ -1192,6 +1244,110 @@ mod tests {
         assert!(principal.authorize_whole("whole", Right::Write).is_ok());
         assert_eq!(principal.authorize_whole("public", Right::Write).unwrap_err().code, rtdb_trust::principal::errors::READ_ONLY_GRANT);
         assert_eq!(principal.authorize_whole("absent", Right::Read).unwrap_err().code, rtdb_trust::principal::errors::DATABASE_NOT_GRANTED);
+    }
+
+    #[tokio::test]
+    async fn resolve_connection_auth_prioritizes_mtls_over_trust_and_password_and_admits_anonymous_trust() {
+        let cert_key = [0x42u8; 32];
+        let mtls_name = format!("mtls-{}", rtdb_storage_encoding::ordered_hex::hex_bytes(&cert_key));
+        let memory = MemoryBudget::new(1 << 20);
+
+        let trust_and_mtls = Authenticator::open(
+            AuthConfig::UserList {
+                users: listed(&mtls_name, 1),
+                rules: vec![MethodRule::any(Method::Trust)],
+                grants: Grants::new(),
+            },
+            Arc::clone(&memory),
+            rtdb_effects::system::monotonic(),
+            None,
+        )
+        .await
+        .unwrap();
+
+        // Keyed mTLS proof takes precedence over a matching Trust rule (Gap B).
+        let ConnectionAuth::Certificate(cert_principal) = trust_and_mtls
+            .resolve_connection_auth(ListenerAuth::Tls, ConnectionProof::Keyed(cert_key), Some("untrusted"), Some("127.0.0.1"))
+            .unwrap()
+        else {
+            panic!("expected certificate authentication to take precedence over Trust");
+        };
+        assert_eq!(cert_principal.user_id(), Some(mtls_name.as_str()));
+        assert!(cert_principal.proved_account().is_some());
+
+        // An unrecognized client certificate is refused rather than falling through to Trust.
+        assert!(trust_and_mtls
+            .resolve_connection_auth(ListenerAuth::Tls, ConnectionProof::Keyed([0x99; 32]), Some("untrusted"), Some("127.0.0.1"))
+            .is_err());
+
+        // Without a client certificate, matching Trust rule admits the trusted principal (Gap A).
+        let ConnectionAuth::Trusted(trusted_principal) = trust_and_mtls
+            .resolve_connection_auth(ListenerAuth::Plain, ConnectionProof::Anonymous, Some("alice"), Some("127.0.0.1"))
+            .unwrap()
+        else {
+            panic!("expected Trust authentication without client certificate");
+        };
+        assert_eq!(trusted_principal.user_id(), Some("alice"));
+        assert!(trusted_principal.proved_account().is_none());
+
+        // Keyed mTLS proof also takes precedence over a matching Password rule.
+        let password_and_mtls = Authenticator::open(
+            AuthConfig::UserList {
+                users: listed(&mtls_name, 1),
+                rules: vec![MethodRule::any(Method::Password)],
+                grants: Grants::new(),
+            },
+            Arc::clone(&memory),
+            rtdb_effects::system::monotonic(),
+            None,
+        )
+        .await
+        .unwrap();
+        let ConnectionAuth::Certificate(cert_principal) = password_and_mtls
+            .resolve_connection_auth(ListenerAuth::Tls, ConnectionProof::Keyed(cert_key), Some("alice"), Some("127.0.0.1"))
+            .unwrap()
+        else {
+            panic!("expected certificate authentication to take precedence over Password");
+        };
+        assert_eq!(cert_principal.user_id(), Some(mtls_name.as_str()));
+
+        // Without a client certificate, Password rule challenges on TLS and fails on Plain.
+        assert!(matches!(
+            password_and_mtls
+                .resolve_connection_auth(ListenerAuth::Tls, ConnectionProof::Anonymous, Some("alice"), Some("127.0.0.1"))
+                .unwrap(),
+            ConnectionAuth::Challenge(AuthChallenge::Password)
+        ));
+        assert_eq!(
+            password_and_mtls
+                .resolve_connection_auth(ListenerAuth::Plain, ConnectionProof::Anonymous, Some("alice"), Some("127.0.0.1"))
+                .unwrap_err()
+                .code,
+            errors::PLAIN_LISTENER_SECRET
+        );
+
+        // InsecureLocalRoot admits Trust without a user name on loopback and returns NoRule off loopback.
+        let local = Authenticator::open(
+            AuthConfig::InsecureLocalRoot,
+            Arc::clone(&memory),
+            rtdb_effects::system::monotonic(),
+            None,
+        )
+        .await
+        .unwrap();
+        let ConnectionAuth::Trusted(root) = local
+            .resolve_connection_auth(ListenerAuth::Plain, ConnectionProof::Anonymous, None, Some("127.0.0.1"))
+            .unwrap()
+        else {
+            panic!("expected loopback Trust on InsecureLocalRoot");
+        };
+        assert_eq!(root.user_id(), Some(ROOT_USERNAME));
+        assert!(matches!(
+            local
+                .resolve_connection_auth(ListenerAuth::Plain, ConnectionProof::Anonymous, None, Some("192.0.2.1"))
+                .unwrap(),
+            ConnectionAuth::NoRule
+        ));
     }
 
 }

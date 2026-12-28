@@ -8,15 +8,13 @@ pub(super) use login_step::{BearerRoute, bearer_route};
 use login_step::{Pair, Scheme};
 use crate::refusal_step::{LoginFailure, login_failure};
 
-use std::{future::Future, net::{IpAddr, Ipv6Addr, SocketAddr}, sync::Arc};
+use std::{future::Future, net::SocketAddr, sync::Arc};
 
 use base64::{Engine, engine::general_purpose::{STANDARD, STANDARD_NO_PAD}};
-use rtdb_auth::{Authenticator, ListenerAuth, Method, MethodOutcome, Principal};
-use futures::FutureExt;
-use rtdb_budget::shares::Shares;
-use rtdb_value::error::{Anomaly, Overload};
+use rtdb_auth::{Authenticator, ConnectionAuth, ListenerAuth, Method, MethodOutcome, Principal};
+use rtdb_crypto::ConnectionProof;
+use rtdb_value::error::Anomaly;
 use rtdb_wire::grpc::anomaly;
-use tokio::sync::Semaphore;
 use tonic::Status;
 use zeroize::Zeroizing;
 
@@ -95,36 +93,18 @@ impl<'a> Credentials<'a> {
 
 /// The places of callers that nobody knows yet, apart from the places of calls. A login waits for a password hash or an
 /// issuer, and one that will fail waits as long as any other, so it takes no place from a call whose caller is known.
-pub struct LoginPlaces {
-    places: Semaphore,
-    sources: Arc<Shares<Option<IpAddr>>>,
-}
+pub struct LoginPlaces(rtdb_auth::admission::LoginPlaces);
 
 impl LoginPlaces {
     /// `total` logins at once, of which one source has at most three quarters.
     pub fn new(total: usize) -> Self {
-        Self { places: Semaphore::new(total), sources: Shares::of(total) }
+        Self(rtdb_auth::admission::LoginPlaces::new(total))
     }
 
     /// Runs `login` for a connection from `remote` in one of the places. Without a free place, only a login that has
     /// nothing to wait for, such as one whose password was proved before, is answered.
     pub async fn run<T>(&self, remote: Option<SocketAddr>, login: impl Future<Output = Result<T, Status>>) -> Result<T, Status> {
-        let place = self.sources.take(remote.map(|remote| source(remote.ip())))
-            .and_then(|share| Some((share, self.places.try_acquire().ok()?)));
-        match place {
-            Some(_place) => login.await,
-            None => login.now_or_never().unwrap_or_else(|| {
-                Err(anomaly(Anomaly::overloaded(Overload::Connections, "The logins that can wait at once are in use")))
-            }),
-        }
-    }
-}
-
-/// Whose share a login from `address` counts in: an IPv6 network of 64 bits is one source, since one host has all of it.
-fn source(address: IpAddr) -> IpAddr {
-    match address.to_canonical() {
-        IpAddr::V4(address) => address.into(),
-        IpAddr::V6(address) => Ipv6Addr::from_bits(login_step::source_network(address.to_bits())).into(),
+        self.0.run(remote, login, anomaly).await
     }
 }
 
@@ -133,10 +113,7 @@ async fn outcome(
     peer: Option<&str>, protocol: &str,
 ) -> Result<MethodOutcome, Status> {
     match credentials {
-        Credentials::None => match listener.select(authenticator, None, peer).map_err(auth_error)? {
-            Some(Method::Trust) => authenticator.name_trusted(None, peer).map_err(auth_error),
-            _ => Err(unauthenticated("authentication required")),
-        },
+        Credentials::None => Err(unauthenticated("authentication required")),
         Credentials::Bearer(_) => Err(unauthenticated("unknown session")),
         Credentials::Basic { user, secret, .. } => {
             let method = listener.select(authenticator, Some(user), peer).map_err(auth_error)?;
@@ -163,11 +140,18 @@ async fn basic_login(
     }
 }
 
-/// A configured principal admitted over the listener's observed transport.
+/// A configured principal admitted over the listener's observed transport, using the canonical
+/// connection-authentication precedence owned by [`Authenticator::resolve_connection_auth`].
 pub async fn configured(
-    authenticator: &Authenticator, listener: ListenerAuth, credentials: &Credentials<'_>,
+    authenticator: &Authenticator, listener: ListenerAuth, proof: ConnectionProof, credentials: &Credentials<'_>,
     peer: Option<&str>, protocol: &str,
 ) -> Result<Arc<Principal>, Status> {
+    if matches!(credentials, Credentials::None) {
+        return match authenticator.resolve_connection_auth(listener, proof, None, peer).map_err(auth_error)? {
+            ConnectionAuth::Certificate(principal) | ConnectionAuth::Trusted(principal) => Ok(principal),
+            ConnectionAuth::Challenge(_) | ConnectionAuth::NoRule => Err(unauthenticated("authentication required")),
+        };
+    }
     let outcome = outcome(authenticator, listener, credentials, peer, protocol).await?;
     authenticator.admit_configured(outcome).map_err(auth_error)
 }
@@ -199,6 +183,8 @@ pub fn unauthenticated(message: impl Into<String>) -> Status {
 
 #[cfg(test)]
 mod tests {
+    use futures::FutureExt;
+    use rtdb_value::error::Overload;
     use super::*;
 
     fn headers(authorization: &str) -> http::HeaderMap {

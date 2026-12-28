@@ -74,7 +74,10 @@ impl Service {
         let mut native = tx.connection.borrow().await?;
         match end {
             EndTxAction::Commit => {
-                native.state_mut().commit().await.map(drop).map_err(status)?;
+                let time = native.state_mut().begin_statement();
+                crate::execute::timed_status(&time, async {
+                    native.state_mut().commit().await.map(drop).map_err(status)
+                }).await?;
                 let now = native.state().told();
                 drop(native);
                 self.keep_settings(call, &tx.since, &now).await

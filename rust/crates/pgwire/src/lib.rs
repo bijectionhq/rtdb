@@ -20,5 +20,5 @@ pub mod errors;
 pub use config::ServerConfig;
 pub use server::{ServerDriver, ServerHandle, ServerStatus, refuse_over_capacity};
 pub use signature::PgSignature;
-pub use startup::{CAPABILITY_CHAIN_PARAMETER, PgStartup, REQUIRE_INSTALLATION_PARAMETER};
+pub use startup::{PgStartup, REQUIRE_INSTALLATION_PARAMETER};
 pub use wire::ANOMALY_CODE_FIELD;

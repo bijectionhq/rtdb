@@ -21,8 +21,18 @@ pub struct StatementTime {
 
 impl StatementTime {
     /// Starts at `now` of `monotonic`. `work` is what the statement runs under.
-    pub(crate) fn start(limit: Option<Duration>, now: Tick, monotonic: Arc<dyn Monotonic>, work: CancellationToken) -> Self {
+    pub fn start(limit: Option<Duration>, now: Tick, monotonic: Arc<dyn Monotonic>, work: CancellationToken) -> Self {
         Self { limit: Limit::of(limit, now), monotonic, work }
+    }
+
+    /// A child cancellation token cancelled when this statement's timeout lapses (or its parent work cancels).
+    pub fn child_token(&self) -> CancellationToken {
+        self.work.child_token()
+    }
+
+    /// Rebinds this statement's remaining deadline onto a child work token (for cursors/streams that outlive a session lock).
+    pub fn for_child(&self, work: CancellationToken) -> Self {
+        Self { limit: self.limit, monotonic: Arc::clone(&self.monotonic), work }
     }
 
     /// Refuses once the time has run out.
@@ -118,5 +128,18 @@ mod tests {
         assert_eq!(unsettled.code, crate::errors::CONNECTION_CANCELLED);
         let other = Anomaly::from_code(crate::errors::TX_FAILED, "failed");
         assert_eq!(StatementTime::retold(other).code, crate::errors::TX_FAILED);
+    }
+
+    #[test]
+    fn for_child_shares_deadline_without_cancelling_parent_work() {
+        on_virtual_time(|monotonic| async move {
+            let parent_work = CancellationToken::new();
+            let parent = StatementTime::start(Some(LIMIT), monotonic.now(), Arc::clone(&monotonic), parent_work.clone());
+            let child_work = parent.child_token();
+            let child = parent.for_child(child_work.clone());
+            assert_eq!(child.run(async { child_work.cancelled().await; "timed" }).await, ("timed", true));
+            assert!(child_work.is_cancelled());
+            assert!(!parent_work.is_cancelled(), "child stream timeout does not cancel sibling work on the session");
+        });
     }
 }

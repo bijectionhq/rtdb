@@ -18,11 +18,10 @@ pub const VALID_TO_HEADER: &str = "x-rtdb-valid-to";
 
 /// Every header with the prefix `x-rtdb-` that a Flight SQL call may carry: those above, and those by which a client or a gateway
 /// names the database, traffic lane or delegated origin.
-const KNOWN_HEADERS: [&str; 9] = [
+const KNOWN_HEADERS: [&str; 8] = [
     rtdb_domain::traffic_lane::HEADER,
     FORWARDED_PEER_HEADER, CUT_HEADER, VALID_AT_HEADER, VALID_FROM_HEADER, VALID_TO_HEADER,
     rtdb_wire::grpc::DATABASE_HEADER, rtdb_grpc::origin::DELEGATION_HEADER,
-    rtdb_wire::grpc::database::DATABASE_TARGET_HEADER,
 ];
 
 /// Refuses a header that would have no effect, by its name.
@@ -32,6 +31,28 @@ pub(crate) fn refuse_unknown_headers(metadata: &tonic::metadata::MetadataMap) ->
         Some(name) => Err(Anomaly::from_code(crate::errors::UNKNOWN_HEADER, format!("Flight SQL has no header {name}"))),
         None => Ok(()),
     }
+}
+
+/// Reads an optional single-valued ASCII metadata header, refusing duplicate or non-ASCII values.
+pub(crate) fn single_ascii_header<'a>(
+    metadata: &'a tonic::metadata::MetadataMap,
+    name: &'static str,
+    code: rtdb_value::error::Code,
+) -> std::result::Result<Option<&'a str>, tonic::Status> {
+    let mut values = metadata.get_all(name).iter();
+    let Some(first) = values.next() else {
+        return Ok(None);
+    };
+    if values.next().is_some() {
+        return Err(rtdb_wire::grpc::anomaly(Anomaly::from_code(
+            code,
+            format!("Duplicate {name} header is not permitted"),
+        )));
+    }
+    let text = first
+        .to_str()
+        .map_err(|_| rtdb_wire::grpc::anomaly(Anomaly::from_code(code, format!("Non-ASCII {name} header value"))))?;
+    Ok(Some(text))
 }
 
 /// Dynamic live router selecting stateless analytical reader endpoint URIs for one `GetFlightInfo` plan.
@@ -227,6 +248,37 @@ mod tests {
         let mut headers = tonic::metadata::MetadataMap::new();
         headers.insert("x-rtdb-capability-chain", "unused".parse().unwrap());
         assert_eq!(refuse_unknown_headers(&headers).unwrap_err().code, crate::errors::UNKNOWN_HEADER);
+    }
+
+    #[test]
+    fn database_target_header_is_refused_as_unknown() {
+        let mut headers = tonic::metadata::MetadataMap::new();
+        headers.insert_bin(
+            rtdb_wire::grpc::database::DATABASE_TARGET_HEADER,
+            tonic::metadata::MetadataValue::from_bytes(b"target"),
+        );
+        assert_eq!(refuse_unknown_headers(&headers).unwrap_err().code, crate::errors::UNKNOWN_HEADER);
+    }
+
+    #[test]
+    fn single_ascii_header_rejects_duplicate_database_forwarded_peer_and_delegation_headers() {
+        for name in [
+            rtdb_wire::grpc::DATABASE_HEADER,
+            FORWARDED_PEER_HEADER,
+            rtdb_grpc::origin::DELEGATION_HEADER,
+        ] {
+            let empty = tonic::metadata::MetadataMap::new();
+            assert_eq!(single_ascii_header(&empty, name, crate::errors::INVALID_HEADER).unwrap(), None);
+
+            let mut single = tonic::metadata::MetadataMap::new();
+            single.insert(name, "first".parse().unwrap());
+            assert_eq!(single_ascii_header(&single, name, crate::errors::INVALID_HEADER).unwrap(), Some("first"));
+
+            single.append(name, "second".parse().unwrap());
+            let err = single_ascii_header(&single, name, crate::errors::INVALID_HEADER).unwrap_err();
+            assert_eq!(err.code(), tonic::Code::InvalidArgument, "{name}");
+            assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&err).unwrap().code, crate::errors::INVALID_HEADER, "{name}");
+        }
     }
 
     #[test]

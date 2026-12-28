@@ -1,8 +1,9 @@
 //! Typed PostgreSQL startup parameter parsing (`PgStartup`).
 //!
 //! Parses PostgreSQL's `options` grammar once (`-c key=value` / `--key=value` with backslash escapes),
-//! refuses duplicates or any unknown `rtdb.*` parameter with `rtdb_value::error::public::PROTOCOL_VIOLATION`,
-//! and never stores `rtdb.require_installation` as a GUC.
+//! extracts `rtdb.require_installation` (refusing duplicates with `rtdb_value::error::public::PROTOCOL_VIOLATION`
+//! and never storing it as a GUC), and forwards all other startup parameters—including `rtdb.*` session GUCs
+//! such as `rtdb.traffic_lane`—to `SessionSettings::set` (`session/src/settings/known.rs`) as the single owner.
 
 use std::collections::BTreeMap;
 
@@ -19,7 +20,8 @@ pub struct PgStartup {
     pub user: Option<String>,
     pub database: String,
     pub application_name: Option<String>,
-    /// Opaque user GUCs (lowercased keys). Never holds any `rtdb.*` key.
+    /// Startup session GUCs (lowercased keys) forwarded through `SessionSettings::set`.
+    /// Never holds `rtdb.require_installation`.
     pub opaque_gucs: BTreeMap<String, String>,
     pub require_installation: Option<String>,
 }
@@ -46,9 +48,6 @@ impl PgStartup {
                         return Err(protocol("Duplicate rtdb.require_installation startup parameter"));
                     }
                 }
-                k if k.starts_with("rtdb.") => {
-                    return Err(protocol(format!("Unknown rtdb.* startup parameter: {key}")));
-                }
                 _ => {
                     opaque_gucs.insert(lower, value.clone());
                 }
@@ -63,9 +62,6 @@ impl PgStartup {
                         if require_installation.replace(value).is_some() {
                             return Err(protocol("Duplicate rtdb.require_installation startup parameter"));
                         }
-                    }
-                    k if k.starts_with("rtdb.") => {
-                        return Err(protocol(format!("Unknown rtdb.* startup parameter in options: {key}")));
                     }
                     "application_name" => {
                         application_name = Some(value);
@@ -176,7 +172,31 @@ mod tests {
     }
 
     #[test]
-    fn refuses_unknown_database_parameters() {
+    fn forwards_rtdb_gucs_to_session_settings_accepting_traffic_lane_and_refusing_unknown_ones() {
+        use rtdb_session::settings::SessionSettings;
+
+        let initial = SessionSettings::new("rtdb", "UTC", None).unwrap();
+
+        // Top-level and options-encoded rtdb.traffic_lane are forwarded and accepted by SessionSettings::set.
+        let mut top = BTreeMap::new();
+        top.insert(rtdb_domain::traffic_lane::SETTING.into(), "bulk".into());
+        let parsed = PgStartup::parse(&top).unwrap();
+        assert_eq!(parsed.opaque_gucs.get(rtdb_domain::traffic_lane::SETTING).map(String::as_str), Some("bulk"));
+        let applied = initial.clone().set(rtdb_domain::traffic_lane::SETTING, Some("bulk"), &initial).unwrap();
+        assert_eq!(applied.show(rtdb_domain::traffic_lane::SETTING).as_deref(), Some("bulk"));
+
+        let mut via_options = BTreeMap::new();
+        via_options.insert("options".into(), format!("-c {}=background", rtdb_domain::traffic_lane::SETTING));
+        let parsed = PgStartup::parse(&via_options).unwrap();
+        assert_eq!(parsed.opaque_gucs.get(rtdb_domain::traffic_lane::SETTING).map(String::as_str), Some("background"));
+        let applied = initial.clone().set(rtdb_domain::traffic_lane::SETTING, Some("background"), &initial).unwrap();
+        assert_eq!(applied.show(rtdb_domain::traffic_lane::SETTING).as_deref(), Some("background"));
+
+        // Invalid rtdb.traffic_lane value is rejected by SessionSettings::set.
+        let err = initial.clone().set(rtdb_domain::traffic_lane::SETTING, Some("unknown-lane"), &initial).unwrap_err();
+        assert_eq!(err.code, rtdb_session::errors::UNOBEYED_SETTING);
+
+        // Unknown / retired rtdb.* settings are forwarded by PgStartup and refused by SessionSettings::set (SQLSTATE 08P01).
         for retired in [
             "rtdb.capability",
             "rtdb.checkpoint_stage",
@@ -187,17 +207,24 @@ mod tests {
         ] {
             let mut raw = BTreeMap::new();
             raw.insert(retired.into(), "value".into());
-            let err = PgStartup::parse(&raw).unwrap_err();
-            assert_eq!(err.code.detail, Some(public::PROTOCOL_VIOLATION), "{retired}");
+            let parsed = PgStartup::parse(&raw).unwrap();
+            let value = parsed.opaque_gucs.get(retired).expect("forwarded to SessionSettings");
+            let err = initial.clone().set(retired, Some(value), &initial).unwrap_err();
+            assert_eq!(err.code, rtdb_session::errors::UNKNOWN_SETTING, "{retired}");
+            assert_eq!(crate::sqlstate::sqlstate(&err.code).as_str(), "08P01", "{retired}");
         }
     }
 
     #[test]
-    fn parses_require_installation_and_excludes_it_from_opaque_gucs() {
+    fn parses_require_installation_and_refuses_duplicates() {
         let mut raw = BTreeMap::new();
         raw.insert(REQUIRE_INSTALLATION_PARAMETER.into(), "install-1".into());
         let parsed = PgStartup::parse(&raw).unwrap();
         assert_eq!(parsed.require_installation.as_deref(), Some("install-1"));
         assert!(!parsed.opaque_gucs.contains_key(REQUIRE_INSTALLATION_PARAMETER));
+
+        raw.insert("options".into(), format!("--{REQUIRE_INSTALLATION_PARAMETER}=install-2"));
+        let err = PgStartup::parse(&raw).unwrap_err();
+        assert_eq!(err.code.detail, Some(public::PROTOCOL_VIOLATION));
     }
 }

@@ -207,6 +207,7 @@ pub(crate) fn header_bytes(bytes: usize, name: usize, value: usize) -> usize {
 }
 
 /// Whether one actor has every place, as no other can log in.
+#[allow(dead_code)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (!bearers && one_account),
 ))]

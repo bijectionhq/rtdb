@@ -219,32 +219,39 @@ fn act(session: &Arc<statement::SessionHandle>, token: tokio_util::sync::Cancell
     let session_handle = Arc::clone(session);
     session.region.run(move || async move {
         let mut state = session_handle.session().await?;
-        token
-            .run_until_cancelled(async {
-                state.state().revalidate().await?;
-                match action {
-                    0 => state.state_mut().set_auto_commit(false).await?,
-                    1 => state.state_mut().set_auto_commit(true).await?,
-                    2 => state.state_mut().begin()?,
-                    3 => {
-                        state.state_mut().commit().await?;
+        let time = matches!(action, 1 | 3 | 5 | 6).then(|| state.state_mut().begin_statement());
+        let work = async {
+            token
+                .run_until_cancelled(async {
+                    state.state().revalidate().await?;
+                    match action {
+                        0 => state.state_mut().set_auto_commit(false).await?,
+                        1 => state.state_mut().set_auto_commit(true).await?,
+                        2 => state.state_mut().begin()?,
+                        3 => {
+                            state.state_mut().commit().await?;
+                        }
+                        4 => state.state_mut().rollback()?,
+                        5 | 6 => {
+                            let mode = if action == 5 {
+                                rtdb_schema_vocab::control_modes::CommitMode::Sync
+                            } else {
+                                rtdb_schema_vocab::control_modes::CommitMode::Async
+                            };
+                            state.state_mut().commit_tx(Some(mode)).await?.applied()?;
+                        }
+                        7 => state.state_mut().rollback_tx()?,
+                        _ => return Err(invalid("Unknown session action")),
                     }
-                    4 => state.state_mut().rollback()?,
-                    5 | 6 => {
-                        let mode = if action == 5 {
-                            rtdb_schema_vocab::control_modes::CommitMode::Sync
-                        } else {
-                            rtdb_schema_vocab::control_modes::CommitMode::Async
-                        };
-                        state.state_mut().commit_tx(Some(mode)).await?.applied()?;
-                    }
-                    7 => state.state_mut().rollback_tx()?,
-                    _ => return Err(invalid("Unknown session action")),
-                }
-                Ok(())
-            })
-            .await
-            .ok_or_else(|| cancelled_at(write))?
+                    Ok(())
+                })
+                .await
+                .ok_or_else(|| cancelled_at(write))?
+        };
+        match time {
+            Some(time) => statement::timed(&time, work).await,
+            None => work.await,
+        }
     })
 }
 
@@ -271,10 +278,13 @@ pub(crate) unsafe extern "C" fn session_commit_result(
                 if token.is_cancelled() { return Err(cancelled()); }
                 let result = session.region.run(move || async move {
                     let mut state = session_handle.session().await?;
-                    token
-                        .run_until_cancelled(state.state_mut().commit_tx(Some(mode)))
-                        .await
-                        .ok_or_else(|| cancelled_at(WriteState::MaybeHeld))?
+                    let time = state.state_mut().begin_statement();
+                    statement::timed(&time, async {
+                        token
+                            .run_until_cancelled(state.state_mut().commit_tx(Some(mode)))
+                            .await
+                            .ok_or_else(|| cancelled_at(WriteState::MaybeHeld))?
+                    }).await
                 })?;
                 reply.give(&commit_result(result)).map_err(|lost| lost.with_write(WriteState::MaybeHeld))
             })?;

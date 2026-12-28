@@ -6,7 +6,7 @@ use bytes::Bytes;
 use futures::TryStreamExt as _;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::{connection::{ControlExecutionOptions, ControlKind, ControlResult, SessionControl}, session::Session, PreparedSql};
-use rtdb_session::{HeldWatch, ResultCursor, StatementAdmission, StatementRead};
+use rtdb_session::{HeldWatch, ResultCursor, StatementAdmission, StatementRead, StatementTime};
 use rtdb_session::UploadedSqlArguments;
 use rtdb_session::restart::{Snapshot, judged_loss, on_newest_root};
 use rtdb_columnar::FundedBatch;
@@ -47,6 +47,46 @@ struct Redemption {
     analytical_memory: Option<Arc<MemoryBudget>>,
     /// A stateless read's cut-view permit, held with the stream until its last batch (`CutView` CV4).
     _view: Option<Box<dyn Send + Sync>>,
+    /// Per-statement timeout bound to this stream's cancellation token.
+    time: StatementTime,
+}
+
+/// Retells a cancelled gRPC status as a statement timeout when `elapsed`, preserving any unsettled write error.
+fn retold_status(error: Status, elapsed: bool) -> Status {
+    if !elapsed {
+        return error;
+    }
+    if let Some(anomaly) = rtdb_wire::grpc::decode_status_anomaly(&error) {
+        return status(StatementTime::retold(anomaly));
+    }
+    if error.code() == tonic::Code::Cancelled {
+        return status(StatementTime::retold(Anomaly::from_code(
+            rtdb_session::errors::CONNECTION_CANCELLED,
+            error.message(),
+        )));
+    }
+    error
+}
+
+async fn timed_attempt<T>(
+    time: &StatementTime,
+    step: impl Future<Output = Result<T, AttemptError>>,
+) -> Result<T, AttemptError> {
+    match time.run(step).await {
+        (Err(AttemptError::Anomaly(error)), true) => Err(AttemptError::Anomaly(StatementTime::retold(error))),
+        (Err(AttemptError::Status(error)), true) => Err(AttemptError::Status(retold_status(error, true))),
+        (result, _) => result,
+    }
+}
+
+pub(crate) async fn timed_status<T>(
+    time: &StatementTime,
+    step: impl Future<Output = Result<T, Status>>,
+) -> Result<T, Status> {
+    match time.run(step).await {
+        (Err(error), true) => Err(retold_status(error, true)),
+        (result, _) => result,
+    }
 }
 
 /// The names and types of an answer's columns, nullability included, as its schema message tells them.
@@ -184,14 +224,31 @@ type CapturedRead = (PreparedSql, rtdb_session::session::QueryBasis<rtdb_session
 type Endpoints = (wire::OwnedSchema, Vec<flight::FlightEndpoint>);
 
 impl Service {
-    pub async fn prepare_shape(&self, connection: Arc<ConnectionResource>, source: &str, hints: &FlightReadHints) -> Result<Shape, Status> {
-        let connection = &connection;
-        before_an_answer(Some(connection.watch()), || Box::pin(async move { self.prepare_shape_once(connection, source, hints).await })).await
+    fn begin_stateless_statement(&self, call: &Call) -> StatementTime {
+        let monotonic = self.0.node.monotonic();
+        StatementTime::start(
+            self.0.node.default_statement_timeout(),
+            monotonic.now(),
+            monotonic,
+            call.cancellation.child_token(),
+        )
     }
 
-    async fn prepare_shape_once(&self, connection: &Arc<ConnectionResource>, source: &str, hints: &FlightReadHints) -> Result<Shape, AttemptError> {
+    pub async fn prepare_shape(&self, connection: Arc<ConnectionResource>, source: &str, hints: &FlightReadHints) -> Result<Shape, Status> {
+        let time = connection.begin_statement().await?;
+        let connection = &connection;
+        let time = &time;
+        before_an_answer(Some(connection.watch()), || Box::pin(async move {
+            time.check()?;
+            timed_attempt(time, self.prepare_shape_once(connection, source, hints, time)).await
+        })).await
+    }
+
+    async fn prepare_shape_once(
+        &self, connection: &Arc<ConnectionResource>, source: &str, hints: &FlightReadHints, time: &StatementTime,
+    ) -> Result<Shape, AttemptError> {
         let mut native = connection.borrow().await?;
-        let token = native.state().cancellation().child_token(); let _cancel = token.clone().drop_guard();
+        let token = time.child_token(); let _cancel = token.clone().drop_guard();
         let options = options(&native);
         if let Some(control) = options.parse_control(source, self.memory())? {
             hints.reject_for_control()?;
@@ -243,10 +300,19 @@ impl Service {
     }
 
     pub async fn prepare_stateless_shape(&self, call: &Call, source: &str, hints: &FlightReadHints) -> Result<Shape, Status> {
-        before_an_answer(None, || Box::pin(async move { self.prepare_stateless_shape_once(call, source, hints).await })).await
+        let time = self.begin_stateless_statement(call);
+        let time = &time;
+        before_an_answer(None, || Box::pin(async move {
+            time.check()?;
+            timed_attempt(time, self.prepare_stateless_shape_once(call, source, hints, time)).await
+        })).await
     }
 
-    async fn prepare_stateless_shape_once(&self, call: &Call, source: &str, hints: &FlightReadHints) -> Result<Shape, AttemptError> {
+    async fn prepare_stateless_shape_once(
+        &self, call: &Call, source: &str, hints: &FlightReadHints, time: &StatementTime,
+    ) -> Result<Shape, AttemptError> {
+        let token = time.child_token();
+        let _cancel = token.clone().drop_guard();
         let options = StatementOptions::with_search_path(vec!["public".into()]);
         if let Some(control) = options.parse_control(source, self.memory())? {
             hints.reject_for_control()?;
@@ -273,7 +339,7 @@ impl Service {
                 None,
                 hints.valid_at,
                 hints.valid_range,
-                &call.cancellation,
+                &token,
             )
             .await?
             .0;
@@ -353,7 +419,8 @@ impl Service {
     pub async fn execute_update(&self, connection: &Arc<ConnectionResource>, source: &str, arguments: Option<UploadedSqlArguments>) -> Result<(), Status> {
         self.require_writable()?;
         let mut native = connection.borrow().await?;
-        self.execute_update_in(&mut native, source, arguments).await
+        let time = native.state_mut().begin_statement();
+        timed_status(&time, self.execute_update_in(&mut native, source, arguments, &time)).await
     }
 
     pub(crate) async fn execute_prepared_upload(
@@ -364,14 +431,19 @@ impl Service {
             return Box::pin(self.execute_update(connection, source, arguments)).await;
         };
         let mut native = connection.borrow().await?;
-        let token = native.state().cancellation().child_token();
+        let time = native.state_mut().begin_statement();
+        let token = time.child_token();
         let _cancel = token.clone().drop_guard();
-        native.prepare_statement_read(None, &token).await.map_err(status)?.binding().check_cancelled().map_err(status)?;
-        execute_prepared_update(&mut native, plan, arguments, true).await
+        timed_status(&time, async {
+            native.prepare_statement_read(None, &token).await.map_err(status)?.binding().check_cancelled().map_err(status)?;
+            execute_prepared_update(&mut native, plan, arguments, true).await
+        }).await
     }
-    async fn execute_update_in(&self, native: &mut Session, source: &str, arguments: Option<UploadedSqlArguments>) -> Result<(), Status> {
+    async fn execute_update_in(
+        &self, native: &mut Session, source: &str, arguments: Option<UploadedSqlArguments>, time: &StatementTime,
+    ) -> Result<(), Status> {
         self.require_writable()?;
-        let token = native.state().cancellation().child_token(); let _cancel = token.clone().drop_guard();
+        let token = time.child_token(); let _cancel = token.clone().drop_guard();
         let options = options(native);
         if let Some(control) = options.parse_control(source, self.memory()).map_err(status)? {
             if control.statement().is_show() { return Err(not_an_update()); }
@@ -466,8 +538,13 @@ impl Service {
         params: Option<Arc<wire::BoundParameters>>,
         hints: &FlightReadHints,
     ) -> Result<(wire::OwnedSchema, Vec<flight::FlightEndpoint>), Status> {
+        let time = self.begin_stateless_statement(call);
         let params = &params;
-        before_an_answer(None, || Box::pin(async move { self.stateless_query_endpoints_once(call, source, previous, params.clone(), hints).await })).await
+        let time = &time;
+        before_an_answer(None, || Box::pin(async move {
+            time.check()?;
+            timed_attempt(time, self.stateless_query_endpoints_once(call, source, previous, params.clone(), hints, time)).await
+        })).await
     }
 
     async fn stateless_query_endpoints_once(
@@ -477,8 +554,9 @@ impl Service {
         previous: Option<&PreparedSql>,
         params: Option<Arc<wire::BoundParameters>>,
         hints: &FlightReadHints,
+        time: &StatementTime,
     ) -> Result<(wire::OwnedSchema, Vec<flight::FlightEndpoint>), AttemptError> {
-        let token = call.cancellation.child_token();
+        let token = time.child_token();
         let _cancel = token.clone().drop_guard();
         let database = call.database.clone();
         let options = StatementOptions::with_search_path(vec!["public".into()]);
@@ -636,37 +714,40 @@ impl Service {
             hints.reject_for_transaction()?;
         }
         let mut native = connection.borrow().await?;
-        let token = native.state().cancellation().child_token(); let _cancel = token.clone().drop_guard();
-        let options = options(&native);
-        let database = native.state().database().to_owned();
-        if let Some(control) = options.parse_control(source, self.memory()).map_err(status)? {
-            hints.reject_for_control()?;
-            return self.control_endpoints(call, &mut native, control, params.as_deref(), &token,
-                database, transaction, source, options).await;
-        }
-
-        let (prepared, basis, context) = if let Some(requested_cut) = hints.exact_cut {
-            Self::plan_at_cut(&mut native, requested_cut, hints, &token, previous, &options, source).await?
-        } else {
-            let prepared = Self::plan_current(&mut native, hints, &token, previous, &options, source).await?;
-            if prepared.is_dml() {
-                hints.reject_for_dml()?;
-                self.require_writable()?;
-                let arguments = params.as_ref().map(|params| params.admit_arguments(self.memory(), UploadedSqlArguments::from_arrow, UploadedSqlArguments::types)).transpose()?;
-                native.prepare_statement_read(None, &token).await.map_err(status)?;
-                execute_prepared_update(&mut native, &prepared, arguments, previous.is_some()).await?;
-                return self.empty_update_endpoints();
+        let time = native.state_mut().begin_statement();
+        let token = time.child_token(); let _cancel = token.clone().drop_guard();
+        timed_status(&time, async {
+            let options = options(&native);
+            let database = native.state().database().to_owned();
+            if let Some(control) = options.parse_control(source, self.memory()).map_err(status)? {
+                hints.reject_for_control()?;
+                return self.control_endpoints(call, &mut native, control, params.as_deref(), &token,
+                    database, transaction, source, options).await;
             }
-            let (basis, context) = Box::pin(native.capture_statement_read_at(
-                None, hints.valid_at, hints.valid_range, &token,
-            )).await.map_err(status)?;
-            (prepared, basis, context)
-        };
-        let schema = self.endpoint_columns(&prepared, context.binding(), params.as_deref()).await?;
-        drop(native);
-        context.check_reading().await.map_err(status)?;
-        let params = self.endpoint_parameters(params)?;
-        self.captured_endpoints(call, database, transaction, source, options, hints, (prepared, basis, context), params, schema)
+
+            let (prepared, basis, context) = if let Some(requested_cut) = hints.exact_cut {
+                Self::plan_at_cut(&mut native, requested_cut, hints, &token, previous, &options, source).await?
+            } else {
+                let prepared = Self::plan_current(&mut native, hints, &token, previous, &options, source).await?;
+                if prepared.is_dml() {
+                    hints.reject_for_dml()?;
+                    self.require_writable()?;
+                    let arguments = params.as_ref().map(|params| params.admit_arguments(self.memory(), UploadedSqlArguments::from_arrow, UploadedSqlArguments::types)).transpose()?;
+                    native.prepare_statement_read(None, &token).await.map_err(status)?;
+                    execute_prepared_update(&mut native, &prepared, arguments, previous.is_some()).await?;
+                    return self.empty_update_endpoints();
+                }
+                let (basis, context) = Box::pin(native.capture_statement_read_at(
+                    None, hints.valid_at, hints.valid_range, &token,
+                )).await.map_err(status)?;
+                (prepared, basis, context)
+            };
+            let schema = self.endpoint_columns(&prepared, context.binding(), params.as_deref()).await?;
+            drop(native);
+            context.check_reading().await.map_err(status)?;
+            let params = self.endpoint_parameters(params)?;
+            self.captured_endpoints(call, database, transaction, source, options, hints, (prepared, basis, context), params, schema)
+        }).await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -714,9 +795,12 @@ impl Service {
         )
     }
 
-    async fn redeem_stateless(&self, call: &Call, run: &QueryRun, partition: Option<PartitionSlice>) -> Result<(ResultCursor, Redemption), AttemptError> {
+    async fn redeem_stateless(
+        &self, call: &Call, run: &QueryRun, partition: Option<PartitionSlice>, time: &StatementTime,
+    ) -> Result<(ResultCursor, Redemption), AttemptError> {
         let exact_cut = stateless_ticket_cut(call, run, partition.is_some())?;
-        let token = call.cancellation.child_token();
+        let token = time.child_token();
+        let stream_time = time.for_child(token.clone());
         let cancel = token.clone().drop_guard();
         let options = StatementOptions::with_search_path(run.search_path.clone());
         if options.parse_control(&run.sql, self.memory())?.is_some() {
@@ -766,6 +850,7 @@ impl Service {
             partition: partition_meta,
             analytical_memory: Some(isolated),
             _view: Some(opened.view),
+            time: stream_time,
         }))
     }
 
@@ -789,29 +874,30 @@ impl Service {
         Ok((sql, path, connection))
     }
 
-    async fn redeem(&self, call: &Call, ticket: &Ticket) -> Result<Option<(ResultCursor, Redemption)>, AttemptError> {
+    async fn redeem(&self, call: &Call, ticket: &Ticket, time: &StatementTime) -> Result<Option<(ResultCursor, Redemption)>, AttemptError> {
         match ticket {
             Ticket::Empty => return Ok(None),
             Ticket::PartitionRun(run)
                 if self.route_stateless(call, run) => {
                 let slice = run.basis.partition.ok_or_else(invalid_ticket)?;
-                return self.redeem_stateless(call, run, Some(slice)).await.map(Some);
+                return self.redeem_stateless(call, run, Some(slice), time).await.map(Some);
             }
             Ticket::Run(run)
                 if self.route_stateless(call, run) => {
-                return self.redeem_stateless(call, run, None).await.map(Some);
+                return self.redeem_stateless(call, run, None, time).await.map(Some);
             }
             _ => {}
         }
         let (sql, search_path, connection) = self.ticket_connection(call, ticket).await?;
-        self.redeem_catalog(call, ticket, sql, search_path, connection).await.map(Some)
+        self.redeem_catalog(call, ticket, sql, search_path, connection, time).await.map(Some)
     }
 
     async fn redeem_catalog(
-        &self, call: &Call, ticket: &Ticket, sql: &str, search_path: &[String], connection: Arc<ConnectionResource>,
+        &self, call: &Call, ticket: &Ticket, sql: &str, search_path: &[String], connection: Arc<ConnectionResource>, time: &StatementTime,
     ) -> Result<(ResultCursor, Redemption), AttemptError> {
         let mut native = connection.borrow().await?;
-        let token = native.state().cancellation().child_token();
+        let token = time.child_token();
+        let stream_time = time.for_child(token.clone());
         let cancel = token.clone().drop_guard();
         let options = StatementOptions::with_search_path(search_path.to_vec());
         let control = options.parse_control(sql, self.memory())?;
@@ -840,7 +926,7 @@ impl Service {
         let context = cursor.statement_read();
         let read = Redemption {
             auth: RedemptionAuth::Catalog(connection), _cancel: cancel, context,
-            partition, analytical_memory, _view: None,
+            partition, analytical_memory, _view: None, time: stream_time,
         };
         Ok((cursor, read))
     }
@@ -932,19 +1018,34 @@ impl Service {
     /// Redeems `ticket` and pulls its first batch. The caller gets the answer's schema only after that, so a restart
     /// never shows it part of an answer.
     async fn redeem_first_batch(&self, call: &Call, ticket: &Ticket) -> Result<Option<FirstBatch>, Status> {
-        let transaction = match ticket {
-            Ticket::Transaction(query) => Some(Arc::clone(&self.transaction(call, &query.transaction)?.connection)),
-            _ => None,
+        if matches!(ticket, Ticket::Empty) {
+            return Ok(None);
+        }
+        let stateless = match ticket {
+            Ticket::Run(run) | Ticket::PartitionRun(run) => self.route_stateless(call, run),
+            _ => false,
         };
+        let (transaction, time) = if stateless {
+            (None, self.begin_stateless_statement(call))
+        } else {
+            let (_, _, connection) = self.ticket_connection(call, ticket).await?;
+            let time = connection.begin_statement().await?;
+            let transaction = matches!(ticket, Ticket::Transaction(_)).then_some(connection);
+            (transaction, time)
+        };
+        let time = &time;
         before_an_answer(transaction.as_ref().map(|connection| connection.watch()), || Box::pin(async move {
-            let Some((mut cursor, read)) = Box::pin(self.redeem(call, ticket)).await? else { return Ok(None) };
-            read.admit(self, call).await?;
-            let schema = announced_schema(ticket, &cursor, read.analytical_memory.as_ref().unwrap_or_else(|| self.memory()))?;
-            let first = match cursor.next_batch().await {
-                Ok(first) => first,
-                Err(lost) => return Err(AttemptError::from(judged_loss(lost, &cursor.statement_read()).await)),
-            };
-            Ok(Some(FirstBatch { cursor, read, schema, first }))
+            time.check()?;
+            timed_attempt(time, async {
+                let Some((mut cursor, read)) = Box::pin(self.redeem(call, ticket, time)).await? else { return Ok(None) };
+                read.admit(self, call).await?;
+                let schema = announced_schema(ticket, &cursor, read.analytical_memory.as_ref().unwrap_or_else(|| self.memory()))?;
+                let first = match cursor.next_batch().await {
+                    Ok(first) => first,
+                    Err(lost) => return Err(AttemptError::from(judged_loss(lost, &cursor.statement_read()).await)),
+                };
+                Ok(Some(FirstBatch { cursor, read, schema, first }))
+            }).await
         })).await
     }
 
@@ -1074,6 +1175,7 @@ async fn next_data(
     if rtdb_buggify::buggify!("flight_sql::pause_batch_fetch") {
         rtdb_effects::yield_now().await;
     }
+    read.time.check().map_err(status)?;
     read.admit(service, call).await?;
     let encode = |batch: &FundedBatch| -> Result<_, Status> {
         let batch = rtdb_columnar::conform_batch(batch.clone(), schema, stream_memory).map_err(status)?;
@@ -1085,12 +1187,12 @@ async fn next_data(
             cursor.check_delivery().await.map_err(|error| read.told(error))?;
             encoded
         }
-        None => call.cancellation.run_until_cancelled(async {
+        None => call.cancellation.run_until_cancelled(timed_status(&read.time, async {
             match cursor.encode_next_batch(encode).await {
                 Ok(encoded) => Ok(encoded),
                 Err(lost) => Err(read.told(judged_loss(lost, &cursor.statement_read()).await)),
             }
-        }).await.ok_or_else(cancelled)??,
+        })).await.ok_or_else(cancelled)??,
     };
     encoded.transpose().inspect_err(|_| cursor.record_consumer_error())
 }
@@ -1101,6 +1203,7 @@ async fn check_frame(
     if rtdb_buggify::buggify!("flight_sql::frame_backpressure") {
         rtdb_effects::yield_now().await;
     }
+    read.time.check().map_err(status)?;
     cursor.check_delivery().await.map_err(|error| read.told(error))?;
     // Asked for last, so that no wait lies between the rights of the caller and the frame.
     read.admit(service, call).await?;
@@ -1112,6 +1215,7 @@ async fn finish_answer(service: &Service, call: &Call, read: &Redemption) -> Res
     if rtdb_buggify::buggify!("flight_sql::delay_final_admission") {
         rtdb_effects::yield_now().await;
     }
+    read.time.check().map_err(status)?;
     read.admit(service, call).await?;
     read.context.check_delivery().await.map_err(|error| read.told(error))?;
     Ok(())
@@ -1284,6 +1388,54 @@ mod tests {
             ranges.push(slice_range(true, &slice).unwrap().unwrap());
         }
         assert_eq!(ranges, IidRange::partition_uniform(3).unwrap());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn flight_statement_time_enforces_lower_higher_and_disabled_session_statement_timeout() {
+        use std::time::Duration;
+        use rtdb_session::settings::SessionSettings;
+
+        let clock = rtdb_effects::system::monotonic();
+        let default = SessionSettings::new("rtdb", "UTC", Some(Duration::from_secs(2))).unwrap();
+
+        // Lower per-session timeout (500ms < 2s node default) cuts off work at 500ms with STATEMENT_TIMEOUT.
+        let lower = default.clone().set("statement_timeout", Some("500ms"), &default).unwrap();
+        let work = CancellationToken::new();
+        let started = clock.now();
+        let time = StatementTime::start(lower.statement_timeout(), started, Arc::clone(&clock), work.clone());
+        let err = timed_status(&time, async {
+            work.cancelled().await;
+            Err::<(), Status>(status(Anomaly::from_code(rtdb_session::errors::CONNECTION_CANCELLED, "cancelled")))
+        }).await.unwrap_err();
+        assert_eq!(clock.now().saturating_duration_since(started), Duration::from_millis(500));
+        assert_eq!(err.code(), tonic::Code::DeadlineExceeded);
+        assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&err).unwrap().code, rtdb_session::errors::STATEMENT_TIMEOUT);
+
+        // Higher per-session timeout (5s > 2s node default) lets a 3s statement complete without router cut-off.
+        let higher = default.clone().set("statement_timeout", Some("5s"), &default).unwrap();
+        let work = CancellationToken::new();
+        let time = StatementTime::start(higher.statement_timeout(), clock.now(), Arc::clone(&clock), work.clone());
+        let ok = timed_status(&time, async {
+            clock.sleep_until(clock.now().saturating_add(Duration::from_secs(3))).await;
+            Ok::<_, Status>(42)
+        }).await.unwrap();
+        assert_eq!(ok, 42);
+
+        // Disabled per-session timeout (0) lets long work run past the node default without timing out.
+        let disabled = default.clone().set("statement_timeout", Some("0"), &default).unwrap();
+        assert_eq!(disabled.statement_timeout(), None);
+        let work = CancellationToken::new();
+        let time = StatementTime::start(disabled.statement_timeout(), clock.now(), Arc::clone(&clock), work.clone());
+        let ok = timed_status(&time, async {
+            clock.sleep_until(clock.now().saturating_add(Duration::from_secs(10))).await;
+            Ok::<_, Status>(99)
+        }).await.unwrap();
+        assert_eq!(ok, 99);
+
+        // Unsettled write errors survive timeout retelling unchanged.
+        let unsettled = status(Anomaly::from_code(rtdb_session::errors::CONNECTION_CANCELLED, "cancelled").with_prior_use_unknown());
+        let kept = retold_status(unsettled, true);
+        assert!(rtdb_wire::grpc::decode_status_anomaly(&kept).unwrap().prior_use_unknown());
     }
 
 }

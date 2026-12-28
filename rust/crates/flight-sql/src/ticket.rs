@@ -574,6 +574,7 @@ pub(crate) struct FlightReadHints {
 
 impl FlightReadHints {
     pub fn from_metadata(metadata: &tonic::metadata::MetadataMap) -> Result<Self, Status> {
+        use crate::config::single_ascii_header;
         let exact_cut = single_ascii_header(metadata, crate::CUT_HEADER, crate::errors::INVALID_CUT_HEADER)?
             .map(parse_cut_header).transpose().map_err(status)?;
         let valid_at = single_ascii_header(metadata, crate::VALID_AT_HEADER, crate::errors::INVALID_VALID_AT_HEADER)?
@@ -645,27 +646,6 @@ impl FlightReadHints {
         }
         Ok(())
     }
-}
-
-fn single_ascii_header<'a>(
-    metadata: &'a tonic::metadata::MetadataMap,
-    name: &'static str,
-    code: Code,
-) -> Result<Option<&'a str>, Status> {
-    let mut values = metadata.get_all(name).iter();
-    let Some(first) = values.next() else {
-        return Ok(None);
-    };
-    if values.next().is_some() {
-        return Err(status(Anomaly::from_code(
-            code,
-            format!("Duplicate {name} header is not permitted"),
-        )));
-    }
-    let text = first
-        .to_str()
-        .map_err(|_| status(Anomaly::from_code(code, format!("Non-ASCII {name} header value"))))?;
-    Ok(Some(text))
 }
 
 pub(crate) fn timestamp(time: Timestamp) -> Result<String, Status> {

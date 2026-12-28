@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use bijection_effects::Entropy;
 use rtdb_auth::{Authenticator, ListenerAuth, Principal};
+use rtdb_crypto::ConnectionProof;
 use tonic::{Request, Status};
 use uuid::Uuid;
 use rtdb_grpc::login::{self, Credentials};
@@ -41,9 +42,12 @@ impl Authentication {
             .map_err(|_| rtdb_wire::grpc::anomaly(rtdb_value::errors::entropy_failed()))
     }
 
-    pub async fn authenticate(&self, listener: ListenerAuth, credentials: &Credentials<'_>, peer: Option<&str>) -> Result<Arc<Caller<Principal>>, Status> {
-        let principal = login::configured(&self.authenticator, listener, credentials, peer, "Flight SQL").await?;
-        let owner = match auth_step::owner_of(matches!(credentials, Credentials::None)) {
+    pub async fn authenticate(
+        &self, listener: ListenerAuth, proof: ConnectionProof, credentials: &Credentials<'_>, peer: Option<&str>,
+    ) -> Result<Arc<Caller<Principal>>, Status> {
+        let principal = login::configured(&self.authenticator, listener, proof, credentials, peer, "Flight SQL").await?;
+        let anonymous = matches!(credentials, Credentials::None) && !proof.is_keyed();
+        let owner = match auth_step::owner_of(anonymous) {
             Owner::Nobody => CallerOwner::Anonymous,
             Owner::Drawn => CallerOwner::Authenticated(self.unguessable()?),
         };
@@ -80,7 +84,7 @@ mod tests {
         let mut request = Request::new(());
         request.metadata_mut().insert("authorization", "Basic cnRkYjpzZWNyZXQ=".parse().unwrap());
         let credentials = Credentials::parse(request.metadata().as_ref()).unwrap();
-        let caller = auth.authenticate(ListenerAuth::Tls, &credentials, Some("127.0.0.1")).await.unwrap();
+        let caller = auth.authenticate(ListenerAuth::Tls, ConnectionProof::Anonymous, &credentials, Some("127.0.0.1")).await.unwrap();
         let drawn = Uuid::from_bytes(rtdb_effects::entropy::uuid_from(&Fixed(7)).unwrap());
         assert!(matches!(caller.owner, CallerOwner::Authenticated(owner) if owner == drawn));
     }
@@ -131,7 +135,7 @@ mod tests {
         let mut request = Request::new(());
         request.metadata_mut().insert("authorization", "Client Y2xpZW50OnNlY3JldA==".parse().unwrap());
         let credentials = Credentials::parse(request.metadata().as_ref()).unwrap();
-        let caller = authentication(authenticator).authenticate(ListenerAuth::Tls, &credentials, None).await.unwrap();
+        let caller = authentication(authenticator).authenticate(ListenerAuth::Tls, ConnectionProof::Anonymous, &credentials, None).await.unwrap();
         assert_eq!(caller.principal.user_id(), Some("client"));
         assert!(caller.principal.configured_account().is_some());
         assert!(caller.principal.role_session().is_none());
@@ -148,7 +152,7 @@ mod tests {
         let credentials = Credentials::parse(request.metadata().as_ref()).unwrap();
         for config in [AuthConfig::InsecureLocalRoot, AuthConfig::SingleRootUser { password: Secret::new("secret") }] {
             let auth = Authenticator::open(config, memory.clone(), rtdb_effects::system::monotonic(), None).await.unwrap();
-            let caller = authentication(auth).authenticate(ListenerAuth::Tls, &credentials, Some("127.0.0.1")).await.unwrap();
+            let caller = authentication(auth).authenticate(ListenerAuth::Tls, ConnectionProof::Anonymous, &credentials, Some("127.0.0.1")).await.unwrap();
             assert_eq!(caller.principal.user_id(), Some("rtdb"));
             assert!(caller.principal.role_session().is_none());
             assert!(caller.principal.configured_account().is_some());
@@ -166,10 +170,10 @@ mod tests {
         request.metadata_mut().insert("authorization", "Basic cnRkYjpzZWNyZXQ=".parse().unwrap());
         let credentials = Credentials::parse(request.metadata().as_ref()).unwrap();
 
-        let error = auth.authenticate(ListenerAuth::Plain, &credentials, Some("127.0.0.1")).await.err().unwrap();
+        let error = auth.authenticate(ListenerAuth::Plain, ConnectionProof::Anonymous, &credentials, Some("127.0.0.1")).await.err().unwrap();
         assert_eq!(error.code(), tonic::Code::Unauthenticated);
         assert!(error.message().contains("require a TLS listener"));
-        assert!(auth.authenticate(ListenerAuth::Tls, &credentials, Some("127.0.0.1")).await.is_ok());
+        assert!(auth.authenticate(ListenerAuth::Tls, ConnectionProof::Anonymous, &credentials, Some("127.0.0.1")).await.is_ok());
     }
 
     #[test]
@@ -279,19 +283,19 @@ mod tests {
         }), memory.clone(), rtdb_effects::system::monotonic(), Some(rtdb_auth::OidcTransport { http: Arc::new(Issuer), wall: rtdb_effects::system::wall() })).await.unwrap();
         let auth = authentication(authenticator);
 
-        let err = auth.authenticate(ListenerAuth::Tls, &Credentials::None, None).await.err().unwrap();
+        let err = auth.authenticate(ListenerAuth::Tls, ConnectionProof::Anonymous, &Credentials::None, None).await.err().unwrap();
         assert_eq!((err.code(), err.message()), (tonic::Code::Unauthenticated, "authentication required"));
 
         let basic = |user: &str| Credentials::Basic { raw: "", user: Zeroizing::new(user.into()), secret: Zeroizing::new("pw".into()) };
-        let err = auth.authenticate(ListenerAuth::Tls, &basic("svc"), None).await.err().unwrap();
+        let err = auth.authenticate(ListenerAuth::Tls, ConnectionProof::Anonymous, &basic("svc"), None).await.err().unwrap();
         assert_eq!((err.code(), err.message()), (tonic::Code::Unauthenticated, "send client credentials as `authorization: Client <base64(client-id:client-secret)>`"));
-        let err = auth.authenticate(ListenerAuth::Tls, &basic("dev"), None).await.err().unwrap();
+        let err = auth.authenticate(ListenerAuth::Tls, ConnectionProof::Anonymous, &basic("dev"), None).await.err().unwrap();
         assert_eq!((err.code(), err.message()), (tonic::Code::Unimplemented, "device authorisation isn't supported over Flight SQL"));
-        let err = auth.authenticate(ListenerAuth::Tls, &basic("ghost"), None).await.err().unwrap();
+        let err = auth.authenticate(ListenerAuth::Tls, ConnectionProof::Anonymous, &basic("ghost"), None).await.err().unwrap();
         assert_eq!((err.code(), err.message()), (tonic::Code::Unauthenticated, "no authentication record found for user: ghost"));
 
         let client = Credentials::Client { raw: "", id: Zeroizing::new("client".into()), secret: Zeroizing::new("secret".into()) };
-        let err = auth.authenticate(ListenerAuth::Tls, &client, None).await.err().unwrap();
+        let err = auth.authenticate(ListenerAuth::Tls, ConnectionProof::Anonymous, &client, None).await.err().unwrap();
         assert_eq!((err.code(), err.message()), (tonic::Code::Unauthenticated, "Client credentials authentication failed for client: client"));
     }
 
@@ -382,21 +386,21 @@ mod tests {
         let client = Credentials::parse(client_req.metadata().as_ref()).unwrap();
 
         let no_rules = oidc(Vec::new()).await;
-        let error = no_rules.authenticate(ListenerAuth::Tls, &Credentials::None, None).await.err().unwrap();
+        let error = no_rules.authenticate(ListenerAuth::Tls, ConnectionProof::Anonymous, &Credentials::None, None).await.err().unwrap();
         assert_eq!((error.code(), error.message()), (tonic::Code::Unauthenticated, "authentication required"));
-        let error = no_rules.authenticate(ListenerAuth::Tls, &basic, None).await.err().unwrap();
+        let error = no_rules.authenticate(ListenerAuth::Tls, ConnectionProof::Anonymous, &basic, None).await.err().unwrap();
         assert_eq!((error.code(), error.message()), (tonic::Code::Unauthenticated, "no authentication record found for user: alice"));
 
         let client_only = oidc(vec![MethodRule::any(Method::ClientCredentials)]).await;
-        let error = client_only.authenticate(ListenerAuth::Tls, &basic, None).await.err().unwrap();
+        let error = client_only.authenticate(ListenerAuth::Tls, ConnectionProof::Anonymous, &basic, None).await.err().unwrap();
         assert_eq!((error.code(), error.message()), (tonic::Code::Unauthenticated, "send client credentials as `authorization: Client <base64(client-id:client-secret)>`"));
 
         let device_only = oidc(vec![MethodRule::any(Method::DeviceAuth)]).await;
-        let error = device_only.authenticate(ListenerAuth::Tls, &basic, None).await.err().unwrap();
+        let error = device_only.authenticate(ListenerAuth::Tls, ConnectionProof::Anonymous, &basic, None).await.err().unwrap();
         assert_eq!((error.code(), error.message()), (tonic::Code::Unimplemented, "device authorisation isn't supported over Flight SQL"));
 
         let password_only = oidc(vec![MethodRule { method: Method::Password, user: Some("alice".into()), remote_address: None }]).await;
-        let error = password_only.authenticate(ListenerAuth::Tls, &client, None).await.err().unwrap();
+        let error = password_only.authenticate(ListenerAuth::Tls, ConnectionProof::Anonymous, &client, None).await.err().unwrap();
         assert_eq!((error.code(), error.message()), (tonic::Code::Unauthenticated, "Client credentials authentication failed for client: client"));
     }
 
@@ -404,5 +408,59 @@ mod tests {
     fn cookie_parser_selects_first_nonempty_session_cookie() {
         let mut request = Request::new(()); request.metadata_mut().append("cookie", "x=y; arrow_flight_session_id=".parse().unwrap()); request.metadata_mut().append("cookie", " arrow_flight_session_id=one; arrow_flight_session_id=two".parse().unwrap());
         assert_eq!(cookie(&request), Some("one"));
+    }
+
+    #[tokio::test]
+    async fn mtls_certificate_takes_precedence_over_trust_and_anonymous_trust_admits_loopback() {
+        use std::collections::BTreeMap;
+        use rtdb_auth::{AccountIncarnation, AuthConfig, Grants, LocalAccount, MethodRule, PasswordHash};
+        use rtdb_budget::memory::MemoryBudget;
+
+        let memory = MemoryBudget::new(1 << 20);
+        let key = [0x33u8; 32];
+        let mtls_user = format!("mtls-{}", "33".repeat(32));
+        let hash = PasswordHash::BCrypt("$2y$04$bZE2x3EFl5/PyaiWqtN86.5/DQFsDWoUnWAyEPpiT6oJDUpWxzhq.".into());
+        let authenticator = Authenticator::open(
+            AuthConfig::UserList {
+                users: BTreeMap::from([(mtls_user.clone(), LocalAccount::new(hash, AccountIncarnation::new([1; 16]).unwrap()))]),
+                rules: vec![MethodRule::any(Method::Trust)],
+                grants: Grants::new(),
+            },
+            Arc::clone(&memory),
+            rtdb_effects::system::monotonic(),
+            None,
+        )
+        .await
+        .unwrap();
+        let auth = authentication(authenticator);
+
+        let cert_caller = auth
+            .authenticate(ListenerAuth::Tls, ConnectionProof::Keyed(key), &Credentials::None, Some("127.0.0.1"))
+            .await
+            .unwrap();
+        assert_eq!(cert_caller.principal.user_id(), Some(mtls_user.as_str()));
+        assert!(matches!(cert_caller.owner, CallerOwner::Authenticated(_)));
+
+        let err = auth
+            .authenticate(ListenerAuth::Tls, ConnectionProof::Keyed([0x99; 32]), &Credentials::None, Some("127.0.0.1"))
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(err.code(), tonic::Code::Unauthenticated);
+
+        let local = Authenticator::open(
+            AuthConfig::InsecureLocalRoot,
+            Arc::clone(&memory),
+            rtdb_effects::system::monotonic(),
+            None,
+        )
+        .await
+        .unwrap();
+        let trusted = authentication(local)
+            .authenticate(ListenerAuth::Plain, ConnectionProof::Anonymous, &Credentials::None, Some("127.0.0.1"))
+            .await
+            .unwrap();
+        assert_eq!(trusted.principal.user_id(), Some("rtdb"));
+        assert!(matches!(trusted.owner, CallerOwner::Anonymous));
     }
 }

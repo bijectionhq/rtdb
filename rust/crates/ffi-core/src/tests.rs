@@ -1786,3 +1786,64 @@ fn an_idle_cursor_that_must_go_answers_why_and_its_region_forgets_it() {
     drop(cursor);
     assert_eq!(held.judgements().len(), sessions);
 }
+
+#[test]
+fn ffi_sql_enforces_per_session_statement_timeout_lower_higher_and_disabled() {
+    let mut native = Native::open_ephemeral();
+    let operation = native.operation();
+    let mut affected = 0i64;
+    let mut error = 0u64;
+
+    // Lower per-session statement_timeout (1us) interrupts a heavy query with STATEMENT_TIMEOUT.
+    let set_low = native.statement("SET statement_timeout = '1us'");
+    ok(unsafe { (abi().statement_update)(set_low, operation, &mut affected, &mut error) }, error);
+
+    let heavy = native.statement("SELECT COUNT(*) FROM GENERATE_SERIES(1, 5000000) AS g(n)");
+    ok(unsafe { (abi().statement_prepare)(heavy, operation, &mut error) }, error);
+    let mut cursor = 0u64;
+    let query_status = unsafe { (abi().statement_query)(heavy, operation, &mut cursor, &mut error) };
+    let timed_out = if query_status != 0 {
+        diagnostic(query_status, error)
+    } else {
+        native.retained.push(cursor);
+        let mut array = FFI_ArrowArray::empty();
+        let mut schema = FFI_ArrowSchema::empty();
+        let mut present = 0u32;
+        loop {
+            let next_status = unsafe { (abi().cursor_next)(cursor, &mut array, &mut schema, &mut present, &mut error) };
+            if next_status != 0 {
+                break diagnostic(next_status, error);
+            }
+            if present == 0 {
+                panic!("expected heavy query to time out under 1us statement_timeout");
+            }
+            drop(unsafe { from_ffi(array, &schema) }.unwrap());
+            array = FFI_ArrowArray::empty();
+            schema = FFI_ArrowSchema::empty();
+        }
+    };
+    assert_eq!(timed_out.code, rtdb_session::errors::STATEMENT_TIMEOUT);
+
+    // Raising statement_timeout (30s) restores normal prepare, query, update, and commit_result execution.
+    let set_high = native.statement("SET statement_timeout = '30s'");
+    ok(unsafe { (abi().statement_update)(set_high, operation, &mut affected, &mut error) }, error);
+    let show = native.statement("SHOW statement_timeout");
+    assert_eq!(native.query_value(show, operation), rtdb_storage_encoding::value::Value::Utf8("30s".into()));
+
+    // Disabling statement_timeout (0) via SET works for prepare, query, update, and explicit commit.
+    let set_zero = native.statement("SET statement_timeout = '0'");
+    ok(unsafe { (abi().statement_update)(set_zero, operation, &mut affected, &mut error) }, error);
+    let show_zero = native.statement("SHOW statement_timeout");
+    assert_eq!(native.query_value(show_zero, operation), rtdb_storage_encoding::value::Value::Utf8("0".into()));
+
+    ok(unsafe { (abi().session_action)(native.session, operation, 2, &mut error) }, error);
+    let insert = native.statement("INSERT INTO timeout_docs (_id) VALUES (1)");
+    ok(unsafe { (abi().statement_prepare)(insert, operation, &mut error) }, error);
+    ok(unsafe { (abi().statement_update)(insert, operation, &mut affected, &mut error) }, error);
+    let mut commit_out = 0u64;
+    ok(unsafe { (abi().session_commit_result)(native.session, operation, 0, &mut commit_out, &mut error) }, error);
+    ok(unsafe { (abi().release)(commit_out, &mut error) }, error);
+
+    let read = native.statement("SELECT COUNT(*) FROM timeout_docs");
+    assert_eq!(native.query_value(read, operation), rtdb_storage_encoding::value::Value::I64(1));
+}

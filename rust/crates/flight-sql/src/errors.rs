@@ -14,6 +14,11 @@ pub const UNKNOWN_HEADER: Code = Code::new(
     "rtdb.flight-sql/unknown-header",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+/// A Flight SQL request header that is duplicated or contains non-ASCII bytes.
+pub const INVALID_HEADER: Code = Code::new(
+    "rtdb.flight-sql/invalid-header",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
 pub const INVALID_CUT_HEADER: Code = Code::new(
     "rtdb.flight-sql/invalid-cut-header",
     Kind::Incorrect(IncorrectKind::Invalid),

@@ -1,13 +1,14 @@
 #![forbid(unsafe_code)]
 
-use std::sync::Arc;
+use std::{future::Future, sync::Arc};
 use tokio::sync::Mutex;
 use arrow_schema::SchemaRef;
 use rtdb_columnar::{DeclaredBatch, DeclaredSchema};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::{
     AdmittedSqlControl, IngestDocuments, PreparedSql, PutDocuments, ResultCursor, StatementOptions, StatementRead,
-    connection::{ControlExecutionOptions, ControlKind, ControlResult}, restart::{Snapshot, judged_loss, on_newest_root}, session::Session,
+    StatementTime, connection::{ControlExecutionOptions, ControlKind, ControlResult},
+    restart::{Snapshot, judged_loss, on_newest_root}, session::Session,
 };
 use {rtdb_value::{ending::WriteState, error::{Anomaly, Result}}, rtdb_storage_encoding::{logical::LogicalType, id::TableRef}};
 use tokio_util::sync::CancellationToken;
@@ -64,6 +65,29 @@ impl SessionHandle {
     pub(crate) fn ensure_open(&self) -> Result<()> { if self.cancellation.is_cancelled() { Err(super::closed()) } else { Ok(()) } }
 }
 impl Drop for SessionHandle { fn drop(&mut self) { self.cancellation.cancel(); if let Some(session) = self.state.try_lock().ok().and_then(|mut state| state.take()) { session.close(); } } }
+
+pub(crate) async fn timed<T>(time: &StatementTime, step: impl Future<Output = Result<T>>) -> Result<T> {
+    match time.run(step).await {
+        (Err(error), true) => Err(StatementTime::retold(error)),
+        (result, _) => result,
+    }
+}
+
+async fn under_operation<T>(
+    operation: &CancellationToken,
+    work: &CancellationToken,
+    write: WriteState,
+    step: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    tokio::select! {
+        biased;
+        () = operation.cancelled() => {
+            work.cancel();
+            Err(super::cancelled_at(write))
+        }
+        result = step => result,
+    }
+}
 
 const SOURCE_ALLOCATION_OVERHEAD: usize = 256;
 const CONTROL_OPTIONS: ControlExecutionOptions = ControlExecutionOptions {
@@ -148,17 +172,21 @@ impl StatementHandle {
             let mut locked = statement.state.lock().await;
             let state = locked.as_mut().ok_or_else(super::closed)?;
             let mut session = statement.session.session().await?;
-            match &mut state.source {
-                Source::Sql { text, prepared, .. } => {
-                    if text.is_empty() { return Err(Anomaly::from_code(crate::errors::NO_SQL, "SQL query not set")); }
-                    let read = session.prepare_statement_read_for(&statement.creation_database, &token).await?;
-                    *prepared = Some(read.binding().prepare(session_options(&session), text, session.shared_plans())?);
+            let time = session.state_mut().begin_statement();
+            let step_token = time.child_token();
+            timed(&time, under_operation(&token, &step_token, WriteState::NotSent, async {
+                match &mut state.source {
+                    Source::Sql { text, prepared, .. } => {
+                        if text.is_empty() { return Err(Anomaly::from_code(crate::errors::NO_SQL, "SQL query not set")); }
+                        let read = session.prepare_statement_read_for(&statement.creation_database, &step_token).await?;
+                        *prepared = Some(read.binding().prepare(session_options(&session), text, session.shared_plans())?);
+                    }
+                    Source::Show { prepared, .. } => { session.state().revalidate().await?; *prepared = true; }
+                    Source::Set(_) => { session.state().revalidate().await?; }
+                    Source::Bulk { .. } => return Err(Anomaly::from_code(crate::errors::BULK_INGEST_NO_PREPARE, "Bulk ingest does not support prepare")),
                 }
-                Source::Show { prepared, .. } => { session.state().revalidate().await?; *prepared = true; }
-                Source::Set(_) => { session.state().revalidate().await?; }
-                Source::Bulk { .. } => return Err(Anomaly::from_code(crate::errors::BULK_INGEST_NO_PREPARE, "Bulk ingest does not support prepare")),
-            }
-            Ok(())
+                Ok(())
+            })).await
         })
     }
     pub(crate) fn schema(self: &Arc<Self>, parameters: bool, token: &CancellationToken) -> Result<crate::arrow::OwnedSchema> {
@@ -173,32 +201,36 @@ impl StatementHandle {
             let locked = statement.state.lock().await;
             let state = locked.as_ref().ok_or_else(super::closed)?;
             let mut session = statement.session.session().await?;
-            match &state.source {
-                Source::Sql { prepared, .. } => {
-                    let prepared = prepared.as_ref().ok_or_else(not_prepared)?;
-                    if parameters { return crate::arrow::OwnedSchema::parameters(prepared.parameter_count(), statement.session.region.memory()); }
-                    if prepared.is_dml() { return crate::arrow::OwnedSchema::empty(statement.session.region.memory()); }
-                    let read = session.prepare_statement_read_for(&statement.creation_database, &token).await?;
-                    read.binding().check_cancelled()?;
-                    let result = if let Some(types) = types {
-                        read.binding().result_schema(prepared, &types.types)?
-                    } else {
-                        let count = prepared.parameter_count();
-                        let _parameter_types = read.binding().memory().reserve(super::mul(count, std::mem::size_of::<LogicalType>())?)?;
-                        let types = vec![LogicalType::Null; count];
-                        read.binding().result_schema(prepared, &types)?
-                    };
-                    crate::arrow::OwnedSchema::logical(result.schema(), statement.session.region.memory())
-                }
-                Source::Show { statement: control, prepared } => {
-                    if !*prepared { return Err(not_prepared()); }
-                    if parameters { crate::arrow::OwnedSchema::empty(statement.session.region.memory()) } else {
-                        crate::arrow::OwnedSchema::logical(&control.statement().schema()?.unwrap_or_default(), statement.session.region.memory())
+            let time = session.state_mut().begin_statement();
+            let step_token = time.child_token();
+            timed(&time, under_operation(&token, &step_token, WriteState::NotSent, async {
+                match &state.source {
+                    Source::Sql { prepared, .. } => {
+                        let prepared = prepared.as_ref().ok_or_else(not_prepared)?;
+                        if parameters { return crate::arrow::OwnedSchema::parameters(prepared.parameter_count(), statement.session.region.memory()); }
+                        if prepared.is_dml() { return crate::arrow::OwnedSchema::empty(statement.session.region.memory()); }
+                        let read = session.prepare_statement_read_for(&statement.creation_database, &step_token).await?;
+                        read.binding().check_cancelled()?;
+                        let result = if let Some(types) = types {
+                            read.binding().result_schema(prepared, &types.types)?
+                        } else {
+                            let count = prepared.parameter_count();
+                            let _parameter_types = read.binding().memory().reserve(super::mul(count, std::mem::size_of::<LogicalType>())?)?;
+                            let types = vec![LogicalType::Null; count];
+                            read.binding().result_schema(prepared, &types)?
+                        };
+                        crate::arrow::OwnedSchema::logical(result.schema(), statement.session.region.memory())
                     }
+                    Source::Show { statement: control, prepared } => {
+                        if !*prepared { return Err(not_prepared()); }
+                        if parameters { crate::arrow::OwnedSchema::empty(statement.session.region.memory()) } else {
+                            crate::arrow::OwnedSchema::logical(&control.statement().schema()?.unwrap_or_default(), statement.session.region.memory())
+                        }
+                    }
+                    Source::Set(_) => crate::arrow::OwnedSchema::empty(statement.session.region.memory()),
+                    Source::Bulk { .. } => Err(Anomaly::from_code(crate::errors::BULK_INGEST_NO_QUERY, "Bulk ingest does not have a query schema")),
                 }
-                Source::Set(_) => crate::arrow::OwnedSchema::empty(statement.session.region.memory()),
-                Source::Bulk { .. } => Err(Anomaly::from_code(crate::errors::BULK_INGEST_NO_QUERY, "Bulk ingest does not have a query schema")),
-            }
+            })).await
         })
     }
     pub(crate) fn query(self: &Arc<Self>, token: &CancellationToken) -> Result<Arc<CursorHandle>> {
@@ -206,48 +238,55 @@ impl StatementHandle {
         let result_token = token.child_token();
         let statement = Arc::clone(self);
         let token = result_token.clone();
-        let (cursor, snapshot) = self.session.region.run(move || async move {
+        let (cursor, snapshot, cursor_time) = self.session.region.run(move || async move {
             let mut locked = statement.state.lock().await;
             let state = locked.as_mut().ok_or_else(super::closed)?;
             let mut session = statement.session.session().await?;
             let args = state.bound.as_ref().map(|bound| &bound.arguments);
+            let time = session.state_mut().begin_statement();
+            let cursor_token = time.child_token();
+            let cursor_time = time.for_child(cursor_token.clone());
             // Ended also when the read of the open transaction must go while the query runs.
             let work = session.state().work().clone();
             let source = &mut state.source;
-            work.run_until_cancelled(async { match source {
-                Source::Sql { text, prepared, .. } => {
-                    if text.is_empty() { return Err(Anomaly::from_code(crate::errors::NO_SQL, "SQL query not set")); }
-                    if prepared.is_none() && args.is_some() {
-                        return Err(Anomaly::from_code(crate::errors::BIND_WITHOUT_PREPARE, "Call prepare before executing with bound arguments"));
+            let cursor = timed(&time, under_operation(&token, &cursor_token, WriteState::NotSent, async {
+                work.run_until_cancelled(async { match source {
+                    Source::Sql { text, prepared, .. } => {
+                        if text.is_empty() { return Err(Anomaly::from_code(crate::errors::NO_SQL, "SQL query not set")); }
+                        if prepared.is_none() && args.is_some() {
+                            return Err(Anomaly::from_code(crate::errors::BIND_WITHOUT_PREPARE, "Call prepare before executing with bound arguments"));
+                        }
+                        // The query opens again on the newest root while a file that it needs has gone.
+                        let (text, database, step_token, step_time) = (text.as_str(), &statement.creation_database, &cursor_token, &time);
+                        on_newest_root((&mut *session, prepared), |(session, _)| session.state().snapshot(), |(session, prepared)| async move {
+                            let opened = async {
+                                step_time.check()?;
+                                let read = session.admit_statement_read_for(database, step_token).await?;
+                                if prepared.is_none() {
+                                    *prepared = Some(read.binding().prepare(session_options(session), text, session.shared_plans())?);
+                                }
+                                let prepared = prepared.as_ref().ok_or_else(not_prepared)?;
+                                let row = args.map(|arguments| arguments.single_row().ok_or_else(incorrect_arg_count)).transpose()?;
+                                read.execute_columns(prepared, row.as_ref()).await
+                            }.await;
+                            ((session, prepared), opened)
+                        }).await
                     }
-                    // The query opens again on the newest root while a file that it needs has gone.
-                    let (text, database, token) = (text.as_str(), &statement.creation_database, &token);
-                    on_newest_root((&mut *session, prepared), |(session, _)| session.state().snapshot(), |(session, prepared)| async move {
-                        let opened = async {
-                            let read = session.admit_statement_read_for(database, token).await?;
-                            if prepared.is_none() {
-                                *prepared = Some(read.binding().prepare(session_options(session), text, session.shared_plans())?);
-                            }
-                            let prepared = prepared.as_ref().ok_or_else(not_prepared)?;
-                            let row = args.map(|arguments| arguments.single_row().ok_or_else(incorrect_arg_count)).transpose()?;
-                            read.execute_columns(prepared, row.as_ref()).await
-                        }.await;
-                        ((session, prepared), opened)
-                    }).await
-                }
-                Source::Show { statement: control, prepared } => {
-                    if !*prepared && args.is_some() { return Err(Anomaly::from_code(crate::errors::BIND_WITHOUT_PREPARE, "Call prepare before executing with bound arguments")); }
-                    *prepared = true;
-                    match session.execute_session_control(control.statement(), None, &token, CONTROL_OPTIONS).await? {
-                        ControlResult::Rows(cursor) => Ok(cursor.into()),
-                        _ => Err(Anomaly::from_code(crate::errors::NOT_A_QUERY, "Statement does not produce rows")),
+                    Source::Show { statement: control, prepared } => {
+                        if !*prepared && args.is_some() { return Err(Anomaly::from_code(crate::errors::BIND_WITHOUT_PREPARE, "Call prepare before executing with bound arguments")); }
+                        *prepared = true;
+                        match session.execute_session_control(control.statement(), None, &cursor_token, CONTROL_OPTIONS).await? {
+                            ControlResult::Rows(cursor) => Ok(cursor.into()),
+                            _ => Err(Anomaly::from_code(crate::errors::NOT_A_QUERY, "Statement does not produce rows")),
+                        }
                     }
-                }
-                Source::Set(_) => Err(Anomaly::from_code(crate::errors::NOT_A_QUERY, "Statement does not produce rows")),
-                Source::Bulk { .. } => Err(Anomaly::from_code(crate::errors::BULK_INGEST_NO_QUERY, "Bulk ingest does not support queries")),
-            } }).await.ok_or_else(super::cancelled)?.map(|cursor| (cursor, session.state().snapshot()))
+                    Source::Set(_) => Err(Anomaly::from_code(crate::errors::NOT_A_QUERY, "Statement does not produce rows")),
+                    Source::Bulk { .. } => Err(Anomaly::from_code(crate::errors::BULK_INGEST_NO_QUERY, "Bulk ingest does not support queries")),
+                } }).await.ok_or_else(super::cancelled)?
+            })).await?;
+            Ok((cursor, session.state().snapshot(), cursor_time))
         })?;
-        CursorHandle::new(Arc::clone(&self.session), cursor, snapshot, result_token)
+        CursorHandle::new(Arc::clone(&self.session), cursor, snapshot, result_token, cursor_time)
     }
     pub(crate) fn update(self: &Arc<Self>, token: &CancellationToken) -> Result<i64> {
         let statement = Arc::clone(self);
@@ -256,50 +295,64 @@ impl StatementHandle {
             let mut locked = statement.state.lock().await;
             let state = locked.as_mut().ok_or_else(super::closed)?;
             let mut session = statement.session.session().await?;
-            session.state().revalidate().await?;
-            match &mut state.source {
-                Source::Sql { text, prepared, .. } => {
-                    if text.is_empty() { return Err(Anomaly::from_code(crate::errors::NO_SQL, "SQL query not set")); }
-                    if prepared.is_none() {
-                        let read = session.prepare_statement_read_for(&statement.creation_database, &token).await?;
-                        *prepared = Some(read.binding().prepare(session_options(&session), text, session.shared_plans())?);
+            let time = session.state_mut().begin_statement();
+            let step_token = time.child_token();
+            timed(&time, async {
+                session.state().revalidate().await?;
+                match &mut state.source {
+                    Source::Sql { text, prepared, .. } => {
+                        if text.is_empty() { return Err(Anomaly::from_code(crate::errors::NO_SQL, "SQL query not set")); }
+                        if prepared.is_none() {
+                            let read = under_operation(
+                                &token,
+                                &step_token,
+                                WriteState::NotSent,
+                                session.prepare_statement_read_for(&statement.creation_database, &step_token),
+                            ).await?;
+                            *prepared = Some(read.binding().prepare(session_options(&session), text, session.shared_plans())?);
+                        }
+                        let prepared = prepared.as_ref().ok_or_else(not_prepared)?;
+                        let arguments = state.bound.as_ref().map(|bound| bound.arguments.clone());
+                        let write = session.state_mut().schedule_uploaded_dml(prepared, arguments, false)?;
+                        // Nothing has been sent yet, so the write of a call that was cancelled by now is no doubt.
+                        if token.is_cancelled() { return Err(super::cancelled()); }
+                        time.check()?;
+                        token.run_until_cancelled(write).await.ok_or_else(|| super::cancelled_at(WriteState::MaybeHeld))??;
+                        Ok(-1)
                     }
-                    let prepared = prepared.as_ref().ok_or_else(not_prepared)?;
-                    let arguments = state.bound.as_ref().map(|bound| bound.arguments.clone());
-                    let write = session.state_mut().schedule_uploaded_dml(prepared, arguments, false)?;
-                    // Nothing has been sent yet, so the write of a call that was cancelled by now is no doubt.
-                    if token.is_cancelled() { return Err(super::cancelled()); }
-                    token.run_until_cancelled(write).await.ok_or_else(|| super::cancelled_at(WriteState::MaybeHeld))??;
-                    Ok(-1)
-                }
-                Source::Set(control) => {
-                    let args = state.bound.as_ref().map(|bound| &bound.arguments);
-                    if args.is_some_and(|arguments| arguments.row_count() != 1) {
-                        return Err(incorrect_arg_count());
+                    Source::Set(control) => {
+                        let args = state.bound.as_ref().map(|bound| &bound.arguments);
+                        if args.is_some_and(|arguments| arguments.row_count() != 1) {
+                            return Err(incorrect_arg_count());
+                        }
+                        let memory = statement.session.region.memory();
+                        let result = under_operation(
+                            &token,
+                            &step_token,
+                            WriteState::NotSent,
+                            session.execute_session_control_upload(control.statement(), args, memory, &step_token, CONTROL_OPTIONS),
+                        ).await?;
+                        match result {
+                            ControlResult::Command { .. } => Ok(-1), _ => Err(Anomaly::from_code(rtdb_session::errors::NOT_AN_UPDATE, "Statement is not an update")),
+                        }
                     }
-                    let memory = statement.session.region.memory();
-                    let result = session.execute_session_control_upload(
-                        control.statement(), args, memory, &token, CONTROL_OPTIONS,
-                    ).await?;
-                    match result {
-                        ControlResult::Command { .. } => Ok(-1), _ => Err(Anomaly::from_code(rtdb_session::errors::NOT_AN_UPDATE, "Statement is not an update")),
+                    Source::Show { .. } => Err(Anomaly::from_code(rtdb_session::errors::NOT_AN_UPDATE, "Statement is not an update")),
+                    Source::Bulk { schema, table, .. } => {
+                        if token.is_cancelled() { return Err(super::cancelled()); }
+                        time.check()?;
+                        let Some(bound) = state.bound.take() else { return Ok(0); };
+                        let count = i64::try_from(bound.arguments.row_count()).map_err(|_| super::invalid("Bulk row count exceeds i64"))?;
+                        let page = bound.arguments.single_page()
+                            .ok_or_else(|| super::invalid("A bulk ingest requires one Arrow page"))?;
+                        let settings = session.state().settings();
+                        let target = TableRef::new(schema.as_deref().unwrap_or_else(|| rtdb_session::written_schema(settings.search_path())), table.as_str());
+                        let documents = IngestDocuments::from_arrow(page, statement.session.region.memory())?;
+                        let write = PutDocuments::arrow(target, documents);
+                        token.run_until_cancelled(session.state_mut().put_documents(write)).await.ok_or_else(|| super::cancelled_at(WriteState::MaybeHeld))??;
+                        Ok(count)
                     }
                 }
-                Source::Show { .. } => Err(Anomaly::from_code(rtdb_session::errors::NOT_AN_UPDATE, "Statement is not an update")),
-                Source::Bulk { schema, table, .. } => {
-                    if token.is_cancelled() { return Err(super::cancelled()); }
-                    let Some(bound) = state.bound.take() else { return Ok(0); };
-                    let count = i64::try_from(bound.arguments.row_count()).map_err(|_| super::invalid("Bulk row count exceeds i64"))?;
-                    let page = bound.arguments.single_page()
-                        .ok_or_else(|| super::invalid("A bulk ingest requires one Arrow page"))?;
-                    let settings = session.state().settings();
-                    let target = TableRef::new(schema.as_deref().unwrap_or_else(|| rtdb_session::written_schema(settings.search_path())), table.as_str());
-                    let documents = IngestDocuments::from_arrow(page, statement.session.region.memory())?;
-                    let write = PutDocuments::arrow(target, documents);
-                    token.run_until_cancelled(session.state_mut().put_documents(write)).await.ok_or_else(|| super::cancelled_at(WriteState::MaybeHeld))??;
-                    Ok(count)
-                }
-            }
+            }).await
         })
     }
 }
@@ -316,6 +369,7 @@ pub(crate) struct CursorHandle {
     pub region: Arc<EmbeddedRegion>,
     session: Arc<SessionHandle>,
     token: CancellationToken,
+    time: StatementTime,
     schema: DeclaredSchema,
     pull: parking_lot::Mutex<()>,
     state: Arc<CursorCell>,
@@ -342,7 +396,9 @@ impl CursorState {
     }
 }
 impl CursorHandle {
-    pub(crate) fn new(session: Arc<SessionHandle>, cursor: ResultCursor, snapshot: Snapshot, token: CancellationToken) -> Result<Arc<Self>> {
+    pub(crate) fn new(
+        session: Arc<SessionHandle>, cursor: ResultCursor, snapshot: Snapshot, token: CancellationToken, time: StatementTime,
+    ) -> Result<Arc<Self>> {
         let region = Arc::clone(&session.region);
         let mut bound = 4096;
         for field in cursor.schema().fields() { bound = super::add(bound, super::add(super::mul(field.data_type.retained_bytes()?, 8)?, super::mul(field.name.len(), 4)?)?)?; }
@@ -350,7 +406,7 @@ impl CursorHandle {
         let schema = DeclaredSchema::with_reservation(crate::arrow::logical_schema(cursor.schema())?, reservation);
         let state = CursorState::open(cursor, snapshot);
         region.held.keep_cursor(&state, token.clone());
-        Ok(Arc::new(Self { region, session, token, schema, pull: Default::default(), state }))
+        Ok(Arc::new(Self { region, session, token, time, schema, pull: Default::default(), state }))
     }
     pub(crate) fn schema(&self) -> &SchemaRef { self.schema.schema() }
 
@@ -376,6 +432,7 @@ impl CursorHandle {
         prepare: impl FnOnce(DeclaredBatch) -> Result<T>,
         accept: impl FnOnce(T) -> U,
     ) -> Result<Option<U>> {
+        self.time.check()?;
         let positioned = {
             if self.token.is_cancelled() {
                 CursorState::end(&self.state, super::cancelled());
@@ -385,14 +442,15 @@ impl CursorHandle {
         let Some(mut cursor) = positioned else { return Err(self.ended()); };
         let cursor_handle = Arc::clone(self);
         let (batch, positioned) = self.region.run(move || async move {
-            let pulled = cursor_handle.token.run_until_cancelled(async {
-                match cursor.next_batch().await {
-                    Err(lost) => Err(judged_loss(lost, &cursor.statement_read()).await),
-                    pulled => pulled,
-                }
-            }).await.ok_or_else(|| cursor_handle.ended())?;
-            let batch = pulled?;
-            let batch = batch.map(|batch| cursor_handle.schema.conform(batch, cursor_handle.region.memory()))
+            let pulled = timed(&cursor_handle.time, async {
+                cursor_handle.token.run_until_cancelled(async {
+                    match cursor.next_batch().await {
+                        Err(lost) => Err(judged_loss(lost, &cursor.statement_read()).await),
+                        pulled => pulled,
+                    }
+                }).await.ok_or_else(|| cursor_handle.ended())?
+            }).await?;
+            let batch = pulled.map(|batch| cursor_handle.schema.conform(batch, cursor_handle.region.memory()))
                 .transpose().inspect_err(|_| cursor.record_consumer_error())?;
             Ok((batch, cursor))
         })?;
@@ -421,14 +479,17 @@ impl CursorHandle {
     fn ended(&self) -> Anomaly { self.state.lock().as_ref().err().cloned().unwrap_or_else(super::cancelled) }
 
     fn claim_delivery<T>(self: &Arc<Self>, accept: impl FnOnce(&mut CursorState) -> T) -> Result<T> {
+        self.time.check()?;
         let read = self.state.lock().as_ref().map_err(Anomaly::clone)?.read.clone();
         let token = self.token.clone();
         let session = Arc::clone(&self.session);
         let cursor = Arc::clone(self);
         self.region.run(move || async move {
-            token.run_until_cancelled(async {
-                session.session().await?.check_retained_delivery(&read, &token).await
-            }).await.ok_or_else(|| cursor.ended())?
+            timed(&cursor.time, async {
+                token.run_until_cancelled(async {
+                    session.session().await?.check_retained_delivery(&read, &token).await
+                }).await.ok_or_else(|| cursor.ended())?
+            }).await
         })?;
         if self.token.is_cancelled() { return Err(self.ended()); }
         let mut state = self.state.lock();

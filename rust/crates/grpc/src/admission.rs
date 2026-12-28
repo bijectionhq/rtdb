@@ -10,7 +10,7 @@
 use std::{convert::Infallible, pin::Pin, sync::Arc, task::{Context, Poll}, time::Duration};
 
 use rtdb_auth::{Authenticator, Principal, PolicyLookup};
-use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, shares::{Share, Shares}};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use bijection_effects::{Monotonic, Tick, WallClock};
 use rtdb_value::{ending::{Stop, WriteState}, error::{Anomaly, Overload}};
 use rtdb_wire::grpc::anomaly;
@@ -172,16 +172,7 @@ impl DecodeMemory {
     }
 }
 
-/// The calls each actor has in flight, by its receipt namespace.
-pub type ActorShares = Shares<[u8; 32]>;
-/// The shares of `total` places among the actors that can log in. One has every place where no other can: a single
-/// account, and no trust roots by which a capability chain could name somebody else.
-pub fn actor_shares(total: usize, authenticator: &Authenticator, bearers: bool) -> Arc<ActorShares> {
-    if admission_step::one_actor(bearers, authenticator.has_one_account()) { ActorShares::of_one(total) } else { ActorShares::of(total) }
-}
-
-/// One call's place in its actor's share.
-pub type ActorShare = Share<[u8; 32]>;
+pub use rtdb_auth::admission::{ActorShare, ActorShares, actor_shares};
 
 /// What admission inserts for one call: a logged-in caller, or a public call with none.
 enum Entered {
@@ -400,8 +391,7 @@ impl AdmissionLayer {
                 login::BearerRoute::MissingIssuer => Err(login::unauthenticated("No database issuer configured")),
                 login::BearerRoute::Check(issuer) => issuer.admit(token.as_bytes(), inner.wall.now()).await.map_err(login::auth_error),
             },
-            Credentials::None => inner.authenticator.admit_certificate(origin.proof).map_err(login::auth_error),
-            _ => login::configured(&inner.authenticator, origin.listener, &credentials, peer.as_deref(), "gRPC").await,
+            _ => login::configured(&inner.authenticator, origin.listener, origin.proof, &credentials, peer.as_deref(), "gRPC").await,
         }
     }
 
@@ -733,13 +723,69 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_request_without_credentials_or_chain_is_refused() {
-        let mut service = layer().await.admit(Probe);
-        let mut bare = request("/t.T/Read", false, ConnectionProof::Anonymous);
-        bare.headers_mut().remove("authorization");
-        let refused = service.call(bare).await.unwrap();
+    async fn a_request_without_credentials_or_cert_uses_trust_rule_when_matched_and_is_refused_otherwise() {
+        let mut local = layer().await.admit(Probe);
+        let mut loopback_bare = request("/t.T/Read", false, ConnectionProof::Anonymous);
+        loopback_bare.headers_mut().remove("authorization");
+        assert!(admitted(&local.call(loopback_bare).await.unwrap()), "Method::Trust without credentials admits loopback");
+
+        let mut remote_bare = request("/t.T/Read", false, ConnectionProof::Anonymous);
+        remote_bare.headers_mut().remove("authorization");
+        remote_bare.extensions_mut().get_mut::<RequestOrigin>().unwrap().remote = Some(SocketAddr::from(([192, 0, 2, 1], 9)));
+        let refused = local.call(remote_bare).await.unwrap();
         assert!(refused.headers().get("x-admitted").is_none());
         assert_eq!(refused.headers().get("grpc-status").unwrap(), &(tonic::Code::Unauthenticated as i32).to_string());
+
+        let memory = MemoryBudget::new(1 << 24);
+        let auth = Authenticator::open(
+            AuthConfig::SingleRootUser { password: rtdb_auth::Secret::new("secret") },
+            Arc::clone(&memory), rtdb_effects::system::monotonic(), None,
+        ).await.unwrap();
+        let mut password_service = AdmissionLayer::new(
+            auth, None, &memory, rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), CancellationToken::new(), 4,
+        ).admit(Probe);
+        let mut password_bare = request("/t.T/Read", false, ConnectionProof::Anonymous);
+        password_bare.headers_mut().remove("authorization");
+        let refused = password_service.call(password_bare).await.unwrap();
+        assert!(refused.headers().get("x-admitted").is_none());
+        assert_eq!(refused.headers().get("grpc-status").unwrap(), &(tonic::Code::Unauthenticated as i32).to_string());
+    }
+
+    #[tokio::test]
+    async fn mtls_certificate_takes_precedence_over_trust_and_unrecognized_cert_is_refused() {
+        use std::collections::BTreeMap;
+        use rtdb_auth::{AccountIncarnation, Grants, LocalAccount, Method, MethodRule, PasswordHash};
+
+        let key = [0x5au8; 32];
+        let mtls_user = format!("mtls-{}", "5a".repeat(32));
+        let hash = PasswordHash::BCrypt("$2y$04$bZE2x3EFl5/PyaiWqtN86.5/DQFsDWoUnWAyEPpiT6oJDUpWxzhq.".into());
+        let memory = MemoryBudget::new(1 << 24);
+        let auth = Authenticator::open(
+            AuthConfig::UserList {
+                users: BTreeMap::from([(mtls_user.clone(), LocalAccount::new(hash, AccountIncarnation::new([1; 16]).unwrap()))]),
+                rules: vec![MethodRule::any(Method::Trust)],
+                grants: Grants::new(),
+            },
+            Arc::clone(&memory), rtdb_effects::system::monotonic(), None,
+        ).await.unwrap();
+        let layer = AdmissionLayer::new(
+            auth, None, &memory, rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), CancellationToken::new(), 4,
+        );
+        let keyed_origin = RequestOrigin {
+            proof: ConnectionProof::Keyed(key),
+            listener: rtdb_auth::ListenerAuth::Tls,
+            remote: Some(SocketAddr::from(([127, 0, 0, 1], 9))),
+            relayed: false,
+            authorized_pool: None,
+        };
+        let Entered::Caller(caller) = layer.admission(&http::HeaderMap::new(), Some(&keyed_origin), Route::Ordinary).await.ok().unwrap() else {
+            panic!("expected caller");
+        };
+        assert_eq!(caller.principal().user_id(), Some(mtls_user.as_str()));
+
+        let unknown_origin = RequestOrigin { proof: ConnectionProof::Keyed([0x99; 32]), ..keyed_origin };
+        let refused = layer.admission(&http::HeaderMap::new(), Some(&unknown_origin), Route::Ordinary).await.err().unwrap();
+        assert_eq!(refused.code(), tonic::Code::Unauthenticated);
     }
 
     #[tokio::test]

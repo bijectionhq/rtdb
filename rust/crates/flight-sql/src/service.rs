@@ -334,9 +334,16 @@ impl Service {
         let pending = request.extensions().get::<rtdb_grpc::admission::PendingCall>()
             .ok_or_else(|| Status::internal("Flight request arrived without admission"))?;
         let call_bytes = wire::add(pending.header_bytes, wire::mul(body_bytes, 32)?)?;
-        let requested_database = request.metadata().get(rtdb_wire::grpc::DATABASE_HEADER).map(|value| value.to_str().map_err(arrow)).transpose()?;
+        let requested_database = crate::config::single_ascii_header(
+            request.metadata(), rtdb_wire::grpc::DATABASE_HEADER, crate::errors::INVALID_HEADER,
+        )?;
         let credentials = login::Credentials::parse(request.metadata().as_ref())?;
-        let forwarded_peer = request.metadata().get(FORWARDED_PEER_HEADER);
+        let forwarded_peer = crate::config::single_ascii_header(
+            request.metadata(), FORWARDED_PEER_HEADER, crate::errors::INVALID_HEADER,
+        )?;
+        let delivery_route = crate::config::single_ascii_header(
+            request.metadata(), rtdb_grpc::origin::DELEGATION_HEADER, crate::errors::INVALID_HEADER,
+        )?;
         let id = session_id(&credentials, auth::cookie(request), forwarded_peer.is_some())?;
         let (lease, minted, place) = if let Some(id) = id {
             let (lease, place) = self.resume_session(request, id, &credentials, route, call_bytes).await?;
@@ -352,11 +359,10 @@ impl Service {
         if let Some(arrived) = request.extensions().get::<rtdb_grpc::request_body::DecodeMemory>() { arrived.release(); }
         let (database, attachment) = self.call_database(&session, requested_database, route).await?;
         let active_call = attachment.as_deref().and_then(|attachment| self.0.node.hold_active_call(attachment)).map(Arc::from);
-        let delivery_route = request.metadata().get(rtdb_grpc::origin::DELEGATION_HEADER);
-        let isolated_watch = delivery_route.is_some_and(|header| header == rtdb_grpc::origin::ISOLATED_WATCH_FORWARD);
+        let isolated_watch = delivery_route == Some(rtdb_grpc::origin::ISOLATED_WATCH_FORWARD);
         let call = Call { service: self.clone(), session, minted, database, cancellation: self.0.cancellation.child_token(),
             lane, trace_parent: request_trace(request), admission, _share: share, _lease: Some(lease), _active_call: active_call, _reservation: reservation,
-            routed_delivery: service_step::routed_delivery_enabled(isolated_watch, delivery_route.is_some_and(|header| header == "forward")),
+            routed_delivery: service_step::routed_delivery_enabled(isolated_watch, delivery_route == Some("forward")),
         };
         self.publish(); Ok(call)
     }
@@ -431,7 +437,7 @@ impl Service {
 
     async fn new_session<T>(
         &self, request: &Request<T>, credentials: &login::Credentials<'_>, requested_database: Option<&str>,
-        forwarded_peer: Option<&tonic::metadata::AsciiMetadataValue>, call_bytes: usize,
+        forwarded_peer: Option<&str>, call_bytes: usize,
     ) -> Result<(AcquiredSession, CallPlace), Status> {
         let transport = request.extensions().get::<RequestOrigin>();
         let remote = transport.and_then(|transport| transport.remote).or_else(|| request.remote_addr());
@@ -457,7 +463,7 @@ impl Service {
 
     fn login_peer(
         &self, remote: Option<std::net::SocketAddr>, requested_database: Option<&str>,
-        forwarded_peer: Option<&tonic::metadata::AsciiMetadataValue>,
+        forwarded_peer: Option<&str>,
     ) -> Result<(Option<String>, Option<Arc<Database>>), Status> {
         let catalog = self.0.node.catalog();
         let Some(proof) = forwarded_peer else {
@@ -465,7 +471,6 @@ impl Service {
         };
         let verifier = self.0.forwarded_peer.as_ref()
             .ok_or_else(|| login::unauthenticated("This listener does not accept forwarded peers"))?;
-        let proof = proof.to_str().map_err(|_| login::unauthenticated("Invalid forwarded peer proof"))?;
         let invalid_peer = || login::unauthenticated("Invalid forwarded peer proof");
         let attachment = catalog.database(placed_name(requested_database)?).map_err(|_| invalid_peer())?;
         let peer = verifier.verify(proof, &attachment).map_err(|_| invalid_peer())?;
@@ -476,6 +481,7 @@ impl Service {
         &self, transport: Option<&RequestOrigin>, credentials: &login::Credentials<'_>, peer: Option<&str>,
     ) -> Result<Arc<Caller<Principal>>, Status> {
         let listener = transport.map(|origin| origin.listener).unwrap_or_default();
+        let proof = transport.map(|origin| origin.proof).unwrap_or_default();
         match credentials {
             login::Credentials::Bearer(token) => {
                 listener.require_secret_transport().map_err(login::auth_error)?;
@@ -483,12 +489,7 @@ impl Service {
                 let principal = verifier.admit(token.as_bytes(), self.0.node.clock().now()).await.map_err(login::auth_error)?;
                 Ok(Arc::new(Caller { owner: CallerOwner::Authenticated(self.0.auth.unguessable()?), principal, mac: None }))
             }
-            login::Credentials::None if transport.is_some_and(|origin| origin.proof.is_keyed()) => {
-                let origin = transport.ok_or_else(|| login::unauthenticated("Missing client certificate"))?;
-                let principal = self.0.auth.authenticator.admit_certificate(origin.proof).map_err(login::auth_error)?;
-                Ok(Arc::new(Caller { owner: CallerOwner::Authenticated(self.0.auth.unguessable()?), principal, mac: None }))
-            }
-            _ => self.0.auth.authenticate(listener, credentials, peer).await,
+            _ => self.0.auth.authenticate(listener, proof, credentials, peer).await,
         }
     }
 

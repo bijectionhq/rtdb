@@ -6,7 +6,7 @@ mod router_step;
 
 use std::{
     collections::BTreeMap, convert::Infallible, future::Future, pin::Pin, sync::Arc,
-    task::{Context, Poll}, time::Duration,
+    task::{Context, Poll},
 };
 
 use bijection_effects::Monotonic;
@@ -44,10 +44,11 @@ impl GrpcPathRouter {
         self.insert(service.name(), BoxCloneSyncService::new(service));
     }
 
-    /// Register the Flight service, which performs admission inside its session protocol: a request's message arrives
-    /// before that, charged to `unadmitted`. Its calls end here, at their deadline or once a statement has run for
-    /// `statement_time`.
-    pub fn register_flight<S>(&mut self, service: S, unadmitted: RequestMemory, statement_time: Option<Duration>)
+    /// Register the Flight service, which performs admission and per-session `statement_timeout` enforcement
+    /// inside its session protocol: a request's message arrives before that, charged to `unadmitted`.
+    /// The router enforces only the wire `grpc-timeout` deadline header so per-session `SET statement_timeout`
+    /// (lower, higher, or `0`) is never defeated by a static router cap.
+    pub fn register_flight<S>(&mut self, service: S, unadmitted: RequestMemory)
     where
         S: Service<http::Request<Body>, Response = http::Response<Body>, Error = Infallible>
             + NamedService + Clone + Send + Sync + 'static,
@@ -55,7 +56,7 @@ impl GrpcPathRouter {
     {
         let clock = Arc::clone(&self.clock);
         let timed = service_fn(move |request: http::Request<Body>| {
-            flight_answer(service.clone(), unadmitted.clone(), statement_time, Arc::clone(&clock), request)
+            flight_answer(service.clone(), unadmitted.clone(), Arc::clone(&clock), request)
         });
         self.insert(S::NAME, BoxCloneSyncService::new(timed));
     }
@@ -111,16 +112,15 @@ impl GrpcPathRouter {
     }
 }
 
-/// Serves a Flight call until its deadline, or until its statement has run for `statement_time`.
+/// Serves a Flight call until its wire `grpc-timeout` deadline; per-session `statement_timeout` is enforced inside Flight SQL.
 async fn flight_answer<S>(
-    mut service: S, unadmitted: RequestMemory, statement_time: Option<Duration>, clock: Arc<dyn Monotonic>, request: http::Request<Body>,
+    mut service: S, unadmitted: RequestMemory, clock: Arc<dyn Monotonic>, request: http::Request<Body>,
 ) -> Response
 where
     S: Service<http::Request<Body>, Response = http::Response<Body>, Error = Infallible>,
 {
     let method = router_step::flight_method(request.uri().path().as_bytes(), &STATEMENT_METHODS);
-    let limit = router_step::statement_limit(statement_time, router_step::is_statement(method));
-    let end = match deadline::of_request(&request, limit, clock.as_ref()) {
+    let end = match deadline::of_request(&request, None, clock.as_ref()) {
         Ok(end) => end,
         Err(status) => return Ok(map_status(status).into_http()),
     };
@@ -238,7 +238,7 @@ mod tests {
     #[tokio::test]
     async fn unassembled_service_in_router_returns_unimplemented_with_rtdb_error_bin() {
         let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
-        router.register_flight(FlightProbe::default(), unadmitted(), None);
+        router.register_flight(FlightProbe::default(), unadmitted());
         for path in ["/rtdb.admin.v1.Admin/DatabaseStatus", "/arrow.flight.protocol.FlightServiceOther/Handshake"] {
             let request = http::Request::builder().uri(path).body(Body::empty()).unwrap();
             let response = router.call(request).await.unwrap();
@@ -256,7 +256,7 @@ mod tests {
     #[tokio::test]
     async fn a_relayed_session_carries_one_call_and_every_other_connection_any_number() {
         let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
-        router.register_flight(FlightProbe::default(), unadmitted(), None);
+        router.register_flight(FlightProbe::default(), unadmitted());
         let mut refused = async |session: &http::Extensions| {
             let request = http::Request::builder().uri("/arrow.flight.protocol.FlightService/Handshake")
                 .extension(ConnectionExtensions(session.clone())).body(Body::empty()).unwrap();
@@ -278,7 +278,7 @@ mod tests {
     async fn every_flight_method_reaches_the_registered_service() {
         let probe = FlightProbe::default();
         let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
-        router.register_flight(probe.clone(), unadmitted(), None);
+        router.register_flight(probe.clone(), unadmitted());
         let mut cx = Context::from_waker(std::task::Waker::noop());
         assert_eq!(Service::<http::Request<Body>>::poll_ready(&mut router, &mut cx), Poll::Ready(Ok(())));
         let methods = [
@@ -322,7 +322,7 @@ mod tests {
         use rtdb_value::error::{InterruptedKind, Kind, OutcomeEffect::{MayHaveApplied, NotApplied}};
 
         let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
-        router.register_flight(Hanging, unadmitted(), None);
+        router.register_flight(Hanging, unadmitted());
         for (method, timeout, effect) in [
             ("DoPut", "4S", MayHaveApplied), ("DoAction", "4S", MayHaveApplied), ("DoGet", "4S", NotApplied),
             ("GetFlightInfo", "4S", NotApplied), ("DoPut", "0S", NotApplied),
@@ -348,21 +348,16 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn the_statement_time_of_the_node_ends_a_flight_statement_and_no_handshake() {
-        use rtdb_value::error::OutcomeEffect::{MayHaveApplied, NotApplied};
+    async fn flight_router_enforces_only_wire_grpc_timeout_so_session_statement_timeout_controls_execution() {
+        use std::time::Duration;
 
         let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
-        router.register_flight(Hanging, unadmitted(), Some(Duration::from_secs(2)));
+        router.register_flight(Hanging, unadmitted());
         let request = |method: &str| http::Request::builder().uri(format!("/{}/{method}", Hanging::NAME)).body(Body::empty()).unwrap();
-        for (method, effect) in [("DoGet", NotApplied), ("GetFlightInfo", NotApplied), ("DoPut", MayHaveApplied)] {
-            let started = tokio::time::Instant::now();
-            let status = Status::from_header_map(router.call(request(method)).await.unwrap().headers()).unwrap();
-            assert_eq!(started.elapsed(), Duration::from_secs(2), "{method}");
-            assert_eq!(status.code(), tonic::Code::DeadlineExceeded, "{method}");
-            assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&status).unwrap().effect(), effect, "{method}");
+        for method in ["DoGet", "GetFlightInfo", "DoPut", "Handshake"] {
+            let waited = tokio::time::timeout(Duration::from_secs(60), router.call(request(method))).await;
+            assert!(waited.is_err(), "{method} must not be killed by a static router cap when no grpc-timeout header is set");
         }
-        let handshake = tokio::time::timeout(Duration::from_secs(60), router.call(request("Handshake"))).await;
-        assert!(handshake.is_err(), "a login is no statement");
     }
 
     #[tokio::test]
@@ -388,7 +383,7 @@ mod tests {
     #[tokio::test]
     async fn a_cross_pool_origin_cannot_reach_flight_session_admission() {
         let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
-        router.register_flight(FlightProbe::default(), unadmitted(), None);
+        router.register_flight(FlightProbe::default(), unadmitted());
         let mut request = http::Request::builder()
             .uri("/arrow.flight.protocol.FlightService/Handshake")
             .body(Body::empty())

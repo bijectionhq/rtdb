@@ -104,6 +104,7 @@ pub(crate) fn bearer_route<T, E>(transport: Result<(), E>, issuer: Option<T>) ->
     }
 }
 
+#[allow(dead_code)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (address & 0xffffffffffffffff0000000000000000u128),
 ))]

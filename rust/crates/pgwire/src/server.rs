@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 use std::sync::{Arc, Mutex, Weak};
-use rtdb_auth::Authenticator;
+use rtdb_auth::{Authenticator, admission::{LoginPlaces, actor_shares}};
 use rtdb_net::NetStream;
 use rtdb_session::host::SessionHost;
 use rtdb_value::error::{Anomaly, Result};
@@ -87,7 +87,11 @@ impl ServerDriver {
         let draining = CancellationToken::new();
         let mut tasks = JoinSet::new(); let mut refusals = JoinSet::new(); let mut process = 0i32;
         // A connection takes a session only once it has authenticated, so peers that never do take none.
+        // Pre-auth connections are capped per source (IPv4 / IPv6-/64) via LoginPlaces, and active sessions
+        // are capped per principal via actor_shares so no single tenant can starve others.
         let sessions = Arc::new(Semaphore::new(self.config.maximum_connections));
+        let logins = Arc::new(LoginPlaces::new(self.config.pending_connections));
+        let shares = actor_shares(self.config.maximum_connections, &self.auth, false);
         let connections = self.config.maximum_connections.saturating_add(self.config.pending_connections);
         let mut state = ServerStatus::default();
         let mut pooled_open = true;
@@ -113,9 +117,18 @@ impl ServerDriver {
                 },
             };
             if let Some(stream) = connection {
-                if tasks.len() < connections {
+                let login_place = if tasks.len() < connections {
+                    logins.try_acquire(stream.peer_addr().as_tcp())
+                } else {
+                    None
+                };
+                if let Some(login_place) = login_place {
                     process = self.registry.unused_after(process);
-                    let connection = crate::connection::ConnectionDriver::new(process, stream, self.host.clone(), Arc::clone(&self.auth), Arc::clone(&self.config), Arc::clone(&sessions), Arc::clone(&self.registry), cancellation.child_token(), draining.clone());
+                    let connection = crate::connection::ConnectionDriver::new(
+                        process, stream, self.host.clone(), Arc::clone(&self.auth), Arc::clone(&self.config),
+                        Arc::clone(&sessions), Arc::clone(&shares), login_place, Arc::clone(&self.registry),
+                        cancellation.child_token(), draining.clone(),
+                    );
                     tasks.spawn(connection.run());
                 } else {
                     state.refused_connections = state.refused_connections.saturating_add(1);
@@ -230,5 +243,30 @@ mod tests {
         let first = CancellationToken::new(); let active = slot.enter(&first);
         slot.peer_closed(); assert!(first.is_cancelled()); drop(active);
         let queued = CancellationToken::new(); let _active = slot.enter(&queued); assert!(queued.is_cancelled());
+    }
+
+    #[test]
+    fn preauth_login_places_and_principal_shares_leave_headroom_for_other_sources_and_tenants() {
+        use std::net::SocketAddr;
+        use rtdb_auth::admission::ActorShares;
+
+        let logins = LoginPlaces::new(4);
+        let from = |ip: &str| Some(SocketAddr::new(ip.parse().unwrap(), 5432));
+        let mut flood: Vec<_> = (0..3)
+            .map(|host| logins.try_acquire(from(&format!("2001:db8::{host}"))).unwrap())
+            .collect();
+        assert!(logins.try_acquire(from("2001:db8::99")).is_none(), "one /64 source cannot exhaust pending logins");
+        let legitimate = logins.try_acquire(from("192.0.2.10")).unwrap();
+        assert!(logins.try_acquire(from("192.0.2.11")).is_none(), "global pending login cap reached");
+        drop(legitimate);
+        flood.pop();
+        assert!(logins.try_acquire(from("2001:db8::99")).is_some());
+
+        let shares = ActorShares::of(4);
+        let tenant_a: Vec<_> = std::iter::from_fn(|| shares.take([0xaa; 32])).collect();
+        assert_eq!(tenant_a.len(), 3, "one principal cannot hold all active pgwire sessions");
+        let tenant_b = shares.take([0xbb; 32]).unwrap();
+        drop((tenant_a, tenant_b));
+        assert_eq!(shares.holders(), 0);
     }
 }

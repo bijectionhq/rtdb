@@ -52,7 +52,7 @@ impl ServerDriver {
     /// Adds the Flight SQL service and its egress requirement to the listener's table.
     pub fn register_flight(&self, router: &mut GrpcPathRouter) {
         let unadmitted = RequestMemory::unadmitted(self.service.memory(), self.service.request_bytes());
-        router.register_flight(ChargedFlight::new(&self.service, unadmitted.clone()), unadmitted, self.service.0.node.default_statement_timeout());
+        router.register_flight(ChargedFlight::new(&self.service, unadmitted.clone()), unadmitted);
     }
 
     pub async fn run(self) -> Result<()> {

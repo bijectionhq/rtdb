@@ -3,7 +3,7 @@ use arrow_flight::{FlightData, PutResult, sql::{Command, CommandPreparedStatemen
 use prost::Message;
 use rtdb_columnar::{FundedBatch, arguments::{ARGUMENT_ROWS, require_one_row}};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_session::{IngestDocuments, PreparedSql, PutDocuments, UploadedSqlArguments, session::Session};
+use rtdb_session::{IngestDocuments, PreparedSql, PutDocuments, StatementTime, UploadedSqlArguments, session::Session};
 use {rtdb_value::{ending::WriteState, error::Anomaly}, rtdb_storage_encoding::id::TableRef};
 use tonic::{Response, Status, Streaming};
 use rtdb_grpc_flight::unsupported;
@@ -190,18 +190,24 @@ impl Service {
         drop(transaction_id);
         grant.settle_to(retained).map_err(status)?;
         let mut native = connection.borrow().await?;
+        let time = native.state_mut().begin_statement();
         let schema = schema.unwrap_or_else(|| rtdb_session::written_schema(native.state().settings().search_path()).to_owned());
         grant.settle_to(allocation(names_charge(schema.capacity(), table.capacity()))?).map_err(status)?;
-        let rows = self.ingest_batches(&mut native, &mut upload, &TableRef::new(schema, table), committed).await?;
+        let rows = crate::execute::timed_status(
+            &time,
+            self.ingest_batches(&mut native, &mut upload, &TableRef::new(schema, table), committed, &time),
+        ).await?;
         Ok(update_ack(acknowledged(rows)))
     }
 
     /// Writes each batch of a bulk load and answers the rows of all. Outside a transaction every batch commits by itself.
     async fn ingest_batches(
-        &self, native: &mut Session, upload: &mut Upload, table: &TableRef, committed: &mut Option<u64>,
+        &self, native: &mut Session, upload: &mut Upload, table: &TableRef, committed: &mut Option<u64>, time: &StatementTime,
     ) -> Result<u64, Status> {
         let mut rows = 0u64;
-        while let Some(batch) = upload.next().await? {
+        let work = time.child_token();
+        while let Some(batch) = work.run_until_cancelled(upload.next()).await.ok_or_else(cancelled)?? {
+            time.check().map_err(status)?;
             rows = total_rows(rows, batch.as_record_batch().num_rows() as u64).ok_or_else(|| invalid("Flight upload has too many rows"))?;
             let documents = IngestDocuments::from_flight(&batch, self.memory()).map_err(status)?;
             let operation = PutDocuments::arrow(table.clone(), documents);

@@ -44,6 +44,12 @@ impl ConnectionResource {
         Ok(session)
     }
 
+    /// Starts one statement under this session's current `statement_timeout`.
+    pub async fn begin_statement(&self) -> Result<rtdb_session::StatementTime, Status> {
+        let mut session = self.borrow().await?;
+        Ok(session.state_mut().begin_statement())
+    }
+
     /// Tells whether the open transaction of the session keeps a read, also while a call uses the session.
     pub fn watch(&self) -> &HeldWatch { &self.watch }
 

@@ -1,12 +1,15 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use rtdb_auth::{Authenticator, ListenerAuth, Method, MethodOutcome};
+use rtdb_auth::{
+    AuthChallenge, Authenticator, ConnectionAuth, ListenerAuth, MethodOutcome,
+    admission::{ActorShare, ActorShares, LoginPlace},
+};
 use rtdb_net::NetStream;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::{session::Session, settings::SessionSettings};
 use rtdb_session::host::SessionHost;
 use rtdb_storage_encoding::pg_type::PgType;
-use rtdb_value::error::{Anomaly, Code, Kind, NotFoundKind, Result};
+use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
 use tokio::io::AsyncWrite;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -23,6 +26,8 @@ pub(crate) struct Startup {
     pub _reservation: Arc<MemoryReservation>,
     /// The session's place among `maximum_connections`, held until the session closes.
     _place: OwnedSemaphorePermit,
+    /// The principal's fair-share place among `maximum_connections`, held until the session closes.
+    _share: ActorShare,
 }
 
 pub(crate) struct ConnectionDriver {
@@ -32,12 +37,15 @@ pub(crate) struct ConnectionDriver {
     auth: Arc<Authenticator>,
     config: Arc<ServerConfig>,
     sessions: Arc<Semaphore>,
+    shares: Arc<ActorShares>,
+    login_place: LoginPlace,
     registry: Arc<CancellationRegistry>,
     cancellation: CancellationToken,
     draining: CancellationToken,
 }
 
 impl ConnectionDriver {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         process: i32,
         stream: NetStream,
@@ -45,6 +53,8 @@ impl ConnectionDriver {
         auth: Arc<Authenticator>,
         config: Arc<ServerConfig>,
         sessions: Arc<Semaphore>,
+        shares: Arc<ActorShares>,
+        login_place: LoginPlace,
         registry: Arc<CancellationRegistry>,
         cancellation: CancellationToken,
         draining: CancellationToken,
@@ -56,6 +66,8 @@ impl ConnectionDriver {
             auth,
             config,
             sessions,
+            shares,
+            login_place,
             registry,
             cancellation,
             draining,
@@ -78,6 +90,8 @@ impl ConnectionDriver {
                     &self.auth,
                     &self.config,
                     &self.sessions,
+                    &self.shares,
+                    self.login_place,
                     &self.registry,
                     #[cfg(feature = "oidc")]
                     &self.cancellation,
@@ -239,6 +253,8 @@ async fn startup(
     auth: &Arc<Authenticator>,
     config: &ServerConfig,
     sessions: &Arc<Semaphore>,
+    shares: &Arc<ActorShares>,
+    login_place: LoginPlace,
     registry: &CancellationRegistry,
     #[cfg(feature = "oidc")] cancellation: &CancellationToken,
 ) -> Result<Option<(Session, Startup, i32)>> {
@@ -272,12 +288,9 @@ async fn startup(
                 let user = parsed.user.as_deref();
                 let remote = stream.peer_addr().as_tcp().map(|address| address.ip().to_string());
                 let listener = ListenerAuth::from_tls(encrypted);
-                let matched_method = listener.select(auth, user, remote.as_deref())?;
-                let device_auth_completed = matches!(matched_method, Some(Method::DeviceAuth));
-                let outcome = match matched_method {
-                    None => MethodOutcome::NoRule,
-                    Some(Method::Trust) => auth.name_trusted(user, remote.as_deref())?,
-                    Some(method @ (Method::Password | Method::ClientCredentials)) => {
+                let (principal, device_auth_completed) = match auth.resolve_connection_auth(listener, proof, user, remote.as_deref())? {
+                    ConnectionAuth::Certificate(principal) | ConnectionAuth::Trusted(principal) => (principal, false),
+                    ConnectionAuth::Challenge(challenge @ (AuthChallenge::Password | AuthChallenge::ClientCredentials)) => {
                         Writer::new(&mut *stream, Arc::clone(host.memory())).auth(3).await.map_err(Failure::into_anomaly)?;
                         let password = arrives(host, config, Reader::new(&mut *stream, Arc::clone(host.memory())).read(STARTUP_LIMIT))
                             .await?
@@ -291,19 +304,20 @@ async fn startup(
                         let mut input = Input::new(&password.body);
                         let secret = input.string()?;
                         input.end()?;
-                        if method == Method::ClientCredentials {
+                        let outcome = if challenge == AuthChallenge::ClientCredentials {
                             let (id, secret) = client_credentials(secret)?;
                             listener.client_credentials(auth, id, secret, remote.as_deref()).await?
                         } else {
                             auth.password_login(user.unwrap_or_default(), secret, remote.as_deref()).await?
-                        }
+                        };
+                        (auth.admit_configured(outcome)?, false)
                     }
                     #[cfg(not(feature = "oidc"))]
-                    Some(Method::DeviceAuth) => return Err(Anomaly::from_code(
+                    ConnectionAuth::Challenge(AuthChallenge::DeviceAuth) => return Err(Anomaly::from_code(
                         rtdb_auth::errors::DEVICE_AUTH_UNSUPPORTED, "Device authorization requires OIDC",
                     )),
                     #[cfg(feature = "oidc")]
-                    Some(Method::DeviceAuth) => {
+                    ConnectionAuth::Challenge(AuthChallenge::DeviceAuth) => {
                         let device = auth.start_device_auth(user.unwrap_or_default(), remote.as_deref()).await?;
                         let mut writer = Writer::new(&mut *stream, Arc::clone(host.memory()));
                         writer.auth(0).await.map_err(Failure::into_anomaly)?;
@@ -311,18 +325,19 @@ async fn startup(
                             .notice(&format!("\nHello! Please head over here to authenticate:\n\n{}\n", device.url()))
                             .await
                             .map_err(Failure::into_anomaly)?;
-                        device.await_login(cancellation).await?
+                        let outcome = device.await_login(cancellation).await?;
+                        (auth.admit_configured(outcome)?, true)
                     }
+                    ConnectionAuth::NoRule => (auth.admit_configured(MethodOutcome::NoRule)?, false),
                 };
-                let principal = if matches!(outcome, MethodOutcome::NoRule) && proof.is_keyed() {
-                    auth.admit_certificate(proof)?
-                } else {
-                    auth.admit_configured(outcome)?
-                };
+                let share = shares
+                    .take(principal.receipt_owner().into_bytes())
+                    .ok_or_else(crate::server::over_capacity)?;
                 let place = rtdb_net::timeout(host.monotonic().as_ref(), config.session_wait, Arc::clone(sessions).acquire_owned())
                     .await
                     .and_then(|place| place.ok())
                     .ok_or_else(crate::server::over_capacity)?;
+                drop(login_place);
                 let mut session = host.node().session(database, principal)?;
                 let database_id = session.database_id()?;
                 if let Some(required) = &parsed.require_installation {
@@ -359,11 +374,14 @@ async fn startup(
                 if let Some(user) = session.state().user() {
                     parameters.insert("user".into(), user.into());
                 }
+                let announced = configure_startup(&mut session, &parameters)?;
                 let mut writer = Writer::new(&mut *stream, Arc::clone(host.memory()));
                 if !device_auth_completed {
                     writer.auth(0).await.map_err(Failure::into_anomaly)?;
                 }
-                apply_startup(&mut session, &parameters, &mut writer).await.map_err(Failure::into_anomaly)?;
+                for (name, value) in &announced {
+                    writer.parameter(name, value).await.map_err(Failure::into_anomaly)?;
+                }
                 session.state_mut().finish_opening();
                 let mut secret = [0; 4];
                 host.entropy().fill_bytes(&mut secret).map_err(|_| rtdb_value::errors::entropy_failed())?;
@@ -376,6 +394,7 @@ async fn startup(
                         parameters,
                         _reservation: reservation,
                         _place: place,
+                        _share: share,
                     },
                     secret,
                 )));
@@ -392,21 +411,21 @@ fn installation_changed() -> Anomaly {
     )
 }
 
-pub(crate) async fn apply_startup<W: AsyncWrite + Unpin>(
+fn configure_startup(
     session: &mut Session,
     parameters: &BTreeMap<String, String>,
-    writer: &mut Writer<W>,
-) -> Step<()> {
+) -> Result<Vec<(String, String)>> {
+    let mut announced = Vec::with_capacity(parameters.len() + 1);
     let preserve_application_name = session.state().settings().application_name().is_some();
     if !preserve_application_name && !parameters.contains_key("application_name") {
         session.state_mut().set_application_name("RTDB PGWire")?;
-        writer.parameter("application_name", "RTDB PGWire").await?;
+        announced.push(("application_name".into(), "RTDB PGWire".into()));
     }
     for (key, value) in parameters {
         match key.as_str() {
             "timezone" => {
                 session.state_mut().set_timezone(value)?;
-                writer.parameter("TimeZone", session.state().effective_timezone()).await?;
+                announced.push(("TimeZone".into(), session.state().effective_timezone().to_owned()));
                 continue;
             }
             "application_name" => {
@@ -414,14 +433,25 @@ pub(crate) async fn apply_startup<W: AsyncWrite + Unpin>(
                     session.state_mut().set_application_name(value.clone())?;
                 }
                 let current = session.state().settings().application_name().unwrap_or(value);
-                writer.parameter("application_name", current).await?;
+                announced.push(("application_name".into(), current.to_owned()));
                 continue;
             }
             name if SessionSettings::is_fact(name) => session.state_mut().set_fact(name, value)?,
             _ => session.state_mut().set_parameter(key, Some(value.clone()))?,
         }
         let told = session.state().settings().told(key, value.clone());
-        writer.parameter(display_parameter(key), wire_value(key, &told)).await?;
+        announced.push((display_parameter(key).to_owned(), wire_value(key, &told).to_owned()));
+    }
+    Ok(announced)
+}
+
+pub(crate) async fn apply_startup<W: AsyncWrite + Unpin>(
+    session: &mut Session,
+    parameters: &BTreeMap<String, String>,
+    writer: &mut Writer<W>,
+) -> Step<()> {
+    for (name, value) in configure_startup(session, parameters)? {
+        writer.parameter(&name, &value).await?;
     }
     Ok(())
 }

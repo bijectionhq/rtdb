@@ -212,6 +212,7 @@ pub(super) fn flight_method(path: &[u8], methods: &[&[u8]; 5]) -> Method {
 }
 
 /// Whether a method prepares, runs or reads a statement.
+#[allow(dead_code)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> statement(method)))]
 pub(crate) fn is_statement(method: Method) -> bool {
     !matches!(method, Method::Other)
@@ -224,6 +225,7 @@ pub(crate) fn may_write(method: Method) -> bool {
 }
 
 /// The statement time of the node for a call, which limits only a statement.
+#[allow(dead_code)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if statement { limit } else { None }))]
 pub(crate) fn statement_limit<T>(limit: Option<T>, statement: bool) -> Option<T> {
     if statement { limit } else { None }
