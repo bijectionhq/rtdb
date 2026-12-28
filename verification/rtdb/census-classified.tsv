@@ -10211,22 +10211,17 @@ rust/crates/domain/src/claim/reads.rs	record	shell	Holds the footprint lock and 
 rust/crates/domain/src/claim/reads.rs	record_database	shell	Replaces the locked footprint with the database-wide ClaimFootprint default.
 rust/crates/domain/src/claim/reads.rs	record_iids	shell	Passes the row count and table limit to reads_step::iid_read and records the selected table or standing rows.
 rust/crates/domain/src/claim/reads.rs	record_table	shell	Wraps the table in a single ClaimRegion and forwards its footprint to record.
-rust/crates/domain/src/end_order.rs	on_statement	shell	Hashes the statement tag and bytes, then uses end_order_step::mark and payload for restore and quarantine in that order.
 rust/crates/domain/src/end_order.rs	recorded	shell	Hashes the record tag followed by the complete retained record.
 rust/crates/domain/src/lapse.rs	answering	shell	the verified deadline module decides
 rust/crates/domain/src/lapse.rs	arm	shell	the verified deadline module decides
-rust/crates/domain/src/lapse.rs	deadline_with_rate_margin	shell	the verified law of logkeeper-law decides
-rust/crates/domain/src/lapse.rs	expired_deadline	shell	the verified law of logkeeper-law decides
-rust/crates/domain/src/lapse.rs	from_durable_fact	shell	wraps a bound that is widened already
-rust/crates/domain/src/lapse.rs	from_safe_lower	shell	wraps a bound that is widened already
-rust/crates/domain/src/lapse.rs	held_for	shell	clock_step::held_nanoseconds and the verified law of logkeeper-law decide; reads the counts
-rust/crates/domain/src/lapse.rs	holder_lease_holds	shell	clock_step::holder_terms and the verified law of logkeeper-law decide
+rust/crates/domain/src/lapse.rs	deadline_with_rate_margin	shell	deadline::with_rate_margin decides; passes the parts of the duration
+rust/crates/domain/src/lapse.rs	expired_deadline	shell	deadline::expired_deadline decides; passes the parts of the retention
+rust/crates/domain/src/lapse.rs	held_for	shell	clock_step::held_span decides; reads the counts and a missing span is the longest duration
+rust/crates/domain/src/lapse.rs	holder_lease_holds	shell	clock_step::holder_terms rounds and deadline::holder_stands decides
 rust/crates/domain/src/lapse.rs	micros_up	shell	clock_step::or_most and the verified checked_micros_up decide
 rust/crates/domain/src/lapse.rs	parts	shell	reads the two parts of a duration
-rust/crates/domain/src/lapse.rs	rate_inflated	shell	the verified law of logkeeper-law decides
-rust/crates/domain/src/lapse.rs	renewal_notice_sufficient	shell	clock_step::notice_terms and the verified law of logkeeper-law decide
-rust/crates/domain/src/lapse.rs	stamp	shell	Passes the optional ceiling and floor in microseconds to logkeeper_law::stamp.
-rust/crates/domain/src/lapse.rs	widen_once	shell	the verified SignedReading of logkeeper-law widens the bound; maps its error to none
+rust/crates/domain/src/lapse.rs	rate_inflated	shell	deadline::wait_us and clock_step::or_most decide; converts to a duration
+rust/crates/domain/src/lapse.rs	renewal_notice_sufficient	shell	clock_step::notice_terms rounds and notice_suffices decides
 rust/crates/domain/src/member_endpoint.rs	check_member_endpoint	shell	Accepts a recognized memory name and dispatches literal, name and refusal outcomes from endpoint_step::advertisement.
 rust/crates/domain/src/member_endpoint.rs	member_address	shell	Projects the socket family and IPv4 mapping into endpoint_step::listener.
 rust/crates/domain/src/member_endpoint.rs	member_address_refusal	shell	Builds the anomaly from endpoint_step::refusal_code and endpoint_step::refusal_message.
@@ -10274,9 +10269,8 @@ rust/crates/domain/src/principal_revocation.rs	unavailable	shell	Builds the type
 rust/crates/domain/src/publication.rs	append	shell	staged-publication checks that the digest receives each field from header::frame in order followed by the complete name and part
 rust/crates/domain/src/publication.rs	default	shell	staged-publication checks the fixed domain passed to the digest constructor
 rust/crates/domain/src/publication.rs	finish	shell	staged-publication checks the direct conversion of the completed digest
-rust/crates/domain/src/relay.rs	available_us	shell	Applies relay_step::after_handoff before Logkeeper converts the remaining time at the host rate.
-rust/crates/domain/src/relay.rs	counted_within	shell	Converts the available microseconds to a duration, preserving a zero count.
-rust/crates/domain/src/relay.rs	elapsed_bound_us	shell	Passes the rounded count and host rate bound to Logkeeper’s rate_max_elapsed_us.
+rust/crates/domain/src/relay.rs	counted_within	shell	relay_step::deliverable_us decides; converts the count to a duration
+rust/crates/domain/src/relay.rs	elapsed_bound_us	shell	deadline::elapsed_ceiling_us decides at the host rate bound; rounds the count up
 rust/crates/domain/src/relay.rs	hop_allowance	shell	Asks the witness for time left at the elapsed bound and converts only a count accepted by relay_step::positive.
 rust/crates/domain/src/relay.rs	micros_up	shell	Passes both duration components to relay_step::counted_us for rounding and saturation.
 rust/crates/domain/src/relay.rs	release_allowance	shell	Uses the witness’s joint release margin at the elapsed bound and converts only a count accepted by relay_step::positive.

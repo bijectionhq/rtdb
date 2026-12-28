@@ -37210,7 +37210,45 @@
         "rtdb_domain::witness_key::key::spell": "rust/crates/domain/src/witness_key/key.rs",
         "rtdb_domain::lapse::deadline::elapsed_ceiling_us": "rust/crates/domain/src/lapse/deadline.rs",
         "rtdb_domain::lapse::deadline::wait_us": "rust/crates/domain/src/lapse/deadline.rs",
-        "rtdb_domain::time::window::DeadlineVerdict::at": "rust/crates/domain/src/time/window.rs"
+        "rtdb_domain::time::window::DeadlineVerdict::at": "rust/crates/domain/src/time/window.rs",
+        "rtdb_domain::lapse::clock_bounds::ClockBounds::new": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::lapse::clock_bounds::ClockBounds::is_valid": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::lapse::clock_bounds::ClockBounds::covers": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::lapse::clock_bounds::ClockBounds::join": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::lapse::clock_bounds::ClockBounds::union": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::lapse::clock_bounds::ClockBounds::to_be_bytes": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::lapse::clock_bounds::ClockBounds::from_be_bytes": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::lapse::clock_bounds::SafeLowerBound::from_widened": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::lapse::clock_bounds::SafeLowerBound::as_micros": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::lapse::clock_bounds::SafeLowerBound::clock_bounds": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::lapse::clock_bounds::SafeLowerBound::max_floor": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::lapse::clock_bounds::DurableTimeFact::from_persisted": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::lapse::clock_bounds::DurableTimeFact::safe_lower_us": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::lapse::clock_bounds::DurableTimeFact::safe_upper_us": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::lapse::clock_bounds::DurableTimeFact::widened_under": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::lapse::clock_bounds::DurableTimeFact::max_floor": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::lapse::clock_bounds::RawSignedLower::from_raw": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::lapse::clock_bounds::RawSignedLower::widen_once": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::lapse::witnessed::WitnessedLower::from_safe_lower": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::lapse::witnessed::WitnessedLower::from_durable_fact": "rust/crates/domain/src/lapse/clock_bounds.rs",
+        "rtdb_domain::lapse::stamp::Stamp::time": "rust/crates/domain/src/lapse/stamp.rs",
+        "rtdb_domain::lapse::stamp::Stamp::ceiling": "rust/crates/domain/src/lapse/stamp.rs",
+        "rtdb_domain::lapse::stamp::Stamp::arm": "rust/crates/domain/src/lapse/stamp.rs",
+        "rtdb_domain::lapse::stamp::stamp": "rust/crates/domain/src/lapse/stamp.rs",
+        "rtdb_domain::time::window::TrustedTime::bound_us": "rust/crates/domain/src/time/window.rs",
+        "rtdb_domain::time::window::TrustedTime::skew_us": "rust/crates/domain/src/time/window.rs",
+        "rtdb_domain::time::window::TrustedTime::timestamp": "rust/crates/domain/src/time/window.rs",
+        "rtdb_domain::time::window::TimeWindow::judge": "rust/crates/domain/src/time/window.rs",
+        "rtdb_domain::time::window::TimeWindow::from_bound": "rust/crates/domain/src/time/window.rs",
+        "rtdb_domain::time::window::TimeWindow::from_readings": "rust/crates/domain/src/time/window.rs",
+        "rtdb_domain::time::window::TimeWindow::lower": "rust/crates/domain/src/time/window.rs",
+        "rtdb_domain::time::window::TimeWindow::upper": "rust/crates/domain/src/time/window.rs",
+        "rtdb_domain::lapse::deadline::holder_stands": "rust/crates/domain/src/lapse/deadline.rs",
+        "rtdb_domain::lapse::clock_step::held_span": "rust/crates/domain/src/lapse/clock_step.rs",
+        "rtdb_domain::lapse::clock_step::notice_suffices": "rust/crates/domain/src/lapse/clock_step.rs",
+        "rtdb_domain::relay::relay_step::deliverable_us": "rust/crates/domain/src/relay_step.rs",
+        "rtdb_domain::region_answer::recoverable": "rust/crates/domain/src/region_answer.rs",
+        "rtdb_domain::lapse::clock_bounds::a_wire_spells_one_policy": "rust/crates/domain/src/lapse/clock_bounds.rs"
       },
       "controls": {
         "a-reserve-is-spent": {
@@ -37645,8 +37683,8 @@
         "a_reserve_that_never_starts_is_open": {
           "function": "rtdb_domain::lapse::deadline::before_reserve",
           "file": "rust/crates/domain/src/lapse/deadline.rs",
-          "find": "        None => false",
-          "replace": "        None => true"
+          "find": "witnessed_upper),\n        None => false",
+          "replace": "witnessed_upper),\n        None => true"
         },
         "a_revocation_delta_suppresses_a_fresh_principal": {
           "function": "rtdb_domain::principal_revocation::PrincipalRevocations::changes",
@@ -39138,6 +39176,265 @@
           "find": "    high as u16 * 256 + low as u16\n",
           "replace": "    low as u16\n",
           "defect": "Reads only the second byte of a unit."
+        },
+        "a_policy_out_of_order_stands": {
+          "function": "rtdb_domain::lapse::clock_bounds::ClockBounds::new",
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "if bounds.is_valid() { Some(bounds) } else { None }",
+          "replace": "Some(bounds)",
+          "defect": "Takes a policy that lets a clock lag further than it may lead."
+        },
+        "a_policy_may_err_without_bound": {
+          "function": "rtdb_domain::lapse::clock_bounds::ClockBounds::is_valid",
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": " && self.max_rate_ppm <= MAX_CLOCK_RATE_PPM",
+          "replace": "",
+          "defect": "Admits a policy with any rate error."
+        },
+        "a_policy_covers_a_faster_clock": {
+          "function": "rtdb_domain::lapse::clock_bounds::ClockBounds::covers",
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "self.max_behind_us >= other.max_behind_us && self.max_rate_ppm >= other.max_rate_ppm",
+          "replace": "self.max_behind_us >= other.max_behind_us",
+          "defect": "Covers a policy whose clocks err at a larger rate."
+        },
+        "a_join_keeps_the_tighter_lead": {
+          "function": "rtdb_domain::lapse::clock_bounds::ClockBounds::join",
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "if self.max_ahead_us > other.max_ahead_us",
+          "replace": "if self.max_ahead_us < other.max_ahead_us",
+          "defect": "Joins two policies to the smaller lead, so a floor of the other was widened too little."
+        },
+        "a_union_takes_an_invalid_policy": {
+          "function": "rtdb_domain::lapse::clock_bounds::ClockBounds::union",
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "if self.is_valid() && other.is_valid()",
+          "replace": "if self.is_valid()",
+          "defect": "Joins a policy that does not stand."
+        },
+        "a_recorded_policy_swaps_its_margins": {
+          "function": "rtdb_domain::lapse::clock_bounds::ClockBounds::to_be_bytes",
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "(encode(self.max_behind_us), encode(self.max_ahead_us), encode32(self.max_rate_ppm))",
+          "replace": "(encode(self.max_ahead_us), encode(self.max_behind_us), encode32(self.max_rate_ppm))",
+          "defect": "Writes the lead where the lag is read."
+        },
+        "a_recorded_policy_is_read_out_of_order": {
+          "function": "rtdb_domain::lapse::clock_bounds::ClockBounds::from_be_bytes",
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "        Self::new(max_behind_us, max_ahead_us, max_rate_ppm)\n",
+          "replace": "        Self::new(max_ahead_us, max_behind_us, max_rate_ppm)\n",
+          "defect": "Reads the lag where the lead was written."
+        },
+        "a_floor_takes_an_invalid_policy": {
+          "function": "rtdb_domain::lapse::clock_bounds::SafeLowerBound::from_widened",
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "if bounds.is_valid() { Some(Self { at_us, bounds }) } else { None }",
+          "replace": "Some(Self { at_us, bounds })",
+          "defect": "Keeps a floor under a policy that does not stand."
+        },
+        "a_floor_reads_as_the_epoch": {
+          "function": "rtdb_domain::lapse::clock_bounds::SafeLowerBound::as_micros",
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "pub const fn as_micros(self) -> i64 { self.at_us }",
+          "replace": "pub const fn as_micros(self) -> i64 { 0 }",
+          "defect": "Reports the epoch for every floor."
+        },
+        "a_floor_forgets_its_policy": {
+          "function": "rtdb_domain::lapse::clock_bounds::SafeLowerBound::clock_bounds",
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "pub const fn clock_bounds(self) -> ClockBounds { self.bounds }",
+          "replace": "pub const fn clock_bounds(self) -> ClockBounds { ClockBounds { max_rate_ppm: 0, ..self.bounds } }",
+          "defect": "Loses the rate that a floor was widened under."
+        },
+        "two_floors_keep_the_earlier": {
+          "function": "rtdb_domain::lapse::clock_bounds::SafeLowerBound::max_floor",
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "if self.at_us >= other.at_us",
+          "replace": "if self.at_us <= other.at_us",
+          "defect": "Keeps the earlier of two floors."
+        },
+        "a_fact_ends_before_it_starts": {
+          "function": "rtdb_domain::lapse::clock_bounds::DurableTimeFact::from_persisted",
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "            Some(hi) if hi < lo => return None,\n",
+          "replace": "",
+          "defect": "Restores an observation whose ceiling lies below its floor."
+        },
+        "a_fact_has_no_floor": {
+          "function": "rtdb_domain::lapse::clock_bounds::DurableTimeFact::safe_lower_us",
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "-> i64 { self.lower.as_micros() }",
+          "replace": "-> i64 { 0 }",
+          "defect": "Reports the epoch for every recorded floor."
+        },
+        "a_fact_has_no_ceiling": {
+          "function": "rtdb_domain::lapse::clock_bounds::DurableTimeFact::safe_upper_us",
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "pub const fn safe_upper_us(self) -> Option<i64> { self.upper }",
+          "replace": "pub const fn safe_upper_us(self) -> Option<i64> { None }",
+          "defect": "Loses the ceiling of a recorded observation."
+        },
+        "a_fact_forgets_its_policy": {
+          "function": "rtdb_domain::lapse::clock_bounds::DurableTimeFact::widened_under",
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "{ self.lower.clock_bounds() }",
+          "replace": "{ ClockBounds { max_rate_ppm: 0, ..self.lower.clock_bounds() } }",
+          "defect": "Loses the rate that a recorded floor was widened under."
+        },
+        "a_ceiling_stays_below_the_floor": {
+          "function": "rtdb_domain::lapse::clock_bounds::DurableTimeFact::max_floor",
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "            Some(_) => Some(lower.at_us),",
+          "replace": "            Some(hi) => Some(hi),",
+          "defect": "Keeps a ceiling below the floor that was joined."
+        },
+        "a_raw_reading_loses_its_time": {
+          "function": "rtdb_domain::lapse::clock_bounds::RawSignedLower::from_raw",
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "pub const fn from_raw(raw: Timestamp) -> Self {\n        Self(raw)",
+          "replace": "pub const fn from_raw(raw: Timestamp) -> Self {\n        Self(Timestamp(0))",
+          "defect": "Reads the epoch from every keeper."
+        },
+        "a_reading_is_widened_by_the_lag": {
+          "function": "rtdb_domain::lapse::clock_bounds::RawSignedLower::widen_once",
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "checked_sub_unsigned(bounds.max_ahead_us)",
+          "replace": "checked_sub_unsigned(bounds.max_behind_us)",
+          "defect": "Subtracts the lag of a clock instead of its lead, so a claim ends early."
+        },
+        "a_safe_floor_loses_its_time": {
+          "function": "rtdb_domain::lapse::witnessed::WitnessedLower::from_safe_lower",
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "Timestamp(bound.as_micros())",
+          "replace": "Timestamp(0)",
+          "defect": "Witnesses the epoch in place of a safe floor."
+        },
+        "a_recorded_floor_loses_its_time": {
+          "function": "rtdb_domain::lapse::witnessed::WitnessedLower::from_durable_fact",
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "Timestamp(fact.safe_lower_us())",
+          "replace": "Timestamp(0)",
+          "defect": "Witnesses the epoch in place of a recorded floor."
+        },
+        "a_stamp_has_no_time": {
+          "function": "rtdb_domain::lapse::stamp::Stamp::time",
+          "file": "rust/crates/domain/src/lapse/stamp.rs",
+          "find": "pub fn time(self) -> i64 { self.0.0 }",
+          "replace": "pub fn time(self) -> i64 { 0 }",
+          "defect": "Reports the epoch for every stamp."
+        },
+        "a_stamp_has_no_ceiling": {
+          "function": "rtdb_domain::lapse::stamp::Stamp::ceiling",
+          "file": "rust/crates/domain/src/lapse/stamp.rs",
+          "find": "pub fn ceiling(self) -> i64 { self.0.0 }",
+          "replace": "pub fn ceiling(self) -> i64 { 0 }",
+          "defect": "Reports the epoch as the ceiling of every stamp."
+        },
+        "a_stamp_arms_from_the_epoch": {
+          "function": "rtdb_domain::lapse::stamp::Stamp::arm",
+          "file": "rust/crates/domain/src/lapse/stamp.rs",
+          "find": "self.0.0.checked_add_unsigned(length_us)",
+          "replace": "0i64.checked_add_unsigned(length_us)",
+          "defect": "Counts a deadline from the epoch instead of the stamp."
+        },
+        "a_stamp_below_its_floor": {
+          "function": "rtdb_domain::lapse::stamp::stamp",
+          "file": "rust/crates/domain/src/lapse/stamp.rs",
+          "find": "        Some(at) if at.0 >= floor.0 => Some(Stamp(at)),",
+          "replace": "        Some(at) => Some(Stamp(at)),",
+          "defect": "Gives a stamp that lies before what it has to follow."
+        },
+        "a_sample_reads_as_the_epoch": {
+          "function": "rtdb_domain::time::window::TrustedTime::bound_us",
+          "file": "rust/crates/domain/src/time/window.rs",
+          "find": "pub fn bound_us(self) -> i64 { self.bound_us }",
+          "replace": "pub fn bound_us(self) -> i64 { 0 }",
+          "defect": "Reports the epoch for every sample."
+        },
+        "a_sample_hides_its_skew": {
+          "function": "rtdb_domain::time::window::TrustedTime::skew_us",
+          "file": "rust/crates/domain/src/time/window.rs",
+          "find": "pub fn skew_us(self) -> u64 { self.skew_us }",
+          "replace": "pub fn skew_us(self) -> u64 { 0 }",
+          "defect": "Reports a sample without the skew that was deducted."
+        },
+        "a_sample_loses_its_time": {
+          "function": "rtdb_domain::time::window::TrustedTime::timestamp",
+          "file": "rust/crates/domain/src/time/window.rs",
+          "find": "{ Timestamp(self.bound_us) }",
+          "replace": "{ Timestamp(0) }",
+          "defect": "Reports the epoch as the instant of every sample."
+        },
+        "a_window_judges_by_its_floor_alone": {
+          "function": "rtdb_domain::time::window::TimeWindow::judge",
+          "file": "rust/crates/domain/src/time/window.rs",
+          "find": "Some(self.upper.0), deadline.0)",
+          "replace": "Some(self.lower.bound_us()), deadline.0)",
+          "defect": "Lets a holder act while the ceiling is past its deadline."
+        },
+        "a_bound_ends_at_no_end": {
+          "function": "rtdb_domain::time::window::TimeWindow::from_bound",
+          "file": "rust/crates/domain/src/time/window.rs",
+          "find": "        let upper = Timestamp(bound_us.checked_add_unsigned(skew_us)?);\n        if upper.0 == i64::MAX { return None; }\n",
+          "replace": "        let upper = Timestamp(bound_us.checked_add_unsigned(skew_us)?);\n",
+          "defect": "Takes the instant that stands for no end as a ceiling."
+        },
+        "a_round_deducts_the_wrong_margin": {
+          "function": "rtdb_domain::time::window::TimeWindow::from_readings",
+          "file": "rust/crates/domain/src/time/window.rs",
+          "find": "lo.checked_sub_unsigned(ahead_us)?",
+          "replace": "lo.checked_sub_unsigned(behind_us)?",
+          "defect": "Widens the floor by the lag of a clock instead of its lead."
+        },
+        "a_window_forgets_its_skew": {
+          "function": "rtdb_domain::time::window::TimeWindow::lower",
+          "file": "rust/crates/domain/src/time/window.rs",
+          "find": "pub fn lower(self) -> TrustedTime { self.lower }",
+          "replace": "pub fn lower(self) -> TrustedTime { TrustedTime { skew_us: 0, ..self.lower } }",
+          "defect": "Hands out the floor without its skew."
+        },
+        "a_window_ends_at_its_floor": {
+          "function": "rtdb_domain::time::window::TimeWindow::upper",
+          "file": "rust/crates/domain/src/time/window.rs",
+          "find": "pub fn upper(self) -> Timestamp { self.upper }",
+          "replace": "pub fn upper(self) -> Timestamp { self.lower.timestamp() }",
+          "defect": "Reports the floor as the ceiling."
+        },
+        "a_holder_spends_its_skew_budget": {
+          "function": "rtdb_domain::lapse::deadline::holder_stands",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "find": "lease.checked_sub(skew_budget)",
+          "replace": "lease.checked_sub(0)",
+          "defect": "Lets a holder act through the time that another clock may be off."
+        },
+        "w19_c02_lapse_held_span": {
+          "function": "rtdb_domain::lapse::clock_step::held_span",
+          "file": "rust/crates/domain/src/lapse/clock_step.rs",
+          "find": "(Some(from), Some(now)) if from <= now => {\n            let counted = now - from;\n            held_nanoseconds(if counted >= ticks { counted } else { ticks })",
+          "replace": "(Some(from), Some(now)) if from <= now => {\n            held_nanoseconds(ticks)",
+          "defect": "Leaves out the time that a host was suspended."
+        },
+        "w19_c02_lapse_notice_suffices": {
+          "function": "rtdb_domain::lapse::clock_step::notice_suffices",
+          "file": "rust/crates/domain/src/lapse/clock_step.rs",
+          "find": "max_ahead_us as u128 + budget as u128",
+          "replace": "max_ahead_us as u128",
+          "defect": "Starts a renewal with no time left to finish it."
+        },
+        "w25_c12_relay_deliverable_us": {
+          "function": "rtdb_domain::relay::relay_step::deliverable_us",
+          "file": "rust/crates/domain/src/relay_step.rs",
+          "find": "let factor = 1_000_000 - slowest_ppm;",
+          "replace": "let factor = 1_000_000u32;",
+          "defect": "Counts the remaining true time on a slow clock as if it ran exactly."
+        },
+        "an_open_erase_is_recoverable": {
+          "function": "rtdb_domain::region_answer::recoverable",
+          "file": "rust/crates/domain/src/region_answer.rs",
+          "find": "        Some(_) => (None, None),",
+          "replace": "        Some(_) => (covered, census_us),",
+          "defect": "Brings a region back to a version that an open erase may not have reached."
         }
       },
       "areas_only": [

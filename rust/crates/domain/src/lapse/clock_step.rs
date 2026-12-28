@@ -28,6 +28,10 @@ pub open spec fn or_longest(value: Option<u64>) -> u64 {
     if value is Some { value->0 } else { u64::MAX }
 }
 
+pub open spec fn larger(a: int, b: int) -> int {
+    if a >= b { a } else { b }
+}
+
 }
 
 /// `duration` in nanoseconds.
@@ -75,6 +79,24 @@ pub(super) fn held_nanoseconds(held: u128) -> Option<u64> {
     if held > u64::MAX as u128 { None } else { Some(held as u64) }
 }
 
+/// How long a holder has held something, in nanoseconds: the time between two counts of a clock that runs through a
+/// suspend, or `ticks` where that is longer. A missing or reversed count bounds nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some) == (from is Some && now is Some && from->0 <= now->0
+            && larger(now->0 - from->0, ticks as int) <= u64::MAX),
+        out is Some ==> out->0 == larger(now->0 - from->0, ticks as int),
+))]
+pub(super) fn held_span(ticks: u128, from: Option<u128>, now: Option<u128>) -> Option<u64> {
+    match (from, now) {
+        (Some(from), Some(now)) if from <= now => {
+            let counted = now - from;
+            held_nanoseconds(if counted >= ticks { counted } else { ticks })
+        }
+        _ => None,
+    }
+}
+
 /// The microseconds that a holder's lease is judged by: the time since its claim, the lease and the skew budget. The first
 /// and the last come rounded up, and the lease is never longer than it was given.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -98,4 +120,11 @@ pub(super) fn holder_terms(elapsed_up: Option<u64>, lease: (u64, u32), skew_up: 
 ))]
 pub(super) fn notice_terms(notice: (u64, u32), budget_up: Option<u64>) -> (u64, u64) {
     (micros_down(notice), or_most(budget_up))
+}
+
+/// Whether a renewal that starts at its notice ends in time: more is left than both readings can be off and the renewal
+/// needs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (notice > max_behind_us + max_ahead_us + budget)))]
+pub(super) fn notice_suffices(notice: u64, max_behind_us: u64, max_ahead_us: u64, budget: u64) -> bool {
+    notice as u128 > max_behind_us as u128 + max_ahead_us as u128 + budget as u128
 }

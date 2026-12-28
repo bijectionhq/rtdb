@@ -1,0 +1,702 @@
+{
+  "summary": "The policy that a reading of keeper time is widened under, its record, and the floors, windows and stamps that come of it: a floor is widened once and never moves back, a ceiling never lies below it, a stamp is the observed ceiling, and a wait on a local clock covers the lease at the largest rate error.",
+  "caller_sources": [
+    "rust/crates/domain/src/lapse.rs",
+    "rust/crates/domain/src/time.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "deadline",
+    "--verify-module",
+    "witnessed",
+    "--verify-module",
+    "clock_bounds",
+    "--verify-module",
+    "stamp",
+    "--verify-module",
+    "window",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::clock_bounds::ClockBounds::new": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::clock_bounds::ClockBounds::is_valid": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::clock_bounds::ClockBounds::covers": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::clock_bounds::ClockBounds::join": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::clock_bounds::ClockBounds::union": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::clock_bounds::ClockBounds::to_be_bytes": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::clock_bounds::ClockBounds::from_be_bytes": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::clock_bounds::SafeLowerBound::from_widened": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::clock_bounds::SafeLowerBound::as_micros": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::clock_bounds::SafeLowerBound::clock_bounds": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::clock_bounds::SafeLowerBound::max_floor": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::clock_bounds::DurableTimeFact::from_persisted": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::clock_bounds::DurableTimeFact::safe_lower_us": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::clock_bounds::DurableTimeFact::safe_upper_us": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::clock_bounds::DurableTimeFact::widened_under": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::clock_bounds::DurableTimeFact::max_floor": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::clock_bounds::RawSignedLower::from_raw": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::clock_bounds::RawSignedLower::widen_once": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::witnessed::WitnessedLower::from_safe_lower": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::witnessed::WitnessedLower::from_durable_fact": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::stamp::Stamp::time": "rust/crates/domain/src/lapse/stamp.rs",
+    "proof::stamp::Stamp::ceiling": "rust/crates/domain/src/lapse/stamp.rs",
+    "proof::stamp::Stamp::arm": "rust/crates/domain/src/lapse/stamp.rs",
+    "proof::stamp::stamp": "rust/crates/domain/src/lapse/stamp.rs",
+    "proof::window::TrustedTime::bound_us": "rust/crates/domain/src/time/window.rs",
+    "proof::window::TrustedTime::skew_us": "rust/crates/domain/src/time/window.rs",
+    "proof::window::TrustedTime::timestamp": "rust/crates/domain/src/time/window.rs",
+    "proof::window::TimeWindow::judge": "rust/crates/domain/src/time/window.rs",
+    "proof::window::TimeWindow::from_bound": "rust/crates/domain/src/time/window.rs",
+    "proof::window::TimeWindow::from_readings": "rust/crates/domain/src/time/window.rs",
+    "proof::window::TimeWindow::lower": "rust/crates/domain/src/time/window.rs",
+    "proof::window::TimeWindow::upper": "rust/crates/domain/src/time/window.rs",
+    "proof::clock_bounds::a_wire_spells_one_policy": "rust/crates/domain/src/lapse/clock_bounds.rs",
+    "proof::window::DeadlineVerdict::at": "rust/crates/domain/src/time/window.rs",
+    "proof::deadline::elapsed_ceiling_us": "rust/crates/domain/src/lapse/deadline.rs",
+    "proof::deadline::wait_us": "rust/crates/domain/src/lapse/deadline.rs",
+    "proof::deadline::holder_stands": "rust/crates/domain/src/lapse/deadline.rs",
+    "proof::deadline::with_rate_margin": "rust/crates/domain/src/lapse/deadline.rs",
+    "proof::laws::a_widened_reading_ends_nothing_early": "verification/verus/clock_policy/laws.rs",
+    "proof::laws::a_policy_survives_its_record": "verification/verus/clock_policy/laws.rs",
+    "proof::laws::a_replay_order_moves_no_floor": "verification/verus/clock_policy/laws.rs",
+    "proof::laws::a_stamp_takes_nothing_from_its_floor": "verification/verus/clock_policy/laws.rs",
+    "proof::laws::a_round_judges_no_deadline_past_early": "verification/verus/clock_policy/laws.rs"
+  },
+  "controls": {
+    "a_policy_out_of_order_stands": {
+      "defect": "Takes a policy that lets a clock lag further than it may lead.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "if bounds.is_valid() { Some(bounds) } else { None }",
+          "replace": "Some(bounds)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_policy_may_err_without_bound": {
+      "defect": "Admits a policy with any rate error.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": " && self.max_rate_ppm <= MAX_CLOCK_RATE_PPM",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "function": "is_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_policy_covers_a_faster_clock": {
+      "defect": "Covers a policy whose clocks err at a larger rate.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "self.max_behind_us >= other.max_behind_us && self.max_rate_ppm >= other.max_rate_ppm",
+          "replace": "self.max_behind_us >= other.max_behind_us"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_join_keeps_the_tighter_lead": {
+      "defect": "Joins two policies to the smaller lead, so a floor of the other was widened too little.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "if self.max_ahead_us > other.max_ahead_us",
+          "replace": "if self.max_ahead_us < other.max_ahead_us"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_union_takes_an_invalid_policy": {
+      "defect": "Joins a policy that does not stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "if self.is_valid() && other.is_valid()",
+          "replace": "if self.is_valid()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "function": "union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recorded_policy_swaps_its_margins": {
+      "defect": "Writes the lead where the lag is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "(encode(self.max_behind_us), encode(self.max_ahead_us), encode32(self.max_rate_ppm))",
+          "replace": "(encode(self.max_ahead_us), encode(self.max_behind_us), encode32(self.max_rate_ppm))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "function": "to_be_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recorded_policy_is_read_out_of_order": {
+      "defect": "Reads the lag where the lead was written.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "        Self::new(max_behind_us, max_ahead_us, max_rate_ppm)\n",
+          "replace": "        Self::new(max_ahead_us, max_behind_us, max_rate_ppm)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "function": "from_be_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_floor_takes_an_invalid_policy": {
+      "defect": "Keeps a floor under a policy that does not stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "if bounds.is_valid() { Some(Self { at_us, bounds }) } else { None }",
+          "replace": "Some(Self { at_us, bounds })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "function": "from_widened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_floor_reads_as_the_epoch": {
+      "defect": "Reports the epoch for every floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "pub const fn as_micros(self) -> i64 { self.at_us }",
+          "replace": "pub const fn as_micros(self) -> i64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "function": "as_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_floor_forgets_its_policy": {
+      "defect": "Loses the rate that a floor was widened under.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "pub const fn clock_bounds(self) -> ClockBounds { self.bounds }",
+          "replace": "pub const fn clock_bounds(self) -> ClockBounds { ClockBounds { max_rate_ppm: 0, ..self.bounds } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "function": "clock_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_floors_keep_the_earlier": {
+      "defect": "Keeps the earlier of two floors.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "if self.at_us >= other.at_us",
+          "replace": "if self.at_us <= other.at_us"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "function": "max_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fact_ends_before_it_starts": {
+      "defect": "Restores an observation whose ceiling lies below its floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "            Some(hi) if hi < lo => return None,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "function": "from_persisted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fact_has_no_floor": {
+      "defect": "Reports the epoch for every recorded floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "-> i64 { self.lower.as_micros() }",
+          "replace": "-> i64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "function": "safe_lower_us",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fact_has_no_ceiling": {
+      "defect": "Loses the ceiling of a recorded observation.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "pub const fn safe_upper_us(self) -> Option<i64> { self.upper }",
+          "replace": "pub const fn safe_upper_us(self) -> Option<i64> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "function": "safe_upper_us",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fact_forgets_its_policy": {
+      "defect": "Loses the rate that a recorded floor was widened under.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "{ self.lower.clock_bounds() }",
+          "replace": "{ ClockBounds { max_rate_ppm: 0, ..self.lower.clock_bounds() } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "function": "widened_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ceiling_stays_below_the_floor": {
+      "defect": "Keeps a ceiling below the floor that was joined.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "            Some(_) => Some(lower.at_us),",
+          "replace": "            Some(hi) => Some(hi),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "function": "max_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_raw_reading_loses_its_time": {
+      "defect": "Reads the epoch from every keeper.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "pub const fn from_raw(raw: Timestamp) -> Self {\n        Self(raw)",
+          "replace": "pub const fn from_raw(raw: Timestamp) -> Self {\n        Self(Timestamp(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "function": "from_raw",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reading_is_widened_by_the_lag": {
+      "defect": "Subtracts the lag of a clock instead of its lead, so a claim ends early.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "checked_sub_unsigned(bounds.max_ahead_us)",
+          "replace": "checked_sub_unsigned(bounds.max_behind_us)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "function": "widen_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_safe_floor_loses_its_time": {
+      "defect": "Witnesses the epoch in place of a safe floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "Timestamp(bound.as_micros())",
+          "replace": "Timestamp(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "function": "from_safe_lower",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recorded_floor_loses_its_time": {
+      "defect": "Witnesses the epoch in place of a recorded floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "find": "Timestamp(fact.safe_lower_us())",
+          "replace": "Timestamp(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_bounds.rs",
+          "function": "from_durable_fact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stamp_has_no_time": {
+      "defect": "Reports the epoch for every stamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/stamp.rs",
+          "find": "pub fn time(self) -> i64 { self.0.0 }",
+          "replace": "pub fn time(self) -> i64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/stamp.rs",
+          "function": "time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stamp_has_no_ceiling": {
+      "defect": "Reports the epoch as the ceiling of every stamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/stamp.rs",
+          "find": "pub fn ceiling(self) -> i64 { self.0.0 }",
+          "replace": "pub fn ceiling(self) -> i64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/stamp.rs",
+          "function": "ceiling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stamp_arms_from_the_epoch": {
+      "defect": "Counts a deadline from the epoch instead of the stamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/stamp.rs",
+          "find": "self.0.0.checked_add_unsigned(length_us)",
+          "replace": "0i64.checked_add_unsigned(length_us)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/stamp.rs",
+          "function": "arm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stamp_below_its_floor": {
+      "defect": "Gives a stamp that lies before what it has to follow.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/stamp.rs",
+          "find": "        Some(at) if at.0 >= floor.0 => Some(Stamp(at)),",
+          "replace": "        Some(at) => Some(Stamp(at)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/stamp.rs",
+          "function": "stamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sample_reads_as_the_epoch": {
+      "defect": "Reports the epoch for every sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/time/window.rs",
+          "find": "pub fn bound_us(self) -> i64 { self.bound_us }",
+          "replace": "pub fn bound_us(self) -> i64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/time/window.rs",
+          "function": "bound_us",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sample_hides_its_skew": {
+      "defect": "Reports a sample without the skew that was deducted.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/time/window.rs",
+          "find": "pub fn skew_us(self) -> u64 { self.skew_us }",
+          "replace": "pub fn skew_us(self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/time/window.rs",
+          "function": "skew_us",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sample_loses_its_time": {
+      "defect": "Reports the epoch as the instant of every sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/time/window.rs",
+          "find": "{ Timestamp(self.bound_us) }",
+          "replace": "{ Timestamp(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/time/window.rs",
+          "function": "timestamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_judges_by_its_floor_alone": {
+      "defect": "Lets a holder act while the ceiling is past its deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/time/window.rs",
+          "find": "Some(self.upper.0), deadline.0)",
+          "replace": "Some(self.lower.bound_us()), deadline.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/time/window.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bound_ends_at_no_end": {
+      "defect": "Takes the instant that stands for no end as a ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/time/window.rs",
+          "find": "        let upper = Timestamp(bound_us.checked_add_unsigned(skew_us)?);\n        if upper.0 == i64::MAX { return None; }\n",
+          "replace": "        let upper = Timestamp(bound_us.checked_add_unsigned(skew_us)?);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/time/window.rs",
+          "function": "from_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_round_deducts_the_wrong_margin": {
+      "defect": "Widens the floor by the lag of a clock instead of its lead.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/time/window.rs",
+          "find": "lo.checked_sub_unsigned(ahead_us)?",
+          "replace": "lo.checked_sub_unsigned(behind_us)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/time/window.rs",
+          "function": "from_readings",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_forgets_its_skew": {
+      "defect": "Hands out the floor without its skew.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/time/window.rs",
+          "find": "pub fn lower(self) -> TrustedTime { self.lower }",
+          "replace": "pub fn lower(self) -> TrustedTime { TrustedTime { skew_us: 0, ..self.lower } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/time/window.rs",
+          "function": "lower",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_ends_at_its_floor": {
+      "defect": "Reports the floor as the ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/time/window.rs",
+          "find": "pub fn upper(self) -> Timestamp { self.upper }",
+          "replace": "pub fn upper(self) -> Timestamp { self.lower.timestamp() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/time/window.rs",
+          "function": "upper",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_holder_spends_its_skew_budget": {
+      "defect": "Lets a holder act through the time that another clock may be off.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "find": "lease.checked_sub(skew_budget)",
+          "replace": "lease.checked_sub(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "function": "holder_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "deadline_verdict_misses_equality": {
+      "defect": "Treats a lower bound equal to the deadline as not past.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/time/window.rs",
+          "find": "Some(lo) if lo >= deadline => Self::Past,",
+          "replace": "Some(lo) if lo > deadline => Self::Past,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/time/window.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "elapsed_ceiling_rounds_down": {
+      "defect": "Rounds elapsed time down instead of up.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "find": "let ceil = (counted_us as u128 * 1_000_000 + rate - 1) / rate;",
+          "replace": "let ceil = (counted_us as u128 * 1_000_000) / rate;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "function": "elapsed_ceiling_us",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lease_wait_loses_a_microsecond": {
+      "defect": "Waits one microsecond less than the lease precision requires.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "find": "?.checked_add(LEASE_PRECISION_US)",
+          "replace": "?.checked_add(LEASE_PRECISION_US - 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "function": "wait_us",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "deadline_margin_waits_half": {
+      "defect": "Waits half of the interval that covers the clock rate.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "find": "ceiling.0.checked_add_unsigned(wait)?",
+          "replace": "ceiling.0.checked_add_unsigned(wait / 2)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "function": "with_rate_margin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

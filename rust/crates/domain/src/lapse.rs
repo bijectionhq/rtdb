@@ -97,7 +97,7 @@ pub const HOST_SLOWEST_RATE_PPM: u32 = 333_334;
 /// inflated by `max_rate_ppm` plus [`LEASE_PRECISION_US`], saturating at
 /// `u64::MAX` µs. Invalid `max_rate_ppm >= 1_000_000` fails closed to `Duration::from_micros(u64::MAX)`.
 pub fn rate_inflated(duration: Duration, max_rate_ppm: u32) -> Duration {
-    Duration::from_micros(deadline::wait_us(micros_up(duration), max_rate_ppm).unwrap_or(u64::MAX))
+    Duration::from_micros(clock_step::or_most(deadline::wait_us(micros_up(duration), max_rate_ppm)))
 }
 
 /// Expiry deadline for a local-clock lease of `duration` started at or before true-time upper bound `start_upper`
@@ -116,9 +116,7 @@ pub fn holder_lease_holds(elapsed: Duration, lease: Duration, skew_budget: Durat
     let (elapsed, lease, skew_budget) = clock_step::holder_terms(
         deadline::checked_micros_up(parts(elapsed)), parts(lease), deadline::checked_micros_up(parts(skew_budget)),
     );
-    let Some(rate) = max_rate_ppm.checked_mul(2) else { return false };
-    let Some(available) = lease.checked_sub(skew_budget) else { return false };
-    available <= i64::MAX as u64 && deadline::wait_us(elapsed, rate).is_some_and(|held| held < available)
+    deadline::holder_stands(elapsed, lease, skew_budget, max_rate_ppm)
 }
 
 /// How long a holder has held something since it read its two clocks: the larger of the scheduling `ticks` since then,
@@ -127,9 +125,8 @@ pub fn holder_lease_holds(elapsed: Duration, lease: Duration, skew_budget: Durat
 /// the holder has held it for the longest time there is.
 pub fn held_for(ticks: Duration, counted_from: Option<Duration>, counted: Option<Duration>) -> Duration {
     let count = |counted: Option<Duration>| clock_step::count_nanoseconds(counted.map(parts));
-    let (Some(from), Some(now)) = (count(counted_from), count(counted)) else { return Duration::MAX };
-    let Some(span) = now.checked_sub(from) else { return Duration::MAX };
-    clock_step::held_nanoseconds(span.max(clock_step::nanoseconds(parts(ticks)))).map_or(Duration::MAX, Duration::from_nanos)
+    clock_step::held_span(clock_step::nanoseconds(parts(ticks)), count(counted_from), count(counted))
+        .map_or(Duration::MAX, Duration::from_nanos)
 }
 
 /// Progress-side check (strictly separated from safety): whether a pre-expiry renewal warning window `notice` (rounded
@@ -142,7 +139,7 @@ pub fn renewal_notice_sufficient(
     min_renewal_budget: Duration,
 ) -> bool {
     let (notice, budget) = clock_step::notice_terms(parts(notice), deadline::checked_micros_up(parts(min_renewal_budget)));
-    u128::from(notice) > u128::from(max_behind_us) + u128::from(max_ahead_us) + u128::from(budget)
+    clock_step::notice_suffices(notice, max_behind_us, max_ahead_us, budget)
 }
 
 #[cfg(test)]

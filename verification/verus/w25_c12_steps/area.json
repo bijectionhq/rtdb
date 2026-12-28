@@ -48,6 +48,7 @@
     "proof::relay_step::counted_us": "rust/crates/domain/src/relay_step.rs",
     "proof::relay_step::after_handoff": "rust/crates/domain/src/relay_step.rs",
     "proof::relay_step::positive": "rust/crates/domain/src/relay_step.rs",
+    "proof::relay_step::deliverable_us": "rust/crates/domain/src/relay_step.rs",
     "proof::laws::inherited_manifests_follow_live_ones": "verification/verus/w25_c12_steps/laws.rs",
     "proof::laws::nonempty_lists_are_both_retained": "verification/verus/w25_c12_steps/laws.rs",
     "proof::laws::only_the_first_workers_gain_one": "verification/verus/w25_c12_steps/laws.rs",
@@ -58,6 +59,23 @@
     "proof::laws::handoff_reserves_one_millisecond_and_delivery_requires_a_count": "verification/verus/w25_c12_steps/laws.rs"
   },
   "controls": {
+    "w25_c12_relay_deliverable_us": {
+      "defect": "Counts the remaining true time on a slow clock as if it ran exactly.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/relay_step.rs",
+          "find": "let factor = 1_000_000 - slowest_ppm;",
+          "replace": "let factor = 1_000_000u32;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/relay_step.rs",
+          "function": "deliverable_us",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w25_c12_cold_erasure_populated": {
       "defect": "Skips the only root in a map.",
       "mutate": [

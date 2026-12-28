@@ -94,6 +94,25 @@ pub(crate) fn after_handoff(true_us: u64) -> Option<u64> {
     if true_us < HANDOFF_US { None } else { Some(true_us - HANDOFF_US) }
 }
 
+/// The longest count that stands for no more true time than `true_us` leaves after the handoff, on a clock that runs slow by
+/// at most `slowest_ppm`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some) == (true_us >= 1_000 && slowest_ppm <= 1_000_000),
+        out matches Some(count) ==> count == (true_us - 1_000) * (1_000_000 - slowest_ppm) / 1_000_000,
+))]
+pub(crate) fn deliverable_us(true_us: u64, slowest_ppm: u32) -> Option<u64> {
+    let remaining = after_handoff(true_us)?;
+    if slowest_ppm > 1_000_000 { return None; }
+    let factor = 1_000_000 - slowest_ppm;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(0 <= remaining as int * factor as int <= remaining as int * 1_000_000) by (nonlinear_arith)
+            requires 0 <= remaining, 0 <= factor <= 1_000_000;
+    }
+    Some((remaining as u128 * factor as u128 / 1_000_000) as u64)
+}
+
 /// Conversion can round a nonempty margin to zero. Neither a hop nor a release can use that count.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if counted == 0 { None } else { Some(counted) },

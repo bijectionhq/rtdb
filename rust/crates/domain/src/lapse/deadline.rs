@@ -170,6 +170,34 @@ pub(super) fn with_rate_margin(
     Some(Timestamp(ceiling.0.checked_add_unsigned(wait)?))
 }
 
+/// Whether a holder still excludes every successor `elapsed` after its claim, in whole microseconds: the wait that covers
+/// `elapsed` where both clocks may err by `max_rate_ppm` ends before what the skew budget leaves of the lease.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (2 * max_rate_ppm < 1_000_000 && {
+            let factor = 1_000_000 - 2 * max_rate_ppm;
+            (elapsed as int * 1_000_000 + factor - 1) / factor + 1_002 < lease - skew_budget <= i64::MAX
+        }),
+        out ==> elapsed + skew_budget < lease,
+))]
+pub(super) fn holder_stands(elapsed: u64, lease: u64, skew_budget: u64, max_rate_ppm: u32) -> bool {
+    let Some(rate) = max_rate_ppm.checked_mul(2) else { return false };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if rate < 1_000_000 {
+            let factor = 1_000_000 - rate as int;
+            assert((elapsed as int * 1_000_000 + factor - 1) / factor >= elapsed as int) by (nonlinear_arith)
+                requires elapsed >= 0, 0 < factor <= 1_000_000;
+        }
+    }
+    let Some(available) = lease.checked_sub(skew_budget) else { return false };
+    if available > i64::MAX as u64 { return false; }
+    match wait_us(elapsed, rate) {
+        Some(held) => held < available,
+        None => false,
+    }
+}
+
 /// Whether kept evidence can still be asked for.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

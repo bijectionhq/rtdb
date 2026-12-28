@@ -2306,13 +2306,18 @@ rust/crates/domain/src/endpoint_step.rs	w16_c03_steps	verus	keep	r-w1-core	Membe
 rust/crates/domain/src/endpoint_step.rs	w44_a03_steps	verus	keep	r-w1-core	W44-A03: Member socket family, dialable IPv6 advertisements and name fallback. (w44_a03_steps)	inferred	active
 rust/crates/domain/src/feed_key.rs	range_change	verus	keep	r-w1-core	Feed key selection and interval admission over the same key bounds used to route changes	design	active
 rust/crates/domain/src/feed_key/selection.rs	range_change	verus	keep	r-w1-core	Admitted feed intervals are proper with both endpoints in bounds. Copying an overlap preserves its exact endpoints and shared keys.	design	active
+rust/crates/domain/src/lapse.rs	clock_policy	verus	keep	r-w1-core	The clock policy, its record, and the floors, windows and stamps that are widened under it once (clock_policy)	inferred	active
 rust/crates/domain/src/lapse.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/domain/src/lapse.rs	segment_collection	verus	keep	r-w3-reclaim	The caller of the wait that covers a lease at the bounded clock rate	design	active
 rust/crates/domain/src/lapse.rs	w19_c02_steps	verus	keep	r-w1-core	W19-C02: Pure decisions for directory evidence, SQL metadata, pin registers, lease clocks, restore ports and erasure walks. (w19_c02_steps)	inferred	active
 rust/crates/domain/src/lapse.rs	w33_c05_steps	verus	keep	r-w1-core	W33-C05: Pure decisions for relational windows, fork ends, recovery reads, feed erases, box relations and witness changes. (w33_c05_steps)	inferred	active
+rust/crates/domain/src/lapse/clock_bounds.rs	clock_policy	verus	keep	r-w1-core	The clock policy, its record, and the floors, windows and stamps that are widened under it once (clock_policy)	design	active
 rust/crates/domain/src/lapse/clock_step.rs	w19_c02_steps	verus	keep	r-w1-core	W19-C02: Pure decisions for directory evidence, SQL metadata, pin registers, lease clocks, restore ports and erasure walks. (w19_c02_steps)	design	active
+rust/crates/domain/src/lapse/deadline.rs	clock_policy	verus	keep	r-w1-core	The clock policy, its record, and the floors, windows and stamps that are widened under it once (clock_policy)	design	active
 rust/crates/domain/src/lapse/deadline.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/domain/src/lapse/deadline.rs	segment_collection	verus	keep	r-w3-reclaim	The wait that covers a lease at the bounded clock rate	design	active
+rust/crates/domain/src/lapse/stamp.rs	clock_policy	verus	keep	r-w1-core	The clock policy, its record, and the floors, windows and stamps that are widened under it once (clock_policy)	design	active
+rust/crates/domain/src/lapse/witnessed.rs	clock_policy	verus	keep	r-w1-core	The clock policy, its record, and the floors, windows and stamps that are widened under it once (clock_policy)	design	active
 rust/crates/domain/src/lapse/witnessed.rs	receipt_lifetime	verus	keep	r-w1-log-link	Witnessed lower and upper bounds preserve the reopened floor and the strict holder cutoff.	design	active
 rust/crates/domain/src/liveness.rs	adapter_feed_policy	verus	keep	r-w11-adapter	Expiry checks for adapter feed reads with a liveness clock [spec/read.allium]	design	active
 rust/crates/domain/src/liveness.rs	change_images	verus	keep	r-w4-query	RTDB.Transaction.StoredHistory.live: when a row with an expiry is live, and when time alone can end it	design	active
@@ -2409,6 +2414,9 @@ rust/crates/domain/src/tenant.rs	w15_c02_steps	verus	keep	r-w1-core	W15-C02: Pur
 rust/crates/domain/src/tenant/layout.rs	reply_inputs	verus	keep	r-w2-fold	RTDB.Cell.AudienceBytes.audience_binds: an audience and every digest of an actor hash one identity by one byte string	design	active
 rust/crates/domain/src/tenant/renaming.rs	audience_renaming	verus	keep	r-w0-infra	a regional replacement admits exactly the assigned keys and OIDC subjects the lost Cell admitted (RTDB.Cell.FixedAudience.replacement_admits)	design	active
 rust/crates/domain/src/tenant/tenant_step.rs	w15_c02_steps	verus	keep	r-w1-core	W15-C02: Pure decisions for tenant audiences, believed rows, history rebuilds, lifecycle orders, storage roles and restore evidence. (w15_c02_steps)	design	active
+rust/crates/domain/src/time.rs	clock_policy	verus	keep	r-w1-core	The clock policy, its record, and the floors, windows and stamps that are widened under it once (clock_policy)	inferred	active
+rust/crates/domain/src/time/window.rs	clock_policy	verus	keep	r-w1-core	The clock policy, its record, and the floors, windows and stamps that are widened under it once (clock_policy)	design	active
+rust/crates/domain/src/time/window.rs	relay_witness	verus	keep	r-w1-core	Relay witness carry, stream bounds and joint release against the witnessed time contract [spec/read.allium, spec/trust.allium]	design	active
 rust/crates/domain/src/typed_tables.rs	declared_name	verus	keep	r-w1-core	The bytes of a declared name (no Lean rule) [rtdb-domain]	inferred	active
 rust/crates/domain/src/typed_tables.rs	table_names	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name [rtdb-domain]	inferred	active
 rust/crates/domain/src/typed_tables.rs	w29_c19_steps	verus	keep	r-w1-core	W29-C19: Pure decisions for the turns of the local writer, installed submissions, stated settings and the unit columns of stored puts. [rtdb-domain]	inferred	active
@@ -7058,6 +7066,7 @@ rust/crates/scalar/src/big_endian.rs	byte_reader	verus	keep	r-w1-core	The one cu
 rust/crates/scalar/src/big_endian.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
 rust/crates/scalar/src/big_endian.rs	cbor_items	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
 rust/crates/scalar/src/big_endian.rs	change_reach	verus	keep	r-w4-query	RTDB.Core.ChangePosting CHANGE-REACH-1: the ranges a guard seeks hold the change entry of every later batch at its places and families	design	active
+rust/crates/scalar/src/big_endian.rs	clock_policy	verus	keep	r-w1-core	The clock policy, its record, and the floors, windows and stamps that are widened under it once (clock_policy)	design	active
 rust/crates/scalar/src/big_endian.rs	codec	verus	keep	r-w2-fold	Epoch and position-indexed witness words in entry_round_trip	design	active
 rust/crates/scalar/src/big_endian.rs	cut_line	verus	keep	r-w1-core	the order of two cuts, the bytes of a basis and the identity of a database that ship; no Lean statement (cut_line)	design	active
 rust/crates/tx-contract/src/writer_admission.rs	scope_verdict	verus	keep	r-w1-core	A closing standing preserves the writer scope, suspension fence and retirement frontier. (scope_verdict)	inferred	active
@@ -11427,6 +11436,7 @@ rust/crates/value/src/timestamp.rs	bound_erases	verus	keep	r-w2-fold	A walk over
 rust/crates/value/src/timestamp.rs	bound_fit	verus	keep	r-w2-fold	The earliest representable planning instant for an erase given its rewrite and collection budgets	design	active
 rust/crates/value/src/timestamp.rs	ceiling	verus	merge	r-w4-temporal	temporal; merged suite and controls da17e8b998	design	retired
 rust/crates/value/src/timestamp.rs	census_rows	verus	keep	r-w2-fold	CENSUS-ROWS-1/2/3/4: the rows of a census and the calendar of their changes move in one step, for a commit, a replay and a restore	design	active
+rust/crates/value/src/timestamp.rs	clock_policy	verus	keep	r-w1-core	The clock policy, its record, and the floors, windows and stamps that are widened under it once (clock_policy)	design	active
 rust/crates/value/src/timestamp.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 rust/crates/value/src/timestamp.rs	closed_mark_gate	verus	keep	r-w1-core	A gate stops to wait for an ancestor's removed publication only where the mark covers it, or where the mark is closed and the member is flagged	design	active
 rust/crates/value/src/timestamp.rs	closed_units	verus	keep	r-w7-erase	RTDB.Erase (no Lean rule): CLOSED-1..19, a unit that a settled erase closed is found for ever in the runs, and an unread page refuses (closed_units)	design	active
@@ -11482,6 +11492,7 @@ rust/crates/value/src/timestamp.rs	receipt_evidence	verus	keep	r-w10-system	The 
 rust/crates/value/src/timestamp.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/value/src/timestamp.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/value/src/timestamp.rs	reclaim_kernel_step	verus	keep	r-w3-reclaim	The evidence of a deletion names its database, its object and the earliest place of its readings (Unneeded::decide, earliest, names, follows)	design	active
+rust/crates/value/src/timestamp.rs	relay_witness	verus	keep	r-w1-core	Relay witness carry, stream bounds and joint release against the witnessed time contract [spec/read.allium, spec/trust.allium]	design	active
 rust/crates/value/src/timestamp.rs	replayed_witness	verus	keep	r-w1-log-link	The lower bound on now that a writer goes on from after a replay is the later of the newest fact and the head's bound, so no decision depends on where the replay began (replayed_witness)	design	active
 rust/crates/value/src/timestamp.rs	reply_inputs	verus	keep	r-w10-system	Shared input of reply_inputs: the signed microseconds of an instant, their distance and the instant after one	inferred	active
 rust/crates/value/src/timestamp.rs	reservation_book	verus	keep	r-w1-core	a book of turns grants within its stock, ends a turn once and holds none again that a restore ended (reservation_book)	design	active
@@ -14331,6 +14342,12 @@ verification/verus/client_write/laws.rs	-	verus	keep	rtdb-recovery	RTDB.Core.Com
 verification/verus/client_write/laws.rs	client_write	verus	keep	rtdb-recovery	RTDB.Core.CommitProtocol state only RTDB writes: a client's write touches no table and names no unit that the proofs reserve (may_touch, may_name)	design	active
 verification/verus/client_write/proof.rs	-	verus	keep	rtdb-recovery	RTDB.Core.CommitProtocol state only RTDB writes: a client's write touches no table and names no unit that the proofs reserve (may_touch, may_name)	design	active
 verification/verus/client_write/proof.rs	client_write	verus	keep	rtdb-recovery	RTDB.Core.CommitProtocol state only RTDB writes: a client's write touches no table and names no unit that the proofs reserve (may_touch, may_name)	design	active
+verification/verus/clock_policy/area.json	-	verus	keep	r-w1-core	The clock policy, its record, and the floors, windows and stamps that are widened under it once (clock_policy)	design	active
+verification/verus/clock_policy/area.json	clock_policy	verus	keep	r-w1-core	The clock policy, its record, and the floors, windows and stamps that are widened under it once (clock_policy)	design	active
+verification/verus/clock_policy/laws.rs	-	verus	keep	r-w1-core	The clock policy, its record, and the floors, windows and stamps that are widened under it once (clock_policy)	design	active
+verification/verus/clock_policy/laws.rs	clock_policy	verus	keep	r-w1-core	The clock policy, its record, and the floors, windows and stamps that are widened under it once (clock_policy)	design	active
+verification/verus/clock_policy/proof.rs	-	verus	keep	r-w1-core	The clock policy, its record, and the floors, windows and stamps that are widened under it once (clock_policy)	design	active
+verification/verus/clock_policy/proof.rs	clock_policy	verus	keep	r-w1-core	The clock policy, its record, and the floors, windows and stamps that are widened under it once (clock_policy)	design	active
 verification/verus/closed_bounds/area.json	-	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 verification/verus/closed_bounds/area.json	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 verification/verus/closed_bounds/laws.rs	-	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active

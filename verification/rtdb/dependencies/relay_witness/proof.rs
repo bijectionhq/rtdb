@@ -2,10 +2,19 @@
 
 extern crate self as logkeeper_law;
 extern crate self as rtdb_domain;
+extern crate self as rtdb_value;
 
 // The dependency runner supplies the same witnessed-time rules that Cargo pins.
 mod witnessed_time;
 pub use witnessed_time::{DeadlineVerdict, arm_deadline, judge_spec, judge_witness, witness_before};
+
+#[path = "../../../../rust/crates/value/src/timestamp.rs"]
+pub mod timestamp;
+#[path = "../../../../rust/crates/domain/src/time/window.rs"]
+pub mod window;
+pub mod time {
+    pub use crate::window::DeadlineVerdict;
+}
 
 #[path = "../../../../rust/crates/domain/src/relay_witness.rs"]
 pub mod relay_witness;

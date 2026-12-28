@@ -70,3 +70,17 @@ pub fn admit_region(region: Option<RegionAnswer>) -> Result<RegionServed, Region
         Some(refused) => Err(refused),
     }
 }
+
+/// The version and the census time that a recovery from the other region would bring back. An erase that is still open there
+/// may have reached neither, so nothing is recoverable until it closes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        open_erase is Some ==> out == (None::<u64>, None::<i64>),
+        open_erase is None ==> out == (covered, census_us),
+))]
+pub(crate) fn recoverable(covered: Option<u64>, open_erase: Option<u64>, census_us: Option<i64>) -> (Option<u64>, Option<i64>) {
+    match open_erase {
+        Some(_) => (None, None),
+        None => (covered, census_us),
+    }
+}

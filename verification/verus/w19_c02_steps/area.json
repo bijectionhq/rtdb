@@ -59,6 +59,8 @@
     "proof::clock_step::held_nanoseconds": "rust/crates/domain/src/lapse/clock_step.rs",
     "proof::clock_step::holder_terms": "rust/crates/domain/src/lapse/clock_step.rs",
     "proof::clock_step::notice_terms": "rust/crates/domain/src/lapse/clock_step.rs",
+    "proof::clock_step::notice_suffices": "rust/crates/domain/src/lapse/clock_step.rs",
+    "proof::clock_step::held_span": "rust/crates/domain/src/lapse/clock_step.rs",
     "proof::port_step::time_or_least": "rust/crates/restore-plan/src/port_step.rs",
     "proof::laws::walks_need_the_same_evidence": "verification/verus/w19_c02_steps/laws.rs",
     "proof::walk_step::covers_audit": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
@@ -80,6 +82,40 @@
     "proof::laws::masks_hold_every_earlier_erase": "verification/verus/w19_c02_steps/laws.rs"
   },
   "controls": {
+    "w19_c02_lapse_notice_suffices": {
+      "defect": "Starts a renewal with no time left to finish it.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_step.rs",
+          "find": "max_ahead_us as u128 + budget as u128",
+          "replace": "max_ahead_us as u128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_step.rs",
+          "function": "notice_suffices",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c02_lapse_held_span": {
+      "defect": "Leaves out the time that a host was suspended.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_step.rs",
+          "find": "(Some(from), Some(now)) if from <= now => {\n            let counted = now - from;\n            held_nanoseconds(if counted >= ticks { counted } else { ticks })",
+          "replace": "(Some(from), Some(now)) if from <= now => {\n            held_nanoseconds(ticks)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/clock_step.rs",
+          "function": "held_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "floor_unbounded_targets": {
       "defect": "The number of targets in an otherwise valid floor inventory is unbounded.",
       "mutate": [{"file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs", "find": "incarnations != 0 && incarnations <= max_incarnations && targets <= max_targets", "replace": "incarnations != 0 && incarnations <= max_incarnations"}],

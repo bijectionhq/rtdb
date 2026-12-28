@@ -2,7 +2,7 @@
 use std::{future::Future, num::NonZeroU64, pin::Pin};
 use uuid::Uuid;
 
-use crate::{names::CellName, region_answer::RegionAnswer};
+use crate::{names::CellName, region_answer::{self, RegionAnswer}};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WriteRefusal {
@@ -20,7 +20,7 @@ pub struct RegionCoverage {
 
 impl RegionCoverage {
     pub fn recoverable(&self) -> (Option<u64>, Option<i64>) {
-        if self.open_erase.is_some() { (None, None) } else { (self.covered, self.census_us) }
+        region_answer::recoverable(self.covered, self.open_erase, self.census_us)
     }
 }
 

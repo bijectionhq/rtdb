@@ -1189,7 +1189,7 @@ class HistoryShellTests(ShellCase):
              "step::counted_us(counted.as_secs(), counted.subsec_nanos())",
              ("step::counted_us(counted.as_secs(), 0)", "step::counted_us(0, counted.subsec_nanos())")),
             ("the hop reserves a millisecond before rate conversion",
-             "step::after_handoff(true_us)?", ("true_us", "step::after_handoff(true_us).unwrap_or_default()")),
+             "step::deliverable_us(true_us, HOST_SLOWEST_RATE_PPM)", ("Some(true_us)", "step::deliverable_us(true_us, 0)")),
             ("the public count preserves the converted duration including zero",
              "available_us(true_us).map(Duration::from_micros)",
              ("available_us(true_us).map(Duration::from_nanos)", "step::positive(available_us(true_us)?).map(Duration::from_micros)")),

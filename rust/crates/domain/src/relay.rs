@@ -31,9 +31,7 @@ pub fn elapsed_bound_us(counted: Duration) -> Option<u64> {
 }
 
 fn available_us(true_us: u64) -> Option<u64> {
-    let remaining = u128::from(step::after_handoff(true_us)?);
-    let factor = 1_000_000 - u128::from(HOST_SLOWEST_RATE_PPM);
-    u64::try_from(remaining * factor / 1_000_000).ok()
+    step::deliverable_us(true_us, HOST_SLOWEST_RATE_PPM)
 }
 
 /// The longest count after reserving the final pause in true time.

@@ -12,6 +12,7 @@
   "required_functions": {
     "proof::region_answer::region_answer": "rust/crates/domain/src/region_answer.rs",
     "proof::region_answer::admit_region": "rust/crates/domain/src/region_answer.rs",
+    "proof::region_answer::recoverable": "rust/crates/domain/src/region_answer.rs",
     "proof::laws::a_replaced_cell_never_answers": "verification/verus/region_answer/laws.rs",
     "proof::laws::an_observation_ends": "verification/verus/region_answer/laws.rs",
     "proof::laws::an_unwitnessed_node_answers_nothing": "verification/verus/region_answer/laws.rs",
@@ -20,6 +21,23 @@
     "proof::laws::a_cell_without_recovery_answers": "verification/verus/region_answer/laws.rs"
   },
   "controls": {
+    "an_open_erase_is_recoverable": {
+      "defect": "Brings a region back to a version that an open erase may not have reached.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/region_answer.rs",
+          "find": "        Some(_) => (None, None),",
+          "replace": "        Some(_) => (covered, census_us),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/region_answer.rs",
+          "function": "recoverable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unwitnessed_region_clears_an_answer": {
       "defect": "A cell that may have been replaced hands out the evidence that clears an answer.",
       "mutate": [
