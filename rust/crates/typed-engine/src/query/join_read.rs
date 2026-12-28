@@ -13,7 +13,7 @@ use rtdb_typed_model::{
     query::{
         equijoin::{JoinedRow, KeyEquality, Mode}, join_chain::{self, TupleColumn},
         join_read::{invalid, join_read_step, Join, JoinAnswer, JoinMeasure, JoinOrder, JoinOutput, JoinQuery},
-        tuple_expr::{compare_values, compare_written, ScalarExpr}, tuple_predicate::TuplePredicate, AggregateFold,
+        tuple_expr::{compare_values, compare_written, written_order::in_order, ScalarExpr}, tuple_predicate::TuplePredicate, AggregateFold,
         LiveRows, NULL, Projection, Query, Shape,
     },
     workspace::{checked_add_bytes, exhausted},

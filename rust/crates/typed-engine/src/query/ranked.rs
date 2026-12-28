@@ -7,7 +7,7 @@ use rtdb_typed_model::{
     query::{
         binding::{self, Ranking}, checked_footprint_bytes, checked_ranked_page_meta_bytes,
         ranked::{
-            approximate_ranking, held_key_bytes, position_heap_bytes, ranked_step::{self, RankOrder},
+            approximate_ranking, checked_cursor_bytes_for_position, held_key_bytes, position_heap_bytes, ranked_step::{self, RankOrder},
             validate_cursor_prefix, After, Place,
         },
         Projection, RANKED_HIT_OVERHEAD_BYTES, Rank, RankedCursor, RankedPage, RankedPageMeta, RankedPosition,

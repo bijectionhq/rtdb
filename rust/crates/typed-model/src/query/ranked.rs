@@ -49,7 +49,7 @@ pub(crate) fn checked_row_image_bytes(held: usize) -> Option<u64> {
     ranked_step::hit_page_bytes(held)
 }
 
-fn checked_cursor_bytes_for_position(position: &RankedPosition) -> Option<u64> {
+pub fn checked_cursor_bytes_for_position(position: &RankedPosition) -> Option<u64> {
     let (schema_len, name_len) = match &position.table {
         Some(table) => (table.schema.len(), table.name.len()),
         None => (0, 0),

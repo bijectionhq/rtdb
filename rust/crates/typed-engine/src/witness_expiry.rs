@@ -10,7 +10,7 @@ use rtdb_index::{derive::signed, projection::VersionId, section::{IndexDelta, Si
 use rtdb_index_witness::{footprint::Effect, witness::{DerivedFootprint, DerivedMatcher}};
 use rtdb_value::timestamp::Timestamp;
 
-use crate::liveness::expiry_by_row;
+use crate::liveness::{expiry_by_row, witness_held};
 
 /// The expiry of `row`, where the answer can be another one from then on.
 /// The caller has checked that the reader sees the row and that the read selects its place and its valid time.

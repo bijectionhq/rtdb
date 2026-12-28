@@ -3,7 +3,7 @@ pub use super::join_mode::{Mode, left_alone, shows_right};
 pub mod join_key;
 pub use join_key::{JoinKey, KeyEquality, MAX_JOIN_KEYS};
 use join_key::KeyFault;
-use super::tuple_expr::ScalarError;
+use super::tuple_expr::{ScalarError, compare_values};
 use crate::{errors::INVALID_PREDICATE, model::Value};
 use rtdb_value::error::{Anomaly, Result};
 use std::{cmp::Ordering, collections::BTreeMap};

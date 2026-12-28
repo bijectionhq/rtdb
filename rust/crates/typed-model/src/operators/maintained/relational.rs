@@ -35,7 +35,7 @@ use crate::{
     model::{ColumnType, MAX_DECIMAL_PRECISION, Value},
     query::{
         equijoin::{JoinKey, JoinedRow, MAX_JOIN_KEYS, Mode}, group_page::GroupOrder,
-        join_chain::{MAX_RELATIONSHIPS, TupleColumn}, tuple_expr::{group_key, whole_key, GroupKey, Kind, ScalarExpr},
+        join_chain::{MAX_RELATIONSHIPS, TupleColumn}, tuple_expr::{group_key, in_key_order, whole_key, GroupKey, Kind, ScalarExpr},
         tuple_predicate::TuplePredicate, Group,
     },
     workspace::fields_bytes,

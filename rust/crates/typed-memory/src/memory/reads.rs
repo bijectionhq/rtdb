@@ -296,7 +296,7 @@ impl MemoryDatabase {
         source.expiry_at = Timestamp(reads_w31_step::expiry_clock(
             cut.system_time.0, self.order_time().map(|time| time.timestamp().0), self.storage_witness().map(|time| time.0),
         ));
-        if !recorded { source.series_purpose = read::series::Purpose::Page; }
+        if !recorded { source.series_purpose = rtdb_typed_model::read::series::Purpose::Page; }
         let erasures = erasure_fingerprint(&erased);
         let mut budget = source::Budget::new(budget);
         let mut redemption = held.map(|(query, request)| {

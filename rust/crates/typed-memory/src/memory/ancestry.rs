@@ -32,8 +32,7 @@ pub(super) enum Step<'a> {
 impl Step<'_> {
     fn taken(&self) -> Taken {
         match self {
-            Self::Decided { applied, .. } => Taken::Decided { applied,
-            },
+            Self::Decided { applied, .. } => Taken::Decided { applied: *applied },
             Self::Resolved(_) => Taken::Resolved,
             Self::Restored(_) => Taken::Restored,
             Self::Control => Taken::Control,

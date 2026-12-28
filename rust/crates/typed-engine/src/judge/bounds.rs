@@ -203,10 +203,6 @@ fn read<S: StoredRows>(view: &S, table: &TableName, key: &[u8]) -> Result<Read, 
 
 type Unread = exposure::Unread<(TableName, Vec<u8>), Refusal>;
 
-impl From<Refusal> for Unread {
-    fn from(refusal: Refusal) -> Self { Self::Refused(refusal) }
-}
-
 /// What one bound holds at the cut, and its rows as the judge has read and moved them.
 struct Held {
     max: u64,

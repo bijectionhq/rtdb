@@ -13,6 +13,10 @@ pub enum Unread<K, R> {
     Refused(R),
 }
 
+impl<K, R> From<R> for Unread<K, R> {
+    fn from(refusal: R) -> Self { Self::Refused(refusal) }
+}
+
 /// A block the parent lists, with what the parent's accounts say of its owner.
 pub struct Listed<K, R> {
     pub granted: u64,

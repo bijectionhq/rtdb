@@ -15,7 +15,7 @@ use stage_rights_step as step;
 
 use {rtdb_domain::scope::DecisionScope, rtdb_value::{place::row_key, timestamp::Timestamp}};
 
-use super::{replaced::{may_edit, Edit, Standing}, write_gate::{may_change, Written}};
+use super::{replaced::{label, may_edit, Edit, Standing}, write_gate::{may_change, Written}};
 
 /// A staged write that names units, and the row that they go with.
 pub struct UnitWrite<'a> {

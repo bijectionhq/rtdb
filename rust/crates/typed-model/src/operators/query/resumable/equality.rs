@@ -8,7 +8,7 @@ use super::{MAX_SEEK_EMPTY_WINDOWS, PrefixChain, ResumeStrategy, RunSplitAnchor,
 use crate::operators::{
     planning::{probe_access, JOIN_SCRATCH_BYTES, ProbeInputs},
     query::{
-        equijoin::{emissions, page, Pair, Receipt, Resume, SIDE_LIMIT},
+        equijoin::{emissions, page, probes, Pair, Receipt, Resume, SIDE_LIMIT},
         join_frontier::{before_last_key, holds_partners, Frontier}, join_traversal::validate_batch_keys,
         pair_page::slots_without_pair,
     },

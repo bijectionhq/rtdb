@@ -223,7 +223,7 @@ impl Filter {
 
 /// Why no row can meet a predicate that its caller meant to be met by one.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Unmet {
+pub enum Unmet {
     /// Every operand of a conjunct over the id or the unit column is empty or longer than a key.
     Key(Column),
     /// The whole condition asks for a null in a column that holds none.

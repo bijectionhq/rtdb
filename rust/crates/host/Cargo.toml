@@ -31,7 +31,7 @@ flight-sql = ["servers", "dep:rtdb-flight-sql"]
 pgwire = ["servers", "dep:rtdb-pgwire"]
 native-api = ["servers", "dep:rtdb-native-api"]
 # Deterministic sweeps only. Requires the active test-support simulation guard.
-dst-fast-crypto = ["rtdb-crypto/dst-fast-crypto", "logkeeper-contract/dst-fast-crypto", "logkeeper-contract/buggify"]
+dst-fast-crypto = ["rtdb-crypto/dst-fast-crypto", "rtdb-buggify/buggify"]
 cloudwatch = ["rtdb-telemetry/cloudwatch"]
 # Cell-less serving nodes, which only tests open: every production node is placed in a cell.
 # With `sim` it also adds the interruptions of a seated writer (`handle::physical`).

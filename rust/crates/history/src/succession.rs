@@ -315,9 +315,7 @@ impl Succession {
             Fate::Lost(_) | Fate::Ended(_) | Fate::Refused => false,
         }
     }
-
 }
-} // verus!
 
 /// The timers that a succession has to arm. A caller names every field, so a new timer compiles nowhere before each caller
 /// arms it or says who does.

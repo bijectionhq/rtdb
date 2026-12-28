@@ -168,6 +168,8 @@ pub struct AggregateFields {
 }
 
 impl AggregateFields {
+    pub fn width(&self) -> usize { self.columns.len() }
+
     pub fn prefix<'a>(&self, entry: &'a [u8]) -> Option<AggregatePrefix<'a>> {
         aggregate_prefix(entry, &self.columns, self.id)
     }
@@ -175,7 +177,7 @@ impl AggregateFields {
 
 /// The bytes of `key` before `rest`, which a reader of `key` left.
 pub fn consumed<'a>(key: &'a [u8], rest: &[u8]) -> Option<&'a [u8]> {
-    key.get(..seek_step::consumed_prefix_len(key.len(), rest.len())?)
+    key.get(..key.len().checked_sub(rest.len())?)
 }
 
 pub fn aggregate_prefix<'a>(entry: &'a [u8], columns: &[String], includes_id: bool) -> Option<AggregatePrefix<'a>> {

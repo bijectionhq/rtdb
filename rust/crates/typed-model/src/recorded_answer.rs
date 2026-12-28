@@ -20,7 +20,7 @@ pub mod recorded_answer_step;
 use recordable::{Asked, Compared, recordable};
 
 /// What `query` asks for, as far as holding its answer goes. `indexed` says that a registry names its places.
-fn facts(query: &Query, indexed: bool) -> Asked {
+pub fn facts(query: &Query, indexed: bool) -> Asked {
     Asked {
         compared: match &query.shape {
             Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. } | Shape::Total { .. }

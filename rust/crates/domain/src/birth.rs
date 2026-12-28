@@ -9,6 +9,32 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const LIFECYCLE_RETRY_MILLIS: u64 = 24 * 60 * 60 * 1_000;
 
+/// Maximum byte length of a database feed key.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const MAX_FEED_KEY: usize = 64;
+
+/// A validated, non-empty database feed key within [`MAX_FEED_KEY`] bytes.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct FeedKey(Vec<u8>);
+
+impl FeedKey {
+    /// Returns `None` when `bytes` is empty or exceeds [`MAX_FEED_KEY`].
+    pub fn new(bytes: Vec<u8>) -> Option<Self> {
+        if bytes.is_empty() || bytes.len() > MAX_FEED_KEY {
+            return None;
+        }
+        Some(Self(bytes))
+    }
+
+    pub fn as_bytes(&self) -> &[u8] { &self.0 }
+
+    pub fn into_bytes(self) -> Vec<u8> { self.0 }
+}
+
+impl AsRef<[u8]> for FeedKey {
+    fn as_ref(&self) -> &[u8] { &self.0 }
+}
+
 /// Only an omitted key selects the database's own bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out@ == if provided@.len() == 0 { database@ } else { provided@ },

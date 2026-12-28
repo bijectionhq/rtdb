@@ -5,7 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_model::key_walk::{after, disjoint};
+use rtdb_typed_model::key_walk::{after, disjoint, open};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_typed_model::key_walk::{apart, bytes, holds, leads, owed};
 #[cfg(all(verus_keep_ghost, typed_area))]

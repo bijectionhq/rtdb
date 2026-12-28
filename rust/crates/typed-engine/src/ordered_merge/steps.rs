@@ -7,7 +7,7 @@
 use rtdb_index::section::{ScanDirection, front::Reading};
 use rtdb_value::{error::Result, index_key::KeyRange};
 
-use super::{disordered, observed::OrderedRun, step_parts::{grown, initial_keys, nearest, paired, parts, share}};
+use super::{disordered, observed::OrderedRun, offered_suffix, step_parts::{grown, initial_keys, nearest, paired, parts, share}};
 
 /// The ranges that a page still has to read.
 pub struct Steps<'a> {

@@ -892,8 +892,6 @@ impl MemoryDatabase {
         let position = self.next_cut(observed)?;
         let units: BTreeSet<KeyId> = pending.iter().flat_map(|key| family.erases[key].units.iter().copied()).collect();
         let (erased, feed) = self.purge_changes(&units, &family.closed_units(own));
-        let lost = self.history.values().flat_map(|entry| entry.erased_series(&units)).collect();
-        let interests = self.state.decide_interests(Version(position), None, &[], &erased, &lost)?;
         let settled = self.purge_settlement(&units, &family.settled_closed_units(own), observed)?;
         let refunds = State::prepare_settlement(&settled, observed)?;
         let advance = self.state.purge_change(self.id, &units, &family.settled_closed_units(own));
@@ -905,7 +903,6 @@ impl MemoryDatabase {
             erase.members.insert(own, MemberPurge::Settled { observed, work: PurgeWork { names_keys, ..work } });
         }
         let mut state = self.state.as_ref().clone();
-        state.apply_interests(interests).expect("an erase declares no interest");
         Arc::make_mut(&mut state.table_versions).advance(&advance);
         state.time = Some(observed);
         let mut effects = Effects { erased, feed, ..Effects::default() };
@@ -1151,7 +1148,7 @@ impl Family {
             ) {
                 return Err(super::snapshot::invalid());
             }
-            family.record(cut, requested_at, &ids, units, tables, totals, Default::default(), cover)?;
+            family.record(cut, requested_at, &ids, units, tables, totals, Default::default())?;
             let erase = family.erases.get_mut(&(id, Version(at))).ok_or_else(super::snapshot::invalid)?;
             erase.published_at = published_at;
             erase.members.insert(id, MemberPurge::Settled { observed, work: PurgeWork { snapshots, sections, names_keys } });
