@@ -55299,6 +55299,7 @@
     },
     "rust/crates/head-look": {
       "required": {
+        "rtdb_head_look::look_step::signed_birth_step": "rust/crates/head-look/src/look_step.rs",
         "rtdb_head_look::look_step::annex_required_ok": "rust/crates/head-look/src/look_step.rs",
         "rtdb_head_look::look_step::birth_decode_damaged": "rust/crates/head-look/src/look_step.rs",
         "rtdb_head_look::look_step::birth_decode_immediate": "rust/crates/head-look/src/look_step.rs",
@@ -55315,6 +55316,13 @@
         "rtdb_head_look::told_end::told_end": "rust/crates/head-look/src/told_end.rs"
       },
       "controls": {
+        "foreign_birth_witness": {
+          "function": "rtdb_head_look::look_step::signed_birth_step",
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "find": "if foreign { (None, BirthDecode::SignedForeign) }",
+          "replace": "if foreign { (Some(birth), BirthDecode::SignedForeign) }",
+          "defect": "Expose another database\u2019s signed birth as the witness."
+        },
         "annex_required_accepts_unreadable": {
           "function": "rtdb_head_look::look_step::annex_required_ok",
           "file": "rust/crates/head-look/src/look_step.rs",

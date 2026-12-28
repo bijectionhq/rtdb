@@ -127,22 +127,14 @@ async fn relatives(
 ) -> Result<Relatives> {
     let mut relatives = Relatives::default();
     if let Some((parent, root)) = edges.incoming(database).await? {
-        let asked = match reach_step::sharing_probe(readings.contains(parent), Some(root)) {
-            Some(root) => shares_cached(edges, probed, root, wanted).await?,
-            None => true,
-        };
-        if asked { relatives.parent = Some(parent); }
+        let probe = reach_step::sharing_probe(readings.contains(parent), Some(root));
+        if shares_cached(edges, probed, probe, wanted).await? { relatives.parent = Some(parent); }
     }
     let mut walk = BirthWalk::begin();
     while let Some(page) = edges.outgoing_page(database, &mut walk).await? {
         for (child, root) in page {
-            let asked = match reach_step::sharing_probe(readings.contains(child), root) {
-                Some(root) => shares_cached(edges, probed, root, wanted).await?,
-                None => true,
-            };
-            if asked {
-                relatives.children.push(child);
-            }
+            let probe = reach_step::sharing_probe(readings.contains(child), root);
+            if shares_cached(edges, probed, probe, wanted).await? { relatives.children.push(child); }
         }
     }
     Ok(relatives)
@@ -151,9 +143,10 @@ async fn relatives(
 async fn shares_cached(
     edges: &mut impl BirthEdges,
     cache: &mut BTreeMap<CatalogRoot, bool>,
-    root: CatalogRoot,
+    probe: Option<CatalogRoot>,
     wanted: &BTreeSet<ObjectKey>,
 ) -> Result<bool> {
+    let Some(root) = probe else { return Ok(true); };
     if let Some(&shared) = cache.get(&root) {
         return Ok(shared);
     }

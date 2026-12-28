@@ -23079,6 +23079,7 @@ rust/crates/local-log/src/client.rs	close	shell	yields the keeper; the next open
 rust/crates/local-log/src/client.rs	confirm_clock	shell	hands the time to the log
 rust/crates/local-log/src/client.rs	cooperate	shell	hands the yield to the supplied timeline
 rust/crates/local-log/src/client.rs	drop	shell	leaves the runtime to end behind the caller
+rust/crates/local-log/src/client.rs	for_medium	shell	starts the worker with the simulation idle hook when the medium supplies one
 rust/crates/local-log/src/client.rs	group	shell	names the one group of the embedded logs
 rust/crates/local-log/src/client.rs	now	shell	reads the monotonic clock; client_w33_step::counted_on decides
 rust/crates/local-log/src/client.rs	offload	shell	submits blocking work to the worker

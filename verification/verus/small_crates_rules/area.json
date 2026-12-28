@@ -15,6 +15,7 @@
   ],
   "required_functions": {
     "proof::account_step::covers": "rust/crates/log/src/release_evidence/account_step.rs",
+    "proof::look_step::signed_birth_step": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::birth_exit_code": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::birth_decode_immediate": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::birth_decode_damaged": "rust/crates/head-look/src/look_step.rs",
@@ -59,6 +60,23 @@
     "proof::laws::pool_feed_classification_and_scan_windows_stay_bounded": "verification/verus/small_crates_rules/laws.rs"
   },
   "controls": {
+    "foreign_birth_witness": {
+      "defect": "Expose another database\u2019s signed birth as the witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "find": "if foreign { (None, BirthDecode::SignedForeign) }",
+          "replace": "if foreign { (Some(birth), BirthDecode::SignedForeign) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "function": "signed_birth_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "account_covers_ignores_database": {
       "defect": "Archive coverage ignores whether the account belongs to the same database.",
       "mutate": [

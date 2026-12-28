@@ -164,8 +164,11 @@ pub async fn look_at_birth(objects: &dyn Objects, asked: &AskedHead) -> BirthLoo
 
 fn decode_birth_step(asked: &AskedHead, bytes: &[u8]) -> (Option<SealedBirth>, Option<String>, BirthDecode) {
     match rtdb_log::scoped_head::decode_written_birth(&asked.0, bytes) {
-        Ok(Some(birth)) if names_another(&birth, asked) => (None, None, BirthDecode::SignedForeign),
-        Ok(Some(birth)) => (Some(birth), None, BirthDecode::SignedOwn),
+        Ok(Some(birth)) => {
+            let foreign = names_another(&birth, asked);
+            let (witness, decoded) = look_step::signed_birth_step(birth, foreign);
+            (witness, None, decoded)
+        }
         Ok(None) => (None, None, BirthDecode::Absent),
         // It is whole, and this build can't read it.
         Err(HeadRefusal::Ruled(Ruling::Unread(why))) =>

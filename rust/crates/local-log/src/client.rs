@@ -28,6 +28,14 @@ struct Worker {
 }
 
 impl Worker {
+    fn for_medium(medium: &Medium) -> io::Result<Self> {
+        match medium {
+            #[cfg(feature = "sim")]
+            Medium::Memory(_, Some(idle)) => Self::alone(idle.clone()),
+            _ => Self::start(),
+        }
+    }
+
     fn start() -> io::Result<Self> {
         let runtime = Builder::new_multi_thread().worker_threads(2).thread_name("rtdb-embedded").enable_all().build()?;
         let executor = {
@@ -142,11 +150,7 @@ impl Client {
     pub(crate) fn open(
         medium: &Medium, key: Key32, installation: InstallationId, effects: NodePorts, opening: Opening,
     ) -> io::Result<Self> {
-        let worker = Arc::new(match medium {
-            #[cfg(feature = "sim")]
-            Medium::Memory(_, Some(idle)) => Worker::alone(idle.clone())?,
-            _ => Worker::start()?,
-        });
+        let worker = Arc::new(Worker::for_medium(medium)?);
         let mut config = LocalConfig::new(key, installation, group()?);
         config.ports = effects;
         let (log, monotonic) = match medium {

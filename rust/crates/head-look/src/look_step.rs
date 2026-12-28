@@ -92,6 +92,16 @@ pub(crate) fn birth_exit_code(kind: BirthKind) -> u8 {
     }
 }
 
+/// A signed birth from a different database never supplies the witness.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == (if foreign { None } else { Some(birth) }),
+    out.1 is SignedForeign <==> foreign,
+    out.1 is SignedOwn <==> !foreign,
+))]
+pub(crate) fn signed_birth_step<T>(birth: T, foreign: bool) -> (Option<T>, BirthDecode) {
+    if foreign { (None, BirthDecode::SignedForeign) } else { (Some(birth), BirthDecode::SignedOwn) }
+}
+
 /// Immediate birth resolution before consulting the head record itself.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == Some(BirthResolution::ReturnSigned) <==> decode is SignedOwn,
