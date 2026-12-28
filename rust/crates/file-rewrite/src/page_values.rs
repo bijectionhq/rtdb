@@ -726,7 +726,7 @@ mod tests {
         let inner = StructFields::from([("text".into(), text().maybe()), ("texts".into(), list(text().maybe()).maybe())]);
         let types = StructFields::from([
             ("flag".into(), LogicalType::Scalar(ScalarType::Bool).maybe()),
-            ("mixed".into(), LogicalType::Scalar(ScalarType::Int64).join(&text())),
+            ("mixed".into(), LogicalType::Scalar(ScalarType::I64).join(&text())),
             ("nested".into(), LogicalType::Struct(inner).maybe()),
         ]);
         let rows = 9;
@@ -741,7 +741,7 @@ mod tests {
             } else {
                 StoredOperation::Put(StructFields::from([
                     ("flag".into(), if row == 0 { Value::Null } else { Value::Bool(true) }),
-                    ("mixed".into(), if row % 2 == 0 { Value::Int64(1) } else { Value::Utf8("one".into()) }),
+                    ("mixed".into(), if row % 2 == 0 { Value::I64(1) } else { Value::Utf8("one".into()) }),
                     ("nested".into(), if row == 4 { Value::Null } else { Value::Struct(nested) }),
                 ]))
             };

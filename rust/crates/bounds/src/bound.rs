@@ -622,7 +622,10 @@ mod tests {
         for x in &samples {
             for y in &samples {
                 let pair = [x.clone(), y.clone()];
-                let identities: Vec<_> = pair.iter().map(Value::identity).collect();
+                let identities: Vec<_> = pair.iter().map(|v| match v {
+                    Value::Float64(f) => Value::Float64(rtdb_schema::model::F64(f64::from_bits(rtdb_value::float_bits::canonical(f.0.to_bits())))),
+                    other => other.clone(),
+                }).collect();
                 assert_eq!(scope_bytes(&pair).unwrap(), bincode::serialize(&identities).unwrap());
                 assert_eq!(scope_bytes(&pair[..1]) == scope_bytes(&pair[1..]), x == y);
             }

@@ -363,7 +363,7 @@ fn a_repeat_after_a_failure_never_draws_again() {
     let joined = |op, other| Expr::binary(op, Expr::binary(BinaryOp::GtEq, Expr::binary(BinaryOp::Divide, int(1), draw.clone()), int(0)),
         Expr::Literal(Value::Bool(other)));
     let both = joined(BinaryOp::And, true);
-    for failing in [between(int(0), fails, false), listed, both.clone(), joined(BinaryOp::Or, false), Expr::unary(UnaryOp::IsTrue, both)] {
+    for failing in [between(int(0), fails, false), listed, both.clone(), joined(BinaryOp::Or, false), Expr::unary(rtdb_plan::UnaryOp::IsTrue, both)] {
         let draws = Draws(AtomicU64::new(0));
         let ctx = EvalContext { entropy: Some(&draws), ..test_ctx(&effects, &budget, &scope, &[]) };
         let program = Program::bind_builtin(&failing, &schema).unwrap();

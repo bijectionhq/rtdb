@@ -90,7 +90,7 @@ mod tests {
 
     #[test]
     fn the_exact_set_drops_a_bloom_false_positive_and_keeps_the_units_it_holds() {
-        let set = UnitSet::of_units([unit(1), unit(2)]);
+        let set = UnitSet::of([unit(1), unit(2)].map(|u| u64::from_le_bytes(u.0[..8].try_into().unwrap())));
         let file = bloomed(&[2, 3]);
         assert_eq!(held_by(&file, Some(&set), &[due(3, 4), due(2, 9)]), Some(9 * DAY), "only the unit the set holds counts");
         assert_eq!(held_by(&file, Some(&set), &[due(3, 4)]), None, "a Bloom hit the set does not confirm triggers no rewrite");

@@ -461,8 +461,8 @@ mod tests {
         let (SelectedRows::Apply(first_rows), SelectedRows::Apply(second_rows)) = (&first.cells, &second.cells) else {
             panic!("Expected the shared page spans")
         };
-        assert!(Arc::ptr_eq(&first_rows.spans, &second_rows.spans));
-        assert_eq!(first_rows.spans.spans.count(), 3);
+        assert!(Arc::ptr_eq(first_rows.owners().next().unwrap(), second_rows.owners().next().unwrap()));
+        assert_eq!(pages.spans.spans.count(), 3);
         second.cells = second.cells.slice(1..4).unwrap();
         drop(pages);
         let second = Column::Selected(second);

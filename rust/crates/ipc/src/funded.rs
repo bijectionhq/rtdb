@@ -475,7 +475,7 @@ mod tests {
         let inside = bytes.as_slice().as_ptr() as usize..bytes.as_slice().as_ptr() as usize + bytes.as_slice().len();
         let bytes = bytes.into_bytes();
         let pages = decode(&bytes, &memory).unwrap();
-        let reencoded = super::super::write_stream_to(batch.schema_ref(), pages.iter().map(FundedBatch::as_record_batch), Vec::new()).unwrap();
+        let reencoded = super::super::write_stream_to(batch.schema_ref(), pages.iter().map(FundedBatch::as_record_batch), Vec::new(), &memory).unwrap();
         assert_eq!(bytes.as_ref(), reencoded.as_slice());
 
         let values = Arc::clone(pages[0].as_record_batch().column(0));

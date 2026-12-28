@@ -804,7 +804,7 @@ mod tests {
         let null = Field::new("null", DataType::Null, true);
         let single = Field::new("single", DataType::Float32, false);
         let double = Field::new("double", DataType::Float64, true);
-        let annotated = null.clone().with_metadata([("key".into(), "value".into())].into());
+        let annotated = null.clone().with_metadata(std::collections::HashMap::from([("key".to_owned(), "value".to_owned())]));
         assert!(accepts(UnionMode::Dense, single.clone(), null.clone()));
         assert!(accepts(UnionMode::Dense, null.clone(), double.clone()));
         assert!(accepts(UnionMode::Dense, single.clone(), double.clone()));

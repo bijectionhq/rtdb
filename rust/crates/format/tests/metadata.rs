@@ -466,7 +466,7 @@ fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
     let expected = BTreeMap::from([("v".to_owned(), rtdb_storage_encoding::hll::combine_hll_registers(&pages[0], &pages[1]).unwrap())]);
     let sketches = opened.file.column_sketches().unwrap().expect("the run index carries the file's sketches");
     assert_eq!(sketches, expected);
-    assert_eq!(hll::Hll::from_bytes(sketches["v"].clone()).unwrap().estimate().round(), 3.0);
+    assert_eq!(rtdb_storage_encoding::hll::Hll::from_bytes(sketches["v"].clone()).unwrap().estimate().round(), 3.0);
     assert_eq!(MetadataFile::read(metadata.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into()).unwrap().column_sketches().unwrap(), Some(expected));
 
     let mut flushed = MetadataBuilder::new(true, true, seed);

@@ -1010,7 +1010,7 @@ mod tests {
     #[test]
     fn wave4_run_list_buffers_keep_zero_and_nan_bits() {
         let list_type = LogicalType::list(LogicalType::Scalar(ScalarType::F64));
-        let ty = list_type.run_end_encoded(RunEndWidth::I32).unwrap();
+        let ty = list_type.run_end_encoded(rtdb_storage_encoding::logical::RunEndWidth::I32).unwrap();
         let bits = [0, 0, 1 << 63, 0x7ff8_0000_0000_0001, 0x7ff8_0000_0000_0001, 0x7ff8_0000_0000_0002];
         let values = bits.map(|bits| Value::list(vec![Value::F64(f64::from_bits(bits))]));
         let array = build_array(&ty, &values).unwrap();

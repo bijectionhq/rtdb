@@ -621,7 +621,7 @@ mod tests {
         assert_eq!(observed_numeric_type(&null, &arrow_array::NullArray::new(2)), LogicalType::Null);
         assert!(!supported_scalar(&Field::new("n", DataType::Null, false), true));
         let annotated = Field::new("n", DataType::Int32, false)
-            .with_metadata([("label".to_owned(), "count".to_owned())].into());
+            .with_metadata(std::collections::HashMap::from([("label".to_owned(), "count".to_owned())]));
         assert!(!supported_scalar(&annotated, false));
         assert!(supported_scalar(&annotated, true));
         assert_eq!(scalar_type(&annotated), LogicalType::Scalar(ScalarType::I32));

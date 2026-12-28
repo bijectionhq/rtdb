@@ -239,7 +239,7 @@ mod tests {
             assert!((0..len + 70).all(|at| bits.holds(at) == (at < len && at % 3 == 0)));
             assert_eq!(PackedBits::exact(bits.words().to_vec(), len), Some(bits.clone()));
             for at in 0..len { bits.mark(at); }
-            assert!(bits.all());
+            assert!((0..len).all(|at| bits.holds(at)));
         }
     }
 

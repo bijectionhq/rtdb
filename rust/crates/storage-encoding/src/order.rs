@@ -1436,6 +1436,7 @@ mod tests {
 
     #[test]
     fn a_predicate_over_lists_and_structs_ties_exactly_the_pairs_that_are_equal() {
+        use crate::value::Value;
         let leaves = [Value::Utf8("a".into()), Value::Binary(b"a".to_vec()), Value::Keyword(String::from("a").into()), Value::Binary(vec![0xff]),
             Value::Utf8("b".into()), Value::I64(1), Value::F64(1.0)];
         let wrap: [fn(Value) -> Value; 5] = [

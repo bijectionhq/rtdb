@@ -333,7 +333,7 @@ mod tests {
         relist(&mut map, &one, vec![2, 3, 2], |_| false);
         assert_eq!(map.get(&1), before.get(&1));
         assert!(before.get(&2).unwrap().contains(&one));
-        assert_eq!(map, [(1, [one.clone()].into_iter().collect()), (2, [other.clone()].into_iter().collect())].into_iter().collect());
+        assert_eq!(map, [(1, [one.clone()].into_iter().collect::<imbl::OrdSet<_>>()), (2, [other.clone()].into_iter().collect::<imbl::OrdSet<_>>())].into_iter().collect());
         relist(&mut map, &one, vec![1, 1], |_| false);
         assert!(!map.contains_key(&1));
         list_under(&mut map, 2, &other, false);

@@ -180,7 +180,7 @@ fn union_and_run_end_nulls_do_not_add_hll_registers() {
     for ty in [ty, encoded] {
         let field = rtdb_columnar::to_field("v", &ty).unwrap();
         let array = rtdb_columnar::build_array(&ty, &values).unwrap();
-        assert_eq!(from_column(&field, array.as_ref(), seed).unwrap(), expected.bytes);
+        assert_eq!(from_column(&field, array.as_ref(), seed).unwrap(), expected.clone().into_bytes());
     }
 }
 

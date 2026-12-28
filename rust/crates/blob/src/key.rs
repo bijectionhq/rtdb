@@ -146,7 +146,7 @@ impl std::fmt::Display for StorageRoot {
 
 #[cfg(test)]
 mod tests {
-    use super::ObjectKey;
+    use super::{ObjectKey, StorageRoot};
 
     #[test]
     fn provider_prefix_validates_the_deployment_before_joining_the_root() {
