@@ -2848,8 +2848,8 @@ rust/crates/grpc/src/origin.rs	rust/crates/grpc	kernel+test	7	0	0	0	0	0	0	4	3	0	
 rust/crates/grpc/src/origin_step.rs	rust/crates/grpc	kernel+test	11	9	0	0	0	0	0	0	1	1	9	0	w26_c15_steps
 rust/crates/grpc/src/refusal_step.rs	rust/crates/grpc	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	refusal_reading
 rust/crates/grpc/src/relayed_call.rs	rust/crates/grpc	kernel	2	1	0	0	0	0	0	0	0	1	1	0	relayed_call
-rust/crates/grpc/src/request_body.rs	rust/crates/grpc	kernel+test	28	0	0	3	0	0	2	12	11	0	0	0	-
-rust/crates/grpc/src/request_body_step.rs	rust/crates/grpc	kernel+test	18	14	0	0	0	0	0	0	2	2	14	0	w20_c13_steps
+rust/crates/grpc/src/request_body.rs	rust/crates/grpc	kernel+test	28	0	0	3	0	0	2	11	12	0	0	0	-
+rust/crates/grpc/src/request_body_step.rs	rust/crates/grpc	kernel+test	22	18	0	0	0	0	0	0	2	2	18	0	w20_c13_steps
 rust/crates/grpc/src/router.rs	rust/crates/grpc	kernel+test	25	0	0	2	0	0	1	9	13	0	0	0	-
 rust/crates/grpc/src/router_step.rs	rust/crates/grpc	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w22_c07_steps
 rust/crates/grpc/src/server.rs	rust/crates/grpc	kernel	21	0	0	3	0	0	5	13	0	0	0	0	-
