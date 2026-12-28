@@ -75,7 +75,7 @@ pub(crate) fn refuse_unknown_headers(metadata: &MetadataMap) -> Result<(), Statu
             tonic::metadata::KeyRef::Ascii(key) => key.as_str(),
             tonic::metadata::KeyRef::Binary(key) => key.as_str(),
         };
-        if name.starts_with("x-rtdb-") && !KNOWN_HEADERS.contains(&name) {
+        if session_service_step::refuses_header(name.starts_with("x-rtdb-"), KNOWN_HEADERS.contains(&name)) {
             return Err(status::incorrect(&format!("rtdb.v1 has no header {name}")));
         }
     }

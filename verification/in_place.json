@@ -83051,7 +83051,8 @@
         "rtdb_native_api::transact::transact_step::row_time": "rust/crates/native-api/src/transact_step.rs",
         "rtdb_native_api::transact::transact_step::schema_bytes": "rust/crates/native-api/src/transact_step.rs",
         "rtdb_native_api::transact::transact_step::states_expression": "rust/crates/native-api/src/transact_step.rs",
-        "rtdb_native_api::transact::transact_step::wire_index": "rust/crates/native-api/src/transact_step.rs"
+        "rtdb_native_api::transact::transact_step::wire_index": "rust/crates/native-api/src/transact_step.rs",
+        "rtdb_native_api::grpc::session_service::session_service_step::refuses_header": "rust/crates/native-api/src/grpc/session_service_step.rs"
       },
       "controls": {
         "a_batch_is_sent_past_the_limit": {
@@ -83528,6 +83529,13 @@
           "file": "rust/crates/native-api/src/grpc/query/query_w29_step.rs",
           "find": "if lacks_input {\n        Some(RankRefusal::ClearInput)",
           "replace": "if lacks_input {\n        None"
+        },
+        "native_foreign_header_is_refused": {
+          "function": "rtdb_native_api::grpc::session_service::session_service_step::refuses_header",
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "find": "    names_rtdb && !known\n",
+          "replace": "    let _ = names_rtdb;\n    !known\n",
+          "defect": "Refuses a header that RTDB does not name."
         }
       }
     },
