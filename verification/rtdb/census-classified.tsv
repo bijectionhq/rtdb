@@ -308,6 +308,7 @@ rust/crates/adapter-api/src/lib.rs	placed	shell	gives each argument the field of
 rust/crates/adapter-api/src/lib.rs	program	shell	Projects query_list and the selector into query_program, or folds every guard and mutation with include_operation for transaction_program.
 rust/crates/adapter-api/src/lib.rs	recorded	shell	a refusal with its recorded cut, which is never uncertain
 rust/crates/adapter-api/src/lib.rs	said	shell	effect_tag decides the effect from recording and uncertainty, leaving the other fields empty
+rust/crates/adapter-api/src/lib.rs	statement	shell	Converts the supplied text into the SQL shape of an otherwise default query message.
 rust/crates/adapter-api/src/lib.rs	statement_text	shell	Extracts the first SQL payload and returns it only when statement_alone admits its length and section fields.
 rust/crates/adapter-api/src/lib.rs	told	shell	hands the variant that was said to the proved `limit_of`
 rust/crates/adapter-api/src/lib.rs	whole	shell	asks the proved `present` and `agrees` with what `entries` answers
