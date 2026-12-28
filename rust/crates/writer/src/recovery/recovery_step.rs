@@ -49,6 +49,14 @@ pub(super) fn capability_admitted(installed: bool, database: bool, pool: bool, c
     consistent && hot
 }
 
+/// A checkpoint for the fenced segment must agree with its base, roster and log before its seal can count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> checkpoint_base == fenced_base && same_members && same_log,
+))]
+pub(super) fn covering_header_step(checkpoint_base: u64, fenced_base: u64, same_members: bool, same_log: bool) -> bool {
+    checkpoint_base == fenced_base && same_members && same_log
+}
+
 /// Whether a root through `through` covers the records below a segment, the last of which is at `below`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == holds(through, below)))]
 pub(super) fn covers(through: u64, below: u64) -> bool { through >= below }

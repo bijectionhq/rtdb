@@ -44212,7 +44212,7 @@ rust/crates/writer/src/recovery.rs	answered_erases	shell	Decodes the image erase
 rust/crates/writer/src/recovery.rs	below	shell	steps down one segment and keeps the row of the one that it met
 rust/crates/writer/src/recovery.rs	check_anchor	shell	asks the genesis and its writer binding to verify themselves, and refuses with one anomaly
 rust/crates/writer/src/recovery.rs	check_boundary_image	shell	checks the anchor and then the fenced image
-rust/crates/writer/src/recovery.rs	check_covering_header	shell	compares the header of a covering checkpoint with the fenced predecessor
+rust/crates/writer/src/recovery.rs	check_covering_header	shell	recovery_step::covering_header_step compares the fenced header before VerifiedSeal checks any supplied seal
 rust/crates/writer/src/recovery.rs	check_fenced_image	shell	asks the genesis to verify itself and BatchEnd::covers_image about the image at its end
 rust/crates/writer/src/recovery.rs	check_predecessor	shell	asks the reference and the continuation to verify themselves, and gives each refusal its anomaly
 rust/crates/writer/src/recovery.rs	check_replay_base	shell	asks the evidence of each basis to verify itself, and refuses with one anomaly

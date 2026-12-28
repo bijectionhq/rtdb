@@ -121670,6 +121670,7 @@
         "rtdb_writer::recovery::recovery_step::birth_named": "rust/crates/writer/src/recovery/recovery_step.rs",
         "rtdb_writer::recovery::recovery_step::capability_admitted": "rust/crates/writer/src/recovery/recovery_step.rs",
         "rtdb_writer::recovery::recovery_step::checkpoint_named": "rust/crates/writer/src/recovery/recovery_step.rs",
+        "rtdb_writer::recovery::recovery_step::covering_header_step": "rust/crates/writer/src/recovery/recovery_step.rs",
         "rtdb_writer::recovery::recovery_step::covers": "rust/crates/writer/src/recovery/recovery_step.rs",
         "rtdb_writer::recovery::recovery_step::known_other": "rust/crates/writer/src/recovery/recovery_step.rs",
         "rtdb_writer::recovery::recovery_step::look_through": "rust/crates/writer/src/recovery/recovery_step.rs",
@@ -122890,6 +122891,12 @@
           "file": "rust/crates/writer/src/recovery/recovery_step.rs",
           "find": "Some(same) => root && same,",
           "replace": "Some(same) => same,"
+        },
+        "w14_c06_recovery_covering_header_step": {
+          "function": "rtdb_writer::recovery::recovery_step::covering_header_step",
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "find": "    checkpoint_base == fenced_base && same_members && same_log",
+          "replace": "    checkpoint_base == fenced_base && same_log"
         },
         "w14_c06_recovery_covers": {
           "function": "rtdb_writer::recovery::recovery_step::covers",

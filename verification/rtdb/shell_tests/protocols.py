@@ -1471,7 +1471,7 @@ class ProtocolsShellTests(ShellCase):
             ("recovery with a covering image authenticates the successor and its predecessor",
              "genesis.verify_kept(log.verifier.as_ref()).is_err()", "false"),
             ("recovery with a covering image authenticates the successor and its predecessor",
-             "prior.base != *base || &prior.members != members", "prior.base != *base"),
+             "prior.base.0, base.0, &prior.members == members,", "prior.base.0, base.0, true,"),
             ("recovery with a covering image authenticates the successor and its predecessor",
              "!VerifiedSeal::for_checkpoint(s, cp, *end)", "false"),
             ("parked evidence authenticates the exact checkpoint before returning it",

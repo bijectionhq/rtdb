@@ -24,6 +24,7 @@
   "required_functions": {
     "proof::recovery_step::same_version": "rust/crates/writer/src/recovery/recovery_step.rs",
     "proof::recovery_step::capability_admitted": "rust/crates/writer/src/recovery/recovery_step.rs",
+    "proof::recovery_step::covering_header_step": "rust/crates/writer/src/recovery/recovery_step.rs",
     "proof::recovery_step::covers": "rust/crates/writer/src/recovery/recovery_step.rs",
     "proof::recovery_step::look_through": "rust/crates/writer/src/recovery/recovery_step.rs",
     "proof::recovery_step::nothing_stands_in": "rust/crates/writer/src/recovery/recovery_step.rs",
@@ -145,6 +146,23 @@
         {
           "file": "rust/crates/writer/src/recovery/recovery_step.rs",
           "function": "capability_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_recovery_covering_header_step": {
+      "defect": "Accepts a checkpoint whose roster differs from the fenced predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "find": "    checkpoint_base == fenced_base && same_members && same_log",
+          "replace": "    checkpoint_base == fenced_base && same_log"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "function": "covering_header_step",
           "category": "postcondition not satisfied"
         }
       ]

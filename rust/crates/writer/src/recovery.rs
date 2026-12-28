@@ -357,8 +357,7 @@ fn check_covering_header(
 ) -> Result<()> {
     if let Some((cut, cp)) = root && cut.segment == *id {
         let prior = cp.genesis();
-        if prior.base != *base || &prior.members != members
-            || !prior.log_ref.same_log(&genesis.log_ref)
+        if !recovery_step::covering_header_step(prior.base.0, base.0, &prior.members == members, prior.log_ref.same_log(&genesis.log_ref))
             || seal.as_ref().is_some_and(|s| !VerifiedSeal::for_checkpoint(s, cp, *end))
         { return Err(invalid()); }
     }
