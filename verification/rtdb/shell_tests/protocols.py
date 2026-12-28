@@ -568,7 +568,7 @@ class ProtocolsShellTests(ShellCase):
     def test_raw_change_feed_scope_mutants(self):
         for law, original, mutant in (
             ("native feed refuses before reading a cut",
-             "if *admitted.reader_scope() != rtdb_domain::scope::ScopeFilter::Unrestricted {", "if false {"),
+             "if *admitted.reader_scope() != rtdb_domain::scope::ScopeFilter::Database {", "if false {"),
             ("named Data feeds refuse restricted readers before routing or opening history",
              "require_every_row(&admitted.principal().reader_scope(&open.database))", "Ok::<(), Reason>(())"),
             ("change interests check their own scope before opening authority",
@@ -2233,20 +2233,20 @@ class ProtocolsShellTests(ShellCase):
         law = "rtdb.v1 re-checks attachment and delivery before emitting change-feed frames"
         self.check_rejected_replacements(
             "change-feed", law,
-            "let (page, delivery) = admitted.changes(change, call.memory()).await.map_err(rtdb_wire::grpc::anomaly)?;\n            self.check_attachment(&call, &database)?;",
-            ("let (page, delivery) = admitted.changes(change, call.memory()).await.map_err(rtdb_wire::grpc::anomaly)?;",),
+            "let (page, delivery) = admitted.changes(change).await.map_err(rtdb_wire::grpc::anomaly)?;\n        self.check_attachment(call, database)?;",
+            ("let (page, delivery) = admitted.changes(change).await.map_err(rtdb_wire::grpc::anomaly)?;",),
         )
         self.check_rejected_replacements(
             "change-feed", law,
-            "service.renew_caller(&call).await?;\n                let release = service.check_query_delivery(&call, &database)?;",
-            ("service.renew_caller(&call).await?;", "let release = service.check_query_delivery(&call, &database)?;"),
+            "service.renew_caller(&call).await?;\n                service.check_query_delivery(&call, &database)",
+            ("service.renew_caller(&call).await?;", "service.check_query_delivery(&call, &database)"),
         )
         for indent, frame in (
             (12, "schema_frame"), (16, "restored_frame(through.database_id(), mark)"),
-            (24, "frame"), (12, "proto::ChangesFrame {"),
+            (24, "frame"), (12, "change_trailer(through, page.coverage.reach())"),
         ):
             self.check_rejected_replacements(
-                "change-feed", law, f"handoff().await?;\n{' ' * indent}yield {frame}", (f"yield {frame}",),
+                "change-feed", law, f"check_page().await?;\n{' ' * indent}yield {frame}", (f"yield {frame}",),
             )
 
     def test_adapter_change_feed_cannot_drop_post_snapshot_authority_check(self):
