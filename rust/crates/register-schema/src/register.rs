@@ -4,7 +4,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
 pub use family::creates_only;
 pub use family::{GrantClass, Owner, RegisterFamily, ScopeKind};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

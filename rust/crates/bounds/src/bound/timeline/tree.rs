@@ -7,7 +7,11 @@
 use std::collections::BTreeMap;
 
 #[cfg(verus_keep_ghost)]
-use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
+use vstd::{
+    laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq},
+    prelude::*,
+    std_specs::{btree::*, cmp::OrdSpec, iter::IteratorSpec},
+};
 
 use super::{
     place::{DEPTHS, Place},

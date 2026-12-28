@@ -60,6 +60,10 @@ impl PrimaryKey {
             }
             return None;
         }
-        Some(Self { prefix, suffix: suffix.to_vec() })
+        let mut tail = Vec::with_capacity(suffix.len());
+        tail.extend_from_slice(suffix);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(tail@ =~= suffix@); }
+        Some(Self { prefix, suffix: tail })
     }
 }

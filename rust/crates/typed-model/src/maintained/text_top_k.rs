@@ -6,6 +6,7 @@ pub use rtdb_text::{
 
 /// Whether the baseline text read used exact signed-entry statistics or published epoch statistics.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum TextCorpusMode {
     /// Exact signed-entry corpus statistics (`N`, `length`, `df` reflect every committed row).
     Exact,

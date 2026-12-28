@@ -32,7 +32,6 @@ impl ShownReceipt for PlanReceipt {
 
 /// One typed physical plan paired with its scope-safe [`PlanReceipt`].
 #[derive(Clone, Debug, Eq, PartialEq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct PlanChoice<T> {
     pub plan: T,
     pub receipt: PlanReceipt,

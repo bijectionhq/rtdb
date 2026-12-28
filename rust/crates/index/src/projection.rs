@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 /// The vector routing scheme selected by the index definition.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum RouterScheme {
     #[default]
     LearnedPerPartition,

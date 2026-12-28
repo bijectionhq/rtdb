@@ -37,6 +37,7 @@ pub fn same_tx_basis(left: Option<TransactionKey>, right: Option<TransactionKey>
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 impl TxId {
     /// Transaction ids have a signed representation. The largest positive
     /// id is addressable, and its successor has no transaction id.
@@ -49,6 +50,7 @@ impl TxId {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 impl TransactionKey {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == if version.0 <= i64::MAX {

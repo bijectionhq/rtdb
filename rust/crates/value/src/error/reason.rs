@@ -89,27 +89,27 @@ pub(super) open spec fn reason_of(kind: &Kind) -> OutcomeClass {
 }
 
 pub(super) open spec fn refined(detail: Option<public::Detail>, kind: &Kind) -> OutcomeClass {
-    if detail == Some(public::PIN_CONFLICT) || detail == Some(public::NOT_DISPOSED)
-        || detail == Some(public::NOT_ENDED) || detail == Some(public::STALE_WORK_BOUND_LOWERED) {
+    if detail == Some(public::Detail::of_wire(52)) || detail == Some(public::Detail::of_wire(74))
+        || detail == Some(public::Detail::of_wire(75)) || detail == Some(public::Detail::of_wire(183)) {
         Refused(GuardConflict)
-    } else if detail == Some(public::CUT_RETIRED) {
+    } else if detail == Some(public::Detail::of_wire(55)) {
         Refused(HistoryTrimmed)
-    } else if detail == Some(public::INCOMPLETE_HISTORY) || detail == Some(public::MISSING_OBJECT) {
+    } else if detail == Some(public::Detail::of_wire(57)) || detail == Some(public::Detail::of_wire(17)) {
         Failed(Transient)
-    } else if detail == Some(public::CONFIGURATION_DRIFT) {
+    } else if detail == Some(public::Detail::of_wire(189)) {
         Failed(Permanent)
-    } else if detail == Some(public::KEY_CONFLICT) || detail == Some(public::RETRY_BIRTH_REBOUND)
-        || detail == Some(public::RESTORE_GIVEN_UP) {
+    } else if detail == Some(public::Detail::of_wire(27)) || detail == Some(public::Detail::of_wire(181))
+        || detail == Some(public::Detail::of_wire(197)) {
         Refused(KeyExhausted)
-    } else if detail == Some(public::CAPACITY_EXCEEDED) || detail == Some(public::STAGING_EXHAUSTED)
-        || detail == Some(public::FLUSH_PRESSURE) || detail == Some(public::LOG_FULL) {
+    } else if detail == Some(public::Detail::of_wire(129)) || detail == Some(public::Detail::of_wire(134))
+        || detail == Some(public::Detail::of_wire(83)) || detail == Some(public::Detail::of_wire(84)) {
         Refused(QuotaExceeded)
-    } else if detail == Some(public::SUSPENDED) || detail == Some(public::QUARANTINED)
-        || detail == Some(public::STANDING_STATE) || detail == Some(public::GENERATION_ENDED)
-        || detail == Some(public::POOL_CLOSED) || detail == Some(public::FORK_ID_SPENT)
-        || detail == Some(public::BIRTH_ENDED_UNBORN) {
+    } else if detail == Some(public::Detail::of_wire(28)) || detail == Some(public::Detail::of_wire(62))
+        || detail == Some(public::Detail::of_wire(82)) || detail == Some(public::Detail::of_wire(132))
+        || detail == Some(public::Detail::of_wire(122)) || detail == Some(public::Detail::of_wire(196))
+        || detail == Some(public::Detail::of_wire(199)) {
         Refused(Closed)
-    } else if detail == Some(public::BASIS_AHEAD) {
+    } else if detail == Some(public::Detail::of_wire(34)) {
         Refused(BasisAhead)
     } else {
         reason_of(kind)

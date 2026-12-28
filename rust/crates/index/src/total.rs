@@ -24,6 +24,7 @@ pub struct TotalFrame {
 
 /// The policy for a bounded add or total whose sum is outside its result domain.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum Overflow {
     /// Refuse the operation.
     #[default]

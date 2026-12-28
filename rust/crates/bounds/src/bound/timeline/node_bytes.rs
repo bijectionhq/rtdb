@@ -341,9 +341,16 @@ fn read_points(bytes: &[u8]) -> Option<Vec<Point>> {
         #[cfg(verus_keep_ghost)]
         proof! {
             assert((change as i128) as u128 == change) by (bit_vector);
-            assert(point_row(points@[at as int]) == rows@[at as int]) by { assert(point_rows(held).len() == at); }
+            assert(point_rows(held).len() == at);
+            assert(point_row(points@[at as int]) == rows@[at as int]);
+            assert(point_rows(points@).len() == at + 1);
             assert forall|i: int| 0 <= i < at + 1 implies #[trigger] point_rows(points@)[i] == rows@.take(at + 1)[i] by {
-                if i < at { assert(point_rows(held)[i] == rows@.take(at as int)[i]); }
+                if i < at {
+                    assert(points@[i] == held[i]);
+                    assert(point_rows(held)[i] == rows@.take(at as int)[i]);
+                } else {
+                    assert(point_rows(points@)[at as int] == point_row(points@[at as int]));
+                }
             }
         }
         at += 1;

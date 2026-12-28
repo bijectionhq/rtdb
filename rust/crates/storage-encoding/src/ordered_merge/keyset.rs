@@ -11,12 +11,12 @@
 use std::cmp::Ordering;
 
 use super::position::settle;
-#[cfg(all(verus_keep_ghost, typed_area))]
+#[cfg(verus_keep_ghost)]
 use super::{page::reversed, position::{Keys, Steps, answers, a_chained_comparison, a_difference_stays, a_mirrored_comparison, beside, lawful, settled}};
-#[cfg(all(verus_keep_ghost, typed_area))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, typed_area))]
+#[cfg(verus_keep_ghost)]
 verus! {
 /// How two values compare.
 pub type Said<T> = spec_fn(T, T) -> Ordering;
@@ -123,7 +123,7 @@ pub proof fn positions_are_ordered<V>(keys: Keys<V>)
 
 /// Compares a position of `left` values with one of `right`. `step` compares one pair and says whether its key descends. It
 /// is asked only for places that both have, and for none after the first difference.
-#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         forall|i: usize| i < left && i < right ==> #[trigger] step.requires((i,)),
         exists|steps: Steps| #[trigger] answers(step, shorter(left as int, right as int), steps),
@@ -148,7 +148,7 @@ pub fn compare<F: Fn(usize) -> (Ordering, bool)>(left: usize, right: usize, step
 }
 
 /// Compares two lists by their elements, as `by` compares two of them, and then by their lengths.
-#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         forall|a: &T, b: &T| #[trigger] by.requires((a, b)),
         exists|ord: Said<T>| #[trigger] compares_as(by, ord),
@@ -158,15 +158,17 @@ pub fn compare<F: Fn(usize) -> (Ordering, bool)>(left: usize, right: usize, step
 #[allow(clippy::indexing_slicing, reason = "`compare` asks only for places that both lists have.")]
 pub fn componentwise<T, F: Fn(&T, &T) -> Ordering>(left: &[T], right: &[T], by: F) -> Ordering {
     let (many, more) = (left.len(), right.len());
+    #[cfg(verus_keep_ghost)]
+    let cmp_fn = verus_exec_expr! { Ghost(by) };
     let step = {
-        #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(said =>
+        #[cfg_attr(verus_keep_ghost, verus_spec(said =>
             requires i < left@.len(), i < right@.len(),
-            ensures forall|ord: Said<T>| #[trigger] compares_as(by, ord) ==>
+            ensures forall|ord: Said<T>| #[trigger] compares_as(cmp_fn@, ord) ==>
                 said == (ord(left@[i as int], right@[i as int]), false),
         ))]
         |i: usize| -> (Ordering, bool) { (by(&left[i], &right[i]), false) }
     };
-    #[cfg(all(verus_keep_ghost, typed_area))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         let both = shorter(many as int, more as int);
         assert forall|ord: Said<T>| #[trigger] compares_as(by, ord) implies
@@ -176,7 +178,7 @@ pub fn componentwise<T, F: Fn(&T, &T) -> Ordering>(left: &[T], right: &[T], by: 
         assert(answers(step, both, ascending(ord, left@, right@)));
     }
     let out = compare(many, more, step);
-    #[cfg(all(verus_keep_ghost, typed_area))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|keys: Keys<T>| compares_as(by, keys.ord) && (forall|i: int| !#[trigger] (keys.down)(i)) implies
             out == #[trigger] between(keys, left@, right@) by {
@@ -190,7 +192,7 @@ pub fn componentwise<T, F: Fn(&T, &T) -> Ordering>(left: &[T], right: &[T], by: 
 }
 
 /// The order of two values of which one may be absent. What is absent comes last, whatever the direction of the others.
-#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires !left_absent && !right_absent ==> present.requires(()),
     ensures
         left_absent && right_absent ==> out == Ordering::Equal,

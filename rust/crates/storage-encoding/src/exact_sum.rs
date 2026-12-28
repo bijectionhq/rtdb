@@ -65,8 +65,10 @@ use vstd::prelude::*;
 /// Limbs for [`DecimalSum`]: 384 signed two's-complement bits hold every sum of
 /// up to 2^63 38-digit decimals aligned to fixed scale 38 (`< 2^316`) with 67
 /// bits of headroom.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 const DEC_LIMBS: usize = 6;
 /// Fixed internal fractional scale of [`DecimalSum`] (matches max decimal scale).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 const DEC_SCALE: u8 = 38;
 
 /// The most bytes [`ExactSum::text`] holds: a sign, 16 digits a limb, and an exponent of at most four digits with its
@@ -237,7 +239,7 @@ pub struct DecimalSum {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Default for DecimalSum {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.count() == 0, out.represents_zero()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.count() == 0, out.represents_zero(), out.number() == 0))]
     fn default() -> Self { DecimalSum::empty() }
 }
 
@@ -253,14 +255,248 @@ impl DecimalSum {
         coefficients::written(self.total.limbs@, 6)
     }
 }
+
+proof fn top_bit_is_sign(limbs: Seq<u64>)
+    requires limbs.len() == 6,
+    ensures
+        rtdb_scalar::limbs::place(6) == 0x1_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000int,
+        sum_step::below_zero(limbs[5]) <==> coefficients::written(limbs, 6) < 0,
+{
+    assert(rtdb_scalar::limbs::place(5) == 0x1_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000int) by (compute);
+    assert(rtdb_scalar::limbs::place(6) == 0x1_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000int) by (compute);
+    rtdb_scalar::limbs::low_is_below_its_place(limbs, 5);
+    assert(rtdb_scalar::limbs::low(limbs, 6) == rtdb_scalar::limbs::low(limbs, 5) + limbs[5] * rtdb_scalar::limbs::place(5));
+    assert((2 * rtdb_scalar::limbs::low(limbs, 6) >= rtdb_scalar::limbs::place(6)) <==> limbs[5] >= 0x8000_0000_0000_0000) by (nonlinear_arith)
+        requires
+            0 <= rtdb_scalar::limbs::low(limbs, 5) < rtdb_scalar::limbs::place(5),
+            rtdb_scalar::limbs::low(limbs, 6) == rtdb_scalar::limbs::low(limbs, 5) + limbs[5] * rtdb_scalar::limbs::place(5),
+            rtdb_scalar::limbs::place(5) == 0x1_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000int,
+            rtdb_scalar::limbs::place(6) == 0x1_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000int;
 }
 
-#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+proof fn written_same_low(limbs: Seq<u64>)
+    requires limbs.len() == 6,
+    ensures state::same(coefficients::written(limbs, 6), rtdb_scalar::limbs::low(limbs, 6), rtdb_scalar::limbs::place(6)),
+{
+    let w = rtdb_scalar::limbs::low(limbs, 6);
+    let p = rtdb_scalar::limbs::place(6);
+    if 2 * w < p {
+        assert(state::wraps(coefficients::written(limbs, 6), w, p, 0));
+    } else {
+        assert(state::wraps(coefficients::written(limbs, 6), w, p, -1));
+    }
+}
+
+proof fn exact_sum_when_fits(a: Seq<u64>, b: Seq<u64>, c: Seq<u64>)
+    requires
+        a.len() == 6, b.len() == 6, c.len() == 6,
+        state::same(rtdb_scalar::limbs::low(c, 6), rtdb_scalar::limbs::low(a, 6) + rtdb_scalar::limbs::low(b, 6), rtdb_scalar::limbs::place(6)),
+        sum_step::below_zero(a[5]) != sum_step::below_zero(b[5]) || sum_step::below_zero(c[5]) == sum_step::below_zero(a[5]),
+    ensures
+        coefficients::written(c, 6) == coefficients::written(a, 6) + coefficients::written(b, 6),
+{
+    top_bit_is_sign(a);
+    top_bit_is_sign(b);
+    top_bit_is_sign(c);
+    rtdb_scalar::limbs::low_is_below_its_place(a, 6);
+    rtdb_scalar::limbs::low_is_below_its_place(b, 6);
+    rtdb_scalar::limbs::low_is_below_its_place(c, 6);
+    let p = rtdb_scalar::limbs::place(6);
+    let av = coefficients::written(a, 6);
+    let bv = coefficients::written(b, 6);
+    let cv = coefficients::written(c, 6);
+    written_same_low(a);
+    written_same_low(b);
+    written_same_low(c);
+    state::same_through(cv, rtdb_scalar::limbs::low(c, 6), rtdb_scalar::limbs::low(a, 6) + rtdb_scalar::limbs::low(b, 6), p);
+    let ka = choose|t: int| #[trigger] state::wraps(av, rtdb_scalar::limbs::low(a, 6), p, t);
+    let kb = choose|t: int| #[trigger] state::wraps(bv, rtdb_scalar::limbs::low(b, 6), p, t);
+    assert((-ka - kb) * p == -(ka * p) - (kb * p)) by (nonlinear_arith);
+    assert(state::wraps(rtdb_scalar::limbs::low(a, 6) + rtdb_scalar::limbs::low(b, 6), av + bv, p, -ka - kb));
+    state::same_through(cv, rtdb_scalar::limbs::low(a, 6) + rtdb_scalar::limbs::low(b, 6), av + bv, p);
+    state::same_is_equal(cv, av + bv, p);
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl DecimalSum {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out.contributors == 0, out.total.stands(0),
+        ensures out.contributors == 0, out.total.stands(0), out.number() == 0,
     ))]
-    fn empty() -> Self { Self { contributors: 0, total: CoefficientSum::zero() } }
+    fn empty() -> Self {
+        let out = Self { contributors: 0, total: CoefficientSum::zero() };
+        #[cfg(verus_keep_ghost)]
+        proof! { coefficients::signed_value_is_written(out.total); }
+        out
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires gap <= 38,
+    ensures out == rtdb_scalar::tens::tens(gap as nat),
+))]
+fn ten_power(gap: u32) -> u128 {
+    let mut out = 1u128;
+    let mut i = 0u32;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i <= gap <= 38, out == rtdb_scalar::tens::tens(i as nat),
+        decreases gap - i,
+    ))]
+    while i < gap {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            rtdb_scalar::tens::tens_rise(i as nat + 1, 38);
+            assert(rtdb_scalar::tens::tens(38) == 100_000_000_000_000_000_000_000_000_000_000_000_000int) by (compute_only);
+            assert(rtdb_scalar::tens::tens(i as nat + 1) == 10 * out);
+        }
+        out *= 10;
+        i += 1;
+    }
+    out
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if value < 0 { -value } else { value as int },
+))]
+fn abs_i128(value: i128) -> u128 {
+    if value == i128::MIN {
+        0x8000_0000_0000_0000_0000_0000_0000_0000u128
+    } else if value < 0 {
+        (-value) as u128
+    } else {
+        value as u128
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if value < 0 { -value } else { value as int },
+))]
+fn abs_i64(value: i64) -> u64 {
+    if value == i64::MIN {
+        0x8000_0000_0000_0000u64
+    } else if value < 0 {
+        (-value) as u64
+    } else {
+        value as u64
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl DecimalSum {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires scale <= DEC_SCALE,
+        ensures
+            decimal_words::whole(out.1@) == (if unscaled < 0 { -unscaled } else { unscaled as int })
+                * rtdb_scalar::tens::tens((DEC_SCALE - scale) as nat),
+            unscaled == 0 ==> !out.0 && decimal_words::whole(out.1@) == 0,
+            unscaled != 0 ==> out.0 == (unscaled < 0),
+    ))]
+    fn aligned(unscaled: i128, scale: u8) -> (bool, [u64; DEC_LIMBS]) {
+        let Some(negative) = digit_step::addend_sign(unscaled) else {
+            let zeros = [0; DEC_LIMBS];
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                state::empty_limbs(zeros@, 0, 6);
+                assert(0 * rtdb_scalar::tens::tens((DEC_SCALE - scale) as nat) == 0);
+            }
+            return (false, zeros);
+        };
+        let factor = ten_power(sum_step::scale_gap(scale));
+        let prod = product::product(abs_i128(unscaled), factor);
+        let size = digit_step::widened(prod);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            rtdb_scalar::limbs::low_reads_its_limbs(size@, prod@, 4);
+            assert(rtdb_scalar::limbs::low(size@, 5) == rtdb_scalar::limbs::low(size@, 4) + size@[4] * rtdb_scalar::limbs::place(4));
+            assert(rtdb_scalar::limbs::low(size@, 6) == rtdb_scalar::limbs::low(size@, 5) + size@[5] * rtdb_scalar::limbs::place(5));
+        }
+        (negative, size)
+    }
+
+    /// Apply a signed multiplicity without mutating the old sum on refusal.
+    /// A 128-bit magnitude times 10^38 times a 64-bit weight occupies at most 319 bits.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out matches Some(next) ==> {
+                &&& scale <= 38
+                &&& next.count() == self.count() + delta
+                &&& (next.count() == 0 ==> next.number() == 0)
+                &&& (next.count() > 0 ==> next.number() == self.number()
+                    + (unscaled * delta) * rtdb_scalar::tens::tens((38 - scale) as nat))
+            },
+    ))]
+    pub fn changed(mut self, unscaled: i128, scale: u8, delta: i64) -> Option<Self> {
+        self.contributors = sum_step::changed_count(self.contributors, scale, delta)?;
+        if self.is_empty() { return Some(Self::default()); }
+        let (subtract, size) = Self::aligned(unscaled, scale);
+        let product = decimal_words::scaled(size, abs_i64(delta))?;
+        let neg = sum_step::weighted_negative(subtract, delta);
+        let term = if neg { negated(product) } else { product };
+        let top = DEC_LIMBS - 1;
+        let before = self.total.limbs[top];
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost old_limbs = self.total.limbs@; }
+        state::add_limbs(&mut self.total.limbs, &term);
+        if sum_step::sum_fits(before, term[top], self.total.limbs[top]) {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let p = rtdb_scalar::limbs::place(6);
+                top_bit_is_sign(old_limbs);
+                rtdb_scalar::tens::tens_rise((DEC_SCALE - scale) as nat, 38);
+                assert(rtdb_scalar::tens::tens(38) == 100_000_000_000_000_000_000_000_000_000_000_000_000int) by (compute_only);
+                let mag = decimal_words::whole(product@);
+                let t = rtdb_scalar::tens::tens((DEC_SCALE - scale) as nat);
+                let u_abs: int = if unscaled < 0 { -unscaled } else { unscaled as int };
+                let d_abs: int = if delta < 0 { -delta } else { delta as int };
+                assert(mag == (u_abs * t) * d_abs);
+                if unscaled == 0 {
+                    assert(0 * t == 0 && 0 * d_abs == 0) by (nonlinear_arith);
+                }
+                assert(2 * mag < p) by (nonlinear_arith)
+                    requires
+                        mag == (u_abs * t) * d_abs,
+                        0 <= u_abs <= 0x8000_0000_0000_0000_0000_0000_0000_0000int,
+                        1 <= t <= 100_000_000_000_000_000_000_000_000_000_000_000_000int,
+                        0 <= d_abs <= 0x8000_0000_0000_0000int,
+                        p == 0x1_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000int;
+                assert(coefficients::written(term@, 6) == (unscaled * delta) * t) by (nonlinear_arith)
+                    requires
+                        mag == (u_abs * t) * d_abs,
+                        0 <= mag,
+                        2 * mag < p,
+                        u_abs == if unscaled < 0 { -unscaled } else { unscaled as int },
+                        d_abs == if delta < 0 { -delta } else { delta as int },
+                        unscaled == 0 ==> !subtract && mag == 0,
+                        unscaled != 0 ==> subtract == (unscaled < 0),
+                        neg == (subtract && delta >= 0 || !subtract && delta < 0),
+                        neg && mag > 0 ==> rtdb_scalar::limbs::low(term@, 6) == p - mag,
+                        neg && mag == 0 ==> rtdb_scalar::limbs::low(term@, 6) == 0,
+                        !neg ==> rtdb_scalar::limbs::low(term@, 6) == mag,
+                        coefficients::written(term@, 6) == if 2 * rtdb_scalar::limbs::low(term@, 6) < p {
+                            rtdb_scalar::limbs::low(term@, 6)
+                        } else {
+                            rtdb_scalar::limbs::low(term@, 6) - p
+                        };
+                exact_sum_when_fits(old_limbs, term@, self.total.limbs@);
+            }
+            Some(self)
+        } else {
+            None
+        }
+    }
+
+    /// Lower the fixed-scale coefficient exactly, before narrowing to any output width.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures true))]
+    fn at_scale(&self, scale: u8) -> Option<CoefficientSum> {
+        let (first, last) = decimal_words::scale_parts(scale)?;
+        let Some((negative, size)) = signed_size(self.total.limbs) else { return Some(CoefficientSum::zero()); };
+        let size = decimal_words::remove_places(size, first)?;
+        let size = decimal_words::remove_places(size, last)?;
+        Some(CoefficientSum { limbs: if negative { negated(size) } else { size } })
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures true))]
+    pub fn fits_scale(&self, scale: u8) -> bool { self.at_scale(scale).is_some() }
 }
 
 impl DecimalSum {
@@ -272,38 +508,6 @@ impl DecimalSum {
         let term = if negative { negated(size) } else { size };
         state::add_limbs(&mut self.total.limbs, &term);
     }
-
-    fn aligned(unscaled: i128, scale: u8) -> (bool, [u64; DEC_LIMBS]) {
-        let Some(negative) = digit_step::addend_sign(unscaled) else { return (false, [0; DEC_LIMBS]); };
-        let factor = 10_u128.pow(sum_step::scale_gap(scale));
-        let size = digit_step::widened(product::product(unscaled.unsigned_abs(), factor));
-        (negative, size)
-    }
-
-    /// Apply a signed multiplicity without mutating the old sum on refusal.
-    /// A 128-bit magnitude times 10^38 times a 64-bit weight occupies at most 319 bits.
-    pub fn changed(mut self, unscaled: i128, scale: u8, delta: i64) -> Option<Self> {
-        self.contributors = sum_step::changed_count(self.contributors, scale, delta)?;
-        if self.is_empty() { return Some(Self::default()); }
-        let (subtract, size) = Self::aligned(unscaled, scale);
-        let product = decimal_words::scaled(size, delta.unsigned_abs())?;
-        let term = if sum_step::weighted_negative(subtract, delta) { negated(product) } else { product };
-        let top = DEC_LIMBS - 1;
-        let before = self.total.limbs[top];
-        state::add_limbs(&mut self.total.limbs, &term);
-        sum_step::sum_fits(before, term[top], self.total.limbs[top]).then_some(self)
-    }
-
-    /// Lower the fixed-scale coefficient exactly, before narrowing to any output width.
-    fn at_scale(&self, scale: u8) -> Option<CoefficientSum> {
-        let (first, last) = decimal_words::scale_parts(scale)?;
-        let Some((negative, size)) = signed_size(self.total.limbs) else { return Some(CoefficientSum::zero()); };
-        let size = decimal_words::remove_places(size, first)?;
-        let size = decimal_words::remove_places(size, last)?;
-        Some(CoefficientSum { limbs: if negative { negated(size) } else { size } })
-    }
-
-    pub fn fits_scale(&self, scale: u8) -> bool { self.at_scale(scale).is_some() }
 
     pub fn unscaled_at(&self, scale: u8) -> Option<i128> { self.at_scale(scale)?.integer() }
 
@@ -376,6 +580,7 @@ impl DecimalSum {
 }
 
 /// Whether a total of two's complement is below zero, and its size. None where it is zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures true))]
 fn signed_size(limbs: [u64; DEC_LIMBS]) -> Option<(bool, [u64; DEC_LIMBS])> {
     let negative = sum_step::is_negative(limbs[DEC_LIMBS - 1]);
     let size = if negative { negated(limbs) } else { limbs };

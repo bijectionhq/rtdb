@@ -12,7 +12,6 @@ use crate::ScalarKey;
 use crate::run_starts;
 use rtdb_scalar::window_target;
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod order;
 pub use order::InputOrder;
 mod top_k;

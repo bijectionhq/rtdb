@@ -2,6 +2,8 @@
 //! The upper endpoint can start a lease after an operation that preceded the sample.
 use std::{future::Future, pin::Pin};
 use rtdb_value::{error::Result, timestamp::Timestamp};
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+use vstd::prelude::*;
 
 /// The skew has already been deducted from the reading.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -23,17 +25,28 @@ pub struct TimeWindow {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
 pub enum DeadlineVerdict {
     Past,
     NotYet,
     Undetermined,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
 impl DeadlineVerdict {
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+        out == if lower matches Some(lo) && lo >= deadline { Self::Past }
+            else if upper matches Some(hi) && hi < deadline { Self::NotYet }
+            else { Self::Undetermined }
+    ))]
     pub fn at(lower: Option<i64>, upper: Option<i64>, deadline: i64) -> Self {
-        if lower.is_some_and(|lo| lo >= deadline) { Self::Past }
-        else if upper.is_some_and(|hi| hi < deadline) { Self::NotYet }
-        else { Self::Undetermined }
+        match lower {
+            Some(lo) if lo >= deadline => Self::Past,
+            _ => match upper {
+                Some(hi) if hi < deadline => Self::NotYet,
+                _ => Self::Undetermined,
+            },
+        }
     }
 }
 

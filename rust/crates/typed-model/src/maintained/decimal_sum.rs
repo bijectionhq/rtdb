@@ -20,13 +20,22 @@ use vstd::prelude::*;
 /// Used in fixed-scale mode by `Reduction::DecimalSum` and `MeasureFold::DecimalSum`
 /// (via [`Self::change`]), and in dynamically widening/contracting scale mode by
 /// `Reduction::Sum` / `Reduction::Average` (via [`Self::change_widening`]).
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct DecimalGroup {
     scale: u8,
     total: DecimalSum,
     /// The rows of each scale from zero to `scale`, or nothing where all rows count at `scale`.
     rows: Vec<i64>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Clone for DecimalGroup {
+    fn clone(&self) -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! { use_type_invariant(self); }
+        Self { scale: self.scale, total: self.total, rows: self.rows.clone() }
+    }
 }
 
 #[cfg(verus_keep_ghost)]

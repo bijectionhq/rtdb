@@ -19,6 +19,11 @@ impl Refusal {
         }
     }
 }
+
+impl vstd::std_specs::convert::FromSpecImpl<Refusal> for Anomaly {
+    open spec fn obeys_from_spec() -> bool { false }
+    closed spec fn from_spec(v: Refusal) -> Self { arbitrary() }
+}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

@@ -51,19 +51,33 @@ impl VersionMask {
     pub fn new(catalog: bool, erasure: bool, tables: BTreeSet<TableRef>) -> Self { Self { catalog, erasure, tables } }
 
     /// The advance of `table` alone.
+    #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+    #[cfg_attr(verus_keep_ghost, verifier::rlimit(40))]
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.stands(), !out.moves_catalog(), !out.moves_erasure(),
         forall|other: TableRef| #[trigger] out.advances(other) == one_table(table, other),
     ))]
     pub fn table(table: TableRef) -> Self {
         #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost target = table; }
+        #[cfg(verus_keep_ghost)]
         proof! { tables_are_ordered(); }
         let mut tables = BTreeSet::new();
         let _added = tables.insert(table);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|other: TableRef| #[trigger] among(tables@, other) == one_table(target, other) by {
+                if one_table(target, other) {
+                    assert(tables@.contains(target));
+                }
+            }
+        }
         Self { catalog: false, erasure: false, tables }
     }
 
     /// Adds the advance of `table`. A second one changes nothing, so one commit advances a version once.
+    #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+    #[cfg_attr(verus_keep_ghost, verifier::rlimit(40))]
     #[cfg_attr(verus_keep_ghost, verus_spec(
         requires old(self).stands(),
         ensures
@@ -76,7 +90,22 @@ impl VersionMask {
     pub fn add(&mut self, table: &TableRef) {
         #[cfg(verus_keep_ghost)]
         proof! { tables_are_ordered(); }
-        if !self.tables.contains(table) { let _added = self.tables.insert(table.clone()); }
+        if !self.tables.contains(table) {
+            let copy = table.clone();
+            let _added = self.tables.insert(copy);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|other: TableRef| #[trigger] among(self.tables@, other)
+                    == (among(old(self).tables@, other) || one_table(*table, other)) by {
+                    if one_table(*table, other) {
+                        assert(self.tables@.contains(copy));
+                    } else if among(old(self).tables@, other) {
+                        let held = choose|h: TableRef| #[trigger] old(self).tables@.contains(h) && one_table(h, other);
+                        assert(self.tables@.contains(held));
+                    }
+                }
+            }
+        }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

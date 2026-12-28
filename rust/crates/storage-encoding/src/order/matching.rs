@@ -332,6 +332,86 @@ proof fn members_are_grouped<H>(equals: TruthRule<H>, ways: Ways<H>, a: Tree<H>,
     }
 }
 
+proof fn a_group_is_reflexive<H>(equals: TruthRule<H>, ways: Ways<H>, whole: Among<H>, a: Tree<H>)
+    requires stand(ways), groups(equals, ways, whole), every(ways.among, a), every(whole, a),
+    ensures grouped(equals, ways, a, a),
+    decreases a,
+{
+    hide(order);
+    hide(one_kind);
+    assert(meets_itself(equals, a.head) && meets_back(equals, ways, a.head, a.head));
+    a_value_is_with_itself(ways, a);
+    if equals(a.head, a.head) is None {
+        assert forall|i: int| 0 <= i < a.members.len() implies grouped(equals, ways, #[trigger] a.members[i], a.members[i]) by {
+            assert(every(ways.among, a.members[i]) && every(whole, a.members[i]));
+            a_group_is_reflexive(equals, ways, whole, a.members[i]);
+        }
+        members_are_grouped(equals, ways, a, a);
+    } else {
+        reveal_with_fuel(one_kind, 2);
+    }
+}
+
+proof fn a_group_is_symmetric<H>(equals: TruthRule<H>, ways: Ways<H>, whole: Among<H>, a: Tree<H>, b: Tree<H>)
+    requires
+        stand(ways), groups(equals, ways, whole),
+        every(ways.among, a), every(ways.among, b),
+        every(whole, a), every(whole, b),
+        grouped(equals, ways, a, b),
+    ensures grouped(equals, ways, b, a),
+    decreases a,
+{
+    hide(order);
+    hide(one_kind);
+    assert(meets_back(equals, ways, a.head, b.head));
+    if equals(a.head, b.head) is None {
+        members_are_grouped(equals, ways, a, b);
+        assert forall|i: int| 0 <= i < b.members.len() implies grouped(equals, ways, #[trigger] b.members[i], a.members[i]) by {
+            assert(every(ways.among, a.members[i]) && every(whole, a.members[i]));
+            assert(every(ways.among, b.members[i]) && every(whole, b.members[i]));
+            assert(grouped(equals, ways, a.members[i], b.members[i]));
+            a_group_is_symmetric(equals, ways, whole, a.members[i], b.members[i]);
+        }
+        members_are_grouped(equals, ways, b, a);
+    } else if (ways.kinds)(a.head, b.head) is InAnyOrder {
+        sets_are_mutual(ways, a, b);
+    } else {
+        reveal_with_fuel(one_kind, 2);
+    }
+}
+
+proof fn a_group_is_transitive<H>(equals: TruthRule<H>, ways: Ways<H>, whole: Among<H>, a: Tree<H>, b: Tree<H>, c: Tree<H>)
+    requires
+        stand(ways), groups(equals, ways, whole),
+        every(ways.among, a), every(ways.among, b), every(ways.among, c),
+        every(whole, a), every(whole, b), every(whole, c),
+        grouped(equals, ways, a, b), grouped(equals, ways, b, c),
+    ensures grouped(equals, ways, a, c),
+    decreases a,
+{
+    hide(order);
+    hide(one_kind);
+    assert(meets_on(equals, ways, a.head, b.head, c.head));
+    assert(meets_back(equals, ways, a.head, b.head) && meets_back(equals, ways, b.head, c.head));
+    if equals(a.head, b.head) is None {
+        members_are_grouped(equals, ways, a, b);
+        members_are_grouped(equals, ways, b, c);
+        assert forall|i: int| 0 <= i < a.members.len() implies grouped(equals, ways, #[trigger] a.members[i], c.members[i]) by {
+            assert(every(ways.among, a.members[i]) && every(whole, a.members[i]));
+            assert(every(ways.among, b.members[i]) && every(whole, b.members[i]));
+            assert(every(ways.among, c.members[i]) && every(whole, c.members[i]));
+            assert(grouped(equals, ways, a.members[i], b.members[i]) && grouped(equals, ways, b.members[i], c.members[i]));
+            a_group_is_transitive(equals, ways, whole, a.members[i], b.members[i], c.members[i]);
+        }
+        members_are_grouped(equals, ways, a, c);
+    } else if (ways.kinds)(a.head, b.head) is InAnyOrder {
+        assert((ways.kinds)(b.head, c.head) != Kinds::Are(false)) by { reveal_with_fuel(one_kind, 2); }
+        sets_carry(ways, a, b, c);
+    } else {
+        reveal_with_fuel(one_kind, 2);
+    }
+}
+
 // LAW: a grouping is an equivalence. So a value is in one group, and which row came first decides nothing.
 pub proof fn a_group_is_an_equivalence<H>(equals: TruthRule<H>, ways: Ways<H>, whole: Among<H>, a: Tree<H>, b: Tree<H>, c: Tree<H>)
     requires
@@ -342,63 +422,12 @@ pub proof fn a_group_is_an_equivalence<H>(equals: TruthRule<H>, ways: Ways<H>, w
         grouped(equals, ways, a, a),
         grouped(equals, ways, a, b) ==> grouped(equals, ways, b, a),
         grouped(equals, ways, a, b) && grouped(equals, ways, b, c) ==> grouped(equals, ways, a, c),
-    decreases a,
 {
-    hide(order);
-    hide(one_kind);
-    assert(grouped(equals, ways, a, a)) by {
-        assert(meets_itself(equals, a.head) && meets_back(equals, ways, a.head, a.head));
-        a_value_is_with_itself(ways, a);
-        if equals(a.head, a.head) is None {
-            assert forall|i: int| 0 <= i < a.members.len() implies grouped(equals, ways, #[trigger] a.members[i], a.members[i]) by {
-                assert(every(ways.among, a.members[i]) && every(whole, a.members[i]));
-                a_group_is_an_equivalence(equals, ways, whole, a.members[i], a.members[i], a.members[i]);
-            }
-            members_are_grouped(equals, ways, a, a);
-        } else {
-            reveal_with_fuel(one_kind, 2);
-        }
-    }
-    assert(grouped(equals, ways, a, b) ==> grouped(equals, ways, b, a)) by {
-        if grouped(equals, ways, a, b) {
-            assert(meets_back(equals, ways, a.head, b.head));
-            if equals(a.head, b.head) is None {
-                members_are_grouped(equals, ways, a, b);
-                assert forall|i: int| 0 <= i < b.members.len() implies grouped(equals, ways, #[trigger] b.members[i], a.members[i]) by {
-                    assert(every(ways.among, a.members[i]) && every(whole, a.members[i]));
-                    assert(every(ways.among, b.members[i]) && every(whole, b.members[i]));
-                    assert(grouped(equals, ways, a.members[i], b.members[i]));
-                    a_group_is_an_equivalence(equals, ways, whole, a.members[i], b.members[i], b.members[i]);
-                }
-                members_are_grouped(equals, ways, b, a);
-            } else if (ways.kinds)(a.head, b.head) is InAnyOrder {
-                sets_are_mutual(ways, a, b);
-            } else {
-                reveal_with_fuel(one_kind, 2);
-            }
-        }
-    }
-    assert(grouped(equals, ways, a, b) && grouped(equals, ways, b, c) ==> grouped(equals, ways, a, c)) by {
-        if grouped(equals, ways, a, b) && grouped(equals, ways, b, c) {
-            assert(meets_on(equals, ways, a.head, b.head, c.head));
-            assert(meets_back(equals, ways, a.head, b.head) && meets_back(equals, ways, b.head, c.head));
-            if equals(a.head, b.head) is None {
-                members_are_grouped(equals, ways, a, b);
-                members_are_grouped(equals, ways, b, c);
-                assert forall|i: int| 0 <= i < a.members.len() implies grouped(equals, ways, #[trigger] a.members[i], c.members[i]) by {
-                    assert(every(ways.among, a.members[i]) && every(whole, a.members[i]));
-                    assert(every(ways.among, b.members[i]) && every(whole, b.members[i]));
-                    assert(every(ways.among, c.members[i]) && every(whole, c.members[i]));
-                    assert(grouped(equals, ways, a.members[i], b.members[i]) && grouped(equals, ways, b.members[i], c.members[i]));
-                    a_group_is_an_equivalence(equals, ways, whole, a.members[i], b.members[i], c.members[i]);
-                }
-                members_are_grouped(equals, ways, a, c);
-            } else if (ways.kinds)(a.head, b.head) is InAnyOrder {
-                assert((ways.kinds)(b.head, c.head) != Kinds::Are(false)) by { reveal_with_fuel(one_kind, 2); }
-                sets_carry(ways, a, b, c);
-            } else {
-                reveal_with_fuel(one_kind, 2);
-            }
+    a_group_is_reflexive(equals, ways, whole, a);
+    if grouped(equals, ways, a, b) {
+        a_group_is_symmetric(equals, ways, whole, a, b);
+        if grouped(equals, ways, b, c) {
+            a_group_is_transitive(equals, ways, whole, a, b, c);
         }
     }
 }
@@ -789,6 +818,7 @@ where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
                 assert(classes_at(ways, theirs, rest@) =~= held.remove(free - 1));
                 vstd::seq_lib::to_multiset_remove(held, free - 1);
                 assert(held.contains(held[free - 1]));
+                vstd::seq_lib::to_multiset_contains(held, held[free - 1]);
                 assert(held.to_multiset().remove(held[free - 1]).add(all.take(at as int).to_multiset().insert(held[free - 1]))
                     =~= held.to_multiset().add(all.take(at as int).to_multiset()));
             }

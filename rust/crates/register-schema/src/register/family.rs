@@ -5,37 +5,35 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
 use vstd::prelude::*;
 
 use super::WriteDiscipline;
 
 /// The durable `<owner>` key segment of a [`RegisterFamily`], declared by [`register_owner!`](crate::register_owner).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Owner {
     pub(super) segment: &'static str,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
 impl Owner {
     /// Internal constructor used only by [`register_owner!`](crate::register_owner).
     #[doc(hidden)]
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.word() == segment@))]
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures out.word() == segment@))]
     pub const fn __from_macro_segment(segment: &'static str) -> Self {
         Self { segment }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.word()))]
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures out@ == self.word()))]
     pub const fn as_str(self) -> &'static str {
         self.segment
     }
 }
 
 /// Scope kind leading every register key: `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ScopeKind {
     Pool,
@@ -43,9 +41,9 @@ pub enum ScopeKind {
     Domain,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
 impl ScopeKind {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures kind_named(out@) == Some(self)))]
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures kind_named(out@) == Some(self)))]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Pool => "pool",
@@ -57,8 +55,7 @@ impl ScopeKind {
 
 /// IAM grant class carried in every register key so Terraform writes one statement per
 /// `(role, scope kind, class)` without enumerating families (T45).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum GrantClass {
     /// Process-owned key confined by a principal-tag IAM variable (e.g. member presence). Control may replace the value
@@ -82,9 +79,9 @@ pub enum GrantClass {
     DomainMutable,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
 impl GrantClass {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
         (out is Domain) == (self is DomainMutable),
         (out is Pool) == pool_scoped(self),
     ))]
@@ -97,7 +94,7 @@ impl GrantClass {
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures class_named(out@) == Some(self)))]
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures class_named(out@) == Some(self)))]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::SelfOwned => "self",
@@ -118,8 +115,7 @@ impl GrantClass {
 ///
 /// Its [`key`](Self::key) and [`prefix`](Self::prefix) methods are the sole key builders, emitting
 /// `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` with no format-version segment.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RegisterFamily {
     pub(super) grant_class: GrantClass,
@@ -129,7 +125,7 @@ pub struct RegisterFamily {
     pub(super) format: u32,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
 verus! {
 
 broadcast use vstd::string::axiom_new_strlit_view_id;
@@ -200,9 +196,9 @@ impl RegisterFamily {
 
 } // verus!
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
 impl RegisterFamily {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
         out.class() == grant_class, out.discipline() == write_discipline, out.holder() == owner,
         out.name() == family@, out.version() == format,
     ))]
@@ -216,16 +212,16 @@ impl RegisterFamily {
         Self { grant_class, write_discipline, owner, family, format }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures (out is Domain) == (self.class() is DomainMutable), (out is Pool) == pool_scoped(self.class())))]
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures (out is Domain) == (self.class() is DomainMutable), (out is Pool) == pool_scoped(self.class())))]
     pub const fn scope_kind(self) -> ScopeKind { self.grant_class.scope_kind() }
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.class()))]
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures out == self.class()))]
     pub const fn grant_class(self) -> GrantClass { self.grant_class }
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.discipline()))]
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures out == self.discipline()))]
     pub const fn write_discipline(self) -> WriteDiscipline { self.write_discipline }
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.holder()))]
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures out == self.holder()))]
     pub const fn owner(self) -> Owner { self.owner }
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.name()))]
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures out@ == self.name()))]
     pub const fn family(self) -> &'static str { self.family }
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.version()))]
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures out == self.version()))]
     pub const fn format(self) -> u32 { self.format }
 }

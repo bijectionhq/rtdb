@@ -5,12 +5,20 @@ use std::collections::BTreeMap;
 #[cfg(verus_keep_ghost)]
 use rtdb_storage_encoding::algebra::fold::{self, a_part_of_a_sum_fits, sum};
 #[cfg(verus_keep_ghost)]
-use vstd::{prelude::*, std_specs::btree::*};
+use vstd::{prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 
 /// Why a bound could not be judged yet: rows still to read, or a refusal.
 pub enum Unread<K, R> {
     Keys(Vec<K>),
     Refused(R),
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl<K, R> vstd::std_specs::convert::FromSpecImpl<R> for Unread<K, R> {
+    open spec fn obeys_from_spec() -> bool { true }
+    open spec fn from_spec(refusal: R) -> Self { Self::Refused(refusal) }
+}
 }
 
 impl<K, R> From<R> for Unread<K, R> {

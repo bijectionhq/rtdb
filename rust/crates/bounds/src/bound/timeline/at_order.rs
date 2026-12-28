@@ -11,7 +11,11 @@ use super::scan::At;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::lawful_keys::lawful_through;
 #[cfg(verus_keep_ghost)]
-use vstd::{laws_cmp::{group_laws_cmp, obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::cmp as orders};
+use vstd::{
+    laws_cmp::{group_laws_cmp, obeys_cmp, obeys_cmp_concrete_eq},
+    prelude::*,
+    std_specs::cmp::{self as orders, OrdSpec, PartialEqSpec, PartialOrdSpec},
+};
 
 #[cfg(verus_keep_ghost)]
 verus! {

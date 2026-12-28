@@ -15,7 +15,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Places {
+pub enum Places {
     /// It names none, and takes every place.
     Every,
     /// It lists them all.
@@ -30,19 +30,19 @@ pub(crate) enum Places {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) struct Stands {
-    pub(crate) listed: bool,
-    pub(crate) prefix_match: bool,
-    pub(crate) member: bool,
+pub struct Stands {
+    pub listed: bool,
+    pub prefix_match: bool,
+    pub member: bool,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(crate) open spec fn named(lists: bool, prefixes: bool, members: bool) -> Places {
+pub open spec fn named(lists: bool, prefixes: bool, members: bool) -> Places {
     if members { Places::Members } else if prefixes { Places::Prefixes } else if lists { Places::Listed } else { Places::Every }
 }
 
-pub(crate) open spec fn taken(by: Places, place: Stands) -> bool {
+pub open spec fn taken(by: Places, place: Stands) -> bool {
     match by {
         Places::Every => true,
         Places::Listed => place.listed,
@@ -67,7 +67,7 @@ pub(crate) open spec fn joinable(by: Places) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == named(lists, prefixes, members)))]
-pub(crate) fn naming(lists: bool, prefixes: bool, members: bool) -> Places {
+pub fn naming(lists: bool, prefixes: bool, members: bool) -> Places {
     if members {
         Places::Members
     } else if prefixes {
@@ -80,7 +80,7 @@ pub(crate) fn naming(lists: bool, prefixes: bool, members: bool) -> Places {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == taken(by, place)))]
-pub(crate) fn takes(by: Places, place: Stands) -> bool {
+pub fn takes(by: Places, place: Stands) -> bool {
     match by {
         Places::Every => true,
         Places::Listed => place.listed,

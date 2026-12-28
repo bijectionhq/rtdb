@@ -111,13 +111,14 @@ impl<'input> ParsedControl<'input> {
 
 pub(super) fn bind_control_expressions(
     syntax: ControlStatement<ast::Expr>,
-    mut bind_expr: impl FnMut(&ast::Expr) -> Result<rtdb_plan::Expr>,
+    bind_expr: impl FnMut(&ast::Expr) -> Result<rtdb_plan::Expr>,
 ) -> Result<ControlStatement> {
+    let bind_expr = std::cell::RefCell::new(bind_expr);
     syntax.try_map_expressions(
-        |expression| bind_expr(&expression),
+        |expression| (bind_expr.borrow_mut())(&expression),
         |expression| match crate::parse::clock_timestamp_literal(&expression)? {
             Some(text) => Ok(ControlValue::TimestampLiteral(text)),
-            None => bind_expr(&expression).map(ControlValue::Expression),
+            None => (bind_expr.borrow_mut())(&expression).map(ControlValue::Expression),
         },
     )
 }

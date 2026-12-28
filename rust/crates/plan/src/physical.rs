@@ -194,7 +194,6 @@ impl JoinBuildReason {
 
 /// A lowered operator tree with operator arguments and schemas backed by the bound relation.
 #[derive(Debug)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct PhysicalNode {
     relation: Arc<Relation>,
     shape: Shape<Arc<Self>, ScanPath, WindowRowNumberLimit, WindowInputOrder, JoinPlanEvidence>,

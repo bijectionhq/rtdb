@@ -27,7 +27,7 @@ use vstd::{
         group_laws_cmp, obeys_cmp, obeys_cmp_concrete_eq, obeys_cmp_ord, obeys_cmp_partial_ord,
         obeys_partial_cmp_spec_properties,
     },
-    prelude::*, std_specs::cmp as orders,
+    prelude::*, std_specs::cmp::{self as orders, OrdSpec, PartialEqSpec, PartialOrdSpec},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

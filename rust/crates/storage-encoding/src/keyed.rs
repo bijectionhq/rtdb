@@ -17,7 +17,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(verus_keep_ghost)]
-use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, pervasive::strictly_cloned, prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
+use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, pervasive::{cloned, obeys_clone_eq, strictly_cloned}, prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 
 /// A map whose copies share their entries, so a changed copy costs what it changes. Its laws are those stated below.
 pub type SharedMap<K, V> = imbl::OrdMap<K, V>;
@@ -231,6 +231,18 @@ verus! {
     impl Ordered for rtdb_value::timestamp::Timestamp {
         open spec fn below(&self, other: &Self) -> bool { self.0 < other.0 }
     }
+
+    impl Ordered for crate::id::Iid {
+        open spec fn below(&self, other: &Self) -> bool {
+            rtdb_scalar::byte_order_keys::byte_order(self.0@, other.0@) == std::cmp::Ordering::Less
+        }
+    }
+
+    impl<A: Ordered, B: Ordered> Ordered for (A, B) {
+        open spec fn below(&self, other: &Self) -> bool {
+            self.0.below(&other.0) || (self.0 == other.0 && self.1.below(&other.1))
+        }
+    }
 }
 
 #[cfg(verus_keep_ghost)]
@@ -306,12 +318,20 @@ pub(crate) fn set_leave<S: Ord>(set: &mut BTreeSet<S>, key: &S) -> bool {
 }
 
 /// Only the borrowed component needs a clone, whose contract need not promise equality.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures strictly_cloned::<T>(*key, out)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        strictly_cloned::<T>(*key, out),
+        cloned::<T>(*key, out),
+        obeys_clone_eq::<T>() ==> out == *key,
+))]
 pub(crate) fn stored_key<T: Clone>(key: &T) -> T { T::clone(key) }
 
 /// Lookup and insertion of a borrowed pair use the same prefix and clone the same suffix.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out.0 == key.0, strictly_cloned::<T>(*key.1, out.1),
+    ensures
+        out.0 == key.0,
+        strictly_cloned::<T>(*key.1, out.1),
+        obeys_clone_eq::<T>() ==> out == (key.0, *key.1),
 ))]
 pub(crate) fn stored_pair<A: Copy, T: Clone>(key: (A, &T)) -> (A, T) {
     (key.0, stored_key(key.1))
@@ -426,14 +446,14 @@ trait KeyOf<S>: Stored<S> {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires
-            forall|a: Self::Cloned, b: Self::Cloned| #[trigger] strictly_cloned(a, b) ==> a == b,
+            obeys_clone_eq::<Self::Cloned>(),
             forall|probe: &S| #[trigger] call_requires(f, (probe,)),
         ensures call_ensures(f, (&<Self as Stored<S>>::stored(*self),), out),
     ))]
     fn with_ref<R, F: FnOnce(&S) -> R>(&self, f: F) -> R;
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires forall|a: Self::Cloned, b: Self::Cloned| #[trigger] strictly_cloned(a, b) ==> a == b,
+        requires obeys_clone_eq::<Self::Cloned>(),
         ensures out == <Self as Stored<S>>::stored(self),
     ))]
     fn into_stored(self) -> S;

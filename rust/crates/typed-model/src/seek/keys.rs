@@ -94,5 +94,10 @@ pub fn split_expires_key(key: &[u8]) -> Option<(Vec<u8>, i64, &[u8])> {
     ensures out.0@ == key@, out.1@ == key@.push(0u8),
 ))]
 pub fn row_point(key: &[u8]) -> KeyRange {
-    (key.to_vec(), after_row(key))
+    let mut start = Vec::with_capacity(key.len());
+    start.extend_from_slice(key);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(start@ =~= key@); }
+    let end = after_row(key);
+    (start, end)
 }

@@ -62,7 +62,7 @@ impl<Unit> Budget<Unit> {
     ))]
     pub fn spent(&self) -> u64 {
         #[cfg(verus_keep_ghost)]
-        proof! { use_type_invariant(self); }
+        proof! { use_type_invariant(&*self); }
         self.limit - self.remaining
     }
 
@@ -83,7 +83,7 @@ impl<Unit> Budget<Unit> {
     ))]
     pub fn spend(&mut self, ask: u64) -> bool {
         #[cfg(verus_keep_ghost)]
-        proof! { use_type_invariant(self); }
+        proof! { use_type_invariant(&*self); }
         let Some(left) = self.remaining.checked_sub(ask) else { return false };
         self.remaining = left;
         true

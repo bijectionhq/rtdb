@@ -57,7 +57,14 @@ impl CoefficientSum {
 
     /// The state holds `total`, modulo its size.
     pub closed spec fn stands(self, total: int) -> bool { same(low(self.limbs@, 6), total, place(6)) }
+
+    /// The signed 384-bit two's-complement integer held in `limbs`.
+    pub closed spec fn signed_value(self) -> int { written(self.limbs@, 6) }
 }
+
+pub(super) proof fn signed_value_is_written(sum: CoefficientSum)
+    ensures sum.signed_value() == written(sum.limbs@, 6),
+{}
 
 /// Six limbs, by their weights.
 proof fn six(limbs: Seq<u64>)
@@ -123,12 +130,13 @@ fn sign_of(top: u64) -> u64 { if top >= 0x8000_0000_0000_0000 { u64::MAX } else 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CoefficientSum {
     /// The sum of no row.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.stands(0)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.stands(0), out.signed_value() == 0))]
     pub fn zero() -> Self {
         let out = Self { limbs: [0; 6] };
         #[cfg(verus_keep_ghost)]
         proof! {
             empty_limbs(out.limbs@, 0, 6);
+            six(out.limbs@);
             assert(wraps(low(out.limbs@, 6), 0, place(6), 0));
         }
         out

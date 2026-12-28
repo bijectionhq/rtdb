@@ -13,7 +13,11 @@ use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]
 use rtdb_scalar::byte_order_keys::{byte_order, byte_strings_compare_lexicographically, lawful_by};
 #[cfg(verus_keep_ghost)]
-use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::cmp as orders};
+use vstd::{
+    laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq},
+    prelude::*,
+    std_specs::cmp::{self as orders, OrdSpec, PartialEqSpec, PartialOrdSpec},
+};
 
 /// The stable authenticated identity that owns a counter.
 #[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the bytes alone.")]

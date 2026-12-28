@@ -190,6 +190,7 @@ where
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= rows@.len(), i <= PAGE_OCCURRENCES, remaining <= limit,
+            cost == charge_of(measure),
             measured(rows@, cost, limit, limit, 0) == measured(rows@, cost, limit, remaining, i),
             forall|item: &T| #[trigger] measure.requires((item,)),
             forall|item: &T, value: Result<u64, E>| #[trigger] measure.ensures((item,), value)
@@ -200,7 +201,16 @@ where
         let row = &rows[i];
         let result = measure(row);
         #[cfg(verus_keep_ghost)]
-        proof! { assert(measure.ensures((row,), result)); }
+        proof! {
+            assert(measure.ensures((row,), result));
+            assert(cost(rows@[i as int]) == result);
+            assert(measured(rows@, cost, limit, remaining, i) == match result {
+                Err(error) => Err(error),
+                Ok(bytes) => if bytes <= remaining {
+                    measured(rows@, cost, limit, (remaining - bytes) as u64, (i + 1) as usize)
+                } else if i == 0 { Ok(None) } else { Ok(Some((i, (limit - remaining) as u64))) },
+            });
+        }
         let bytes = match result {
             Err(error) => return Err(error),
             Ok(bytes) => bytes,
@@ -315,6 +325,7 @@ where
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= page@.len(),
+            project == coordinate_of(position),
             ordered(previous(prior), page@, project, i as int),
             match last {
                 None => i == 0,
@@ -343,6 +354,9 @@ where
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(forward == advances(previous(prior), page@, project, i as int));
+            if !forward {
+                assert(!ordered(previous(prior), page@, project, page@.len() as int));
+            }
         }
         if !forward { return End::Invalid; }
         last = Some((key, start));

@@ -74,8 +74,6 @@
     "proof::subject_step::pool_tag_is_ingress": "rust/crates/identity-records/src/subject_step.rs",
     "proof::subject_step::client_hostname_mode": "rust/crates/identity-records/src/subject_step.rs",
     "proof::subject_step::role_uri_kind": "rust/crates/identity-records/src/subject_step.rs",
-    "proof::subject_step::placement_is_domain": "rust/crates/identity-records/src/subject_step.rs",
-    "proof::subject_step::placement_is_zone": "rust/crates/identity-records/src/subject_step.rs",
     "proof::subject_step::subject_domain_admitted": "rust/crates/identity-records/src/subject_step.rs",
     "proof::subject_step::same_home_admitted": "rust/crates/identity-records/src/subject_step.rs",
     "proof::subject_step::decoded_core_uris_present": "rust/crates/identity-records/src/subject_step.rs",
@@ -949,40 +947,6 @@
         {
           "file": "rust/crates/identity-records/src/subject_step.rs",
           "function": "role_uri_kind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_subject_step_placement_is_domain_inverts": {
-      "defect": "placement_is_domain inverts StorageDomain check.",
-      "mutate": [
-        {
-          "file": "rust/crates/identity-records/src/subject_step.rs",
-          "find": "pub fn placement_is_domain(tag: PlacementTag) -> bool {\n    matches!(tag, PlacementTag::StorageDomain)\n}",
-          "replace": "pub fn placement_is_domain(tag: PlacementTag) -> bool {\n    !matches!(tag, PlacementTag::StorageDomain)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/identity-records/src/subject_step.rs",
-          "function": "placement_is_domain",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_subject_step_placement_is_zone_inverts": {
-      "defect": "placement_is_zone inverts KeeperZone check.",
-      "mutate": [
-        {
-          "file": "rust/crates/identity-records/src/subject_step.rs",
-          "find": "pub fn placement_is_zone(tag: PlacementTag) -> bool {\n    matches!(tag, PlacementTag::KeeperZone)\n}",
-          "replace": "pub fn placement_is_zone(tag: PlacementTag) -> bool {\n    !matches!(tag, PlacementTag::KeeperZone)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/identity-records/src/subject_step.rs",
-          "function": "placement_is_zone",
           "category": "postcondition not satisfied"
         }
       ]

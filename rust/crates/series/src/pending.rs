@@ -6,7 +6,7 @@ use rtdb_value::error::Result;
 /// Track only this operation's admissions, even when the parent account is shared.
 /// Failed or cancelled operations return all outstanding bytes to the caller.
 pub struct Pending<'a, A: Admission> {
-    parent: &'a mut A,
+    pub parent: &'a mut A,
     held: u64,
 }
 

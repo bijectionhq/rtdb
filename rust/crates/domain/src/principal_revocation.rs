@@ -478,6 +478,8 @@ impl PrincipalRevocations {
         }
     }
 
+    #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+    #[cfg_attr(verus_keep_ghost, verifier::rlimit(80))]
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.stands(), observed.stands(),
         ensures

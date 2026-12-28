@@ -864,7 +864,7 @@ fn remaining(balance: usize, released: usize) -> usize {
 
 /// Takes `bytes` of a budget that was paid for before. A settled lease takes them from the payer first.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires old(books).consistent() ==> stands(*level, old(books).sheet()), level.up == Up::Prepaid(*payer, *lease),
+    requires old(books).consistent() ==> stands(*level, old(books).sheet()), level.up is Prepaid, above(*level) == Some(*payer),
     ensures
         final(books).consistent() ==> old(books).consistent(),
         final(books).consistent() ==> {
@@ -879,11 +879,10 @@ fn remaining(balance: usize, released: usize) -> usize {
     decreases *level, 1nat,
 ))]
 fn take_prepaid<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
-    level: &'a Level<C, T, E, L>, payer: &'a Arc<Level<C, T, E, L>>, lease: &'a L, books: &mut Journal<B>, bytes: usize,
+    level: &'a Level<C, T, E, L>, payer: &'a Level<C, T, E, L>, lease: &'a L, books: &mut Journal<B>, bytes: usize,
 ) -> Result<(), Denied<'a, C, T, E, L>> {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
-    let payer = &**payer;
     let (opened, before) = books.lease_of(level, lease, false);
     let Opened::Settled(mut paid) = opened else {
         let observed = books.io.shown(level);
@@ -1025,7 +1024,7 @@ pub(super) fn take_at<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
     match &level.up {
-        Up::Prepaid(payer, lease) => return take_prepaid(level, payer, lease, books, bytes),
+        Up::Prepaid(payer, lease) => return take_prepaid(level, &**payer, lease, books, bytes),
         // Its own limit answers first, so that an erase that is too large never asks for the turn.
         Up::Beyond(_, _) => {
             let shown = books.io.shown(level);

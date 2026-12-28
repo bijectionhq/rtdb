@@ -198,6 +198,7 @@ proof fn key_heads_exchange<'a>(rest: Rest<'a>, zone: Zone, among: Among<KeyHead
     requires families_stand(rest, zone, among), among(a), among(b),
     ensures exchanges(place_rule(rest), a, b),
 {
+    hide(rtdb_scalar::lex::before);
     match (a, b) {
         (KeyHead::Key(x), KeyHead::Key(y)) => {
             if rank_of(x) != rank_of(y) {
@@ -211,7 +212,21 @@ proof fn key_heads_exchange<'a>(rest: Rest<'a>, zone: Zone, among: Among<KeyHead
             } else if x is Uri && y is Uri {
                 assert(exchanges(place_rule(rest), a, b));
             } else {
-                assert(exchanges(place_rule(rest), a, b)) by {};
+                match x {
+                    OrderKey::Null => assert(exchanges(place_rule(rest), a, b)) by {},
+                    OrderKey::Bool(_) => assert(exchanges(place_rule(rest), a, b)) by {},
+                    OrderKey::TimeNanos(_) => assert(exchanges(place_rule(rest), a, b)) by {},
+                    OrderKey::DurationNanos(_) => assert(exchanges(place_rule(rest), a, b)) by {},
+                    OrderKey::IntervalYearMonth(_) => assert(exchanges(place_rule(rest), a, b)) by {},
+                    OrderKey::IntervalDayNanos(_) => assert(exchanges(place_rule(rest), a, b)) by {},
+                    OrderKey::IntervalDayTime { .. } => assert(exchanges(place_rule(rest), a, b)) by {},
+                    OrderKey::IntervalMonthDayNano { .. } => assert(exchanges(place_rule(rest), a, b)) by {},
+                    OrderKey::Oid(_) => assert(exchanges(place_rule(rest), a, b)) by {},
+                    OrderKey::RegClass(_) => assert(exchanges(place_rule(rest), a, b)) by {},
+                    OrderKey::RegProc(_) => assert(exchanges(place_rule(rest), a, b)) by {},
+                    OrderKey::TimestampTzRange { .. } => assert(exchanges(place_rule(rest), a, b)) by {},
+                    _ => assert(exchanges(place_rule(rest), a, b)) by {},
+                }
             }
         }
         (KeyHead::Name(x), KeyHead::Name(y)) => {
@@ -389,6 +404,10 @@ proof fn key_heads_meet_on<'a>(
     ensures meets_on(group_rule(rest), key_ways(rest, among), x, y, z),
 {
     hide(rtdb_scalar::lex::before);
+    hide(order);
+    hide(key_tree);
+    hide(settled_order);
+    hide(head_order);
     let (rule, place) = (place_rule(rest), key_place(rest));
     if let (KeyHead::Key(k), KeyHead::Key(l), KeyHead::Key(m)) = (x, y, z) {
         let (one, two, three) = (key_tree(k), key_tree(l), key_tree(m));

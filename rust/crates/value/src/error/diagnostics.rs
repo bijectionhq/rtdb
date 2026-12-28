@@ -19,7 +19,52 @@ pub struct Diagnostics {
     pub(super) busy_code: Option<String>,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
 impl Diagnostics {
+    pub closed spec fn retry_after_spec(self) -> Option<Duration> { self.retry_after }
+}
+}
+
+impl Diagnostics {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.retry_after_spec(),
+    ))]
+    pub(super) fn retry_after(&self) -> Option<Duration> {
+        self.retry_after
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        ensures
+            final(self).retry_after_spec() == Some(retry_after),
+            final(self).prior_use_unknown == old(self).prior_use_unknown,
+            final(self).busy_code == old(self).busy_code,
+    ))]
+    pub(super) fn set_retry_after(&mut self, retry_after: Duration) {
+        self.retry_after = Some(retry_after);
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out == old(self).busy_code,
+            final(self).retry_after_spec() == old(self).retry_after_spec(),
+            final(self).prior_use_unknown == old(self).prior_use_unknown,
+            final(self).busy_code is None,
+    ))]
+    pub(super) fn take_busy_code(&mut self) -> Option<String> {
+        self.busy_code.take()
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        ensures
+            final(self).retry_after_spec() == old(self).retry_after_spec(),
+            final(self).prior_use_unknown == old(self).prior_use_unknown,
+            final(self).busy_code == busy_code,
+    ))]
+    pub(super) fn set_busy_code(&mut self, busy_code: Option<String>) {
+        self.busy_code = busy_code;
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == self.prior_use_unknown,
     ))]

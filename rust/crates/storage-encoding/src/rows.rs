@@ -157,7 +157,8 @@ pub fn gather<U, F: Fn(usize) -> Option<U>>(count: usize, choose: F) -> Vec<U> {
                 } by {
                 assert(selected == told(at as int));
             }
-            if let Some(row) = selected {
+            if selected is Some {
+                let row = selected->Some_0;
                 assert(choose.ensures((at,), Some(row)));
                 assert(produced(choose, count, row));
             }
@@ -239,12 +240,13 @@ pub fn matching<F: Fn(usize) -> Ordering>(from: usize, count: usize, walks: bool
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost all = cut::places(count as int);
+        let ghost order_g = Ghost(order);
     }
     let start = if walks {
         let reached = {
             #[cfg_attr(verus_keep_ghost, verus_spec(said =>
                 requires step < count - from,
-                ensures forall|stand: Stand| #[trigger] compares(order, from, count, stand)
+                ensures forall|stand: Stand| #[trigger] compares(order_g@, from, count, stand)
                     ==> said == (stand(from + step) != Ordering::Less),
             ))]
             |step: usize| -> bool { !matches!(order(from + step), Ordering::Less) }
@@ -270,7 +272,7 @@ pub fn matching<F: Fn(usize) -> Ordering>(from: usize, count: usize, walks: bool
         let below = {
             #[cfg_attr(verus_keep_ghost, verus_spec(said =>
                 requires from <= at, at < count,
-                ensures forall|stand: Stand| #[trigger] compares(order, from, count, stand)
+                ensures forall|stand: Stand| #[trigger] compares(order_g@, from, count, stand)
                     ==> said == (stand(at as int) == Ordering::Less),
             ))]
             |at: usize| -> bool { matches!(order(at), Ordering::Less) }
@@ -302,7 +304,7 @@ pub fn matching<F: Fn(usize) -> Ordering>(from: usize, count: usize, walks: bool
     let through = {
         #[cfg_attr(verus_keep_ghost, verus_spec(said =>
             requires from <= at, at < count,
-            ensures forall|stand: Stand| #[trigger] compares(order, from, count, stand)
+            ensures forall|stand: Stand| #[trigger] compares(order_g@, from, count, stand)
                 ==> said == (stand(at as int) != Ordering::Greater),
         ))]
         |at: usize| -> bool { !matches!(order(at), Ordering::Greater) }

@@ -15,8 +15,8 @@ pub(super) enum DistanceSide { Left, Right }
 ))]
 pub(super) fn distance_step(op: BinaryOp, fixed_left: bool, fixed_right: bool) -> Option<DistanceSide> {
     match op {
-        BinaryOp::Lt | BinaryOp::LtEq if fixed_right => Some(DistanceSide::Left),
-        BinaryOp::Gt | BinaryOp::GtEq if fixed_left => Some(DistanceSide::Right),
+        BinaryOp::Lt | BinaryOp::LtEq => if fixed_right { Some(DistanceSide::Left) } else { None },
+        BinaryOp::Gt | BinaryOp::GtEq => if fixed_left { Some(DistanceSide::Right) } else { None },
         _ => None,
     }
 }

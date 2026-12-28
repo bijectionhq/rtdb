@@ -93,7 +93,7 @@ class Crate:
         for file, bindings in entry.get("impl_owners", {}).items():
             keys = [method.key for method in self.files[file].functions()]
             for key, impl in bindings.items():
-                if keys.count(key) != 1 or not re.fullmatch(r"impl&%[0-9]+", impl):
+                if keys.count(key) != 1 or not re.fullmatch(r"impl&%[0-9]+(?:::[A-Za-z0-9_]+)?", impl):
                     raise ValueError(f"{file}: invalid impl binding {key} to {impl}")
                 path = "::".join(filter(None, (library, self.module(file), impl, key.rpartition("::")[2])))
                 if path in self.impls.values():

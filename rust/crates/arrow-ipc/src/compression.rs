@@ -340,6 +340,23 @@ impl<'a> Lz4Blocks<'a> {
     }
 }
 
+#[cfg(not(feature = "lz4"))]
+pub struct Lz4Blocks<'a>(std::marker::PhantomData<&'a [u8]>);
+
+#[cfg(not(feature = "lz4"))]
+impl<'a> Lz4Blocks<'a> {
+    /// The blocks of `frame`.
+    pub fn new(_frame: &'a [u8]) -> Self { Self(std::marker::PhantomData) }
+
+    /// Decodes the next block and gives its length, which is zero only at the end of the frame.
+    pub fn next_length(&mut self) -> std::io::Result<usize> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "lz4 IPC decompression requires the lz4 feature",
+        ))
+    }
+}
+
 #[cfg(feature = "lz4")]
 fn decompress_lz4_into(input: &[u8], output: &mut [u8]) -> Result<(), ArrowError> {
     use std::io::Read;

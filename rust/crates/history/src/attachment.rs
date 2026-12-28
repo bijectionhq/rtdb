@@ -3,7 +3,6 @@
 //!
 //! These are values. They open no database, and `rtdb-database` serves over them.
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod access;
 pub mod due;
 pub mod errors;
@@ -14,5 +13,4 @@ pub mod read_bound;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod read_selector;
 mod tenancy;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod tenant_access;

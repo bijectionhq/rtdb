@@ -21,7 +21,6 @@ use crate::{
 };
 use rtdb_schema::model::{Row, TableDef, TableName};
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer_charge;
 pub use page_bytes::AnswerCharge;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

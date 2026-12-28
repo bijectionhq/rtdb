@@ -97,14 +97,14 @@ pub(super) fn timestamp<F: FnOnce(Instant) -> Result<Found>>(reading: Instant, z
 /// The key of a day outside UTC: the reading of its midnight. It resolves to the first instant of the day, which is the
 /// change where the zone skipped the midnight.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires call_requires(locate, (midnight,)),
+    requires call_requires(locate, (at,)),
     ensures
-        out matches Ok(key) ==> (key matches OrderKey::Local(local) && local.shown() == midnight
+        out matches Ok(key) ==> (key matches OrderKey::Local(local) && local.shown() == at
             && (local.skipped() matches Some(change) ==> local.resolved() == change)),
-        forall|zone: Zone| #[trigger] locates(locate, midnight, zone) ==> (out matches Ok(key) ==> placed_by(zone, key)),
+        forall|zone: Zone| #[trigger] locates(locate, at, zone) ==> (out matches Ok(key) ==> placed_by(zone, key)),
 ))]
-pub(super) fn midnight<F: FnOnce(Instant) -> Result<Found>>(midnight: Instant, locate: F) -> Result<OrderKey<'static>> {
-    let placed = local(midnight, locate);
+pub(super) fn midnight<F: FnOnce(Instant) -> Result<Found>>(at: Instant, locate: F) -> Result<OrderKey<'static>> {
+    let placed = local(at, locate);
     let local = match placed { Ok(local) => local, Err(refusal) => return Err(refusal) };
     let first = placed_step::first_moment(local.skipped_at, local.instant);
     let day = LocalTime { reading: local.reading, instant: first, skipped_at: local.skipped_at };
@@ -112,7 +112,7 @@ pub(super) fn midnight<F: FnOnce(Instant) -> Result<Found>>(midnight: Instant, l
     proof! {
         local.shows_its_parts();
         day.shows_its_parts();
-        assert forall|zone: Zone| #[trigger] locates(locate, midnight, zone)
+        assert forall|zone: Zone| #[trigger] locates(locate, at, zone)
             implies placed_by(zone, OrderKey::Local(day)) by {
             assert(placed_by(zone, OrderKey::Local(local)));
             let (offset, skipped) = choose|offset: int, skipped: Option<int>| #[trigger] shows(zone, local, offset, skipped);

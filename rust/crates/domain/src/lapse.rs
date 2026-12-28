@@ -34,11 +34,14 @@ pub use deadline::{Answering, arm_less};
 mod clock_step;
 
 use rtdb_value::timestamp::Timestamp;
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+use vstd::prelude::*;
 
 pub const DEFAULT_MAX_AHEAD_US: u64 = 1_500_000;
 pub const DEFAULT_MAX_BEHIND_US: u64 = 500_000;
 pub const DEFAULT_MAX_RATE_PPM: u32 = 500;
 pub const MAX_CLOCK_RATE_PPM: u32 = 5_000;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
 pub const LEASE_PRECISION_US: u64 = 1_002;
 
 /// RTDB policy on raw signed readings. A public trusted-time observation is already widened.
@@ -233,12 +236,33 @@ pub fn expired_deadline(time: Timestamp, retention: Duration, witnessed: Option<
 pub const HOST_SLOWEST_RATE_PPM: u32 = 333_334;
 
 /// Maximum true time represented by a local count under a one-sided rate bound.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    (out is Some) == (rate_ppm < 1_000_000 && {
+        let factor = 1_000_000 - rate_ppm as int;
+        (counted_us as int * 1_000_000 + factor - 1) / factor <= u64::MAX
+    }),
+    out matches Some(us) ==> {
+        let factor = 1_000_000 - rate_ppm as int;
+        us as int == (counted_us as int * 1_000_000 + factor - 1) / factor
+    },
+))]
 pub fn elapsed_ceiling_us(counted_us: u64, rate_ppm: u32) -> Option<u64> {
-    let rate = 1_000_000u128.checked_sub(u128::from(rate_ppm))?;
-    if rate == 0 { return None; }
-    u64::try_from((u128::from(counted_us) * 1_000_000).div_ceil(rate)).ok()
+    if rate_ppm >= 1_000_000 { return None; }
+    let rate = 1_000_000u128 - rate_ppm as u128;
+    let ceil = (counted_us as u128 * 1_000_000 + rate - 1) / rate;
+    if ceil > u64::MAX as u128 { None } else { Some(ceil as u64) }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    (out is Some) == (rate < 1_000_000 && {
+        let factor = 1_000_000 - rate as int;
+        (length as int * 1_000_000 + factor - 1) / factor + 1_002 <= u64::MAX
+    }),
+    out matches Some(us) ==> {
+        let factor = 1_000_000 - rate as int;
+        us as int == (length as int * 1_000_000 + factor - 1) / factor + 1_002
+    },
+))]
 fn wait_us(length: u64, rate: u32) -> Option<u64> {
     elapsed_ceiling_us(length, rate)?.checked_add(LEASE_PRECISION_US)
 }

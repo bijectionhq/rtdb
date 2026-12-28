@@ -50,7 +50,7 @@ pub use ordered::{ordered_bytes, ordered_component};
 #[cfg(verus_keep_ghost)]
 pub use ordered::ordered_spec;
 #[cfg(verus_keep_ghost)]
-pub use component::component_read_back;
+pub use component::{component_is_its_form, component_of, component_read_back};
 pub use component::{skip_ordered_component, split_ordered_component, split_ordered_component_cow};
 pub use ranges::{KeyRange, KeyRanges};
 pub use span::{KeySpan, intersection};

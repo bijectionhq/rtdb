@@ -52,7 +52,7 @@ impl Ascent<'_> {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a> Ascent<'a> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.last() is None))]
-    pub fn new() -> Self { Self { last: None } }
+    pub(super) fn new() -> Self { Self { last: None } }
 
     /// The next key. `None` where the frame ends inside it, and where it does not come after the one before.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

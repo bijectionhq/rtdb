@@ -225,7 +225,7 @@ impl ApplyPages {
     ) -> Result<ColumnBatch> {
         let memory = context.memory();
         let outer_span = self.spans.outer_range(0..self.len());
-        let expansion = RowExpansion::ApplyOuter(Arc::clone(&self.spans));
+        let expansion = RowExpansion::ApplyOuter(Arc::clone(&self.spans) as Arc<dyn ApplyOuterSpans>);
         let mut output = ColumnBatch::settled(Vec::new(), self.len(), memory.reserve(256)?)?;
         for (position, column) in outer.columns.iter().enumerate() {
             context.check_cancelled()?;

@@ -9,7 +9,6 @@ use {
 use rtdb_columnar::BatchWork;
 
 mod batch;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod equality;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_hash;

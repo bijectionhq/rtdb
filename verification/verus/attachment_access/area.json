@@ -6,7 +6,9 @@
     "rust/crates/session/src/node_runtime.rs"
   ],
   "flags": [
-    "--no-external-by-default"
+    "--no-external-by-default",
+    "--cfg",
+    "attachment_access_model"
   ],
   "required_functions": {
     "proof::access::AttachmentAccess::default": "rust/crates/history/src/attachment/access.rs",

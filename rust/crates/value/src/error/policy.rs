@@ -12,11 +12,11 @@ use vstd::prelude::*;
 impl Anomaly {
     /// Sets the diagnosed minimum delay floor for a `Retry::Later` retrier.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.diagnostics.retry_after == Some(retry_after),
+        out.diagnostics.retry_after_spec() == Some(retry_after),
         out.kind == self.kind, out.code == self.code, out.message == self.message, out.context == self.context,
     ))]
     pub fn with_retry_after(mut self, retry_after: Duration) -> Self {
-        self.diagnostics.retry_after = Some(retry_after);
+        self.diagnostics.set_retry_after(retry_after);
         self
     }
 
@@ -96,9 +96,9 @@ impl Anomaly {
         self.with_key(Key::after(doubt))
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.diagnostics.retry_after))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.diagnostics.retry_after_spec()))]
     pub fn retry_after(&self) -> Option<Duration> {
-        self.diagnostics.retry_after
+        self.diagnostics.retry_after()
     }
 
     /// What the error says of its request, where it ended the request.

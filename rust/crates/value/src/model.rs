@@ -255,7 +255,7 @@ impl Value {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Some <==> scale <= MAX_DECIMAL_PRECISION && -DECIMAL_END < unscaled < DECIMAL_END,
-        out matches Some(value) ==> value == Value::Decimal { scale: scale as u8, unscaled },
+        out matches Some(value) ==> value == (Value::Decimal { scale: scale as u8, unscaled }),
     ))]
     pub fn decimal(unscaled: i128, scale: u32) -> Option<Self> {
         Some(Self::Decimal { scale: decimal_scale(unscaled, scale)?, unscaled })
@@ -286,7 +286,7 @@ impl Value {
             Self::Int64(_) | Self::Float64(_) | Self::Timestamp(_) => Payload::Leaf { heap: 0, charged: charge::WORD },
             Self::Point { .. } => Payload::Leaf { heap: 0, charged: charge::POINT },
             Self::Decimal { .. } => Payload::Leaf { heap: 0, charged: charge::DECIMAL },
-            Self::Utf8(text) => Payload::Leaf { heap: text.len(), charged: text.len() },
+            Self::Utf8(text) => Payload::Leaf { heap: text.as_str().as_bytes().len(), charged: text.as_str().as_bytes().len() },
             Self::Binary(data) | Self::Id(data) | Self::Geometry(data) => Payload::Leaf { heap: data.len(), charged: data.len() },
             Self::Vector(items) => Payload::Leaf {
                 heap: items.len().saturating_mul(size_of::<F32>()),
@@ -325,7 +325,7 @@ impl Value {
 
 /// The type of a declared column.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone), external_derive(Serialize), external_derive(Deserialize)))]
 pub enum ColumnType {
     Bool,
     Int64,
@@ -345,7 +345,7 @@ pub enum ColumnType {
 
 /// One field of a struct column.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone), external_derive(Serialize), external_derive(Deserialize)))]
 pub struct FieldType {
     pub name: String,
     pub ty: ColumnType,
@@ -356,7 +356,7 @@ pub struct FieldType {
 impl ColumnType {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Some <==> 1 <= precision <= MAX_DECIMAL_PRECISION && scale <= precision,
-        out matches Some(column) ==> column == ColumnType::Decimal { precision: precision as u8, scale: scale as u8 },
+        out matches Some(column) ==> column == (ColumnType::Decimal { precision: precision as u8, scale: scale as u8 }),
     ))]
     pub fn decimal(precision: u32, scale: u32) -> Option<Self> {
         let (precision, scale) = decimal_digits(precision, scale)?;

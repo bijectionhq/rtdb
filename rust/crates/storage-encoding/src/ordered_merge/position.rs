@@ -9,15 +9,16 @@ use std::cmp::Ordering;
 
 use super::page::refine;
 
-#[cfg(all(verus_keep_ghost, typed_area))]
+#[cfg(verus_keep_ghost)]
 use super::page::{comes_after, refined, reversed};
-#[cfg(all(verus_keep_ghost, typed_area))]
+#[cfg(verus_keep_ghost)]
 use rtdb_scalar::lex;
-#[cfg(all(verus_keep_ghost, typed_area))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// What a position carries after its values and its id.
 #[cfg_attr(not(typed_area), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Ties {
     /// Nothing: the id names one row.
     Row,
@@ -27,7 +28,7 @@ pub enum Ties {
     PlaceAndStart,
 }
 
-#[cfg(all(verus_keep_ghost, typed_area))]
+#[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn width(ties: Ties) -> nat {
     match ties {
@@ -228,10 +229,10 @@ pub proof fn a_written_position_reads_back(values: nat, places: bool, starts: bo
 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, typed_area), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Ties {
     /// What a position keeps of its row. A valid start never stands without its place.
-    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == kept(places, starts)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == kept(places, starts)))]
     pub fn kept(places: bool, starts: bool) -> Self {
         if starts {
             Ties::PlaceAndStart
@@ -244,7 +245,7 @@ impl Ties {
 
     /// What a position of `len` values carries after its first `values`. `place` says that a place comes next, and `start`
     /// that a valid start comes after it.
-    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == read_back(len as int, values as int, place, start)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == read_back(len as int, values as int, place, start)))]
     pub fn carried(len: usize, values: usize, place: bool, start: bool) -> Option<Self> {
         if len < values {
             return None;
@@ -257,7 +258,7 @@ impl Ties {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == (self == other)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self == other)))]
     pub fn same(self, other: Self) -> bool {
         match self {
             Ties::Row => matches!(other, Ties::Row),
@@ -269,13 +270,13 @@ impl Ties {
 
 /// Compares two positions by their first `len` values. `step` compares one pair and says whether its key descends. No pair
 /// after the first difference is read.
-#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|i: usize| i < len ==> #[trigger] step.requires((i,)),
     ensures forall|steps: Steps| #[trigger] answers(step, len as int, steps) ==> out == settled(steps, len as int),
 ))]
 pub fn settle<F: Fn(usize) -> (Ordering, bool)>(len: usize, step: F) -> Ordering {
     let mut at: usize = 0;
-    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             forall|i: usize| i < len ==> #[trigger] step.requires((i,)),
             at <= len,
@@ -284,7 +285,7 @@ pub fn settle<F: Fn(usize) -> (Ordering, bool)>(len: usize, step: F) -> Ordering
     ))]
     while at < len {
         let (next, descending) = step(at);
-        #[cfg(all(verus_keep_ghost, typed_area))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert(step.ensures((at,), (next, descending)));
             assert forall|steps: Steps| #[trigger] answers(step, len as int, steps) implies
@@ -297,7 +298,7 @@ pub fn settle<F: Fn(usize) -> (Ordering, bool)>(len: usize, step: F) -> Ordering
         match reached {
             Ordering::Equal => {}
             decided => {
-                #[cfg(all(verus_keep_ghost, typed_area))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     assert forall|steps: Steps| #[trigger] answers(step, len as int, steps) implies
                         settled(steps, len as int) == settled(steps, at as int) by {

@@ -296,13 +296,16 @@ impl<'a> ListView<'a> {
         list_value_step::read_float(self.is_float(), || self.numeric_component(index).as_f64())
     }
 
-    #[cfg(feature = "arrow")]
     /// Reads a finite component using SQL's cosine operand rules.
     pub fn cosine_component(self, index: usize) -> Option<f64> {
         let value = match self {
             Self::Values(values) => crate::numeric::number(values.get(index)?),
+            #[cfg(feature = "arrow")]
             Self::Numeric(values) if index < self.len() => values.numeric_component(index).as_f64(),
+            #[cfg(feature = "arrow")]
             _ => self.float_component(index),
+            #[cfg(not(feature = "arrow"))]
+            _ => None,
         };
         value.filter(|value| value.is_finite())
     }

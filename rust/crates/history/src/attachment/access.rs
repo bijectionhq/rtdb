@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, attachment_access_model))]
 use vstd::prelude::*;
 
 use rtdb_domain::{audience_step::{Admission, admits}, names::CellName, tenant::{KeyGrants, TenantMember, DatabaseAudience}};
@@ -11,17 +11,16 @@ use crate::lineage::Audience;
 use crate::attachment::tenant_access::TenantAccess;
 
 /// Access to one published attachment.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(not(attachment_access_model), derive(Clone, Debug, PartialEq, Eq))]
 pub enum AttachmentAccess {
     Open,
     Closed,
     Restricted { realm: CellName, identities: DatabaseAudience, ceilings: KeyGrants },
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, attachment_access_model), verus_verify)]
 impl AttachmentAccess {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures 
+    #[cfg_attr(all(verus_keep_ghost, attachment_access_model), verus_spec(out => ensures 
         out == match tenant {
             TenantAccess::Hidden => AttachmentAccess::Closed,
             TenantAccess::Open => AttachmentAccess::Open,
@@ -37,7 +36,7 @@ impl AttachmentAccess {
     }
 
     /// The audience the database's birth signed: the same as [`TenantAccess::audience`] of its birth access.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match *self {
+    #[cfg_attr(all(verus_keep_ghost, attachment_access_model), verus_spec(out => ensures match *self {
         AttachmentAccess::Closed => out is Closed,
         AttachmentAccess::Open => out is Open,
         AttachmentAccess::Restricted { identities, ceilings, .. } =>
@@ -51,12 +50,12 @@ impl AttachmentAccess {
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self is Closed)))]
+    #[cfg_attr(all(verus_keep_ghost, attachment_access_model), verus_spec(out => ensures out == (*self is Closed)))]
     pub fn is_hidden(&self) -> bool {
         matches!(self, Self::Closed)
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match *self {
+    #[cfg_attr(all(verus_keep_ghost, attachment_access_model), verus_spec(out => ensures match *self {
         AttachmentAccess::Open => out,
         AttachmentAccess::Closed => !out,
         AttachmentAccess::Restricted { identities, .. } => out == identities.holds_all(*audience),
@@ -70,7 +69,7 @@ impl AttachmentAccess {
     }
 
     /// A caller that is no tenant of this cell is admitted to an open attachment alone.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match *self {
+    #[cfg_attr(all(verus_keep_ghost, attachment_access_model), verus_spec(out => ensures match *self {
         AttachmentAccess::Open => out,
         AttachmentAccess::Closed => !out,
         AttachmentAccess::Restricted { realm, identities, .. } =>
@@ -89,9 +88,9 @@ impl AttachmentAccess {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, attachment_access_model), verus_verify)]
 impl Default for AttachmentAccess {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Closed))]
+    #[cfg_attr(all(verus_keep_ghost, attachment_access_model), verus_spec(out => ensures out is Closed))]
     fn default() -> Self {
         Self::Closed
     }

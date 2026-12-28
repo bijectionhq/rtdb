@@ -28,10 +28,10 @@ pub(super) enum EmittedNode<T, A> {
 /// A missing input or failed emission leaves that prefix intact.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        old(children)@.len() < inputs@.len() ==> call_requires(emit, (&inputs@[old(children)@.len()],)),
+        old(children)@.len() < inputs@.len() ==> call_requires(emit, (&inputs@[old(children)@.len() as int],)),
         old(children)@.len() >= inputs@.len() ==> call_requires(absent, ()),
     ensures ({
-        let at = old(children)@.len();
+        let at = old(children)@.len() as int;
         match out {
             Ok(schema) => at < inputs@.len() && final(children)@.len() == at + 1
                 && final(children)@ == old(children)@.push(final(children)@[at])

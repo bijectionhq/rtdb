@@ -31,21 +31,21 @@ pub enum ErrorClass {
 verus! {
 /// Only these public details refine the action of the underlying kind.
 pub(super) open spec fn caller_action(detail: Option<public::Detail>, kind: &Kind) -> ErrorClass {
-    if detail == Some(public::ASSERT_FAILED) || detail == Some(public::INVALID_READ_WITNESS) {
+    if detail == Some(public::Detail::of_wire(24)) || detail == Some(public::Detail::of_wire(126)) {
         Class::GuardFailed
-    } else if detail == Some(public::DUPLICATE) {
+    } else if detail == Some(public::Detail::of_wire(136)) {
         Class::UniqueViolation
-    } else if detail == Some(public::CAPACITY_EXCEEDED) {
+    } else if detail == Some(public::Detail::of_wire(129)) {
         Class::CounterBound
-    } else if detail == Some(public::NAME_TAKEN) || detail == Some(public::ID_TAKEN) {
+    } else if detail == Some(public::Detail::of_wire(63)) || detail == Some(public::Detail::of_wire(198)) {
         Class::AlreadyExists
-    } else if detail == Some(public::WRITER_EPOCH_STALE) {
+    } else if detail == Some(public::Detail::of_wire(61)) {
         Class::Unavailable
-    } else if detail == Some(public::CUT_RETIRED) || detail == Some(public::INCOMPLETE_HISTORY) || detail == Some(public::GENERATION_BELOW_FLOOR) {
+    } else if detail == Some(public::Detail::of_wire(55)) || detail == Some(public::Detail::of_wire(57)) || detail == Some(public::Detail::of_wire(142)) {
         Class::RetainedFloorViolated
-    } else if detail == Some(public::UNIT_ERASED_SINCE_DECISION) {
+    } else if detail == Some(public::Detail::of_wire(137)) {
         Class::Erased
-    } else if detail == Some(public::OUTCOME_UNKNOWN) {
+    } else if detail == Some(public::Detail::of_wire(72)) {
         Class::UnknownOutcome
     } else {
         match kind {

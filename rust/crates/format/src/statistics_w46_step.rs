@@ -51,7 +51,7 @@ pub(super) fn selects_leg(tag: i8, leg: i8) -> bool {
     ensures out as int == total(left, right),
 ))]
 pub(super) fn combined_count(left: i64, right: i64) -> i64 {
-    left.saturating_add(right)
+    if left > i64::MAX - right { i64::MAX } else { left + right }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == summary(physical, extension, bytes)))]

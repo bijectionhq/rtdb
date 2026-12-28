@@ -17,7 +17,7 @@ impl Anomaly {
     pub closed spec fn forwarded(self) -> Option<String> { self.diagnostics.busy_code }
 
     pub closed spec fn keeps_retry_policy(self, before: Self) -> bool {
-        &&& self.diagnostics.retry_after == before.diagnostics.retry_after
+        &&& self.diagnostics.retry_after_spec() == before.diagnostics.retry_after_spec()
         &&& self.diagnostics.prior_use_unknown == before.diagnostics.prior_use_unknown
     }
 
@@ -61,7 +61,7 @@ impl Anomaly {
     /// Retain the diagnostic code received with a Busy kind. It cannot change the kind or its policy.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.kind == self.kind, out.code == self.code, out.message == self.message, out.context == self.context,
-        out.diagnostics.retry_after == self.diagnostics.retry_after,
+        out.diagnostics.retry_after_spec() == self.diagnostics.retry_after_spec(),
         out.keeps_retry_policy(self),
         out.forwarded() == if reading::named_by_producer(self.kind) && code@ != self.code.name@
             && reading::sendable(vstd::utf8::encode_utf8(code@)) {
@@ -71,8 +71,9 @@ impl Anomaly {
         },
     ))]
     pub fn with_busy_code(mut self, code: String) -> Self {
-        let held = self.diagnostics.busy_code.take();
-        self.diagnostics.busy_code = self.kind.kept_name(self.code.name, held, code);
+        let held = self.diagnostics.take_busy_code();
+        let kept = self.kind.kept_name(self.code.name, held, code);
+        self.diagnostics.set_busy_code(kept);
         self
     }
 

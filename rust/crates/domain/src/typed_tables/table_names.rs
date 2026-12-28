@@ -18,6 +18,7 @@ use vstd::{prelude::*, utf8::encode_utf8};
 pub const MAX_NAME_BYTES: usize = 63;
 
 /// The schema of the tables that the database writes for itself.
+#[cfg_attr(verus_keep_ghost, verus::internal(open))]
 pub const OWN: &str = "rtdb";
 
 /// The suffix of the index table that holds the `units` entries of a typed table.

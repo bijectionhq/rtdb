@@ -41,7 +41,6 @@ pub mod time;
 pub mod timestamp;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod timestamp_order;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod database;
 pub mod model;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

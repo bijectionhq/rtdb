@@ -6,7 +6,7 @@ use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T> KeyOf<T> for T {
-    type Cloned = ();
+    type Cloned = bool;
 
     fn with_ref<R, F: FnOnce(&T) -> R>(&self, f: F) -> R { f(self) }
     fn into_stored(self) -> T { self }

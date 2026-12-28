@@ -1,6 +1,7 @@
 //! Evidence from an immutable publication or a conditional register write.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ImmutableSettlement { Won, Conflict, Unsettled }
 
 pub fn settle_immutable(present: bool, matches: bool) -> ImmutableSettlement {
@@ -12,6 +13,7 @@ pub fn settle_immutable(present: bool, matches: bool) -> ImmutableSettlement {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum TaggedSettlement { Landed, Lost, Resend, Superseded }
 
 pub fn settle_tagged_mutation(

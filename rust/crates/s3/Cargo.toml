@@ -15,6 +15,8 @@ verus = [
     "bijection-object-store/verus",
     "bijection-effects/verus",
     "rtdb-blob/verus",
+    "rtdb-identity-records/verus",
+    "rtdb-outbound?/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]

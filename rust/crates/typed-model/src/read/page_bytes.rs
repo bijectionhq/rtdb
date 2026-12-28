@@ -41,7 +41,7 @@ impl PageBytes {
     pub closed spec fn holds_row(self) -> bool { self.holds_row }
 
     /// Whether the page can end with `beside` after what it holds.
-    pub(super) open spec fn has_room(self, beside: Option<u64>) -> bool {
+    pub open spec fn has_room(self, beside: Option<u64>) -> bool {
         beside is Some && self.kept() + beside->0 <= self.cap_of()
     }
 }

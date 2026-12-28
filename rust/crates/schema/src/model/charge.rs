@@ -25,10 +25,10 @@ verus! {
 pub open spec fn prefix_spec(bytes: Seq<u8>) -> int { ordered_spec(bytes).len() as int - 2 }
 
 /// An earlier unit has the bytes of the one at `at`.
-pub(crate) open spec fn repeated(units: Seq<&[u8]>, at: int) -> bool { exists|j: int| 0 <= j < at && (#[trigger] units[j])@ == units[at]@ }
+pub open spec fn repeated(units: Seq<&[u8]>, at: int) -> bool { exists|j: int| 0 <= j < at && (#[trigger] units[j])@ == units[at]@ }
 
 /// The bytes of the first `n` units, each unit once. Those of a set of them.
-pub(crate) open spec fn distinct_len(units: Seq<&[u8]>, n: int) -> nat
+pub open spec fn distinct_len(units: Seq<&[u8]>, n: int) -> nat
     decreases n,
 {
     if n <= 0 { 0 } else { distinct_len(units, n - 1) + if repeated(units, n - 1) { 0 } else { units[n - 1]@.len() } }

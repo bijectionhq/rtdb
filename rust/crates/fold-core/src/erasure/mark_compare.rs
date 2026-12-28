@@ -94,7 +94,11 @@ impl Eq for EraseMark {}
 impl PartialOrd for EraseMark {
     #[inline]
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(mark_order(*self, *other))))]
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        if self.time.0 != other.time.0 { return Some(if self.time.0 < other.time.0 { Ordering::Less } else { Ordering::Greater }); }
+        if self.version != other.version { return Some(if self.version < other.version { Ordering::Less } else { Ordering::Greater }); }
+        Some(if self.ordinal < other.ordinal { Ordering::Less } else if other.ordinal < self.ordinal { Ordering::Greater } else { Ordering::Equal })
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

@@ -172,7 +172,7 @@ impl Reduction {
 }
 
 impl<'a> Reduction<&'a Sample> {
-    pub(crate) fn push_borrowed(&mut self, op: &'a Op) { self.push_with(op, |row| row); }
+    pub fn push_borrowed(&mut self, op: &'a Op) { self.push_with(op, |row| row); }
 }
 
 impl<R> Reduction<R> {
@@ -204,7 +204,7 @@ impl<R> Reduction<R> {
     pub fn masks(&self, at: i64) -> bool { masks::masked(self.begun_by(at), at) }
 
     /// The first run of instants in `lo..=hi` whose committed samples stand.
-    pub(crate) fn next_gap(&self, lo: i64, hi: i64) -> Option<(i64, i64)> {
+    pub fn next_gap(&self, lo: i64, hi: i64) -> Option<(i64, i64)> {
         let mut from = lo;
         while let Start::Displaced(rest) = masks::judge(self.begun_by(from), from, from, hi, false) { from = rest?.0; }
         let next = self.removed.range((Bound::Excluded(from), Bound::Unbounded)).next().map(|(&first, &last)| (first, last));

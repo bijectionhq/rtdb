@@ -96,13 +96,13 @@ pub trait ColumnRules {
 impl ColumnRules for ColumnType {
     /// Whether a non-null `value` has this type, its geometries are valid and its vectors finite: what a write needs.
     fn admits(&self, value: &Value) -> bool {
-        self.fits(value, canonical_geometry, |vector| !matches!(direction(vector), Direction::NotFinite))
+        self.fits(value, &canonical_geometry, &|vector| !matches!(direction(vector), Direction::NotFinite))
     }
 
     /// Whether a non-null `value` that a row holds has this type. A geometry is taken as its bytes, and a vector as its
     /// components: whoever carries a row on does not judge them again, or one that was admitted by an earlier rule would stop
     /// it for good.
-    fn holds(&self, value: &Value) -> bool { self.fits(value, |_| true, |_| true) }
+    fn holds(&self, value: &Value) -> bool { self.fits(value, &|_| true, &|_| true) }
 
     /// Whether an index can order, range and compare this type.
     fn ordered(&self) -> bool {
@@ -124,10 +124,10 @@ impl ColumnRules for ColumnType {
 trait ColumnFit {
     fn admits_decimal(&self, unscaled: i128, scale: u8) -> bool;
     fn fits_scalar(&self, value: &Value) -> bool;
-    fn fits_struct(fields: &[FieldType], values: &BTreeMap<String, Value>, shape: fn(&[u8]) -> bool, numbers: fn(&[F32]) -> bool) -> bool;
-    fn fits_struct_field(field: &FieldType, entry: Option<&Value>, shape: fn(&[u8]) -> bool, numbers: fn(&[F32]) -> bool) -> bool;
-    fn fits_compound(&self, value: &Value, shape: fn(&[u8]) -> bool, numbers: fn(&[F32]) -> bool) -> bool;
-    fn fits(&self, value: &Value, shape: fn(&[u8]) -> bool, numbers: fn(&[F32]) -> bool) -> bool;
+    fn fits_struct<S: Fn(&[u8]) -> bool, N: Fn(&[F32]) -> bool>(fields: &[FieldType], values: &BTreeMap<String, Value>, shape: &S, numbers: &N) -> bool;
+    fn fits_struct_field<S: Fn(&[u8]) -> bool, N: Fn(&[F32]) -> bool>(field: &FieldType, entry: Option<&Value>, shape: &S, numbers: &N) -> bool;
+    fn fits_compound<S: Fn(&[u8]) -> bool, N: Fn(&[F32]) -> bool>(&self, value: &Value, shape: &S, numbers: &N) -> bool;
+    fn fits<S: Fn(&[u8]) -> bool, N: Fn(&[F32]) -> bool>(&self, value: &Value, shape: &S, numbers: &N) -> bool;
     fn valid_struct_fields(fields: &[FieldType]) -> bool;
 }
 
@@ -151,12 +151,12 @@ impl ColumnFit for ColumnType {
         )
     }
 
-    fn fits_struct(fields: &[FieldType], values: &BTreeMap<String, Value>, shape: fn(&[u8]) -> bool, numbers: fn(&[F32]) -> bool) -> bool {
+    fn fits_struct<S: Fn(&[u8]) -> bool, N: Fn(&[F32]) -> bool>(fields: &[FieldType], values: &BTreeMap<String, Value>, shape: &S, numbers: &N) -> bool {
         let all_known = values.keys().all(|key| fields.iter().any(|field| &field.name == key));
         all_known && fields.iter().all(|field| Self::fits_struct_field(field, values.get(&field.name), shape, numbers))
     }
 
-    fn fits_struct_field(field: &FieldType, entry: Option<&Value>, shape: fn(&[u8]) -> bool, numbers: fn(&[F32]) -> bool) -> bool {
+    fn fits_struct_field<S: Fn(&[u8]) -> bool, N: Fn(&[F32]) -> bool>(field: &FieldType, entry: Option<&Value>, shape: &S, numbers: &N) -> bool {
         // Arrow has one missing-member representation. Only omission
         // survives opening a nullable child as the same typed map.
         match entry {
@@ -166,7 +166,7 @@ impl ColumnFit for ColumnType {
         }
     }
 
-    fn fits_compound(&self, value: &Value, shape: fn(&[u8]) -> bool, numbers: fn(&[F32]) -> bool) -> bool {
+    fn fits_compound<S: Fn(&[u8]) -> bool, N: Fn(&[F32]) -> bool>(&self, value: &Value, shape: &S, numbers: &N) -> bool {
         match (self, value) {
             (Self::Vector { dims }, Value::Vector(vector)) => vector.len() == usize::from(*dims) && numbers(vector),
             (Self::List(item), Value::List(items)) => items.iter().all(|v| !v.is_null() && item.fits(v, shape, numbers)),
@@ -175,7 +175,7 @@ impl ColumnFit for ColumnType {
         }
     }
 
-    fn fits(&self, value: &Value, shape: fn(&[u8]) -> bool, numbers: fn(&[F32]) -> bool) -> bool {
+    fn fits<S: Fn(&[u8]) -> bool, N: Fn(&[F32]) -> bool>(&self, value: &Value, shape: &S, numbers: &N) -> bool {
         if self.fits_scalar(value) {
             return true;
         }
@@ -637,7 +637,7 @@ impl TableDef {
         self.validate_column_types()
     }
 
-    fn column_fits(&self, name: &str, admits: fn(&ColumnType) -> bool) -> bool {
+    fn column_fits(&self, name: &str, admits: impl Fn(&ColumnType) -> bool) -> bool {
         self.column(name).is_some_and(|column| admits(&column.ty))
     }
 
@@ -686,16 +686,11 @@ impl TableDef {
         }
     }
 
-    fn column_fits_dyn(&self, name: &str, admits: &dyn Fn(&ColumnType) -> bool) -> bool {
-        self.column(name).is_some_and(|column| admits(&column.ty))
-    }
-
     fn validate_index(&self, index: &IndexDef) -> Result<(), String> {
-        let fits = |column: &String, admits: &dyn Fn(&ColumnType) -> bool| self.column_fits_dyn(column, admits);
         let valid = match &index.kind {
             IndexKind::Ordered { columns } => {
                 !columns.is_empty() && distinct_names(columns)
-                    && columns.iter().all(|column| fits(column, &ColumnType::ordered))
+                    && columns.iter().all(|column| self.column_fits(column, ColumnType::ordered))
             }
             IndexKind::Total { group_by, sums, keeps_erased, on_expire, bound, .. } =>
                 self.validate_total_index(group_by, sums, *keeps_erased, *on_expire, bound)?,

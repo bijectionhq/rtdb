@@ -10,7 +10,7 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = []
+verus = ["bijection-effects/verus", "bijection-object-store/verus", "rtdb-blob/verus", "rtdb-effects/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-buggify.workspace = true

@@ -46,5 +46,13 @@ pub fn row_key_into(prefix: &[u8], id: &[u8], key: &mut Vec<u8>) {
         out is None ==> forall|prefix: Seq<u8>, id: Seq<u8>| key@ == #[trigger] row_key_spec(prefix, id) ==> false,
 ))]
 pub fn split_key(key: &[u8]) -> Option<(Vec<u8>, &[u8])> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::index_key::component_is_its_form(key@);
+        assert forall|prefix: Seq<u8>, id: Seq<u8>| key@ == #[trigger] row_key_spec(prefix, id) implies
+            crate::index_key::component_of(key@) is Some by {
+            crate::index_key::component_read_back(prefix, id);
+        }
+    }
     crate::index_key::split_ordered_component(key)
 }

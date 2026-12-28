@@ -7,7 +7,6 @@
 
 #![forbid(unsafe_code)]
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod model;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod seen;

@@ -107,6 +107,8 @@ pub fn reserved(raw: &[u8]) -> bool {
 ))]
 pub fn is_name(path: &str) -> bool {
     let raw = path.as_bytes();
+    #[cfg(verus_keep_ghost)]
+    proof! { vstd::slice::axiom_spec_len(raw); }
     allowed(raw, true) && !reserved(raw)
 }
 

@@ -86,7 +86,10 @@ def taken_from_git(root: Path, rust: str) -> dict[str, dict[str, Path]]:
 
 def fill_upstream(root: Path, sources: dict[str, dict[str, Path]]) -> tuple[str, str]:
     """Copy the checkout of each source. Returns the lines by which the workspace takes its crates, and their identity."""
-    patches, identity = [], hashlib.sha256()
+    by_url: dict[str, list[str]] = {}
+    identity = hashlib.sha256()
+    copied: list[tuple[str, Path, Path, dict[str, Path]]] = []
+    canonical: dict[str, Path] = {}
     for source, crates in sources.items():
         checkout = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True,
                                                 cwd=next(iter(crates.values())).parent).strip()).resolve()
@@ -95,10 +98,55 @@ def fill_upstream(root: Path, sources: dict[str, dict[str, Path]]) -> tuple[str,
         place = root / UPSTREAM / f"{url.rpartition('/')[2].removesuffix('.git')}-{revision[:12]}"
         place.mkdir(parents=True, exist_ok=True)
         identity.update(source.encode() + b"\0" + fill(checkout, place).encode())
-        patches.append(f'\n[patch."{url}"]\n')
+        copied.append((url, checkout, place, crates))
         for name, manifest in sorted(crates.items()):
             folder = place / manifest.resolve().parent.relative_to(checkout)
-            patches.append(f"{name} = {{ path = {json.dumps(Path(os.path.relpath(folder, root / PLACE)).as_posix())} }}\n")
+            is_vendor = "vendor" in folder.relative_to(place).parts
+            if name not in canonical or (not is_vendor and "vendor" in canonical[name].parts):
+                canonical[name] = folder
+    prod_patches_all = tomllib.loads((root / "Cargo.toml").read_text()).get("patch", {})
+    for url, checkout, place, crates in copied:
+        prod_patches = prod_patches_all.get(url, {})
+        upstream_manifest = place / "Cargo.toml"
+        if upstream_manifest.is_file():
+            utxt = upstream_manifest.read_text()
+            changed = False
+            for pname, pspec in prod_patches.items():
+                if isinstance(pspec, dict) and "path" in pspec:
+                    rel = Path(os.path.relpath(root / PLACE / pspec["path"], place)).as_posix()
+                    utxt2 = re.sub(
+                        rf'^({re.escape(pname)}\s*=\s*\{{[^}}]*path\s*=\s*)"[^"]*"',
+                        lambda m: m.group(1) + json.dumps(rel),
+                        utxt,
+                        flags=re.M,
+                    )
+                    if utxt2 != utxt:
+                        utxt = utxt2
+                        changed = True
+            for pname, target_folder in canonical.items():
+                if target_folder.parent == place or place in target_folder.parents:
+                    continue
+                rel = Path(os.path.relpath(target_folder, place)).as_posix()
+                utxt2 = re.sub(
+                    rf'^({re.escape(pname)}\s*=\s*\{{[^}}]*path\s*=\s*)"vendor/[^"]*"',
+                    lambda m: m.group(1) + json.dumps(rel),
+                    utxt,
+                    flags=re.M,
+                )
+                if utxt2 != utxt:
+                    utxt = utxt2
+                    changed = True
+            if changed:
+                upstream_manifest.write_text(utxt)
+                identity.update(utxt.encode())
+        entries = by_url.setdefault(url, [])
+        for name, manifest in sorted(crates.items()):
+            folder = canonical[name]
+            entries.append(f"{name} = {{ path = {json.dumps(Path(os.path.relpath(folder, root / PLACE)).as_posix())} }}\n")
+    patches = []
+    for url, entries in by_url.items():
+        patches.append(f'\n[patch."{url}"]\n')
+        patches.extend(entries)
     return "".join(patches), identity.hexdigest()
 
 
@@ -123,7 +171,18 @@ def fill(root: Path, place: Path, patches: str = "") -> str:
             continue
         content = source.read_bytes()
         if target.name == "Cargo.toml":
-            content = (with_vstd(content.decode()) + (patches if name == "Cargo.toml" else "")).encode()
+            text = with_vstd(content.decode())
+            if name == "Cargo.toml" and patches:
+                for section in patches.split("\n[patch."):
+                    if not section.strip():
+                        continue
+                    header, _, body = section.partition("\n")
+                    hdr = "[patch." + header
+                    if hdr in text:
+                        text = text.replace(hdr + "\n", hdr + "\n" + body, 1)
+                    else:
+                        text = text + "\n" + hdr + "\n" + body
+            content = text.encode()
             identity.update(name.encode() + b"\0" + content)
         if not target.is_file() or target.is_symlink() or target.read_bytes() != content:
             target.unlink(missing_ok=True)

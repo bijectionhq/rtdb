@@ -96,7 +96,7 @@ impl Ord for Iid {
     },
 ))]
 pub(crate) fn resolve_tie(keys: Ordering, iid: Iid, bound: Option<Iid>, descending: bool) -> Ordering {
-    if keys != Ordering::Equal { return keys; }
+    if !matches!(keys, Ordering::Equal) { return keys; }
     let Some(limit) = bound else { return Ordering::Equal };
     if descending { limit.cmp(&iid) } else { iid.cmp(&limit) }
 }

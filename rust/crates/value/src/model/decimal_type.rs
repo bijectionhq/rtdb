@@ -8,6 +8,7 @@
 use vstd::prelude::*;
 
 /// A Decimal128 coefficient can hold every signed coefficient of this precision.
+#[cfg_attr(verus_keep_ghost, verus::internal(open))]
 pub const MAX_DECIMAL_PRECISION: u8 = 38;
 
 /// A precision and a scale that a decimal column may have: 1 to 38 digits, and no more after the point than there are.
@@ -23,6 +24,7 @@ pub fn decimal_digits(precision: u32, scale: u32) -> Option<(u8, u8)> {
 }
 
 /// One more than the largest number of 38 digits.
+#[cfg_attr(verus_keep_ghost, verus::internal(open))]
 pub const DECIMAL_END: i128 = 100_000_000_000_000_000_000_000_000_000_000_000_000;
 
 /// The scale of a decimal value, if the value fits: at most 38 digits, and at most 38 of them after the point.

@@ -264,16 +264,16 @@ rtdb-trust = { path = "rust/crates/trust" }
 # round of opening a segment waits one more call timeout for a silent keeper. From 6333ac229 up to the commit before
 # 3c0e326f8, restoring the feed index of a keeper can take quadratic time.
 # Later pins also end the match of some source patterns under verification/rtdb/dependencies; VERIFY-DEBT.md lists them.
-logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "78e7ebfb3ccecaae7182bd659f26cb2e37b7ce6a", features = ["host"] }
-bijection-sim-wire = { git = "https://github.com/bijectionhq/datum.git", rev = "1db179582bdca45d96302d00c0cc61fe2abb7084" }
-bijection-outbound = { git = "https://github.com/bijectionhq/datum.git", rev = "1db179582bdca45d96302d00c0cc61fe2abb7084" }
-bijection-object-store = { git = "https://github.com/bijectionhq/datum.git", rev = "1db179582bdca45d96302d00c0cc61fe2abb7084", default-features = false }
-bijection-effects = { git = "https://github.com/bijectionhq/datum.git", rev = "1db179582bdca45d96302d00c0cc61fe2abb7084" }
-logkeeper-local = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "78e7ebfb3ccecaae7182bd659f26cb2e37b7ce6a" }
-logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "78e7ebfb3ccecaae7182bd659f26cb2e37b7ce6a" }
-dst-engine = { git = "https://github.com/bijectionhq/datum.git", rev = "1db179582bdca45d96302d00c0cc61fe2abb7084" }
-fault-sites = { git = "https://github.com/bijectionhq/datum.git", rev = "1db179582bdca45d96302d00c0cc61fe2abb7084" }
-keyhome = { git = "https://github.com/bijectionhq/datum.git", rev = "1db179582bdca45d96302d00c0cc61fe2abb7084", features = ["host"] }
+logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "f6fb1852ce03758749fef414a0309b30a9720ea0", features = ["host"] }
+bijection-sim-wire = { git = "https://github.com/bijectionhq/datum.git", rev = "49654228cb1b93da743b64a4a9d84770b18036a7" }
+bijection-outbound = { git = "https://github.com/bijectionhq/datum.git", rev = "49654228cb1b93da743b64a4a9d84770b18036a7" }
+bijection-object-store = { git = "https://github.com/bijectionhq/datum.git", rev = "49654228cb1b93da743b64a4a9d84770b18036a7", default-features = false }
+bijection-effects = { git = "https://github.com/bijectionhq/datum.git", rev = "49654228cb1b93da743b64a4a9d84770b18036a7" }
+logkeeper-local = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "f6fb1852ce03758749fef414a0309b30a9720ea0" }
+logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "f6fb1852ce03758749fef414a0309b30a9720ea0" }
+dst-engine = { git = "https://github.com/bijectionhq/datum.git", rev = "49654228cb1b93da743b64a4a9d84770b18036a7" }
+fault-sites = { git = "https://github.com/bijectionhq/datum.git", rev = "49654228cb1b93da743b64a4a9d84770b18036a7" }
+keyhome = { git = "https://github.com/bijectionhq/datum.git", rev = "49654228cb1b93da743b64a4a9d84770b18036a7", features = ["host"] }
 rtdb-cell = { path = "rust/crates/cell" }
 rtdb-pool-feed = { path = "rust/crates/pool-feed" }
 rtdb-cell-custody = { path = "rust/crates/cell-custody" }

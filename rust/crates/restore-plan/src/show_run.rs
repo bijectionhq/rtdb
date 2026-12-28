@@ -105,6 +105,7 @@ pub open spec fn whole() -> bool {
 }
 
 /// Whatever comes back has its timer.
+pub uninterp spec fn stages_armed() -> bool;
 
 pub open spec fn answered<E>(ask: Ask, told: Told<E>) -> bool {
     match (ask, told) {

@@ -82,7 +82,7 @@ pub(super) fn checked_micros_up(duration: (u64, u32)) -> Option<u64> {
 ))]
 pub(super) fn arm(ceiling: Timestamp, duration: (u64, u32)) -> Option<Timestamp> {
     let length = checked_micros_up(duration)?;
-    ceiling.0.checked_add_unsigned(length).map(Timestamp)
+    Some(Timestamp(ceiling.0.checked_add_unsigned(length)?))
 }
 
 /// The instant `reserve` before the deadline that is `recorded` after `ceiling`, both in whole microseconds. `None` where
@@ -95,7 +95,7 @@ pub(super) fn arm(ceiling: Timestamp, duration: (u64, u32)) -> Option<Timestamp>
 pub fn arm_less(ceiling: Timestamp, recorded: u64, reserve: u64) -> Option<Timestamp> {
     if recorded < reserve { return None; }
     ceiling.0.checked_add_unsigned(recorded)?;
-    ceiling.0.checked_add_unsigned(recorded - reserve).map(Timestamp)
+    Some(Timestamp(ceiling.0.checked_add_unsigned(recorded - reserve)?))
 }
 
 /// Whether a witnessed upper bound leaves more than `reserve` before the deadline that is `recorded` after `ceiling`.
@@ -125,7 +125,13 @@ pub(super) fn with_rate_margin(
 ) -> Option<Timestamp> {
     let length = checked_micros_up(duration)?;
     let wait = super::wait_us(length, rate)?;
-    ceiling.0.checked_add_unsigned(wait).map(Timestamp)
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let factor = 1_000_000 - rate as int;
+        assert((length as int * 1_000_000 + factor - 1) / factor >= length as int) by (nonlinear_arith)
+            requires length >= 0, 0 < factor <= 1_000_000;
+    }
+    Some(Timestamp(ceiling.0.checked_add_unsigned(wait)?))
 }
 
 /// Whether kept evidence can still be asked for.
@@ -161,7 +167,7 @@ pub(super) fn answering(last: Timestamp, duration: (u64, u32), witnessed: Option
     ensures out == match witnessed_lo { Some(t) => deadline.0 <= t.0, None => false },
 ))]
 pub(super) fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
-    witnessed_lo.is_some_and(|lo| lo.0 >= deadline.0)
+    match witnessed_lo { Some(lo) => lo.0 >= deadline.0, None => false }
 }
 
 /// The holder half of Logkeeper's lease. A use is allowed only at a

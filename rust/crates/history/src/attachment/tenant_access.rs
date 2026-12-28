@@ -2,32 +2,31 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, attachment_access_model))]
 use vstd::prelude::*;
 
 use rtdb_domain::tenant::{KeyGrants, DatabaseAudience};
 use crate::lineage::Audience;
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(tag = "state", rename_all = "snake_case", deny_unknown_fields))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+#[cfg_attr(not(attachment_access_model), derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(not(attachment_access_model), serde(tag = "state", rename_all = "snake_case", deny_unknown_fields))]
 pub enum TenantAccess {
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deserialize_with = "rtdb_storage_encoding::bare_variant::alone"))]
+    #[cfg_attr(not(attachment_access_model), serde(deserialize_with = "rtdb_storage_encoding::bare_variant::alone"))]
     Hidden,
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deserialize_with = "rtdb_storage_encoding::bare_variant::alone"))]
+    #[cfg_attr(not(attachment_access_model), serde(deserialize_with = "rtdb_storage_encoding::bare_variant::alone"))]
     Open,
     Restricted {
         identities: DatabaseAudience,
         /// The birth's explicit Erase and Export extensions for stable assigned keys of `identities`.
-        #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(default, skip_serializing_if = "rtdb_domain::tenant::KeyGrants::is_empty"))]
+        #[cfg_attr(not(attachment_access_model), serde(default, skip_serializing_if = "rtdb_domain::tenant::KeyGrants::is_empty"))]
         ceilings: KeyGrants,
     },
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, attachment_access_model), verus_verify)]
 impl TenantAccess {
     /// The audience a birth with this access signs.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match *self {
+    #[cfg_attr(all(verus_keep_ghost, attachment_access_model), verus_spec(out => ensures match *self {
         TenantAccess::Hidden => out is Closed,
         TenantAccess::Open => out is Open,
         TenantAccess::Restricted { identities, ceilings } =>
@@ -42,7 +41,7 @@ impl TenantAccess {
     }
 
     /// The audience of a birth record, which stores no access when no tenant is served.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures 
+    #[cfg_attr(all(verus_keep_ghost, attachment_access_model), verus_spec(out => ensures 
         access is None || (access matches Some(access) && *access is Hidden) ==> out is Closed,
         access matches Some(access) ==> (*access is Open ==> out is Open),
         access matches Some(access) ==> (*access is Restricted ==> out is Restricted),
@@ -54,7 +53,7 @@ impl TenantAccess {
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (TenantAccess::Restricted { identities, ceilings })))]
+    #[cfg_attr(all(verus_keep_ghost, attachment_access_model), verus_spec(out => ensures out == (TenantAccess::Restricted { identities, ceilings })))]
     pub fn restricted(identities: DatabaseAudience, ceilings: KeyGrants) -> Self {
         Self::Restricted { identities, ceilings }
     }

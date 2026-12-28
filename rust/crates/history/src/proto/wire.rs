@@ -16,7 +16,7 @@ impl<'a> Field<'a> {
         Self::Bytes(b) => out == Ok(b),
         _ => out is Err,
     }))]
-    pub fn bytes(self) -> Result<&'a [u8], &'static str> {
+    pub(crate) fn bytes(self) -> Result<&'a [u8], &'static str> {
         match self { Self::Bytes(b) => Ok(b), _ => Err("Expected a length-delimited field") }
     }
 

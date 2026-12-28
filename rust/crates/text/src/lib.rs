@@ -34,6 +34,7 @@ pub const MAX_TOKEN_BYTES: usize = text_step::TOKEN_BYTES;
 
 /// A language with a Snowball stemmer and a stop word list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Language { Dutch, English, French, German, Italian, Portuguese, Spanish }
 
 impl Language {
@@ -81,6 +82,7 @@ impl Language {
 /// How a search index and the queries against it turn text into tokens.
 /// An analyzer is named in its index definition and in each MATCH and SEARCH_SCORE, and is part of its search files' artefact id.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Analyzer {
     /// Runs of alphanumeric characters, lowercased.
     #[default]

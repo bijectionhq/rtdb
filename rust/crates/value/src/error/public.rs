@@ -18,134 +18,194 @@ use super::kind::{
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 pub struct Detail(u8);
 
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures PROTOCOL_VIOLATION == Detail::of_wire(2)))]
 pub const PROTOCOL_VIOLATION: Detail = Detail(2);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures TRANSACTION_CHARACTERISTICS_FIXED == Detail::of_wire(3)))]
 pub const TRANSACTION_CHARACTERISTICS_FIXED: Detail = Detail(3);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures INPUT_OUT_OF_ORDER == Detail::of_wire(5)))]
 pub const INPUT_OUT_OF_ORDER: Detail = Detail(5);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures INVALID_ENTITY_ID == Detail::of_wire(7)))]
 pub const INVALID_ENTITY_ID: Detail = Detail(7);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures UNINDEXED_TX == Detail::of_wire(8)))]
 pub const UNINDEXED_TX: Detail = Detail(8);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures INVALID_ARG_TEXT == Detail::of_wire(9)))]
 pub const INVALID_ARG_TEXT: Detail = Detail(9);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures INVALID_ARG_BINARY == Detail::of_wire(10)))]
 pub const INVALID_ARG_BINARY: Detail = Detail(10);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures UNKNOWN_BASIS == Detail::of_wire(11)))]
 pub const UNKNOWN_BASIS: Detail = Detail(11);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures TABLE == Detail::of_wire(16)))]
 pub const TABLE: Detail = Detail(16);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures MISSING_OBJECT == Detail::of_wire(17)))]
 pub const MISSING_OBJECT: Detail = Detail(17);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures ASSERT_FAILED == Detail::of_wire(24)))]
 pub const ASSERT_FAILED: Detail = Detail(24);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures PREPARED_QUERY_OUT_OF_DATE == Detail::of_wire(25)))]
 pub const PREPARED_QUERY_OUT_OF_DATE: Detail = Detail(25);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures KEY_CONFLICT == Detail::of_wire(27)))]
 pub const KEY_CONFLICT: Detail = Detail(27);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures SUSPENDED == Detail::of_wire(28)))]
 pub const SUSPENDED: Detail = Detail(28);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures HEAD_MOVED == Detail::of_wire(29)))]
 pub const HEAD_MOVED: Detail = Detail(29);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures BASIS_AHEAD == Detail::of_wire(34)))]
 pub const BASIS_AHEAD: Detail = Detail(34);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures ERASURE_PENDING == Detail::of_wire(35)))]
 pub const ERASURE_PENDING: Detail = Detail(35);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures READ_RESTARTS_EXHAUSTED == Detail::of_wire(40)))]
 pub const READ_RESTARTS_EXHAUSTED: Detail = Detail(40);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures CORRUPT_OBJECT == Detail::of_wire(45)))]
 pub const CORRUPT_OBJECT: Detail = Detail(45);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures INVALID_PREDICATE == Detail::of_wire(51)))]
 pub const INVALID_PREDICATE: Detail = Detail(51);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures PIN_CONFLICT == Detail::of_wire(52)))]
 pub const PIN_CONFLICT: Detail = Detail(52);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures OUT_OF_WINDOW == Detail::of_wire(53)))]
 pub const OUT_OF_WINDOW: Detail = Detail(53);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures CUT_RETIRED == Detail::of_wire(55)))]
 pub const CUT_RETIRED: Detail = Detail(55);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures CUT_UNSEALABLE == Detail::of_wire(56)))]
 pub const CUT_UNSEALABLE: Detail = Detail(56);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures INCOMPLETE_HISTORY == Detail::of_wire(57)))]
 pub const INCOMPLETE_HISTORY: Detail = Detail(57);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures OUT_OF_SCOPE == Detail::of_wire(58)))]
 pub const OUT_OF_SCOPE: Detail = Detail(58);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures WRITER_EPOCH_STALE == Detail::of_wire(61)))]
 pub const WRITER_EPOCH_STALE: Detail = Detail(61);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures QUARANTINED == Detail::of_wire(62)))]
 pub const QUARANTINED: Detail = Detail(62);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures NAME_TAKEN == Detail::of_wire(63)))]
 pub const NAME_TAKEN: Detail = Detail(63);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures KEY_LOST == Detail::of_wire(68)))]
 pub const KEY_LOST: Detail = Detail(68);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures REGRESSED == Detail::of_wire(69)))]
 pub const REGRESSED: Detail = Detail(69);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures OUTCOME_UNKNOWN == Detail::of_wire(72)))]
 pub const OUTCOME_UNKNOWN: Detail = Detail(72);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures NOT_DISPOSED == Detail::of_wire(74)))]
 pub const NOT_DISPOSED: Detail = Detail(74);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures NOT_ENDED == Detail::of_wire(75)))]
 pub const NOT_ENDED: Detail = Detail(75);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures NO_HEAD == Detail::of_wire(76)))]
 pub const NO_HEAD: Detail = Detail(76);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures LEDGER_OVERTAKEN == Detail::of_wire(78)))]
 pub const LEDGER_OVERTAKEN: Detail = Detail(78);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures CLOCK_REFUSED == Detail::of_wire(79)))]
 pub const CLOCK_REFUSED: Detail = Detail(79);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures SUCCESSOR_MOVED == Detail::of_wire(80)))]
 pub const SUCCESSOR_MOVED: Detail = Detail(80);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures LOSS_REFUTED == Detail::of_wire(81)))]
 pub const LOSS_REFUTED: Detail = Detail(81);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures STANDING_STATE == Detail::of_wire(82)))]
 pub const STANDING_STATE: Detail = Detail(82);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures FLUSH_PRESSURE == Detail::of_wire(83)))]
 pub const FLUSH_PRESSURE: Detail = Detail(83);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures LOG_FULL == Detail::of_wire(84)))]
 pub const LOG_FULL: Detail = Detail(84);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures NEED_READS == Detail::of_wire(85)))]
 pub const NEED_READS: Detail = Detail(85);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures UNCERTIFIED_COVERAGE == Detail::of_wire(86)))]
 pub const UNCERTIFIED_COVERAGE: Detail = Detail(86);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures PARK_UNSETTLED == Detail::of_wire(87)))]
 pub const PARK_UNSETTLED: Detail = Detail(87);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures LOG_UNAVAILABLE == Detail::of_wire(88)))]
 pub const LOG_UNAVAILABLE: Detail = Detail(88);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures SEGMENT_EXPIRED == Detail::of_wire(89)))]
 pub const SEGMENT_EXPIRED: Detail = Detail(89);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures PLAIN_COMMITMENT == Detail::of_wire(90)))]
 pub const PLAIN_COMMITMENT: Detail = Detail(90);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures NON_ERASE_RECORD == Detail::of_wire(91)))]
 pub const NON_ERASE_RECORD: Detail = Detail(91);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures DISPOSED_MARK_LOST == Detail::of_wire(92)))]
 pub const DISPOSED_MARK_LOST: Detail = Detail(92);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures ERASURE_INCIDENT == Detail::of_wire(93)))]
 pub const ERASURE_INCIDENT: Detail = Detail(93);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures EXPIRED == Detail::of_wire(96)))]
 pub const EXPIRED: Detail = Detail(96);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures SHARD_LATE == Detail::of_wire(98)))]
 pub const SHARD_LATE: Detail = Detail(98);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures NOT_OWNER == Detail::of_wire(100)))]
 pub const NOT_OWNER: Detail = Detail(100);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures GLOBAL_CHANGED == Detail::of_wire(102)))]
 pub const GLOBAL_CHANGED: Detail = Detail(102);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures POOL_NOT_EMPTY == Detail::of_wire(121)))]
 pub const POOL_NOT_EMPTY: Detail = Detail(121);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures POOL_CLOSED == Detail::of_wire(122)))]
 pub const POOL_CLOSED: Detail = Detail(122);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures GRANT_ROOT_ROTATION_STALE == Detail::of_wire(123)))]
 pub const GRANT_ROOT_ROTATION_STALE: Detail = Detail(123);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures GRANT_ROOT_ROTATION_NOT_AUTHORIZED == Detail::of_wire(124)))]
 pub const GRANT_ROOT_ROTATION_NOT_AUTHORIZED: Detail = Detail(124);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures PROTECTED_ROW_UNREADABLE == Detail::of_wire(125)))]
 pub const PROTECTED_ROW_UNREADABLE: Detail = Detail(125);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures INVALID_READ_WITNESS == Detail::of_wire(126)))]
 pub const INVALID_READ_WITNESS: Detail = Detail(126);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures ERASED_AGGREGATE_FIELD == Detail::of_wire(127)))]
 pub const ERASED_AGGREGATE_FIELD: Detail = Detail(127);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures CAPACITY_EXCEEDED == Detail::of_wire(129)))]
 pub const CAPACITY_EXCEEDED: Detail = Detail(129);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures CONSTRAINT_ABOVE_WRITER == Detail::of_wire(130)))]
 pub const CONSTRAINT_ABOVE_WRITER: Detail = Detail(130);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures GENERATION_ENDED == Detail::of_wire(132)))]
 pub const GENERATION_ENDED: Detail = Detail(132);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures STAGING_EXHAUSTED == Detail::of_wire(134)))]
 pub const STAGING_EXHAUSTED: Detail = Detail(134);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures DUPLICATE == Detail::of_wire(136)))]
 pub const DUPLICATE: Detail = Detail(136);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures UNIT_ERASED_SINCE_DECISION == Detail::of_wire(137)))]
 pub const UNIT_ERASED_SINCE_DECISION: Detail = Detail(137);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures ERASURE_BEHIND == Detail::of_wire(138)))]
 pub const ERASURE_BEHIND: Detail = Detail(138);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures ERASE_STAGING_HELD == Detail::of_wire(139)))]
 pub const ERASE_STAGING_HELD: Detail = Detail(139);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures GENERATION_BELOW_FLOOR == Detail::of_wire(142)))]
 pub const GENERATION_BELOW_FLOOR: Detail = Detail(142);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures SPAN_BUSY == Detail::of_wire(154)))]
 pub const SPAN_BUSY: Detail = Detail(154);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures RESERVATION_DISABLED == Detail::of_wire(156)))]
 pub const RESERVATION_DISABLED: Detail = Detail(156);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures ERASURE_FENCED == Detail::of_wire(157)))]
 pub const ERASURE_FENCED: Detail = Detail(157);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures HOLD_GATED == Detail::of_wire(166)))]
 pub const HOLD_GATED: Detail = Detail(166);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures MEMBER_IPV4 == Detail::of_wire(167)))]
 pub const MEMBER_IPV4: Detail = Detail(167);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures FUSION_IMAGE_CONFLICT == Detail::of_wire(168)))]
 pub const FUSION_IMAGE_CONFLICT: Detail = Detail(168);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures RESERVED_COLUMN == Detail::of_wire(173)))]
 pub const RESERVED_COLUMN: Detail = Detail(173);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures PUBLICATION_WRONG_DATABASE == Detail::of_wire(174)))]
 pub const PUBLICATION_WRONG_DATABASE: Detail = Detail(174);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures RETRY_BIRTH_REBOUND == Detail::of_wire(181)))]
 pub const RETRY_BIRTH_REBOUND: Detail = Detail(181);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures STALE_WORK_BOUND_LOWERED == Detail::of_wire(183)))]
 pub const STALE_WORK_BOUND_LOWERED: Detail = Detail(183);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures FOUNDER_UNDECLARED == Detail::of_wire(184)))]
 pub const FOUNDER_UNDECLARED: Detail = Detail(184);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures FOUNDER_AUTHORITY_INTEGRITY == Detail::of_wire(185)))]
 pub const FOUNDER_AUTHORITY_INTEGRITY: Detail = Detail(185);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures NOT_A_FOUNDER == Detail::of_wire(186)))]
 pub const NOT_A_FOUNDER: Detail = Detail(186);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures NO_STABLE_ACTOR == Detail::of_wire(188)))]
 pub const NO_STABLE_ACTOR: Detail = Detail(188);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures CONFIGURATION_DRIFT == Detail::of_wire(189)))]
 pub const CONFIGURATION_DRIFT: Detail = Detail(189);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures FORK_ID_SPENT == Detail::of_wire(196)))]
 pub const FORK_ID_SPENT: Detail = Detail(196);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures RESTORE_GIVEN_UP == Detail::of_wire(197)))]
 pub const RESTORE_GIVEN_UP: Detail = Detail(197);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures ID_TAKEN == Detail::of_wire(198)))]
 pub const ID_TAKEN: Detail = Detail(198);
-#[cfg_attr(verus_keep_ghost, verus_spec)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures BIRTH_ENDED_UNBORN == Detail::of_wire(199)))]
 pub const BIRTH_ENDED_UNBORN: Detail = Detail(199);
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures NO_BIRTH_POOL == Detail::of_wire(202)))]
 pub const NO_BIRTH_POOL: Detail = Detail(202);
 
 #[cfg(verus_keep_ghost)]
 verus! {
 impl Detail {
     pub closed spec fn wire_number(self) -> u8 { self.0 }
+    pub closed spec fn of_wire(n: u8) -> Detail { Detail(n) }
 }
 }
 

@@ -7,18 +7,17 @@ use vstd::prelude::*;
 
 pub type KeyDigest = [u8; 32];
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize))]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum ConnectionProof {
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
+    #[default]
     Anonymous,
     Keyed(KeyDigest),
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
 impl ConnectionProof {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match self {
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures match self {
         ConnectionProof::Anonymous => out is None,
         ConnectionProof::Keyed(digest) => out == Some(digest),
     }))]

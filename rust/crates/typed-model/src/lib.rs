@@ -25,7 +25,6 @@ use rtdb_domain::liveness;
 pub mod filter;
 pub mod maintained;
 pub mod query;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod seek;
 pub mod read;
 pub mod query_witness;

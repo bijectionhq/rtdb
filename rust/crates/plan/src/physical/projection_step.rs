@@ -90,9 +90,9 @@ pub(super) enum Shape<C, P, F, W, J> {
     },
     ensures
         out is Some <==> children@.len() == match rule {
-            Lowering::Scan(_) | Lowering::Leaf => 0,
-            Lowering::Filter(_) | Lowering::Window(_, _) | Lowering::Unary => 1,
-            Lowering::Join | Lowering::Binary => 2,
+            Lowering::Scan(_) | Lowering::Leaf => 0nat,
+            Lowering::Filter(_) | Lowering::Window(_, _) | Lowering::Unary => 1nat,
+            Lowering::Join | Lowering::Binary => 2nat,
         },
         match (rule, out) {
             (_, None) => true,

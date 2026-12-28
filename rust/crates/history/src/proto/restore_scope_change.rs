@@ -50,13 +50,13 @@ verus! {
 
 pub(super) open spec fn record_code(field: Record) -> int {
     match field {
-        Record::Cap => 1 * 8 + 0,
-        Record::Position => 2 * 8 + 0,
-        Record::At => 3 * 8 + 0,
-        Record::Root => 4 * 8 + 2,
-        Record::Scope => 6 * 8 + 2,
-        Record::PreviousMarker => 7 * 8 + 0,
-        Record::MarkerTime => 8 * 8 + 0,
+        Record::Cap => 1int * 8 + 0,
+        Record::Position => 2int * 8 + 0,
+        Record::At => 3int * 8 + 0,
+        Record::Root => 4int * 8 + 2,
+        Record::Scope => 6int * 8 + 2,
+        Record::PreviousMarker => 7int * 8 + 0,
+        Record::MarkerTime => 8int * 8 + 0,
     }
 }
 
@@ -107,13 +107,13 @@ verus! {
 
 pub(super) open spec fn scope_code(field: Scope) -> int {
     match field {
-        Scope::Database => 1 * 8 + 2,
-        Scope::RetryDigest => 2 * 8 + 2,
-        Scope::Predecessor => 3 * 8 + 0,
-        Scope::Successor => 4 * 8 + 0,
-        Scope::Pool => 5 * 8 + 2,
-        Scope::Cell => 6 * 8 + 2,
-        Scope::CutTime => 7 * 8 + 0,
+        Scope::Database => 1int * 8 + 2,
+        Scope::RetryDigest => 2int * 8 + 2,
+        Scope::Predecessor => 3int * 8 + 0,
+        Scope::Successor => 4int * 8 + 0,
+        Scope::Pool => 5int * 8 + 2,
+        Scope::Cell => 6int * 8 + 2,
+        Scope::CutTime => 7int * 8 + 0,
     }
 }
 
@@ -161,10 +161,10 @@ verus! {
 
 pub(super) open spec fn evidence_code(field: Evidence) -> int {
     match field {
-        Evidence::Genesis => 8 * 8 + 2,
-        Evidence::Exact => 9 * 8 + 2,
-        Evidence::ForkBirth => 10 * 8 + 2,
-        Evidence::DeclaredLoss => 11 * 8 + 2,
+        Evidence::Genesis => 8int * 8 + 2,
+        Evidence::Exact => 9int * 8 + 2,
+        Evidence::ForkBirth => 10int * 8 + 2,
+        Evidence::DeclaredLoss => 11int * 8 + 2,
     }
 }
 
@@ -205,9 +205,9 @@ verus! {
 
 pub(super) open spec fn seal_code(field: Seal) -> int {
     match field {
-        Seal::FrameDigest => 1 * 8 + 2,
-        Seal::Sealed => 2 * 8 + 2,
-        Seal::Frame => 3 * 8 + 2,
+        Seal::FrameDigest => 1int * 8 + 2,
+        Seal::Sealed => 2int * 8 + 2,
+        Seal::Frame => 3int * 8 + 2,
     }
 }
 

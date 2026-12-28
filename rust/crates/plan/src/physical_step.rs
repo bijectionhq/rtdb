@@ -176,11 +176,11 @@ pub enum SchemaDependent<C, E, F, A, N> { Mark(C, E, F), Apply(A, N) }
     },
 ))]
 pub fn schema_step<
-    Rows, Pages, Arrow, ExprRef, FieldRef, PageSize, Scope, ScanRef, Source, Path, Projections, Prefix,
+    Rows, Pages, Arrow, ExprRef, FieldRef, PageSize, Scope, ScanRef, SourceTy, Path, Projections, Prefix,
     Binding, RowLimit, Join, Bound, Evidence, Arguments, Apply, OptionalField, Aggregates, Partition, Order,
     Windows, InputOrder, Set, Id, Endpoint, Dispatch, Args,
 >(op: Operator<
-    Rows, Pages, Arrow, ExprRef, FieldRef, PageSize, Scope, ScanRef, Source, Path, Projections, Prefix,
+    Rows, Pages, Arrow, ExprRef, FieldRef, PageSize, Scope, ScanRef, SourceTy, Path, Projections, Prefix,
     Binding, RowLimit, Join, Bound, Evidence, Arguments, Apply, OptionalField, Aggregates, Partition, Order,
     Windows, InputOrder, Set, Id, Endpoint, Dispatch, Args,
 >) -> SchemaRule<

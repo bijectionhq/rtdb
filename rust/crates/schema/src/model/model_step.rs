@@ -16,6 +16,7 @@ pub const MAX_COLUMNS: usize = 1024;
 /// Maximum declared indexes per typed table (matches `model::MAX_INDEXES`).
 pub const MAX_INDEXES: usize = 64;
 /// Maximum byte length of `_id`, `_key_prefix`, or a row unit (matches `model::MAX_KEY_BYTES`).
+#[cfg_attr(verus_keep_ghost, verus::internal(open))]
 pub const MAX_KEY_BYTES: usize = 1024;
 /// The cap on distinct scope keys per mutation.
 pub const MAX_ROW_UNITS: usize = 64;

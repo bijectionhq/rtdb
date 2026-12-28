@@ -13,7 +13,7 @@ verify = true
 # Deterministic sweeps only: it stands behind the simulation guard of `test-support`, and so turns that on.
 dst-fast-crypto = ["test-support"]
 test-support = ["rtdb-buggify/deterministic"]
-verus = ["rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-scalar.workspace = true

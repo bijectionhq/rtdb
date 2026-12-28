@@ -375,7 +375,7 @@ impl Cut {
 
     /// The panes of the range, empty ones included.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.made(), ensures out == self.panes()))]
-    pub fn count(&self) -> usize {
+    pub(crate) fn count(&self) -> usize {
         match self {
             Self::Even { count, .. } => *count,
             Self::Edges(edges) => edges.len() - 1,

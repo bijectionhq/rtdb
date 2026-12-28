@@ -490,8 +490,8 @@ pub(crate) fn cell_allowed(valid: bool, nullable: bool) -> bool {
     requires (valid || nullable) ==> call_requires(check, ()),
     ensures
         out ==> (valid || nullable) && call_ensures(check, (), Ok::<bool, E>(true)),
-        !out && (valid || nullable) ==> call_ensures(check, (), Ok::<bool, E>(false))
-            || (exists|error: E| #[trigger] call_ensures(check, (), Err::<bool, E>(error))),
+        !out && (valid || nullable) ==> exists|res: Result<bool, E>|
+            #[trigger] call_ensures(check, (), res) && (res == Ok::<bool, E>(false) || res is Err),
 ))]
 pub(super) fn cell_type_step<E, F: FnOnce() -> Result<bool, E>>(valid: bool, nullable: bool, check: F) -> bool {
     if !cell_allowed(valid, nullable) { return false; }

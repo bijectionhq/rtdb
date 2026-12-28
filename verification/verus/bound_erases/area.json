@@ -379,7 +379,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-core/src/erasure/mark_compare.rs",
-          "find": "fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "find": "fn partial_cmp(&self, other: &Self) -> Option<Ordering> {\n        if self.time.0 != other.time.0 { return Some(if self.time.0 < other.time.0 { Ordering::Less } else { Ordering::Greater }); }\n        if self.version != other.version { return Some(if self.version < other.version { Ordering::Less } else { Ordering::Greater }); }\n        Some(if self.ordinal < other.ordinal { Ordering::Less } else if other.ordinal < self.ordinal { Ordering::Greater } else { Ordering::Equal })\n    }",
           "replace": "fn partial_cmp(&self, other: &Self) -> Option<Ordering> { None }"
         }
       ],

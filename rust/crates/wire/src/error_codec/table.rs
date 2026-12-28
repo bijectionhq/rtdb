@@ -31,15 +31,15 @@ pub(super) open spec fn decoded(
     kind: i32, key: i32, receipt: Option<u64>, spent: bool, feature: bool, limit: Option<LimitKind>, overload: Option<Overload>,
 ) -> Decoded {
     match kind {
-        1 => if key == 4 { Decoded::Detail(public::KEY_CONFLICT) }
-            else if spent { Decoded::Detail(public::FORK_ID_SPENT) }
+        1 => if key == 4 { Decoded::Detail(public::Detail::of_wire(27)) }
+            else if spent { Decoded::Detail(public::Detail::of_wire(196)) }
             else { Decoded::Native(Kind::Conflict(ConflictKind::Conflict)) },
-        2 => Decoded::Detail(public::ASSERT_FAILED),
-        3 => Decoded::Detail(public::DUPLICATE),
-        4 => Decoded::Detail(public::CAPACITY_EXCEEDED),
+        2 => Decoded::Detail(public::Detail::of_wire(24)),
+        3 => Decoded::Detail(public::Detail::of_wire(136)),
+        4 => Decoded::Detail(public::Detail::of_wire(129)),
         5 => Decoded::Native(Kind::Forbidden(ForbiddenKind::PermissionDenied)),
         6 => Decoded::Native(Kind::NotFound(NotFoundKind::NotFound)),
-        7 => Decoded::Detail(public::NAME_TAKEN),
+        7 => Decoded::Detail(public::Detail::of_wire(63)),
         8 => if feature { Decoded::Native(Kind::Unsupported(UnsupportedKind::Unsupported)) }
             else { Decoded::Native(Kind::Incorrect(IncorrectKind::Invalid)) },
         9 => Decoded::Native(Kind::Conflict(ConflictKind::RankedContinuationStale)),
@@ -57,9 +57,9 @@ pub(super) open spec fn decoded(
             (1, _) => Decoded::Native(Kind::NotFound(NotFoundKind::KeyExpired)),
             (2, Some(position)) => Decoded::Native(Kind::Conflict(ConflictKind::RetryUnverifiable { position })),
             (3, _) => Decoded::Native(Kind::Conflict(ConflictKind::RetryAnotherPlace)),
-            _ => Decoded::Detail(public::OUTCOME_UNKNOWN),
+            _ => Decoded::Detail(public::Detail::of_wire(72)),
         },
-        _ => Decoded::Detail(public::OUTCOME_UNKNOWN),
+        _ => Decoded::Detail(public::Detail::of_wire(72)),
     }
 }
 }
@@ -400,11 +400,15 @@ pub open spec fn grpc_code_spec(kind: Kind, detail: Option<public::Detail>) -> i
         Kind::Forbidden(ForbiddenKind::AuthenticationFailed | ForbiddenKind::NoMatchingRule) => 16,
         Kind::Forbidden(_) => 7,
         Kind::Conflict(ConflictKind::RetryHistoryLost | ConflictKind::RetryAnotherPlace) => 9,
-        Kind::Conflict(ConflictKind::Conflict) if matches!(detail, Some(public::DUPLICATE | public::CAPACITY_EXCEEDED
-            | public::GENERATION_ENDED | public::GENERATION_BELOW_FLOOR | public::RETRY_BIRTH_REBOUND)) => 9,
+        Kind::Conflict(ConflictKind::Conflict) if detail == Some(public::Detail::of_wire(136))
+            || detail == Some(public::Detail::of_wire(129))
+            || detail == Some(public::Detail::of_wire(132))
+            || detail == Some(public::Detail::of_wire(142))
+            || detail == Some(public::Detail::of_wire(181)) => 9,
         Kind::Conflict(_) => 10,
-        Kind::Busy(BusyKind::Busy) if matches!(detail, Some(public::ERASE_STAGING_HELD | public::ERASURE_FENCED)) => 9,
-        Kind::Busy(BusyKind::Busy) if matches!(detail, Some(public::NO_BIRTH_POOL)) => 14,
+        Kind::Busy(BusyKind::Busy) if detail == Some(public::Detail::of_wire(139))
+            || detail == Some(public::Detail::of_wire(157)) => 9,
+        Kind::Busy(BusyKind::Busy) if detail == Some(public::Detail::of_wire(202)) => 14,
         Kind::Busy(_) => 8,
         Kind::Unavailable(_)
         | Kind::Route(

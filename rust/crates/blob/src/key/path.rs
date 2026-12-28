@@ -5,13 +5,22 @@
 use vstd::{prelude::*, utf8};
 use rtdb_storage_encoding::object::path::{allowed, below, is_name, reserved, starts};
 #[cfg(verus_keep_ghost)]
-use rtdb_storage_encoding::object::path::{acceptable, child, name, normal, private_root};
+pub(super) use rtdb_storage_encoding::object::path::{acceptable, child, name, normal, private_root};
 
 /// Validated relative object key within a provider namespace or disjoint space. Keys are ordered as their texts (`super::order`).
 #[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the text alone.")]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Hash))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Hash))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ObjectKey(String);
+
+impl Clone for ObjectKey {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raw() == self.raw()))]
+    fn clone(&self) -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! { use_type_invariant(self); }
+        Self(self.0.clone())
+    }
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -288,13 +297,13 @@ impl ObjectKey {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(super) open spec fn logical(path: Seq<u8>) -> Result<Option<Seq<u8>>, ()> {
+    pub(crate) open spec fn logical(path: Seq<u8>) -> Result<Option<Seq<u8>>, ()> {
         if private_root(path) { Ok(None) }
         else if normal(path, true) { Ok(Some(path)) }
         else { Err(()) }
     }
 
-    pub(super) open spec fn project(
+    pub(crate) open spec fn project(
         input: Option<&str>, base: Option<&ObjectKey>, requested: Option<&str>,
     ) -> Result<Option<Seq<u8>>, ()> {
         if let Some(text) = input {

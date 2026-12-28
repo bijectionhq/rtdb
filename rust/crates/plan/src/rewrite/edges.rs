@@ -37,23 +37,24 @@ fn unchanged_parents_skip_validation_and_changed_parents_propagate_refusal() {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|s: S, child: T| #[trigger] call_requires(map, (s, child)),
     ensures
-        match inputs {
-            ChildInputs::Leaf => out == Ok::<(S, ChildInputs<U>), E>((state, ChildInputs::Leaf)),
-            ChildInputs::One(child) => match out {
-                Ok((end, ChildInputs::One(value))) => call_ensures(map, (state, child), Ok::<(S, U), E>((end, value))),
-                Err(error) => call_ensures(map, (state, child), Err::<(S, U), E>(error)),
-                _ => false,
-            },
-            ChildInputs::Pair(left, right) => match out {
-                Ok((end, ChildInputs::Pair(a, b))) => exists|mid: S|
-                    #[trigger] call_ensures(map, (state, left), Ok::<(S, U), E>((mid, a)))
-                    && call_ensures(map, (mid, right), Ok::<(S, U), E>((end, b))),
-                Err(error) => call_ensures(map, (state, left), Err::<(S, U), E>(error))
-                    || (exists|mid: S, a: U| #[trigger] call_ensures(map, (state, left), Ok::<(S, U), E>((mid, a)))
-                        && call_ensures(map, (mid, right), Err::<(S, U), E>(error))),
-                _ => false,
-            },
+        inputs is Leaf ==> out == Ok::<(S, ChildInputs<U>), E>((state, ChildInputs::Leaf)),
+        inputs matches ChildInputs::One(child) ==> match out {
+            Ok((end, ChildInputs::One(value))) => call_ensures(map, (state, child), Ok::<(S, U), E>((end, value))),
+            Err(error) => call_ensures(map, (state, child), Err::<(S, U), E>(error)),
+            _ => false,
         },
+        inputs matches ChildInputs::Pair(left, right) ==> out matches Ok((_, ChildInputs::Pair(_, _))) || out is Err,
+        inputs matches ChildInputs::Pair(left, right) ==> out matches Ok((end, ChildInputs::Pair(a, b))) ==>
+            exists|first: Result<(S, U), E>, second: Result<(S, U), E>|
+                first is Ok && first->Ok_0.1 == a && second == Ok::<(S, U), E>((end, b))
+                && #[trigger] call_ensures(map, (state, left), first)
+                && #[trigger] call_ensures(map, (first->Ok_0.0, right), second),
+        inputs matches ChildInputs::Pair(left, right) ==> out matches Err(error) ==>
+            call_ensures(map, (state, left), Err::<(S, U), E>(error))
+            || (exists|first: Result<(S, U), E>, second: Result<(S, U), E>|
+                first is Ok && second == Err::<(S, U), E>(error)
+                && #[trigger] call_ensures(map, (state, left), first)
+                && #[trigger] call_ensures(map, (first->Ok_0.0, right), second)),
 ))]
 pub(super) fn map_inputs_step<S, T, U, E, F: Fn(S, T) -> Result<(S, U), E>>(
     state: S, inputs: ChildInputs<T>, map: F,
