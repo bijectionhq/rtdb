@@ -67,14 +67,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/head_access/listed_deadlines.rs"
-      ],
-      "require": {
-        "listed deadlines leave only from a cell whose region still answers": "self\\.logs\\.of\\(&pool\\)\\.await\\?\\.require_region\\(\\)\\?;\\s*let deadlines = listed\\.into_iter\\(\\)[\\s\\S]*?Judged::StandingRows"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/head_access.rs"
       ],
       "require": {

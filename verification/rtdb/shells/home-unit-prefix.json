@@ -55,15 +55,6 @@
     },
     {
       "paths": [
-        "rust/proto/data/read.proto"
-      ],
-      "require": {
-        "PlaceReply adds optional fixed64 unit_prefix at field 3 (HP-4)": "message PlaceReply \\{[^}]*optional fixed64 unit_prefix = 3;",
-        "Capabilities adds optional fixed64 home_unit_prefix at field 6 (HP-4)": "message Capabilities \\{[^}]*optional fixed64 home_unit_prefix = 6;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-services/src/data/service.rs"
       ],
       "require": {

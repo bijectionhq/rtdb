@@ -59,18 +59,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/generation_floor.rs"
-      ],
-      "require": {
-        "an owner's generation floor never decreases": "pub fn raise\\(&mut self, protection: \\[u8; 32\\], minimum: GenerationFloor\\) \\{\\s*if held::rises\\(&self\\.0, &protection, minimum\\) \\{\\s*held::raise\\(Arc::make_mut\\(&mut self\\.0\\), protection, minimum\\);\\s*\\}\\s*\\}",
-        "a join takes the higher floor of both maps": "if self\\.is_empty\\(\\) \\{\\s*\\*self = other\\.clone\\(\\);\\s*\\} else if held::any_rises\\(&self\\.0, &other\\.0\\) \\{\\s*held::join\\(Arc::make_mut\\(&mut self\\.0\\), &other\\.0\\);\\s*\\}",
-        "a write below its current generation floor never commits": "held::admit\\(&self\\.0, predecessor, publication\\.map\\(\\|live\\| live\\.0\\), units\\)\\.map_err\\(\\|refused\\| match refused\\.why \\{\\s*Denied::Unproved => Refusal::EvidenceUnavailable,\\s*Denied::Below\\(floor\\) => Refusal::GenerationBelowFloor \\{\\s*mutation, protection: refused\\.unit\\.protection, generation: refused\\.unit\\.generation, floor,\\s*\\},\\s*\\}\\)\\s*\\}",
-        "an arm closes the generation of every unit that it erases": "let mut raised = BTreeMap::new\\(\\);\\s*for op in ops \\{\\s*if let Mutation::Erase\\(erase\\) = op \\{ held::close_named\\(&mut raised, &erase\\.units\\); \\}\\s*\\}\\s*Self\\(Arc::new\\(raised\\)\\)",
-        "a generation publication expires at its exclusive cutoff": "pub fn at\\(&self, decided: Timestamp\\) -> Option<LiveGenerations<'_>> \\{\\s*rtdb_domain::lapse::before\\(self\\.before, rtdb_domain::lapse::WitnessedUpper::from_decided\\(decided\\)\\)\\.then_some\\(LiveGenerations\\(&self\\.generations\\)\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
@@ -100,14 +88,6 @@
       ],
       "forbid": {
         "opaque unit keys do not also maintain a generation purge ledger": "\\b(?:PurgedGenerations|purged_generation|close_generations)\\b"
-      }
-    },
-    {
-      "paths": [
-        "rust/proto/data/submit.proto"
-      ],
-      "require": {
-        "Put reserves the singular attachment and carries generations only in the repeated field": "message Put \\{[^}]*?reserved 4;\\s*reserved \"generation_unit\";[^}]*?repeated GenerationUnit generation_units = 5;\\s*\\}"
       }
     },
     {

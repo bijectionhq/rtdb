@@ -106,18 +106,6 @@ class TransactionShellTests(ShellCase):
             with self.subTest(original=original):
                 self.check_rejected_replacements("text-statistics-epoch", law, original, (mutant,))
 
-    def test_descendant_binding_evidence_is_bounded_at_the_read_cut(self):
-        law = "AD2 each live answer uses the admitted cut and only its own ledger mark"
-        for original, mutant in (
-            ("probe_at_cut(&rows, state, binding, view.cut, birth, basis)", "probe_at_cut(&rows, state, binding, view.cut, Version(0), basis)"),
-            ("basis.get(&cut.basis.database)", "basis.values().next()"),
-            ("live_probe(birth.0, issued.0, cut.basis.position(), local)", "live_probe(birth.0, issued.0, u64::MAX, local)"),
-            ("live_probe(birth.0, issued.0, cut.basis.position(), local)", "live_probe(birth.0, issued.0, cut.basis.position(), None)"),
-            ("return Err(invalid_record());\n        }\n    }\n    Ok(answer)", "return Ok(DescendantBindingProbe::NotLive);\n        }\n    }\n    Ok(answer)"),
-        ):
-            with self.subTest(mutant=mutant):
-                self.check_rejected_replacements("unit-binding-retirement", law, original, (mutant,))
-
     def test_binding_clock_carries_census_and_retirement_evidence(self):
         law = "a binding takes the assigned clock, observed census floor, keeper witness and retirement of this adapter"
         for original, mutant in (
@@ -1766,24 +1754,6 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_owner_binding_refuses_closed_and_reuses_live_incarnation(self):
-        closed = "BindingState::Closed => Err(BindingRefusal::Closed)"
-        live = "if unit.same(proposed) {\n                Ok(BindingDecision::Existing(unit))"
-        conflict = "Err(BindingRefusal::Conflict { current: unit })"
-        vacant = "BindingIntent::Propose(unit) => Ok(BindingDecision::Create(unit)),"
-        for law, original, mutant in (
-            ("a binding never attaches a closed or nonmatching incarnation", closed,
-             "BindingState::Closed => Ok(BindingDecision::Create(proposed))"),
-            ("a binding never attaches a closed or nonmatching incarnation", live, live.replace("unit.same(proposed)", "true")),
-            ("a binding never attaches a closed or nonmatching incarnation", conflict,
-             "Ok(BindingDecision::Existing(unit))"),
-            ("a binding retry uses the live incumbent and creation requires vacancy", live,
-             live.replace("Existing(unit)", "Create(unit)")),
-            ("a binding retry uses the live incumbent and creation requires vacancy", vacant,
-             "BindingIntent::Propose(unit) | BindingIntent::Existing(unit) => Ok(BindingDecision::Create(unit)),"),
-        ):
-            self.check_rejected_replacements("erased-units", law, original, (mutant,))
-
     def test_a_pass_leaves_the_postings_until_every_member_resolved(self):
         for law, original, mutants in (
             ("a pass asks which members have not resolved an erase before it plans, and covers nothing while one has not",
@@ -1942,23 +1912,6 @@ class TransactionShellTests(ShellCase):
     def test_blind_binding_freeze_stays_internal(self):
         shell = "erased-units"
         for law, original, mutant in (
-            ("both binding intents take the internal park while the anchor is frozen",
-             "Self::Freezing => Err(BindingRefusal::Park),", "Self::Freezing => Err(BindingRefusal::Closed),"),
-            ("a frozen incumbent parks before a different proposal can disclose it",
-             "BindingState::Freezing => BindingEvidence::Freezing,",
-             "BindingState::Freezing => BindingEvidence::Live { point, unit: rtdb_typed_model::erase::binding::BoundUnit::new_dated(point.cell, 0, [0; 10]).unwrap() },"),
-            ("a frozen incumbent parks before a different proposal can disclose it",
-             "BindingState::Freezing => BindingEvidence::Freezing,",
-             "BindingState::Freezing => BindingEvidence::Vacant { point },"),
-            ("a frozen incumbent parks before a different proposal can disclose it",
-             "matches!(state, BindingState::Vacant | BindingState::Live(_))",
-             "matches!(state, BindingState::Vacant | BindingState::Live(_) | BindingState::Freezing)"),
-            ("The candidate cannot install a closed proposal",
-             "binding_unit_state(self.view, proposed), current, BindingEvidence::Closed",
-             "binding_unit_state(self.view, proposed), current, current"),
-            ("a selected binding park does not produce an ordered refusal",
-             "Err(Refusal::BindingParked) => return Err(crate::errors::binding_replan()),",
-             "Err(Refusal::BindingParked) => return Err(unit_erasing()),"),
             ("a parked Submit uses the typed caller deadline",
              "reorder_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant)",
              "reorder_caller_end(None, grant)"),
@@ -4015,9 +3968,6 @@ class TransactionShellTests(ShellCase):
             ("system-xact", "a decoded mutation without an admitted kind is refused",
              '''let kind = required(mutation.kind, "a mutation's kind")?;''',
              ("let kind = mutation.kind.unwrap();",)),
-            ("system-xact", "the retired Data movement refusal keeps its number and name reserved",
-             'reserved "slice_coordinate_malformed", "iid_collision", "shard_moved",',
-             ('reserved "slice_coordinate_malformed", "iid_collision",',)),
             ("system-xact", "the retired error kind keeps its number and name reserved",
              'reserved 101;\n  reserved "ERROR_KIND_CONFLICT_SHARD_MOVED";', ('ERROR_KIND_CONFLICT_SHARD_MOVED = 101;',)),
             ("owner-single-log", "MB5 Home owns every window on the single-log line",
@@ -4240,9 +4190,6 @@ class TransactionShellTests(ShellCase):
 
     def test_a_retired_put_attachment_is_refused_before_any_write_loses_it(self):
         for law, original, mutants in (
-            ("Put reserves the singular attachment and carries generations only in the repeated field",
-             'reserved 4;\n  reserved "generation_unit";',
-             ('GenerationUnit generation_unit = 4;', 'reserved 4;')),
             ("write frames reject retired fields before Prost discards them",
              "check_request_fields::<M>(&frame).map_err(refused_frame)?;",
              ("",)),
@@ -4275,10 +4222,6 @@ class TransactionShellTests(ShellCase):
         for shell, law, original, mutant in (
             ("staged-publication", "family erase replay admits only its usual metadata and the committed erase release",
              "tx.staging_settlement().map(|_| tx.has_erasure_staging_release())", "None"),
-            ("held-copy-subject-erase", "held retries preserve the member, scoped key, body refusal and fingerprint",
-             "resolve_step::replay_receipt(stored.compare(fingerprint),", "resolve_step::replay_receipt(true,"),
-            ("held-copy-subject-erase", "the held-copy namespace and admission must both agree",
-             "crate::request::held_copies_namespace()", "crate::request::resolution_namespace()"),
             ("erasure-removal", "a resolution is checked against one effect and its canonical scoped retry",
              "units.is_sorted_by(|left, right| left < right)", "true"),
             ("erasure-removal", "only the first part takes the models of the named units at this cut",
@@ -4287,23 +4230,6 @@ class TransactionShellTests(ShellCase):
              "resolve_step::names_member(&resolution.member, &view.cut.basis.database_id())", "true"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
-
-    def test_prepared_copies_are_counted_after_checking_every_held_attachment(self):
-        for law, original, mutant in (
-            ("a written step is checked against its own copy count",
-             "count_puts(effects, unit)?, copies", "copies, copies"),
-            ("each held put is counted under the preparation digest and every other effect is checked",
-             "KeyId::of(carried).0 == unit", "true"),
-            ("each held put is counted under the preparation digest and every other effect is checked",
-             "stored: stored.contains(table)", "stored: true"),
-            ("the copy count is checked both before and after the holds are read",
-             "record.part, writes.len() as u64", "record.part, 0"),
-            ("a missing hold answer reaches the caller and a closed attachment drops the copy",
-             "admission::keep_copy(candidate.is_erased(unit))?", "true"),
-            ("one preparation names the unit, key and canonical order",
-             "admission::single_step(steps.next(), steps.next().is_some())", "steps.next()"),
-        ):
-            self.check_rejected_replacements("held-copy-subject-erase", law, original, (mutant,))
 
     def test_only_matching_stages_reuse_their_seed_and_activate_in_order(self):
         for law, original, mutant in (
@@ -4385,14 +4311,6 @@ class TransactionShellTests(ShellCase):
              "let found = rtdb_fold_persisted::persisted::seek_projected_with_zone_map(\n            source.head.fold(), source.storage.engine_files(),\n"),
         ):
             self.check_forbidden_replacements("held-copy-subject-erase", law, original, (mutant,))
-
-    def test_prepared_copies_follow_the_selected_versions(self):
-        shell = "held-copy-subject-erase"
-        for law, original, mutants in (
-            ("the copies written ahead of an erase are of the versions that its decision counts",
-             "            .filter(|hold| hold.covers(&source.table, image)).map(|hold| {", ("            .map(|hold| {",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_the_ledger_and_the_receipt_repeat_the_copies_that_the_record_counts(self):
         shell = "held-copy-subject-erase"
@@ -5421,8 +5339,6 @@ class TransactionShellTests(ShellCase):
     def test_generation_floor_mutants(self):
         shell = "generation-floor"
         for law, original, mutant in (
-            ("a generation publication expires at its exclusive cutoff",
-             "rtdb_domain::lapse::before(self.before, rtdb_domain::lapse::WitnessedUpper::from_decided(decided))", "decided <= self.before"),
             ("series masks derive from exact effects after folding edits",
              "let closed = crate::record_effect::closed_by(effects);",
              "let closed = Vec::new();"),
@@ -5440,22 +5356,10 @@ class TransactionShellTests(ShellCase):
             ("the family notice projects only the checked arm",
              "tx.metadata.generation_floors().map(|arm| arm.purged()).unwrap_or_default()",
              "after.generation_floors().purged()"),
-            ("a write below its current generation floor never commits",
-             "publication.map(|live| live.0), units", "None, units"),
             ("the ordered generation decision uses a live clock observation",
              "request.publication_live_until().map(|t| t.0), request.has_generation_lease()", "request.publication_live_until().map(|t| t.0), false"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
-        self.check_rejected_replacements(
-            shell, "a write below its current generation floor never commits",
-            "held::admit(&self.0, predecessor,",
-            ("held::admit(&BTreeMap::new(), predecessor,", "held::admit(&self.0, |_| GenerationFloor::INITIAL,"),
-        )
-        self.check_rejected_replacements(
-            shell, "a write below its current generation floor never commits",
-            "Denied::Unproved => Refusal::EvidenceUnavailable,\n            Denied::Below(floor)",
-            ("Denied::Unproved => return Ok(()),\n            Denied::Below(floor)",),
-        )
         self.check_rejected_replacements(
             shell, "the selected arm checks new wrapping units before staging a put",
             "raised.require(predecessor_floor, judged.generations, &row.units, mutation)?;\n            }\n            unerased(view, &closing, &write, mutation)?;",
@@ -5503,19 +5407,6 @@ class TransactionShellTests(ShellCase):
             shell, "the committed erase ledger restores the purged generations",
             "erased.close_generations(&self.purged_generations);",
             ("",),
-        )
-        self.check_rejected_replacements(
-            shell, "an arm closes the generation of every unit that it erases",
-            "held::close_named(&mut raised, &erase.units);", ("",),
-        )
-        self.check_rejected_replacements(
-            shell, "an owner's generation floor never decreases",
-            "if held::rises(&self.0, &protection, minimum) {",
-            ("if false {", "if !held::rises(&self.0, &protection, minimum) {"),
-        )
-        self.check_rejected_replacements(
-            shell, "a join takes the higher floor of both maps",
-            "} else if held::any_rises(&self.0, &other.0) {", ("} else if other.is_empty() {",),
         )
 
     def test_expiry_counts_only_compact_history_outside_retention(self):

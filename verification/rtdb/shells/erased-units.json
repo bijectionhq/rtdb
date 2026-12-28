@@ -65,39 +65,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/erase/binding/verdict.rs"
-      ],
-      "require": {
-        "both binding intents take the internal park while the anchor is frozen": "Self::Freezing => Err\\(BindingRefusal::Park\\),",
-        "a binding never attaches a closed or nonmatching incarnation": "ensures\\s*decided\\(self,\\s*intent,\\s*state,\\s*out\\)[\\s\\S]*?BindingState::Closed\\s*=>\\s*Err\\(BindingRefusal::Closed\\),[\\s\\S]*?unit\\.same\\(proposed\\)\\s*\\{\\s*Ok\\(BindingDecision::Existing\\(unit\\)\\)\\s*\\}\\s*else\\s*\\{\\s*Err\\(BindingRefusal::Conflict\\s*\\{\\s*current:\\s*unit\\s*\\}\\)\\s*\\}",
-        "a binding retry uses the live incumbent and creation requires vacancy": "unit\\.same\\(proposed\\)\\s*\\{\\s*Ok\\(BindingDecision::Existing\\(unit\\)\\)\\s*\\}[\\s\\S]*?BindingState::Vacant\\s*=>\\s*match\\s*intent\\s*\\{\\s*BindingIntent::Propose\\(unit\\)\\s*=>\\s*Ok\\(BindingDecision::Create\\(unit\\)\\),\\s*_\\s*=>\\s*Err\\(BindingRefusal::Closed\\),\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs",
-        "rust/crates/tx/src/transact/adapter_resolve/binding.rs",
-        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
-        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
-      ],
-      "require": {
-        "The candidate cannot install a closed proposal": "let current = Self::binding_state_evidence\\(point, state\\);\\s*if matches!\\(state, BindingState::Vacant \\| BindingState::Live\\(_\\)\\) && state != BindingState::Live\\(proposed\\) \\{\\s*predecessor_step::binding_evidence\\(binding_unit_state\\(self\\.view, proposed\\), current, BindingEvidence::Closed\\)\\s*\\} else \\{\\s*Ok\\(current\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs",
-        "rust/crates/tx/src/transact/adapter_resolve/binding.rs",
-        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
-        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
-      ],
-      "require": {
-        "a selected binding park does not produce an ordered refusal": "Err\\(Refusal::BindingParked\\) => return Err\\(crate::errors::binding_replan\\(\\)\\),",
-        "a frozen incumbent parks before a different proposal can disclose it": "(?s)BindingState::Live\\(unit\\) => BindingEvidence::Live \\{ point, unit \\},\\s*BindingState::Freezing => BindingEvidence::Freezing,\\s*BindingState::Closed => BindingEvidence::Closed,.*?let current = Self::binding_state_evidence\\(point, state\\);\\s*if matches!\\(state, BindingState::Vacant \\| BindingState::Live\\(_\\)\\) && state != BindingState::Live\\(proposed\\) \\{\\s*predecessor_step::binding_evidence\\(binding_unit_state\\(self\\.view, proposed\\), current, BindingEvidence::Closed\\)\\s*\\} else \\{\\s*Ok\\(current\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {

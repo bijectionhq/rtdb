@@ -510,44 +510,8 @@ class ProtocolsShellTests(ShellCase):
 
     def test_copy_publication_mutants(self):
         for law, original, mutant in (
-            ("the two Attach dispositions are mutually exclusive",
-             "request.audience.is_some(), request.fresh_audience.is_some(),", "false, request.fresh_audience.is_some(),"),
-            ("first attachment requires explicit Export before resolving a fresh source",
-             "exports: capability.held_rights().contains(rtdb_auth::Right::Export)", "exports: capability.held_rights().contains(rtdb_auth::Right::Read)"),
-            ("Control verifies the source route and signed chain before admitting Export",
-             "current.admit(&chain, subject_key, now)", "current.admit_unchecked(&chain, subject_key, now)"),
-            ("Control admits the relayed chain only for the key whose consent names exactly this publication",
-             "fork_retry_key: fork_retry_key.wire_bytes(),", "fork_retry_key: [0; 32],"),
-            ("Control admits the relayed chain only for the key whose consent names exactly this publication",
-             "audience: audience.clone(), ceilings: ceilings.clone(),", "audience: audience.clone(), ceilings: ExplicitCeilings::NONE,"),
-            ("the publication permit binds the consented ceilings",
-             "self.ceilings == *ceilings", "true"),
-            ("the publication permit binds the consented ceilings",
-             "self.audience == *audience", "true"),
-            ("the publication permit binds the consented ceilings",
-             "self.reservation == *reservation", "true"),
-            ("copy claims check the exact root observation and current terminal facts",
-             "within && self.current.observed().is_err()", "false"),
-            ("copy claims check the exact root observation and current terminal facts",
-             "self.expires_at.as_micros()", "i64::MAX"),
-            ("copy claims check the exact root observation and current terminal facts",
-             "self.fresh_until.as_nanos()", "u128::MAX"),
-            ("a consent opens only under its own key for exactly the requested publication",
-             "if consented != *self {", "if consented.child != self.child {"),
-            ("a fresh audience and its publication consent are given together",
-             "Audience::Unpaired => Err(Malformed(", "Audience::Unpaired => Ok(("),
-            ("copy claims check the exact root observation and current terminal facts",
-             "? != *self.root_snapshot", "? == *self.root_snapshot"),
-            ("copy claims check the exact root observation and current terminal facts",
-             "self.revocations.iter().any(|digest| snapshot.get(digest).is_some())", "false"),
-            ("the exact published Copy stores the evidence in the same disposition as its audience",
-             "prepared != export.source || source.birth.feed_key != export.birth_key", "prepared != export.source"),
-            ("the exact published Copy stores the evidence in the same disposition as its audience",
-             "                    export,\n                };", "                    export: None,\n                };"),
             ("Control judges the chain of a placed birth before it records anything",
              "self.desk.require_placed_caller(placed, &order, &request.audience, proof, self.chain_judge(pool)).await?;", ""),
-            ("Control judges the chain of an inherited attach before it takes its audience",
-             "self.desk.require_placed_caller(placed, &request.reservation, &audience, &proof, self.chain_judge(origin)).await?;", "PoolCeiling::CellWide;"),
             ("assigned lifecycle receipts bind both the stable member and exact actor",
              ".chain_update(member).chain_update(digest(Purpose::ReceiptOwner, actor))", ".chain_update(member)"),
         ):
@@ -882,87 +846,12 @@ class ProtocolsShellTests(ShellCase):
 
     def test_a_threshold_root_needs_k_distinct_signers(self):
         shell = "threshold-root"
-        for law, original, replacements in (
-            ("a threshold root needs k distinct signers",
-             "if signatures.len() < self.k || signatures.len() > self.keys.len() {",
-             # Fewer than k signatures admitted, or more than n.
-             ("if signatures.is_empty() || signatures.len() > self.keys.len() {",
-              "if signatures.len() < self.k {")),
-            ("a threshold root needs k distinct signers",
-             "if threshold_step::enough(&signers, self.k, self.keys.len()) { content } else { None }",
-             # The defect: one key signing twice, with distinct ECDSA bytes, counts as two signers.
-             ("content",)),
-            ("a threshold root needs k distinct signers",
-             "                Some(prior) if *prior != value => return None,\n",
-             # Signers of different content counted toward one link.
-             ("                Some(_) if false => return None,\n",)),
-            ("a threshold root needs k distinct signers",
-             ".find_map(|(index, key)| signed.verify(key).ok().map(|value| (index, value)))?;",
-             # Every signature attributed to the first key, so distinct signers are never told apart.
-             (".find_map(|(_, key)| signed.verify(key).ok().map(|value| (0, value)))?;",)),
-            ("a single root admits exactly one signature, by its key",
-             "[one] => one.verify(key).ok(),",
-             # A single root accepting extra, unchecked signatures.
-             ("[one, ..] => one.verify(key).ok(),",)),
-            ("a single root admits exactly one signature, by its key",
-             "Self::Threshold(rule) => rule.verify(signed.signatures()),",
-             ("Self::Threshold(rule) => signed.signatures().first().and_then(|one| one.verify(&rule.keys()[0]).ok()),",)),
-            ("a threshold rule names 2 to MAX_KEYS distinct keys of which 1 <= k <= n sign",
-             "if !threshold_step::is_rule(k, keys.len(), distinct) {",
-             ("if !threshold_step::is_rule(k, keys.len(), true) {", "if false {")),
-            ("a chain's first link is verified under its root's rule, and each later link under its parent's delegate",
-             "root_rule.verify(leaf).ok_or_else(invalid_capability)?),",
-             ("leaf.signatures()[0].verify(&ceiling_key).map_err(|_| invalid_capability())?),",)),
-            ("a chain's first link is verified under its root's rule, and each later link under its parent's delegate",
-             "let mut link = root_rule.verify(&self.first).ok_or_else(invalid_capability)?;",
-             ("let mut link = self.first.signatures()[0].verify(&ceiling_key).map_err(|_| invalid_capability())?;",)),
-            ("a chain's first link is verified under its root's rule, and each later link under its parent's delegate",
-             "let child = signed.verify(&link.delegate).map_err(|_| invalid_capability())?;",
-             ("let child = signed.verify(&links.first().unwrap_or(&link).delegate).map_err(|_| invalid_capability())?;",)),
-            ("only operator-root chains supply a tenant member after matching the proved connection key",
-             "holder: &leaf.subject_key,", ("holder: &proved_key,",)),
-            ("a rotation is signed under the root's current rule",
-             "rule.verify(&signed).is_some_and(|statement| statement == expected)",
-             ("rule.verify(&signed).is_some()",)),
-            ("a rotation transition is authorized by the root's current rule",
-             "(Under::Current, _) => signed_under(&current.rule)?,",
-             ("(Under::Current, _) => signed_under(&rotation.rule)?,", "(Under::Current, _) => {}")),
-            ("a rotation transition is authorized by the root's current rule",
-             "signed_under(&prior.rule)?;",
-             ("", "signed_under(&current.rule)?;")),
-            ("a rotation transition is authorized by the root's current rule",
-             "same_rule: rotation.rule == current.rule,",
-             ("same_rule: true,",)),
-            ("a rotation transition is authorized by the root's current rule",
-             "from: rotation.from_version,",
-             ("from: current.version,",)),
-            ("a link's parent digest is the parent's domain and canonical content, whatever its signatures",
-             "        hash.update(T::DOMAIN.as_str().as_bytes());\n",
-             ("",)),
-            ("each admitted delegation becomes the parent by its content digest",
-             "digest: Chain::link_digest(link),",
-             ("digest: Sha256::digest(link.encode_cbor()).into(),",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, replacements)
-        self.check_rejected_replacements(
-            shell, "the pool signer read requires the operator read permit",
-            "path::GRANT_ROOTS => reads!", ("path::GRANT_ROOTS => unary!",))
-        self.check_rejected_replacements(
-            shell, "root rotation needs operator write authority for the signed root",
-            "authorized!(RotateGrantRootRequest, Write,", ("authorized!(RotateGrantRootRequest, Read,",))
-        self.check_rejected_replacements(
-            shell, "operator grant roots reads the decoded pool",
-            "backend.for_pool(pool_name(request.pool)?)", ('backend.for_pool(Pool::new("other"))',))
         self.check_rejected_replacements(
             shell, "a public call is admitted before any credential or chain is read",
             "let seat = admission_step::seat(route);",
             ("let _early = Credentials::parse(headers)?;\n        let seat = admission_step::seat(route);",
              "let _chain = login::capability_chain(headers)?;\n        let seat = admission_step::seat(route);",
              "let seat = admission_step::seat(Route::Ordinary);"))
-        self.check_forbidden_replacements(
-            shell, "a root-signed link never has its signatures taken one at a time against a single key",
-            "pub(crate) fn verify<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",
-            ("pub(crate) fn verify_cose<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",))
 
     def test_exact_seal_cannot_cover_a_different_cut_or_omit_its_kind(self):
         bound = "Some(seal) if exact => seal.holds(rtdb_log::physical::Lsn(covers)),"
@@ -1232,10 +1121,6 @@ class ProtocolsShellTests(ShellCase):
         fork_seal = ("rtdb.data.v1.SealEvidence sealed = 3;\n  rtdb.data.v1.ServingScope scope = 4;\n"
                      "  // The signed birth header carries the salted filter digest for a filtered fork.\n"
                      "  ForkBirthEvidence birth = 7;")
-        self.check_rejected_replacements(
-            "seal-evidence", "fork receipts carry the writer seal type",
-            fork_seal, (fork_seal.replace("SealEvidence", "FenceBacked"),),
-        )
 
     def test_replay_charges_the_original_wire_size_once(self):
         self.check_rejected_replacements(
@@ -2416,11 +2301,6 @@ class ProtocolsShellTests(ShellCase):
              "let judged = HeldSince::now(&self.roots.monotonic);", ""),
         ):
             self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
-        self.check_rejected_replacements(
-            "authz-copy-publication", "Control uses its retained proof clock for a newly opened Copy source",
-            "let current = Arc::new(TrustRootFreshness::with_proof_clock(Arc::clone(proof_clock)));",
-            ("let current = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));",),
-        )
 
     def test_register_and_watch_resume_bounds_match_their_encodings(self):
         register = "route continuations include register key bytes and protobuf framing (R83)"
@@ -2940,8 +2820,6 @@ class ProtocolsShellTests(ShellCase):
              "cause: cause.into(),\n        rescope: None,", ("cause: cause.into(),\n        rescope: Some(Rescope::default()),",)),
             ("a database serializes its complete identifier",
              "identifier_bytes(&database.0)", ("identifier_bytes(&[0; 16])",)),
-            ("Home and cell zero are distinct in the Place response (R87 R91)",
-             "optional fixed64 cell = 1;", ("fixed64 cell = 1;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

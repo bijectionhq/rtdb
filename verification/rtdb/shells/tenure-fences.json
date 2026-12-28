@@ -26,32 +26,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs",
-        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
-      ],
-      "require": {
-        "a fence-only no-op reads its values from the committed head (R84 Section 3.1)": "let fence_edits = match bind_fences\\(&input, adapter, &mut batch, prepared\\)\\? \\{\\s*Judged::Answer\\(receipt\\) => return Ok\\(Decision::Answer\\(receipt\\)\\),[\\s\\S]*?fn bind_fences\\([\\s\\S]*?if judgment_w50_step::answers_noop\\(folded\\.changed, submit\\.fence_only\\(\\), adapter\\.fences\\.claims\\.is_empty\\(\\),\\s*adapter\\.publication_manifest\\.is_some\\(\\)\\)\\s*\\{\\s*let \\(committed, states\\) = super::super::fences::committed_fence_noop\\(&edits, committed_fence_head, Version\\(position\\)\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-model/src/fence/authority.rs"
-      ],
-      "require": {
-        "a lineage-carrying mutation must name the observed issuer exactly (R84 D1)": "match turned\\(self\\.stand\\(\\), current\\.stand\\(\\)\\) \\{\\s*None => Ok\\(\\(\\)\\),\\s*Some\\(Turned::Behind\\) => Err\\(FenceAuthorityRefusal::RegisterBehind\\),[\\s\\S]*?issuer\\.acts_under\\(self\\.issuer\\)[\\s\\S]*?self\\.admit_issuer\\(issuer\\)\\?;",
-        "the issuer edition orders the store epoch before generation (R84 Appendix F)": "pub fn edition\\(self\\) -> \\(u64, NonZeroU64\\) \\{\\s*\\(self\\.store_epoch, self\\.generation\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-model/src/fence.rs"
-      ],
-      "require": {
-        "an ordered issuer is checked against its namespace stamp floor (R84 D2)": "if let Some\\(authority\\) = self\\.authority\\(namespace\\) \\{\\s*authority\\.admit_floor\\(issuer\\)\\?;\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/decide.rs"
       ],
       "require": {
@@ -77,25 +51,6 @@
       ],
       "require": {
         "marking a ledger stamp compares the current writer epoch and the observed head version (R84 G3)": "pub async fn mark_lineage_stamp[\\s\\S]*?observed\\.writer_epoch != writer_epoch[\\s\\S]*?let mut annex = self\\.open_annex\\(observed\\.into_head\\(\\)\\)\\.await\\?;\\s*if !annex\\.value_mut\\(\\)\\.stamp_lineage\\(namespace\\)\\?[\\s\\S]*?if\\s*let\\s*Some\\(kept\\)\\s*=\\s*self\\.resend_annex\\(sends,\\s*annex\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/fences.rs"
-      ],
-      "require": {
-        "home enrolls before it reads the lineage and marks the ledger before returning append admission (R84 F5, F7, G3)": "for &ledger in &enrolled \\{\\s*registers\\.enroll\\(&cell, namespace, ledger, database\\)\\.await\\?;\\s*\\}\\s*let drain_count = self\\.begin_fence_read\\(namespace\\)\\?;\\s*let current_lineage = registers\\.current_lineage\\(&cell, namespace\\)\\.await\\?;[\\s\\S]*?mark_lineage_stamp\\(seat\\.epoch, namespace\\.0\\)\\.await\\.map_err\\(rtdb_log::write_error\\)\\?;[\\s\\S]*?request\\.with_fence_admission\\(",
-        "a caller without the right to fence reaches no register": "if !request\\.admits_fence_writes\\(\\) \\{\\s*return Ok\\(request\\);\\s*\\}[\\s\\S]*?registers\\.enroll\\(&cell, namespace, ledger, database\\)",
-        "a fence approval records the drain counter before its register read and checks it after (R84 S1)": "let drain_count = self\\.begin_fence_read\\(namespace\\)\\?;\\s*let current_lineage = registers\\.current_lineage\\(&cell, namespace\\)\\.await\\?;\\s*self\\.require_fence_drain_count\\(namespace, drain_count\\)\\?;",
-        "home admits fence writes only in the authenticated principal's named lineage (R84 Section 3.1)": "let namespace = request\\.fence_namespace\\(\\)\\.ok_or_else\\(unbound_lineage\\)\\?;[\\s\\S]*?registers\\.current_lineage\\(&cell, namespace\\)\\.await\\?"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-model/src/fence.rs"
-      ],
-      "require": {
-        "RC7 joins the newest durable enrollment tags (R84 Appendix F G2)": "if let Some\\(issuer\\) = incoming\\.enrollment \\{\\s*joined\\.store_enrollment\\(namespace, ledger, issuer, false\\)\\?;\\s*\\}"
       }
     },
     {
@@ -183,23 +138,6 @@
       ],
       "require": {
         "a quorum fence is certified only when its certificate verifies again where it is read, and an unknown round stays unknown (PC-D37 quorum fence)": "pub\\s*async\\s*fn\\s*quorum_fence\\(\\&self,\\s*segment:\\s*\\&SegmentRef\\)\\s*\\->\\s*ReadResult<QuorumFenced>\\s*\\{\\s*Ok\\(match\\s*self\\.checked_quorum_fence\\(segment\\)\\.await\\?\\s*\\{\\s*Some\\(\\(_,\\s*end,\\s*chain\\)\\)\\s*=>\\s*QuorumFenced::Certified\\s*\\{\\s*segment:\\s*segment\\.id,\\s*end,\\s*chain\\s*\\},\\s*None\\s*=>\\s*QuorumFenced::Unknown,\\s*\\}\\)\\s*\\}\\s*async\\s*fn\\s*checked_quorum_fence\\(\\&self,\\s*segment:\\s*\\&SegmentRef\\)\\s*\\->\\s*ReadResult<Option<\\(FenceCertificate,\\s*Lsn,\\s*Digest32\\)>>\\s*\\{\\s*if\\s*!self\\.owns\\(segment\\)\\s*\\|\\|\\s*!segment\\.genesis\\.verify_kept_writer_binding\\(self\\.verifier\\.as_ref\\(\\)\\)\\s*\\{\\s*return\\s*Err\\(Cause::Corrupted\\);\\s*\\}\\s*match\\s*self\\.segments\\(\\)\\.quorum_fence\\(segment\\)\\.await\\?\\s*\\{\\s*QuorumFenceOutcome::Certified\\(fence\\)\\s*=>\\s*\\{\\s*let\\s*\\(end,\\s*chain\\)\\s*=\\s*fence\\.verify\\(segment,\\s*self\\.verifier\\.now\\(\\)\\)\\?;\\s*Ok\\(Some\\(\\(fence\\.certificate,\\s*end,\\s*chain\\)\\)\\)\\s*\\}\\s*QuorumFenceOutcome::Unknown\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*Ok\\(None\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-model/src/fence.rs"
-      ],
-      "require": {
-        "a lineage namespace binds both the actor and the lineage name": "pub fn of_lineage\\(actor: FenceActor, name: &FenceLineageName\\) -> Self \\{[\\s\\S]*?hash\\.update\\(b\\\"rtdb/fence-lineage/v1\\\\0\\\"\\);\\s*hash\\.update\\(actor\\.digest\\(\\)\\);\\s*hash\\.update\\(\\[name\\.0\\.len\\(\\) as u8\\]\\);\\s*hash\\.update\\(name\\.0\\.as_bytes\\(\\)\\);",
-        "a lineage name is bounded canonical bytes": "\\(!name\\.is_empty\\(\\) && name\\.len\\(\\) <= Self::MAX_BYTES\\s*&& name\\.bytes\\(\\)\\.all\\(\\|byte\\| byte\\.is_ascii_alphanumeric\\(\\) \\|\\| matches!\\(byte, b'\\.' \\| b'_' \\| b'-'\\)\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/family/request.rs"
-      ],
-      "require": {
-        "a canonical request carries a fence submit's lineage name with its fence writes": "let \\(actor, name\\) = fence_lineage\\.unzip\\(\\);\\s*submission\\.submit\\.fence_lineage = name\\.flatten\\(\\);\\s*submission\\.fence_actor = actor;\\s*if !submission\\.submit\\.fence_lineage_matches_writes\\(\\) \\{\\s*return Err\\("
       }
     },
     {

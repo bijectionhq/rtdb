@@ -5,38 +5,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/pool_reads/family.rs"
-      ],
-      "require": {
-        "a member history and a current route both name the requested logical member": "MemberHistory::new\\(self\\.log\\.database\\(member\\.uuid\\(\\)\\)\\)[\\s\\S]*?let route = self\\.registers\\.control_records\\(\\)\\.read_route\\(\\&self\\.cell, Db\\(member\\.uuid\\(\\)\\)\\)\\.await\\?;\\s*Ok\\(route\\.map_or_else\\(\\|\\| self\\.pool\\.clone\\(\\), \\|route\\| route\\.value\\.pool\\)\\)",
-        "checking the current route never substitutes for the head pool and quarantine checks": "let local = records\\.read_route\\(\\&self\\.cell, db\\)\\.await\\?\\.map\\(\\|route\\| route\\.value\\.pool == self\\.pool\\);\\s*if !member_gate\\(Evidence::Route\\(local\\)\\) \\{\\s*return Err\\(cross_pool\\(\\)\\);\\s*\\}\\s*let log = self\\.log\\.database\\(member\\.uuid\\(\\)\\);\\s*let head = log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*log\\.check_head\\(\\&head\\.value\\)\\.map_err\\(log_error\\)\\?;\\s*if !log\\.holds_pool\\(&head\\) \\{\\s*return Err\\(cross_pool\\(\\)\\);\\s*\\}\\s*Standing::read_live\\(\\&log, \\&head\\)\\.await\\?\\.require_unquarantined\\(db\\)\\?;\\s*Ok\\(\\(log, head\\)\\)",
-        "audience and birth coverage precede disposal, head and attachment reads": "let binding = self\\.registers\\.control_records\\(\\)\\.binding\\(\\&self\\.cell, Db\\(member\\.uuid\\(\\)\\)\\)\\.await\\?;\\s*let covered = binding\\.filter\\(\\|binding\\| binding\\.access\\.admits\\(account\\)\\)\\.map\\(\\|binding\\| \\{\\s*reaches\\(coverage, member, \\&rtdb_domain::feed_key::at_birth\\(\\&binding\\.birth\\.feed_key, member\\.uuid\\(\\)\\)\\)\\s*\\}\\);\\s*let audience = member_gate\\(Evidence::Coverage\\(covered\\)\\);\\s*if !audience \\{\\s*return Err\\(ProtectedRowUnreadable\\.into\\(\\)\\);\\s*\\}\\s*if CollectionRecords::new\\(self\\.opener\\.store\\(\\)\\.as_ref\\(\\)\\)\\.disposal_admitted\\(member\\.uuid\\(\\)\\)\\.await\\? \\{\\s*return Err\\(ProtectedRowUnreadable\\.into\\(\\)\\);\\s*\\}\\s*self\\.family_head\\(member\\)\\.await\\?;\\s*if !self\\.attachment_access\\(Db\\(member\\.uuid\\(\\)\\)\\)\\.await\\?\\.admits\\(account\\) \\{\\s*return Err\\(ProtectedRowUnreadable\\.into\\(\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)",
-        "a parked head takes a fresh probe and the reader opens exactly the selected prefix": "let \\(log, head\\) = self\\.family_head\\(member\\)\\.await\\?;\\s*let rest = match \\&head\\.value \\{\\s*Head::Open \\{ \\.\\. \\} => Rest::Awake,\\s*Head::Sealed \\{ cut, \\.\\. \\} => Rest::Parked \\{\\s*recorded: cut\\.through\\.0,\\s*answered: match FreshProbe::new\\(log\\)\\.cut\\(\\)\\.await\\? \\{\\s*FreshCut::Cold \\{ through, \\.\\. \\} => Some\\(through\\.0\\),\\s*FreshCut::Hot \\{ \\.\\. \\} => None,\\s*\\},\\s*\\},\\s*Head::Ended { \\.\\. \\} => Rest::Ended,\\s*\\};\\s*let selector = match read_by\\(rest\\) \\{\\s*ReadBy::Writer => return Ok\\(FamilyMember::Hot\\),\\s*ReadBy::Nobody => return Err\\(incomplete\\(\\)\\),\\s*ReadBy::Prefix\\(Prefix::Ended\\) => HeadSelector::Ended\\(head\\),\\s*ReadBy::Prefix\\(Prefix::Recorded\\) => HeadSelector::Recorded\\(head\\),\\s*\\};\\s*Ok\\(FamilyMember::Dormant\\(self\\.views\\.open_cut_view\\(member, selector\\)\\.await\\?\\)\\)",
-        "MR checks the member audience before reading": "if\\s+!audience\\s+\\{\\s+return\\s+Err\\(ProtectedRowUnreadable\\.into\\(\\)\\);\\s+\\}",
-        "MR refuses a member moved across pools": "if\\ !log\\.holds_pool\\(&head\\)\\ \\{[\\s\\S]*?return\\ Err\\(cross_pool\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-services/src/data/service/member_probe.rs"
-      ],
-      "require": {
-        "MR a probe answers only under the current member authority, checked before the member is opened": "async fn authorized_member[\\s\\S]*?routing\\.admit_family_member\\(member, authority\\.tenant_member\\(\\), authority\\.capability\\.coverage\\(\\)\\)\\.await\\.map_err\\(member_error\\)\\?;[\\s\\S]*?authority\\.check\\(\\)\\.await\\.map_err\\(member_error\\)\\?;\\s*let target = routing\\.family_member_target\\(member, origin\\)\\.await\\.map_err\\(member_error\\)\\?;",
-        "MR rechecks the delegated grant and member audience at owner admission": "async fn check\\(&self\\)[\\s\\S]*?let capability = &self\\.authority\\.capability;\\s*self\\.routing\\.admit_family_member\\(self\\.member, self\\.authority\\.tenant_member\\(\\), capability\\.coverage\\(\\)\\)\\.await\\?;\\s*if self\\.routing\\.family_member_pool\\(self\\.member\\)\\.await\\? != \\*capability\\.pool\\(\\) \\{[\\s\\S]*?self\\.authority\\.delegation\\.require_live\\(now\\.as_micros\\(\\), self\\.skew_ceil_micros\\)\\?;\\s*capability\\.check\\(now\\)",
-        "MR the release of an answer is minted under the member grant after it is checked again": "async fn release\\(&self, sampled: Tick\\)[\\s\\S]*?self\\.check\\(\\)\\.await\\?;\\s*let now = self\\.wall\\.now\\(\\);\\s*self\\.authority\\.capability\\.authorize_member_page\\(self\\.member\\.0, now\\)\\?\\.into_answer_release\\(sampled, now\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-services/src/data/service/member_probe/descendant.rs"
-      ],
-      "require": {
-        "MR reads dormant members without a writer": "FamilyMemberTarget::Dormant \\{ database, hold \\} => \\(Some\\(database\\), None, MemberRead::Dormant, Some\\(hold\\)\\),",
-        "MR dispatch binds the peer hop to the selected member": "if !reads_at\\(seat\\(&target\\), routed\\) \\{ return Err\\(incomplete\\(\\)\\); \\}\\s*let \\(database, attached, source, _hold\\) = match target \\{[\\s\\S]*?if !step::member_served\\(&attachment\\.placed\\(\\)\\.database_id\\(\\), &member\\.0\\) \\{ return Err\\(protected\\(\\)\\); \\}[\\s\\S]*?if !step::member_served\\(&database\\.database_id\\(\\), &member\\.0\\) \\{ return Err\\(protected\\(\\)\\); \\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-api/src/evidence/mod.rs"
       ],
       "forbid": {

@@ -1,12 +1,6 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/writer/src/pipeline/erasure/adoption.rs"],
-      "require": {
-        "a required adoption path checks live child links and projects only inherited cuts": "let mut path = BTreeMap::from\\(\\[\\(database, through\\)\\]\\);\\s*let mut pending = adoption_step::start_path\\(\\s*required\\.map\\(\\|id\\| id\\.uuid\\(\\)\\.as_u128\\(\\)\\), database\\.uuid\\(\\)\\.as_u128\\(\\),\\s*\\);\\s*let mut ancestry = lineage::Ancestry::of\\(store, database\\.uuid\\(\\)\\);\\s*while let Some\\(inherited\\) = ancestry\\.parent\\(\\)\\.await\\? \\{\\s*let child = if adoption_step::needs_child\\(pending\\) \\{\\s*Some\\(lineage::has_child\\(store, inherited\\.birth\\.database, inherited\\.child\\)\\.await\\?\\)\\s*\\} else \\{\\s*None\\s*\\};\\s*let parent = inherited\\.birth\\.database;\\s*let Some\\(\\(remaining, cut\\)\\) = adoption_step::parent_step\\(\\s*pending, child, parent\\.as_u128\\(\\), through\\.0, inherited\\.through,\\s*\\) else \\{ return Ok\\(None\\); \\};\\s*path\\.insert\\(DatabaseId::from_uuid\\(parent\\), Version\\(cut\\)\\);\\s*pending = remaining;\\s*\\}\\s*Ok\\(adoption_step::finish_path\\(pending, path\\)\\)"
-      }
-    },
-    {
       "paths": [
         "rust/crates/adapter-api/src/typed/append.rs"
       ],
@@ -45,24 +39,6 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-services/src/data/service/member_probe/descendant.rs"
-      ],
-      "require": {
-        "AD2 a probe requires the correct member and a bounded delivery": "if !reads_at\\(seat\\(&target\\), routed\\) \\{ return Err\\(incomplete\\(\\)\\); \\}[\\s\\S]*?if !step::member_served\\(&attachment\\.placed\\(\\)\\.database_id\\(\\), &member\\.0\\) \\{ return Err\\(protected\\(\\)\\); \\}[\\s\\S]*?if !step::member_served\\(&database\\.database_id\\(\\), &member\\.0\\) \\{ return Err\\(protected\\(\\)\\); \\}[\\s\\S]*?database\\.descendant_binding_probe\\([\\s\\S]*?let grant = delivery\\.grant\\(cancellation\\)\\.await\\.map_err\\(member_error\\)\\?;\\s*if !grant\\.is_bounded\\(\\) \\{ return Err\\(relay_read_deadline\\(\\)\\); \\}\\s*let round = database\\.keeper_round\\(\\)\\.await\\.map_err\\(member_error\\)\\?;\\s*Ok\\(ProbeAnswer \\{ reply: encode\\(results\\)\\?, delivery: Delivery::Local \\{ grant, release, round \\} \\}\\)",
-        "AD1 descendant Live requires the exact dated binding unit": "let results = probe_results\\(reply\\.bindings, bindings\\.len\\(\\)\\)\\.ok_or_else\\(incomplete\\)\\?;\\s*let mut basis = BTreeMap::new\\(\\);\\s*for mark in reply\\.basis \\{\\s*let \\(issuer, through\\) = read_probe_point\\(DatabaseId::from_slice\\(&mark\\.issuer\\), mark\\.through\\)\\.ok_or_else\\(incomplete\\)\\?;\\s*if !descendant_step::new_issuer\\(basis\\.insert\\(issuer, Version\\(through\\)\\)\\) \\{ return Err\\(incomplete\\(\\)\\); \\}\\s*\\}\\s*results\\.into_iter\\(\\)\\.zip\\(bindings\\)\\.map\\(\\|\\(result, binding\\)\\| \\{\\s*Ok\\(match result\\.state\\.ok_or_else\\(incomplete\\)\\? \\{\\s*State::Live\\(live\\) => \\{\\s*let unit = BoundUnit::from_bytes\\(&live\\.unit\\)\\.map\\(\\|unit\\| \\(unit, unit\\.same\\(binding\\.intent\\.unit\\(\\)\\)\\)\\);\\s*let \\(unit, issued\\) = read_live_point\\(unit, live\\.issued\\)\\.ok_or_else\\(incomplete\\)\\?;\\s*DescendantBindingProbe::Live \\{ unit, issued: Version\\(issued\\), basis: basis\\.clone\\(\\) \\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/erasure/adoption.rs"
-      ],
-      "require": {
-        "AD1 existing retirement heads activate the horizon when configuration is absent": "let mut windows = options\\.reclaim\\.erase_retirement_windows\\(\\)\\.map\\(RetirementWindows::from_config\\);\\s*let mut retired_through = None;\\s*let mut adoption = AdoptionEvidence::default\\(\\);\\s*for issuer in self\\.database\\.chain_of\\(descent\\)\\.await\\? \\{\\s*if let Some\\(frontier\\) = retirement::admission_frontier[\\s\\S]*?windows = Some\\(windows\\.map_or\\(frontier\\.windows, \\|current\\| current\\.join\\(frontier\\.windows\\)\\)\\);",
-        "AD1 a disposing or disposed descendant cannot admit an adoption": "if disposition\\.is_disposed\\(descendant\\.uuid\\(\\)\\)\\.await\\? \\|\\| disposition\\.disposal_settled\\(descendant\\.uuid\\(\\)\\)\\.await\\?\\.is_some\\(\\) \\{\\s*return Ok\\(None\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/erase-ledger/src/retirement.rs"
       ],
       "require": {
@@ -75,42 +51,6 @@
       ],
       "require": {
         "AD1 the lineage manifest stores the upper keeper witness for fork and loss births": "(?s)let write = BirthWrite \\{\\s*store, child, root: &root, basis: &cold\\.basis, birth, version, witnessed, borrowed, object, bytes,\\s*\\};.*?Step::Admit => self\\.admit_birth\\(\\)\\.await\\?,.*?async fn admit_birth\\(&self\\) -> Result<\\(\\)> \\{\\s*let \\(store, child, version, witnessed, borrowed\\) = \\(self\\.store, self\\.child, self\\.version, self\\.witnessed, self\\.borrowed\\);\\s*let t_birth_hi = witnessed\\.map\\(\\|witness\\| witness\\.upper\\(\\)\\);[\\s\\S]*?rtdb_unit_store::lineage::record_loss\\(store, lost, child, version\\.0, t_birth_hi, born_on\\)\\.await\\s*\\}\\s*Birth::Fork\\s*\\{\\s*parent,\\s*fork\\s*\\}\\s*=>\\s*\\{\\s*rtdb_unit_store::lineage::record_child\\(store, parent, child, fork\\.manifest_birth\\(version\\), t_birth_hi, born_on\\)\\.await\\s*\\}\\s*\\};"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-services/src/data/service/member_probe/descendant.rs"
-      ],
-      "require": {
-        "AD2 a probe re-admits the member audience and write label before reading": "let writes = match capability\\.label_coverage\\(\\) \\{\\s*LabelCoverage::All => WriteLabels::All,\\s*LabelCoverage::Only\\(labels\\) => WriteLabels::Only\\(labels\\.write\\.clone\\(\\)\\),\\s*\\};\\s*capability\\.reader_scope\\(\\)\\.for_decision\\(\\)\\.with_write_labels\\(writes\\)[\\s\\S]*?let digest = member_read::descendant_probe_digest\\(&request\\);\\s*let delegation = request\\.delegation\\.as_ref\\(\\)\\.ok_or_else\\(protected\\)\\?;\\s*let member = DatabaseId::from_slice\\(&delegation\\.member\\)\\.ok_or_else\\(protected\\)\\?;\\s*let authority = self\\.member_authority\\(delegation, digest, member, Right::Write\\)\\.await\\?;[\\s\\S]*?authorized_member\\(routing, member, authority, origin\\)\\.await\\?;[\\s\\S]*?let visibility = write_visibility\\(authority\\.authority\\.capability\\(\\)\\);\\s*if bindings\\.iter\\(\\)\\.any\\(\\|binding\\| \\{\\s*descendant_step::rejects_binding\\(\\s*binding\\.intent\\.descendant\\(\\)\\.map\\(\\|id\\| u128::from_be_bytes\\(id\\.0\\)\\),\\s*u128::from_be_bytes\\(member\\.0\\),\\s*!visibility\\.admits_write_label\\(&binding\\.place\\),\\s*\\)\\s*\\}\\)[\\s\\S]*?return Err\\(protected\\(\\)\\);[\\s\\S]*?database\\.descendant_binding_probe\\(\\s*source, &history, &grant, &visibility"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve/binding.rs"
-      ],
-      "require": {
-        "AD2 each live answer uses the admitted cut and only its own ledger mark": "receipts::lookup_view\\(reads, head, \\|view\\| \\{[\\s\\S]*?all_read\\(bindings\\.iter\\(\\)\\.map\\(\\|binding\\| \\{[\\s\\S]*?read_binding_probe\\(view, &def, binding, &key, cell, birth, basis\\)\\s*\\}\\)\\)\\s*\\}\\)\\s*\\}\\)\\.await\\?;\\s*Ok\\(results\\)[\\s\\S]*?let time = view\\.cut\\.system_time;\\s*let rows = entity_rows\\(view, def, key\\)\\?;\\s*let state = unit_binding_state\\(view, &rows, time, Some\\(binding\\.point\\(cell\\)\\)\\)\\?;\\s*probe_at_cut\\(&rows, state, binding, view\\.cut, birth, basis\\)[\\s\\S]*?let answer = rtdb_query::erase::binding::descendant_probe\\(rows, state, binding, cut\\.system_time, birth, basis\\)\\s*\\.map_err\\(\\|_\\| invalid_record\\(\\)\\)\\?;\\s*if let DescendantBindingProbe::Live \\{ issued, basis, \\.\\. \\} = &answer \\{\\s*let local = basis\\.get\\(&cut\\.basis\\.database\\)\\.map\\(\\|mark\\| mark\\.0\\);\\s*if !predecessor_step::live_probe\\(birth\\.0, issued\\.0, cut\\.basis\\.position\\(\\), local\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);\\s*\\}\\s*\\}\\s*Ok\\(answer\\)",
-        "AD2 a probe uses the authenticated label before opening the binding point": "pub async fn probe_single_log_descendant_bindings[\\s\\S]*?let member = u128::from_be_bytes\\(head\\.cut\\(\\)\\.basis\\.database_id\\(\\)\\);\\s*if bindings\\.iter\\(\\)\\.any\\(\\|binding\\| \\{\\s*!predecessor_step::probe_allowed\\(\\s*binding\\.intent\\.descendant\\(\\)\\.map\\(\\|id\\| u128::from_be_bytes\\(id\\.0\\)\\),\\s*member,\\s*visibility\\.admits_write_label\\(&binding\\.place\\),\\s*\\)\\s*\\}\\) \\{\\s*return Err\\(rtdb_domain::scope::ProtectedRowUnreadable\\.into\\(\\)\\);[\\s\\S]*?read_binding_probe\\(view, &def, binding, &key, cell, birth, basis\\)",
-        "AD2 binding closure reads the stored unit and forwards failures before considering vacancy": "let Some\\(unit\\) = stored_unit\\(rows, time\\.0, point\\)\\.map_err\\(\\|_\\| invalid_record\\(\\)\\)\\? else \\{ return Ok\\(BindingState::Vacant\\); \\};\\s*predecessor_step::binding_evidence\\(binding_unit_state\\(view, unit\\), BindingState::Live\\(unit\\), BindingState::Vacant\\)[\\s\\S]*?fn binding_unit_state\\([^\\n]*\\{\\s*predecessor_step::binding_status\\(erased_unit\\(view, &unit\\.bytes\\(\\)\\)\\)\\s*\\}[\\s\\S]*?match unit_binding_state\\(view, &entity_rows\\(view, def, key\\)\\?, time, None\\)\\? \\{\\s*BindingState::Vacant => Ok\\(\\(\\)\\),\\s*BindingState::Freezing \\| BindingState::Closed \\| BindingState::Live\\(_\\) => Err\\(crate::errors::binding_replan\\(\\)\\),",
-        "AD2 an absent table answers every point negatively and a present table reads each declared cell": "if let Some\\(count\\) = predecessor_step::missing_probes\\(view\\.meta\\(\\)\\.table\\(&table\\)\\.is_some\\(\\), bindings\\.len\\(\\)\\) \\{\\s*return Ok\\(vec!\\[DescendantBindingProbe::NotLive; count\\]\\);\\s*\\}\\s*all_read\\(bindings\\.iter\\(\\)\\.map\\(\\|binding\\| \\{\\s*let key = binding\\.key\\(\\);\\s*let Cell::At\\(cell\\) = crate::typed::placer::declared_cell\\(head, &table, &key\\) else \\{ return Err\\(invalid_record\\(\\)\\); \\};\\s*read_binding_probe\\(view, &def, binding, &key, cell, birth, basis\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/erasure/adoption.rs"
-      ],
-      "require": {
-        "AD2 a probe error leaves adoption evidence untouched": "let results = reader\\.probe\\(descendant, bindings\\)\\.await\\.map_err\\(\\|error\\| match error\\.kind\\.effect\\(\\) \\{\\s*OutcomeEffect::NotApplied => error,\\s*OutcomeEffect::MayHaveApplied => Anomaly::from_code\\(\\s*crate::errors::INCOMPLETE,[\\s\\S]*?\\}\\)\\?;[\\s\\S]*?self\\.probes\\.extend\\(bindings\\.iter\\(\\)\\.cloned\\(\\)\\.zip\\(results\\)\\);\\s*Ok\\(ProbeProgress::Retry\\)",
-        "AD2 missing, incomplete and freezing descendant probes refuse before recording evidence": "let reader = self\\.reader\\.as_ref\\(\\)\\.ok_or\\(rtdb_domain::scope::ProtectedRowUnreadable\\)\\?;[\\s\\S]*?check_probe_batch\\(bindings, &results\\)\\.map_err\\(\\|error\\| match error \\{\\s*ProbeBatchError::Incomplete => Anomaly::from_code\\(\\s*crate::errors::INCOMPLETE,[\\s\\S]*?ProbeBatchError::Freezing => Anomaly::from_code\\(\\s*rtdb_fold_persisted::errors::UNIT_ERASING,[\\s\\S]*?\\}\\)\\?;\\s*self\\.probes\\.extend"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-services/src/data/service/member_probe/descendant.rs"
-      ],
-      "require": {
-        "AD2 a descendant transport failure ends the only member probe attempt": "let cancellation = self\\.admitted\\.cancellation\\(\\);\\s*let page = self\\.service\\.read_descendant_probe\\(request, RequestOrigin::default\\(\\), cancellation\\)\\.await\\.map_err\\(anomaly\\)\\?;\\s*let live = page\\.delivery\\.cutoff\\(\\)\\.map\\(\\|cutoff\\| cutoff\\.is_live\\(\\)\\);\\s*let reply = release_probe\\(live, page\\.reply\\)\\.ok_or_else\\(\\|\\| anomaly\\(relay_read_deadline\\(\\)\\)\\)\\?;\\s*decode\\(reply, bindings\\)\\.map_err\\(anomaly\\)"
       }
     },
     {

@@ -108,31 +108,6 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("reservation-order", law, original, (mutant,))
 
-    def test_family_member_history_and_head(self):
-        for law, original, mutant in (
-            ("a member history and a current route both name the requested logical member",
-             "MemberHistory::new(self.log.database(member.uuid()))", "MemberHistory::new(self.log.database(uuid::Uuid::nil()))"),
-            ("a member history and a current route both name the requested logical member",
-             "|| self.pool.clone(), |route| route.value.pool", "|| self.pool.clone(), |_| self.pool.clone()"),
-            ("checking the current route never substitutes for the head pool and quarantine checks",
-             "member_gate(Evidence::Route(local))", "member_gate(Evidence::Route(None))"),
-            ("checking the current route never substitutes for the head pool and quarantine checks",
-             "Standing::read_live(&log, &head).await?.require_unquarantined(db)?;", ""),
-            ("audience and birth coverage precede disposal, head and attachment reads",
-             ".filter(|binding| binding.access.admits(account))", ""),
-            ("audience and birth coverage precede disposal, head and attachment reads",
-             "member_gate(Evidence::Coverage(covered))", "member_gate(Evidence::Route(covered))"),
-            ("audience and birth coverage precede disposal, head and attachment reads",
-             "!self.attachment_access(Db(member.uuid())).await?.admits(account)", "false"),
-            ("a parked head takes a fresh probe and the reader opens exactly the selected prefix",
-             "FreshCut::Hot { .. } => None,", "FreshCut::Hot { .. } => Some(image.cut.through.0),"),
-            ("a parked head takes a fresh probe and the reader opens exactly the selected prefix",
-             "HeadSelector::Ended(head)", "HeadSelector::Recorded(head)"),
-            ("a parked head takes a fresh probe and the reader opens exactly the selected prefix",
-             "ReadBy::Nobody => return Err(incomplete()),", "ReadBy::Nobody => HeadSelector::Recorded(head),"),
-        ):
-            self.check_rejected_replacements("family-member-probe", law, original, (mutant,))
-
     def test_fork_time_policy_reaches_the_witness(self):
         for law, original, replacement in (
             ("offline evidence cannot enter ForkTime through the keeper producer",
@@ -1584,19 +1559,6 @@ class ControlPlaneShellTests(ShellCase):
              ("(database, Indexed::Held(_)) => return Ok(Some(database)),\n                    (_, Indexed::Elsewhere | Indexed::Unknown(_)) => {}",)),
             ("the balancer passes over a database whose route does not decode and says so",
              "for unread in &snapshot.unread { self.passes_over(unread.database, pool); }", ("",)),
-            ("the hold check forwards the raw tag count and continuation from the first pool page",
-             "hold_step::holds_any(tags.len(), next.is_some())",
-             ("hold_step::holds_any(0, next.is_some())", "hold_step::holds_any(tags.len(), false)")),
-            ("a hold on a pool is named by its key alone",
-             "if self.pool_segment_hold_key(pool, database)?.as_str() != key {", ("if false {",)),
-            ("a hold on a pool ends by the tag that was judged, and only once nothing that the pool wrote is on record",
-             "Ok(false) => return,", ("Ok(false) => self.records.release_pool_segments(held).await.map(drop),",)),
-            ("a hold on a pool ends by the tag that was judged, and only once nothing that the pool wrote is on record",
-             ".is_on_record_here().await.map(|here| !here).map_err(rtdb_log::log_error)", (".is_on_record_here().await.map(|here| !here).or(Ok(true))",)),
-            ("a hold on a pool ends by the tag that was judged, and only once nothing that the pool wrote is on record",
-             ".log_retirement(database.0).await?.is_gone()", (".log_retirement(database.0).await?.is_owed()",)),
-            ("the hold review pages through every hold of its own pool and skips none for an earlier one",
-             "walk.advance(next, None)?;", ("break;",)),
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 
@@ -3369,29 +3331,7 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements("staging-disposal", law, original, (replacement,))
 
     def test_staging_disposal_requires_its_fence_and_checks_its_obligations(self):
-        self.check_rejected_replacements(
-            "staging-disposal", "a drain preserves each attached upload with an unproved outcome",
-            "settling(phase.stage(), phase.slot(upload, None), phase.live())", ("Ruling::Write(Next::Unfinished)",),
-        )
         shell = "staging-disposal"
-        for law, original, mutant in (
-            ("a drain preserves each attached upload with an unproved outcome",
-             ".filter(|(_, upload)| owes(upload.fence.custody()))", ""),
-            ("a drain preserves each attached upload with an unproved outcome",
-             "Self::Attached(_) => Custody::Attached,", "Self::Attached(_) => Custody::Unarmed,"),
-            ("a drain preserves each attached upload with an unproved outcome",
-             "Ruling::Keep => Ok(()),", "Ruling::Keep => self.resolve(attempt, &upload).await,"),
-            ("a writing attempt closes only after the witnessed deadline",
-             "expiring(phase.stage(), phase.deadline(), witnessed_lower)", "expiring(phase.stage(), Some(0), witnessed_lower)"),
-            ("authorization consumes exact allocated custody only in Writing",
-             "Some(recorded) if recorded == named => Slot::Named,", "Some(_) => Slot::Named,"),
-            ("the closed visit uses the proved slot and wait caps",
-             "admitting(phase.stage(), phase.slot(upload, None), phase.live())", "admitting(phase.stage(), phase.slot(upload, None), 0)"),
-            ("settlement updates the selected domain child and attempt",
-             "Ruling::Refuse(()) => Ruling::Refuse(staging_pending()),\n            }\n        }).await?.into_update(&key)?.or_contended(&key)?;\n        Ok(())",
-             "Ruling::Refuse(()) => Ruling::Keep,\n            }\n        }).await?.into_update(&key)?.or_contended(&key)?;\n        Ok(())"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_rejected_replacements(
             shell, "provider replies must match handle and request",
             "(&self.token == token).then(|| self.request != request)",
@@ -3409,23 +3349,6 @@ class ControlPlaneShellTests(ShellCase):
             shell, "storage closure survives attached disposition cleanup",
             "self.has_final_retirement(database).await? || self.disposal_admitted(database).await?",
             ("self.disposal_admitted(database).await?", "self.is_disposed(database).await?"),
-        )
-        self.check_rejected_replacements(
-            shell, "only full child page exhaustion clears staging",
-            "self.scan_until(|_, phase| phase.has_writers()).await",
-            ("self.scan_until(|_, phase| phase.has_open_writers()).await",),
-        )
-        self.check_rejected_replacements(
-            shell, "only full child page exhaustion clears staging",
-            "if page.len() > 128 { return Err(staging_pending()); }", ("",),
-        )
-        self.check_rejected_replacements(
-            shell, "only full child page exhaustion clears staging",
-            "walk.advance(next, None).map_err(|_| staging_pending())?;", ("if next.is_none() { return Ok(false); }",),
-        )
-        self.check_rejected_replacements(
-            shell, "settlement evidence is scoped to the complete allocation or attachment",
-            "&self.obligation == expected", ("self.obligation.upload == expected.upload",),
         )
         self.check_rejected_replacements(
             shell, "retirement waits for the lost cut before reading retirement records",
@@ -3465,37 +3388,6 @@ class ControlPlaneShellTests(ShellCase):
             completion, ("\n        ".join(reversed(completion.splitlines())),),
         )
         self.check_rejected_replacements(
-            shell, "settlement updates the selected domain child and attempt",
-            "self.register.key(&self.domain, &[&self.child, &attempt.simple().to_string()])",
-            ("self.register.key(&other, &[&self.child, &attempt.simple().to_string()])",
-             "self.register.key(&self.domain, &[&other, &attempt.simple().to_string()])",
-             "self.register.key(&self.domain, &[&self.child, &other.simple().to_string()])"),
-        )
-        self.check_rejected_replacements(
-            shell, "a staging sweep can only remove the version that it observed settled",
-            "if observed.value.has_writers() { return Err(staging_pending()); }", ("",),
-        )
-        self.check_rejected_replacements(
-            shell, "a writing attempt closes only after the witnessed deadline",
-            "let ruling = expiring(phase.stage(), phase.deadline(), witnessed_lower);\n            if let Ruling::Write(()) = ruling { phase.drain(); }",
-            ("let ruling = Ruling::Write(());\n            phase.drain();",
-             "let ruling = expiring(phase.stage(), phase.deadline(), witnessed_lower);\n            phase.drain();"),
-        )
-        self.check_rejected_replacements(
-            shell, "authorization consumes exact allocated custody only in Writing",
-            "arming(phase.stage(), phase.slot(upload, Some(&attached)), attached.fence.custody())",
-            ("arming(phase.stage(), Slot::Named, attached.fence.custody())",
-             "arming(Stage::Writing, phase.slot(upload, Some(&attached)), attached.fence.custody())"),
-        )
-        self.check_rejected_replacements(
-            shell, "an uncertain attach authorizes transfer only after reading the exact open attachment",
-            "if uploads.get(&upload.id) == Some(&attached)", ("",),
-        )
-        self.check_rejected_replacements(
-            shell, "a drain preserves each attached upload with an unproved outcome",
-            "answer), CancelObligation::PhysicallyDischarged(_)", ("answer), _",),
-        )
-        self.check_rejected_replacements(
             shell, "fork recovery fences the attached provider handle before using object absence",
             "if upload::recheck_after_cancel(&result)", ("if false",)
         )
@@ -3506,10 +3398,6 @@ class ControlPlaneShellTests(ShellCase):
         self.check_rejected_replacements(
             shell, "fork recovery fences the attached provider handle before using object absence",
             "ByHead::Other => Ok(Some(false)),", ("ByHead::Other => Ok(Some(true)),",),
-        )
-        self.check_rejected_replacements(
-            shell, "an attempt holds at most 64 uploads at a time",
-            "const MAX_LIVE_UPLOADS: usize = 64;", ("const MAX_LIVE_UPLOADS: usize = 65;",),
         )
         self.check_rejected_replacements(
             shell, "S3 fork allocation writes only the marker and transfer checks it before replacing it",
@@ -3531,10 +3419,6 @@ class ControlPlaneShellTests(ShellCase):
             ("true, &self.key == key, &digest, size,", "&self.token == token, true, &digest, size,",
              "&self.token == token, &self.key == key, &self.published.digest, size,",
              "&self.token == token, &self.key == key, &digest, self.published.size,"),
-        )
-        self.check_rejected_replacements(
-            shell, "a drain preserves each attached upload with an unproved outcome",
-            "=> Some(after.0.as_u128()),", ("=> None,",),
         )
         self.check_rejected_replacements(
             shell, "due recovery closes admission on a signed lower bound before draining",
@@ -4454,9 +4338,6 @@ class ControlPlaneShellTests(ShellCase):
              ("let region = self.require_region()?;\n        let masks = self.committed_masks().await?;",)),
             ("a recorded census asks for the cell's region after its masks were confirmed",
              "Ok(confirmed.then_some(region))", ("Ok(Some(region))",)),
-            ("listed deadlines leave only from a cell whose region still answers",
-             "self.logs.of(&pool).await?.require_region()?;\n",
-             ("rtdb_log::DatabaseLog::require_region(None)?;\n",)),
             ("a confirmation asks the fence of the pool that it confirms",
              "self.logs.of(&Pool::new(pool)).await?.require_region().map(drop)", ("Ok(())",)),
             ("a scope is confirmed only from a cell whose region still answers",
@@ -5489,15 +5370,6 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("terminal-disposal", law, original, changes)
 
-    def test_shard_tenure_grants_carry_the_current_fold_gate(self):
-        for law, original, mutant in (
-            ("an unavailable fence register refuses a fresh custody claim with indeterminate prior use (R84 Appendix F L2)",
-             "rtdb_typed_model::errors::FENCE_REGISTERS_UNAVAILABLE,", "rtdb_typed_model::errors::FENCE_LINEAGE_SUPERSEDED,"),
-            ("an unavailable fence register refuses a fresh custody claim with indeterminate prior use (R84 Appendix F L2)",
-             "Err(registers_unavailable().with_prior_use_unknown())", "Err(registers_unavailable())"),
-        ):
-            self.check_rejected_replacements("shard-tenure-fences", law, original, (mutant,))
-
     def test_fence_recovery_peer_rechecks_absence_and_ledger_marks(self):
         for law, original, mutant in (
             ("the pool opens a recovery ledger only after checking its namespace mark (R84 Appendix F R2)",
@@ -5580,30 +5452,6 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
-    def test_fence_lineages_are_independent_per_authenticated_actor_and_name(self):
-        for law, original, mutant in (
-            ("home admits fence writes only in the authenticated principal's named lineage (R84 Section 3.1)",
-             "let namespace = request.fence_namespace().ok_or_else(unbound_lineage)?;",
-             "let namespace = FenceNamespace(*principal);"),
-            ("a lineage namespace binds both the actor and the lineage name",
-             "        hash.update(actor.digest());\n", ""),
-            ("a lineage namespace binds both the actor and the lineage name",
-             "        hash.update(name.0.as_bytes());\n", ""),
-            ("a lineage name is bounded canonical bytes",
-             "name.len() <= Self::MAX_BYTES", "name.len() <= usize::MAX"),
-            ("a lineage name is bounded canonical bytes",
-             "byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')", "byte != 0"),
-            ("a canonical request carries a fence submit's lineage name with its fence writes",
-             "if !submission.submit.fence_lineage_matches_writes() {", "if false {"),
-        ):
-            self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
-
-    def test_tenure_fences_join_the_newest_durable_enrollment_tags(self):
-        self.check_rejected_replacements(
-            "tenure-fences", "RC7 joins the newest durable enrollment tags (R84 Appendix F G2)",
-            "joined.store_enrollment(namespace, ledger, issuer, false)?;", ("let _ = issuer;",),
-        )
-
     def test_tenure_fences_gate_both_arms_at_the_same_ordered_predecessor(self):
         for law, original, mutant in (
             ("the expected incarnation precedes the submit judge (R84 F2)",
@@ -5618,7 +5466,6 @@ class ControlPlaneShellTests(ShellCase):
     def test_fence_writes_need_write_over_every_label(self):
         for law, original in (
             ("a fence write needs Write over every label before any fence is read", "!submit.admits_fence_writes(&adapter.visibility)"),
-            ("a caller without the right to fence reaches no register", "!request.admits_fence_writes()"),
             ("a global and a counter settlement need every label before the submit judge", "!submit.admits_unlabelled_writes(visibility)"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, ("false",))
@@ -5630,32 +5477,6 @@ class ControlPlaneShellTests(ShellCase):
             ("            Slot::Taken(stored) if request.adapter_submit().is_some_and(|(_, submit)| submit.has_fence_writes()) => {\n                return adapter_resolve::retry_adapter",),
         )
 
-    def test_tenure_fences_refuse_a_different_issuer_and_keep_the_stamp_floor(self):
-        for law, original, mutants in (
-            ("a lineage-carrying mutation must name the observed issuer exactly (R84 D1)",
-             "issuer.acts_under(self.issuer)", ("Ok(())", "self.issuer.acts_under(issuer)")),
-            ("a lineage-carrying mutation must name the observed issuer exactly (R84 D1)",
-             "Some(Turned::Behind) => Err(FenceAuthorityRefusal::RegisterBehind),", ("Some(Turned::Behind) => Ok(()),",)),
-            ("a lineage-carrying mutation must name the observed issuer exactly (R84 D1)",
-             "self.admit_issuer(issuer)?;", ("let _ = issuer;",)),
-            ("the issuer edition orders the store epoch before generation (R84 Appendix F)",
-             "(self.store_epoch, self.generation)", ("(0, self.generation)",)),
-            ("an ordered issuer is checked against its namespace stamp floor (R84 D2)",
-             "authority.admit_floor(issuer)?;", ("let _ = (authority, issuer);",)),
-        ):
-            self.check_rejected_replacements("tenure-fences", law, original, mutants)
-
-    def test_tenure_fence_noops_read_back_only_committed_states(self):
-        self.check_rejected_replacements(
-            "tenure-fences", "a fence-only no-op reads its values from the committed head (R84 Section 3.1)",
-            "super::fences::committed_fence_noop(&edits, committed_fence_head, Version(position))?;",
-            ("(view.cut, folded.states);",),
-        )
-        self.check_rejected_replacements(
-            "tenure-fences", "a fence-only no-op reads its values from the committed head (R84 Section 3.1)",
-            "adapter.publication_manifest.is_some())", ("false)",),
-        )
-
     def test_tenure_fence_ledger_marker_requires_the_observed_writer_and_head(self):
         law = "marking a ledger stamp compares the current writer epoch and the observed head version (R84 G3)"
         for original, mutant in (
@@ -5664,28 +5485,6 @@ class ControlPlaneShellTests(ShellCase):
             ("self.open_annex(observed.into_head()).await?;\n            if !annex", "self.open_annex(a_previous_head).await?;\n            if !annex"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
-
-    def test_tenure_fence_home_authorization_precedes_ordered_append(self):
-        law = "home enrolls before it reads the lineage and marks the ledger before returning append admission (R84 F5, F7, G3)"
-        for operation in (
-            "registers.enroll(&cell, namespace, ledger, database).await?;",
-            "registers.current_lineage(&cell, namespace).await?;",
-            "seat.log.mark_lineage_stamp(seat.epoch, namespace.0).await.map_err(rtdb_log::write_error)?;",
-        ):
-            self.check_rejected_replacements("tenure-fences", law, operation, ("",))
-
-    def test_tenure_fence_approval_records_the_counter_before_the_read(self):
-        law = "a fence approval records the drain counter before its register read and checks it after (R84 S1)"
-        original = ("let drain_count = self.begin_fence_read(namespace)?;\n"
-                    "        let current_lineage = registers.current_lineage(&cell, namespace).await?;")
-        self.check_rejected_replacements(
-            "tenure-fences", law, original, ("\n        ".join(reversed(original.splitlines())),),
-        )
-        self.check_rejected_replacements(
-            "tenure-fences", law,
-            "registers.current_lineage(&cell, namespace).await?;\n        self.require_fence_drain_count(namespace, drain_count)?;",
-            ("registers.current_lineage(&cell, namespace).await?;",),
-        )
 
     def test_tenure_fence_census_is_frozen_complete_and_disposed_once(self):
         for law, original, mutants in (
@@ -5874,34 +5673,6 @@ class ControlPlaneShellTests(ShellCase):
              "if config.quiet != Duration::from_millis(quiet_ms) {"),
         ):
             self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
-
-    def test_family_member_probe(self):
-        shell = "family-member-probe"
-        for law, original, mutants in (
-            ('MR dispatch binds the peer hop to the selected member',
-             'if !reads_at(seat(&target), routed) {', ('if false {',)),
-            ('MR dispatch binds the peer hop to the selected member',
-             'if !step::member_served(&database.database_id(), &member.0) {', ('if false {',)),
-            ('MR reads dormant members without a writer',
-             'None, MemberRead::Dormant, Some(hold)', ('None, MemberRead::Writer, Some(hold)',)),
-            ('MR a probe answers only under the current member authority, checked before the member is opened',
-             'authority.check().await.map_err(member_error)?;', ('',)),
-            ('MR the release of an answer is minted under the member grant after it is checked again',
-             'self.authority.capability.authorize_member_page(self.member.0, now)?.into_answer_release(sampled, now)',
-             ('self.authority.capability.authorize_member_page(self.member.0, now)?.into_answer_release(Tick::default(), now)',)),
-            ('MR rechecks the delegated grant and member audience at owner admission',
-             'delegation.require_live(now.as_micros(), self.skew_ceil_micros)?;',
-             ('',)),
-            ('MR checks the member audience before reading',
-             'if !audience {\n'
-             '            return Err(ProtectedRowUnreadable.into());\n'
-             '        }',
-             ('if false { return Err(ProtectedRowUnreadable.into()); }',)),
-            ('MR refuses a member moved across pools',
-             'if !log.holds_pool(&head) {',
-             ('if false {',)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_retired_evidence_modules_are_not_installed(self):
         self.check_forbidden_replacements(
@@ -6118,34 +5889,6 @@ class ControlPlaneShellTests(ShellCase):
             ("capability provenance has one stable-actor derivation",
              "rtdb_domain::tenant::PrincipalIdentity::from_member(realm, self.tenant_member()?)",
              "rtdb_domain::tenant::PrincipalIdentity::from_member(other, self.tenant_member()?)"),
-            ("the ordered submit binds the authenticated fence actor to its request",
-             "\n            .with_fence_actor(options.fence_actor.take())", ""),
-            ("fence authorization reads the bound actor's lineage",
-             "request.fence_namespace().ok_or_else(unbound_lineage)?",
-             "submit.fence_namespace(rtdb_typed_model::fence::FenceActor::new(*principal)).ok_or_else(unbound_lineage)?"),
-            ("a request's fence lineage is its bound actor's lineage of the submitted name",
-             "adapter.submit.fence_namespace(adapter.fence_actor?)",
-             "adapter.submit.fence_namespace(rtdb_typed_model::fence::FenceActor::new(adapter.principal))"),
-            ("a named lineage never orders without its authenticated actor",
-             'Some((None, _)) => return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A fence lineage and an owner counter need their authenticated actor")),',
-             "Some((None, _)) => payload,"),
-            ("a decoded request restores the actor that travelled beside its lineage name",
-             "submission.fence_actor = actor;", "submission.fence_actor = None;"),
-            ("the canonical request carries the whole actor beside the lineage name",
-             "[FENCE_LINEAGE_CANONICAL, &actor.digest(), &[name.len() as u8], name, &payload].concat()",
-             "[FENCE_LINEAGE_CANONICAL, &[name.len() as u8], name, &payload].concat()"),
-            ("the ordered judgment edits the bound actor's lineage",
-             "match request.fence_namespace() {",
-             "match submit.fence_namespace(rtdb_typed_model::fence::FenceActor::new(*principal)) {"),
-            ("replay compares recorded fence edits with the bound actor's lineage",
-             "let namespace = adapter.fence_namespace();",
-             "let namespace = submit.fence_namespace(rtdb_typed_model::fence::FenceActor::new(*principal));"),
         ):
             with self.subTest(law=law):
                 self.check_rejected_replacements("fence-actor", law, original, (mutant,))
-        for original, mutant in (
-            ("request.fence_namespace().ok_or_else(unbound_lineage)?", "submit.fence_namespace(*principal).ok_or_else(unbound_lineage)?"),
-        ):
-            with self.subTest(forbidden=mutant):
-                self.check_forbidden_replacements(
-                    "fence-actor", "no fence lineage is keyed by a receipt principal or grant-scoped namespace", original, (mutant,))

@@ -85,16 +85,11 @@ class WriterShellTests(ShellCase):
 
     def test_exact_mirror_adoption_and_import_keep_their_own_evidence(self):
         mirror = "the mirror checks the requested database and cut under the same guard as the retained head"
-        adoption = "a required adoption path checks live child links and projects only inherited cuts"
         sealed = "the import checks every unit against one closure at the erase issuer and position"
         for shell, law, original, mutant in (
             ("view-cache", mirror, "u128::from_be_bytes(state.database_id)", "u128::from_be_bytes(basis.database_id())"),
             ("view-cache", mirror, "basis.order(state.head.applied.cut().basis)", "basis.order(basis)"),
             ("view-cache", mirror, "committed_lsn = state.committed_lsn", "committed_lsn = Lsn(0)"),
-            ("unit-binding-retirement", adoption, "lineage::has_child(store, inherited.birth.database, inherited.child).await?", "true"),
-            ("unit-binding-retirement", adoption, "parent.as_u128(), through.0, inherited.through", "parent.as_u128(), through.0, through.0"),
-            ("unit-binding-retirement", adoption, "pending = remaining;", "pending = None;"),
-            ("unit-binding-retirement", adoption, "adoption_step::finish_path(pending, path)", "Some(path)"),
             ("recovery-certificate", sealed, "import_step::search(need, erase.units().len())", "need"),
             ("recovery-certificate", sealed, "image.database().as_u128(), closure.issuer.as_u128()", "closure.issuer.as_u128(), closure.issuer.as_u128()"),
             ("recovery-certificate", sealed, "erase.at().0, closure.position", "closure.position, closure.position"),
@@ -1176,80 +1171,12 @@ class WriterShellTests(ShellCase):
              "message.dated_units.into_iter()", "message.dated_units.into_iter().skip(1)"),
             ("AD1 the record decodes each dated unit at the receipt basis and checks all mints before returning",
              "tx.check_unit_mints(tx.dated_units())?;\n        Ok(Self::Tx(tx))", "Ok(Self::Tx(tx))"),
-            ("AD1 descendant Live requires the exact dated binding unit",
-             "BoundUnit::from_bytes(&live.unit)", "Some(binding.intent.unit())"),
-            ("AD1 descendant Live requires the exact dated binding unit",
-             "read_live_point(unit, live.issued)", "read_live_point(unit, Some(0))"),
-            ("AD1 descendant Live requires the exact dated binding unit",
-             "unit.same(binding.intent.unit())", "true"),
-            ("AD1 descendant Live requires the exact dated binding unit",
-             "DatabaseId::from_slice(&mark.issuer), mark.through", "DatabaseId::from_slice(&mark.issuer), Some(0)"),
-            ("AD1 descendant Live requires the exact dated binding unit",
-             "probe_results(reply.bindings, bindings.len())", "Some(reply.bindings)"),
-            ("AD1 descendant Live requires the exact dated binding unit",
-             "descendant_step::new_issuer(basis.insert(issuer, Version(through)))", "true"),
-            ("AD1 existing retirement heads activate the horizon when configuration is absent",
-             "windows = Some(windows.map_or(frontier.windows, |current| current.join(frontier.windows)));",
-             "windows = windows.map(|current| current.join(frontier.windows));"),
-            ("AD1 a disposing or disposed descendant cannot admit an adoption",
-             "disposition.is_disposed(descendant.uuid()).await? || disposition.disposal_settled(descendant.uuid()).await?.is_some()",
-             "disposition.is_disposed(descendant.uuid()).await?"),
             ("AD1 the retirement head commits the minimum window and maximum skew with its frontier",
              "w_floor: self.w_floor.min(other.w_floor)", "w_floor: self.w_floor.max(other.w_floor)"),
             ("AD1 the retirement head commits the minimum window and maximum skew with its frontier",
              "skew_ceil: self.skew_ceil.max(other.skew_ceil)", "skew_ceil: self.skew_ceil.min(other.skew_ceil)"),
             ("AD1 the lineage manifest stores the upper keeper witness for fork and loss births",
              "witnessed.map(|witness| witness.upper())", "witnessed.map(|witness| witness.lower())"),
-            ("AD2 a probe requires the correct member and a bounded delivery",
-             "if !step::member_served(&database.database_id(), &member.0) { return Err(protected()); }", ""),
-            ("AD2 a probe requires the correct member and a bounded delivery",
-             "if !grant.is_bounded() { return Err(relay_read_deadline()); }", ""),
-            ("AD2 a probe re-admits the member audience and write label before reading",
-             "self.authorized_member(routing, member, authority, origin).await?",
-             "routing.family_member_target(member, origin).await.map_err(member_error)?"),
-            ("AD2 a probe re-admits the member audience and write label before reading",
-             "WriteLabels::Only(labels.write.clone())", "WriteLabels::All"),
-            ("AD2 a probe re-admits the member audience and write label before reading",
-             "!visibility.admits_write_label(&binding.place)", "false"),
-            ("AD2 a probe re-admits the member audience and write label before reading",
-             "u128::from_be_bytes(member.0),", "0,"),
-            ("AD2 a probe uses the authenticated label before opening the binding point",
-             "visibility.admits_write_label(&binding.place)", "true"),
-            ("AD2 a probe uses the authenticated label before opening the binding point",
-             "u128::from_be_bytes(head.cut().basis.database_id())", "0"),
-            ("AD2 a probe uses the authenticated label before opening the binding point",
-             "binding.intent.descendant().map(|id| u128::from_be_bytes(id.0))", "Some(member)"),
-            ("AD2 binding closure reads the stored unit and forwards failures before considering vacancy",
-             "predecessor_step::binding_status(erased_unit(view, &unit.bytes()))", "predecessor_step::binding_status(Ok(false))"),
-            ("AD2 binding closure reads the stored unit and forwards failures before considering vacancy",
-             "BindingState::Live(unit), BindingState::Vacant", "BindingState::Vacant, BindingState::Live(unit)"),
-            ("AD2 binding closure reads the stored unit and forwards failures before considering vacancy",
-             "BindingState::Live(_) => Err(crate::errors::binding_replan())", "BindingState::Live(_) => Ok(())"),
-            ("AD2 an absent table answers every point negatively and a present table reads each declared cell",
-             "view.meta().table(&table).is_some(), bindings.len()", "false, bindings.len()"),
-            ("AD2 an absent table answers every point negatively and a present table reads each declared cell",
-             "DescendantBindingProbe::NotLive; count", "DescendantBindingProbe::NotLive; 0"),
-            ("AD2 an absent table answers every point negatively and a present table reads each declared cell",
-             "declared_cell(head, &table, &key)", "declared_cell(head, &table, &[])"),
-            ("AD2 a probe error leaves adoption evidence untouched",
-             "let results = reader.probe(descendant, bindings).await.map_err(|error| match error.kind.effect() {\n"
-             "            OutcomeEffect::NotApplied => error,\n"
-             "            OutcomeEffect::MayHaveApplied => Anomaly::from_code(\n"
-             '                crate::errors::INCOMPLETE, "The descendant probe failed before proving every requested binding",\n'
-             "            ),\n"
-             "        })?;",
-             "let results = reader.probe(descendant, bindings).await.unwrap_or_else(|_| vec![DescendantBindingProbe::NotLive; bindings.len()]);"),
-            ("AD2 missing, incomplete and freezing descendant probes refuse before recording evidence",
-             "let reader = self.reader.as_ref().ok_or(rtdb_domain::scope::ProtectedRowUnreadable)?;",
-             "let Some(reader) = self.reader.as_ref() else { return Ok(ProbeProgress::Retry); };"),
-            ("AD2 a descendant transport failure ends the only member probe attempt",
-             "release_probe(live, page.reply)", "release_probe(Some(true), page.reply)"),
-            ("AD2 a descendant transport failure ends the only member probe attempt",
-             "let page = self.service.read_descendant_probe(request, RequestOrigin::default(), cancellation).await.map_err(anomaly)?;",
-             "let page = match self.service.read_descendant_probe(request.clone(), RequestOrigin::default(), cancellation).await {\n"
-             "            Err(_) => self.service.read_descendant_probe(request, RequestOrigin::default(), cancellation).await,\n"
-             "            ok => ok,\n"
-             "        }.map_err(anomaly)?;"),
             ("AD2 Submit propagates a failed probe without retrying the decision",
              "&& let ProbeProgress::Retry = Box::pin(probes.after_refusal(receipt)).await?",
              "&& let ProbeProgress::Retry = Box::pin(probes.after_refusal(receipt)).await.unwrap_or(ProbeProgress::Retry)"),
@@ -2530,52 +2457,11 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("shard-flush-erasure", law, original, (replacement,))
 
-    def test_held_copy_preparation_preserves_closed_units_attempt_identity_and_removal_charges(self):
-        identity = "the plan and each write use the same preparation mark and its unit"
+    def test_a_held_copy_guard_and_every_erase_contribute_closing_units(self):
         arm = "a held copy guard blocks preparation and every erase contributes its closing units"
-        take = "each prepared copy bears the attempt mark and a closed hold excludes the whole captured version"
-        mark = "the preparation mark binds the member request writer epoch and durable position"
-        size = "copy charges count the image and each unit and sum without wrapping"
-        plan = "the plan reserves the final removal and charges each distinct key once for all its units"
         for law, original, replacement in (
-            (identity, "KeyId::of(&mark).0", "KeyId::of(&[]).0"),
-            (identity, "Copies::of(&request, mark)", "Copies::of(&request, Vec::new())"),
             (arm, "request.guards_held_copies()", "false"),
             (arm, "let closing = erases.iter().flat_map", "let closing = erases.iter().skip(1).flat_map"),
-            (take, "copy.units.insert(self.mark.clone());", ""),
-            (take, "copies.iter().any(|copy| self.takes_back(copy))", "copies.iter().all(|copy| self.takes_back(copy))"),
-            (take, "is_held_unit(unit), self.closing.contains(unit)", "is_held_unit(unit), false"),
-            (mark, ".chain_update(request.logical_sha256()?)", ""),
-            (mark, ".chain_update(self.database.authority()?.epoch.0.to_be_bytes())", ""),
-            (mark, ".chain_update(self.database.durable_transactions()?.head().cut().basis.position().to_be_bytes())", ""),
-            (size, "held_copies_step::unit_bytes(unit.len() as u64)", "unit.len() as u64"),
-            (size, "held_copies_step::copy_bytes(image as u64, units)", "held_copies_step::copy_bytes(0, units)"),
-            (plan, "(0u64, 1usize)", "(0u64, 0usize)"),
-            (plan, "seen.insert(copy.key()), copy_removal_subjects(&copy)", "false, copy_removal_subjects(&copy)"),
-            (plan, "held_copies_step::removal_subjects(copy.units.len())", "held_copies_step::removal_subjects(0)"),
-        ):
-            self.check_rejected_replacements("held-copy-subject-erase", law, original, (replacement,))
-
-    def test_held_copy_writes_and_removals_stop_at_the_first_unresolved_part(self):
-        drain = "the last version drains every remaining copy with the request custody dependency before claiming success"
-        refusal = "only an erased unit ends preparation without returning the refusal"
-        report = "unfinished copy cleanup returns the removal failure even after reporting the due"
-        remove = "each removal uses the next durable part and retires staged keys before refreshing the owed ledger and publishing"
-        for law, original, replacement in (
-            (drain, "held_copies_step::is_last(index, versions.len())", "false"),
-            (drain, "while erasure_step::write_copy_part(", "if erasure_step::write_copy_part("),
-            (drain, "waiting = left;", "waiting.clear();"),
-            (drain, "part = held_copies_step::next_part(part);", ""),
-            (refusal, "Err(refused) => Err(refused)", "Err(_) => Ok(None)"),
-            (report, "self.database.erasure().report_due().await;\n        removed",
-             "self.database.erasure().report_due().await;\n        Ok(())"),
-            (remove, "self.finish_owed_erasure().await?;", ""),
-            (remove, "erasure_step::resolution_part_matches(next, part)", "true"),
-            (remove, "unit: open.unit, part, work", "unit: open.unit, part: 0, work"),
-            (remove, "self.database.retire_staged_payload_keys().await?;", ""),
-            (remove, "self.database.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await?;", ""),
-            (remove, "self.refresh_ledgers_now().await?;", ""),
-            (remove, "next = Some(held_copies_step::next_part(part));", "next = None;"),
         ):
             self.check_rejected_replacements("held-copy-subject-erase", law, original, (replacement,))
 

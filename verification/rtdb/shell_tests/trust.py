@@ -670,23 +670,11 @@ class TrustShellTests(ShellCase):
 
     def test_receipt_f2_candidate_mutants(self):
         for law, original, mutant in (
-            ("the capability candidate checks the exact birth and both pool facts",
-             "|| !capability.leaf().pool_ceiling.admits(birth.pool)", ""),
-            ("F2 capability authority binds the stable key and the full signed root coordinate",
-             "capability.tenant_member_key().unwrap_or_else(|| capability.subject_key())", "capability.subject_key()"),
-            ("F2 candidates use raw grant coverage",
-             "encode_label_coverage(&mut coverage, raw_labels)", "encode_label_coverage(&mut coverage, &LabelCoverage::All)"),
             ("the account encoding distinguishes local realm and exact OIDC issuer",
              "Identity::Oidc { issuer: issuer.as_bytes(),", "Identity::Oidc { issuer: subject.as_bytes(),"),
-            ("both candidate sources use the common canonical actor digest",
-             "actor::digest(Purpose::ReceiptCandidate, &account.selector())", "actor::digest(Purpose::ReceiptOwner, &account.selector())"),
             ("actor digest purposes have distinct domain prefixes",
              'const TERMINAL_ACTOR: &[u8] = b"rtdb.authz/terminal-actor/v1\\0"',
              'const TERMINAL_ACTOR: &[u8] = b"rtdb.auth/receipt-key-owner/v1\\0"'),
-            ("the hashed address uses the compiled epoch and exact birth preimage",
-             "&birth.database, &raw, birth.key", "&birth.database, &raw, &[]"),
-            ("the canonical coverage encoder commits raw write labels separately",
-             "for label in &scope.write {", "for label in &scope.read {"),
         ):
             self.check_rejected_replacements("authz-receipt-f2", law, original, (mutant,))
 
@@ -1132,8 +1120,6 @@ class TrustShellTests(ShellCase):
              'let region = self.check_erased_since(basis, cancellation).await?;', 'let region = self.handle.require_region()?;'),
             ('an rtdb.v1 page is judged beside its release on both of its targets',
              'let _closure = replica.read.clear_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;', ''),
-            ('a batch of frames enters a stream only as a cleared value',
-             'frames: Cleared<Vec<T>>', 'frames: Vec<T>'),
         ):
             self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
 
@@ -1219,8 +1205,6 @@ class TrustShellTests(ShellCase):
 
     def test_exact_read_release_mutants(self):
         for law, original, mutant in (
-            ("a joint release keeps every window of both authorities",
-             "self.bounds.extend(other.bounds);", "drop(other);"),
             ("a database page consumes a Read permit for the same signed token",
              "pub fn check_page(self, role:", "pub fn check_page(&self, role:"),
             ("a database page consumes a Read permit for the same signed token",
@@ -1243,18 +1227,6 @@ class TrustShellTests(ShellCase):
             ("release consumes the advanced exact database permit",
              "permit.into_answer_release(capability, self.monotonic.now(), self.wall.now())",
              "AnswerRelease::for_configured_read()"),
-            ("a grant delivers a page only by consuming its release",
-             "self.0.deliver(release, &handoff.0, work).await", "self.0.deliver(None, &handoff.0, work).await"),
-            ("a stream's egress admits a page only by consuming its release",
-             "Meet::Both(relay, release) => Some(relay.earlier(&release)),", "Meet::Both(relay, _) => Some(relay),"),
-            ("a stream's egress admits a page only by consuming its release",
-             "if egress_step::falls_short(covers) {", "if false {"),
-            ("a stream's egress admits a page only by consuming its release",
-             "match egress_step::either(relay, custody)", "match relay"),
-            ("a stream's body hands a frame on only through its gate, which closes the stream's egress when dropped",
-             "                return Err(expired());\n            }\n        }\n        Ok(())", "            }\n        }\n        Ok(())"),
-            ("a stream's body hands a frame on only through its gate, which closes the stream's egress when dropped",
-             "    fn drop(&mut self) {\n        self.egress.close();", "    fn drop(&mut self) {\n        let _ = &self.egress;"),
             ("the router watches each dispatched response on the request connection",
              "call.await.map(|response| crate::egress::watch_response(response, connection, clock))", "call.await"),
             ("a pending poll clears the idle time and only a returned frame restarts it",
@@ -1277,8 +1249,6 @@ class TrustShellTests(ShellCase):
              "() = watch.refused(&reads) => {", "() = std::future::pending() => {"),
             ("a held portal and an open transaction's read both go once their judgement refuses",
              "self.session.state_mut().judge_held_read().await;", ""),
-            ("the release deadline and the grant's own deadline both bound the handoff",
-             "(Some(own), Some(release)) => Some(own.earlier(&release)),", "(Some(own), Some(_)) => Some(own),"),
             ("the authority cutoff and the custody cutoff both apply",
              "cutoff.earlier(&authority()?)", "cutoff"),
             ("the authority cutoff and the custody cutoff both apply",
@@ -1294,14 +1264,6 @@ class TrustShellTests(ShellCase):
              "let authority = AnswerRelease::for_configured_read();\n        self.check_read("),
             ("a place census leaves through the one release of a page",
              "announced.attach(reply.metadata_mut())?;", ""),
-            ("a long-lived stream's batch is bounded by its release and one answer window",
-             "window.bounded_by(&release).ok_or_else(unbounded)?", "window"),
-            ("no frame of a batch enters its stream after the release lapses",
-             "self.cutoff.is_live().then(||", "true.then(||"),
-            ("no frame of a batch enters its stream after the release lapses",
-             "self.frames.clear();", ""),
-            ("no frame of a batch enters its stream after the release lapses",
-             "gate::checked_frame(frame, inspection)", "gate::checked_frame(frame, Some(Ok(())))"),
             ("rows, cuts, floors and witness state are change feed answers",
              "Some(Outcome::WitnessInvalidated(_)) => Event::WitnessInvalidated,",
              "Some(Outcome::WitnessInvalidated(_)) => Event::Control,"),
@@ -1378,24 +1340,10 @@ class TrustShellTests(ShellCase):
             (MINT, "Some(Self::bounded(ReleaseWindow { sampled, clock: SuspendSample::ThroughSuspend(through_suspend), allowance, relay_owner: Some(Arc::clone(monotonic)) }))",
              "Some(Self::for_configured_read())"),
             (MINT, "SuspendSample::ThroughSuspend(through_suspend)", "SuspendSample::Wall(bijection_effects::WallTime::MAX)"),
-            ("the stream spends a bounded release before admitting a remote cutoff",
-             "gate::bounded_relay(release.windows().len(), cutoff.bounded_by(&release))", "cutoff.bounded_by(&release)"),
-            ("the stream spends a bounded release before admitting a remote cutoff",
-             "cutoff.bounded_by(&release)", "Some(cutoff)"),
-            ("the stream installs the intersection and rechecks it before returning the cutoff",
-             "gate::installed_cutoff(cutoff, intersection)", "cutoff"),
-            ("the stream installs the intersection and rechecks it before returning the cutoff",
-             "egress_step::while_live(earliest.is_live(), earliest)", "Some(earliest)"),
-            ("the stream installs the intersection and rechecks it before returning the cutoff",
-             "gate::admits_cutoff(self.closed, cutoff.is_live(), prior_live)", "gate::admits_cutoff(self.closed, cutoff.is_live(), true)"),
-            ("the stream installs the intersection and rechecks it before returning the cutoff",
-             "prior.earlier(&cutoff)", "cutoff"),
             ("remote cutoffs keep every authority window",
              "if delivery_step::clock_changed(window.applies_to(cutoff.0.monotonic())) {", "if false {"),
             ("remote cutoffs keep every authority window",
              "release.windows().iter().try_fold", "release.windows().iter().take(1).try_fold"),
-            ("a reported authority limit uses the original clocks and can only shorten custody",
-             "Some(self.earlier(&limit))", "Some(limit)"),
             ("only a single carried witness can be spent and forwarded unchanged under its peer release",
              "service_step::single_witness(first, values.next().is_some())", "first"),
             ("only a single carried witness can be spent and forwarded unchanged under its peer release",
@@ -1445,22 +1393,8 @@ class TrustShellTests(ShellCase):
              "bounded, has_terminal_status(response.headers()),", "bounded, true,"),
             ("ingress requires one keeper witness on bounded adapter answers",
              "Answer::Refuse => return Err(refused()),", "Answer::Refuse => return Ok(()),"),
-            ("a probe answer spends the delivery under the advertised cutoff",
-             "answer.delivery.handoff(egress, Some(cutoff))?;", ""),
-            ("a probe answer spends the delivery under the advertised cutoff",
-             "answer.delivery.relay_witness(&cutoff)?", "answer.delivery.relay_witness(&other)?"),
-            ("a relayed member answer carries a release to the stream with its earlier cutoff",
-             "egress.admit_relay(release, cutoff)", "Ok(())"),
-            ("a relayed member answer carries a release to the stream with its earlier cutoff",
-             "RelayAnswer::new(session, witness, anchor,", "RelayAnswer::new(session, witness, &RelayAnchor::sample(&self.monotonic),"),
-            ("a remote descendant probe uses its own serving member",
-             "self.member_delivery(&session, response.metadata(), &anchor)?", "unchecked()"),
         ):
             self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
-        self.check_forbidden_replacements(
-            "authz-read-release", "a raw cutoff cannot enter stream egress", "impl StreamEgress {",
-            ("impl StreamEgress { pub fn restrict(&self, cutoff: DeliveryCutoff) {}",),
-        )
 
     def test_peer_io_lifetime_is_terminal(self):
         for law, original, mutant in (

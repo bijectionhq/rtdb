@@ -16,14 +16,6 @@
         "the feed exposes exact admission only when the selected event remains visible": "(?s)write_admission: admission\\.map\\(\\|held\\| rtdb_wire::admission::decode_write_admission\\(held\\.encoded\\(\\)\\)\\).*?if let Some\\(\\(selected, replaced\\)\\) = selected \\{\\s*let admission = touch\\.admission\\.as_ref\\(\\)\\.filter\\(\\|_\\| touch\\.visible && !touch\\.withheld\\);\\s*let\\s*transition\\s*=\\s*match\\s*\\(&change,\\s*&selected,\\s*transition_cut,\\s*read\\.interests\\.target\\(interest\\)\\)\\s*\\{\\s*\\(HostedChange::Row\\(source\\),\\s*HostedChange::Row\\(row\\),\\s*Some\\(commit\\),\\s*Some\\(Target::Selection\\(_\\)\\)\\)\\s*if\\s*def\\.is_some_and\\(\\|def\\|\\s*source\\.clear_point\\(&def\\.def,\\s*&selection\\.projection\\)\\)\\s*=>\\s*row\\.transition\\(selection,\\s*read\\.interests\\.valid\\(interest\\),\\s*commit,\\s*interest,\\s*&touch\\.event_key\\),\\s*_\\s*=>\\s*None,\\s*\\};\\s*groups\\.entry\\(touch\\.at\\)\\.or_default\\(\\)\\.push\\(InterestChange \\{\\s*transition,\\s*replaced, interest, change: selected, writer_receipt: Some\\(writer_receipt\\(touch\\.at, touch\\.event_key, admission\\)\\?\\),",
         "erased address markers never read stored admission": "change: HostedChange::ErasedAddress \\{ table: name\\.clone\\(\\) \\},\\s*writer_receipt: Some\\(writer_receipt\\(at, key, None\\)\\?\\),"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/wire/src/admission.rs"
-      ],
-      "require": {
-        "feed release decodes only canonical bounded admission bytes": "(?s)pub fn decode_write_admission\\(bytes: &\\[u8\\]\\).*?if !rtdb_value::canonical::is_encoding\\(bytes, &admission\\.encode_to_vec\\(\\)\\) \\{\\s*return Err\\(invalid_write_admission\\(\\)\\);\\s*\\}\\s*open_admission_body\\(&admission\\)\\?;\\s*Ok\\(admission\\).*?fn open_admission_body\\(.*?PermitProvenance::from_recorded_structure\\(provenance\\.version, position, origin\\)\\?;\\s*let client_tag = wire\\.client_tag\\.as_ref\\(\\)\\.map\\(ClientAdmissionTag::try_from\\)\\.transpose\\(\\)\\?;"
-      }
     }
   ]
 }

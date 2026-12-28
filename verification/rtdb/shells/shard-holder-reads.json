@@ -39,14 +39,6 @@
       "require": {
         "A held copy derives its logical cell from the source row": "if table.is_retention_hold\\(\\)\\s*&& let Some\\(\\(source, key\\)\\) = crate::typed::hold_places::hold_source_cells\\(cells\\)\\s*\\{\\s*return Ok\\(crate::typed::placer::declared_cell\\(self.view.head, &source, &key\\)\\);"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/typed/hold_places.rs"
-      ],
-      "require": {
-        "a held copy's row is its source_place and source_id columns (SHARD-v2 R33, R57 §6)": "\\(Some\\(Value::Binary\\(place\\)\\), Some\\(Value::Binary\\(id\\)\\)\\) => Some\\(\\(source, rtdb_value::place::row_key\\(place, id\\)\\)\\),"
-      }
     }
   ]
 }

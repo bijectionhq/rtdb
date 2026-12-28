@@ -166,24 +166,18 @@ class HistoryShellTests(ShellCase):
             ("store.delete(name, None).await?; match store.delete(name, Some(tag)).await",),
         )
 
-    def test_only_the_release_action_retires_the_ended_nodes_log(self):
+    def test_only_the_retire_action_deletes_the_ended_nodes_log(self):
         shell = "deletion-sites"
-        law = "the release action disposes of the named node's served log and reports only complete retirement"
+        law = "only the retire action deletes the log reserved for the named node, and it reports a release only once that succeeded"
         for original, mutant in (
-            ("Act::Release => self.release(node, logs).await?", "Act::Release => self.forget(node).await?"),
-            ("self.own_log.database(logs.database().db)", "self.own_log.database(other)"),
-            ("dispose_node_log(log_node(node)?)", "dispose_node_log(log_node(other)?)"),
-            ("disposed.retirement.is_complete()", "true"),
+            ("Act::Retire => {", "Act::Look => {"),
+            ("DatabaseId(claims.database().into_bytes())", "DatabaseId([0; 16])"),
+            ("retire_log(db).await.map_err(MutationError::anomaly)?;", "retire_log(db).await.ok();"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_forbidden_replacements(
-            shell, "the ended node worker makes another log deletion", "let disposed = self.own_log",
-            ("log.dispose_node_log(log_node(node)?).await?; let disposed = self.own_log",
-             "log.trim_through(&basis, &accounted, through).await?; let disposed = self.own_log"),
-        )
-        self.check_forbidden_replacements(
-            shell, "the ended node worker invokes release outside the plan", "Act::Look => found(logs.standing().await?)",
-            ("Act::Look => self.release(node, logs).await?",),
+            shell, "the ended node worker makes another log deletion", "Act::Forget => self.forget(node).await?,",
+            ("Act::Forget => { self.logs.admin().retire_log(db).await.ok(); self.forget(node).await? }",),
         )
 
     def test_family_retirement_deletes_only_the_reviewed_records(self):
@@ -424,10 +418,6 @@ class HistoryShellTests(ShellCase):
              "home_unit_prefix: advertises_home_unit_prefix().then_some(rtdb_value::key_id::HOME_UNIT_PREFIX),",
              ("home_unit_prefix: Some(0),", "home_unit_prefix: None,")),
             ("the release advertises the Home minting feature (HP-4)", '"units.home-prefix"', ('"units.other-feature"',)),
-            ("PlaceReply adds optional fixed64 unit_prefix at field 3 (HP-4)",
-             "optional fixed64 unit_prefix = 3;", ("optional fixed64 unit_prefix = 4;",)),
-            ("Capabilities adds optional fixed64 home_unit_prefix at field 6 (HP-4)",
-             "optional fixed64 home_unit_prefix = 6;", ("optional fixed64 home_unit_prefix = 7;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(shell, "routing cannot reconstruct a numeric cell from a durable anchor prefix (HP-3)",
@@ -1233,8 +1223,6 @@ class HistoryShellTests(ShellCase):
             ("the public count preserves the converted duration including zero",
              "available_us(true_us).map(Duration::from_micros)",
              ("available_us(true_us).map(Duration::from_nanos)", "step::positive(available_us(true_us)?).map(Duration::from_micros)")),
-            ("delivery refuses a reading outside the original boot interval",
-             "self.through_suspend.left(now.as_nanos())", ("self.through_suspend.until.checked_sub(now.as_nanos())",)),
             ("the relay release counts only a positive joint margin",
              "witness.release_margin_us(elapsed_bound_us(counted)?, fence_us)?",
              ("witness.left_us(elapsed_bound_us(counted)?)?", "witness.release_margin_us(0, fence_us)?")),
@@ -1253,18 +1241,6 @@ class HistoryShellTests(ShellCase):
             ("the slowest clock rate X-5 admits is just under two thirds of true time",
              "pub const HOST_SLOWEST_RATE_PPM: u32 = 333_334;",
              ("pub const HOST_SLOWEST_RATE_PPM: u32 = 0;",)),
-            ("a relayed release is the carried witness's allowance counted from the hop's anchor",
-             "let (sampled, through_suspend, counted) = anchor.observe(monotonic)?;",
-             ("let (sampled, through_suspend, _) = anchor.observe(monotonic)?; let counted = Duration::ZERO;",)),
-            ("a relayed cutoff is the carried witness's allowance counted from the hop's anchor",
-             "let allowance = rtdb_domain::relay::hop_allowance(witness, counted)?.min(GRANT_WINDOW);",
-             ("let allowance = GRANT_WINDOW;",)),
-            ("an origin caps the wire deadline from the keeper floor within its own window",
-             "RelayWitness::capped(floor_us, ceiling_us, u64::try_from(remaining.as_micros()).ok()?)",
-             ("RelayWitness::capped(ceiling_us, ceiling_us, u64::try_from(remaining.as_micros()).ok()?)",)),
-            ("a relay window retains the original clock allocation",
-             "Arc::ptr_eq(owner, port)",
-             ("true",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

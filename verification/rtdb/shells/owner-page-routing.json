@@ -2,10 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/proto/data/changes.proto"
+        "rust/proto/v1/changes.proto"
       ],
       "require": {
-        "OP1 the archive request carries its owner scope at tag 12": "OwnerScope\\ owner_scope\\ =\\ 12;"
+        "OP1 the changes request carries its owner scope at tag 10": "message ChangesOpen \\{[^}]*?OwnerScope owner_scope = 10;"
       }
     },
     {

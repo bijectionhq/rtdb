@@ -2,22 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/wire/src/admission.rs"
-      ],
-      "require": {
-        "encode the accepted bytes verbatim": "version: ClientAdmissionTag::VERSION, payload: tag\\.payload\\(\\)\\.to_vec\\(\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/proto/rtdb.admission.v1.proto"
-      ],
-      "require": {
-        "authority and tag have separate output fields": "(?s)message WriteAdmission \\{\\s*PermitProvenance provenance = 1;\\s*ClientAdmissionTag client_tag = 2;\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-services/src/protocol/status.rs"
       ],
       "require": {

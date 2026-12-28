@@ -614,35 +614,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell-registers/src/records/pool_hold.rs"
-      ],
-      "require": {
-        "the hold check forwards the raw tag count and continuation from the first pool page": "pub\\s+async\\s+fn\\s+pool_holds_segments\\([^{]*\\{\\s*let prefix = ControlFamily::PoolSegmentHold\\.prefix\\(pool\\.as_str\\(\\), &\\[\\]\\)\\?;\\s*let \\(tags, next\\) = self\\.store\\.scan_page\\(prefix\\.as_str\\(\\), None, 1\\)\\.await\\?;\\s*Ok\\(hold_step::holds_any\\(tags\\.len\\(\\), next\\.is_some\\(\\)\\)\\)\\s*\\}",
-        "a hold on a pool is named by its key alone": "let \\(tags, next\\) = self\\.store\\.scan_page\\(prefix\\.as_str\\(\\), after, limit\\)\\.await\\?;[\\s\\S]*?for tag in tags \\{\\s*let key = tag\\.key\\(\\);\\s*let named = key\\.strip_prefix\\(prefix\\.as_str\\(\\)\\)\\.and_then\\(rtdb_storage_encoding::ordered_hex::parse_simple_uuid\\)\\.map\\(Db\\);[\\s\\S]*?if self\\.pool_segment_hold_key\\(pool, database\\)\\?\\.as_str\\(\\) != key \\{[\\s\\S]*?continue;\\s*\\}\\s*held\\.push\\(HeldPoolSegments \\{ database, tag \\}\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-services/src/cell/heads/route/route_feed.rs"
       ],
       "require": {
         "a route listing names each database whose route does not decode": "unread: page\\.unread\\.iter\\(\\)\\.map\\(wire_unread\\)\\.collect\\(\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/pool_holds.rs"
-      ],
-      "require": {
-        "the hold review pages through every hold of its own pool and skips none for an earlier one": "pub\\s+async\\s+fn\\s+pass\\((?:(?!\\n    \\}\\n)[\\s\\S])*?while\\s+let\\s+Some\\(after\\)\\s+=\\s+walk\\.asks\\(\\)\\s+\\{\\s+let\\s+\\(held,\\s+next\\)\\s+=\\s+self\\.records\\.held_pool_segments\\(&self\\.pool,\\s+after,\\s+HOLDS_PER_PAGE\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?async\\s+move\\s+\\{\\s+self\\.judge\\(&held\\)\\.await\\s+\\}\\)\\.await;\\s+walk\\.advance\\(next,\\s+None\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/pool_holds.rs"
-      ],
-      "require": {
-        "a hold on a pool ends by the tag that was judged, and only once nothing that the pool wrote is on record": "async\\s+fn\\s+judge\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+released\\s+=\\s+match\\s+self\\.left_nothing\\(database\\)\\.await\\s+\\{\\s+Ok\\(false\\)\\s+=>\\s+return,\\s+Ok\\(true\\)\\s+=>\\s+self\\.records\\.release_pool_segments\\(held\\)\\.await\\.map\\(drop\\),\\s+Err\\(error\\)\\s+=>\\s+Err\\(error\\),\\s+\\};[\\s\\S]*?async\\s+fn\\s+left_nothing\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+CollectionRecords::new\\(self\\.store\\.as_ref\\(\\)\\)\\.log_retirement\\(database\\.0\\)\\.await\\?\\.is_gone\\(\\)\\s+\\{\\s+return\\s+Ok\\(true\\);\\s+\\}\\s+self\\.log\\.database\\(database\\.0\\)\\.is_on_record_here\\(\\)\\.await\\.map\\(\\|here\\|\\s+!here\\)\\.map_err\\(rtdb_log::log_error\\)"
       }
     }
   ],

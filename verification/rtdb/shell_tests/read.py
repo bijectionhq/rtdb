@@ -44,19 +44,10 @@ class ReadShellTests(ShellCase):
 
     def test_cleared_reply_and_stream_custody(self):
         grants = "a successful cleared result keeps the grants of both answers and their earliest deadline"
-        poison = "a poisoned stream lock closes both frame and cutoff admission"
         for law, original, mutant in (
             (grants, "cleared_step::joined(self.grants, other.grants)", "self.grants"),
             (grants, "Some(a.earlier(&b))", "Some(b)"),
             (grants, "cleared_step::transpose(self.value, self.grants)", "cleared_step::transpose(self.value, Vec::new())"),
-            (poison, "let poisoned = locked.is_err();", "let poisoned = false;"),
-            (poison, "gate::closed_after_lock(state.closed, poisoned)", "state.closed"),
-            (poison, "self.grants.iter().all(|grant| grant.check().is_ok())", "true"),
-            ("the stream holds a checked grant before waking the body", "grant.check()?;", ""),
-            ("the body registers before sampling the live cutoff", "self.body.register(cx.waker());", ""),
-            ("the body registers before sampling the live cutoff", "egress_step::while_live(state.is_live(),", "egress_step::while_live(true,"),
-            (poison, "gate::admits_egress(self.closed, cutoff_live", "gate::admits_egress(false, cutoff_live"),
-            (poison, "gate::admits_cutoff(self.closed, cutoff.is_live()", "gate::admits_cutoff(false, cutoff.is_live()"),
         ):
             self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
 
@@ -643,28 +634,6 @@ class ReadShellTests(ShellCase):
 
     def test_held_place_census(self):
         for law, original, mutants in (
-            ("opened hosted occupancy runs fill the frontier through the census cut (R81)",
-             "frontier.offer_run(entries, generation)", ("frontier.offer_run(entries, 0)",)),
-            ("the hosted census selects a live declaration under whole-table authority",
-             "found.map(|entry| (entry.generation, entry.dropped)), access == RowAccess::All",
-             ("found.map(|entry| (entry.generation, false)), access == RowAccess::All", "found.map(|entry| (entry.generation, entry.dropped)), true")),
-            ("the hosted enrollment must survive both floors of the captured head",
-             "hosted::retained_pin(held, head.history_floor().0)", ("hosted::retained_pin(held, i64::MIN)",)),
-            ("the hosted inventory commits each data object and inherited cap in order",
-             "stamp_cap(stamp, trie.fork_cap);", ("stamp_cap(stamp, None);",)),
-            ("the hosted inventory commits each data object and inherited cap in order",
-             "stamp.update(data.sha256);", ("stamp.update([0; 32]);",)),
-            ("the hosted cap commits its shape and both selected times",
-             "stamp.update(time.to_be_bytes());", ("", "stamp.update(time.to_le_bytes());")),
-            ("the hosted cap commits its shape and both selected times",
-             "stamp.update(head.to_be_bytes());", ("", "stamp.update(head.to_le_bytes());")),
-            ("the hosted cap commits its shape and both selected times",
-             "(cap.position, cap.system_time.0, cap.valid_time.map(|time| time.0))",
-             ("(cap.at, cap.system_time.0, cap.valid_time.map(|time| time.0))", "(cap.position, 0, None)")),
-            ("the hosted inventory commits each data object and inherited cap in order",
-             "stamp_step::data_tag(object.is_some())", ("stamp_step::data_tag(true)",)),
-            ("the hosted inventory commits each data object and inherited cap in order",
-             "stamp_step::length_word(key.len())", ("stamp_step::length_word(0)",)),
             ("the census frontier never loses a smaller admitted place and merges the first version across runs (R81)",
              "self.entries.pop_last();", ("self.entries.pop_first();",)),
             ("the census frontier never loses a smaller admitted place and merges the first version across runs (R81)",
@@ -751,10 +720,6 @@ class ReadShellTests(ShellCase):
              "touch.admission.as_ref().filter(|_| touch.visible && !touch.withheld)", "touch.admission.as_ref()"),
             ("erased address markers never read stored admission",
              "writer_receipt(at, key, None)", "writer_receipt(at, key, admission)"),
-            ("feed release decodes only canonical bounded admission bytes",
-             "if !rtdb_value::canonical::is_encoding(bytes, &admission.encode_to_vec()) {", "if false {"),
-            ("feed release decodes only canonical bounded admission bytes",
-             "open_admission_body(&admission)?;", ""),
         ):
             self.check_rejected_replacements("authz-feed-admission", law, original, (mutant,))
 

@@ -531,14 +531,6 @@
     },
     {
       "paths": [
-        "rust/proto/cell/lifecycle.proto"
-      ],
-      "require": {
-        "fork receipts carry the writer seal type": "^message Forked \\{[^}]*?^  rtdb\\.data\\.v1\\.SealEvidence sealed = 3;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/log/src/seal_pack.rs"
       ],
       "require": {

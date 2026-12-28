@@ -13092,7 +13092,7 @@ verification/rtdb/shells/authz-client-admission.json	-	shell	keep	eg-w8-access	R
 verification/rtdb/shells/authz-configured-construction.json	-	shell	keep	eg-w8-access	Configured admission consumes the proved account [rtdb-auth]	design	active
 verification/rtdb/shells/authz-copy-export-actor.json	-	shell	keep	eg-w8-access	The export permit binds a realm-checked actor and the verified member key [rtdb-trust]	design	active
 verification/rtdb/shells/authz-copy-export-authority.json	-	shell	keep	eg-w8-access	Export is explicit and aggregate rights exclude it [rtdb-trust]	design	active
-verification/rtdb/shells/authz-copy-publication.json	-	shell	keep	eg-w8-access	The two Attach dispositions are mutually exclusive [rtdb-adapter-services]	design	active
+verification/rtdb/shells/authz-copy-publication.json	-	shell	keep	eg-w8-access	Control judges the chain of a placed birth before it records anything [rtdb-cell, rtdb-trust]	design	active
 verification/rtdb/shells/authz-deny-by-default.json	-	shell	keep	eg-w8-access	Birth and delegation retain the verified creator and grant boundaries [rtdb-trust]	design	active
 verification/rtdb/shells/authz-embedded-work-classes.json	-	shell	keep	eg-w8-access	The counter is on the embedded catalog lookup [rtdb-ffi]	design	active
 verification/rtdb/shells/authz-erasure.json	-	shell	keep	eg-w8-access	Assigned database erasure needs both explicit right and access [rtdb-trust]	design	active
@@ -13102,7 +13102,7 @@ verification/rtdb/shells/authz-member-actor.json	-	shell	keep	eg-w8-access	The s
 verification/rtdb/shells/authz-ordered-admission.json	-	shell	keep	eg-w8-access	One application event predicate selects admission for nonrefused instant edits and row effects on record and replay [rtdb-tx]	design	active
 verification/rtdb/shells/authz-read-release.json	-	shell	keep	eg-w8-access	Read release consumes the permit and requires the Read effect [rtdb-trust]	design	active
 verification/rtdb/shells/authz-receipt-birth.json	-	shell	keep	eg-w8-access	Receipt maintenance carries seat turns and the proposed horizon explicitly records a cutoff or the original omission [rtdb-cell]	design	active
-verification/rtdb/shells/authz-receipt-f2.json	-	shell	keep	eg-w8-access	The capability candidate checks the exact birth and both pool facts [rtdb-trust]	design	active
+verification/rtdb/shells/authz-receipt-f2.json	-	shell	keep	eg-w8-access	Actor digest purposes have distinct domain prefixes and an account encodes its exact realm or issuer [rtdb-domain, rtdb-trust]	design	active
 verification/rtdb/shells/authz-release-notes.json	-	shell	keep	eg-w8-access	Release names the tenant authorization cutover [rust/release/CHANGELOG.adoc]	design	active
 verification/rtdb/shells/authz-root-observation-cell.json	-	shell	keep	eg-w8-access	Grant root observations bind the source Cell and signer pool [rtdb-cell]	design	active
 verification/rtdb/shells/authz-signed-pools.json	-	shell	keep	eg-w8-access	Every signed link intersects its parent's pool ceiling [rtdb-trust]	design	active
@@ -13185,8 +13185,8 @@ verification/rtdb/shells/expiry-folded-total.json	-	shell	keep	r-shard-xact	unco
 verification/rtdb/shells/expiry-sweep.json	-	shell	keep	r-shard-xact	only the writer submits a canonical sweep on its own [rtdb-tx, rtdb-query, rtdb-typed-model]	design	active
 verification/rtdb/shells/family-erase-seal.json	-	shell	keep	r-w7-erase	Every retirement horizon is strictly behind the keeper witness and the committed floor never regresses [rtdb-keys]	design	active
 verification/rtdb/shells/family-head.json	-	shell	keep	r-w3-storage	Regional preparations precede the family witness compare [rtdb-keys]	design	active
-verification/rtdb/shells/family-member-probe.json	-	shell	keep	r-w11-adapter	The probe of a family member stands on the delegation of its pool, a current route and a birth audience, and no client asks for it [rtdb-cell, rtdb-adapter-services, rtdb-adapter-api, rtdb-grpc]	design	active
-verification/rtdb/shells/fence-actor.json	-	shell	keep	r-w6-tenure	Fence lineages are keyed by the authenticated stable actor, never a grant-scoped receipt principal [rtdb-auth, rtdb-adapter-services, rtdb-tx, rtdb-writer]	design	active
+verification/rtdb/shells/family-member-probe.json	-	shell	keep	r-w11-adapter	Only a connection of the pool relay carries a call about a family, and no client asks for it [rtdb-adapter-api, rtdb-adapter-services, rtdb-grpc, rtdb-wire]	design	active
+verification/rtdb/shells/fence-actor.json	-	shell	keep	r-w6-tenure	Capability provenance has one stable-actor derivation [rtdb-trust]	design	active
 verification/rtdb/shells/ffi-tenant-fixtures.json	-	shell	keep	r-w11-adapter	Hosted FFI tests present loopback grant and explicit birth access [rtdb-ffi]	design	active
 verification/rtdb/shells/fixed-table-profile.json	-	shell	keep	r-w0-infra	commit_metrics profile ratios, wire round merge, and temporal_compare concurrency snapshot ordering [rtdb-host, bench]	design	active
 verification/rtdb/shells/flight-upload-fixtures.json	-	shell	keep	r-w11-adapter	The Flight LZ4 fixture accounts for its exact wire length [rtdb-grpc]	design	active
@@ -13433,7 +13433,6 @@ verification/rtdb/shells/shard-records.json	-	shell	keep	r-w6-tenure	reserve_con
 verification/rtdb/shells/shard-routers.json	-	shell	keep	r-shard-xact	only an owner of a cell of the place, at its own epoch, orders its router change (SHARD-v2 ix-routers I3, R57 §3) [rtdb-tx, rtdb-writer, rtdb-erasure, rtdb-cell, rtdb-database]	design	active
 verification/rtdb/shells/shard-shares.json	-	shell	keep	r-w4-query	One filtered Home read becomes one whole partition and shared scans preserve caps, shares and the 2^64 cell boundary [rtdb-fold-persisted, rtdb-query, rtdb-query-scan]	design	active
 verification/rtdb/shells/shard-sweep.json	-	shell	keep	r-shard-xact	an owner nominates only rows whose cell it owns at its cut (SHARD-v2 R11, R57, R69) [rtdb-writer, rtdb-tx]	design	active
-verification/rtdb/shells/shard-tenure-fences.json	-	shell	keep	r-shard-xact	tenure fence mutations cannot be decided in an Xact (R84 Section 3.1) [rtdb-shard]	design	active
 verification/rtdb/shells/shard-text-epochs.json	-	shell	keep	r-shard-xact	each owner publishes the label epochs of the places it holds in its own head on apply, placed or not (SHARD-v2 ix-stats, R36) [rtdb-tx, rtdb-index, rtdb-fold-persisted, rtdb-database]	design	active
 verification/rtdb/shells/shard-total-clearance-transfer.json	-	shell	keep	r-shard-xact	a split hands every moved contribution exactly once and keeps every held section on both sides (R85) [rtdb-tx, rtdb-index, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/sharded-serving.json	-	shell	keep	eg-multi-holder	at one shard a query is admitted on today's path, across shards only through admit_sharded [rtdb-database, rtdb-session, rtdb-fold-persisted, rtdb-plan]	design	active
@@ -13441,7 +13440,6 @@ verification/rtdb/shells/share-row-addresses.json	-	shell	keep	r-shard-xact	owne
 verification/rtdb/shells/shared-reach.json	-	shell	keep	r-w2-fold	sealed and root sends, registered transfer and physical retirement use the same file reach across all shards (SHARD-v2 §2, K11) [rtdb-fold-persisted, rtdb-erasure, rtdb-unit-store]	design	active
 verification/rtdb/shells/signed-slice-replacement.json	-	shell	keep	r-w4-temporal	Slice replacement preserves the unaffected signed intervals [rtdb-index]	design	active
 verification/rtdb/shells/sim-turns.json	-	shell	keep	eg-w2-sim	Pin naming and dispatch, link draws, dispatch, disk fault installation and wake order around simulation decisions. [rtdb-sim]	design	active
-verification/rtdb/shells/slice-handoff.json	-	shell	keep	r-shard-xact	a handoff moves a row, its deadline slot and its index entries by the cell of the base row, never by file prefix (SHARD-v2 R57 §7, §1) [rtdb-tx]	design	active
 verification/rtdb/shells/sort-cutoff.json	-	shell	keep	r-w4-query	a sorted run stops early only when its prefix precedes the remaining bound [rtdb-query-operators, rtdb-sql-indexes, rtdb-text]	design	active
 verification/rtdb/shells/span-admission.json	-	shell	keep	r-shard-xact	only Write and unrestricted Read admits the epoch-free guard (R79 S4) [rtdb-adapter-services]	design	active
 verification/rtdb/shells/span-recording.json	-	shell	keep	r-w1-core	Recorder installs nonzero identifiers and drains admitted spans in completion order [rtdb-observe]	design	active
@@ -13476,7 +13474,7 @@ verification/rtdb/shells/terraform-outputs.json	-	shell	keep	r-w0-infra	Terrafor
 verification/rtdb/shells/text-labels.json	-	shell	keep	r-shard-xact	a text contribution is counted under the label its own source version's stored cells carry (SHARD-v2 R57 §3.1) [rtdb-tx]	design	active
 verification/rtdb/shells/text-scoring.json	-	shell	keep	r-w4-query	Scoring uses each term's selected weight and frequency in the supplied corpus and checks the retained prefix against every outsider [rtdb-text]	design	active
 verification/rtdb/shells/text-statistics-epoch.json	-	shell	keep	r-shard-xact	A routed share stages correction authoring at its own predecessor. The text room report combines typed and SQL counts by table and place. [rtdb-tx, rtdb-index, rtdb-fold-persisted, rtdb-query, rtdb-typed-model, rtdb-text, rtdb-query, rtdb-writer]	design	active
-verification/rtdb/shells/threshold-root.json	-	shell	keep	r-w11-adapter	a threshold root needs k distinct signers [rtdb-adapter-services, rtdb-trust, rtdb-grpc]	design	active
+verification/rtdb/shells/threshold-root.json	-	shell	keep	r-w11-adapter	A public call is admitted before any credential or chain is read [rtdb-grpc]	design	active
 verification/rtdb/shells/time-window.json	-	shell	keep	r-shard-xact	a window is half-open: an instant at or past before is late, and one below not_before is early [rtdb-tx, rtdb-writer]	design	active
 verification/rtdb/shells/timed-global.json	-	shell	keep	r-shard-xact	SHARD-v2 §6 and R127 judge an append deadline at its granted instant [rtdb-tx, rtdb-value, rtdb-writer]	design	active
 verification/rtdb/shells/top-page-salt.json	-	shell	keep	r-w10-system	every written root salts its top page, a page without a salt is refused, and a root is adopted from the page that holds its salt [rtdb-fold-persisted, rtdb-writer]	design	active

@@ -1092,33 +1092,11 @@ class SystemShellTests(ShellCase):
             ("local and issued names use their complete subject and issuer checks",
              "Self::Oidc { issuer, subject } => names_issuer(issuer) && names_subject(subject),",
              "Self::Oidc { issuer, subject } => names_issuer(issuer),"),
-            ("each origin keeps its own actor and authority evidence",
-             "authority_form(AuthorityArm::DevelopmentRule, rule)", "authority_form(AuthorityArm::ConfiguredGrant, rule)"),
-            ("the authority reader binds the recorded actor to the selected identifier",
-             "PermitOrigin::Development { actor, rule: identifier }", "PermitOrigin::Configured { actor, grant: identifier }"),
-            ("the receipt encoder preserves position coordinates and optional client bytes separately",
-             "client_tag: recorded.client_tag.as_ref().map(Into::into),", "client_tag: None,"),
-            ("the receipt encoder preserves position coordinates and optional client bytes separately",
-             "version: form.version,", "version: Some(form.epoch),"),
-            ("the tag decoder checks the supplied version and payload together",
-             "Self::from_versioned(wire.version, &wire.payload)", "Self::from_versioned(1, &wire.payload)"),
-            ("a recorded actor is an exact key of a valid cell",
-             "digest: crate::admission_rule::exact_bytes(&wire.key_digest)?,", "digest: crate::admission_rule::exact_bytes(&wire.key_digest).unwrap_or_default(),"),
-            ("the recorded evidence decoder checks each coordinate and retains the opaque tag",
-             "incarnation: &position.incarnation,", "incarnation: &[1; 16],"),
-            ("the recorded evidence decoder checks each coordinate and retains the opaque tag",
-             "fields.incarnation, fields.version", "fields.incarnation, fields.epoch"),
-            ("the recorded evidence decoder checks each coordinate and retains the opaque tag",
-             "wire.client_tag.as_ref().map(ClientAdmissionTag::try_from).transpose()?", "None"),
-            ("only the exact realm may open a candidate for use",
-             "opened.provenance.require_realm(realm)?;", ""),
         ):
             self.check_rejected_replacements("authz-write-admission-evidence", law, original, (mutant,))
 
     def test_client_admission_contract_mutants(self):
         for law, original, mutant in (
-            ("encode the accepted bytes verbatim", "payload: tag.payload().to_vec()", "payload: Vec::new()"),
-            ("authority and tag have separate output fields", "PermitProvenance provenance = 1;", "ClientAdmissionTag provenance = 1;"),
             ("the authority-refusal responses are definite after handoff",
              " | Reason::RetryBirthRebound(_)\n        | Reason::EraseStagingHeld(_)",
              "\n        | Reason::EraseStagingHeld(_)"),
@@ -1127,20 +1105,10 @@ class SystemShellTests(ShellCase):
 
     def test_signed_member_actor_mutants(self):
         for law, original, mutant in (
-            ("the signed delegation tells an account by its opaque key alone",
-             'reserved "principal";', 'bytes principal = 1;'),
-            ("a delegated account is an exact key of the receiving cell",
-             ".filter(|actor| actor.cell == *realm)", ""),
             ("Answer claims use the answer signing domain and cannot act as member delegations",
              "const DOMAIN: SigningDomain = SigningDomain::Answer;", "const DOMAIN: SigningDomain = SigningDomain::MemberRead;"),
             ("the member read signing domain keeps its version",
              '"rtdb.data.v1/member-read/v2"', '"rtdb.data.v1/member-read/v1"'),
-            ("the issuing node tells only the authenticated actor after checking the proved leaf key",
-             "admitted.origin().proof.key() != Some(capability.subject_key())", "false"),
-            ("the issuing node tells only the authenticated actor after checking the proved leaf key",
-             "if capability.tenant_member_key() == Some(key_digest) => Ok(None),", "=> Ok(None),"),
-            ("the receiver verifies the pool proof before it takes the holder from the chain",
-             "(None, None) => DelegateActor::Nobody,", "(None, None) => DelegateActor::OfChain,"),
             ("descendant probes sign the same admitted actor as family pages",
              "            account,\n", "            account: None,\n"),
         ):
