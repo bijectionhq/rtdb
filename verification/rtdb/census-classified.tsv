@@ -37005,6 +37005,7 @@ rust/crates/typed-engine/src/read/primary.rs	columnar_filter_and_cursor	shell	th
 rust/crates/typed-engine/src/read/primary.rs	columnar_shape_parts	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/typed-model/src/operators/seek.rs	compare_key_side	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/typed-engine/src/read/primary.rs	compare_or_in_vectorized	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
+rust/crates/typed-engine/src/read/primary.rs	contains_supports_vectorized	shell	projects the units column and binary operand for primary_step::vectorized_contains_admitted
 rust/crates/typed-engine/src/read/primary.rs	current	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/typed-engine/src/read/primary.rs	disordered	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/typed-engine/src/read/primary.rs	drained	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step

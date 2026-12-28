@@ -136993,6 +136993,7 @@
         "rtdb_typed_engine::page_note::page_note_step::nonempty": "rust/crates/typed-engine/src/page_note_step.rs",
         "rtdb_typed_engine::page_note::page_note_step::run_end": "rust/crates/typed-engine/src/page_note_step.rs",
         "rtdb_typed_engine::page_note::page_note_step::single": "rust/crates/typed-engine/src/page_note_step.rs",
+        "rtdb_typed_engine::query::fuse::fuse_w34_step::footprint_step": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
         "rtdb_typed_engine::query::fuse::fuse_w34_step::charged": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
         "rtdb_typed_engine::query::fuse::fuse_w34_step::ranks_rows": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
         "rtdb_typed_engine::query::fuse::fuse_w34_step::summed": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
@@ -137276,6 +137277,20 @@
         "rust/crates/typed-engine/src/submit/erase_only.rs"
       ],
       "controls": {
+        "fusion_scope_charge": {
+          "function": "rtdb_typed_engine::query::fuse::fuse_w34_step::footprint_step",
+          "file": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
+          "find": "if !scope.0 || !scope.1 || !scope.2",
+          "replace": "if !scope.0 || !scope.1",
+          "defect": "Accept a component that disagrees on the final scope check."
+        },
+        "fusion_inline_charge": {
+          "function": "rtdb_typed_engine::query::fuse::fuse_w34_step::footprint_step",
+          "file": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
+          "find": "Some(if bytes > inline { bytes - inline } else { 0 })",
+          "replace": "Some(bytes)",
+          "defect": "Charge inline report storage twice."
+        },
         "maintenance_activation": {
           "function": "rtdb_typed_engine::client_write::client_write_step::maintenance_step",
           "file": "rust/crates/typed-engine/src/client_write_step.rs",

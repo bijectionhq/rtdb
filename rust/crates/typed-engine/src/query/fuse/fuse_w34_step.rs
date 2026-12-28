@@ -32,6 +32,19 @@ pub(super) open spec fn above_zero(bits: u64) -> bool {
 }
 }
 
+/// A component only contributes a footprint for the same scope.
+/// The footprint vector already holds the inline part of each report.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (scope.0 && scope.1 && scope.2),
+        out matches Some(bytes) ==> bytes == (if charge_of(total) > inline { charge_of(total) - inline } else { 0 }),
+))]
+pub(super) fn footprint_step(scope: (bool, bool, bool), total: Option<u64>, inline: u64) -> Option<u64> {
+    if !scope.0 || !scope.1 || !scope.2 { return None; }
+    let bytes = charged(total);
+    Some(if bytes > inline { bytes - inline } else { 0 })
+}
+
 /// Whether a component of this weight gives its rows a rank. Neither a zero nor a NaN does.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == above_zero(bits)))]
 pub(super) fn ranks_rows(bits: u64) -> bool {

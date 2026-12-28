@@ -4,6 +4,7 @@
     "rust/crates/cell/src/maintenance/due_queue.rs",
     "rust/crates/catalog/src/publish.rs",
     "rust/crates/local-log/src/journal.rs",
+    "rust/crates/typed-engine/src/query/fuse.rs",
     "rust/crates/typed-model/src/query/fuse.rs"
   ],
   "flags": [
@@ -19,11 +20,46 @@
     "proof::publish_w34_step::changes_partition": "rust/crates/catalog/src/publish/publish_w34_step.rs",
     "proof::publish_w34_step::after_edit": "rust/crates/catalog/src/publish/publish_w34_step.rs",
     "proof::journal_w34_step::replays_whole": "rust/crates/local-log/src/journal/journal_w34_step.rs",
+    "proof::fuse_w34_step::footprint_step": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
     "proof::fuse_w34_step::ranks_rows": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
     "proof::fuse_w34_step::summed": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
     "proof::fuse_w34_step::charged": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs"
   },
   "controls": {
+    "fusion_scope_charge": {
+      "defect": "Accept a component that disagrees on the final scope check.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
+          "find": "if !scope.0 || !scope.1 || !scope.2",
+          "replace": "if !scope.0 || !scope.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
+          "function": "footprint_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fusion_inline_charge": {
+      "defect": "Charge inline report storage twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
+          "find": "Some(if bytes > inline { bytes - inline } else { 0 })",
+          "replace": "Some(bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
+          "function": "footprint_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w34_c07_due_marks_claim": {
       "defect": "Loses an arm that meets a claim while its act runs.",
       "mutate": [

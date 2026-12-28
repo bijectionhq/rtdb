@@ -32,11 +32,13 @@ pub(super) fn collect_fuse_legs<'k, 'a: 'k, R: Clone + Eq + 'a>(
             (FuseRank::Vector { .. }, Some(Answer::Nearest { page, served })) => (page, Some(*served)),
             _ => return Err(invalid()),
         };
-        if page.footprint.scope_agreement(&component.predicate) != (true, true, true) { return Err(invalid()); }
+        let footprint_bytes = fuse_w34_step::footprint_step(
+            page.footprint.scope_agreement(&component.predicate),
+            rtdb_typed_model::query::checked_footprint_bytes(&page.footprint), size_of::<ReadFootprint>() as u64,
+        ).ok_or_else(invalid)?;
         served.push(vector);
         truncated.push(page.resume.is_some());
-        let footprint_bytes = rtdb_typed_model::query::checked_footprint_bytes(&page.footprint).unwrap_or(u64::MAX);
-        budget.charge(footprint_bytes.saturating_sub(size_of::<ReadFootprint>() as u64))?;
+        budget.charge(footprint_bytes)?;
         footprints.push(page.footprint.clone());
         rank_leg_rows(&mut candidates, components.len(), index, component, page, budget)?;
     }

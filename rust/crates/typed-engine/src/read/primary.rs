@@ -59,6 +59,10 @@ fn is_null_supports_vectorized(column: &Column, def: &TableDef) -> bool {
     }
 }
 
+fn contains_supports_vectorized(column: &Column, value: &Value) -> bool {
+    primary_step::vectorized_contains_admitted(matches!(column, Column::Units), matches!(value, Value::Binary(_)))
+}
+
 fn compare_or_in_vectorized(column: &Column, values: &[Value], def: &TableDef) -> bool {
     let col_ok = column_supports_scalar_vectorized(column, def);
     values.iter().all(|v| primary_step::vectorized_operand_admitted(
@@ -75,9 +79,7 @@ fn filter_leaf_vectorized(filter: &Filter, def: &TableDef) -> bool {
         Filter::In { column, values } => compare_or_in_vectorized(column, values, def),
         Filter::Prefix { column, prefix } => prefix_supports_vectorized(column, prefix, def),
         Filter::IsNull(column) => is_null_supports_vectorized(column, def),
-        Filter::Contains { column, value } => primary_step::vectorized_contains_admitted(
-            matches!(column, Column::Units), matches!(value, Value::Binary(_)),
-        ),
+        Filter::Contains { column, value } => contains_supports_vectorized(column, value),
         _ => false,
     }
 }
