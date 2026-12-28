@@ -13030,3 +13030,4 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - Recheck the rebased embedded Tip birth and reply CommitRequirement proofs. The former private custody roster and its polling deadline are absent from this cutover.
 - Check overflow at the last LSN, replay over changed records or a regressed tip, and no-writer route errors after moving callers to Lsn::next and typed log anomalies. Recheck all fixture futures and 32-byte evidence signatures.
 - Check park against a moving end and malformed digest, verify installed roots and readable retained history across a refused trim, and replay the partitioned retirement case with a nonempty log and a retry.
+- Recheck the host fault sweep against the bounded RTDB time rules, including early expiry, forgotten renewal reads, stale ceilings, monotonic rate and equal-to-frontier cases.

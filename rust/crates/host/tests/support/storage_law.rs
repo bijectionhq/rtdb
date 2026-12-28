@@ -17,10 +17,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use rtdb_domain::time::DeadlineVerdict;
-use {logkeeper_law::{
-    Stamp, arm_deadline, claim_survives_loss, meet_ceiling, meet_floor, lease_holds_us,
-    rate_max_elapsed_us, stamp, witness_before, witness_passed,
-}, bijection_effects::{Observed, Verdict as Settled, observe_verdict}};
+use bijection_effects::{Observed, Verdict as Settled, observe_verdict};
+use rtdb_domain::lapse::{Stamp, elapsed_ceiling_us, stamp};
+use rtdb_value::timestamp::Timestamp;
 
 /// One law a storage oracle checks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,7 +74,7 @@ impl Law {
             }
             Self::ReclamationLiveness => "RTDB.System.Sim.reclaimed (spec/rtdb.allium ReclamationProgress, liveness under X-17 and X-20)",
             Self::Lease => {
-                "RTDB.System.Sim.leaseWatch (Logkeeper.Lease.use_precedes_end, monotonic_use_precedes_end, renew_keeps_first, ended_not_usable; Logkeeper.WitnessedTime.host_clock_inert, slow_clock_does_not_extend_service, reboot_invalidates_lease; logkeeper_law::witness_before, witness_passed, rate_max_elapsed_us)"
+                "RTDB.System.Sim.leaseWatch (Logkeeper.Lease.use_precedes_end, monotonic_use_precedes_end, renew_keeps_first, ended_not_usable; Logkeeper.WitnessedTime.host_clock_inert, slow_clock_does_not_extend_service, reboot_invalidates_lease; DeadlineVerdict::at, elapsed_ceiling_us)"
             }
         }
     }
@@ -415,7 +414,7 @@ pub struct RaisedIncident {
 /// One incident per revocation (history 4, Phase 19 F15 item 2): `RTDB.System.Sim.settlementWatch` over the tails a
 /// process was seen to serve and the incidents it raised, the Fold of its served log (Lean `RTDB.Log.Served`). Each served tail is a decided line, named
 /// by its database and the loss that judges it; a declared loss reads it again, revoked exactly when the claim is above
-/// the frontier (`logkeeper_law::claim_survives_loss`, Lean `Settlement.Frontier.survives_iff`); and every raised
+/// the frontier (`Logkeeper.Settlement.Frontier`, Lean `Settlement.Frontier.survives_iff`); and every raised
 /// incident must be owed by one such revocation, once (`Settlement.Frontier.served_settles`, `Served.served_run_once`).
 /// Zero incidents for a revoked tail and two for one are both violations, and so is an incident for a tail the loss kept.
 /// A second incident for the same loss at another claim (a tail served again after its revocation, 09 G9) is a second
@@ -432,7 +431,7 @@ pub fn revocations(served: &[ServedTailObservation], raised: &[RaisedIncident], 
         let line = line_of(tail.db, tail.frontier);
         watch.observe(&line, Settled::Decided(tail.served_through))?;
         if let Some(frontier) = tail.frontier {
-            let read = if claim_survives_loss(frontier, tail.served_through) {
+            let read = if tail.served_through <= frontier {
                 Settled::Decided(tail.served_through)
             } else {
                 Settled::Revoked
@@ -441,7 +440,7 @@ pub fn revocations(served: &[ServedTailObservation], raised: &[RaisedIncident], 
         }
     }
     for incident in raised {
-        if claim_survives_loss(incident.frontier, incident.claim) {
+        if incident.claim <= incident.frontier {
             return violated(Law::Settlement, format!("{incident:?} revokes a claim its loss kept"));
         }
         let below = served.iter().find(|tail| {
@@ -491,7 +490,7 @@ impl<A: PartialEq + fmt::Debug> SplitReads<A> {
 
 /// One deadline judgement as `RTDB.System.Sim.TimeJudgement` sees it: the witness it read (`holder`, with its floor and
 /// ceiling), the verdict taken, the true instant the witness's earliest round began and the true instant of the verdict.
-/// A deadline armed from a stamp (`logkeeper_law::stamp`, `Stamp::arm`) carries its `origin`: the true instant the
+/// A deadline armed from a stamp (`rtdb_domain::lapse::stamp`, `Stamp::arm`) carries its `origin`: the true instant the
 /// stamp's witness span began and the length armed after the stamp.
 #[derive(Clone, Debug)]
 pub struct TimeJudgement {
@@ -562,7 +561,7 @@ impl TimeWatch {
     }
 }
 
-/// Fixed deadlines armed from one stamp: the first witness stamps (01's `logkeeper_law::stamp`, Lean
+/// Fixed deadlines armed from one stamp: the first witness stamps (01's `rtdb_domain::lapse::stamp`, Lean
 /// `Logkeeper.WitnessedTime.Stamp.assign`, through the production `rtdb_domain::lapse::stamp`) and each deadline is armed
 /// after it (`Stamp::arm`, `Stamp.cutoff_not_early`), carrying the stamp's span start as its origin. Each deadline is
 /// judged at every later witness twice: by the production judgement of the fresh witness, and by the rule over the
@@ -579,11 +578,11 @@ pub const PROBE_DELAYS_US: [u64; 4] = [0, 50_000, 500_000, 5_000_000];
 
 /// The deadlines `delays` after the stamp `stamp_at` assigns under the witness `[floor, ceiling]` whose span began at
 /// `begun`, each with its origin; none when the stamp is refused or a deadline would pass `i64` (refused, never
-/// saturated). `stamp_at` is the stamping rule under judgement: production passes `logkeeper_law::stamp`.
+/// saturated). `stamp_at` is the stamping rule under judgement: production passes `rtdb_domain::lapse::stamp`.
 pub fn armed_from_stamp(
-    floor: i64, ceiling: i64, begun: i64, delays: &[u64], stamp_at: impl Fn(Option<i64>, i64) -> Option<Stamp>,
+    floor: i64, ceiling: i64, begun: i64, delays: &[u64], stamp_at: impl Fn(Option<Timestamp>, Timestamp) -> Option<Stamp>,
 ) -> Vec<(i64, (i64, u64))> {
-    let Some(origin) = stamp_at(Some(ceiling), floor) else { return Vec::new() };
+    let Some(origin) = stamp_at(Some(Timestamp(ceiling)), Timestamp(floor)) else { return Vec::new() };
     delays.iter().filter_map(|delay| origin.arm(*delay).map(|deadline| (deadline, (begun, *delay)))).collect()
 }
 
@@ -606,7 +605,7 @@ impl DeadlineProbe {
         let held = match self.held {
             None => (Some(floor), Some(ceiling), begun),
             Some((held_floor, held_ceiling, held_begun)) => {
-                (meet_floor(held_floor, Some(floor)), meet_ceiling(held_ceiling, Some(ceiling)), held_begun.min(begun))
+                (Some(held_floor.map_or(floor, |lo| lo.max(floor))), Some(held_ceiling.map_or(ceiling, |hi| hi.min(ceiling))), held_begun.min(begun))
             }
         };
         self.held = Some(held);
@@ -675,18 +674,18 @@ pub struct LeaseJudgement {
 impl LeaseJudgement {
     /// `LeaseJudgement.rule`: the holder's half is `Lease.usable` (`witness_before` at the ceiling, which a reboot
     /// forgets: `Witness.forget`), the end's half is the fence passed at the floor (`witness_passed`, `Lease.expire`).
-    /// A host-monotonic holder's ceiling is `send + inflate(count, rate)` (`Lease.inflate`, `rate_max_elapsed_us`).
+    /// A host-monotonic holder's ceiling is `send + inflate(count, rate)` (`Lease.inflate`, `elapsed_ceiling_us`).
     pub fn rule(&self) -> bool {
         let read = match self.reading {
             Some((send, count, rate_ppm)) => {
-                rate_max_elapsed_us(count, rate_ppm).and_then(|max| i64::try_from(max).ok()).and_then(|max| send.checked_add(max))
+                elapsed_ceiling_us(count, rate_ppm).and_then(|max| i64::try_from(max).ok()).and_then(|max| send.checked_add(max))
             }
             None => self.ceiling,
         };
         let ceiling = if self.rebooted { None } else { read };
         match self.side {
-            LeaseSide::Holder => witness_before(ceiling, self.fence),
-            LeaseSide::Granter => witness_passed(self.floor, self.fence),
+            LeaseSide::Holder => ceiling.is_some_and(|hi| hi < self.fence),
+            LeaseSide::Granter => self.floor.is_some_and(|lo| lo >= self.fence),
         }
     }
 }
@@ -751,8 +750,8 @@ impl LeaseWatch {
 ///   `Deadline::judge` is `Past`) and the pin lease (holder `lapse::before` at the fence, granter
 ///   `rtdb_history::history_pin::past_fence`, `PinFenceSettlement`);
 /// - host-monotonic leases (`LeaseProbe::observe_monotonic`), armed at their send on the holder's own clock (X-5): the
-///   head lease (`head_lease_rule`, the scalar of `logkeeper_law::head_lease_holds`) and the holder lease
-///   (`rtdb_domain::lapse::holder_lease_holds`, `logkeeper_law::holder_lease_holds_us`).
+///   head lease (`head_lease_rule`, the scalar of `Logkeeper.Lease`) and the holder lease
+///   (`rtdb_domain::lapse::holder_lease_holds`, `Logkeeper.Lease`).
 ///
 /// The stage lease is not sampled: it is a history-time deadline serialized by log order, outside `Logkeeper.Lease`
 /// (Phase 20 06-final, 09 G7). The host clock reading is recorded, and a reboot of the judging process forgets every
@@ -766,14 +765,11 @@ pub struct LeaseProbe {
     watch: LeaseWatch,
 }
 
-/// The head lease's holder rule over the contract's parts (`logkeeper_law::head_lease_holds`: the count inflated by the
-/// rate, `rate_max_elapsed_us` = `Lease.inflate`, plus the timer precision, judged `lease_holds_us` against the quiet
-/// window). The contract's `KeyLeaseTime::holds` itself takes the bounds a `VerifiedAppend` signed, which no probe has;
-/// this copy goes once the scalar rule is re-exported (08-to-05).
+/// A holder must leave room for both the slow clock and timer precision.
 pub fn head_lease_rule(count_us: u64, quiet_us: u64, rate_ppm: u32) -> bool {
-    rate_max_elapsed_us(count_us, rate_ppm)
+    elapsed_ceiling_us(count_us, rate_ppm)
         .and_then(|inflated| inflated.checked_add(rtdb_domain::lapse::LEASE_PRECISION_US))
-        .is_some_and(|ceiling| lease_holds_us(ceiling, quiet_us))
+        .is_some_and(|ceiling| quiet_us <= i64::MAX as u64 && ceiling < quiet_us)
 }
 
 /// The probe lease's length, in microseconds after the first witness's ceiling (or after the send, for the
@@ -837,10 +833,10 @@ impl LeaseProbe {
     ) -> Verdict {
         let fence = match self.fences.get(lease) {
             Some(fence) => *fence,
-            None => match logkeeper_law::Lease::<()>::grant(Some(ceiling), PROBE_LEASE_US) {
+            None => match ceiling.checked_add_unsigned(PROBE_LEASE_US) {
                 Some(granted) => {
-                    self.fences.insert(lease, granted.fence);
-                    granted.fence
+                    self.fences.insert(lease, granted);
+                    granted
                 }
                 None => return Ok(()),
             },
@@ -1040,8 +1036,8 @@ mod controls {
 
     #[test]
     fn a_probe_lease_over_honest_witnesses_is_lawful_and_one_held_past_a_reboot_is_not() {
-        let holds = |ceiling: i64| move |fence: i64| witness_before(Some(ceiling), fence);
-        let ended = |floor: i64| move |fence: i64| witness_passed(Some(floor), fence);
+        let holds = |ceiling: i64| move |fence: i64| ceiling < fence;
+        let ended = |floor: i64| move |fence: i64| floor >= fence;
         let mut probe = LeaseProbe::default();
         assert_eq!(law_of(probe.observe("s", "g", 100, 110, 7, 100, 111, holds(110), ended(100))), None);
         probe.reboot();
@@ -1140,7 +1136,7 @@ mod controls {
         assert_eq!(law_of(TimeWatch::default().observe("t", &early)), Some(Law::WitnessedTime));
         let stamped = armed_from_stamp(2, 7, 6, &[8], stamp);
         assert_eq!(stamped, vec![(15, (6, 8))]);
-        let at_floor = armed_from_stamp(2, 7, 6, &[8], |_, floor| Stamp::new(floor, floor));
+        let at_floor = armed_from_stamp(2, 7, 6, &[8], |_, floor| stamp(Some(floor), floor));
         assert_eq!(at_floor, vec![(10, (6, 8))]);
     }
 

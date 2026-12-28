@@ -21,7 +21,9 @@ use std::collections::BTreeMap;
 
 use history_law::{Act, Answer, Attempt, Clause, CutObservation, History, Linearized, Read, Receipt, Row, Version};
 use rtdb_domain::time::DeadlineVerdict;
-use {logkeeper_law::{Lease, Stamp, stamp, witness_before}, bijection_effects::Verdict as Settled};
+use bijection_effects::Verdict as Settled;
+use rtdb_domain::lapse::{arm, stamp};
+use rtdb_value::timestamp::Timestamp;
 use storage_law::{Law, LeaseJudgement, LeaseSide, LeaseWatch, SettlementWatch, SplitReads, TimeJudgement, TimeWatch};
 
 /// SplitMix64: the whole schedule of a run is a function of its seed and its control.
@@ -591,7 +593,7 @@ fn loss_run(rng: &mut Rng, plant: Option<Fault>) -> Judged {
         acknowledged.push(storage_law::LossWrite { key: i64::try_from(key).unwrap_or(0), value: format!("w{key}"), position });
     }
     let cut = acknowledged[rng.index(acknowledged.len() - 1)].position;
-    let surviving = |write: &&storage_law::LossWrite| logkeeper_law::claim_survives_loss(cut, write.position);
+    let surviving = |write: &&storage_law::LossWrite| write.position <= cut;
     let mut rows: BTreeMap<i64, String> =
         acknowledged.iter().filter(surviving).map(|write| (write.key, write.value.clone())).collect();
     let all: BTreeMap<i64, String> = acknowledged.iter().map(|write| (write.key, write.value.clone())).collect();
@@ -791,7 +793,7 @@ fn witnesses(rng: &mut Rng) -> Vec<Sample> {
     samples
 }
 
-/// The probe deadlines armed from the first witness's stamp (01's `logkeeper_law::stamp`, `Stamp::arm`), judged by
+/// The probe deadlines armed from the first witness's stamp (01's `rtdb_domain::lapse::stamp`, `Stamp::arm`), judged by
 /// `judge_witness` at every witness. The plants stamp at the witness floor (`NC-STAMP`, caught by
 /// `Stamp.cutoff_not_early` at the tight witness), judge one deadline by a fast host clock (`NC-CLOCKCMP`) or by the
 /// ceiling with no error bound (`NC-LAMBDA`), or, after every deadline passed, judge them on a witness a reboot forgot
@@ -799,8 +801,8 @@ fn witnesses(rng: &mut Rng) -> Vec<Sample> {
 fn time_run(rng: &mut Rng, plant: Option<Fault>) -> Judged {
     let samples = witnesses(rng);
     let first = samples[0];
-    let stamping = |ceiling: Option<i64>, floor: i64| match plant {
-        Some(Fault::Stamp) => Stamp::new(floor, floor),
+    let stamping = |ceiling: Option<Timestamp>, floor: Timestamp| match plant {
+        Some(Fault::Stamp) => stamp(Some(floor), floor),
         _ => stamp(ceiling, floor),
     };
     let deadlines =
@@ -878,10 +880,8 @@ fn time_run(rng: &mut Rng, plant: Option<Fault>) -> Judged {
 
 // ---- lease (`RTDB.System.Sim.leaseWatch`) ------------------------------------------------------------------------
 
-/// A production `Lease` granted on the first witness's ceiling and judged at every witness from both sides
-/// (`Lease::usable` at the ceiling, `Lease::expire` at the floor), renewed at the tight witness (`Lease::renew` keeps the
-/// first arming), its holder rebooted once before the far witness (judged on no ceiling), with the host clock recorded
-/// and never read; and the head lease's host-monotonic holder judged at its send and about one lease later on a slow
+/// Arm the first fence on a witnessed ceiling and judge both endpoints at each hop.
+/// The monotonic holder measures the same interval on a rate-bounded
 /// clock (`head_lease_rule`). The plants: the monotonic holder judges its raw count (`NC-RATE`); the holder keeps using
 /// the lease at the far witness on its host clock (`NC-LEASE`), on the ceiling it held before the end (`NC-RELEASE`) or
 /// on a stale witness after its fence passed in true time (`NC-L4`); the granter ends the lease before its fence
@@ -890,9 +890,11 @@ fn time_run(rng: &mut Rng, plant: Option<Fault>) -> Judged {
 fn lease_run(rng: &mut Rng, plant: Option<Fault>) -> Judged {
     let samples = witnesses(rng);
     let length = storage_law::PROBE_LEASE_US;
-    let Some(mut lease) = Lease::<()>::grant(Some(samples[0].ceiling), length) else {
+    let duration = std::time::Duration::from_micros(length);
+    let Some(Timestamp(mut fence)) = arm(Timestamp(samples[0].ceiling), duration) else {
         return Judged::one(Ok(()));
     };
+    let mut expired = false;
     let skew = rng.signed(0, 5_000_000);
     let reboot_at = samples.len() - 2;
     let early_end = rng.index(2);
@@ -901,7 +903,7 @@ fn lease_run(rng: &mut Rng, plant: Option<Fault>) -> Judged {
     let mut held_ceiling = samples[0].ceiling;
     let judge = |watch: &mut LeaseWatch,
                  sample: &Sample,
-                 lease: &Lease<()>,
+                 fence: i64,
                  side: LeaseSide,
                  rebooted: bool,
                  verdict: bool,
@@ -911,7 +913,7 @@ fn lease_run(rng: &mut Rng, plant: Option<Fault>) -> Judged {
             "sweep",
             &LeaseJudgement {
                 lease: "swept".into(),
-                fence: lease.fence,
+                fence,
                 side,
                 floor: Some(sample.floor),
                 ceiling: Some(ceiling),
@@ -926,20 +928,15 @@ fn lease_run(rng: &mut Rng, plant: Option<Fault>) -> Judged {
     };
     for (index, sample) in samples.iter().enumerate() {
         if index == 1 {
-            let asked = Lease::<()>::grant(Some(sample.ceiling), length);
-            let renewed = match plant {
-                Some(Fault::J20Regional) => asked,
-                Some(Fault::Sp3RenewRead) => Lease::renew(None, asked),
-                _ => Lease::renew(Some(lease), asked),
-            };
-            if let Some(renewed) = renewed {
-                lease = renewed;
-            }
+            let observed = (plant != Some(Fault::Sp3RenewRead)).then_some(fence);
+            let requested = arm(Timestamp(sample.ceiling), duration).map(|time| time.0);
+            let renewed = if plant == Some(Fault::J20Regional) { requested } else { observed.or(requested) };
+            if let Some(next) = renewed { fence = next; }
         }
         if index == reboot_at {
             // Rebooted, the holder relies on no ceiling; NC20 keeps judging the one it held.
-            let verdict = plant == Some(Fault::Nc20) && witness_before(Some(held_ceiling), lease.fence);
-            let judged = judge(&mut watch, sample, &lease, LeaseSide::Holder, true, verdict, held_ceiling, sample.begun);
+            let verdict = plant == Some(Fault::Nc20) && held_ceiling < fence;
+            let judged = judge(&mut watch, sample, fence, LeaseSide::Holder, true, verdict, held_ceiling, sample.begun);
             if judged.is_err() {
                 return Judged::one(judged);
             }
@@ -947,31 +944,31 @@ fn lease_run(rng: &mut Rng, plant: Option<Fault>) -> Judged {
         let far = index == samples.len() - 1;
         let (ceiling, used) = match plant {
             // NC-LEASE: the far holder judges on its host clock, which still reads the first span.
-            Some(Fault::Lease) if far => (sample.ceiling, samples[0].decided_at < lease.fence),
+            Some(Fault::Lease) if far => (sample.ceiling, samples[0].decided_at < fence),
             // NC-L4: the far holder judges the stale witness it held, after its fence passed in true time.
-            Some(Fault::L4) if far => (held_ceiling, witness_before(Some(held_ceiling), lease.fence)),
-            _ => (sample.ceiling, lease.usable(logkeeper_law::WitnessedTime::at_most(sample.ceiling))),
+            Some(Fault::L4) if far => (held_ceiling, held_ceiling < fence),
+            _ => (sample.ceiling, !expired && DeadlineVerdict::at(None, Some(sample.ceiling), fence) == DeadlineVerdict::NotYet),
         };
-        let judged = judge(&mut watch, sample, &lease, LeaseSide::Holder, false, used, ceiling, sample.begun);
+        let judged = judge(&mut watch, sample, fence, LeaseSide::Holder, false, used, ceiling, sample.begun);
         if judged.is_err() {
             return Judged::one(judged);
         }
-        lease = lease.expire(logkeeper_law::WitnessedTime::at_least(sample.floor), ());
-        let ended = lease.end != Settled::Pending || (plant == Some(Fault::ActivateUnaddressedDirect) && index == early_end);
-        let judged = judge(&mut watch, sample, &lease, LeaseSide::Granter, false, ended, sample.ceiling, sample.begun);
+        expired |= DeadlineVerdict::at(Some(sample.floor), None, fence) == DeadlineVerdict::Past;
+        let ended = expired || (plant == Some(Fault::ActivateUnaddressedDirect) && index == early_end);
+        let judged = judge(&mut watch, sample, fence, LeaseSide::Granter, false, ended, sample.ceiling, sample.begun);
         if judged.is_err() {
             return Judged::one(judged);
         }
         if far && plant == Some(Fault::Release) {
             // NC-RELEASE: after the end, a holder that never saw it uses the lease on the ceiling it held, within the
             // span that ceiling bounds.
-            let used = witness_before(Some(held_ceiling), lease.fence);
-            let judged = judge(&mut watch, sample, &lease, LeaseSide::Holder, false, used, held_ceiling, held_ceiling);
+            let used = held_ceiling < fence;
+            let judged = judge(&mut watch, sample, fence, LeaseSide::Holder, false, used, held_ceiling, held_ceiling);
             if judged.is_err() {
                 return Judged::one(judged);
             }
         }
-        if index < reboot_at && sample.ceiling < lease.fence {
+        if index < reboot_at && sample.ceiling < fence {
             held_ceiling = sample.ceiling;
         }
     }
