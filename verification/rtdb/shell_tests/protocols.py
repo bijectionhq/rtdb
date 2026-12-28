@@ -248,7 +248,7 @@ class ProtocolsShellTests(ShellCase):
             (access, "Total => Total = 11,", "Total => OrderedIndexSeek = 3,"),
             (access, "VectorExact => VectorExact = 7,", "VectorExact => VectorApproximate = 8,"),
             (strategy, "RankSpatialRegion => RankSpatialRegion = 27,", "RankSpatialRegion => RankSpatialDistance = 28,"),
-            (strategy, "WindowMaterializedSort => WindowMaterializedSort = 33,", "WindowMaterializedSort => GroupIndexOnly = 20,"),
+            (strategy, "RankFused => RankFused = 30,", "WindowMaterializedSort => GroupIndexOnly = 20,"),
             (strategy, "plan.is_well_formed(), path, choice,", "true, path, choice,"),
             (strategy, "choice, executor.map(requirement),", "choice, None,"),
             (strategy, "exact, exact_fallback.is_some(), has_join,", "exact, false, true,"),

@@ -1,30 +1,9 @@
 //! Composition laws for the decisions used by the production callers.
 
-use crate::{basis_codec_step, join_step, schema_step, succession_step, unborn_step};
+use crate::{basis_codec_step, schema_step, succession_step, unborn_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// A place that has a form on the wire comes back as itself.
-proof fn a_place_comes_back_from_the_wire(at: usize)
-    requires join_step::has_word(at),
-    ensures (at as u32) as usize == at,
-{
-}
-
-/// A caller that follows an answer to the next one has gone at least one row further.
-proof fn an_answer_that_goes_on_shows_a_row(rows: usize, limit: u32, wide: bool)
-    requires join_step::standing(rows, limit, wide, true) is Taken,
-    ensures 0 < rows <= limit, wide,
-{
-}
-
-/// A higher limit refuses no answer that a lower one takes.
-proof fn a_higher_limit_takes_no_less(rows: usize, low: u32, high: u32, wide: bool, more: bool)
-    requires low <= high, join_step::standing(rows, low, wide, more) is Taken,
-    ensures join_step::standing(rows, high, wide, more) is Taken,
-{
-}
 
 /// Only a database that does not answer ends a run, and one that does not answer is never asked again at once.
 proof fn only_silence_ends_a_run(moved: bool, lost: u32, most: u32)

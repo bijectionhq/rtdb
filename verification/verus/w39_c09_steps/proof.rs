@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/adapter-api/src/typed/join/join_step.rs"]
-mod join_step;
 #[path = "../../../rust/crates/client-api/src/schema/schema_step.rs"]
 mod schema_step;
 #[path = "../../../rust/crates/log/src/head_annex/succession/succession_step.rs"]

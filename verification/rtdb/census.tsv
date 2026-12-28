@@ -98,7 +98,6 @@ rust/crates/adapter-api/src/typed/changes/keyed.rs	rust/crates/adapter-api	kerne
 rust/crates/adapter-api/src/typed/comparison_step.rs	rust/crates/adapter-api	kernel	2	2	0	0	0	0	0	0	0	0	2	0	compare_relation
 rust/crates/adapter-api/src/typed/encode.rs	rust/crates/adapter-api	kernel+test	46	0	0	1	0	0	0	39	6	0	0	0	-
 rust/crates/adapter-api/src/typed/encode/encode_step.rs	rust/crates/adapter-api	kernel	12	8	0	0	0	0	0	0	0	4	8	0	w19_c09_steps
-rust/crates/adapter-api/src/typed/join/join_step.rs	rust/crates/adapter-api	kernel	5	4	0	0	0	0	0	0	0	1	4	0	w39_c09_steps
 rust/crates/adapter-api/src/typed/outcome.rs	rust/crates/adapter-api	kernel+test	9	0	0	0	0	0	0	7	2	0	0	0	-
 rust/crates/adapter-api/src/typed/place_reader.rs	rust/crates/adapter-api	kernel+test	20	0	0	0	0	0	0	9	11	0	0	0	-
 rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs	rust/crates/adapter-api	kernel	5	4	0	0	0	0	0	0	0	1	4	0	w39_c10_steps;w40_c03_steps
