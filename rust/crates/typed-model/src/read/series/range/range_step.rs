@@ -19,6 +19,7 @@ pub(super) enum Place {
 }
 
 /// Whose label says whether a reader sees a run of samples.
+#[allow(dead_code)]
 #[derive(Clone, Copy)]
 pub(super) enum Asked {
     /// No label is declared, and the access is asked for a row without one.
@@ -136,6 +137,7 @@ pub(super) fn behind(last: i64, hi: i64) -> Option<i64> {
 
 /// Who is asked whether a reader sees a run. `named` says that the declaration names a column, `placed` that it names the
 /// place, `uniform` that the run has one label, and `listed` that the access lists the labels it admits.
+#[allow(dead_code)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Nobody <==> !named,

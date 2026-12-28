@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     filter::{Keyset, ValidSelect},
     instant::{Reduction, Sample},
-    model::{Value, KEY_PREFIX},
+    model::Value,
     query::{Answer, Query, Shape, effective_limit},
     query_witness::AnswerErasure,
 };
@@ -152,9 +152,7 @@ fn candidate<'a, S: Seek>(
     Ok(staged)
 }
 
-fn visible(sample: &Sample, time: Timestamp, access: RowAccess, visibility: Option<&str>,
-    place: &[u8], closed: impl Fn(&KeyId) -> bool) -> bool {
-    let label = visibility.map(|column| series_step::label(column == KEY_PREFIX, place, sample.label.as_slice()));
+fn visible(sample: &Sample, time: Timestamp, access: RowAccess, closed: impl Fn(&KeyId) -> bool) -> bool {
     let admitted = access.is_allowed();
     verdict::sees(verdict::Held {
         admitted,
@@ -249,11 +247,11 @@ impl<A: Admission> Drop for Pending<'_, A> {
 pub async fn select_with<S: Seek, A: Admission>(
     values: &impl Values,
     query: &Query, lower_bound: impl FnMut(&Address) -> Option<(Address, S)>,
-    time: Timestamp, access: RowAccess, visibility: Option<&str>,
+    time: Timestamp, access: RowAccess, _visibility: Option<&str>,
     closed: impl Fn(&KeyId) -> bool, budget: &mut A, purpose: Purpose,
 ) -> Result<Selection> {
     let mut pending = Pending::new(budget);
-    let selected = scan(values, query, lower_bound, time, access, visibility, closed, &mut pending, purpose).await?;
+    let selected = scan(values, query, lower_bound, time, access, closed, &mut pending, purpose).await?;
     pending.retain();
     Ok(selected)
 }
@@ -266,7 +264,6 @@ struct SeriesRead<'a, V, C> {
     values: &'a V,
     time: Timestamp,
     access: RowAccess,
-    visibility: Option<&'a str>,
     closed: C,
     purpose: Purpose,
     erasure: AnswerErasure,
@@ -297,7 +294,7 @@ enum Visit<'a, 'b> {
 async fn scan<S: Seek, A: Admission>(
     values: &impl Values,
     query: &Query, lower_bound: impl FnMut(&Address) -> Option<(Address, S)>,
-    time: Timestamp, access: RowAccess, visibility: Option<&str>,
+    time: Timestamp, access: RowAccess,
     closed: impl Fn(&KeyId) -> bool, budget: &mut A, purpose: Purpose,
 ) -> Result<Selection> {
     let Shape::InstantSeries { ids, prefix, limit, after, direction, reduction } = &query.shape else { return Err(crate::query::other_shape()) };
@@ -306,7 +303,7 @@ async fn scan<S: Seek, A: Admission>(
     let time = query.predicate.expiry_instant(time);
     let cursor = series_cursor(query, after.as_ref(), purpose)?;
     let mut read = SeriesRead {
-        values, time, access, visibility, closed, purpose, erasure: AnswerErasure::default(),
+        values, time, access, closed, purpose, erasure: AnswerErasure::default(),
         boundaries: BTreeMap::new(), scratch: 0,
     };
     let overlays = read.overlays(query, budget)?;
@@ -395,10 +392,10 @@ impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
         (from, last, _): window::Probe, budget: &mut impl Admission,
     ) -> Result<range::Stream> {
         let predecessor = prior.and_then(|(lo, hi, _)|
-            index.predecessor(overlay, lo, hi, self.time, self.access, self.visibility, &key.0, &self.closed));
+            index.predecessor(overlay, lo, hi, self.time, self.access, &self.closed));
         if let Some(at) = predecessor { self.boundary(key, at, budget)?; }
-        index.cover(overlay, predecessor.unwrap_or(from), last, self.time, self.access, self.visibility,
-            &key.0, &self.closed, &mut self.erasure, budget)
+        index.cover(overlay, predecessor.unwrap_or(from), last, self.time, self.access,
+            &self.closed, &mut self.erasure, budget)
     }
 
     async fn fold_sample(
@@ -435,7 +432,7 @@ impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
         while lo <= hi {
             let Some((version, sample)) = candidate(source.as_mut(), overlay, lo, hi, reverse, &mut self.scratch, budget)? else { break };
             let at = sample.at_micros;
-            if visible(sample, self.time, self.access, self.visibility, &key.0, &self.closed) {
+            if visible(sample, self.time, self.access, &self.closed) {
                 let then = self.visit_sample(&mut visit, key, version, sample, reverse, budget).await?;
                 match then {
                     Then::Refused => return Err(cursor_error()),
@@ -485,7 +482,7 @@ impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
             let Some(index) = source.and_then(Seek::index) else {
                 return Ok(Continue(Some(range::Stream::ordered(page.descending))));
             };
-            let cover = index.cover(overlay, lo, hi, self.time, self.access, self.visibility, &key.0,
+            let cover = index.cover(overlay, lo, hi, self.time, self.access,
                 &self.closed, &mut self.erasure, budget)?;
             cover.commit(hash, key);
             if series_w50_step::covered(page.reading.replay, page.turn.more) { return Ok(Break(())); }

@@ -12,7 +12,7 @@
 -- Before expanding a block's retractions the reader reserves the decoded masks and the temporary frame and bitmap buffers alongside the accumulated records.
 -- Settlement to the resident catalog charge requires disjoint masks and covers a separate retraction version and bitmap for every slot.
 -- Localizing the series root transfers the reservation for the rebuilt pages to their byte owners, each retaining its stored length.
--- Series metadata pages hold at most 256 KiB, with up to 1024 children per branch.
+-- Series metadata pages hold at most 256 KiB in a 256-bit compressed binary radix tree (2 children per branch), with up to 2048 part references per overflow node and up to 2048 page references per value directory chunk.
 -- Rebasing or copying children updates every enclosing commitment and reachability includes the metadata and every value page.
 -- Catalog pages and roots are named in the database's catalog space.
 -- A checkpoint may write immutable pages before its RootPublish commits.

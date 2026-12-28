@@ -36,6 +36,7 @@ pub(crate) fn selected_id(place: bool, prefix_match: Option<bool>, listed: bool)
     place && match prefix_match { Some(matches) => matches, None => listed }
 }
 
+#[allow(dead_code)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if by_place { place } else { sample },
 ))]

@@ -6,14 +6,14 @@ use std::sync::Arc;
 use {rtdb_storage_encoding::{coord::Version, key_id::KeyId}, rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
 use sha2::{Digest, Sha256};
 
-use super::{Address, Admission, AnswerErasure, KEY_PREFIX, Reduction, Sample, verdict::{Judged, Run, ends_at, first_end, judged, last_end, stands}};
+use super::{Address, Admission, AnswerErasure, Reduction, Sample, verdict::{Judged, Run, ends_at, first_end, judged, last_end, stands}};
 use crate::instant::Op;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod range_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod range_w40_step;
-use range_step::{Asked, Place};
+use range_step::Place;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Span {
@@ -145,8 +145,7 @@ impl Stream {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Node {
     piece: Piece,
-    // None means heterogeneous. A leaf always supplies both exact sets.
-    label: Option<Arc<[u8]>>,
+    // None means heterogeneous. A leaf always supplies its exact unit set.
     units: Option<Arc<[KeyId]>>,
     // None denotes an unbounded deadline, later than every signed timestamp.
     earliest: Option<i64>,
@@ -163,7 +162,6 @@ impl Node {
     fn branch(left: Arc<Self>, right: Arc<Self>) -> Arc<Self> {
         Arc::new(Self {
             piece: left.piece.branch(right.piece),
-            label: if left.label == right.label { left.label.clone() } else { None },
             units: if left.units == right.units { left.units.clone() } else { None },
             earliest: first_end(left.earliest, right.earliest),
             latest: last_end(left.latest, right.latest),
@@ -199,8 +197,7 @@ impl Node {
         }
     }
 
-    fn policy(&self, time: Timestamp, access: RowAccess, visibility: Option<&str>, place: &[u8],
-        closed: &impl Fn(&KeyId) -> bool) -> Judged {
+    fn policy(&self, time: Timestamp, access: RowAccess, closed: &impl Fn(&KeyId) -> bool) -> Judged {
         let admitted = Some(access.is_allowed());
         let closed = self.units.as_ref().map(|units| range_step::asks_units(admitted) && units.iter().any(closed));
         judged(Run { admitted, closed, earliest: self.earliest, latest: self.latest }, time.0)
@@ -248,7 +245,6 @@ impl Index {
         let deadline = ends_at(sample.expires_micros, sample.expires_after_micros);
         let leaf = Arc::new(Node {
             piece: Piece::leaf(version, sample, value_id),
-            label: Some(Arc::from(sample.label.as_slice())),
             units: Some(sample.units.iter().map(|u| KeyId::of(u)).collect()),
             earliest: deadline,
             latest: deadline,
@@ -289,11 +285,11 @@ impl Index {
     /// Locate the sole frame that can extend across the support boundary.
     /// Only the subsequent cover takes custody, including that frame exactly once.
     pub(super) fn predecessor(&self, overlay: &Reduction<&Sample>, lo: i64, hi: i64, time: Timestamp, access: RowAccess,
-        visibility: Option<&str>, place: &[u8], closed: impl Fn(&KeyId) -> bool) -> Option<i64> {
+        closed: impl Fn(&KeyId) -> bool) -> Option<i64> {
         let staged = overlay.append.range(lo..=hi).rev().find_map(|(&at, row)|
-            super::visible(row, time, access, visibility, place, &closed).then_some(at));
+            super::visible(row, time, access, &closed).then_some(at));
         self.0.as_ref().and_then(|root| root.last(overlay, staged.unwrap_or(lo), hi,
-            &|node| node.policy(time, access, visibility, place, &closed))).or(staged)
+            &|node| node.policy(time, access, &closed))).or(staged)
     }
 
     /// The caller has already admitted every staged put and retained its units.
@@ -301,15 +297,15 @@ impl Index {
     /// Admission failure discards the entire selection, including any partial union.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn cover(
-        &self, overlay: &Reduction<&Sample>, lo: i64, hi: i64, time: Timestamp, access: RowAccess, visibility: Option<&str>,
-        place: &[u8], closed: impl Fn(&KeyId) -> bool, erasure: &mut AnswerErasure, budget: &mut impl Admission,
+        &self, overlay: &Reduction<&Sample>, lo: i64, hi: i64, time: Timestamp, access: RowAccess,
+        closed: impl Fn(&KeyId) -> bool, erasure: &mut AnswerErasure, budget: &mut impl Admission,
     ) -> Result<Stream> {
         let mut stream = Stream::default();
         let Some(window) = Span::new(lo, hi) else { return Ok(stream) };
         let mut staged = overlay.append.range(lo..=hi).map(|(_, &row)| row)
-            .filter(|row| super::visible(row, time, access, visibility, place, &closed)).peekable();
+            .filter(|row| super::visible(row, time, access, &closed)).peekable();
         self.gaps(window, overlay, time, |node, units| {
-            match node.policy(time, access, visibility, place, &|unit| !erasure.contains_unit(unit) && closed(unit)) {
+            match node.policy(time, access, &|unit| !erasure.contains_unit(unit) && closed(unit)) {
                 Judged::Unseen => return Ok(Visit::Done),
                 Judged::Mixed => return Ok(Visit::Descend),
                 Judged::Seen => {}
@@ -345,7 +341,7 @@ mod tests {
     }
 
     fn cover(index: &Index, lo: i64, hi: i64) -> Stream {
-        index.cover(&Reduction::default(), lo, hi, Timestamp(4), RowAccess::All, None, &[], |_| false,
+        index.cover(&Reduction::default(), lo, hi, Timestamp(4), RowAccess::All, |_| false,
             &mut AnswerErasure::default(), &mut Workspace::unlimited()).unwrap()
     }
 
@@ -403,7 +399,7 @@ mod tests {
         for at in 0..256 { index.put(Version(7), &sample(at)); }
         let visits = std::cell::Cell::new(0);
         let mut budget = Workspace::unlimited();
-        let held = index.cover(&Reduction::default(), 0, 255, Timestamp(5), RowAccess::All, None, &[], |_| {
+        let held = index.cover(&Reduction::default(), 0, 255, Timestamp(5), RowAccess::All, |_| {
             visits.set(visits.get() + 1);
             false
         }, &mut AnswerErasure::default(), &mut budget).unwrap();
@@ -460,19 +456,19 @@ mod tests {
         for (now, access, close) in [(6, RowAccess::All, false), (5, RowAccess::All, true)] {
             let mut custody = AnswerErasure::default();
             let mut account = Workspace::unlimited();
-            let selected = index.cover(&Reduction::default(), 0, 10, Timestamp(now), access, Some("label"), &[], |u| close && *u == unit,
+            let selected = index.cover(&Reduction::default(), 0, 10, Timestamp(now), access, |u| close && *u == unit,
                 &mut custody, &mut account).unwrap();
             assert_eq!(digest(selected), digest(cover(&index, 0, 0)));
-            assert_eq!(index.predecessor(&Reduction::default(), 0, 10, Timestamp(now), access, Some("label"),
-                &[], |u| close && *u == unit), Some(0));
+            assert_eq!(index.predecessor(&Reduction::default(), 0, 10, Timestamp(now), access,
+                |u| close && *u == unit), Some(0));
             assert!(!custody.contains_unit(&unit));
             assert!(custody.contains_unit(&KeyId::of(&[1; 8])));
             assert_eq!(account.peak(), std::mem::size_of::<KeyId>() as u64);
         }
-        assert!(index.cover(&Reduction::default(), 0, 10, Timestamp(5), RowAccess::All, None, &[], |_| false,
+        assert!(index.cover(&Reduction::default(), 0, 10, Timestamp(5), RowAccess::All, |_| false,
             &mut held, &mut Workspace::new(0)).is_err());
         assert_eq!(held, AnswerErasure::default());
-        index.cover(&Reduction::default(), 0, 10, Timestamp(5), RowAccess::All, None, &[], |_| false,
+        index.cover(&Reduction::default(), 0, 10, Timestamp(5), RowAccess::All, |_| false,
             &mut held, &mut budget).unwrap();
         assert!(held.intersects(|u| *u == unit, |_, _| false));
         assert_eq!(budget.charged(), 2 * std::mem::size_of::<KeyId>() as u64);
