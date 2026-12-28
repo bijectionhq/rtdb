@@ -33,8 +33,8 @@
         "rust/crates/domain/src/cell.rs"
       ],
       "require": {
-        "a unit prefix decodes Home and preserves every other numeric prefix (HP-1)": "pub fn of_unit_prefix\\(prefix: u64\\) -> Self \\{\\s*match prefix \\{\\s*HOME_UNIT_PREFIX => Self::Home,\\s*cell => Self::At\\(cell\\),",
-        "a minter writes the Home prefix or the exact row cell (HP-4)": "pub fn unit_prefix\\(self\\) -> u64 \\{\\s*match self \\{\\s*Self::Home => HOME_UNIT_PREFIX,\\s*Self::At\\(cell\\) => cell,"
+        "cell routing uses the checked place and the whole iid coordinate": "pub fn of\\(place: Place, iid: &Iid\\) -> Self \\{\\s*debug_assert!\\(cell_step::at_place\\(&iid\\.0, place\\), \"[^\"]+\"\\);\\s*cell_step::cell_of\\(place, iid\\.cell\\(\\)\\)\\s*\\}",
+        "Home has no numeric cell and a placed row uses its derived iid": "if rows\\.class\\(\\)\\.is_home\\(\\) \\{\\s*return Some\\(Self::Home\\);\\s*\\}\\s*rows\\.of\\(id, locality\\)\\.map\\(\\|iid\\| Self::At\\(iid\\.cell\\(\\)\\)\\)"
       }
     },
     {

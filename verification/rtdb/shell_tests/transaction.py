@@ -707,6 +707,10 @@ class TransactionShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_opaque_keys_and_table_names_have_no_held_copy_routing(self):
+        self.check_rejected_replacements(
+            "shard-holder-reads", "every typed table matches closures using the units column",
+            "{ &[UNITS] }", ("{ &[] }",),
+        )
         self.check_forbidden_replacements(
             "held-image-erasure", "unit identity has no held image or generation selector",
             "mod stored;", ("mod stored; mod generation_name;", "mod stored; mod held_form;"),
@@ -729,12 +733,12 @@ class TransactionShellTests(ShellCase):
              "emitted.extend(copies.into_iter().map(|row| Write::Put { table: source_table.clone(), row }));"),
             ("the erase writes the original image before applying source masks",
              "view.require_hold_destinations(copies.iter().map(Row::key).collect())?;", ""),
-            ("held reads are governed by hold ID",
-             'ScopeTagColumn { column: "hold".into() }', 'ScopeTagColumn { column: "_place".into() }'),
-            ("held reads are governed by hold ID",
-             "table.is_retention_hold().then(|| &*HELD)", "Some(&*HELD)"),
-            ("held reads are governed by hold ID",
-             "table.is_retention_hold().then(|| &*HELD)", 'table.table.starts_with("held").then(|| &*HELD)'),
+            ("a scoped row reads the configured label column",
+             "Self::label_in(&self.column, cells)", 'Self::label_in("hold", cells)'),
+            ("only a named binary label in the selected column governs a row",
+             "binary_label(cells.get(column))", 'binary_label(cells.get("hold"))'),
+            ("only a named binary label in the selected column governs a row",
+             ".filter(|label| tag_step::named(Some(label.len())))", ""),
             ("a row has one generation per protection and bounds both attachment kinds",
              "if !protections.insert(generation.protection) { return false; }",
              "protections.insert(generation.protection);"),
@@ -4518,8 +4522,8 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "held-image-erasure", "an untyped write is refused every schema of the engine and of the typed tables",
-            "may_touch(Caller::Untyped, owner(&table.schema, &table.table), Act::Put)",
-            ("true", "may_touch(Caller::Typed, owner(&table.schema, &table.table), Act::Put)"),
+            "!engine_table(&table.schema, &table.table) && !is_typed_schema(&table.schema)",
+            ("!engine_table(&table.schema, &table.table)", "!is_typed_schema(&table.schema)"),
         )
         self.check_rejected_replacements(
             "held-image-erasure", "an untyped write is applied only from an arm that was cleared whole",

@@ -5,7 +5,7 @@
         "rust/crates/domain/src/typed_tables.rs"
       ],
       "require": {
-        "the typed held table uses the canonical rtdb.held identity (SHARD-v2 R33, R75)": "pub fn is_retention_hold\\(&self\\) -> bool \\{\\s*matches_retention_hold_table\\(&self\\.schema, &self\\.name\\)\\s*\\}"
+        "every typed table matches closures using the units column": "pub fn unit_columns\\(_table: &TableRef\\) -> &'static \\[&'static str\\] \\{\\s*&\\[UNITS\\]\\s*\\}"
       }
     },
     {
