@@ -54,7 +54,7 @@ rust/crates/frame-evidence	kernel	583	260	4	18	0	15	0	133	116	37	65.58	257	59.77
 rust/crates/gc	kernel	334	192	22	10	0	1	0	23	50	36	90.32	213	85.89	0
 rust/crates/gcs	out-of-scope	7	0	0	0	0	0	0	0	7	0	-	0	-	0
 rust/crates/geometry	kernel	2101	691	24	38	0	179	0	762	295	112	44.45	706	41.68	0
-rust/crates/grpc	kernel	306	72	1	21	0	84	16	5	93	14	47.24	73	36.68	0
+rust/crates/grpc	kernel	371	82	1	27	0	0	15	117	110	19	45.45	83	34.30	0
 rust/crates/grpc-flight	kernel	132	24	0	7	0	15	0	42	42	2	35.23	24	27.27	0
 rust/crates/guidance	kernel	114	14	0	16	0	0	0	71	8	5	29.70	14	13.86	0
 rust/crates/head-look	kernel	63	15	0	0	0	0	0	20	7	21	42.86	15	42.86	0
@@ -126,8 +126,8 @@ rust/crates/writer	kernel	6483	963	147	225	0	153	27	1856	2801	311	39.60	1088	32.
 rust/crates/writer-index	kernel	121	44	0	2	0	0	0	49	21	5	48.42	44	46.32	0
 rust/crates/writer-retention	kernel	70	12	7	17	0	4	0	13	13	4	67.92	19	35.85	0
 rust/crates/xtql	kernel	594	80	0	0	0	19	0	200	267	28	26.76	80	26.76	0
-TOTAL	-	109597	23596	2280	5860	978	2639	414	39518	28078	6234	42.15	25748	34.20	22
-# RTDB: covered 31736/75285 in scope = 42.15% [contract with a planted error 25748/75285 = 34.20%; decisions covered 31736/35767 = 88.73%; shells reviewed 39518/75285 = 52.49%] (verified 23596, linked 2280, glue 5860; trusted 978, open 2639, schedule 414, reviewed shell 39518; out of scope 28078; types 6234); kernel tier 31736/74308 = 42.71%; assumed of our own code 22; beside the total, in packages that a rule keeps out of every production build (rust/crates/conformance, rust/crates/sim): 255 functions, covered 109, open 0
+TOTAL	-	109662	23606	2280	5866	978	2555	413	39630	28095	6239	42.15	25758	34.19	22
+# RTDB: covered 31752/75328 in scope = 42.15% [contract with a planted error 25758/75328 = 34.19%; decisions covered 31752/35698 = 88.95%; shells reviewed 39630/75328 = 52.61%] (verified 23606, linked 2280, glue 5866; trusted 978, open 2555, schedule 413, reviewed shell 39630; out of scope 28095; types 6239); kernel tier 31752/74351 = 42.71%; assumed of our own code 22; beside the total, in packages that a rule keeps out of every production build (rust/crates/conformance, rust/crates/sim): 255 functions, covered 109, open 0
 # Unit totals aggregate the checked-in census.tsv snapshot.
 # This partial refresh reconciles file moves and direct step contracts with their controls. It records no new proof runs.
 # Previous full census, trust that is in no row: axioms 2 (in shipped files 2, in files of the proofs 0); external bodies in stand-ins 22, in 4 files; assumed contracts of library functions 1
