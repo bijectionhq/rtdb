@@ -1,5 +1,12 @@
 [
   {
+    "name": "unchanged_cursor_reopens_a_commit",
+    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "find": "changed && held == Some(requested)",
+    "replace": "held == Some(requested)",
+    "theorem": "link_refresh_ordinal"
+  },
+  {
     "name": "local_custody_supports_destruction",
     "file": "rust/crates/typed-model/src/purge_step.rs",
     "find": "    attested && durable",

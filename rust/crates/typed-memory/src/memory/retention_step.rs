@@ -305,6 +305,52 @@ pub(super) fn collection_step(old: u64, requested: u64, hold: u64, fork: u64) ->
     (floor, blocker)
 }
 
+/// A released hold extends this request's fence only for a live placement of its own.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if live && places {
+        match prior {
+            None => Some(expiry),
+            Some(held) => if held < expiry { Some(expiry) } else { Some(held) },
+        }
+    } else { prior }),
+))]
+// lean-link: pin_charge = RTDB.Core.PinSettlement.freedFence
+pub(super) fn freed_fence(prior: Option<i64>, live: bool, places: bool, expiry: i64) -> Option<i64> {
+    if live && places { Some(later_time(prior, expiry)) } else { prior }
+}
+
+/// A sibling can already have acknowledged a later commit.
+/// Only a changed cursor at the standing commit needs its ordinal checked again.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (changed && held == Some(requested))))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.refreshOrdinal
+pub(super) fn refresh_ordinal(held: Option<u64>, requested: u64, changed: bool) -> bool {
+    match held {
+        Some(position) => position == requested && changed,
+        None => false,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_live_placements_extend_the_refusal_fence() {
+    assert_eq!(freed_fence(None, false, true, 9), None);
+    assert_eq!(freed_fence(None, true, false, 9), None);
+    let first = freed_fence(None, true, true, -4);
+    assert_eq!(first, Some(-4));
+    assert_eq!(freed_fence(first, true, true, -7), first);
+    assert_eq!(freed_fence(first, true, true, 3), Some(3));
+    assert_eq!(freed_fence(first, false, true, 5), first);
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn covered_cursor_progress_only_refreshes_a_changed_ordinal_at_the_same_commit() {
+    assert!(refresh_ordinal(Some(5), 5, true));
+    assert!(!refresh_ordinal(Some(5), 5, false));
+    assert!(!refresh_ordinal(Some(6), 5, true));
+    assert!(!refresh_ordinal(None, 0, true));
+}
+
 /// Only a cursor standing at the floor can still need part of that commit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (started && after == Some(floor))))]
 // lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.cursorAtFloor

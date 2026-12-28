@@ -378,6 +378,18 @@ theorem fork_is_binding (prior requested hold fork : Nat) :
 def cursorAtFloor (started : Bool) (position : Option Nat) (floor : Nat) : Prop :=
   started = true ∧ position = some floor
 
+def refreshOrdinal (held : Option Nat) (requested : Nat) (changed : Bool) : Prop :=
+  changed = true ∧ held = some requested
+
+/-- A sibling handle that has already advanced past a commit cannot reopen it.
+At the same commit, a changed ordinal still needs validation. -/
+theorem covered_cursor_refresh (current requested : Nat) (covered : requested ≤ current) :
+    (refreshOrdinal (some current) requested true ↔ ¬ requested < current) ∧
+      ¬ refreshOrdinal (some current) requested false := by
+  simp [refreshOrdinal] <;> omega
+
+#print axioms covered_cursor_refresh
+
 def endFloorCommit (namesKeys allDone : Bool) : Prop :=
   namesKeys = true ∧ allDone = true
 

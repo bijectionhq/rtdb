@@ -293,7 +293,7 @@ impl Retention {
 
     fn extend_refused(&mut self, request: [u8; 32], until: Timestamp) {
         let fence = self.refused.entry(request).or_insert(until);
-        *fence = (*fence).max(until);
+        *fence = Timestamp(retention_step::later_time(Some(fence.0), until.0));
     }
 
     pub(super) fn at(floor: u64) -> Self {
@@ -400,13 +400,13 @@ impl Retention {
             if let Some(next) = settle_pin(*pin, request, committed) {
                 *pin = next;
             } else {
-                if pin.holds(bound) && pin.settling.is_some_and(|arming| arming.places_for(request)) {
-                    freed = freed.max(Some(pin.expires));
-                }
+                freed = retention_step::freed_fence(
+                    freed, pin.holds(bound), pin.settling.is_some_and(|arming| arming.places_for(request)), pin.expires.0,
+                );
                 self.holds.remove(&name);
             }
         }
-        freed
+        freed.map(Timestamp)
     }
 
     fn settle_refused(&mut self, request: &[u8; 32]) {
@@ -686,7 +686,7 @@ impl MemoryDatabase {
         if held.covers_acknowledgement(cursor.version()) {
             // A sibling handle can already have moved past a retired commit.
             // Within the retained commit still validate a new event ordinal.
-            if held.after == Some(cursor.version().0) && cursor != pin.cursor {
+            if retention_step::refresh_ordinal(held.after, cursor.version().0, cursor != pin.cursor) {
                 self.cursor_pin_cut(cursor)?;
                 self.retention.stand(&pin.name, cursor);
                 pin.cursor = cursor;

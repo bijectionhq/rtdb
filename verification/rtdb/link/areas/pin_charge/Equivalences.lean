@@ -5,6 +5,14 @@ namespace RTDB.Link.pin_charge
 
 open RTDB.Core.PinCharge
 
+theorem link_freed_fence (prior : Option Int) (live places : Bool) (expiry : Int) :
+    freed_fence prior live places expiry = RTDB.Core.PinSettlement.freedFence prior live places expiry := by
+  cases prior <;> cases live <;> cases places <;>
+    simp [freed_fence, RTDB.Core.PinSettlement.freedFence, Int.max_def] <;> grind
+
+#print axioms link_freed_fence
+#print axioms RTDB.Core.PinSettlement.freed_fence_exact
+
 /-- The first placement starts the refusal fence.
 Each further placement folds its expiry into the standing fence. -/
 theorem link_fenced_until_spec (standing : Option Int) (p : RTDB.Core.PinSettlement.Pin) :

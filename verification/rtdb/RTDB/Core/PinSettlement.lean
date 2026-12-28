@@ -107,6 +107,24 @@ def fenced (s : State) (r : Req) : Bool := s.fences.any fun f => f.1 == r && Log
 /-- The latest expiry among `ps`, from `t`. -/
 def latest (t : Time) (ps : List Pin) : Time := ps.foldl (fun u p => max u p.expires) t
 
+/-- The embedded register visits the pins freed by settlement, including lapsed holds.
+Only a live placement for this request contributes an expiry. -/
+def freedFence (prior : Option Time) (live places : Bool) (expiry : Time) : Option Time :=
+  if live && places then some (max (prior.getD expiry) expiry) else prior
+
+/-- Folding the freed pins selects exactly the latest contributing expiry.
+An empty selection leaves the prior fence untouched, including an absent one. -/
+theorem freed_fence_exact (lo : Time) (r : Req) (pins : List Pin) (prior : Option Time) :
+    pins.foldl (fun acc p => freedFence acc (p.holds lo) (p.settling == some (r, .refusal)) p.expires) prior =
+      (pins.filter fun p => p.settling == some (r, .refusal) && p.holds lo).foldl
+        (fun (acc : Option Time) p => some (latest (acc.getD p.expires) [p])) prior := by
+  induction pins generalizing prior with
+  | nil => rfl
+  | cons p ps ih =>
+    rw [List.foldl_cons, ih]
+    cases live : p.holds lo <;> cases placed : (p.settling == some (r, .refusal)) <;>
+      simp [List.filter, freedFence, live, placed, latest]
+
 /-- A definite refusal of `r` with no receipt (`Retention::settle_refused`): frees its placements, disarms the pins it
 would have released, and fences `r` until the latest expiry among the placements it freed. -/
 def refuseState (s : State) (r : Req) : State :=
@@ -723,6 +741,7 @@ theorem first_arming_keeps_the_recorded_pin :
     (run start duplicated).pins = [{ placement with settling := none }] := by decide
 
 #print axioms freed_placement_never_recorded
+#print axioms freed_fence_exact
 #print axioms applied_records
 #print axioms armed_waits_only_until_its_fence
 #print axioms fence_settled_never_recorded

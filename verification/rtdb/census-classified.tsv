@@ -37397,7 +37397,7 @@ rust/crates/typed-memory/src/durable/checkpoint.rs	uncertain	shell	Projects the 
 rust/crates/typed-memory/src/durable/decisions.rs	difference	shell	decisions_w41_step::fits and front_bytes decide; joins the evidence and the change
 rust/crates/typed-memory/src/durable/decisions.rs	restore	shell	decisions_w41_step::most_restored bounds the image; splits the evidence off and has the codec apply the change
 rust/crates/typed-memory/src/durable/local.rs	admit_read	shell	Holds the answer guard while the database admits the read and tags it with the storage kind.
-rust/crates/typed-memory/src/durable/local.rs	advance_cursor_pin	shell	stages the advance through register and keeps the caller's pin when it is refused; open callees: advance_cursor_pin (typed-memory/src/memory)
+rust/crates/typed-memory/src/durable/local.rs	advance_cursor_pin	shell	Stages the handle for apply_register and replaces the caller's pin only after answer_guard and a successful advance.
 rust/crates/typed-memory/src/durable/local.rs	answer_guard	shell	Pairs the keeper guard with its delivery reference and applies may_answer to the journal fence.
 rust/crates/typed-memory/src/durable/local.rs	answering	shell	Passes the live reference count to the delivery rule.
 rust/crates/typed-memory/src/durable/local.rs	append	shell	Submits stamped decisions in order, checks the requested end before the barrier and passes the matching tip to receipt_through, or delegates to write_records.
@@ -37818,7 +37818,7 @@ rust/crates/typed-memory/src/memory.rs	register_indexed_interest	shell	thin cons
 rust/crates/typed-memory/src/memory.rs	register_positioned_witness	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-memory/src/memory.rs	register_witness	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-memory/src/memory.rs	remove	shell	thin guard or option-projection shell delegating decisions to verified rules
-rust/crates/typed-memory/src/memory.rs	require_live	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-memory/src/memory.rs	require_live	shell	Projects an absent membership into the database-dropped NotFound refusal.
 rust/crates/typed-memory/src/memory.rs	require_open	shell	words the refusal of a sealed member
 rust/crates/typed-memory/src/memory.rs	require_ordinary_history	shell	asks needs_retained_read of the seal and words the refusal
 rust/crates/typed-memory/src/memory.rs	rereads	shell	joins the three channels that end an answer whatever its index entries say
@@ -37837,7 +37837,7 @@ rust/crates/typed-memory/src/memory.rs	row_versions	shell	thin variant projectio
 rust/crates/typed-memory/src/memory.rs	rows	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-memory/src/memory.rs	schema_event	shell	looks the table up in the ordered feed of the commit
 rust/crates/typed-memory/src/memory.rs	schema_events	shell	gathers the inputs and acts on the result; engine_step::told_already decides
-rust/crates/typed-memory/src/memory.rs	seal	shell	require_live decides; then the ledger seals the database; open callees: require_live (this file), seal (typed-memory/src/memory/purge.rs)
+rust/crates/typed-memory/src/memory.rs	seal	shell	Checks live standalone ownership and passes the frozen cut to the locked family ledger.
 rust/crates/typed-memory/src/memory.rs	select	shell	builds the told change; is_visible and select_valid decide
 rust/crates/typed-memory/src/memory.rs	select_feed_item	shell	Routes erase notices and selected images through the stored change and its history
 rust/crates/typed-memory/src/memory.rs	selected_events	shell	thin forwarding shell delegating to its underlying helper or verified rule
@@ -38275,7 +38275,7 @@ rust/crates/typed-memory/src/memory/purge.rs	of	shell	thin memory purge shell de
 rust/crates/typed-memory/src/memory/purge.rs	open	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	pending_inherited_erases	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	pending_members	shell	collects the awaiting iterator into distinct member identifiers
-rust/crates/typed-memory/src/memory/purge.rs	purge	shell	require_live decides; then settle_inherited settles under the lock; open callees: require_live (typed-memory/src/memory.rs), settle_inherited (this file)
+rust/crates/typed-memory/src/memory/purge.rs	purge	shell	Requires a live member and holds the family ledger lock while settle_inherited processes the observation.
 rust/crates/typed-memory/src/memory/purge.rs	purge_changes	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	purge_cut_entry	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	purge_cut_entry_deltas	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
@@ -38301,7 +38301,7 @@ rust/crates/typed-memory/src/memory/purge.rs	release_keys	shell	thin memory purg
 rust/crates/typed-memory/src/memory/purge.rs	remember	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	replace	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	resolve_before_write	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
-rust/crates/typed-memory/src/memory/purge.rs	seal	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
+rust/crates/typed-memory/src/memory/purge.rs	seal	shell	Installs the supplied terminal record if absent and returns the cut of the stored record.
 rust/crates/typed-memory/src/memory/purge.rs	seal_record	shell	passes the member record to the seal
 rust/crates/typed-memory/src/memory/purge.rs	settle_inherited	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	settle_issued	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
@@ -38396,7 +38396,7 @@ rust/crates/typed-memory/src/memory/relations/finish.rs	refine_column	shell	hand
 rust/crates/typed-memory/src/memory/relations/finish.rs	scratch	shell	adds the bytes of the inputs; byte_factor says how often the expression can hold them
 rust/crates/typed-memory/src/memory/relations/finish.rs	target	shell	reads the row that lag or lead named, null where it named none
 rust/crates/typed-memory/src/memory/relations/finish.rs	window	shell	sorts under holds and walks the partitions; finish_step::run_end says where each one ends
-rust/crates/typed-memory/src/memory/retention.rs	advance_cursor_pin	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
+rust/crates/typed-memory/src/memory/retention.rs	advance_cursor_pin	shell	Checks cursor coverage, uses refresh_ordinal for already covered progress and applies fold_cursor_pin to a forward move.
 rust/crates/typed-memory/src/memory/retention.rs	apply_collection	shell	Applies the selected RaisedFloor under the ledger lock, drops erased keys even on a stationary floor and returns the selected cut with its original clamp.
 rust/crates/typed-memory/src/memory/retention.rs	arm_fence	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	capture	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
@@ -38411,7 +38411,7 @@ rust/crates/typed-memory/src/memory/retention.rs	encode	shell	thin retention she
 rust/crates/typed-memory/src/memory/retention.rs	end_undone	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	enroll_cursor	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	expire	shell	Collects pin_expiry actions at one witnessed bound, removes expired names and prunes old evidence before settling the distinct live requests past their fence.
-rust/crates/typed-memory/src/memory/retention.rs	extend_refused	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
+rust/crates/typed-memory/src/memory/retention.rs	extend_refused	shell	Updates the request's fence with the later_time of its stored and offered expiries.
 rust/crates/typed-memory/src/memory/retention.rs	external_bound	shell	projects an optional microsecond reading from the local clock variant
 rust/crates/typed-memory/src/memory/retention.rs	finalize_sealed_page	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	floor	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
@@ -38436,7 +38436,7 @@ rust/crates/typed-memory/src/memory/retention.rs	pins_before	shell	thin retentio
 rust/crates/typed-memory/src/memory/retention.rs	prune_refusals	shell	Uses lapse::lapsed for both the copy-on-write guard and the removal predicate at the same witnessed bound.
 rust/crates/typed-memory/src/memory/retention.rs	raise_floor	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	reclaim	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
-rust/crates/typed-memory/src/memory/retention.rs	refuse_pin_request	shell	passes the call to settle_refused; open callees: settle_refused (this file)
+rust/crates/typed-memory/src/memory/retention.rs	refuse_pin_request	shell	Derives the request key from the principal and retry identity for settle_refused.
 rust/crates/typed-memory/src/memory/retention.rs	release_cursor_pin	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	release_feed_pin	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	remove	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
@@ -38455,9 +38455,9 @@ rust/crates/typed-memory/src/memory/retention.rs	same_register	shell	Projects al
 rust/crates/typed-memory/src/memory/retention.rs	sealed_closed_units	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	sealed_indexed_changes	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	sealed_restore_response	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
-rust/crates/typed-memory/src/memory/retention.rs	settle_pins	shell	passes the call to settle_request; open callees: settle_request (this file)
-rust/crates/typed-memory/src/memory/retention.rs	settle_refused	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
-rust/crates/typed-memory/src/memory/retention.rs	settle_request	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
+rust/crates/typed-memory/src/memory/retention.rs	settle_pins	shell	Passes the principal-bound request key and commit outcome to settle_request.
+rust/crates/typed-memory/src/memory/retention.rs	settle_refused	shell	Extends the request fence when settle_request returns a released placement expiry.
+rust/crates/typed-memory/src/memory/retention.rs	settle_request	shell	Visits the request's armed holds, installs each settle_pin outcome and folds removed placements through freed_fence.
 rust/crates/typed-memory/src/memory/retention.rs	settling_request	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	stand	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	tells_no_more	shell	Requires a completion marker for every pin selected by cursor_at_floor in the live or frozen register.

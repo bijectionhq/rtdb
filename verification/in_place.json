@@ -106672,6 +106672,8 @@
         "rtdb_typed_memory::memory::retention_step::child_stamp": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::clock_witness": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::collection_step": "rust/crates/typed-memory/src/memory/retention_step.rs",
+        "rtdb_typed_memory::memory::retention_step::freed_fence": "rust/crates/typed-memory/src/memory/retention_step.rs",
+        "rtdb_typed_memory::memory::retention_step::refresh_ordinal": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::cursor_at_floor": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::cursor_pin_ordinal_valid": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::cursor_stand_transition": "rust/crates/typed-memory/src/memory/retention_step.rs",
@@ -110144,6 +110146,41 @@
           "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
           "find": "retained_floor_step(old, requested, if fork < hold { fork } else { hold })",
           "replace": "retained_floor_step(old, requested, hold)"
+        },
+        "w7_retention_lapsed_placement": {
+          "function": "rtdb_typed_memory::memory::retention_step::freed_fence",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "if live && places { Some(later_time(prior, expiry)) }",
+          "replace": "if places { Some(later_time(prior, expiry)) }",
+          "defect": "A lapsed placement creates a refusal fence."
+        },
+        "w7_retention_wrong_request": {
+          "function": "rtdb_typed_memory::memory::retention_step::freed_fence",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "if live && places { Some(later_time(prior, expiry)) }",
+          "replace": "if live { Some(later_time(prior, expiry)) }",
+          "defect": "A released hold outside the request's placements creates a refusal fence."
+        },
+        "w7_retention_shorter_fence": {
+          "function": "rtdb_typed_memory::memory::retention_step::freed_fence",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(later_time(prior, expiry))",
+          "replace": "Some(expiry)",
+          "defect": "A shorter placement displaces a later expiry."
+        },
+        "w7_retention_stale_cursor": {
+          "function": "rtdb_typed_memory::memory::retention_step::refresh_ordinal",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "position == requested && changed",
+          "replace": "position >= requested && changed",
+          "defect": "A stale handle reopens a commit that a sibling already passed."
+        },
+        "w7_retention_repeated_cursor": {
+          "function": "rtdb_typed_memory::memory::retention_step::refresh_ordinal",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "position == requested && changed",
+          "replace": "position == requested",
+          "defect": "An identical acknowledgement is revalidated as a changed ordinal."
         },
         "w7_retention_feed_hold_needs_completion": {
           "function": "rtdb_typed_memory::memory::retention_step::cursor_at_floor",

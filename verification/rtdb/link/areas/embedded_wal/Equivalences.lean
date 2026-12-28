@@ -280,6 +280,13 @@ theorem link_fork_clamps (floor requested hold fork : Nat) :
     fork_clamps floor requested hold fork ↔ EmbeddedWal.forkClamps floor requested hold fork := by
   simp [fork_clamps, EmbeddedWal.forkClamps]
 
+theorem link_refresh_ordinal (held : Option Nat) (requested : Nat) (changed : Bool) :
+    refresh_ordinal held requested changed ↔ EmbeddedWal.refreshOrdinal held requested changed := by
+  simp [refresh_ordinal, EmbeddedWal.refreshOrdinal]
+
+#print axioms link_refresh_ordinal
+#print axioms EmbeddedWal.covered_cursor_refresh
+
 theorem link_cursor_at_floor (started : Bool) (position : Option Nat) (floor : Nat) :
     cursor_at_floor started position floor ↔ EmbeddedWal.cursorAtFloor started position floor := by
   simp [cursor_at_floor, EmbeddedWal.cursorAtFloor]
