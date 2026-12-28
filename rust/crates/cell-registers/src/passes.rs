@@ -30,7 +30,9 @@ impl<'a> Ticks<'a> {
     }
 
     pub async fn tick(&mut self) {
-        if self.clock.now() < self.next { self.clock.sleep_until(self.next).await; }
+        if cadence::wait_for_tick(self.clock.now().cmp(&self.next)) {
+            self.clock.sleep_until(self.next).await;
+        }
         self.next = self.clock.now().saturating_add(self.period);
     }
 }
@@ -140,6 +142,15 @@ where
 mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
     use super::*;
+
+    #[test]
+    fn a_tick_waits_only_before_its_deadline() {
+        use std::cmp::Ordering::{Equal, Greater, Less};
+
+        assert!(cadence::wait_for_tick(Less));
+        assert!(!cadence::wait_for_tick(Equal));
+        assert!(!cadence::wait_for_tick(Greater));
+    }
 
     #[test]
     fn a_stop_has_first_place_even_during_a_pass() {

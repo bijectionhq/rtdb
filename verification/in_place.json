@@ -126707,6 +126707,7 @@
         "rtdb_cell_registers::passes::cadence::Cadence::priority": "rust/crates/cell-registers/src/passes/cadence.rs",
         "rtdb_cell_registers::passes::cadence::Cadence::turn": "rust/crates/cell-registers/src/passes/cadence.rs",
         "rtdb_cell_registers::passes::cadence::report_time": "rust/crates/cell-registers/src/passes/cadence.rs",
+        "rtdb_cell_registers::passes::cadence::wait_for_tick": "rust/crates/cell-registers/src/passes/cadence.rs",
         "rtdb_cell_registers::passes::due_step::news_of": "rust/crates/cell-registers/src/passes/due_step.rs",
         "rtdb_cell_registers::passes::due_step::rests_first": "rust/crates/cell-registers/src/passes/due_step.rs",
         "rtdb_cell_registers::probe::pace::reply": "rust/crates/cell-registers/src/probe/pace.rs",
@@ -127470,6 +127471,12 @@
           "file": "rust/crates/cell-registers/src/passes/cadence.rs",
           "find": "elapsed as u128 > after_millis",
           "replace": "elapsed as u128 >= after_millis"
+        },
+        "cell_tick_waits_at_deadline": {
+          "function": "rtdb_cell_registers::passes::cadence::wait_for_tick",
+          "file": "rust/crates/cell-registers/src/passes/cadence.rs",
+          "find": "matches!(now_vs_deadline, Ordering::Less)",
+          "replace": "matches!(now_vs_deadline, Ordering::Less | Ordering::Equal)"
         },
         "cleanup_takes_a_finished_receipt": {
           "function": "rtdb_cell_registers::records::receipt_write_step::unfinished_of",

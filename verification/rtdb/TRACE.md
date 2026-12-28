@@ -901,7 +901,7 @@ The table says what is registered. A run record says what passed.
 | [`byte_reader`](../verus/byte_reader/area.json) | 30 | 19 | `rust/crates/value/src/byte_reader.rs` |
 | [`byte_sum`](../verus/byte_sum/area.json) | 15 | 15 | `rust/crates/fold-persisted/src/head/sketches/read_bound.rs`, `rust/crates/fold-persisted/src/live/state/layout_step.rs`, `rust/crates/session/src/sql_preparation/charge_step.rs`, `rust/crates/value/src/byte_sum.rs` |
 | [`cache_step`](../verus/cache_step/area.json) | 10 | 10 | `rust/crates/read-tiers/src/cache_step.rs` |
-| [`cadence`](../verus/cadence/area.json) | 7 | 5 | `rust/crates/cell-registers/src/passes/cadence.rs` |
+| [`cadence`](../verus/cadence/area.json) | 8 | 6 | `rust/crates/cell-registers/src/passes/cadence.rs` |
 | [`calendar_fields`](../verus/calendar_fields/area.json) | 9 | 14 | `rust/crates/lang/src/calendar_fields.rs` |
 | [`canonical_codec`](../verus/canonical_codec/area.json) | 32 | 26 | `rust/crates/format/src/vector_index_spec/stored.rs`, `rust/crates/typed-memory/src/durable/stored.rs`, `rust/crates/value/src/codec.rs` |
 | [`cap_settlement`](../verus/cap_settlement/area.json) | 9 | 11 | `rust/crates/fold-persisted/src/history/settlement/decision.rs` |

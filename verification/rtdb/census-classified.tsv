@@ -4398,10 +4398,12 @@ rust/crates/cell-registers/src/passes.rs	carry_out	shell	runs the single request
 rust/crates/cell-registers/src/passes.rs	due	shell	sleeps for the configured rest when rests_first requests it and returns Due::Pass
 rust/crates/cell-registers/src/passes.rs	from_now	shell	constructs a Spaced job whose first pass is due at once
 rust/crates/cell-registers/src/passes.rs	left	shell	retains the open keys and applies report_time to each last report, recording exactly its returned times
+rust/crates/cell-registers/src/passes.rs	new	shell	Stores the clock and period and reads the initial deadline from the same clock.
 rust/crates/cell-registers/src/passes.rs	open	shell	iterates keys of the open pass map
 rust/crates/cell-registers/src/passes.rs	pass	shell	invokes the stored pass closure and returns its future
 rust/crates/cell-registers/src/passes.rs	run_job	shell	drives the cadence of the job until it is stopped; open callees: drive_exclusive (effects/src/actor.rs)
 rust/crates/cell-registers/src/passes.rs	sources	shell	packages the job's due answer or the stop future as a tagged input for Cadence
+rust/crates/cell-registers/src/passes.rs	tick	shell	Sleeps until the saved deadline when cadence::wait_for_tick requests it, then arms the next period from the clock after the wait.
 rust/crates/cell-registers/src/passes/driver.rs	posture	shell	translates Resting, Working and Ended one for one into the exclusive driver's posture
 rust/crates/cell-registers/src/pool_class.rs	parse	shell	passes the owned class name to TryFrom
 rust/crates/cell-registers/src/pool_class.rs	try_from	shell	the store checks the component and bounds_step::pool_class_fits checks its byte length

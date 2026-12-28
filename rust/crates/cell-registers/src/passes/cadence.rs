@@ -7,8 +7,16 @@
 
 #![allow(unexpected_cfgs)]
 
+use std::cmp::Ordering;
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// A pass is due at its deadline and remains due if the clock has passed it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> now_vs_deadline is Less))]
+pub(super) fn wait_for_tick(now_vs_deadline: Ordering) -> bool {
+    matches!(now_vs_deadline, Ordering::Less)
+}
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
