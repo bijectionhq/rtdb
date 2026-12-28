@@ -3,7 +3,10 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 use rtdb_adapter_api::v1::tables::Reason;
-use rtdb_typed_model::{interest::ChangeProjection, model::{TableDef, TableName}, submit::Mutation};
+use rtdb_typed_model::{
+    interest::ChangeProjection, model::{F64, TableDef, TableName},
+    query::{Answer, FusedHit, RankedPage}, submit::Mutation,
+};
 use crate::{Database, ReadAnswer};
 
 /// A missing fork must never route its request to the parent.
@@ -246,6 +249,33 @@ pub(super) fn single_page(complete: bool, extra: bool) -> bool {
 ))]
 pub(super) fn same_table(schema: bool, name: bool) -> bool {
     schema && name
+}
+
+pub(super) enum CompleteRows<R> {
+    Rows(Vec<R>),
+    Ranked(Vec<(R, F64)>),
+    Nearest(Vec<(R, F64)>),
+    Fused(Vec<(FusedHit<R>, F64)>),
+}
+
+/// Only a final page can stand for the whole answer of a portable vector.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match answer {
+        Answer::Rows { rows, resume: None } => out == Ok(CompleteRows::Rows(rows)),
+        Answer::Ranked(RankedPage { rows, resume: None, .. }) => out == Ok(CompleteRows::Ranked(rows)),
+        Answer::Nearest { page: RankedPage { rows, resume: None, .. }, .. } => out == Ok(CompleteRows::Nearest(rows)),
+        Answer::Fused { page: RankedPage { rows, resume: None, .. }, .. } => out == Ok(CompleteRows::Fused(rows)),
+        _ => out matches Err(other) && *other == answer,
+    },
+))]
+pub(super) fn complete_rows<R, C, D>(answer: Answer<R, C, D>) -> Result<CompleteRows<R>, Box<Answer<R, C, D>>> {
+    match answer {
+        Answer::Rows { rows, resume: None } => Ok(CompleteRows::Rows(rows)),
+        Answer::Ranked(RankedPage { rows, resume: None, .. }) => Ok(CompleteRows::Ranked(rows)),
+        Answer::Nearest { page: RankedPage { rows, resume: None, .. }, .. } => Ok(CompleteRows::Nearest(rows)),
+        Answer::Fused { page: RankedPage { rows, resume: None, .. }, .. } => Ok(CompleteRows::Fused(rows)),
+        other => Err(Box::new(other)),
+    }
 }
 
 pub(super) enum ReadFailure { UnknownTable(bool), InvalidPredicate, Unexpected }

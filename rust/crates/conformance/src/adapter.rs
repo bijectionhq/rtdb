@@ -346,17 +346,14 @@ impl Adapter {
     }
 
     fn project_rows(answer: WireAnswer) -> Result<ReadAnswer> {
-        use rtdb_typed_model::query::RankedPage;
-        Ok(match answer {
-            Answer::Rows { rows, resume: None } =>
-                ReadAnswer::Rows(rows.into_iter().map(|(row, _)| row).collect()),
-            Answer::Ranked(RankedPage { rows, resume: None, .. }) =>
-                ReadAnswer::Ranked(rows.into_iter().map(|((row, _), _)| row).collect()),
-            Answer::Nearest { page: RankedPage { rows, resume: None, .. }, .. } =>
-                ReadAnswer::Nearest(rows.into_iter().map(|((row, _), _)| row).collect()),
-            Answer::Fused { page: RankedPage { rows, resume: None, .. }, .. } =>
-                ReadAnswer::Fused(rows.into_iter().map(|(hit, _)| hit.row.0).collect()),
-            other => return Err(format!("unexpected adapter read answer {other:?}").into()),
+        use rules::CompleteRows;
+        let page = rules::complete_rows(answer)
+            .map_err(|other| format!("unexpected adapter read answer {other:?}"))?;
+        Ok(match page {
+            CompleteRows::Rows(rows) => ReadAnswer::Rows(rows.into_iter().map(|(row, _)| row).collect()),
+            CompleteRows::Ranked(rows) => ReadAnswer::Ranked(rows.into_iter().map(|((row, _), _)| row).collect()),
+            CompleteRows::Nearest(rows) => ReadAnswer::Nearest(rows.into_iter().map(|((row, _), _)| row).collect()),
+            CompleteRows::Fused(rows) => ReadAnswer::Fused(rows.into_iter().map(|(hit, _)| hit.row.0).collect()),
         })
     }
 

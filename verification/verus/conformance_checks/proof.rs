@@ -25,6 +25,7 @@ pub mod fence {
     }
 }
 pub mod model {
+    pub struct F64(pub u64);
     pub struct TableDef(pub u64);
     pub struct TableName(pub u64);
 }
@@ -84,6 +85,20 @@ pub mod changes {
     pub enum ChangeAction<Image = u64> { InstantSeries(u64), Put(Image), Touched, Delete, Erased, ErasedAddress, Schema }
 }
 pub mod query {
+    pub struct FusedHit<R> { pub row: R, pub metadata: u64 }
+    pub struct RankedPage<R, D> {
+        pub rows: Vec<(R, super::model::F64)>,
+        pub resume: Option<u64>,
+        pub footprint: D,
+    }
+    pub enum Answer<R, C, D> {
+        Rows { rows: Vec<R>, resume: Option<u64> },
+        Ranked(RankedPage<R, D>),
+        Nearest { page: RankedPage<R, D>, served: u64 },
+        Fused { page: RankedPage<FusedHit<R>, D>, served: u64 },
+        SectionRows { rows: Vec<R>, resume: C },
+        Other(u64),
+    }
     pub enum Shape {
         Rows { payload: u64 }, PrimaryRows { payload: u64 }, Text { payload: u64 },
         Spatial { payload: u64 }, Vector { payload: u64 }, Fuse { payload: u64 }, Other(u64),

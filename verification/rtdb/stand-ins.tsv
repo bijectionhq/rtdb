@@ -12,8 +12,12 @@ verification/verus/conformance_checks/proof.rs	Receipt	carrier	crate	Setup obser
 verification/verus/conformance_checks/proof.rs	changes::ChangeAction	carrier	crate	Put carries the generic image unchanged. Instant series edits are opaque and every action tag is retained.
 verification/verus/conformance_checks/proof.rs	fence::FenceRefusal	carrier	crate	All three fence failures retain their tags with opaque payloads.
 verification/verus/conformance_checks/proof.rs	interest::ChangeProjection	carrier	crate	Full and Ids are the implicit projection choices. Explicit column sets retain their own tag with opaque contents.
+verification/verus/conformance_checks/proof.rs	model::F64	carrier	crate	Scores are opaque bits passed through with the rows.
 verification/verus/conformance_checks/proof.rs	model::TableDef	carrier	crate	Catalogue installation borrows the entire schema without inspecting its fields.
 verification/verus/conformance_checks/proof.rs	model::TableName	carrier	crate	Catalogue removal borrows the dropped table name unchanged.
+verification/verus/conformance_checks/proof.rs	query::Answer	carrier	crate	Rows and the three scored shapes retain their own tags and cursors. Section rows and other shapes cannot be a complete row answer.
+verification/verus/conformance_checks/proof.rs	query::FusedHit	carrier	crate	The row and its opaque fusion metadata travel together through page admission.
+verification/verus/conformance_checks/proof.rs	query::RankedPage	carrier	crate	Page admission inspects cursor presence and retains the ordered row and score pairs. Footprints and cursor contents are opaque.
 verification/verus/conformance_checks/proof.rs	query::Shape	carrier	crate	Only the six row-producing fixture shapes are distinguished. Other queries cannot pass the shape check.
 verification/verus/conformance_checks/proof.rs	submit::Mutation	carrier	crate	Fence, the three definition forms and table drop retain distinct tags. The remaining operations neither select a lineage nor edit the catalogue.
 verification/verus/conformance_checks/proof.rs	submit::Refusal	carrier	crate	All refusal tags are distinct. Only fence failures are inspected beyond the tag.

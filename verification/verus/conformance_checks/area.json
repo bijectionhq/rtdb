@@ -79,7 +79,8 @@
     "proof::rules::missing_table": "rust/crates/conformance/src/adapter/rules.rs",
     "proof::rules::absent_guard_failed": "rust/crates/conformance/src/adapter/rules.rs",
     "proof::rules::invalid_request": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::join_pages": "rust/crates/conformance/src/adapter/rules.rs"
+    "proof::rules::join_pages": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::complete_rows": "rust/crates/conformance/src/adapter/rules.rs"
   },
   "controls": {
     "conformance_checks_writes_fence": {
@@ -1217,6 +1218,40 @@
         {
           "file": "rust/crates/conformance/src/adapter/rules.rs",
           "function": "byte_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_complete_rows": {
+      "defect": "Accepts a partial row page as the complete answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "Answer::Rows { rows, resume: None } => Ok(CompleteRows::Rows(rows)),",
+          "replace": "Answer::Rows { rows, .. } => Ok(CompleteRows::Rows(rows)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "complete_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_nearest_shape": {
+      "defect": "Changes a nearest-neighbour result into an ordinary ranked result.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "=> Ok(CompleteRows::Nearest(rows)),",
+          "replace": "=> Ok(CompleteRows::Ranked(rows)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "complete_rows",
           "category": "postcondition not satisfied"
         }
       ]

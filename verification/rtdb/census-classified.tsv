@@ -9766,7 +9766,7 @@ rust/crates/conformance/src/adapter.rs	notice	shell	Projects transport outcomes 
 rust/crates/conformance/src/adapter.rs	now	shell	Reads system time and converts epoch microseconds to Timestamp.
 rust/crates/conformance/src/adapter.rs	open	shell	Copies the target and cursor into the changes opener with optional event pages.
 rust/crates/conformance/src/adapter.rs	project_answer	shell	Copies scalar and aggregate variants and delegates paged answers to project_rows.
-rust/crates/conformance/src/adapter.rs	project_rows	shell	Strips origins and scores from complete row pages of each supported shape.
+rust/crates/conformance/src/adapter.rs	project_rows	shell	Strips scores and origins from each page admitted by complete_rows, preserving row order.
 rust/crates/conformance/src/adapter.rs	raise_floor	shell	Sends the requested position and obtains the checked floor and clamp from admit_raise.
 rust/crates/conformance/src/adapter.rs	read	shell	Passes the parent and optional child to target_for and sends its transactional read to receive_read.
 rust/crates/conformance/src/adapter.rs	read_outcome	shell	Dispatches typed refusals and requires single_page before decoding an answer.
