@@ -6,6 +6,7 @@
 //! database with no route has no writer authority, and a head or a parked image can fail to answer. A birth record without a
 //! database, whose head slot is proved empty, stays out.
 
+use rtdb_domain::time::TimeOracle;
 use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 
@@ -13,7 +14,7 @@ use async_trait::async_trait;
 use {logkeeper_contract::CheckpointEvidence, logkeeper_proto::{Head, Cause}};
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_recovery_proof::cell::{BarrierDatabase, CellBarrier, CellRecoveryView, DatabaseCut};
-use rtdb_dr_recovery::family_head::recovery::{cell::KeeperClock, witness::{ParkBinding, RecoveryWitness}};
+use rtdb_dr_recovery::family_head::recovery::{witness::{ParkBinding, RecoveryWitness}};
 use rtdb_log::{database_scope::DatabaseLog, scoped_head::HeadObservation};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
@@ -97,13 +98,13 @@ pub struct WitnessBarriers {
     databases: Arc<dyn WriterDatabases>,
     records: ControlRecords,
     holders: Arc<dyn ImageHolders>,
-    clock: Arc<dyn KeeperClock>,
+    clock: Arc<dyn TimeOracle>,
 }
 
 impl WitnessBarriers {
     pub fn new(
         witness: Arc<RecoveryWitness>, cell: Cell, placement: BarrierPlacement, logs: CellDatabaseLogs,
-        databases: Arc<dyn WriterDatabases>, records: ControlRecords, holders: Arc<dyn ImageHolders>, clock: Arc<dyn KeeperClock>,
+        databases: Arc<dyn WriterDatabases>, records: ControlRecords, holders: Arc<dyn ImageHolders>, clock: Arc<dyn TimeOracle>,
     ) -> Result<Self> {
         let BarrierPlacement { source_region, partner_region, root } = &placement;
         let same_region = source_region == partner_region;
@@ -291,7 +292,7 @@ impl BarrierReservation for WitnessBarriers {
         if cell != self.cell.as_str() {
             return Err(fault("The barrier reservation serves only its own Cell"));
         }
-        let begun = Timestamp(self.clock.round().await?.earliest_end_us());
+        let begun = self.clock.time_window().await?.lower().timestamp();
         let barrier = self.witness.next_barrier(cell).await?;
         let Census { databases, parked, unread } = self.census().await?;
         let BarrierPlacement { source_region, partner_region, .. } = &self.placement;

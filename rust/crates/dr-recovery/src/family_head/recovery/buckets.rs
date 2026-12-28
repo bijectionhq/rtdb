@@ -181,8 +181,8 @@ mod tests {
         let live = LiveBucket { bucket, window: schedule.window(), restorable_floor: rtdb_storage_encoding::coord::Version(0) };
         assert!(ExpiredBucket::of(&live, round_at(39)).is_none());
         assert!(ExpiredBucket::of(&live, round_at(40)).is_some());
-        let straddling = rtdb_domain::lapse::simulated_round(40, 10).unwrap();
-        assert!(straddling.earliest_end_us() < 40 && straddling.latest_begin_us() >= 40);
+        let straddling = rtdb_domain::time::TimeWindow::from_readings(40, 40, 10, 10).unwrap();
+        assert!(straddling.lower().bound_us() < 40 && straddling.upper().0 >= 40);
         assert!(ExpiredBucket::of(&live, straddling).is_none(), "a round that may have ended before the expiry destroys nothing");
     }
 

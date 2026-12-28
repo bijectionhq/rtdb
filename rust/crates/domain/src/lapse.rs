@@ -49,16 +49,9 @@ use rtdb_value::timestamp::Timestamp;
 
 pub use logkeeper_law::{
     BoundedInterval, ClockBounds, DEFAULT_MAX_AHEAD_US, DEFAULT_MAX_BEHIND_US, DEFAULT_MAX_RATE_PPM,
-    DeadlineVerdict, DurableTimeFact, EvidenceOrigin, IrreversibleDeadline, LEASE_PRECISION_US,
-    OfflineBounds, OnlineBounds, SafeLowerBound, SignedReading,
+    DurableTimeFact, EvidenceOrigin, LEASE_PRECISION_US,
+    OfflineBounds, SafeLowerBound, SignedReading,
 };
-
-/// One simulated reading with symmetric uncertainty and no elapsed time.
-#[cfg(any(test, feature = "test-support"))]
-pub fn simulated_round(at: i64, uncertainty_us: u64) -> Option<OnlineBounds> {
-    let policy = ClockBounds { max_behind_us: uncertainty_us, max_ahead_us: uncertainty_us, max_rate_ppm: 0 };
-    logkeeper_law::quorum_online_bounds(&[at], 0, 0, policy).ok()
-}
 
 /// `duration` in whole microseconds, rounded up; a duration past `u64::MAX` µs saturates.
 pub(crate) fn micros_up(duration: Duration) -> u64 {

@@ -11,7 +11,8 @@ use rtdb_recovery_proof::{
 };
 use crate::family_head::recovery::{RecoveryActivation, fault};
 use async_trait::async_trait;
-use rtdb_domain::lapse::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
+use rtdb_domain::time::TimeOracle;
+use rtdb_domain::time::{DeadlineVerdict, TimeWindow};
 use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result, behind_what_stands}, timestamp::Timestamp};
 use std::num::NonZeroU64;
 
@@ -49,32 +50,32 @@ pub async fn publish_cell_cut(
 
 /// Admits the partner-region reader of `grant` on `now`, a fresh online keeper round, only while its grant has not ended:
 /// [`reader_live`] at the grant's expiry. No host clock decides it (Phase 20 G20).
-pub fn admit_reader(grant: &ReaderGrant, now: OnlineBounds) -> Result<()> {
+pub fn admit_reader(grant: &ReaderGrant, now: TimeWindow) -> Result<()> {
     reader_live(grant.expires_at, now)
 }
 
 /// Keeps `done`, the result of an act the reader just completed, only if a round of `clock` begun after it still
 /// admits the reader: Logkeeper's `Lease.use_precedes_end` covers an act at or before the admitting round's start, so
 /// a round taken before the act only refuses early. On refusal `done` is dropped.
-pub async fn keep_after<T>(grant: &ReaderGrant, clock: &dyn KeeperClock, done: T) -> Result<T> {
-    admit_reader(grant, clock.round().await?)?;
+pub async fn keep_after<T>(grant: &ReaderGrant, clock: &dyn TimeOracle, done: T) -> Result<T> {
+    admit_reader(grant, clock.time_window().await?)?;
     Ok(done)
 }
 
 /// Whether a reader whose grant ends at `expires_at` may read on `now`, a fresh online keeper round: Logkeeper's
-/// three-valued judgement ([`IrreversibleDeadline::judge`] on the round's floor
+/// three-valued judgement ([`TimeWindow::judge`] on the round's floor
 /// `earliest_end_us` and ceiling `latest_begin_us`; Lean `Logkeeper.WitnessedTime.Ops.judge`). Only `NotYet` admits:
 /// every span the round admits began strictly before the expiry (`BeforeSound`), so under X-7 the read is admitted in
 /// a round that truly began before the grant ended, whatever any host clock reads. `Past` refuses `KeyExpired`.
 /// `Undetermined` (a round that straddles the expiry) admits nothing either, but it is not evidence that the grant
 /// ended: it refuses [`ROUND_UNDETERMINED`](rtdb_keys::errors::ROUND_UNDETERMINED), and a fresh round decides. The verdict is true only at its own round
-/// (`before_forget_false`), so every admission takes a fresh one ([`KeeperClock::round`]); this is the holder's half of
+/// (`before_forget_false`), so every admission takes a fresh one ([`TimeOracle::time_window`]); this is the holder's half of
 /// the grant as a Logkeeper `Lease` (`Lease.usable`, `use_precedes_end`). That law covers an act at or before the start
 /// of the admitting round (`Lease.Independence.use_after_round_serves_late`), so each act is admitted on a round begun
 /// after it completed and its result is discarded on refusal: each object read (`ScopedReader`), the regional open, the
 /// exposure's image and the lineage key read. A round before an act only refuses early.
-pub fn reader_live(expires_at: Timestamp, now: OnlineBounds) -> Result<()> {
-    match IrreversibleDeadline::at(expires_at.0).judge(now.into_bounded_interval()) {
+pub fn reader_live(expires_at: Timestamp, now: TimeWindow) -> Result<()> {
+    match now.judge(expires_at) {
         DeadlineVerdict::NotYet => Ok(()),
         DeadlineVerdict::Past => Err(Anomaly::from_code(
             Kind::NotFound(NotFoundKind::KeyExpired).code(),
@@ -87,46 +88,37 @@ pub fn reader_live(expires_at: Timestamp, now: OnlineBounds) -> Result<()> {
     }
 }
 
-/// The keepers' clock of the node that reads under a recovery grant.
-#[async_trait]
-pub trait KeeperClock: Send + Sync {
-    /// One fresh, verified online keeper round of this Cell's clock, begun after the call began.
-    async fn round(&self) -> Result<OnlineBounds>;
-}
-
 /// Keeper rounds for tests: one keeper with no clock error answers at a settable instant, so the round's floor and
 /// ceiling are that instant.
 #[cfg(any(test, feature = "test-support"))]
 pub mod keeper_rounds {
     use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
-    use rtdb_domain::lapse::OnlineBounds;
+    use rtdb_domain::time::TimeWindow;
     use rtdb_value::error::Result;
 
     /// The round one exact keeper answers at `at`: floor `earliest_end_us` and ceiling `latest_begin_us` are both `at`.
     #[allow(clippy::expect_used, reason = "Test support: one exact keeper always gives a valid round.")]
-    pub fn round_at(at: i64) -> OnlineBounds {
-        rtdb_domain::lapse::simulated_round(at, 0).expect("one exact keeper is a valid round")
+    pub fn round_at(at: i64) -> TimeWindow {
+        rtdb_domain::time::TimeWindow::from_readings(at, at, 0, 0).expect("one exact keeper is a valid round")
     }
 
-    /// A [`super::KeeperClock`] answering [`round_at`] the instant it holds.
+    /// A [`super::TimeOracle`] answering [`round_at`] the instant it holds.
     #[derive(Clone)]
     pub struct KeeperAt(pub Arc<AtomicI64>);
 
-    /// A [`super::KeeperClock`] whose every round answers `step` later than the one before, from `next`.
+    /// A [`super::TimeOracle`] whose every round answers `step` later than the one before, from `next`.
     pub struct KeeperSteps { pub next: AtomicI64, pub step: i64 }
 
-    #[async_trait::async_trait]
-    impl super::KeeperClock for KeeperSteps {
-        async fn round(&self) -> Result<OnlineBounds> {
-            Ok(round_at(self.next.fetch_add(self.step, Ordering::SeqCst)))
+    impl super::TimeOracle for KeeperSteps {
+        fn time_window(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<TimeWindow>> + Send + '_>> {
+            Box::pin(async { Ok(round_at(self.next.fetch_add(self.step, Ordering::SeqCst))) })
         }
     }
 
-    #[async_trait::async_trait]
-    impl super::KeeperClock for KeeperAt {
-        async fn round(&self) -> Result<OnlineBounds> {
-            Ok(round_at(self.0.load(Ordering::SeqCst)))
+    impl super::TimeOracle for KeeperAt {
+        fn time_window(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<TimeWindow>> + Send + '_>> {
+            Box::pin(async { Ok(round_at(self.0.load(Ordering::SeqCst))) })
         }
     }
 }
@@ -278,8 +270,8 @@ mod tests {
         let expired = Kind::NotFound(NotFoundKind::KeyExpired);
         assert!(reader_live(expiry, round_at(500)).unwrap_err().is(&expired));
         assert!(reader_live(expiry, round_at(501)).unwrap_err().is(&expired));
-        let straddling = rtdb_domain::lapse::simulated_round(500, 10).unwrap();
-        assert!(straddling.earliest_end_us() < expiry.0 && straddling.latest_begin_us() >= expiry.0);
+        let straddling = rtdb_domain::time::TimeWindow::from_readings(500, 500, 10, 10).unwrap();
+        assert!(straddling.lower().bound_us() < expiry.0 && straddling.upper().0 >= expiry.0);
         let undetermined = reader_live(expiry, straddling).unwrap_err();
         assert_eq!(undetermined.code, rtdb_keys::errors::ROUND_UNDETERMINED, "a round that straddles the expiry admits nothing");
         assert!(!undetermined.is(&expired), "and is no evidence the grant ended");
@@ -296,12 +288,12 @@ mod tests {
             fence: WriterFence { loss, generation: NonZeroU64::new(5).unwrap() }, expires_at: Timestamp(500),
         };
         let crossing = KeeperSteps { next: std::sync::atomic::AtomicI64::new(499), step: 1 };
-        admit_reader(&grant, crossing.round().await.unwrap()).unwrap();
+        admit_reader(&grant, crossing.time_window().await.unwrap()).unwrap();
         let expired = Kind::NotFound(NotFoundKind::KeyExpired);
         assert!(keep_after(&grant, &crossing, "opened").await.unwrap_err().is(&expired),
             "an act admitted before it began but completed at the expiry is dropped");
         let inside = KeeperSteps { next: std::sync::atomic::AtomicI64::new(497), step: 1 };
-        admit_reader(&grant, inside.round().await.unwrap()).unwrap();
+        admit_reader(&grant, inside.time_window().await.unwrap()).unwrap();
         assert_eq!(keep_after(&grant, &inside, "opened").await.unwrap(), "opened");
     }
 

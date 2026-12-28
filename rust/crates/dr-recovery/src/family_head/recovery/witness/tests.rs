@@ -452,7 +452,7 @@ async fn stale_witness_reads_are_refused_rather_than_served() {
     let expiry = bucket(1).expires_at.0;
     assert!(newest(round_at(expiry - 1)).await.unwrap().is_some(), "a host clock past the expiry rules out no publication");
     assert!(newest(round_at(expiry)).await.unwrap().is_none());
-    let straddling = rtdb_domain::lapse::simulated_round(expiry, 10).unwrap();
+    let straddling = rtdb_domain::time::TimeWindow::from_readings(expiry, expiry, 10, 10).unwrap();
     assert!(matches!(newest(straddling).await, Err(CertificateReadRefusal::Unavailable(_))));
     assert!(matches!(serving.live_bucket(CELL, &bucket(1)).await,
         Err(error) if error.is(&Kind::NotFound(NotFoundKind::KeyExpired))));

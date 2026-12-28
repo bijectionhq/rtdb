@@ -131,7 +131,7 @@ async fn recovery_image_requires_the_exact_log_cut_and_retirement_coverage_at_th
         }
         async fn closure_interval(&self, _: IssuerMark, _: IssuerMark) -> Result<Vec<ClosureReplay>> { unreachable!() }
         async fn register_exposure(&self, _: RecoveryExposure<'_>) -> Result<Exposure> { unreachable!() }
-        async fn inherited_lineage(&self, _: &Bucket, _: rtdb_domain::lapse::OnlineBounds) -> Result<LineageKey> { unreachable!() }
+        async fn inherited_lineage(&self, _: &Bucket, _: rtdb_domain::time::TimeWindow) -> Result<LineageKey> { unreachable!() }
     }
 
     let bucket = bucket();
@@ -269,7 +269,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
         }
         async fn closure_interval(&self, _: IssuerMark, _: IssuerMark) -> Result<Vec<ClosureReplay>> { unreachable!() }
         async fn register_exposure(&self, _: RecoveryExposure<'_>) -> Result<Exposure> { unreachable!() }
-        async fn inherited_lineage(&self, _: &Bucket, _: rtdb_domain::lapse::OnlineBounds) -> Result<LineageKey> { unreachable!() }
+        async fn inherited_lineage(&self, _: &Bucket, _: rtdb_domain::time::TimeWindow) -> Result<LineageKey> { unreachable!() }
     }
 
     let active = RecoveryActivation(());
@@ -459,7 +459,7 @@ async fn check_read_of_shipped_certificate(
     #[async_trait]
     impl CertificatePublications for Publications {
         async fn newest_eligible(
-            &self, _: &FamilyAddress, _: Uuid, _: NonZeroU64, _: OnlineBounds,
+            &self, _: &FamilyAddress, _: Uuid, _: NonZeroU64, _: TimeWindow,
         ) -> std::result::Result<Option<CommittedCertificatePublication>, CertificateReadRefusal> {
             self.0.lock().pop_front().expect("scripted publication-journal read")
         }

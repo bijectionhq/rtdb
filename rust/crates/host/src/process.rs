@@ -1227,6 +1227,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     ));
                     let shipping = SourceRecovery::assemble(
                         source, holders, cell, logs, databases, registers.control_records(), settings.own_log.clone(),
+                        Arc::clone(effects.monotonic()),
                     )?;
                     let cancellation = cancellation.clone();
                     driver.spawn(async move { shipping.run(cancellation).await; Ok(()) });

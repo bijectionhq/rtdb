@@ -4,7 +4,7 @@ use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_domain::lapse::OnlineBounds;
+use rtdb_domain::time::TimeWindow;
 use bijection_effects::Entropy;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use rtdb_crypto::{PublicKey, Signer, signed::Signed};
@@ -528,7 +528,7 @@ pub trait RecoveryAuthority: Send + Sync {
     /// live-bucket admission as a bucket key. It is never a bucket key generation and never a source credential: the
     /// replacement Cell wraps it under its own key home ([`crate::keyrings::LineageSecrets::adopt`]).
     /// The settled fence's reader is admitted on `now`, a fresh online keeper round the caller took for this opening.
-    async fn inherited_lineage(&self, bucket: &Bucket, now: OnlineBounds) -> Result<LineageKey>;
+    async fn inherited_lineage(&self, bucket: &Bucket, now: TimeWindow) -> Result<LineageKey>;
 }
 
 pub struct RecoveryExposure<'a> {
@@ -538,7 +538,7 @@ pub struct RecoveryExposure<'a> {
     pub observed_family: HeadIdentity,
     pub replacement: Uuid,
     /// A fresh online keeper round, taken for this registration, on which the fence's reader is admitted.
-    pub now: OnlineBounds,
+    pub now: TimeWindow,
 }
 
 #[async_trait]
@@ -612,13 +612,13 @@ pub trait CertificatePublications: Send + Sync {
     /// no certificate covers anything. A host clock is no such evidence.
     /// An unresolved newer publication or unavailable eligibility evidence yields Unavailable.
     async fn newest_eligible(
-        &self, family: &FamilyAddress, database: Uuid, writer: NonZeroU64, now: OnlineBounds,
+        &self, family: &FamilyAddress, database: Uuid, writer: NonZeroU64, now: TimeWindow,
     ) -> std::result::Result<Option<CommittedCertificatePublication>, CertificateReadRefusal>;
 }
 
 pub struct CertificateReadPorts<'a, B> {
     pub publications: &'a dyn CertificatePublications,
-    pub clock: &'a dyn cell::KeeperClock,
+    pub clock: &'a dyn rtdb_domain::time::TimeOracle,
     /// Exact reads within this family's admitted regional custody and publication prefix.
     pub reader: &'a dyn RecoveryRead,
     pub authority: &'a dyn RecoveryAuthority,
@@ -629,7 +629,7 @@ impl<B> CertificateReadPorts<'_, B> {
     async fn newest(
         &self, family: &FamilyAddress, database: Uuid, writer: NonZeroU64,
     ) -> std::result::Result<Option<CommittedCertificatePublication>, CertificateReadRefusal> {
-        let now = self.clock.round().await.map_err(CertificateReadRefusal::Unavailable)?;
+        let now = self.clock.time_window().await.map_err(CertificateReadRefusal::Unavailable)?;
         self.publications.newest_eligible(family, database, writer, now).await
     }
 }
@@ -705,7 +705,7 @@ async fn verify_certificate_read<B: RecoveryImageBuilder>(
 /// witness each attempt, never on one an earlier attempt took.
 pub async fn admit_restore<B: RecoveryImageBuilder>(
     active: &RecoveryActivation, family: &RegionalFamilyRead, request: RestoreRequest<'_>,
-    reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B, clock: &dyn cell::KeeperClock,
+    reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B, clock: &dyn rtdb_domain::time::TimeOracle,
 ) -> Result<B::Image> {
     let fence = &request.grant.fence;
     fence.loss.check(request.verified)?;
@@ -721,7 +721,7 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
     }
     for _ in 0..16 {
         let (image, opening) = open_regional_image(active, family, cut, regional, reader, authority, builder).await?;
-        let now = clock.round().await?;
+        let now = clock.time_window().await?;
         match authority.register_exposure(RecoveryExposure {
             cut, region: regional, fence, observed_family: opening.observed, replacement: request.member, now,
         }).await? {

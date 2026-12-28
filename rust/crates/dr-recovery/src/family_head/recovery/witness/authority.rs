@@ -7,7 +7,7 @@ use rtdb_value::error::public;
 use std::{num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_domain::lapse::OnlineBounds;
+use rtdb_domain::time::TimeWindow;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_keys::{errors::KEY_HOME, DataKey, keyrings::LineageKey};
 #[cfg(feature = "key-home")]
@@ -245,7 +245,7 @@ impl WitnessRecoveryAuthority {
     /// The source lineage key, only while the witness holds the settled fence of an admitted loss, its reader is
     /// admitted on `now` (a fresh online keeper round) and the bucket is still live: a serving source never hands its
     /// lineage to a partner.
-    pub async fn source_lineage(&self, bucket: &Bucket, now: OnlineBounds) -> Result<LineageKey> {
+    pub async fn source_lineage(&self, bucket: &Bucket, now: TimeWindow) -> Result<LineageKey> {
         let view = self.witness.view(&self.cell, &[]).await?;
         let grant = view.grant()
             .ok_or_else(|| Anomaly::from_code(KEY_HOME, "The source lineage opens only behind a settled writer fence"))?;
@@ -289,7 +289,7 @@ impl RecoveryAuthority for WitnessRecoveryAuthority {
         self.evidence.closure_interval(base, target).await
     }
 
-    async fn inherited_lineage(&self, bucket: &Bucket, now: OnlineBounds) -> Result<LineageKey> {
+    async fn inherited_lineage(&self, bucket: &Bucket, now: TimeWindow) -> Result<LineageKey> {
         self.source_lineage(bucket, now).await
     }
 

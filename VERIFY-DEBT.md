@@ -12994,3 +12994,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Check default, wider and unsupported policy dispatch, floor persistence through restart, signed skew and range limits.
   Exercise archive relay, cold fork, restore, disposal and unavailable-clock expiry after replacing the remaining physical head consumers.
   Reconcile the interval and policy lemmas with the public clock contract.
+
+- refactor(recovery): bound grants and destruction by the serving pool's time interval (unverified)
+  Check regional holder and designated node assembly, before and after read admission, expiry equality, straddling intervals, publication visibility and destruction.
+  Reconnect deadline proofs to the RTDB interval and run the existing recovery and bucket cases.

@@ -10,6 +10,7 @@
 #[path = "assembly_step.rs"]
 mod assembly_step;
 
+use rtdb_domain::time::TimeOracle;
 use std::{sync::Arc, time::Duration};
 
 use rtdb_cell_registers::records::ControlRecords;
@@ -18,12 +19,12 @@ use rtdb_unit_store::birth_records::StorageKeys;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_dr_recovery::family_head::recovery::{
-    RecoveryActivation, RecoveryAuthority, RecoveryCustody, cell::KeeperClock,
+    RecoveryActivation, RecoveryAuthority, RecoveryCustody,
     buckets::{BucketGenerations, BucketSchedule}, family_state::FamilyHeads,
     witness::{RecoveryWitness, tenure::PoolTenures},
 };
 use rtdb_recovery_proof::cell::CellRecoveryRead;
-use rtdb_log::database_scope::PoolLog;
+use rtdb_cell_registers::pool_logs::ScopedLog;
 use rtdb_store::register::{Cell, Pool};
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
@@ -32,7 +33,7 @@ use super::{
     RegionalSource,
     barrier::{BarrierPlacement, CellDatabaseLogs, WitnessBarriers},
     history::ReplacementRoot,
-    partner::{PartnerRecovery, PartnerRecoveryPorts, PoolKeeperClock, ReplacementPlane},
+    partner::{PartnerRecovery, PartnerRecoveryPorts, ReplacementPlane},
     buckets::RecoveryBuckets,
     shipping::{HeldImagePorts, HeldImages, ImageHolders, ImageShipper, ShipperPorts},
     source::{HeldPoolSigner, ResidentTenures, StatedTenures, WitnessCaptureBinding, WriterImageSource},
@@ -66,13 +67,13 @@ pub struct PartnerOpeningPorts {
 
 impl PartnerOpeningPorts {
     /// Assemble over the node's own Cell, unit store, fork families' key home and replacement storage plane, with the
-    /// node's own pool log as the keepers' clock every reader admission is judged on ([`PoolKeeperClock`]).
+    /// node's own pool log as the keepers' clock every reader admission is judged on ([`TimeOracle`]).
     pub fn assemble(
         self, cell: CellName, units: Arc<UnitStore>, families: StorageKeys, root: Arc<dyn ReplacementRoot>,
-        logs: PoolLog,
+        logs: ScopedLog,
     ) -> PartnerRecovery {
         let Self { active, region, view, source } = self;
-        let clock: Arc<dyn KeeperClock> = Arc::new(PoolKeeperClock::new(logs));
+        let clock: Arc<dyn TimeOracle> = logs.log;
         PartnerRecovery::new(PartnerRecoveryPorts {
             active,
             cell: cell.clone(),
@@ -110,14 +111,14 @@ impl SourceRecoveryPorts {
     /// from its own seats' durable state and signs only for the holds of those seats.
     pub fn held_images(
         &self, entropy: Arc<dyn bijection_effects::Entropy>,
-        residency: Arc<Residency>, signer: Arc<dyn HeldPoolSigner>, cell: Cell, logs: PoolLog, databases: Arc<dyn WriterDatabases>,
+        residency: Arc<Residency>, signer: Arc<dyn HeldPoolSigner>, cell: Cell, logs: ScopedLog, databases: Arc<dyn WriterDatabases>,
         records: ControlRecords,
     ) -> Result<HeldImages> {
         let stated = Arc::new(StatedTenures::new(self.tenures.clone(), signer));
         let resident = Arc::new(ResidentTenures::new(stated.clone(), logs.clone(), residency));
         let binding = WitnessCaptureBinding::new(
             self.witness.clone(), self.heads.clone(), resident, databases.clone(), self.domain.clone(), self.class.clone(),
-            Arc::new(PoolKeeperClock::new(logs.clone())),
+            logs.log.clone(),
         )?;
         let source = WriterImageSource::new(cell.clone(), logs, databases, records, binding);
         let park_prefix = rtdb_recovery_proof::cell::park_prefix(&self.placement.cell_prefix(&cell));
@@ -143,17 +144,17 @@ pub struct SourceRecovery {
 impl SourceRecovery {
     /// Assemble over the node holders it asks to ship, the Cell's database logs in their routed pools, and the node's
     /// databases and Control records. `own` is the node's own pool log, the keepers' clock of its buckets and barriers
-    /// ([`PoolKeeperClock`]).
+    /// ([`TimeOracle`]).
     pub fn assemble(
         ports: SourceRecoveryPorts, holders: Arc<dyn ImageHolders>, cell: Cell, logs: CellDatabaseLogs,
-        databases: Arc<dyn WriterDatabases>, records: ControlRecords, own: PoolLog,
+        databases: Arc<dyn WriterDatabases>, records: ControlRecords, own: ScopedLog,
+        monotonic: Arc<dyn bijection_effects::Monotonic>,
     ) -> Result<Self> {
         let SourceRecoveryPorts {
             active, witness, authority, custody, heads: _, generations, tenures: _, domain: _, schedule, class: _,
             placement, designated: _, shipper_period, bucket_period,
         } = ports;
-        let monotonic = Arc::clone(own.monotonic());
-        let clock = Arc::new(PoolKeeperClock::new(own));
+        let clock: Arc<dyn TimeOracle> = own.log;
         let ((lifecycle, coverage), shipping) = assembly_step::source_periods(shipper_period, bucket_period);
         let buckets = RecoveryBuckets::new(
             witness.clone(), cell.clone(), schedule, generations, lifecycle, coverage, logs.clone(),

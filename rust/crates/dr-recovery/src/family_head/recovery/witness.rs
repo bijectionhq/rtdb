@@ -25,7 +25,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc, time::D
 use async_trait::async_trait;
 use futures::{StreamExt, TryStreamExt, stream};
 use bijection_effects::WallClock;
-use rtdb_domain::lapse::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
+use rtdb_domain::time::{DeadlineVerdict, TimeWindow};
 use rtdb_storage_encoding::{algebra::join::reaches, coord::Version, counter::next_u64};
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -1210,7 +1210,7 @@ impl CellRecoveryRead for RecoveryWitness {
 #[async_trait]
 impl CertificatePublications for RecoveryWitness {
     async fn newest_eligible(
-        &self, family: &FamilyAddress, database: Uuid, writer: NonZeroU64, now: OnlineBounds,
+        &self, family: &FamilyAddress, database: Uuid, writer: NonZeroU64, now: TimeWindow,
     ) -> std::result::Result<Option<CommittedCertificatePublication>, CertificateReadRefusal> {
         let stored = self.registers.get(&WitnessKey::publication(family, database, writer)).await
             .map_err(CertificateReadRefusal::Unavailable)?;
@@ -1220,7 +1220,7 @@ impl CertificatePublications for RecoveryWitness {
             return Err(CertificateReadRefusal::Integrity(fault("The publication journal names another database or writer")));
         }
         require_bucket_family(family, &newest.cut.bucket).map_err(CertificateReadRefusal::Integrity)?;
-        match IrreversibleDeadline::at(newest.cut.bucket.expires_at.0).judge(now.into_bounded_interval()) {
+        match now.judge(newest.cut.bucket.expires_at) {
             DeadlineVerdict::Past => Ok(None),
             DeadlineVerdict::NotYet => Ok(Some(CommittedCertificatePublication { revision: newest.revision, cut: newest.cut })),
             DeadlineVerdict::Undetermined => Err(CertificateReadRefusal::Unavailable(Anomaly::from_code(

@@ -1,5 +1,6 @@
 //! Passive lifecycle for a surviving Cell to fence and import a declared regional loss.
 
+use rtdb_domain::time::TimeOracle;
 use rtdb_value::error::public;
 use std::{collections::BTreeSet, num::NonZeroU64, sync::Arc};
 
@@ -13,7 +14,7 @@ use rtdb_recovery_proof::{
 };
 use rtdb_dr_recovery::family_head::recovery::{
     RecoveryActivation, RecoveryAuthority, RecoveryRead, RegionalFamilyRead,
-    cell::{KeeperClock, WriterAuthority, reader_live},
+    cell::{WriterAuthority, reader_live},
 };
 use rtdb_unit_store::birth_records::RegionDestruction;
 use rtdb_value::{
@@ -490,7 +491,7 @@ fn require_same_loss_view(first: &CellRecoveryView, current: &CellRecoveryView) 
 struct ScopedReader<'a> {
     prefix: ObjectKey,
     expires_at: Timestamp,
-    clock: &'a dyn KeeperClock,
+    clock: &'a dyn TimeOracle,
     read: &'a dyn RecoveryRead,
 }
 
@@ -513,7 +514,7 @@ impl ScopedReader<'_> {
     /// ([`reader_live`], Logkeeper `judge_witness`). Judged before each object read and again after it, on a round begun
     /// after the reply arrived, so a reply is kept only if the read ended before the grant did.
     async fn check_time(&self) -> Result<()> {
-        reader_live(self.expires_at, self.clock.round().await?)
+        reader_live(self.expires_at, self.clock.time_window().await?)
     }
 }
 

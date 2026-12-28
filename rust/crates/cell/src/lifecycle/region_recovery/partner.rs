@@ -15,6 +15,7 @@ mod partner_step;
 
 pub(super) use partner_step::{destination, fresh_replacement};
 
+use rtdb_domain::time::TimeOracle;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -28,11 +29,9 @@ use rtdb_recovery_proof::{
     replaced::{DestroyedRegion, ReplacedRegion, SignedDestroyedRegion},
 };
 use rtdb_dr_recovery::family_head::recovery::{
-    RecoveryActivation, RecoveryImage, RestoreRequest, admit_restore, cell::{KeeperClock, admit_reader, keep_after},
+    RecoveryActivation, RecoveryImage, RestoreRequest, admit_restore, cell::{admit_reader, keep_after},
     image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess},
 };
-use logkeeper_law::OnlineBounds;
-use rtdb_log::database_scope::PoolLog;
 use rtdb_unit_store::birth_records::{
     RegionDestruction, family_root, lineage_of, record_region_destruction, replaced_regions,
 };
@@ -214,14 +213,14 @@ pub struct ReplacementPlane {
     units: Arc<UnitStore>,
     families: StorageKeys,
     root: Arc<dyn ReplacementRoot>,
-    clock: Arc<dyn KeeperClock>,
+    clock: Arc<dyn TimeOracle>,
 }
 
 impl ReplacementPlane {
     /// `clock` is the keepers' clock that ends the imports of a family ([`Self::require_images`]).
     pub fn new(
         cell: CellName, units: Arc<UnitStore>, families: StorageKeys, root: Arc<dyn ReplacementRoot>,
-        clock: Arc<dyn KeeperClock>,
+        clock: Arc<dyn TimeOracle>,
     ) -> Self {
         Self { cell, units, families, root, clock }
     }
@@ -273,8 +272,8 @@ impl ReplacementPlane {
             return Err(fault("An imported family names no lost region"));
         };
         let window = ImportWindow::until(images_end);
-        let round = Dated::read(self.clock.round()).await?;
-        let (lower, upper) = (Timestamp(round.earliest_end_us()), Timestamp(round.latest_begin_us()));
+        let round = Dated::read(self.clock.time_window()).await?;
+        let (lower, upper) = (round.lower().timestamp(), round.upper());
         let admitted = window.admits(recorded, round.since(), lower, upper);
         let Some(expired) = partner_step::image_access(admitted, window.has_ended(lower, upper)) else {
             return Ok(());
@@ -316,27 +315,10 @@ pub struct PartnerRecoveryPorts {
     /// This Cell's region, the partner region every admitted loss names.
     pub region: String,
     /// This node's keepers' clock: every reader admission under the loss's grant is judged on a fresh round of it.
-    pub clock: Arc<dyn KeeperClock>,
+    pub clock: Arc<dyn TimeOracle>,
     pub view: Arc<dyn CellRecoveryRead>,
     pub source: Arc<dyn RegionalSource>,
     pub plane: ReplacementPlane,
-}
-
-/// The keepers' clock of this node's own pool: each round is a fresh cell-clock round of the pool's keepers
-/// (`rtdb_log::KeeperTime::scope_round` under the pool's own policy floor), as fork expiry takes it, needing no held
-/// database.
-pub struct PoolKeeperClock(PoolLog);
-
-impl PoolKeeperClock {
-    pub fn new(logs: PoolLog) -> Self { Self(logs) }
-}
-
-#[async_trait]
-impl KeeperClock for PoolKeeperClock {
-    async fn round(&self) -> Result<OnlineBounds> {
-        let time = rtdb_log::KeeperTime::new(&self.0.database(Uuid::nil()));
-        time.scope_round(time.policy_floor()).await
-    }
 }
 
 /// Passive Object: the designated recovery node's end of [`PartnerNode`].
@@ -344,7 +326,7 @@ pub struct PartnerRecovery {
     active: Arc<RecoveryActivation>,
     cell: CellName,
     region: String,
-    clock: Arc<dyn KeeperClock>,
+    clock: Arc<dyn TimeOracle>,
     view: Arc<dyn CellRecoveryRead>,
     source: Arc<dyn RegionalSource>,
     plane: ReplacementPlane,
@@ -371,7 +353,7 @@ impl PartnerRecovery {
             PartnerRequest::IsSpent { replacement } => node.acts().is_spent(rtdb_store::register::Db(replacement)).await.map(PartnerAnswer::Spent),
             PartnerRequest::GiveUp(order) => self.give_up(node, order).await,
             PartnerRequest::RecordDestroyed { database, statement } => {
-                let recorded_at = Timestamp(self.clock.round().await?.latest_begin_us());
+                let recorded_at = self.clock.time_window().await?.upper();
                 self.plane.record_destroyed(database, statement, recorded_at).await.map(PartnerAnswer::Destroyed)
             }
             PartnerRequest::OpenWriter { replacement, source, root, terms } => {
@@ -440,7 +422,7 @@ impl PartnerRecovery {
     async fn open_source(
         &self, cut: &VerifiedCellCut<'_>, database: &DatabaseCut, grant: &ReaderGrant,
     ) -> Result<(RegionalOpening, ObjectKey, Timestamp)> {
-        admit_reader(grant, self.clock.round().await?)?;
+        admit_reader(grant, self.clock.time_window().await?)?;
         let expires_at = database.bucket.expires_at.min(grant.expires_at);
         let prefix = ObjectKey::new(database.object_prefix()?)?;
         let opening = self.source.open(RegionalSourceCut {
@@ -515,7 +497,7 @@ impl PartnerRecovery {
             &self.active, &opening.family, restore, &reader, opening.authority.as_ref(), &CertifiedImageBuilder,
             self.clock.as_ref(),
         ).await?;
-        let lineage = opening.authority.inherited_lineage(&database.bucket, self.clock.round().await?).await?;
+        let lineage = opening.authority.inherited_lineage(&database.bucket, self.clock.time_window().await?).await?;
         // A round begun after the key was read admits it; on refusal the key is dropped before the birth wraps it.
         let lineage = keep_after(grant, self.clock.as_ref(), lineage).await?;
         let binding = image.check_certified(database)?;

@@ -22,7 +22,26 @@ pub struct TimeWindow {
     upper: Timestamp,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeadlineVerdict {
+    Past,
+    NotYet,
+    Undetermined,
+}
+
+impl DeadlineVerdict {
+    pub fn at(lower: i64, upper: Option<i64>, deadline: i64) -> Self {
+        if lower >= deadline { Self::Past }
+        else if upper.is_some_and(|hi| hi < deadline) { Self::NotYet }
+        else { Self::Undetermined }
+    }
+}
+
 impl TimeWindow {
+    pub fn judge(self, deadline: Timestamp) -> DeadlineVerdict {
+        DeadlineVerdict::at(self.lower.bound_us(), Some(self.upper.0), deadline.0)
+    }
+
     /// Logkeeper already applied the clock allowances to this bound.
     pub fn from_bound(bound_us: u64, skew_us: u64) -> Option<Self> {
         let bound_us = i64::try_from(bound_us).ok()?;

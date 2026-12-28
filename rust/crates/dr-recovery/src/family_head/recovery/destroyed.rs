@@ -3,7 +3,7 @@
 //! Nothing else is in this module, so nothing else makes one of them. Destruction spends the first by value, and neither is
 //! `Clone`.
 
-use rtdb_domain::lapse::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
+use rtdb_domain::time::{DeadlineVerdict, TimeWindow};
 use rtdb_value::error::Result;
 
 use rtdb_recovery_proof::{Bucket, cell::LiveBucket};
@@ -19,8 +19,8 @@ impl ExpiredBucket {
     /// ([`DeadlineVerdict::Past`]). A round that straddles the expiry gives `None`, and a later one decides. No host clock
     /// takes part, because one that runs fast would destroy keys that still protect a live certificate. `Past` stays true,
     /// so the destruction needs no newer round.
-    pub fn of(live: &LiveBucket, now: OnlineBounds) -> Option<Self> {
-        match IrreversibleDeadline::at(live.bucket.expires_at.0).judge(now.into_bounded_interval()) {
+    pub fn of(live: &LiveBucket, now: TimeWindow) -> Option<Self> {
+        match now.judge(live.bucket.expires_at) {
             DeadlineVerdict::Past => Some(Self(live.bucket.clone())),
             DeadlineVerdict::NotYet | DeadlineVerdict::Undetermined => None,
         }

@@ -10,6 +10,7 @@
 #[path = "source_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod source_step;
+use rtdb_domain::time::TimeOracle;
 use rtdb_value::error::public;
 use source_step as step;
 
@@ -24,11 +25,11 @@ use rtdb_domain::names::CellName;
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_dr_recovery::family_head::{
     FamilyAddress, FamilyHead,
-    recovery::{cell::KeeperClock, family_state::FamilyHeads, image::{FounderBound, ImageAccess, ImageBase, ImageBirth, ImageCapture}, witness::{RecoveryWitness, tenure::{PoolTenures, TenureStatement}}},
+    recovery::{family_state::FamilyHeads, image::{FounderBound, ImageAccess, ImageBase, ImageBirth, ImageCapture}, witness::{RecoveryWitness, tenure::{PoolTenures, TenureStatement}}},
 };
 use rtdb_recovery_proof::{HeadIdentity, Bucket, cell::{BarrierDatabase, LiveBucket}};
 use rtdb_unit_store::birth_records::{region_destruction, replaced_regions};
-use rtdb_log::database_scope::PoolLog;
+use rtdb_cell_registers::pool_logs::ScopedLog;
 use rtdb_store::register::{Cell, Db};
 use rtdb_domain::stale_work::StaleWorkBound;
 use rtdb_crypto::evidence::PoolSigner;
@@ -59,7 +60,7 @@ struct CaptureAuthority {
 /// Passive Object over durable serving history and the exact durable root prepared by a park.
 pub struct WriterImageSource {
     cell: Cell,
-    logs: PoolLog,
+    logs: ScopedLog,
     databases: Arc<dyn WriterDatabases>,
     records: ControlRecords,
     binding: WitnessCaptureBinding,
@@ -67,7 +68,7 @@ pub struct WriterImageSource {
 
 impl WriterImageSource {
     pub fn new(
-        cell: Cell, logs: PoolLog, databases: Arc<dyn WriterDatabases>, records: ControlRecords,
+        cell: Cell, logs: ScopedLog, databases: Arc<dyn WriterDatabases>, records: ControlRecords,
         binding: WitnessCaptureBinding,
     ) -> Self {
         Self { cell, logs, databases, records, binding }
@@ -198,13 +199,13 @@ pub struct WitnessCaptureBinding {
     databases: Arc<dyn WriterDatabases>,
     domain: StorageDomain,
     class: String,
-    clock: Arc<dyn KeeperClock>,
+    clock: Arc<dyn TimeOracle>,
 }
 
 impl WitnessCaptureBinding {
     pub fn new(
         witness: Arc<RecoveryWitness>, heads: Arc<FamilyHeads>, tenures: Arc<dyn LendTenure>,
-        databases: Arc<dyn WriterDatabases>, domain: StorageDomain, class: String, clock: Arc<dyn KeeperClock>,
+        databases: Arc<dyn WriterDatabases>, domain: StorageDomain, class: String, clock: Arc<dyn TimeOracle>,
     ) -> Result<Self> {
         if !step::has_class(class.len()) {
             return Err(fault("A capture binding needs its certified bucket class"));
@@ -220,7 +221,7 @@ impl WitnessCaptureBinding {
         let view = self.witness.view(cell, &[database]).await?;
         let bucket_time = match barrier_time {
             Some(time) => time,
-            None => Timestamp(self.clock.round().await?.earliest_end_us()),
+            None => self.clock.time_window().await?.lower().timestamp(),
         };
         let bucket = covering(&view.live_buckets, database, bucket_time, &self.class, founder)?.clone();
         Ok(CaptureAuthority {
@@ -290,12 +291,12 @@ pub trait LendTenure: Send + Sync {
 ///   cut of the current one.
 pub struct ResidentTenures {
     stated: Arc<StatedTenures>,
-    logs: PoolLog,
+    logs: ScopedLog,
     residency: Arc<Residency>,
 }
 
 impl ResidentTenures {
-    pub fn new(stated: Arc<StatedTenures>, logs: PoolLog, residency: Arc<Residency>) -> Self {
+    pub fn new(stated: Arc<StatedTenures>, logs: ScopedLog, residency: Arc<Residency>) -> Self {
         Self { stated, logs, residency }
     }
 }
