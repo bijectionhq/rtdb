@@ -11,9 +11,10 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-pool-feed/verus", "rtdb-cell-ingress/verus", "rtdb-cell-records/verus", "bijection-effects/verus", "rtdb-budget/verus", "rtdb-cell/verus", "rtdb-domain/verus", "rtdb-history/verus", "rtdb-index/verus", "rtdb-index-witness/verus", "rtdb-trust/verus", "rtdb-typed-engine/verus", "rtdb-typed-model/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-wire/verus", "rtdb-frame-evidence/verus"]
+verus = ["rtdb-identity-records/verus", "rtdb-pool-feed/verus", "rtdb-cell-ingress/verus", "rtdb-cell-records/verus", "bijection-effects/verus", "rtdb-budget/verus", "rtdb-cell/verus", "rtdb-domain/verus", "rtdb-history/verus", "rtdb-index/verus", "rtdb-index-witness/verus", "rtdb-trust/verus", "rtdb-typed-engine/verus", "rtdb-typed-model/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-wire/verus", "rtdb-frame-evidence/verus"]
 
 [dependencies]
+rtdb-identity-records.workspace = true
 rtdb-pool-feed.workspace = true
 rtdb-cell-ingress.workspace = true
 rtdb-adapter-server.workspace = true
@@ -68,7 +69,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-rtdb-cell-membership.workspace = true
+rtdb-cell-membership = { workspace = true, features = ["network"] }
 logkeeper-proto.workspace = true
 logkeeper-law.workspace = true
 bijection-object-store.workspace = true

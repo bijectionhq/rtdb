@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::FundedBatch;
-use rtdb_format::{DataFormat, EventFile, event_file::sniff_reader_format, ipc::ArrowFile};
+use rtdb_format::{EventFile, event_file::sniff_reader_format, ipc::ArrowFile};
+use rtdb_format_keys::DataFormat;
 use rtdb_ipc::inspect_file_reserved;
 use rtdb_value::error::Result;
 

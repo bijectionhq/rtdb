@@ -3,7 +3,7 @@
 mod rows_step;
 
 use prost::Message;
-use rtdb_format::table_keys::ObjectId;
+use rtdb_format_keys::table_keys::ObjectId;
 use rtdb_storage_encoding::schema::{Schema, SchemaId};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -57,7 +57,7 @@ fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::table_keys::ObjectKind;
+    use rtdb_format_keys::table_keys::ObjectKind;
     use uuid::Uuid;
 
     #[test]

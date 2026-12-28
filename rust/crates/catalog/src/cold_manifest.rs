@@ -21,7 +21,8 @@ use std::{
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::{IID_PREFIX_BYTES, IidPrefixRange, table_keys::TrieKey};
+use rtdb_format::{IID_PREFIX_BYTES, IidPrefixRange};
+use rtdb_format_keys::table_keys::TrieKey;
 use rtdb_storage_encoding::page_layout::FIXED;
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{

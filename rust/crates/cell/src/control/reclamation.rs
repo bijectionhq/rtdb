@@ -392,9 +392,8 @@ mod tests {
         AuthorityEpoch, MemberRecord, MemberRole, ReceiptRecord,
     };
     use rtdb_cell_registers::timing::{RETRY_FOR, millis};
-    use rtdb_identity::{
-        NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority,
-    };
+    use rtdb_identity::{NodeIdentity, UrnSubjectCodec, local::LocalAuthority};
+    use rtdb_identity_records::{NodeSubject, PoolAddress};
     use rtdb_crypto::signed::Signed;
     use rtdb_domain::names::{PoolName};
     use rtdb_history::lineage::BirthStatement;
@@ -588,7 +587,7 @@ mod tests {
             let control_node = rtdb_domain::names::NodeId::new(Uuid::from_u128(1)).unwrap();
             let subject = NodeSubject::member(
                 control_node,
-                PoolAddress::new(cell.as_str(), rtdb_identity::CONTROL_POOL).unwrap(),
+                PoolAddress::new(cell.as_str(), rtdb_identity_records::CONTROL_POOL).unwrap(),
             );
             let control_id = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(),
                 &authority.caller(subject),
@@ -665,11 +664,11 @@ mod tests {
                 self.effects.entropy().as_ref(),
                 self.effects.monotonic().clone(),
                 self.effects.wall().clone(),
-                Pool::new(rtdb_identity::CONTROL_POOL),
+                Pool::new(rtdb_identity_records::CONTROL_POOL),
                 NodeId::new(self.control_id.node().to_string()),
                 "zone-a".into(),
                 MemberRole::Control { addr: "[::1]:9000".into() },
-                rtdb_identity::PoolRole::Control,
+                rtdb_identity_records::PoolRole::Control,
                 MembershipConfig::new(Duration::from_secs(60), Duration::from_secs(5)).unwrap(),
                 records,
                 Arc::new(StatelessDrain),

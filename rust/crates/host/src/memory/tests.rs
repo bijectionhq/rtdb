@@ -300,9 +300,9 @@ async fn a_worker_assembled_over_memory_media_serves_with_shared_keys_and_drains
 async fn a_follower_certificate_runs_only_a_follower() {
     let media = media();
     let Providers::Follower(follower) = media.follower_providers("pool-a").await.unwrap() else { panic!("expected follower") };
-    assert_eq!(follower.identity.role(), rtdb_identity::PoolRole::Follower);
+    assert_eq!(follower.identity.role(), rtdb_identity_records::PoolRole::Follower);
     let Providers::Node(node) = media.providers("pool-a").await.unwrap() else { panic!("expected node") };
-    assert_eq!(node.identity.role(), rtdb_identity::PoolRole::Member);
+    assert_eq!(node.identity.role(), rtdb_identity_records::PoolRole::Member);
     let as_worker = Providers::Worker(WorkerProviders {
         effects: follower.effects,
         identity: follower.identity,
@@ -376,7 +376,7 @@ async fn an_ingress_refuses_a_node_identity_and_another_cells_identity_before_bi
 
     let mut providers = media.ingress_providers(ingress_trust(&media)).await.unwrap();
     let Providers::Ingress(edge) = &mut providers else { unreachable!() };
-    (edge.identity, edge.certification) = media.issue_identity("pool-a", rtdb_identity::PoolRole::Member).await.unwrap();
+    (edge.identity, edge.certification) = media.issue_identity("pool-a", rtdb_identity_records::PoolRole::Member).await.unwrap();
     let refused = assemble(spec(MEMORY_CELL), providers).await.err().unwrap();
     assert_eq!(refused.code, rtdb_cell_registers::errors::CERTIFICATE_ROLE);
 }
@@ -730,7 +730,7 @@ async fn an_operator_replaces_a_pool_kek_once_however_often_the_request_is_repea
 
     assert_eq!(operator.execute_operator(&address, read()).await.unwrap(),
         Reply::PoolKek { pool: pool.clone(), generation: 0, created_by: None, unsettled: None });
-    for unknown in ["pool-z", rtdb_identity::CONTROL_POOL] {
+    for unknown in ["pool-z", rtdb_identity_records::CONTROL_POOL] {
         let refused = operator.execute_operator(&address, Request::RotatePoolKek { pool: Pool::new(unknown), replaces: 0 }).await.unwrap_err();
         assert!(matches!(refused.kind, Kind::Incorrect(IncorrectKind::Invalid) | Kind::Forbidden(_)), "{unknown}: {refused:?}");
         assert_eq!(records.pool_kek_order(&cell, &Pool::new(unknown), 0).await.unwrap(), None);

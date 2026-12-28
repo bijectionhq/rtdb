@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, num::NonZeroU32, sync::atomic::{AtomicI64, Orde
 
 use rtdb_adapter_api::evidence::{certificate, read_selection};
 use rtdb_crypto::{ConnectionProof, signed::Signed};
-use rtdb_format::log_record::scope::{PlaceRange};
+use rtdb_format_keys::log_record::scope::{PlaceRange};
 use rtdb_adapter_api::evidence::certificate::ClientState;
 use rtdb_frame_evidence::certificate::{ReadKind, Verdict};
 use rtdb_net::Network;

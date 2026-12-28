@@ -2039,8 +2039,8 @@ mod tests {
     async fn relay_session() -> RelaySession {
         use std::time::Duration;
         use rtdb_domain::names::NodeId;
-        use rtdb_identity::{NodeIdentity, NodeSubject, PeerPolicy, PoolAddress, UrnSubjectCodec, Usage,
-            local::LocalAuthority, network_caps::CellAdmission};
+        use rtdb_identity::{NodeIdentity, PeerPolicy, UrnSubjectCodec, Usage, local::LocalAuthority, network_caps::CellAdmission};
+        use rtdb_identity_records::{NodeSubject, PoolAddress};
         use rtdb_net::{Acceptance, NetAddress, NetStream};
 
         let wall = rtdb_effects::system::wall();

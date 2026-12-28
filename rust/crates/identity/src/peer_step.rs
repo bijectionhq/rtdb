@@ -8,7 +8,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::pool_role::PoolRole;
+use rtdb_identity_records::pool_role::PoolRole;
 
 /// Whether an issued chain can take the place of the one a process presents.
 #[derive(Clone, Copy)]

@@ -11,7 +11,8 @@ use rtdb_domain::{names::{CellName, PoolName}};
 use rustls::{pki_types::{CertificateDer, UnixTime, pem::PemObject}, server::danger::ClientCertVerifier};
 use x509_parser::certificate::X509Certificate;
 
-use crate::{certificate::{chain_end, client_uris, parse_certificate, text}, names_step::{self, Unread}, peer_step, subject::invalid};
+use crate::{certificate::{chain_end, client_uris, parse_certificate, text}, peer_step};
+use rtdb_identity_records::{names_step::{self, Unread}, subject::invalid};
 
 #[path = "ingress_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -197,7 +198,8 @@ mod tests {
 
     #[tokio::test]
     async fn an_ingress_listener_requires_client_trust_for_its_certified_cell() {
-        use crate::{INGRESS_POOL, NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
+        use crate::{NodeIdentity, UrnSubjectCodec, local::LocalAuthority};
+        use rtdb_identity_records::{INGRESS_POOL, NodeSubject, PoolAddress};
         use rtdb_domain::names::NodeId;
 
         let wall = rtdb_effects::manual::FixedWall::at_micros(2_000_000_000_000_000);

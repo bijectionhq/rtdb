@@ -7,7 +7,7 @@
 use rtdb_value::error::public;
 use rtdb_storage_encoding::coord::HOME_OWNER;
 use super::{*, unconfirmed_holds::UnconfirmedHolds};
-use rtdb_format::log_record::scope::{FreezeAttempt, SLOT_WINDOW_MAX, TURN_CAP};
+use rtdb_format_keys::log_record::scope::{FreezeAttempt, SLOT_WINDOW_MAX, TURN_CAP};
 use rtdb_store::register::DEFAULT_CAS_BUDGET;
 use rtdb_storage_encoding::coord::{Lsn, Version};
 

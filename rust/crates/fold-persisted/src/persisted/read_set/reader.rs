@@ -242,7 +242,7 @@ impl<'a> Reader<'a> {
     /// Opens one file with those of its pages that may hold a version of the cut's system time or an earlier one. The cut
     /// admits no other, so a row that was written often since costs a read at an old cut no page of its later versions.
     pub(super) async fn open_history_file(
-        &self, slug: &rtdb_format::table_keys::TableSlug, trie: &CatalogTrie,
+        &self, slug: &rtdb_format_keys::table_keys::TableSlug, trie: &CatalogTrie,
     ) -> Result<super::super::page_reader::KeyedTrie> {
         let mut keyed = super::super::page_reader::KeyedTrie::open(self.storage, &self.memory, slug, trie).await?;
         keyed.show_at(self.cut.system_time, &self.memory)?;
@@ -2538,15 +2538,8 @@ mod batch_tests {
         use crate::live::LiveIndex;
         use rtdb_blob::key::ObjectKey;
         use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication, sealed_under};
-        use rtdb_format::{
-            batch::build_event_batch,
-            ipc::pages::ARROW_FILE,
-            metadata::MetadataBuilder,
-            page_directory::PageDirectory,
-            table_keys::TrieKey,
-            trie::TrieConfig,
-            zone_map::{ValidTimeRange, ZoneMapFilter, derive_zone_map_salt},
-        };
+        use rtdb_format::{batch::build_event_batch, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, trie::TrieConfig, zone_map::{ValidTimeRange, ZoneMapFilter, derive_zone_map_salt}};
+        use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
         use rtdb_storage_encoding::zone_label::label_bit;
         use rtdb_unit_store::unit_name::UnitName;
@@ -2647,15 +2640,8 @@ mod batch_tests {
         use crate::live::LiveIndex;
         use rtdb_blob::key::ObjectKey;
         use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication, sealed_under};
-        use rtdb_format::{
-            batch::build_event_batch,
-            ipc::pages::ARROW_FILE,
-            metadata::MetadataBuilder,
-            page_directory::PageDirectory,
-            table_keys::TrieKey,
-            trie::TrieConfig,
-            zone_map::{ValidTimeRange, ZoneMapQuery},
-        };
+        use rtdb_format::{batch::build_event_batch, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, trie::TrieConfig, zone_map::{ValidTimeRange, ZoneMapQuery}};
+        use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
         use rtdb_unit_store::unit_name::UnitName;
         use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName, position::TxId, time::EventPosition, key_id::KeyId};
@@ -2890,15 +2876,8 @@ mod batch_tests {
         };
         use rtdb_blob::key::ObjectKey;
         use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication, sealed_under};
-        use rtdb_format::{
-            batch::build_event_batch,
-            ipc::pages::ARROW_FILE,
-            metadata::MetadataBuilder,
-            page_directory::PageDirectory,
-            table_keys::TrieKey,
-            trie::TrieConfig,
-            zone_map::{ValidTimeRange, ZoneMapQuery},
-        };
+        use rtdb_format::{batch::build_event_batch, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, trie::TrieConfig, zone_map::{ValidTimeRange, ZoneMapQuery}};
+        use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
         use rtdb_unit_store::{memory::MemoryUnits, unit_name::UnitName};
         use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName, position::TxId, time::EventPosition};
@@ -3142,14 +3121,8 @@ mod batch_tests {
         use crate::live::LiveIndex;
         use rtdb_blob::key::ObjectKey;
         use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication, sealed_under};
-        use rtdb_format::{
-            batch::build_event_batch,
-            ipc::pages::ARROW_FILE,
-            metadata::MetadataBuilder,
-            page_directory::PageDirectory,
-            table_keys::TrieKey,
-            trie::TrieConfig,
-        };
+        use rtdb_format::{batch::build_event_batch, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, trie::TrieConfig};
+        use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
         use rtdb_unit_store::unit_name::UnitName;
         use rtdb_storage_encoding::{

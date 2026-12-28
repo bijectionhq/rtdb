@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/adapter-services/src/admin/commands.rs",
     "rust/crates/storage-encoding/src/exact_sum/wide.rs",
-    "rust/crates/format/src/vector_index_spec.rs",
+    "rust/crates/format-keys/src/vector_index_spec.rs",
     "rust/crates/cell/src/lifecycle/move_fence.rs",
     "rust/crates/reclaim-ledger/src/held_answers.rs",
     "rust/crates/adapter-services/src/admin/maintenance.rs",
@@ -24,13 +24,13 @@
     "proof::wide_step::lowest_half": "rust/crates/storage-encoding/src/exact_sum/wide_step.rs",
     "proof::wide_step::halves": "rust/crates/storage-encoding/src/exact_sum/wide_step.rs",
     "proof::wide_step::one_limb": "rust/crates/storage-encoding/src/exact_sum/wide_step.rs",
-    "proof::vector_index_spec_step::lower": "rust/crates/format/src/vector_index_spec_step.rs",
-    "proof::vector_index_spec_step::names_ivf": "rust/crates/format/src/vector_index_spec_step.rs",
-    "proof::vector_index_spec_step::is_unpartitioned": "rust/crates/format/src/vector_index_spec_step.rs",
-    "proof::vector_index_spec_step::is_operand_length": "rust/crates/format/src/vector_index_spec_step.rs",
-    "proof::vector_index_spec_step::magnitude": "rust/crates/format/src/vector_index_spec_step.rs",
-    "proof::vector_index_spec_step::raised": "rust/crates/format/src/vector_index_spec_step.rs",
-    "proof::vector_index_spec_step::has_direction": "rust/crates/format/src/vector_index_spec_step.rs",
+    "proof::vector_index_spec_step::lower": "rust/crates/format-keys/src/vector_index_spec_step.rs",
+    "proof::vector_index_spec_step::names_ivf": "rust/crates/format-keys/src/vector_index_spec_step.rs",
+    "proof::vector_index_spec_step::is_unpartitioned": "rust/crates/format-keys/src/vector_index_spec_step.rs",
+    "proof::vector_index_spec_step::is_operand_length": "rust/crates/format-keys/src/vector_index_spec_step.rs",
+    "proof::vector_index_spec_step::magnitude": "rust/crates/format-keys/src/vector_index_spec_step.rs",
+    "proof::vector_index_spec_step::raised": "rust/crates/format-keys/src/vector_index_spec_step.rs",
+    "proof::vector_index_spec_step::has_direction": "rust/crates/format-keys/src/vector_index_spec_step.rs",
     "proof::move_fence_step::id_bytes": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
     "proof::move_fence_step::names_move": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
     "proof::move_fence_step::same_time": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
@@ -135,14 +135,14 @@
       "defect": "Leaves the letter Z in upper case.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "file": "rust/crates/format-keys/src/vector_index_spec_step.rs",
           "find": "if 65 <= byte && byte <= 90 { byte + 32 }",
           "replace": "if 65 <= byte && byte < 90 { byte + 32 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "file": "rust/crates/format-keys/src/vector_index_spec_step.rs",
           "function": "lower",
           "category": "postcondition not satisfied"
         }
@@ -152,14 +152,14 @@
       "defect": "Takes any third letter.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "file": "rust/crates/format-keys/src/vector_index_spec_step.rs",
           "find": " && lower(name[1]) == 118 && lower(name[2]) == 102\n}",
           "replace": " && lower(name[1]) == 118\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "file": "rust/crates/format-keys/src/vector_index_spec_step.rs",
           "function": "names_ivf",
           "category": "postcondition not satisfied"
         }
@@ -169,14 +169,14 @@
       "defect": "Admits one partition column.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "file": "rust/crates/format-keys/src/vector_index_spec_step.rs",
           "find": "    columns == 0\n}",
           "replace": "    columns <= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "file": "rust/crates/format-keys/src/vector_index_spec_step.rs",
           "function": "is_unpartitioned",
           "category": "postcondition not satisfied"
         }
@@ -186,14 +186,14 @@
       "defect": "Refuses the longest operand.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "file": "rust/crates/format-keys/src/vector_index_spec_step.rs",
           "find": "components != 0 && components <= 4096",
           "replace": "components != 0 && components < 4096"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "file": "rust/crates/format-keys/src/vector_index_spec_step.rs",
           "function": "is_operand_length",
           "category": "postcondition not satisfied"
         }
@@ -203,14 +203,14 @@
       "defect": "Keeps the sign of a negative component.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "file": "rust/crates/format-keys/src/vector_index_spec_step.rs",
           "find": "{ bits - 0x8000_0000_0000_0000 } else { bits }\n}",
           "replace": "{ bits } else { bits }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "file": "rust/crates/format-keys/src/vector_index_spec_step.rs",
           "function": "magnitude",
           "category": "postcondition not satisfied"
         }
@@ -220,14 +220,14 @@
       "defect": "Keeps the lesser magnitude.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "file": "rust/crates/format-keys/src/vector_index_spec_step.rs",
           "find": "if next > held { next } else { held }",
           "replace": "if next < held { next } else { held }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "file": "rust/crates/format-keys/src/vector_index_spec_step.rs",
           "function": "raised",
           "category": "postcondition not satisfied"
         }
@@ -237,14 +237,14 @@
       "defect": "Refuses the least scale.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "file": "rust/crates/format-keys/src/vector_index_spec_step.rs",
           "find": "    scale != 0\n}",
           "replace": "    scale > 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/vector_index_spec_step.rs",
+          "file": "rust/crates/format-keys/src/vector_index_spec_step.rs",
           "function": "has_direction",
           "category": "postcondition not satisfied"
         }

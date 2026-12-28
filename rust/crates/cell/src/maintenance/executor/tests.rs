@@ -91,7 +91,7 @@ async fn a_standing_one_log_hold_survives_its_due_until_issuer_seat_settle() {
     use crate::maintenance::due_queue::{Attempt, DueMarker};
     use crate::maintenance::due_runner::CellDueReporter;
     use crate::test_support::hosted_cell::HostedCell;
-    use rtdb_format::log_record::scope::FreezeAttempt;
+    use rtdb_format_keys::log_record::scope::FreezeAttempt;
     use rtdb_store::register::NodeId;
     use rtdb_unit_store::{lineage::fork_fence::ForkFence, lineage::fork_fence::HoldOpen, lineage::fork_fence::SlotRecord};
     use rtdb_value::{error::BusyKind, timestamp::Timestamp};

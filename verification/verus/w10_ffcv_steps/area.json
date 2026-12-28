@@ -2,7 +2,7 @@
   "summary": "Pure state-machine, validation, framing, and accounting steps carved from catalog/cold_manifest, format/{table_keys,zone_map,ipc/admission}, columnar/documents/batch, value/order, and fold-persisted/{meta/fold_meta,persisted/read_set/reader}.",
   "caller_sources": [
     "rust/crates/catalog/src/cold_manifest.rs",
-    "rust/crates/format/src/table_keys.rs",
+    "rust/crates/format-keys/src/table_keys.rs",
     "rust/crates/format/src/zone_map.rs",
     "rust/crates/ipc/src/admission.rs",
     "rust/crates/ipc/src/nulls.rs",
@@ -113,18 +113,18 @@
     "proof::reader_step::use_nomination_prefetch": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
     "proof::reader_step::waiting_keys_add_bytes": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
     "proof::reader_step::waiting_keys_remove_bytes": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
-    "proof::table_keys_step::artefact_pack_valid": "rust/crates/format/src/table_keys_step.rs",
-    "proof::table_keys_step::artefact_packed_matches": "rust/crates/format/src/table_keys_step.rs",
-    "proof::table_keys_step::artefact_record_names": "rust/crates/format/src/table_keys_step.rs",
-    "proof::table_keys_step::beside_ordinal": "rust/crates/format/src/table_keys_step.rs",
-    "proof::table_keys_step::compacted_level_valid": "rust/crates/format/src/table_keys_step.rs",
-    "proof::table_keys_step::format_from_ext": "rust/crates/format/src/table_keys_step.rs",
-    "proof::table_keys_step::object_id_hex_valid": "rust/crates/format/src/table_keys_step.rs",
-    "proof::table_keys_step::owner_parse_kind": "rust/crates/format/src/table_keys_step.rs",
-    "proof::table_keys_step::pack_members_len_valid": "rust/crates/format/src/table_keys_step.rs",
-    "proof::table_keys_step::path_component_valid": "rust/crates/format/src/table_keys_step.rs",
-    "proof::table_keys_step::read_key_exact": "rust/crates/format/src/table_keys_step.rs",
-    "proof::table_keys_step::trie_key_parts_valid": "rust/crates/format/src/table_keys_step.rs",
+    "proof::table_keys_step::artefact_pack_valid": "rust/crates/format-keys/src/table_keys_step.rs",
+    "proof::table_keys_step::artefact_packed_matches": "rust/crates/format-keys/src/table_keys_step.rs",
+    "proof::table_keys_step::artefact_record_names": "rust/crates/format-keys/src/table_keys_step.rs",
+    "proof::table_keys_step::beside_ordinal": "rust/crates/format-keys/src/table_keys_step.rs",
+    "proof::table_keys_step::compacted_level_valid": "rust/crates/format-keys/src/table_keys_step.rs",
+    "proof::table_keys_step::format_from_ext": "rust/crates/format-keys/src/table_keys_step.rs",
+    "proof::table_keys_step::object_id_hex_valid": "rust/crates/format-keys/src/table_keys_step.rs",
+    "proof::table_keys_step::owner_parse_kind": "rust/crates/format-keys/src/table_keys_step.rs",
+    "proof::table_keys_step::pack_members_len_valid": "rust/crates/format-keys/src/table_keys_step.rs",
+    "proof::table_keys_step::path_component_valid": "rust/crates/format-keys/src/table_keys_step.rs",
+    "proof::table_keys_step::read_key_exact": "rust/crates/format-keys/src/table_keys_step.rs",
+    "proof::table_keys_step::trie_key_parts_valid": "rust/crates/format-keys/src/table_keys_step.rs",
     "proof::zone_map_step::cell_label_present": "rust/crates/format/src/zone_map/zone_map_step.rs",
     "proof::zone_map_step::closed_units_enabled": "rust/crates/format/src/zone_map/zone_map_step.rs",
     "proof::zone_map_step::compile_closed_unit_bloom": "rust/crates/format/src/zone_map/zone_map_step.rs",
@@ -1693,14 +1693,14 @@
       "defect": "Subtracts nth instead of adding to planned ordinal.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "find": "    planned_ordinal.checked_add(nth)\n}",
           "replace": "    planned_ordinal.checked_sub(nth)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "function": "beside_ordinal",
           "category": "postcondition not satisfied"
         }
@@ -1710,14 +1710,14 @@
       "defect": "Admits level 0 as a compacted output level.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "find": "    level >= 1\n}",
           "replace": "    level >= 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "function": "compacted_level_valid",
           "category": "postcondition not satisfied"
         }
@@ -1727,14 +1727,14 @@
       "defect": "Swaps Parquet and ArrowIpc format detection.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "find": "    if is_parquet {\n        FormatKind::Parquet\n    } else if is_arrow {\n        FormatKind::ArrowIpc",
           "replace": "    if is_parquet {\n        FormatKind::ArrowIpc\n    } else if is_arrow {\n        FormatKind::Parquet"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "function": "format_from_ext",
           "category": "postcondition not satisfied"
         }
@@ -1744,14 +1744,14 @@
       "defect": "Accepts overlong SHA-256 hex digest in ObjectId.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "find": "    hex_len == 64 && is_ascii && !has_trailing\n}",
           "replace": "    hex_len >= 64 && is_ascii && !has_trailing\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "function": "object_id_hex_valid",
           "category": "postcondition not satisfied"
         }
@@ -1761,14 +1761,14 @@
       "defect": "Routes pack prefix to Group and g prefix to Pack.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "find": "    if starts_pack {\n        OwnerParseKind::Pack\n    } else if starts_g {\n        OwnerParseKind::Group",
           "replace": "    if starts_pack {\n        OwnerParseKind::Group\n    } else if starts_g {\n        OwnerParseKind::Pack"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "function": "owner_parse_kind",
           "category": "postcondition not satisfied"
         }
@@ -1778,14 +1778,14 @@
       "defect": "Rejects artefact pack at exact max_members bound.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "find": "    len <= max_members\n}",
           "replace": "    len < max_members\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "function": "pack_members_len_valid",
           "category": "postcondition not satisfied"
         }
@@ -1795,14 +1795,14 @@
       "defect": "Admits singleton artefact pack of length 1.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "find": "    len >= 2 && len <= max_members && spelled_len <= 512 && !has_l0_or_mixed_recency && all_apart\n}",
           "replace": "    len >= 1 && len <= max_members && spelled_len <= 512 && !has_l0_or_mixed_recency && all_apart\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "function": "artefact_pack_valid",
           "category": "postcondition not satisfied"
         }
@@ -1812,14 +1812,14 @@
       "defect": "Inverts packs/ prefix consistency check.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "find": "    packed_prefix == is_pack_owner\n}",
           "replace": "    packed_prefix != is_pack_owner\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "function": "artefact_packed_matches",
           "category": "postcondition not satisfied"
         }
@@ -1829,14 +1829,14 @@
       "defect": "Accepts empty or dot path component when free of separators.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "find": "    !is_empty && !is_dot && !has_sep\n}",
           "replace": "    !is_empty && !is_dot || !has_sep\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "function": "path_component_valid",
           "category": "postcondition not satisfied"
         }
@@ -1846,14 +1846,14 @@
       "defect": "Accepts unconsumed trailing characters on TrieKey::read.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "find": "    end == plain_len && (same_len || year_gt_9999)\n}",
           "replace": "    end == plain_len || (same_len || year_gt_9999)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "function": "read_key_exact",
           "category": "postcondition not satisfied"
         }
@@ -1863,14 +1863,14 @@
       "defect": "Matches artefact record on ordinal alone without checking encoding.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "find": "    record_ordinal == id_ordinal && encoding_eq\n}",
           "replace": "    record_ordinal == id_ordinal || encoding_eq\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "function": "artefact_record_names",
           "category": "postcondition not satisfied"
         }
@@ -1880,14 +1880,14 @@
       "defect": "Accepts negative recency year when buckets are valid.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "find": "    buckets_ok && !negative_year\n}",
           "replace": "    buckets_ok || !negative_year\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/table_keys_step.rs",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
           "function": "trie_key_parts_valid",
           "category": "postcondition not satisfied"
         }

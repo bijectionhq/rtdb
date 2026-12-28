@@ -5,7 +5,7 @@ use bytes::Bytes;
 use rtdb_fold_core::digest::sigma_cat;
 use rtdb_catalog::proto::publication;
 use rtdb_format::catalog::entry::TableEntry;
-use rtdb_format::table_keys::TableSlug;
+use rtdb_format_keys::table_keys::TableSlug;
 use {
     rtdb_storage_encoding::coord::Version,
     rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp},

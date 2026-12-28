@@ -18,7 +18,7 @@ use rtdb_value::error::public;
 use std::{collections::BTreeSet, future::Future, num::NonZeroU64, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_identity::{Certified, PoolRole};
+use rtdb_identity_records::{Certified, PoolRole};
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_dr_recovery::family_head::{
     FamilyAddress, FamilyWitnessRead,
@@ -586,7 +586,7 @@ mod tests {
         Certified {
             placement: None,
             node: rtdb_domain::names::NodeId::new(Uuid::from_u128(1)).unwrap(),
-            scope: rtdb_identity::PoolAddress::new("source", pool).unwrap(),
+            scope: rtdb_identity_records::PoolAddress::new("source", pool).unwrap(),
             role,
             not_after: std::time::SystemTime::UNIX_EPOCH,
             key: [0; 32],

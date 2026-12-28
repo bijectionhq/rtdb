@@ -1686,7 +1686,7 @@ impl TransactState {
         };
         keys.insert(if locates { history_read(table, iid) } else { row_read(table, iid, from) });
         *typed_writes |= typed;
-        *sql_vector_rows |= sql_indexes().any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND);
+        *sql_vector_rows |= sql_indexes().any(|declaration| declaration.kind == rtdb_format_keys::vector_index_spec::VECTOR_KIND);
     }
 
     /// Prefetches at this state's head the reads applying `record` derives its index entries from

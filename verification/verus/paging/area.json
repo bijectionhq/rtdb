@@ -8,7 +8,7 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/identity/src/issuer_records/accounts.rs",
+    "rust/crates/identity-records/src/issuer_records/accounts.rs",
     "rust/crates/adapter-services/src/cell/heads/route/route_feed.rs",
     "rust/crates/log/src/database_scope.rs",
     "rust/crates/store-fs/src/blob_store.rs",

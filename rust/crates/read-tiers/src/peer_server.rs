@@ -21,10 +21,9 @@ use crate::{
 };
 use rtdb_domain::names::NodeId;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use rtdb_identity::{
-    Certified,
-    network_caps::{Cache, MemberAcceptor, MemberAddress, MemberChannel, MemberDialer, MemberRoute, NamedMember},
-};
+use rtdb_identity_records::member::{MemberAddress, NamedMember};
+use rtdb_identity::network_caps::{Cache, MemberAcceptor, MemberChannel, MemberDialer, MemberRoute};
+use rtdb_identity_records::Certified;
 
 #[path = "peer_wire_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

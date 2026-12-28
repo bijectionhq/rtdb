@@ -11,6 +11,7 @@
 
 pub mod due_signing;
 pub mod head_objects;
+#[cfg(feature = "keeper")]
 pub mod logkeeper_logs;
 pub mod pool_kek;
 pub mod read_only_reclaim;

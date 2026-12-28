@@ -198,7 +198,7 @@ pub fn evaluate_cold_gc_candidates(
 mod tests {
     use rtdb_catalog::{ColdArchiveRoot, ColdManifest, ColdRunEntry, publish::ForkEdge, put_cold_manifest};
     use rtdb_fold_persisted::{history::BirthRoot, meta::HeadLimits};
-    use rtdb_format::table_keys::TrieKey;
+    use rtdb_format_keys::table_keys::TrieKey;
     use rtdb_reclaim::BirthReference;
 
     use rtdb_storage_encoding::coord::{Cut as Basis, Lsn, SpaceId, TimedCut, Version};

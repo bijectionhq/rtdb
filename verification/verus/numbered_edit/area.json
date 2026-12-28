@@ -2,7 +2,7 @@
   "summary": "An edit of a record that carries the number of its last edit. It is written only over the number that its caller saw, its repeat writes nothing, and another edit since then refuses it.",
   "caller_sources": [
     "rust/crates/store/src/register.rs",
-    "rust/crates/identity/src/issuer_records/accounts.rs",
+    "rust/crates/identity-records/src/issuer_records/accounts.rs",
     "rust/crates/cell-registers/src/records/store_admission.rs"
   ],
   "flags": [

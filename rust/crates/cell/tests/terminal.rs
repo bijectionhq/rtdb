@@ -168,7 +168,8 @@ async fn setup(db: Db) -> (ControlRecords, LifecycleDesk) {
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let cell = Cell::new("c");
     let pool = Pool::new("p");
-    use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, local::LocalAuthority, UrnSubjectCodec};
+    use rtdb_identity::{NodeIdentity, local::LocalAuthority, UrnSubjectCodec};
+    use rtdb_identity_records::{NodeSubject, PoolAddress};
     let wall = rtdb_effects::system::wall();
     let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), wall.clone(), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
     let subject = NodeSubject::member(rtdb_domain::names::NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control(cell.as_str()).unwrap());

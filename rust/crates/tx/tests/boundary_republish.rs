@@ -10,11 +10,8 @@ use rtdb_fold_persisted::{
     meta::HeadLimits,
     sections::{FlushCut, RootPublish as RootPublishSection, SketchesDropped},
 };
-use rtdb_format::{
-    catalog::entry::{DroppedSketches, TableEntry},
-    log_record::ContinuingRecord as Record,
-    table_keys::TableSlug,
-};
+use rtdb_format::catalog::entry::{DroppedSketches, TableEntry};
+use rtdb_format_keys::{log_record::ContinuingRecord as Record, table_keys::TableSlug};
 use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_log::segment_log::Entry;
 use rtdb_tx::replay::Committed;

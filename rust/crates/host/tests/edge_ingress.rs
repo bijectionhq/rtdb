@@ -65,7 +65,7 @@ impl Cluster {
         let options = IngressOptions { k: 1, route_ttl: Duration::from_secs(600), node_within: Duration::from_secs(5), ..Default::default() };
         let routes = MembershipRouter::new(self.registers.directory().clone(), self.cell.clone(), options.route_ttl, None, Arc::clone(&wall));
         let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::logkeeper()).unwrap();
-        let client = rtdb_cell_membership::membership::MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), rtdb_identity::NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(98)).unwrap(), rtdb_identity::PoolAddress::new(self.cell.as_str(), "observer").unwrap()), authority.trust(), &wall).unwrap();
+        let client = rtdb_cell_membership::membership::MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), rtdb_identity_records::NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(98)).unwrap(), rtdb_identity_records::PoolAddress::new(self.cell.as_str(), "observer").unwrap()), authority.trust(), &wall).unwrap();
         routes.membership().refresh_node(
             self.registers.directory(), &client, &Pool::new("pool-a"), &NodeId::new("pool-a-node"), wall.as_ref(),
             Duration::from_secs(10), false,
@@ -188,7 +188,7 @@ async fn a_client_that_opens_with_ssl_request_is_closed_unrouted() {
 
 #[tokio::test]
 async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
-    use rtdb_identity::{Certified, PoolAddress};
+    use rtdb_identity_records::{Certified, PoolAddress};
     use rtdb_domain::names::NodeId as CertifiedNode;
     use fixtures::cell::key;
     use rtdb_storage_encoding::coord::DatabaseId;
@@ -218,7 +218,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
         placement: None,
         node: CertifiedNode::new(uuid::Uuid::from_u128(2)).unwrap(),
         scope: PoolAddress::new("c", "pool-a").unwrap(),
-        role: rtdb_identity::PoolRole::Member,
+        role: rtdb_identity_records::PoolRole::Member,
         not_after: std::time::SystemTime::now() + Duration::from_secs(60),
         key: key(2),
     };
@@ -261,7 +261,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     assert!(!admit(&other_pool).await.unwrap());
     let other_cell = Certified { scope: PoolAddress::new("other", "pool-a").unwrap(), ..peer.clone() };
     assert!(!admit(&other_cell).await.unwrap());
-    let follower = Certified { role: rtdb_identity::PoolRole::Follower, ..peer.clone() };
+    let follower = Certified { role: rtdb_identity_records::PoolRole::Follower, ..peer.clone() };
     assert!(!admit(&follower).await.unwrap());
 
     let MemberRole::Node { client, .. } = &mut record.role else { unreachable!() };

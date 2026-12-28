@@ -7,7 +7,8 @@ use std::{sync::Arc, time::Duration};
 use bytes::Bytes;
 use bijection_effects::{Monotonic, WallClock};
 use rtdb_net::{Network, read_stated, timeout};
-use rtdb_identity::{NodeSubject, Trust};
+use rtdb_identity::Trust;
+use rtdb_identity_records::NodeSubject;
 use rtdb_identity::network_caps::{GossipDial, GossipDialer, GossipServing, GossipTarget};
 use rtdb_store::register::{Millis, Pool, Tag, Tagged};
 use rtdb_value::error::{Anomaly, Result};
@@ -201,7 +202,8 @@ fn unavailable(error: impl std::fmt::Display) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress};
+    use rtdb_identity::NodeIdentity;
+    use rtdb_identity_records::{NodeSubject, PoolAddress};
     use rtdb_identity::local::LocalAuthority;
     use rtdb_identity::network_caps::GossipListener;
     use rtdb_net::{BoundListener, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}, tls::Acceptance};

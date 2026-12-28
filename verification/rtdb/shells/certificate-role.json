@@ -12,11 +12,11 @@
     },
     {
       "paths": [
-        "rust/crates/identity/src/subject.rs"
+        "rust/crates/identity/src/urn.rs"
       ],
       "require": {
-        "a certificate's role is the one that its names state": "let role = pool_role::stated\\(scope\\.pool\\.kind\\(\\), named, access\\.map\\(Access::from\\)\\)\\s*\\.ok_or_else\\(",
-        "an issued certificate states the access of its role": "pool_role::access\\(subject\\.role\\)\\.map\\(\\|access\\| San::Role\\(access\\.into\\(\\)\\)\\),"
+        "a certificate's role is the one that its names state": "let role = pool_role::stated\\(scope\\.pool\\.kind\\(\\), named, access\\.map\\(role_access\\)\\)\\s*\\.ok_or_else\\(",
+        "an issued certificate states the access of its role": "pool_role::access\\(subject\\.role\\)\\.map\\(\\|access\\| San::Role\\(role_san\\(access\\)\\)\\),"
       }
     },
     {
@@ -24,7 +24,7 @@
         "rust/crates/identity/src/node.rs"
       ],
       "require": {
-        "the right to write comes from the certificate's role": "pub fn member\\(&self\\) -> Option<MemberCertificate> \\{\\s*crate::pool_role::may_write\\(self\\.role\\(\\)\\)\\.then\\("
+        "the right to write comes from the certificate's role": "pub fn member\\(&self\\) -> Option<MemberCertificate> \\{\\s*rtdb_identity_records::pool_role::may_write\\(self\\.role\\(\\)\\)\\.then\\("
       }
     },
     {

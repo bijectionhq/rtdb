@@ -271,7 +271,7 @@ async fn section_outcome(
     Ok(Some(publication::index_backfill::Outcome::Runs(publication::IndexRuns { objects })))
 }
 
-type SectionBackfill = (rtdb_format::table_keys::TrieKey, publication::IndexBackfill, rtdb_blob::key::ObjectKey);
+type SectionBackfill = (rtdb_format_keys::table_keys::TrieKey, publication::IndexBackfill, rtdb_blob::key::ObjectKey);
 
 /// `key`'s section of each run of `manifest` that owes it. A run that already records its failure is left out.
 #[expect(clippy::too_many_arguments, reason = "the read's snapshot, storage and repair, the manifest and key, and the output store")]
@@ -459,7 +459,7 @@ struct ColdPacking {
     policy: ColdTierPolicy,
     now: rtdb_value::timestamp::Timestamp,
     erase_settled_through: rtdb_storage_encoding::coord::Version,
-    units: BTreeMap<rtdb_format::table_keys::TrieKey, rtdb_storage_encoding::key_id::KeyId>,
+    units: BTreeMap<rtdb_format_keys::table_keys::TrieKey, rtdb_storage_encoding::key_id::KeyId>,
     room: rtdb_storage_encoding::budget::ByteBudget,
 }
 
@@ -1539,14 +1539,8 @@ mod tests {
         use rtdb_blob::key::ObjectKey;
         use rtdb_fold_persisted::PartitionState;
         use rtdb_catalog::{CatalogEvent, TableCatalog, publish::Publication};
-        use rtdb_format::{
-            batch::{EventBatch, build_event_batch},
-            event::{EventPositionLayout, StoredEvent, StoredOperation},
-            ipc::{ArrowFile, pages::ARROW_FILE},
-            metadata::{MetadataBuilder, MetadataFile},
-            page_directory::PageDirectory,
-            table_keys::TrieKey,
-        };
+        use rtdb_format::{batch::{EventBatch, build_event_batch}, event::{EventPositionLayout, StoredEvent, StoredOperation}, ipc::{ArrowFile, pages::ARROW_FILE}, metadata::{MetadataBuilder, MetadataFile}, page_directory::PageDirectory};
+        use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
         use rtdb_unit_store::{StoredUnit, unit_name::UnitName};
         use rtdb_storage_encoding::{
@@ -1700,14 +1694,8 @@ mod tests {
         use rtdb_blob::key::ObjectKey;
         use rtdb_fold_persisted::PartitionState;
         use rtdb_catalog::{CatalogEvent, SegmentUnits, TableCatalog, publish::Publication, put_unit_set};
-        use rtdb_format::{
-            batch::build_event_batch,
-            event::{StoredEvent, StoredOperation},
-            ipc::pages::ARROW_FILE,
-            metadata::MetadataBuilder,
-            page_directory::PageDirectory,
-            table_keys::TrieKey,
-        };
+        use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory};
+        use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
         use rtdb_unit_store::{StoredUnit, unit_name::UnitName};
         use rtdb_storage_encoding::{
@@ -1915,15 +1903,8 @@ mod tests {
             history::DbHead,
             meta::{BranchTable, HistoryAccess, IndexDefinition},
         };
-        use rtdb_format::{
-            DataFormat,
-            batch::build_event_batch,
-            event::{StoredEvent, StoredOperation},
-            ipc::pages::ARROW_FILE,
-            metadata::MetadataBuilder,
-            page_directory::PageDirectory,
-            table_keys::TrieKey,
-        };
+        use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory};
+        use rtdb_format_keys::{DataFormat, table_keys::TrieKey};
         use rtdb_ipc::write_file;
         use rtdb_store::ObjectRead;
         use rtdb_unit_store::{StoredUnit, unit_name::UnitName};

@@ -33,7 +33,7 @@ rtdb-catalog.workspace = true
 rtdb-dr-recovery.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-fold-persisted.workspace = true
-rtdb-log.workspace = true
+rtdb-log = { workspace = true, features = ["record-codec"] }
 rtdb-observe.workspace = true
 rtdb-recovery-proof.workspace = true
 rtdb-tx.workspace = true

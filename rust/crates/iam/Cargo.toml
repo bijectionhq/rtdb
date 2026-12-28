@@ -18,7 +18,7 @@ verus = ["logkeeper/verus",
     "rtdb-register-schema/verus",
     "rtdb-domain/verus",
     "rtdb-dr-recovery/verus",
-    "rtdb-identity/verus",
+    "rtdb-identity-records/verus",
     "rtdb-keys/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
@@ -33,7 +33,7 @@ rtdb-blob.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-domain.workspace = true
 rtdb-dr-recovery.workspace = true
-rtdb-identity.workspace = true
+rtdb-identity-records.workspace = true
 rtdb-keys.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true

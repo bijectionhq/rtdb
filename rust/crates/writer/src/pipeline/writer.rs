@@ -92,7 +92,7 @@ use rtdb_log::SegmentLogError;
 use rtdb_storage_encoding::coord::{DatabaseId, LogId, SpeculativeGeneration, WriterEpoch};
 use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_token_issuer::{VerifiedClaims, verify_claims_in};
-use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
+use rtdb_format_keys::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
 use rtdb_catalog::PublishRecord;
 use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, WriteAuthority,
     GuardedWrite, Lookup, TransactState, read_until};
@@ -559,7 +559,7 @@ pub struct WriterHandle {
     answer_holds: std::sync::OnceLock<Arc<dyn rtdb_tx::transact::AnswerHolds>>,
     answer_floor: rtdb_tx::transact::AnswerFloor,
     write_features: &'static [&'static str],
-    record_facts: &'static dyn rtdb_format::log_record::RecordFacts,
+    record_facts: &'static dyn rtdb_format_keys::log_record::RecordFacts,
     buffers: Arc<rtdb_unit_store::cache::BufferPool>,
     exact_mirror: Arc<std::sync::RwLock<Option<crate::exact_mirror::VerifiedExactState>>>,
     on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
@@ -787,7 +787,7 @@ impl WriterHandle {
     pub fn wall(&self) -> Arc<dyn bijection_effects::WallClock> { Arc::clone(&self.wall) }
     pub fn token_keys(&self) -> Arc<dyn TokenKeyRing> { Arc::clone(&self.tokens) }
     pub fn write_features(&self) -> &'static [&'static str] { self.write_features }
-    pub fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts { self.record_facts }
+    pub fn record_facts(&self) -> &'static dyn rtdb_format_keys::log_record::RecordFacts { self.record_facts }
     pub fn buffers(&self) -> Arc<rtdb_unit_store::cache::BufferPool> { Arc::clone(&self.buffers) }
 
     /// A lock-free mirror of the committed head, for reads that need not confirm the writer's epoch.
@@ -3955,7 +3955,7 @@ impl Writes<'_> {
     fn reserve_control(&mut self, writer_epoch: AppendAuthority, record: Record) -> Result<Append> {
         self.database.authority()?;
         if matches!(record, Record::Extension(_)) {
-            return Err(rtdb_format::log_record::extension_unsupported());
+            return Err(rtdb_format_keys::log_record::extension_unsupported());
         }
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let at = writer.reserve()?;
@@ -4030,7 +4030,7 @@ impl Writes<'_> {
     /// Appends consecutive control records as one acknowledged group and reports the position of the last.
     pub(super) async fn append_group(&mut self, writer_epoch: AppendAuthority, records: Vec<Record>) -> Result<Lsn> {
         if records.iter().any(|record| matches!(record, Record::Extension(_))) {
-            return Err(rtdb_format::log_record::extension_unsupported());
+            return Err(rtdb_format_keys::log_record::extension_unsupported());
         }
         let mut writes = Vec::with_capacity(records.len());
         for record in records {

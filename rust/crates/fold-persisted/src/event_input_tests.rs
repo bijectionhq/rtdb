@@ -17,7 +17,7 @@ use rtdb_value::{
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::io::{open_event_input, read_event_page};
-use rtdb_format::DataFormat;
+use rtdb_format_keys::DataFormat;
 
 fn sample_batch() -> arrow_array::RecordBatch {
     let fields = StructFields::from([

@@ -75,7 +75,7 @@ fn refuse_extensions(message: &proto::TransactionRecord) -> Result<()> {
     let retired_effect = message.effects.iter()
         .any(|effect| matches!(effect.kind, Some(Kind::Anchor(_) | Kind::Marker(_) | Kind::Closure(_))));
     if outcome_step::extends_record(message.text_erase.is_some(), message.row_addresses.is_some(), retired_receipt, retired_effect) {
-        return Err(rtdb_format::log_record::extension_unsupported());
+        return Err(rtdb_format_keys::log_record::extension_unsupported());
     }
     if message.authority.is_some() {
         return Err(invalid_record());
@@ -153,7 +153,7 @@ impl ResolvedTransact {
         ) {
             AdmissionRoute::Resolution => super::decide::resolve::validate_admission(self),
             AdmissionRoute::Router => super::decide::router::validate_admission(self),
-            AdmissionRoute::Retired => Err(rtdb_format::log_record::extension_unsupported()),
+            AdmissionRoute::Retired => Err(rtdb_format_keys::log_record::extension_unsupported()),
             AdmissionRoute::Ordinary => self.validate_request(),
         }
     }
@@ -671,7 +671,7 @@ fn bound_effect_of(kind: proto::effect::Kind) -> Result<Effect> {
         }
         Kind::CensusIndex(census) => census_index_of(census)?,
         Kind::Anchor(_) | Kind::Marker(_) | Kind::Closure(_) | Kind::Put(_) | Kind::Delete(_) | Kind::Erase(_) | Kind::CountGroup(_)
-        | Kind::Place(_) | Kind::DeletePlaced(_) | Kind::EraseIid(_) | Kind::EraseVersions(_) | Kind::FamilyErase(_) | Kind::RowsOwed(_) => return Err(rtdb_format::log_record::extension_unsupported()),
+        | Kind::Place(_) | Kind::DeletePlaced(_) | Kind::EraseIid(_) | Kind::EraseVersions(_) | Kind::FamilyErase(_) | Kind::RowsOwed(_) => return Err(rtdb_format_keys::log_record::extension_unsupported()),
     })
 }
 
@@ -1013,7 +1013,7 @@ mod tests {
         use std::num::NonZeroU64;
         use crate::log_entry::RecordLog;
         use logkeeper_contract::Lsn;
-        use rtdb_format::log_record::ContinuingRecord;
+        use rtdb_format_keys::log_record::ContinuingRecord;
         use {rtdb_frame_evidence::frame_header::FrameCoordinates, rtdb_history::lineage::Restored};
         use rtdb_log::segment_log::{Entry, SegmentLog};
         use rtdb_storage_encoding::{coord::WriterEpoch, schema::Framed};
@@ -1398,7 +1398,7 @@ mod tests {
         });
         payload.payload = record.encode_to_vec();
         let refused = TransactionRecord::from_carried(payload.as_ref()).err().unwrap();
-        assert_eq!(refused.code, rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
+        assert_eq!(refused.code, rtdb_format_keys::errors::RECORD_EXTENSION_UNSUPPORTED);
     }
 }
 
@@ -1415,7 +1415,7 @@ mod retired_wire {
         let refused = TransactionRecord::decode(
             &wire.encode_to_vec(),
         ).err().unwrap();
-        assert_eq!(refused.code, rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
+        assert_eq!(refused.code, rtdb_format_keys::errors::RECORD_EXTENSION_UNSUPPORTED);
     }
 
     #[test]
@@ -1428,7 +1428,7 @@ mod retired_wire {
             let refusal = TransactionRecord::decode(
                 &wire.encode_to_vec(),
             ).err().unwrap();
-            assert_eq!(refusal.code, rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
+            assert_eq!(refusal.code, rtdb_format_keys::errors::RECORD_EXTENSION_UNSUPPORTED);
         }
     }
 }

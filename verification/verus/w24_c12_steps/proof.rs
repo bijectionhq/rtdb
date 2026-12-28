@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/identity/src/issuer_records/pool_domain_step.rs"]
+#[path = "../../../rust/crates/identity-records/src/issuer_records/pool_domain_step.rs"]
 mod pool_domain_step;
 #[path = "../../../rust/crates/writer/src/pipeline/recent_frames_step.rs"]
 mod recent_frames_step;

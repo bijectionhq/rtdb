@@ -5,7 +5,7 @@
 //! enters the queue, and an [`Append`] takes nothing else.
 
 use super::*;
-use rtdb_format::log_record::ContinuingRecord;
+use rtdb_format_keys::log_record::ContinuingRecord;
 use rtdb_log::segment_log::{CapturedFrame, Entry, PreparedFrame};
 use rtdb_tx::replay::RecordedDecision;
 

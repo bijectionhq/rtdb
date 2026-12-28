@@ -11,8 +11,10 @@ publish.workspace = true
 verify = true
 
 [features]
+network = ["dep:rtdb-net", "dep:rtdb-identity"]
 test-fixtures = []
 verus = [
+    "rtdb-identity-records/verus",
     "bijection-effects/verus",
     "rtdb-budget/verus",
     "rtdb-cell-records/verus",
@@ -20,7 +22,7 @@ verus = [
     "rtdb-domain/verus",
     "rtdb-effects/verus",
     "rtdb-history/verus",
-    "rtdb-identity/verus",
+    "rtdb-identity?/verus",
     "rtdb-log/verus",
     "rtdb-store/verus",
     "rtdb-storage-encoding/verus",
@@ -28,6 +30,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-identity-records.workspace = true
 rtdb-buggify.workspace = true
 bijection-effects.workspace = true
 async-trait.workspace = true
@@ -41,9 +44,9 @@ rtdb-cell-registers.workspace = true
 rtdb-domain.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-history.workspace = true
-rtdb-identity.workspace = true
+rtdb-identity = { workspace = true, optional = true }
 rtdb-log.workspace = true
-rtdb-net.workspace = true
+rtdb-net = { workspace = true, optional = true }
 rtdb-store.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
@@ -55,6 +58,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-cell-membership = { path = ".", features = ["network"] }
 rtdb-store = { workspace = true, features = ["test-support"] }
 rtdb-cell-registers = { workspace = true, features = ["test-fixtures"] }
 logkeeper-contract.workspace = true

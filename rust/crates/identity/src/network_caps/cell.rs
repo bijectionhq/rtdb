@@ -17,7 +17,8 @@ use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::names::NodeId;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use crate::{Certified, NodeIdentity, Usage, errors::INVALID_CERTIFICATE, peer_step, subject::same_cell};
+use crate::{NodeIdentity, Usage, peer_step};
+use rtdb_identity_records::{Certified, errors::INVALID_CERTIFICATE, subject::same_cell};
 
 /// Admits TLS streams of the Cell peer protocols to channels bound to a verified peer of this process's cell.
 #[derive(Clone)]
@@ -188,7 +189,8 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::{NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
+    use crate::{UrnSubjectCodec, local::LocalAuthority};
+    use rtdb_identity_records::{NodeSubject, PoolAddress};
     use rtdb_net::{Acceptance, MemoryNetwork, Network, dial_name};
     use rustls::pki_types::ServerName;
 

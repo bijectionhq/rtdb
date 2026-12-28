@@ -8,7 +8,8 @@ use async_trait::async_trait;
 use rtdb_value::error::Result;
 use rustls::pki_types::CertificateDer;
 
-use crate::{Certificate, Certified, NodeKey};
+use crate::{Certificate, NodeKey};
+use rtdb_identity_records::Certified;
 
 #[path = "port_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

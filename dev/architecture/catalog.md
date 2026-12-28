@@ -14,7 +14,7 @@ The table keeps the highest version at which a forgotten file was taken, and ref
 The bounded name check cannot authenticate a changed descriptor, settle an erase or authorize `Removed`.
 Each descriptor names its data, metadata and derived objects explicitly.
 `rtdb-fold-persisted` owns the paged root images.
-`rtdb-format::table_keys` validates trie keys and artefact packs and owns their typed invalid-input codes.
+`rtdb-format-keys::table_keys` validates trie keys and artefact packs and owns their typed invalid-input codes.
 Every derived record binds an `OwnerView` (`trie`, `erase_watermark`) and `format_generation`; readers accept an artefact only when its `OwnerView`, format generation, and active declaration match the captured snapshot.
 Artefact jobs plan strictly from captured catalog state with no wall clock or fixed-plan definition queries.
 The time floor retires a definition ordinal only after it passes the definition's end, preserving exact cuts at the same timestamp as that end.

@@ -668,7 +668,7 @@ impl<'a> SegmentPages<'a> {
     /// `unnamed` is what [`Visited::unnamed`] says of the file. A row whose units cannot be read is in no answer: the pass
     /// rewrites what it can, and the audit after it finds the row again, tells of it and keeps the erase open.
     pub(super) async fn held_versions(
-        &self, table: &TableRef, slug: &rtdb_format::table_keys::TableSlug, file: &publication::File, trie: &CatalogTrie,
+        &self, table: &TableRef, slug: &rtdb_format_keys::table_keys::TableSlug, file: &publication::File, trie: &CatalogTrie,
         source: SourceCut, unnamed: Option<u64>,
     ) -> Result<Option<Arc<HeldVersions>>> {
         let attached = self.dependencies.may_hold(table, file, self.closed_units)?;
@@ -686,7 +686,7 @@ impl<'a> SegmentPages<'a> {
     async fn load_emptied_versions(
         &self,
         table: &TableRef,
-        slug: &rtdb_format::table_keys::TableSlug,
+        slug: &rtdb_format_keys::table_keys::TableSlug,
         trie: &CatalogTrie,
         source: SourceCut,
     ) -> Result<Arc<HeldVersions>> {
@@ -705,7 +705,7 @@ impl<'a> SegmentPages<'a> {
     /// a closed unit finds in its files, and those that an earlier attempt or erase left there without an image, which no
     /// unit finds again.
     pub(super) async fn view_versions<'cuts>(
-        &self, table: &TableRef, slug: &rtdb_format::table_keys::TableSlug, tries: &TableTries, sources: &'cuts SourceCuts,
+        &self, table: &TableRef, slug: &rtdb_format_keys::table_keys::TableSlug, tries: &TableTries, sources: &'cuts SourceCuts,
         unnamed: &BTreeMap<ObjectName, u64>,
     ) -> Result<ViewVersions<'cuts>> {
         let mut view = ViewVersions::over(sources);
@@ -1532,7 +1532,7 @@ mod tests {
     /// The level-0 file through position 4 carrying `artefacts`, whose summary bounds its iids to `first..=last`.
     fn file(first: u8, last: u8, artefacts: Vec<publication::DerivedFile>) -> publication::File {
         publication::File {
-            trie_key: Some(rtdb_format::table_keys::TrieKey::l0(Version(4)).unwrap().to_string()),
+            trie_key: Some(rtdb_format_keys::table_keys::TrieKey::l0(Version(4)).unwrap().to_string()),
             summary: Some(publication::Summary {
                 metadata: Some(TrieMetadata {
                     temporal_metadata: Some(TemporalMetadata { min_system_from: Some(50), ..Default::default() }),

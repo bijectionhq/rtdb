@@ -11,6 +11,7 @@ publish.workspace = true
 verify = true
 
 [features]
+keeper = ["dep:rtdb-identity"]
 verus = ["bijection-object-store/verus",
     "rtdb-pool-feed/verus",
     "logkeeper-contract/verus",
@@ -26,7 +27,7 @@ verus = ["bijection-object-store/verus",
     "rtdb-erasure/verus",
     "rtdb-fold-persisted/verus",
     "rtdb-frame-evidence/verus",
-    "rtdb-identity/verus",
+    "rtdb-identity?/verus",
     "rtdb-log/verus",
     "rtdb-store/verus",
     "rtdb-crypto/verus",
@@ -57,7 +58,7 @@ rtdb-erase-ledger.workspace = true
 rtdb-erasure.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-frame-evidence.workspace = true
-rtdb-identity.workspace = true
+rtdb-identity = { workspace = true, optional = true }
 rtdb-keys.workspace = true
 rtdb-log.workspace = true
 rtdb-observe.workspace = true
@@ -73,6 +74,8 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-cell-custody = { path = ".", features = ["keeper"] }
+rtdb-identity-records.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-store = { workspace = true, features = ["test-support"] }
 logkeeper-primitives.workspace = true

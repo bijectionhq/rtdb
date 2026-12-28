@@ -3305,7 +3305,7 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
     }
 
     let subject = foreign.subject();
-    let names = rtdb_identity::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::logkeeper(), &subject);
+    let names = rtdb_identity_records::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::logkeeper(), &subject);
     assert!(!names.iter().any(|uri| uri.starts_with("urn:rtdb:role:")), "a member's certificate carries no role SAN");
 
     let (head, version) = writer.head_version(db).await.unwrap();

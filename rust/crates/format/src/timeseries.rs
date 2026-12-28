@@ -19,7 +19,7 @@ use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
-pub use rtdb_value::packed_bits::PackedBits;
+use rtdb_value::packed_bits::PackedBits;
 use crate::packed_cells::PackedCells;
 
 use crate::page_facts::{facts_of_known, flags_of};

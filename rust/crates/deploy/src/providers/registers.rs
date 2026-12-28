@@ -11,7 +11,7 @@ use {logkeeper_contract::{KeeperId, Signer, StoreIncarnation}, logkeeper_proto::
 use rtdb_blob::StorageRoot;
 use rtdb_cell_registers::records::{ControlRecords, Pool};
 use rtdb_effects::Effects;
-use rtdb_identity::KEEPERS_POOL;
+use rtdb_identity_records::KEEPERS_POOL;
 use rtdb_identity_aws::network::{Aws, AwsService};
 use rtdb_outbound::AwsScope;
 use rtdb_value::{error::{Anomaly, Result}};
@@ -220,8 +220,8 @@ mod tests {
         let records = ControlRecords::on(RegisterStore::in_memory());
         let first = data_pool("first").unwrap();
         let second = data_pool("second").unwrap();
-        let main = rtdb_identity::issuer_records::StorageBinding::in_memory("main");
-        let other = rtdb_identity::issuer_records::StorageBinding::in_memory("other");
+        let main = rtdb_identity_records::issuer_records::StorageBinding::in_memory("main");
+        let other = rtdb_identity_records::issuer_records::StorageBinding::in_memory("other");
         records.bind_pool_domain(&first, &main).await.unwrap();
         records.bind_pool_domain(&second, &other).await.unwrap();
         records.bind_pool_domain(&first, &main).await.unwrap();

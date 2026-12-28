@@ -189,7 +189,7 @@ pub fn read_filter(input: &[u8]) -> Result<PackedBits, Misread> {
     requires marks.size() <= MAX_BITS,
     ensures out == marks.size(),
 ))]
-pub(super) fn stated_bits(marks: &PackedBits) -> u32 { marks.len() as u32 }
+pub fn stated_bits(marks: &PackedBits) -> u32 { marks.len() as u32 }
 
 /// The stored form of `marks`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

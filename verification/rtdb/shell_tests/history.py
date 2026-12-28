@@ -2651,7 +2651,7 @@ class HistoryShellTests(ShellCase):
              "OpenerInterpreters::aligned()",
              "unconfigured_interpreters()"),
             ("the opener installs the selected record facts on the database log",
-             "self.frame_facts(), self.interpreters.records);", "self.frame_facts(), &rtdb_format::log_record::AlignedRecordFacts);"),
+             "self.frame_facts(), self.interpreters.records);", "self.frame_facts(), &rtdb_format_keys::log_record::AlignedRecordFacts);"),
             ("retained block admission requires installed record facts before using the frame protection",
              "self.record_facts().require_extension()?;", ""),
             ("the retained record decoder uses the database's installed record facts",

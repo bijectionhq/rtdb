@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_catalog::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR;
-use rtdb_format::spatial_index_spec::SPATIAL_KIND;
+use rtdb_format_keys::spatial_index_spec::SPATIAL_KIND;
 use rtdb_schema_vocab::index_declaration::{IndexSpec, KindId};
 use rtdb_lang::FunctionCatalog;
 use rtdb_plan::ClaimProvider;

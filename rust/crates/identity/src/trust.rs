@@ -11,7 +11,8 @@ use rustls::{
     pki_types::{CertificateDer, UnixTime, pem::PemObject},
 };
 
-use crate::{PeerPolicy, Certified, SubjectCodec, certificate::{leaf, parse_certificate, parse_leaf, chain_end, valid_from}, peer_step, subject::invalid};
+use crate::{PeerPolicy, certificate::{leaf, parse_certificate, parse_leaf, chain_end, valid_from}, peer_step};
+use rtdb_identity_records::{Certified, SubjectCodec, subject::invalid};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod trust_step;

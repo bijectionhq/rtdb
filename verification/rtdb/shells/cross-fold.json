@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/log_record.rs"
+        "rust/crates/format-keys/src/log_record.rs"
       ],
       "require": {
         "only committed decisions and nonempty copies expose shares for effects": "pub fn transactions\\(&self\\) -> &\\[TransactionPayload\\] \\{\\s*match self \\{\\s*Self::Commit \\{ transactions, \\.\\. \\} => transactions,\\s*Self::Copy\\(transaction\\) => transaction\\.as_slice\\(\\),\\s*Self::None \\| Self::Structural \\{ \\.\\. \\} => &\\[\\],"

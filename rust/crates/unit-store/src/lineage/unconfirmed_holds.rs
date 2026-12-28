@@ -241,7 +241,7 @@ impl UnconfirmedHolds {
 mod tests {
     use super::*;
     use super::super::fork_fence::{ForkFence, HoldOpen, SlotRecord};
-    use rtdb_format::log_record::scope::FreezeAttempt;
+    use rtdb_format_keys::log_record::scope::FreezeAttempt;
     use rtdb_storage_encoding::coord::HOME_OWNER;
 
     const LOST: Uuid = Uuid::from_u128(1);

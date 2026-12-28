@@ -14,7 +14,7 @@ pub mod record_field;
 #[path = "../../../rust/crates/value/src/codec.rs"]
 pub mod codec;
 
-#[path = "../../../rust/crates/format/src/vector_index_spec/stored.rs"]
+#[path = "../../../rust/crates/format-keys/src/vector_index_spec/stored.rs"]
 pub mod vector_declaration;
 #[path = "../../../rust/crates/reclaim-ledger/src/collection/staged_payload/stored.rs"]
 pub mod payload_custody;

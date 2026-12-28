@@ -159,7 +159,8 @@ impl EvidenceVerifier for TrustedCas {
 mod tests {
     use logkeeper_contract::IdentitySigner;
     use rtdb_domain::names::DomainName;
-    use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
+    use rtdb_identity::{NodeIdentity, UrnSubjectCodec, local::LocalAuthority};
+    use rtdb_identity_records::{NodeSubject, PoolAddress};
 
     use super::*;
 

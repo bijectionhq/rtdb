@@ -13,7 +13,7 @@ use rtdb_cell_registers::records::{Cell, ControlRecords, NodeId, Pool};
 use rtdb_cell_registers::timing::{ACT_TIMEOUT, wall_millis};
 use rtdb_effects::Effects;
 use rtdb_head_look::{AskedHead, BirthLook, HeadReport, told_end::NamedPlace};
-use rtdb_identity::PoolAddress;
+use rtdb_identity_records::PoolAddress;
 use rtdb_net::MemberNetwork;
 use rtdb_value::error::Result;
 use serde_json::{Value, json};

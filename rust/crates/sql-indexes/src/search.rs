@@ -428,6 +428,7 @@ pub fn search_plugin() -> SideIndexPlugin {
 }
 
 /// Row-local text scalars supplied by the language catalog.
+#[cfg(feature = "eval")]
 pub fn scalar_defs() -> Vec<rtdb_lang::FunctionDef> {
     rtdb_lang::functions::search::defs()
         .into_iter()

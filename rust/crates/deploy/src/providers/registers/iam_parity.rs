@@ -8,7 +8,8 @@ use logkeeper_contract::{ClusterId, GroupId, LogId, LogRef, OwnerGroup, ScopeId}
 use rtdb_blob::{ObjectKey, ReadContext};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell_records::records::ControlFamily;
-use rtdb_identity::{ClientDomain, NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
+use rtdb_identity::{NodeIdentity, UrnSubjectCodec, local::LocalAuthority};
+use rtdb_identity_records::{ClientDomain, NodeSubject, PoolAddress};
 use rtdb_log::scoped_head::{EvidenceKind, HeadCensus, LastHead, ScopedHeadRegisters, delete_evidence};
 use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
 use rtdb_outbound::{AwsHttpClient, HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors};

@@ -11,46 +11,66 @@ publish.workspace = true
 verify = true
 
 [features]
+storage = [
+    "dep:async-trait",
+    "dep:bijection-effects",
+    "dep:rtdb-blob",
+    "dep:rtdb-budget",
+    "dep:rtdb-catalog",
+    "dep:rtdb-domain",
+    "dep:rtdb-erase-ledger",
+    "dep:rtdb-fold-persisted",
+    "dep:rtdb-frame-evidence",
+    "dep:rtdb-keys",
+    "dep:rtdb-log",
+    "dep:rtdb-observe",
+    "dep:rtdb-reclaim",
+    "dep:rtdb-tx",
+    "dep:rtdb-unit-store",
+    "dep:rtdb-storage-encoding",
+    "dep:uuid",
+]
 verus = [
-    "bijection-effects/verus",
-    "rtdb-blob/verus",
-    "rtdb-budget/verus",
-    "rtdb-domain/verus",
-    "rtdb-erase-ledger/verus",
-    "rtdb-fold-persisted/verus",
-    "rtdb-frame-evidence/verus",
-    "rtdb-log/verus",
-    "rtdb-reclaim/verus",
-    "rtdb-tx/verus",
-    "rtdb-storage-encoding/verus",
+    "bijection-effects?/verus",
+    "rtdb-blob?/verus",
+    "rtdb-budget?/verus",
+    "rtdb-domain?/verus",
+    "rtdb-erase-ledger?/verus",
+    "rtdb-fold-persisted?/verus",
+    "rtdb-frame-evidence?/verus",
+    "rtdb-log?/verus",
+    "rtdb-reclaim?/verus",
+    "rtdb-tx?/verus",
+    "rtdb-storage-encoding?/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
-async-trait.workspace = true
-bijection-effects.workspace = true
-rtdb-blob.workspace = true
-rtdb-budget.workspace = true
-rtdb-catalog.workspace = true
-rtdb-domain.workspace = true
-rtdb-erase-ledger.workspace = true
-rtdb-fold-persisted.workspace = true
-rtdb-frame-evidence.workspace = true
-rtdb-keys.workspace = true
-rtdb-log.workspace = true
-rtdb-observe.workspace = true
-rtdb-reclaim.workspace = true
-rtdb-tx.workspace = true
-rtdb-unit-store.workspace = true
-rtdb-storage-encoding.workspace = true
+async-trait = { workspace = true, optional = true }
+bijection-effects = { workspace = true, optional = true }
+rtdb-blob = { workspace = true, optional = true }
+rtdb-budget = { workspace = true, optional = true }
+rtdb-catalog = { workspace = true, optional = true }
+rtdb-domain = { workspace = true, optional = true }
+rtdb-erase-ledger = { workspace = true, optional = true }
+rtdb-fold-persisted = { workspace = true, optional = true }
+rtdb-frame-evidence = { workspace = true, optional = true }
+rtdb-keys = { workspace = true, optional = true }
+rtdb-log = { workspace = true, optional = true }
+rtdb-observe = { workspace = true, optional = true }
+rtdb-reclaim = { workspace = true, optional = true }
+rtdb-tx = { workspace = true, optional = true }
+rtdb-unit-store = { workspace = true, optional = true }
+rtdb-storage-encoding = { workspace = true, optional = true }
 rtdb-value.workspace = true
-uuid.workspace = true
+uuid = { workspace = true, optional = true }
 
 [dev-dependencies]
+rtdb-writer-retention = { path = ".", features = ["storage"] }
 rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-catalog = { workspace = true, features = ["test-support"] }
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
-rtdb-format.workspace = true
+rtdb-format-keys.workspace = true
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
 tokio.workspace = true
 

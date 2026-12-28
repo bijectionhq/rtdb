@@ -3,7 +3,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rtdb_format::log_record::RecordFacts;
+use rtdb_format_keys::log_record::RecordFacts;
 use rtdb_log::physical::{BatchSeal, Lsn, SegmentRef};
 use rtdb_storage_encoding::{schema::Schema};
 use rtdb_tx::log_entry::OpenedBody;
@@ -203,7 +203,7 @@ mod tests {
     use super::*;
     use rtdb_log::segment_log::{SegmentLog, commitment::StoredFrame};
     use rtdb_keys::names::LineageId;
-    use rtdb_format::log_record::{AlignedRecordFacts, ContinuingRecord as Record};
+    use rtdb_format_keys::log_record::{AlignedRecordFacts, ContinuingRecord as Record};
     use rtdb_frame_evidence::frame_header::{FrameCoordinates, RestoredControlFields};
     use rtdb_storage_encoding::coord::{Lsn as PosLsn, Version, WriterEpoch};
     use std::sync::Arc;

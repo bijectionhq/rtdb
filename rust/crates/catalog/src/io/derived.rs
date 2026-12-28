@@ -4,7 +4,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_format::trie::proto::ArtefactRecord;
 use crate::{Retirement, derived_retirement, proto::publication};
-use rtdb_format::table_keys::TrieKey;
+use rtdb_format_keys::table_keys::TrieKey;
 use rtdb_storage_encoding::object::published_object_key;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::unit_name::UnitName;
@@ -147,7 +147,7 @@ mod tests {
         let table = TableRef::new("public", "docs");
         let entry = TableEntry::new(7, table.clone()).unwrap();
         let publisher = Recording::default();
-        let retirement = Retirement::Version { kind: "entity-history".into(), definition: rtdb_format::table_keys::ArtefactId::new(16_390, "f3"), version: 1 };
+        let retirement = Retirement::Version { kind: "entity-history".into(), definition: rtdb_format_keys::table_keys::ArtefactId::new(16_390, "f3"), version: 1 };
         assert_eq!(retire_derived(&publisher, &entry, Version(3), vec![retirement.clone()]).await.unwrap(), Decision::Applied);
         let published = publisher.0.lock().pop().unwrap();
         assert!(published.is_derived());

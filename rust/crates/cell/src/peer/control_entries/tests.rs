@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
 use bijection_effects::{Pause, Tick};
 use rtdb_cell_registers::records::{MemberRecord, MemberRole};
-use rtdb_identity::{PoolAddress, PoolRole};
+use rtdb_identity_records::{PoolAddress, PoolRole};
 use rtdb_store::register::{Pool, RegisterStore};
 use uuid::Uuid;
 
@@ -53,12 +53,12 @@ impl Fixture {
             role: MemberRole::Control { addr: "[::1]:7000".into() }, expires_at_millis: now + 15_000, utilization: 0.0,
             writer_append_capacity: None, placement_load: None, evidence: None,
         };
-        let pool = Pool::new(rtdb_identity::CONTROL_POOL);
+        let pool = Pool::new(rtdb_identity_records::CONTROL_POOL);
         self.records.member_standing(&pool, &node).cas(None, &member, now).await.unwrap().applied().unwrap()
     }
 
     async fn leave(&self, entry: &rtdb_cell_registers::records::MemberTag) {
-        let (pool, node) = (Pool::new(rtdb_identity::CONTROL_POOL), NodeId::new(self.peer.node.to_string()));
+        let (pool, node) = (Pool::new(rtdb_identity_records::CONTROL_POOL), NodeId::new(self.peer.node.to_string()));
         assert!(self.records.member_standing(&pool, &node).withdraw(entry, wall_millis(self.wall.as_ref())).await.unwrap());
     }
 

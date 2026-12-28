@@ -38,9 +38,9 @@ async fn test_key_home() -> logkeeper_segment_keys::SegmentKeyHome {
 }
 
 async fn certified(authority: &Arc<rtdb_identity::local::LocalAuthority>, pool: &str) -> rtdb_identity::NodeIdentity {
-    let subject = rtdb_identity::NodeSubject::member(
+    let subject = rtdb_identity_records::NodeSubject::member(
         rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
-        rtdb_identity::PoolAddress::new("cell", pool).unwrap(),
+        rtdb_identity_records::PoolAddress::new("cell", pool).unwrap(),
     );
     rtdb_identity::NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
 }
@@ -51,7 +51,7 @@ async fn control_and_ingress_certificates_name_no_keeper_client() {
         rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper(),
     ).unwrap();
     let domain = rtdb_domain::storage_domain::StorageDomain::new("local").unwrap();
-    for pool in [rtdb_identity::CONTROL_POOL, rtdb_identity::INGRESS_POOL] {
+    for pool in [rtdb_identity_records::CONTROL_POOL, rtdb_identity_records::INGRESS_POOL] {
         let identity = certified(&authority, pool).await;
         assert!(super::placement(&identity, &domain).is_err());
         assert!(logkeeper_pki::caller(identity.certificate().chain().first().unwrap()).is_err());
@@ -324,7 +324,7 @@ async fn one_node_reads_foreign_segments_in_domain_and_refuses_foreign_birth() {
     let (hot, capability) = wake_as(&writer, birth.version).await;
     capability.send(Lsn(1), vec![Record::new(Bytes::from_static(b"row"), [0; 32])]).unwrap().await.unwrap();
 
-    reader.records.bind_pool_domain(&Pool::new("pool"), &rtdb_identity::issuer_records::StorageBinding::in_memory(logkeeper_testkit::TEST_SCOPE)).await.unwrap();
+    reader.records.bind_pool_domain(&Pool::new("pool"), &rtdb_identity_records::issuer_records::StorageBinding::in_memory(logkeeper_testkit::TEST_SCOPE)).await.unwrap();
     let reader = reader.of(&Pool::new("pool")).await.unwrap();
     let foreign = reader.database(writer.database());
     let segment = hot.value.segment().unwrap();

@@ -11,10 +11,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::coord::{SuspensionFence, Version};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod floor_step;
-use floor_step::{Frozen, holds_stand, fence_retired, fenced_lane, holds_opening, kept_floor, lowest_lane, need_births, past_opening, search_opening, window_lane};
+use crate::floor_step::{Frozen, holds_stand, fence_retired, fenced_lane, holds_opening, kept_floor, lowest_lane, need_births, past_opening, search_opening, window_lane};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retention_w36_step;
 #[path = "retention_w46_step.rs"]

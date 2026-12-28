@@ -193,10 +193,8 @@ fn worker_unreachable(message: impl std::fmt::Display) -> Anomaly {
 mod tests {
     use super::*;
     use std::{sync::atomic::{AtomicI64, AtomicUsize, Ordering}, time::Duration};
-    use rtdb_identity::{
-        NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority,
-        network_caps::{self as network, JobClient, JobServer, MemberContext},
-    };
+    use rtdb_identity::{NodeIdentity, UrnSubjectCodec, local::LocalAuthority, network_caps::{self as network, JobClient, JobServer, MemberContext}};
+    use rtdb_identity_records::{NodeSubject, PoolAddress};
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobRoot, serve_connection};
     use rtdb_net::{MemoryNetwork, NetAddress, Network};
     use rtdb_value::{id::TableRef, timestamp::Timestamp};

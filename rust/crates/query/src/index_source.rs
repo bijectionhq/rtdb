@@ -17,7 +17,7 @@ use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_query_scan::{OpenedRange, RangeMetadata, POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointSettling, PointVisitor, ScanSource, SoughtPage, share_a_row, visit_buffered_pages};
 
-use {rtdb_storage_encoding::{id::Iid, time::{EventHeader, EventOp}}, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_format::table_keys::{TableSlug, TrieKey}};
+use {rtdb_storage_encoding::{id::Iid, time::{EventHeader, EventOp}}, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_format_keys::table_keys::{TableSlug, TrieKey}};
 
 struct IndexScanSource {
     storage: Arc<BufferPool>,

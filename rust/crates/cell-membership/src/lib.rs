@@ -7,6 +7,7 @@
 
 pub mod dispatch;
 pub mod membership;
+#[cfg(feature = "network")]
 pub mod peer_protocol;
 pub mod pool_envelope;
 pub mod rank;

@@ -35,11 +35,11 @@ pub mod ordered_hex {
 pub mod index_key {
     pub use crate::{field::Scalar, fields::WideField, value::OrderedField};
 }
-#[path = "../../../rust/crates/format/src/ordered_index_key/family.rs"]
+#[path = "../../../rust/crates/format-keys/src/ordered_index_key/family.rs"]
 mod family;
-#[path = "../../../rust/crates/format/src/ordered_index_key_step.rs"]
+#[path = "../../../rust/crates/format-keys/src/ordered_index_key_step.rs"]
 pub mod step;
-#[path = "../../../rust/crates/format/src/ordered_atom_step.rs"]
+#[path = "../../../rust/crates/format-keys/src/ordered_atom_step.rs"]
 mod ordered_atom_step;
 #[path = "../../../rust/crates/query-scan/src/scan_parts_step.rs"]
 mod scan_parts_step;

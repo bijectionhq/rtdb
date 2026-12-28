@@ -93,7 +93,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         effects.entropy().as_ref(),
         Arc::clone(effects.monotonic()),
         Arc::clone(&peer_wall),
-        Pool::new(rtdb_identity::CONTROL_POOL),
+        Pool::new(rtdb_identity_records::CONTROL_POOL),
         NodeId::new(node_id.clone()),
         "control".into(),
         MemberRole::Control { addr },

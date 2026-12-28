@@ -12,6 +12,7 @@ verify = true
 [features]
 sim = []
 verus = [
+    "rtdb-identity-records/verus",
     "bijection-effects/verus",
     "logkeeper-contract/verus",
     "logkeeper-pki/verus",
@@ -20,17 +21,15 @@ verus = [
     "rtdb-domain/verus",
     "rtdb-effects/verus",
     "rtdb-net/verus",
-    "rtdb-store/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
+rtdb-identity-records.workspace = true
 logkeeper-pki.workspace = true
-rtdb-register-schema.workspace = true
 bijection-effects.workspace = true
 rtdb-budget.workspace = true
 rtdb-domain.workspace = true
-rtdb-store.workspace = true
 rtdb-crypto.workspace = true
 rtdb-net = { workspace = true, features = ["tls"] }
 logkeeper-contract.workspace = true
@@ -40,7 +39,6 @@ async-trait.workspace = true
 parking_lot.workspace = true
 rcgen = { version = "=0.14.10", default-features = false, features = ["aws_lc_rs", "pem", "x509-parser"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
-serde.workspace = true
 sha2.workspace = true
 time = "0.3"
 tokio.workspace = true
@@ -51,7 +49,6 @@ x509-parser = "0.18"
 zeroize.workspace = true
 
 [dev-dependencies]
-rtdb-store = { workspace = true, features = ["test-support"] }
 logkeeper-net.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 

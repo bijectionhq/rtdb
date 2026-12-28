@@ -343,7 +343,7 @@ async fn open_placed_node(
         ..rtdb_engine::node_assembly::local_services(effects, metrics.clone()) };
     if !config.search.enabled {
         // Search off reads every scan exactly except through the ordered index, as it did before side indexes.
-        services.side_indexes = Arc::new(services.side_indexes.retaining(|kind| *kind == rtdb_format::ordered_index_key::ORDERED_KIND));
+        services.side_indexes = Arc::new(services.side_indexes.retaining(|kind| *kind == rtdb_format_keys::ordered_index_key::ORDERED_KIND));
     }
     let serving_role = config.serving_role();
     let (node, driver) = rtdb_engine::node_assembly::open_with_role(options, services, memory, serving_role).await?;

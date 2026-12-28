@@ -1,6 +1,6 @@
 //! Pure Verus-verified pool-kind classification, client hostname routing, role/access URI
 //! selection, placement validation, and certificate subject decoding decisions for
-//! `identity/src/subject.rs`.
+//! `identity-records/src/subject.rs`.
 //!
 //! `verification/verus/w12_aigabw_steps` mounts this file and `rust/crates/identity` verifies it in place.
 
@@ -161,7 +161,7 @@ pub fn same_home_admitted(same_pool: bool, domains_agree: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (!data || !missing),
 ))]
-pub(crate) fn certificate_placement_step(data: bool, missing: bool) -> bool {
+pub fn certificate_placement_step(data: bool, missing: bool) -> bool {
     !(data && missing)
 }
 

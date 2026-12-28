@@ -15,7 +15,7 @@ use domain_media_w45_step::{MoveStep, move_step};
 
 use bijection_effects::Monotonic;
 use rtdb_blob::DeleteOutcome;
-use rtdb_identity::issuer_records::{MediaNames, PoolDomainRecord, StorageBinding};
+use rtdb_identity_records::issuer_records::{MediaNames, PoolDomainRecord, StorageBinding};
 use rtdb_store::{removable_family, register::{Domain, RemovableRegister}};
 use rtdb_value::error::{Anomaly, Result};
 

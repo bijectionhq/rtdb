@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/format/src/log_record/scope_step.rs"]
+#[path = "../../../rust/crates/format-keys/src/log_record/scope_step.rs"]
 mod scope_step;
 #[path = "../../../rust/crates/aws-dr/src/key_bucket_step.rs"]
 mod key_bucket_step;

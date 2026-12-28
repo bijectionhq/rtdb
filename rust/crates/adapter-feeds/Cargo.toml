@@ -13,6 +13,7 @@ verify = true
 [features]
 test-support = ["rtdb-unit-store/test-support", "rtdb-effects/deterministic", "rtdb-keys/test-support", "rtdb-log/test-fixtures", "rtdb-log/sim", "rtdb-writer/test-support"]
 verus = [
+    "rtdb-format-keys/verus",
     "bijection-effects/verus",
     "rtdb-budget/verus",
     "rtdb-columnar/verus",
@@ -33,6 +34,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-format-keys.workspace = true
 rtdb-buggify.workspace = true
 bijection-effects.workspace = true
 arrow-array.workspace = true
@@ -65,7 +67,7 @@ rtdb-tx.workspace = true
 rtdb-tx-contract.workspace = true
 rtdb-typed-engine.workspace = true
 rtdb-typed-model = { workspace = true, features = ["arrow"] }
-rtdb-unit-store.workspace = true
+rtdb-unit-store = { workspace = true, features = ["arrow"] }
 rtdb-storage-encoding.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-writer.workspace = true

@@ -1,7 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_format_keys;
+
 /// The format `magic.rs` returns. Its match arms compile against this declaration and the crate's
-/// (`rust/crates/format/src/table_keys.rs` `DataFormat`).
+/// (`rust/crates/format-keys/src/table_keys.rs` `DataFormat`).
 mod table_keys {
     use vstd::prelude::*;
 

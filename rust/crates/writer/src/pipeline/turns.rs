@@ -64,7 +64,7 @@ impl super::WriterCore {
     pub(super) async fn redeem_local_conflict(
         &mut self, epoch: u64, conflict: AfterConflict, deadline: Timestamp,
     ) -> Result<Grant> {
-        use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
+        use rtdb_format_keys::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
         use rtdb_typed_model::reservation::Footprint;
         use rtdb_fold_persisted::history::RedemptionState;
         use rtdb_value::error::Anomaly;
@@ -123,9 +123,9 @@ impl super::WriterCore {
     }
 
     fn fold_conflict_lapses(
-        meta: &DbHead, records: &[rtdb_format::log_record::ContinuingRecord],
+        meta: &DbHead, records: &[rtdb_format_keys::log_record::ContinuingRecord],
     ) -> Result<DbHead> {
-        use rtdb_format::log_record::ContinuingRecord as Record;
+        use rtdb_format_keys::log_record::ContinuingRecord as Record;
 
         let mut judged = meta.clone();
         for record in records {
@@ -320,8 +320,8 @@ fn succession(meta: &DbHead, other: [u8; 16]) -> Option<Succession> {
     Some(Succession { predecessor: other, successor: meta.head().basis.database_id(), cut, cut_time: None })
 }
 
-fn lapsed(sequence: u64) -> rtdb_format::log_record::ContinuingRecord {
-    use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
+fn lapsed(sequence: u64) -> rtdb_format_keys::log_record::ContinuingRecord {
+    use rtdb_format_keys::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
 
     Record::Reservation(ReservationRecord { sequence, event: ReservationEvent::Lapsed })
 }

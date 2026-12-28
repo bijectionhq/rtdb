@@ -4,7 +4,7 @@
 mod register_access_step;
 
 use rtdb_cell_records::records::ControlFamily;
-use rtdb_identity::issuer_records::{MediaNames, PoolDomainRecord, accounts::CELL_ACCOUNTS};
+use rtdb_identity_records::issuer_records::{MediaNames, PoolDomainRecord, accounts::CELL_ACCOUNTS};
 use logkeeper_proto::locator::HEAD_ROOT;
 use rtdb_register_schema::register::{GrantClass, RegisterFamily};
 

@@ -29,12 +29,12 @@ pub async fn standing_index_stages(
 /// Arms activation jobs before the append carrying them can become durable.
 pub async fn arm_index_stages(
     reporter: &dyn DueReporter, database: Uuid,
-    record: &rtdb_format::log_record::ContinuingRecord, sections: &rtdb_history::Entry,
-    facts: &dyn rtdb_format::log_record::RecordFacts,
+    record: &rtdb_format_keys::log_record::ContinuingRecord, sections: &rtdb_history::Entry,
+    facts: &dyn rtdb_format_keys::log_record::RecordFacts,
 ) -> Result<()> {
     use rtdb_typed_model::submit::{BatchOutcome, Lineage, Write};
 
-    let projection = rtdb_format::log_record::record_projection(record, facts)?;
+    let projection = rtdb_format_keys::log_record::record_projection(record, facts)?;
     let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections)? else { return Ok(()); };
     let Some(frame) = tx.adapter_frame().map(rtdb_tx::adapter::SubmitFrame::decode).transpose()? else {
         return Ok(());

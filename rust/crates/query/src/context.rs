@@ -686,7 +686,7 @@ async fn a_materialized_result_rechecks_its_guard_without_pinning_the_source_fil
 
 #[cfg(test)]
 mod accelerator_tests {
-    use rtdb_format::table_keys::TrieKey;
+    use rtdb_format_keys::table_keys::TrieKey;
     use rtdb_catalog::{CatalogTrie, TrieCatalog};
     use rtdb_fold_persisted::PartitionState;
     use rtdb_storage_encoding::coord::Version;

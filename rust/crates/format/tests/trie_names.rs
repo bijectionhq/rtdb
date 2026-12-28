@@ -1,4 +1,4 @@
-use rtdb_format::table_keys::{ArtefactId, ArtefactOwner, PartGroup, TableSlug, TrieKey};
+use rtdb_format_keys::table_keys::{ArtefactId, ArtefactOwner, PartGroup, TableSlug, TrieKey};
 
 #[test]
 fn a_naming_epoch_is_part_of_the_name_and_round_trips() {

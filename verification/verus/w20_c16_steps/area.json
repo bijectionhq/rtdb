@@ -1,7 +1,7 @@
 {
   "summary": "Pure steps for ordered keys, scan sources, cache metrics, patch lowering, server shutdown and catalog lookup.",
   "caller_sources": [
-    "rust/crates/format/src/ordered_index_key.rs",
+    "rust/crates/format-keys/src/ordered_index_key.rs",
     "rust/crates/query-scan/src/scan_parts.rs",
     "rust/crates/host/src/resources.rs",
     "rust/crates/resolve/src/lower/dml.rs",
@@ -16,39 +16,39 @@
     "silent"
   ],
   "required_functions": {
-    "proof::family::Family::code": "rust/crates/format/src/ordered_index_key/family.rs",
-    "proof::family::reads_back": "rust/crates/format/src/ordered_index_key/family.rs",
-    "proof::step::parts": "rust/crates/format/src/ordered_index_key_step.rs",
+    "proof::family::Family::code": "rust/crates/format-keys/src/ordered_index_key/family.rs",
+    "proof::family::reads_back": "rust/crates/format-keys/src/ordered_index_key/family.rs",
+    "proof::step::parts": "rust/crates/format-keys/src/ordered_index_key_step.rs",
     "proof::field::append_scalar": "rust/crates/storage-encoding/src/index_key/field.rs",
     "proof::fields::field_read_back": "rust/crates/storage-encoding/src/index_key/fields.rs",
     "proof::fields::split_held": "rust/crates/storage-encoding/src/index_key/fields.rs",
     "proof::fields::split_wide_field": "rust/crates/storage-encoding/src/index_key/fields.rs",
     "proof::record_field::fixed": "rust/crates/value/src/record_field.rs",
-    "proof::ordered_atom_step::read_shared": "rust/crates/format/src/ordered_atom_step.rs",
-    "proof::ordered_atom_step::read_wide": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::read_shared": "rust/crates/format-keys/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::read_wide": "rust/crates/format-keys/src/ordered_atom_step.rs",
     "proof::fields::Held::read": "rust/crates/storage-encoding/src/index_key/fields.rs",
-    "proof::ordered_atom_step::Scalar::owned": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::Scalar::owned": "rust/crates/format-keys/src/ordered_atom_step.rs",
     "proof::laws::retaining_an_atom_keeps_its_key": "verification/verus/w20_c16_steps/laws.rs",
     "proof::laws::direct_shared_prefix_is_canonical": "verification/verus/w20_c16_steps/laws.rs",
-    "proof::ordered_atom_step::Scalar::borrowed": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::Scalar::borrowed": "rust/crates/format-keys/src/ordered_atom_step.rs",
     "proof::laws::shared_atom_keeps_its_suffix": "verification/verus/w20_c16_steps/laws.rs",
     "proof::laws::wide_prefix_is_canonical": "verification/verus/w20_c16_steps/laws.rs",
     "proof::laws::wide_atom_keeps_its_suffix": "verification/verus/w20_c16_steps/laws.rs",
     "proof::laws::shared_fields_respect_sql_width": "verification/verus/w20_c16_steps/laws.rs",
-    "proof::ordered_atom_step::Scalar::scalar": "rust/crates/format/src/ordered_atom_step.rs",
-    "proof::ordered_atom_step::Scalar::family": "rust/crates/format/src/ordered_atom_step.rs",
-    "proof::ordered_atom_step::primary_component": "rust/crates/format/src/ordered_atom_step.rs",
-    "proof::ordered_atom_step::primary_text": "rust/crates/format/src/ordered_atom_step.rs",
-    "proof::ordered_atom_step::decimal": "rust/crates/format/src/ordered_atom_step.rs",
-    "proof::ordered_atom_step::sql_scale": "rust/crates/format/src/ordered_atom_step.rs",
-    "proof::step::encode_scale": "rust/crates/format/src/ordered_index_key_step.rs",
-    "proof::step::decode_scale": "rust/crates/format/src/ordered_index_key_step.rs",
-    "proof::step::scale_in_order": "rust/crates/format/src/ordered_index_key_step.rs",
-    "proof::step::valid_precision": "rust/crates/format/src/ordered_index_key_step.rs",
-    "proof::step::fits_precision": "rust/crates/format/src/ordered_index_key_step.rs",
-    "proof::ordered_atom_step::Scalar::is_bound": "rust/crates/format/src/ordered_atom_step.rs",
-    "proof::step::range_bound": "rust/crates/format/src/ordered_index_key_step.rs",
-    "proof::step::agrees": "rust/crates/format/src/ordered_index_key_step.rs",
+    "proof::ordered_atom_step::Scalar::scalar": "rust/crates/format-keys/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::Scalar::family": "rust/crates/format-keys/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::primary_component": "rust/crates/format-keys/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::primary_text": "rust/crates/format-keys/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::decimal": "rust/crates/format-keys/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::sql_scale": "rust/crates/format-keys/src/ordered_atom_step.rs",
+    "proof::step::encode_scale": "rust/crates/format-keys/src/ordered_index_key_step.rs",
+    "proof::step::decode_scale": "rust/crates/format-keys/src/ordered_index_key_step.rs",
+    "proof::step::scale_in_order": "rust/crates/format-keys/src/ordered_index_key_step.rs",
+    "proof::step::valid_precision": "rust/crates/format-keys/src/ordered_index_key_step.rs",
+    "proof::step::fits_precision": "rust/crates/format-keys/src/ordered_index_key_step.rs",
+    "proof::ordered_atom_step::Scalar::is_bound": "rust/crates/format-keys/src/ordered_atom_step.rs",
+    "proof::step::range_bound": "rust/crates/format-keys/src/ordered_index_key_step.rs",
+    "proof::step::agrees": "rust/crates/format-keys/src/ordered_index_key_step.rs",
     "proof::scan_parts_step::resolved": "rust/crates/query-scan/src/scan_parts_step.rs",
     "proof::scan_parts_step::filter_target": "rust/crates/query-scan/src/scan_parts_step.rs",
     "proof::scan_parts_step::filter_union": "rust/crates/query-scan/src/scan_parts_step.rs",
@@ -118,13 +118,13 @@
     },
     "w20_c16_borrowed_day_becomes_an_instant": {
       "defect": "A date changes family while borrowing an owned SQL atom.",
-      "mutate": [{"file":"rust/crates/format/src/ordered_atom_step.rs","find":"Self::Day(value) => Scalar::Day(*value),","replace":"Self::Day(value) => Scalar::InstantMicros(*value),"}],
-      "expect": [{"file":"rust/crates/format/src/ordered_atom_step.rs","function":"borrowed","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/format-keys/src/ordered_atom_step.rs","find":"Self::Day(value) => Scalar::Day(*value),","replace":"Self::Day(value) => Scalar::InstantMicros(*value),"}],
+      "expect": [{"file":"rust/crates/format-keys/src/ordered_atom_step.rs","function":"borrowed","category":"postcondition not satisfied"}]
     },
     "w20_c16_owned_loses_instant_family": {
       "defect": "Retaining an instant changes its tag to a day.",
-      "mutate": [{"file":"rust/crates/format/src/ordered_atom_step.rs","find":"Self::InstantMicros(value) => Scalar::InstantMicros(value),","replace":"Self::InstantMicros(value) => Scalar::Day(value),"}],
-      "expect": [{"file":"rust/crates/format/src/ordered_atom_step.rs","function":"owned","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/format-keys/src/ordered_atom_step.rs","find":"Self::InstantMicros(value) => Scalar::InstantMicros(value),","replace":"Self::InstantMicros(value) => Scalar::Day(value),"}],
+      "expect": [{"file":"rust/crates/format-keys/src/ordered_atom_step.rs","function":"owned","category":"postcondition not satisfied"}]
     },
     "w20_c16_retained_value_replaces_prefix": {
       "defect": "Rebuilding a retained key discards the preceding fields.",
@@ -153,38 +153,38 @@
     },
     "w20_c16_accept_narrow_integer": {
       "defect": "A narrow typed integer is accepted as an ordered SQL integer.",
-      "mutate": [{"file":"rust/crates/format/src/ordered_atom_step.rs","find":"OrderedField::Int64(_) => return None,","replace":"OrderedField::Int64(value) => Scalar::Integer(value as i128),"}],
-      "expect": [{"file":"rust/crates/format/src/ordered_atom_step.rs","function":"read_shared","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/format-keys/src/ordered_atom_step.rs","find":"OrderedField::Int64(_) => return None,","replace":"OrderedField::Int64(value) => Scalar::Integer(value as i128),"}],
+      "expect": [{"file":"rust/crates/format-keys/src/ordered_atom_step.rs","function":"read_shared","category":"postcondition not satisfied"}]
     },
     "w20_c16_wide_unbiased_scale": {
       "defect": "The SQL reader takes the sort byte for a signed decimal scale.",
-      "mutate": [{"file":"rust/crates/format/src/ordered_atom_step.rs","find":"step::decode_scale(scale), value","replace":"scale as i8, value"}],
-      "expect": [{"file":"rust/crates/format/src/ordered_atom_step.rs","function":"read_wide","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/format-keys/src/ordered_atom_step.rs","find":"step::decode_scale(scale), value","replace":"scale as i8, value"}],
+      "expect": [{"file":"rust/crates/format-keys/src/ordered_atom_step.rs","function":"read_wide","category":"postcondition not satisfied"}]
     },
     "w20_c16_decimal_width": {
       "defect": "A decimal of the wrong physical width is admitted.",
-      "mutate": [{"file": "rust/crates/format/src/ordered_atom_step.rs", "find": "width != 128 || precision < 0", "replace": "precision < 0"}],
-      "expect": [{"file": "rust/crates/format/src/ordered_atom_step.rs", "function": "decimal", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/format-keys/src/ordered_atom_step.rs", "find": "width != 128 || precision < 0", "replace": "precision < 0"}],
+      "expect": [{"file": "rust/crates/format-keys/src/ordered_atom_step.rs", "function": "decimal", "category": "postcondition not satisfied"}]
     },
     "w20_c16_sql_scale": {
       "defect": "The smallest signed scale is rejected.",
-      "mutate": [{"file": "rust/crates/format/src/ordered_atom_step.rs", "find": "scale < i8::MIN as i32", "replace": "scale <= i8::MIN as i32"}],
-      "expect": [{"file": "rust/crates/format/src/ordered_atom_step.rs", "function": "sql_scale", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/format-keys/src/ordered_atom_step.rs", "find": "scale < i8::MIN as i32", "replace": "scale <= i8::MIN as i32"}],
+      "expect": [{"file": "rust/crates/format-keys/src/ordered_atom_step.rs", "function": "sql_scale", "category": "postcondition not satisfied"}]
     },
     "w20_c16_decimal_scalar": {
       "defect": "A raw signed scale replaces the biased scale in an ordered scalar.",
-      "mutate": [{"file": "rust/crates/format/src/ordered_atom_step.rs", "find": "step::encode_scale(scale)", "replace": "scale as u8"}],
-      "expect": [{"file": "rust/crates/format/src/ordered_atom_step.rs", "function": "scalar", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/format-keys/src/ordered_atom_step.rs", "find": "step::encode_scale(scale)", "replace": "scale as u8"}],
+      "expect": [{"file": "rust/crates/format-keys/src/ordered_atom_step.rs", "function": "scalar", "category": "postcondition not satisfied"}]
     },
     "w20_c16_decimal_family": {
       "defect": "Different scales collapse into one comparison family.",
-      "mutate": [{"file": "rust/crates/format/src/ordered_atom_step.rs", "find": "Family::Decimal128(*precision, *scale)", "replace": "Family::Decimal128(*precision, 0)"}],
-      "expect": [{"file": "rust/crates/format/src/ordered_atom_step.rs", "function": "family", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/format-keys/src/ordered_atom_step.rs", "find": "Family::Decimal128(*precision, *scale)", "replace": "Family::Decimal128(*precision, 0)"}],
+      "expect": [{"file": "rust/crates/format-keys/src/ordered_atom_step.rs", "function": "family", "category": "postcondition not satisfied"}]
     },
     "w20_c16_float_bound": {
       "defect": "The range check drops the float word before excluding zero and NaN.",
-      "mutate": [{"file": "rust/crates/format/src/ordered_atom_step.rs", "find": "Self::FloatOrder(word) => Some(word)", "replace": "Self::FloatOrder(_) => None"}],
-      "expect": [{"file": "rust/crates/format/src/ordered_atom_step.rs", "function": "is_bound", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/format-keys/src/ordered_atom_step.rs", "find": "Self::FloatOrder(word) => Some(word)", "replace": "Self::FloatOrder(_) => None"}],
+      "expect": [{"file": "rust/crates/format-keys/src/ordered_atom_step.rs", "function": "is_bound", "category": "postcondition not satisfied"}]
     },
     "w20_c16_scan_parts_resolved": {
       "defect": "Starts a resolved source already exhausted.",
@@ -904,14 +904,14 @@
       "defect": "A null component enters a primary key when only unordered atoms are rejected.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ordered_atom_step.rs",
+          "file": "rust/crates/format-keys/src/ordered_atom_step.rs",
           "find": "atom.family()?;",
           "replace": "if matches!(&atom, Scalar::Unordered) { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ordered_atom_step.rs",
+          "file": "rust/crates/format-keys/src/ordered_atom_step.rs",
           "function": "primary_component",
           "category": "postcondition not satisfied"
         }
@@ -921,14 +921,14 @@
       "defect": "A nonempty one-byte primary key loses its text representation.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ordered_atom_step.rs",
+          "file": "rust/crates/format-keys/src/ordered_atom_step.rs",
           "find": "if bytes.is_empty() { return None; }",
           "replace": "if bytes.len() <= 1 { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ordered_atom_step.rs",
+          "file": "rust/crates/format-keys/src/ordered_atom_step.rs",
           "function": "primary_text",
           "category": "postcondition not satisfied"
         }

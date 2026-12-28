@@ -138,7 +138,7 @@ pub(super) fn halves(id: &[u8; 16]) -> (u64, u64) {
         holds_iid(*final(marks), id@),
         forall|l: u64, h: u64| admits(*old(marks), l, h) ==> #[trigger] admits(*final(marks), l, h),
 ))]
-pub(super) fn mark_iid(marks: &mut PackedBits, id: &[u8; 16]) {
+pub fn mark_iid(marks: &mut PackedBits, id: &[u8; 16]) {
     let (low, high) = halves(id);
     mark_entry(marks, low, high);
 }
@@ -147,7 +147,7 @@ pub(super) fn mark_iid(marks: &mut PackedBits, id: &[u8; 16]) {
     requires marks.well(), marks.size() > 0,
     ensures out == holds_iid(*marks, id@),
 ))]
-pub(super) fn admits_iid(marks: &PackedBits, id: &[u8; 16]) -> bool {
+pub fn admits_iid(marks: &PackedBits, id: &[u8; 16]) -> bool {
     let (low, high) = halves(id);
     admits_entry(marks, low, high)
 }

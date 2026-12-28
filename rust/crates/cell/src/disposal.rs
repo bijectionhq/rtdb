@@ -897,7 +897,7 @@ fn closed_end(memo: bytes::Bytes) -> Head {
 #[cfg(test)]
 pub(super) async fn bind_pools(records: &ControlRecords, pools: &[&Pool]) {
     for pool in pools {
-        records.bind_pool_domain(pool, &rtdb_identity::issuer_records::StorageBinding::in_memory("domain")).await.unwrap();
+        records.bind_pool_domain(pool, &rtdb_identity_records::issuer_records::StorageBinding::in_memory("domain")).await.unwrap();
     }
 }
 

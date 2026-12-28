@@ -8,8 +8,11 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod errors;
+#[cfg(feature = "storage")]
 pub mod index_stages;
+#[cfg(feature = "storage")]
 pub mod pages;
+#[cfg(feature = "storage")]
 pub mod publication;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod publication_flow_step;

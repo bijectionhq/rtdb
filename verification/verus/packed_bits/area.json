@@ -20,44 +20,44 @@
     "proof::laws::a_mark_is_found": "verification/verus/packed_bits/laws.rs",
     "proof::laws::nothing_is_held_past_the_end": "verification/verus/packed_bits/laws.rs",
     "proof::packed_bits::last_byte_mask": "rust/crates/scalar/src/packed_bits.rs",
-    "proof::filter_step::mix": "rust/crates/format/src/trie/filter_step.rs",
-    "proof::filter_step::halves": "rust/crates/format/src/trie/filter_step.rs",
-    "proof::filter_step::mark_iid": "rust/crates/format/src/trie/filter_step.rs",
-    "proof::filter_step::admits_iid": "rust/crates/format/src/trie/filter_step.rs",
-    "proof::filter_step::same_filter": "rust/crates/format/src/trie/filter_step.rs",
+    "proof::filter_step::mix": "rust/crates/format-keys/src/trie/filter_step.rs",
+    "proof::filter_step::halves": "rust/crates/format-keys/src/trie/filter_step.rs",
+    "proof::filter_step::mark_iid": "rust/crates/format-keys/src/trie/filter_step.rs",
+    "proof::filter_step::admits_iid": "rust/crates/format-keys/src/trie/filter_step.rs",
+    "proof::filter_step::same_filter": "rust/crates/format-keys/src/trie/filter_step.rs",
     "proof::laws::stored_iid_survives_another_insert": "verification/verus/packed_bits/laws.rs",
-    "proof::filter_step::probe": "rust/crates/format/src/trie/filter_step.rs",
-    "proof::filter_step::place": "rust/crates/format/src/trie/filter_step.rs",
-    "proof::filter_step::mark_entry": "rust/crates/format/src/trie/filter_step.rs",
-    "proof::filter_step::admits_entry": "rust/crates/format/src/trie/filter_step.rs",
+    "proof::filter_step::probe": "rust/crates/format-keys/src/trie/filter_step.rs",
+    "proof::filter_step::place": "rust/crates/format-keys/src/trie/filter_step.rs",
+    "proof::filter_step::mark_entry": "rust/crates/format-keys/src/trie/filter_step.rs",
+    "proof::filter_step::admits_entry": "rust/crates/format-keys/src/trie/filter_step.rs",
     "proof::laws::a_filter_never_denies_what_it_was_built_from": "verification/verus/packed_bits/laws.rs",
     "proof::packed_bits::bit_of_the_tail": "rust/crates/scalar/src/packed_bits.rs",
-    "proof::filter_frame::laid_out_length": "rust/crates/format/src/trie/filter_frame.rs",
-    "proof::filter_frame::stored_parts": "rust/crates/format/src/trie/filter_frame.rs",
-    "proof::filter_frame::same_words": "rust/crates/format/src/trie/filter_frame.rs",
-    "proof::filter_frame::one_more_word": "rust/crates/format/src/trie/filter_frame.rs",
-    "proof::filter_frame::read_filter": "rust/crates/format/src/trie/filter_frame.rs",
-    "proof::filter_frame::write_filter": "rust/crates/format/src/trie/filter_frame.rs",
+    "proof::filter_frame::laid_out_length": "rust/crates/format-keys/src/trie/filter_frame.rs",
+    "proof::filter_frame::stored_parts": "rust/crates/format-keys/src/trie/filter_frame.rs",
+    "proof::filter_frame::same_words": "rust/crates/format-keys/src/trie/filter_frame.rs",
+    "proof::filter_frame::one_more_word": "rust/crates/format-keys/src/trie/filter_frame.rs",
+    "proof::filter_frame::read_filter": "rust/crates/format-keys/src/trie/filter_frame.rs",
+    "proof::filter_frame::write_filter": "rust/crates/format-keys/src/trie/filter_frame.rs",
     "proof::laws::a_stored_filter_reads_back": "verification/verus/packed_bits/laws.rs",
     "proof::laws::a_filter_has_one_stored_form": "verification/verus/packed_bits/laws.rs",
     "proof::laws::a_refused_input_stores_no_filter": "verification/verus/packed_bits/laws.rs",
-    "proof::filter_frame::bits_for": "rust/crates/format/src/trie/filter_frame.rs"
+    "proof::filter_frame::bits_for": "rust/crates/format-keys/src/trie/filter_frame.rs"
   },
   "controls": {
     "iid_reverses_words": {
       "defect": "The stored filter reads the low IID word last.",
-      "mutate": [{"file":"rust/crates/format/src/trie/filter_step.rs","find":"(u64::from_le_bytes(low), u64::from_le_bytes(high))","replace":"(u64::from_le_bytes(high), u64::from_le_bytes(low))"}],
-      "expect": [{"file":"rust/crates/format/src/trie/filter_step.rs","function":"halves","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/format-keys/src/trie/filter_step.rs","find":"(u64::from_le_bytes(low), u64::from_le_bytes(high))","replace":"(u64::from_le_bytes(high), u64::from_le_bytes(low))"}],
+      "expect": [{"file":"rust/crates/format-keys/src/trie/filter_step.rs","function":"halves","category":"postcondition not satisfied"}]
     },
     "iid_skips_insertion": {
       "defect": "The filter omits a requested IID.",
-      "mutate": [{"file":"rust/crates/format/src/trie/filter_step.rs","find":"    mark_entry(marks, low, high);","replace":"    if low != 0 { mark_entry(marks, low, high); }"}],
-      "expect": [{"file":"rust/crates/format/src/trie/filter_step.rs","function":"mark_iid","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/format-keys/src/trie/filter_step.rs","find":"    mark_entry(marks, low, high);","replace":"    if low != 0 { mark_entry(marks, low, high); }"}],
+      "expect": [{"file":"rust/crates/format-keys/src/trie/filter_step.rs","function":"mark_iid","category":"postcondition not satisfied"}]
     },
     "iid_repeats_low_word": {
       "defect": "A lookup substitutes the low word for the high word.",
-      "mutate": [{"file":"rust/crates/format/src/trie/filter_step.rs","find":"    admits_entry(marks, low, high)","replace":"    admits_entry(marks, low, low)"}],
-      "expect": [{"file":"rust/crates/format/src/trie/filter_step.rs","function":"admits_iid","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/format-keys/src/trie/filter_step.rs","find":"    admits_entry(marks, low, high)","replace":"    admits_entry(marks, low, low)"}],
+      "expect": [{"file":"rust/crates/format-keys/src/trie/filter_step.rs","function":"admits_iid","category":"postcondition not satisfied"}]
     },
     "stored_iid_probes_a_blank_filter": {
       "defect": "The reader discards the restored words and probes a fresh filter instead.",
@@ -153,14 +153,14 @@
       "defect": "The last place of an IID is left unmarked.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
           "find": "        marks.mark(place(probe, size, i));",
           "replace": "        if i + 1 < PROBES { marks.mark(place(probe, size, i)); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
           "function": "mark_entry",
           "category": "precondition not satisfied"
         }
@@ -170,14 +170,14 @@
       "defect": "A lookup mixes the halves in another order than the filter was built with.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
           "find": "    let first = mix(low ^ mix(high));\n    (first, mix(",
           "replace": "    let first = mix(high ^ mix(low));\n    (first, mix("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
           "function": "probe",
           "category": "postcondition not satisfied"
         }
@@ -204,14 +204,14 @@
       "defect": "Bytes behind the last word of a filter are ignored.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_frame.rs",
           "find": "if rest.len() != 8 * count {",
           "replace": "if rest.len() < 8 * count {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_frame.rs",
           "function": "read_filter",
           "category": "invariant not satisfied before loop"
         }
@@ -221,14 +221,14 @@
       "defect": "A filter without bits is read.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_frame.rs",
           "find": "if bits == 0 || bits > MAX_BITS {",
           "replace": "if bits > MAX_BITS {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_frame.rs",
           "function": "read_filter",
           "category": "postcondition not satisfied"
         }
@@ -323,14 +323,14 @@
       "defect": "`mix` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
           "find": "fn mix(value: u64) -> u64 {\n    #[cfg(verus_keep_ghost)]\n    proof! { reveal(mixed); }\n    let a = value.wrapping_add(0x9e37_79b9_7f4a_7c15u64);\n    let b = (a ^ (a >> 30u64)).wrapping_mul(0xbf58_476d_1ce4_e5b9u64);\n    let c = (b ^ (b >> 27u64)).wrapping_mul(0x94d0_49bb_1331_11ebu64);\n    c ^ (c >> 31u64)",
           "replace": "fn mix(value: u64) -> u64 {\n    #[cfg(verus_keep_ghost)]\n    proof! { reveal(mixed); }\n    let a = value.wrapping_add(0x9e37_79b9_7f4a_7c15u64);\n    let b = (a ^ (a >> 30u64)).wrapping_mul(0xbf58_476d_1ce4_e5b9u64);\n    let c = (b ^ (b >> 27u64)).wrapping_mul(0x94d0_49bb_1331_11ebu64);\n    0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
           "function": "mix",
           "category": "postcondition not satisfied"
         }
@@ -340,14 +340,14 @@
       "defect": "`place` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
           "find": "(hash % (size as u64)) as usize",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
           "function": "place",
           "category": "postcondition not satisfied"
         }
@@ -374,14 +374,14 @@
       "defect": "`write_filter` passes over a word.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_frame.rs",
           "find": "        field::put_u64(&mut out, words[at]);\n",
           "replace": "        ;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_frame.rs",
           "function": "write_filter",
           "category": "assertion failed"
         }
@@ -391,14 +391,14 @@
       "defect": "`admits_entry` omits the check `!marks.holds(at)`.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
           "find": "if !marks.holds(at) {",
           "replace": "if false && !marks.holds(at) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
           "function": "admits_entry",
           "category": "precondition not satisfied"
         }
@@ -408,14 +408,14 @@
       "defect": "The filter of the largest pages admits nearly everything.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_frame.rs",
           "find": "as usize { return MAX_BITS; }",
           "replace": "as usize { return LEAST_BITS; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_frame.rs",
           "function": "bits_for",
           "category": "postcondition not satisfied"
         }
@@ -425,14 +425,14 @@
       "defect": "A filter is written with more bits than a reader takes.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_frame.rs",
           "find": "if entries > (MAX_BITS / 10) as usize { return MAX_BITS; }",
           "replace": "if entries > MAX_BITS as usize { return MAX_BITS; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_frame.rs",
           "function": "bits_for",
           "category": "postcondition not satisfied"
         }
@@ -442,14 +442,14 @@
       "defect": "`mark_entry` leaves the last probe unmarked.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
           "find": "while i < PROBES {\n        #[cfg(verus_keep_ghost)]\n        proof_decl! { let ghost before = *marks; }",
           "replace": "while i < PROBES - 1 {\n        #[cfg(verus_keep_ghost)]\n        proof_decl! { let ghost before = *marks; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
           "function": "mark_entry",
           "category": "postcondition not satisfied"
         }
@@ -459,14 +459,14 @@
       "defect": "The filter admits an IID whose last place is not marked.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
           "find": "while i < PROBES {\n        let at = place(probe, size, i);",
           "replace": "while i < PROBES - 1 {\n        let at = place(probe, size, i);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
           "function": "admits_entry",
           "category": "postcondition not satisfied"
         }

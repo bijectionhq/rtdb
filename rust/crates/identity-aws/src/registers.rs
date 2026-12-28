@@ -4,7 +4,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod registers_step;
 
-use rtdb_identity::issuer_records::IssuerRegisterStore;
+use rtdb_identity_records::issuer_records::IssuerRegisterStore;
 use rtdb_value::error::Result;
 
 const MAX_RECORD_BYTES: i64 = 4096;

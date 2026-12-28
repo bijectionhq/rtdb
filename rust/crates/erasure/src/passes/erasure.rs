@@ -322,7 +322,7 @@ impl LineageSuccessors {
     }
 
     fn retain_artefacts(replaced: &mut publication::File, key: &ObjectKey) {
-        let view = rtdb_format::derived::OwnerView::Patched { metadata_key: key.to_string() };
+        let view = rtdb_format_keys::derived::OwnerView::Patched { metadata_key: key.to_string() };
         replaced.artefacts.retain(|artefact| {
             artefact.metadata.as_ref().is_some_and(|record| record.typed_owner_view() == view)
         });

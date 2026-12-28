@@ -192,7 +192,7 @@ async fn a_process_whose_member_record_is_anothers_stops_serving() {
         rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), Pool::new("app"), NodeId::new("follower-1"),
         "z1".into(),
         MemberRole::Follower { addr: "[fd00::7]:3001".into(), cache: None, schemas: Default::default(), draining: false },
-        rtdb_identity::PoolRole::Follower,
+        rtdb_identity_records::PoolRole::Follower,
         MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap(),
         records.clone(), Arc::new(StatelessDrain),
     ).unwrap());

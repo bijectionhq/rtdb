@@ -12,6 +12,7 @@ verify = true
 
 [features]
 verus = [
+    "rtdb-identity-records/verus",
     "bijection-effects/verus",
     "rtdb-budget/verus",
     "rtdb-domain/verus",
@@ -28,6 +29,7 @@ name = "bootstrap"
 path = "src/main.rs"
 
 [dependencies]
+rtdb-identity-records.workspace = true
 rtdb-s3.workspace = true
 bijection-effects.workspace = true
 rtdb-domain.workspace = true

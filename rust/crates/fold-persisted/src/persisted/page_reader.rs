@@ -24,7 +24,7 @@ use rtdb_format::{
     zone_map::{CompiledZoneMapQuery, PageZoneMap, ZoneMapDecision, ZoneMapFilter, ZoneMapQuery},
 };
 use rtdb_ipc::{arrow_tail::{TAIL_BYTES, TailFault, footer_place}, inspect_file_reserved};
-use rtdb_format::table_keys::TableSlug;
+use rtdb_format_keys::table_keys::TableSlug;
 pub use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::{cache::{BufferPool, CacheLease}, decoded_page::{CachedEventPage, ResidentKeyedMetadata, ResidentMembershipBlock, ResidentPage, ResidentPointDirectory}, damaged::StoredKind, unit_store::UnitStore};
 
@@ -237,7 +237,7 @@ pub struct PageReader {
     published_size: Option<u64>,
     /// What the descriptor records of the object as it is stored. Never set for a page view, which no stored digest covers.
     published: Option<rtdb_blob::ExpectedObject>,
-    known_format: Option<rtdb_format::DataFormat>,
+    known_format: Option<rtdb_format_keys::DataFormat>,
     opened: Option<OpenedLayout>,
     parquet: Option<OpenedParquet>,
     /// The leaves of the file's metadata where it records no page directory, as that of a Parquet file.
@@ -373,7 +373,7 @@ impl PageReader {
     }
 
     pub fn new(storage: &Arc<BufferPool>, key: ObjectKey) -> Self {
-        let known_format = rtdb_format::DataFormat::from_key(key.as_str());
+        let known_format = rtdb_format_keys::DataFormat::from_key(key.as_str());
         Self { storage: Arc::clone(storage), key, published_size: None, published: None, known_format, opened: None, parquet: None, leaves: None }
     }
 
@@ -383,7 +383,7 @@ impl PageReader {
         reader.published = trie.data_object();
         reader.published_size = Some(u64::try_from(trie.data_file_size).map_err(|error| invalid(crate::errors::FILE_SIZE, error))?);
         if reader_step::trie_inferred_arrow(reader.known_format.is_some(), u32::try_from(trie.key.level()).unwrap_or(u32::MAX), trie.run_index.is_some()) {
-            reader.known_format = Some(rtdb_format::DataFormat::ArrowIpc);
+            reader.known_format = Some(rtdb_format_keys::DataFormat::ArrowIpc);
         }
         Ok(reader)
     }
@@ -395,13 +395,13 @@ impl PageReader {
     /// resolve with zero I/O; content-addressed `~objects/...` cold runs peek the leading 6-byte magic and
     /// decide by [`rtdb_format::detect_format`]: a file shorter than four bytes or with an unknown magic is
     /// refused, never read as Arrow.
-    pub async fn detect_format(&self, memory: &Arc<MemoryBudget>) -> Result<rtdb_format::DataFormat> {
+    pub async fn detect_format(&self, memory: &Arc<MemoryBudget>) -> Result<rtdb_format_keys::DataFormat> {
         #[cfg(test)]
         FORMAT_DETECTIONS.with(|calls| calls.set(calls.get() + 1));
         let size = self.probe_file_size().await?;
         match reader_step::format_probe_action(self.opened.is_some(), self.parquet.is_some(), self.known_format.is_some(), size) {
-            reader_step::FormatProbeAction::ArrowOpened => Ok(rtdb_format::DataFormat::ArrowIpc),
-            reader_step::FormatProbeAction::ParquetOpened => Ok(rtdb_format::DataFormat::Parquet),
+            reader_step::FormatProbeAction::ArrowOpened => Ok(rtdb_format_keys::DataFormat::ArrowIpc),
+            reader_step::FormatProbeAction::ParquetOpened => Ok(rtdb_format_keys::DataFormat::Parquet),
             reader_step::FormatProbeAction::Known => self.known_format.ok_or_else(|| unrecognized_magic(&self.key)),
             reader_step::FormatProbeAction::TooShort => Err(unrecognized_magic(&self.key)),
             reader_step::FormatProbeAction::PeekMagic => {
@@ -423,7 +423,7 @@ impl PageReader {
 
     /// Returns `true` iff this persisted data file is encoded as Apache Parquet (`PAR1`).
     pub async fn is_parquet_data(&self, memory: &Arc<MemoryBudget>) -> Result<bool> {
-        Ok(self.detect_format(memory).await? == rtdb_format::DataFormat::Parquet)
+        Ok(self.detect_format(memory).await? == rtdb_format_keys::DataFormat::Parquet)
     }
 
     /// Opens and caches this reader's Parquet file iff its data is encoded as Apache Parquet (`PAR1`).
@@ -444,7 +444,7 @@ impl PageReader {
     ) -> Result<Option<Arc<rtdb_format::parquet::ParquetEventFile>>> {
         let format = self.detect_format(memory).await?;
         self.known_format = Some(format);
-        if format != rtdb_format::DataFormat::Parquet {
+        if format != rtdb_format_keys::DataFormat::Parquet {
             return Ok(None);
         }
         let (event_file, opening) = self.open_event_file(memory).await?;
@@ -494,14 +494,14 @@ impl PageReader {
         };
         let format = rtdb_format::detect_format(lease.as_slice()).ok_or_else(|| unrecognized_magic(&self.key))?;
         match format {
-            rtdb_format::DataFormat::ArrowIpc => {
+            rtdb_format_keys::DataFormat::ArrowIpc => {
                 rtdb_catalog::io::open_event_input_with_format(
                     Cursor::new(lease),
-                    rtdb_format::DataFormat::ArrowIpc,
+                    rtdb_format_keys::DataFormat::ArrowIpc,
                     memory,
                 )
             }
-            rtdb_format::DataFormat::Parquet => {
+            rtdb_format_keys::DataFormat::Parquet => {
                 let (file, reservation) = rtdb_format::parquet::ParquetEventFile::from_bytes_reserved(
                     Bytes::from_owner(lease),
                     memory,
@@ -2600,7 +2600,7 @@ fn record_unique_buffer(buf: &Buffer, allocations: &mut std::collections::HashMa
 #[allow(clippy::too_many_arguments)]
 fn open_cached_keyed_trie(
     storage: &BufferPool, memory: &Arc<MemoryBudget>, meta_key: &ObjectKey, digest: [u8; 32], length: u64,
-    data_key: &ObjectKey, data_digest: Option<[u8; 32]>, known_format: Option<rtdb_format::DataFormat>,
+    data_key: &ObjectKey, data_digest: Option<[u8; 32]>, known_format: Option<rtdb_format_keys::DataFormat>,
 ) -> Result<Option<(Arc<ResidentKeyedMetadata>, Arc<MemoryReservation>)>> {
     let fp = metadata_cache_fingerprint(&digest, length);
     let Some(cached) = storage.get_decoded::<ResidentKeyedMetadata>(meta_key, 0, fp, |cached| {
@@ -2627,7 +2627,7 @@ fn finish_cached_keyed_trie(
         point: opened_point, _reservation: caller_charge,
     };
     file.known_format = Some(cached.data_format);
-    file = file.with_metadata(&metadata, cached.data_format == rtdb_format::DataFormat::ArrowIpc, memory)?;
+    file = file.with_metadata(&metadata, cached.data_format == rtdb_format_keys::DataFormat::ArrowIpc, memory)?;
     let membership = cached.point.as_ref().and_then(|point| MembershipReader::new(meta_key, cached.length, point, Some(digest)));
     Ok(KeyedTrie { membership, file, pages: Arc::clone(&cached.pages), _metadata: metadata, _shown: None })
 }
@@ -2695,7 +2695,7 @@ fn decode_keyed_metadata_file(
 #[allow(clippy::too_many_arguments)]
 fn publish_keyed_metadata(
     storage: &BufferPool, meta_key: &ObjectKey, digest: [u8; 32], length: u64,
-    data_format: rtdb_format::DataFormat, file: &PageReader, file_meta: &Arc<MetadataFile>,
+    data_format: rtdb_format_keys::DataFormat, file: &PageReader, file_meta: &Arc<MetadataFile>,
     point_dir: Option<&Arc<PointDirectory>>, pages: &Arc<[KeyedPage]>, charge_bytes: usize,
     decoded_lease: rtdb_unit_store::cache::DecodedLease,
 ) {
@@ -2716,7 +2716,7 @@ fn publish_keyed_metadata(
 #[allow(clippy::too_many_arguments)]
 fn build_opened_keyed_trie(
     mut file: PageReader, meta_key: ObjectKey, length: u64, digest: [u8; 32],
-    data_format: rtdb_format::DataFormat, file_meta: Arc<MetadataFile>, point_dir: Option<Arc<PointDirectory>>,
+    data_format: rtdb_format_keys::DataFormat, file_meta: Arc<MetadataFile>, point_dir: Option<Arc<PointDirectory>>,
     pages: Arc<[KeyedPage]>, caller_charge: Arc<MemoryReservation>, memory: &Arc<MemoryBudget>,
 ) -> Result<KeyedTrie> {
     let opened_point = point_dir.as_ref().map(|dir| OpenedPointDirectory {
@@ -2725,7 +2725,7 @@ fn build_opened_keyed_trie(
     let metadata = OpenedTrieMetadata {
         key: meta_key.clone(), length, file: file_meta, point: opened_point, _reservation: caller_charge,
     };
-    file = file.with_metadata(&metadata, data_format == rtdb_format::DataFormat::ArrowIpc, memory)?;
+    file = file.with_metadata(&metadata, data_format == rtdb_format_keys::DataFormat::ArrowIpc, memory)?;
     let membership = point_dir.as_ref().and_then(|point| MembershipReader::new(meta_key, length, point, Some(digest)));
     Ok(KeyedTrie { membership, file, pages, _metadata: metadata, _shown: None })
 }
@@ -2862,14 +2862,8 @@ pub(in crate::persisted) mod zone_map_tests {
     #[tokio::test]
     async fn zone_map_pruning_skips_unreadable_and_out_of_window_pages_with_zero_decodes() {
         use rtdb_catalog::{proto::publication, sealed_under};
-        use rtdb_format::{
-            batch::build_event_batch,
-            event::{StoredEvent, StoredOperation},
-            ipc::pages::ARROW_FILE,
-            metadata::MetadataBuilder,
-            table_keys::TrieKey,
-            zone_map::{ClosedUnitsFilter, ValidTimeRange, ZoneMapFilter, derive_zone_map_salt},
-        };
+        use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, zone_map::{ClosedUnitsFilter, ValidTimeRange, ZoneMapFilter, derive_zone_map_salt}};
+        use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
         use rtdb_storage_encoding::zone_label::{label_bit, label_mask};
         use rtdb_unit_store::unit_name::UnitName;
@@ -3262,7 +3256,8 @@ pub(in crate::persisted) mod zone_map_tests {
         units: &rtdb_unit_store::memory::MemoryUnits, batch: &arrow_array::RecordBatch, data_bytes: Vec<u8>, memory: &Arc<MemoryBudget>,
     ) -> (CatalogTrie, rtdb_unit_store::StoredUnit) {
         use rtdb_catalog::{proto::publication, sealed_under};
-        use rtdb_format::{ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, table_keys::TrieKey};
+        use rtdb_format::{ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory};
+        use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_unit_store::unit_name::UnitName;
         use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName};
 
@@ -3505,15 +3500,8 @@ pub(in crate::persisted) mod zone_map_tests {
         use std::time::{Duration, Instant};
 
         use rtdb_catalog::{proto::publication, sealed_under};
-        use rtdb_format::{
-            batch::build_event_batch,
-            event::{StoredEvent, StoredOperation},
-            ipc::pages::ARROW_FILE,
-            metadata::MetadataBuilder,
-            page_directory::PageDirectory,
-            table_keys::TrieKey,
-            zone_map::{ValidTimeRange, ZoneMapFilter},
-        };
+        use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, zone_map::{ValidTimeRange, ZoneMapFilter}};
+        use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
         use rtdb_unit_store::{memory::MemoryUnits, unit_name::UnitName};
         use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName};
@@ -3736,14 +3724,8 @@ pub(in crate::persisted) mod zone_map_tests {
     async fn decoded_batch_cache_accounts_unique_buffers_without_multi_column_bloat() {
         use rtdb_blob::key::ObjectKey;
         use rtdb_catalog::{CatalogTrie, proto::publication, sealed_under};
-        use rtdb_format::{
-            batch::build_event_batch,
-            event::{StoredEvent, StoredOperation},
-            ipc::pages::ARROW_FILE,
-            metadata::MetadataBuilder,
-            page_directory::PageDirectory,
-            table_keys::TrieKey,
-        };
+        use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory};
+        use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
         use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};
         use rtdb_storage_encoding::{coord::Version, id::{Iid, StatsSeed}, object::PhysicalObjectName};
@@ -3837,7 +3819,7 @@ pub(in crate::persisted) mod zone_map_tests {
             ..Default::default()
         }).unwrap();
 
-        let slug = rtdb_format::table_keys::TableSlug::recorded("wide_cache_test").unwrap();
+        let slug = rtdb_format_keys::table_keys::TableSlug::recorded("wide_cache_test").unwrap();
         // The caller's budget funds the decode: one with room for the stored bytes alone refuses, and caches nothing.
         let tight = MemoryBudget::new(usize::try_from(stored_meta.length).unwrap());
         assert!(KeyedTrie::open(&pool, &tight, &slug, &trie).await.is_err());
@@ -3917,14 +3899,8 @@ pub(in crate::persisted) mod zone_map_tests {
         leaves: usize,
     ) -> (Arc<BufferPool>, Arc<MemoryBudget>, rtdb_catalog::proto::publication::File) {
         use rtdb_catalog::proto::publication;
-        use rtdb_format::{
-            batch::build_event_batch,
-            event::{StoredEvent, StoredOperation},
-            metadata::MetadataBuilder,
-            PARQUET_FILE,
-            parquet::{ParquetWriteOptions, write_parquet_pages},
-            table_keys::TrieKey,
-        };
+        use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, metadata::MetadataBuilder, PARQUET_FILE, parquet::{ParquetWriteOptions, write_parquet_pages}};
+        use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_unit_store::unit_name::UnitName;
         use rtdb_storage_encoding::{coord::Version, id::StatsSeed, object::PhysicalObjectName};
         use rtdb_value::{
@@ -4014,7 +3990,7 @@ pub(in crate::persisted) mod zone_map_tests {
 
     #[tokio::test]
     async fn warm_keyed_open_reuses_tagged_and_detected_parquet_without_reads() {
-        use rtdb_format::DataFormat;
+        use rtdb_format_keys::DataFormat;
         let slug = TableSlug::recorded("public$cold").unwrap();
         for tagged in [true, false] {
             let (pool, memory, mut descriptor) = sealed_parquet_fixture().await;
@@ -4143,7 +4119,7 @@ pub(in crate::persisted) mod zone_map_tests {
 
     #[tokio::test]
     async fn sealed_parquet_cold_run_reads_through_buffer_pool_and_page_reader() {
-        use rtdb_format::DataFormat;
+        use rtdb_format_keys::DataFormat;
         let (pool, memory, descriptor) = sealed_parquet_fixture().await;
         let trie = CatalogTrie::published(&descriptor).unwrap();
         let reader = PageReader::for_trie(&pool, &trie).unwrap();

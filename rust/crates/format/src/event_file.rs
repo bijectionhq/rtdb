@@ -10,11 +10,8 @@ use arrow_schema::SchemaRef;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{
-    ipc::ArrowFile,
-    magic::detect_format,
-    table_keys::DataFormat,
-};
+use crate::{ipc::ArrowFile, magic::detect_format};
+use rtdb_format_keys::table_keys::DataFormat;
 #[cfg(feature = "parquet")]
 use crate::parquet::ParquetEventFile;
 

@@ -135,7 +135,7 @@ Every output preserves query answers at all admitted bases (`CompactionPreserves
 
 ## Cold-tier Parquet promotion and compartment-aligned runs
 
-`rtdb-maintenance::compact::cold_tier` governs graduation from warm Arrow IPC to cold Parquet (`ColdTierPolicy`, `ColdTarget`, re-exporting canonical `rtdb_format::DataFormat`).
+`rtdb-maintenance::compact::cold_tier` governs graduation from warm Arrow IPC to cold Parquet (`ColdTierPolicy`, `ColdTarget`, re-exporting canonical `rtdb_format_keys::DataFormat`).
 Level-0 and current (`rc`) runs always remain Arrow IPC at the warm page size, and historical (`r<date>`) runs stay warm in Arrow IPC until their newest recency bound ages strictly past `ColdTierPolicy::warm_window`.
 When enabled, aged historical runs graduate to cold Parquet with a validated 128–256 MiB target file size and profile-selected Row Group granularity: `INDEXED_COLD_ROW_GROUP_ROWS` (16,384 rows) for indexed tables and `ARCHIVE_COLD_ROW_GROUP_ROWS` (65,536 rows) for append-heavy archive and series runs.
 A Row Group ends earlier where its rows reach 4 MiB (`PAGE_BYTES`).

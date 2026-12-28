@@ -4,7 +4,8 @@
 
 use std::sync::Arc;
 
-use rtdb_identity::{Certified, network_caps::CellChannel};
+use rtdb_identity::network_caps::CellChannel;
+use rtdb_identity_records::Certified;
 use logkeeper_contract::{HeadVersion, Lsn, SegmentId};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_net::NetStream;

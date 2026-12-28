@@ -13,7 +13,7 @@ use zone_peers_step as step;
 
 use std::sync::Arc;
 
-use rtdb_identity::{Certified, network_caps::MemberAddress};
+use rtdb_identity_records::{Certified, member::MemberAddress};
 use rtdb_read_tiers::{peer_cache::ZonePeers, peer_server::PeerRoster};
 use rtdb_store::register::{Cell, Pool};
 use rtdb_domain::{names::NodeId};

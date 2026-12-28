@@ -3643,13 +3643,8 @@ mod columnar_read_tests {
             live::{IndexBatch, LiveIndex, StagedWrite, TableWrite},
             persisted::ObjectKey,
         };
-        use rtdb_format::{
-            ipc::pages::ARROW_FILE,
-            metadata::MetadataBuilder,
-            page_directory::PageDirectory,
-            table_keys::TrieKey,
-            trie::TrieConfig,
-        };
+        use rtdb_format::{ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, trie::TrieConfig};
+        use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
         use rtdb_typed_model::{
             filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, Defined, TableDef, TableName, ValidTime},
@@ -4068,14 +4063,8 @@ mod covering_scan_tests {
         live::{IndexBatch, LiveIndex, StagedWrite, TableWrite},
         persisted::ObjectKey,
     };
-    use rtdb_format::{
-        batch::build_event_batch,
-        ipc::pages::ARROW_FILE,
-        metadata::MetadataBuilder,
-        page_directory::PageDirectory,
-        table_keys::TrieKey,
-        trie::TrieConfig,
-    };
+    use rtdb_format::{batch::build_event_batch, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, trie::TrieConfig};
+    use rtdb_format_keys::table_keys::TrieKey;
     use rtdb_ipc::write_file;
     use rtdb_index::{
         coverage::IndexCoveragePlan,

@@ -1,7 +1,7 @@
 //! A published object's physical identity, as a trie's catalog entry records it.
 
 use super::proto;
-use crate::DataFormat;
+use rtdb_format_keys::DataFormat;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod version;

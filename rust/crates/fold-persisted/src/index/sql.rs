@@ -8,10 +8,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_catalog::Admission;
 use crate::{history::DbHead, live::{sql_place, sql_place_key}, read::Partition, snapshot::Snapshot};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::{
-    event::{StoredEvent, StoredOperation, written_basis}, ordered_index_key::{AtomRef, KeyCodec, ORDERED_KIND, float_order},
-    spatial_index_spec::{SPATIAL_KIND, SpatialSpec}, vector_index_spec::{VECTOR_KIND, VectorSpec, cosine_components},
-};
+use rtdb_format::event::{StoredEvent, StoredOperation, written_basis};
+use rtdb_format_keys::{ordered_index_key::{AtomRef, KeyCodec, ORDERED_KIND, float_order}, spatial_index_spec::{SPATIAL_KIND, SpatialSpec}, vector_index_spec::{VECTOR_KIND, VectorSpec, cosine_components}};
 use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId, SEARCH_KIND};
 use rtdb_text::spec::SearchSpec;
 use rtdb_index::{derive::{IndexTarget, ProjectableImage}, projection::{Kind, Ordered, Projection, RouterScheme, RowImage, SpatialEncoding, SqlVector, VectorEncoding, VersionId}, router::{CommittedRouter, invalid_record}, section::{IndexDelta, IndexRead, Section, SectionKey}, spatial::SpatialImage};
@@ -498,7 +496,7 @@ pub fn current_text_entries(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::ordered_index_key::Atom;
+    use rtdb_format_keys::ordered_index_key::Atom;
     use rtdb_index::section::{EraseMask, IndexRead, ScanDirection};
     use rtdb_storage_encoding::{index_key::prefix_range, position::TxId, time::EventPosition};
     use rtdb_value::{ordered::StructFields, time::{Interval, TemporalBounds}};
@@ -552,7 +550,7 @@ mod tests {
 
     #[test]
     fn sql_vector_targets_refuse_partition_columns() {
-        use rtdb_format::vector_index_spec::Method;
+        use rtdb_format_keys::vector_index_spec::Method;
 
         let mut declaration = IndexDeclaration {
             table: TableRef::new("public", "docs"),
@@ -564,7 +562,7 @@ mod tests {
             spec: VectorSpec { dimensions: 3, method: Method::Ivf, recall: 1.0 }.encode().unwrap(),
         };
         let Err(error) = targets(&declaration, 0) else { panic!("expected invalid partition columns") };
-        assert_eq!(error.code, rtdb_format::errors::INVALID_VECTOR_PARTITION);
+        assert_eq!(error.code, rtdb_format_keys::errors::INVALID_VECTOR_PARTITION);
 
         declaration.partition_columns.clear();
         assert_eq!(targets(&declaration, 0).unwrap().len(), 1);
@@ -809,7 +807,7 @@ mod tests {
 
     #[test]
     fn spatial_projection_reports_invalid_records_for_wrong_column_counts() {
-        use rtdb_format::spatial_index_spec::TAGGED_WKB_V1;
+        use rtdb_format_keys::spatial_index_spec::TAGGED_WKB_V1;
 
         for columns in [Vec::new(), vec!["first".into(), "second".into()]] {
             let declaration = IndexDeclaration {
@@ -827,7 +825,7 @@ mod tests {
 
     #[test]
     fn sql_spatial_sections_retain_residuals_and_retract_the_old_inline_filters() {
-        use rtdb_format::spatial_index_spec::TAGGED_WKB_V1;
+        use rtdb_format_keys::spatial_index_spec::TAGGED_WKB_V1;
         use rtdb_index::spatial::{COVERING_GEOMETRY, GEOMETRY_RESIDUAL};
         use rtdb_value::spatial_geometry::SpatialValue;
 
@@ -936,7 +934,7 @@ mod tests {
 
     #[test]
     fn placed_sql_vector_repair_uses_the_committed_router_at_the_signed_locality() {
-        use rtdb_format::vector_index_spec::Method;
+        use rtdb_format_keys::vector_index_spec::Method;
         use rtdb_index::{generation::{RouterGeneration, RouterScope, router_section_identity}, projection::{SQL_VECTOR_EXCEPTIONS, SQL_VECTOR_NULL, SQL_VECTOR_RESIDUAL, VectorRouting, vector_cell_prefix, vector_generation_prefix}, router::RouterModel};
         use rtdb_storage_encoding::coord::Version;
 

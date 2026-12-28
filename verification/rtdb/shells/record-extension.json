@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/format/src/log_record.rs"
+        "rust/crates/format-keys/src/log_record.rs"
       ],
       "require": {
         "the operation family keeps its identity and carries only the tag and original bytes": "pub enum Record \\{[\\s\\S]*?Beacon,[\\s\\S]*?Extension \\{ tag: u32, bytes: Vec<u8> \\},\\s*\\}[\\s\\S]*?const NAME: &\\x27static str = \"rtdb.format.ShardOperation\";\\s*const ID: SchemaId = SchemaId\\(\\*b\"RTDB shard operation section v1\\\\0\"\\);[\\s\\S]*?Ok\\(Self::Extension \\{ tag: extension_tag\\(bytes\\)\\?, bytes: bytes.to_vec\\(\\) \\}\\)",
@@ -50,7 +50,7 @@
         "rust/crates/log/src/segment_log.rs"
       ],
       "require": {
-        "retained block admission requires installed record facts before using the frame protection": "fn validate_retained_operation\\([\\s\\S]*?self\\.record_facts\\(\\)\\.require_extension\\(\\)\\?;\\s*self\\.protection\\.as_ref\\(\\)\\.ok_or_else\\(rtdb_format::log_record::extension_unsupported\\)\\?\\s*\\.validate_retained_operation\\(operation, header, at\\)"
+        "retained block admission requires installed record facts before using the frame protection": "fn validate_retained_operation\\([\\s\\S]*?self\\.record_facts\\(\\)\\.require_extension\\(\\)\\?;\\s*self\\.protection\\.as_ref\\(\\)\\.ok_or_else\\(rtdb_format_keys::log_record::extension_unsupported\\)\\?\\s*\\.validate_retained_operation\\(operation, header, at\\)"
       }
     },
     {

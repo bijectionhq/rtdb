@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/identity/src/issuer_records/accounts.rs"
+        "rust/crates/identity-records/src/issuer_records/accounts.rs"
       ],
       "require": {
         "an account edit compares the observed revision": "self\\.register\\.edit_numbered\\(\\s*&key, expected, \\|record\\| record\\.revision\\.get\\(\\), \\|record\\| record\\.state == state,"

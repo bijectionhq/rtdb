@@ -111,7 +111,7 @@ impl Life {
 #[derive(Clone, Debug, PartialEq)]
 pub struct LiveFile {
     meta: FileMeta,
-    position: rtdb_format::table_keys::TrieKey,
+    position: rtdb_format_keys::table_keys::TrieKey,
     descriptor: Arc<publication::File>,
 }
 
@@ -122,8 +122,8 @@ impl LiveFile {
     }
     pub fn meta(&self) -> &FileMeta { &self.meta }
     pub fn through(&self) -> Version { self.position.through() }
-    /// Where the file stands in its table ([`rtdb_format::table_keys::TrieKey::position`]).
-    pub fn position(&self) -> &rtdb_format::table_keys::TrieKey { &self.position }
+    /// Where the file stands in its table ([`rtdb_format_keys::table_keys::TrieKey::position`]).
+    pub fn position(&self) -> &rtdb_format_keys::table_keys::TrieKey { &self.position }
     pub fn descriptor(&self) -> &Arc<publication::File> { &self.descriptor }
 }
 
@@ -621,7 +621,7 @@ mod tests {
             data: Some(publication::PhysicalObject { sealed: None,
                 name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(1), version: None,
             }),
-            trie_key: Some(rtdb_format::table_keys::TrieKey::l0(rtdb_storage_encoding::coord::Version(output.name.seq)).unwrap().to_string()),
+            trie_key: Some(rtdb_format_keys::table_keys::TrieKey::l0(rtdb_storage_encoding::coord::Version(output.name.seq)).unwrap().to_string()),
             ..Default::default()
         }).collect();
         PublishRecord::fixture(&p, outputs).unwrap()
@@ -681,8 +681,8 @@ mod tests {
     ) -> PublishRecord {
         let output = p.outputs[0];
         let through = Version(output.name.seq);
-        let key = if level == 0 { rtdb_format::table_keys::TrieKey::l0(through) } else {
-            rtdb_format::table_keys::TrieKey::new(level, None, vec![], through)
+        let key = if level == 0 { rtdb_format_keys::table_keys::TrieKey::l0(through) } else {
+            rtdb_format_keys::table_keys::TrieKey::new(level, None, vec![], through)
         };
         let file = publication::File {
             data: Some(publication::PhysicalObject {
@@ -796,7 +796,7 @@ mod tests {
         let publication = compact(6, &[1], 2);
         let mut wire = record(publication.clone()).wire().outputs[0].clone();
         let prefix = vec![2, 0, 1, 3];
-        wire.trie_key = Some(rtdb_format::table_keys::TrieKey::new(4, None, prefix.clone(), Version(5)).unwrap().to_string());
+        wire.trie_key = Some(rtdb_format_keys::table_keys::TrieKey::new(4, None, prefix.clone(), Version(5)).unwrap().to_string());
         let published = home.publish(Version(7), PRODUCER, PRODUCER,
             &PublishRecord::fixture(&publication, vec![wire]).unwrap()).unwrap();
         let leaves = TableLeaves::from_pages(published.leaves.by_prefix().clone()).unwrap();
@@ -1086,7 +1086,7 @@ mod tests {
         file
     }
     fn retirement(version: u64) -> crate::Retirement {
-        crate::Retirement::Version { kind: "entity-history".into(), definition: rtdb_format::table_keys::ArtefactId::new(16_390, "f3"), version }
+        crate::Retirement::Version { kind: "entity-history".into(), definition: rtdb_format_keys::table_keys::ArtefactId::new(16_390, "f3"), version }
     }
     fn retire(base: u64, version: u64, extends: &[(u64, publication::DerivedFile)]) -> PublishRecord {
         crate::derived_retirement(TABLE, Version(base), vec![retirement(version)],

@@ -1,6 +1,6 @@
 //! Names of pools that can hold databases.
 
-use rtdb_identity::{CONTROL_POOL, INGRESS_POOL, KEEPERS_POOL};
+use rtdb_identity_records::{CONTROL_POOL, INGRESS_POOL, KEEPERS_POOL};
 use rtdb_value::error::{Anomaly, Result};
 
 /// Control, ingress and keeper pools cannot host databases.

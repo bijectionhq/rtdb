@@ -28,8 +28,9 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures::{StreamExt, stream};
 use bijection_effects::{WallClock, WallTime};
-use rtdb_identity::{Certified, network_caps::CellChannel};
-use rtdb_identity::issuer_records::PoolDomainRecord;
+use rtdb_identity::network_caps::CellChannel;
+use rtdb_identity_records::Certified;
+use rtdb_identity_records::issuer_records::PoolDomainRecord;
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_trust::acl::PoolCeiling;
 use rtdb_cell_registers::founder_declaration::FounderAuthority;
@@ -1294,7 +1295,7 @@ impl ControlPlane {
         match request {
             Request::PoolSigner { name, pool } => self.admin_pool_signer(name, pool).await,
             Request::Members { pool: None } => {
-                let mut pools = vec![Pool::new(rtdb_identity::CONTROL_POOL)];
+                let mut pools = vec![Pool::new(rtdb_identity_records::CONTROL_POOL)];
                 pools.extend(self.desk.records().member_pools().await?);
                 Ok(Reply::MemberPools { cell: self.control.cell.as_str().to_owned(), pools })
             }
@@ -1651,9 +1652,9 @@ mod tests {
         let registers = DueStore::in_memory();
         let (blue, also_blue, green, unstarted) = (Pool::new("blue"), Pool::new("blue2"), Pool::new("green"), Pool::new("idle"));
         let records = ControlRecords::on(registers.directory().shared().clone());
-        records.bind_pool_domain(&blue, &rtdb_identity::issuer_records::StorageBinding::in_memory("d1")).await.unwrap();
-        records.bind_pool_domain(&also_blue, &rtdb_identity::issuer_records::StorageBinding::in_memory("d1")).await.unwrap();
-        records.bind_pool_domain(&green, &rtdb_identity::issuer_records::StorageBinding::in_memory("d2")).await.unwrap();
+        records.bind_pool_domain(&blue, &rtdb_identity_records::issuer_records::StorageBinding::in_memory("d1")).await.unwrap();
+        records.bind_pool_domain(&also_blue, &rtdb_identity_records::issuer_records::StorageBinding::in_memory("d1")).await.unwrap();
+        records.bind_pool_domain(&green, &rtdb_identity_records::issuer_records::StorageBinding::in_memory("d2")).await.unwrap();
         records.require_same_move_domain(&blue, &also_blue).await.unwrap();
         assert_eq!(records.require_same_move_domain(&blue, &green).await.unwrap_err().code.name, "rtdb.multi/move-domain");
         let unknown = records.require_same_move_domain(&blue, &unstarted).await.unwrap_err();

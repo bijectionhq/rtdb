@@ -1,6 +1,6 @@
 # Trust subsystem
 
-Spec: [trust.allium](../../spec/trust.allium) · Lean namespace: `RTDB.Trust` · Crates: `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-tls`.
+Spec: [trust.allium](../../spec/trust.allium) · Lean namespace: `RTDB.Trust` · Crates: `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity-records`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-tls`.
 
 ## Scope and invariants
 
@@ -184,7 +184,7 @@ The issuer reads the caller's durable cell account record before issuing or rene
 A storage denial of that read, or of the pool's PoolDomain read, is the definite typed `rtdb.storage/permission-denied` refusal, answered 403 and never retried; the issuer never lists to turn a denial into absence.
 Closure affects subsequent admission observations, and a previously issued certificate expires under the usual certificate lifetime.
 
-A certificate names `{node, cell, pool}` and, for a read follower or a stateless analytical reader alone, its role (`rtdb_identity::PoolRole`, `urn:rtdb:role:follower` or `urn:rtdb:role:analytical-reader`, from the task role `rtdb.<cell>.<pool>.follower` or `.analytical`); the issuance function decides the role from the caller's task role, so no process takes it from its configuration (Pass M; the deploy lane reverses the "never a role" rule for this one role, recorded in DEVIATIONS).
+A certificate names `{node, cell, pool}` and, for a read follower or a stateless analytical reader alone, its role (`rtdb_identity_records::PoolRole`, `urn:rtdb:role:follower` or `urn:rtdb:role:analytical-reader`, from the task role `rtdb.<cell>.<pool>.follower` or `.analytical`); the issuance function decides the role from the caller's task role, so no process takes it from its configuration (Pass M; the deploy lane reverses the "never a role" rule for this one role, recorded in DEVIATIONS).
 The right to write is stated, never inferred: a data-pool certificate carries `urn:logkeeper:role:writer` for a member and `urn:logkeeper:role:reader` for the two reading roles, and one that states neither, both or the wrong one is refused at decode (`pool_role::stated`).
 Verus `pool_role` states these decisions: a role is read only from exactly the names that its own certificate has, and a node or a worker runs only under a certificate that states the writer's access (`only_a_member_runs_a_writer`).
 The processes of the reserved pools `control`, `ingress` and `keepers` have kinds of their own (`PoolRole::of_pool`), so no check for `PoolRole::Member` admits them, and `NodeIdentity::member` gives them no right to write.
@@ -199,6 +199,7 @@ The CA's API-passthrough template uses the issuer's names, and the control, ingr
 RTDB reserves control and ingress and checks the pool kind both when it issues a certificate and when it assembles a Logkeeper client.
 Logkeeper reserves keepers and derives a data caller only from a named scope and an explicit reader or writer role.
 A control or ingress certificate states neither and gives no Logkeeper caller.
+`rtdb-identity-records` owns the issuer register keys and the process names and roles shared with the control plane.
 Logkeeper's `San` and `Sans` write and read every `urn:logkeeper:` name, so `rtdb-identity` has no parser of its own for them.
 It reads the rest, which is one RTDB role or nothing, and maps the typed names onto its narrower ones.
 A keeper authenticates with the configured home-account EC2 instance role and submits a signed PKCS #10 CSR with one `urn:logkeeper:zone:<id>` URI read from IMDS `placement/availability-zone-id`.

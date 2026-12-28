@@ -720,13 +720,8 @@ mod tests {
     use rtdb_blob::key::ObjectKey;
     use crate::persisted::read_set::believed::tests::{ROW, Store, current, dated, put, version};
     use rtdb_catalog::{ColdArchiveRoot, ColdManifest, ColdRunEntry, ForkCap, TrieCatalog, put_cold_manifest};
-    use rtdb_format::{
-        batch::build_event_batch,
-        ipc::pages::ARROW_FILE,
-        metadata::MetadataBuilder,
-        page_directory::PageDirectory,
-        table_keys::TrieKey,
-    };
+    use rtdb_format::{batch::build_event_batch, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory};
+    use rtdb_format_keys::table_keys::TrieKey;
     use rtdb_ipc::write_file;
     use rtdb_unit_store::unit_name::UnitName;
     use rtdb_storage_encoding::{

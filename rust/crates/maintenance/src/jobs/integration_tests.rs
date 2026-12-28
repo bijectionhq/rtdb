@@ -2,7 +2,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
 use rtdb_catalog::{PublishRecord, proto::publication};
-use rtdb_format::table_keys::TrieKey;
+use rtdb_format_keys::table_keys::TrieKey;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, PageCache};
 use rtdb_catalog::{CatalogEvent, CatalogTrie, Decision, Taint, derived_publication};
 use rtdb_fold_persisted::index::{FileSection, file_section};

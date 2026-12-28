@@ -12,10 +12,10 @@ pub mod packed_bits;
 #[path = "../../../rust/crates/value/src/field.rs"]
 mod field;
 
-#[path = "../../../rust/crates/format/src/trie/filter_frame.rs"]
+#[path = "../../../rust/crates/format-keys/src/trie/filter_frame.rs"]
 mod filter_frame;
 
-#[path = "../../../rust/crates/format/src/trie/filter_step.rs"]
+#[path = "../../../rust/crates/format-keys/src/trie/filter_step.rs"]
 mod filter_step;
 
 mod laws;

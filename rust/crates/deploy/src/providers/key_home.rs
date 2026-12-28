@@ -186,7 +186,8 @@ mod key_home_bucket_tests {
 
     use bijection_object_store::Versioning;
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_identity::{ClientDomain, NodeIdentity, NodeSubject, PoolAddress, local::LocalAuthority, UrnSubjectCodec};
+    use rtdb_identity::{NodeIdentity, local::LocalAuthority, UrnSubjectCodec};
+    use rtdb_identity_records::{ClientDomain, NodeSubject, PoolAddress};
     use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
     use rtdb_outbound::{AwsHttpClient, HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors};
     use rtdb_domain::names::NodeId;

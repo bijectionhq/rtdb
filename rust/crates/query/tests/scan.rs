@@ -12,7 +12,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{batch::build_event_batch, metadata::MetadataBuilder};
 use rtdb_ipc::write_file;
-use rtdb_format::table_keys::TrieKey;
+use rtdb_format_keys::table_keys::TrieKey;
 use rtdb_catalog::{CatalogTrie, TrieCatalog};
 use rtdb_fold_persisted::{PartitionState, PartitionValue};
 use rtdb_fold_persisted::live::TransactionBuffer;

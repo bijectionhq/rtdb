@@ -10,7 +10,7 @@ use suspension_step as step;
 
 use rtdb_log::physical::Lsn;
 use super::grant::{WriterAdmission, scope_step};
-use rtdb_format::log_record::ContinuingRecord as Record;
+use rtdb_format_keys::log_record::ContinuingRecord as Record;
 use rtdb_log::{SegmentLogError, segment_log::{FindTxError, ScanError, SegmentLog, next, segment_log_error}};
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::{Anomaly, FaultKind, Kind, Result};

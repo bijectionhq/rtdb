@@ -5,16 +5,22 @@
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+#[cfg(feature = "provider")]
 mod open;
 pub mod acts;
 pub mod registers;
+#[cfg(feature = "provider")]
 pub mod aws_credentials;
+#[cfg(feature = "provider")]
 pub mod credential_port;
 pub mod errors;
 
+#[cfg(feature = "provider")]
 use std::sync::Arc;
 
+#[cfg(feature = "provider")]
 use rtdb_blob::{IoRegion, OpenedProvider, RetirementHandle, StorageRoot, error::Result};
+#[cfg(feature = "provider")]
 use rtdb_outbound::AwsHttpClient;
 use serde::{Deserialize, Serialize};
 
@@ -43,7 +49,10 @@ impl S3Config {
             requester_pays: false,
         }
     }
+}
 
+#[cfg(feature = "provider")]
+impl S3Config {
     /// Single probing open returning the probed [`rtdb_blob::ProviderProfile`] and disjoint-prefix handles
     /// (`UnitSpace`, `ImmutableSpace`, `RegisterSpace`) under `storage_root` (Pass L §3.1).
     pub async fn open(

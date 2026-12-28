@@ -10,7 +10,7 @@ use crate::standing::ReceiptKey;
 use bijection_effects::Monotonic;
 use rtdb_history::attachment::tenant_access::TenantAccess;
 use rtdb_history::lineage::{AdmittedDigest, AdmittedTerms, AudienceSeed, BirthStatement, BirthTerms, UNBORN_HOLD_MICROS};
-use rtdb_identity::issuer_records::PoolDomainRecord;
+use rtdb_identity_records::issuer_records::PoolDomainRecord;
 use rtdb_domain::retry_key::DEFAULT_MAX_RETRY_WINDOW;
 use std::collections::{BTreeSet, VecDeque};
 use std::num::NonZeroUsize;
@@ -83,7 +83,9 @@ mod drop;
 mod drop_row_run;
 use drop_row_run::Dropped;
 mod ended;
+#[cfg(feature = "founder")]
 mod founder_authority;
+#[cfg(feature = "founder")]
 pub use founder_authority::{ControlStatementCheck, FounderRaise, OpenedFounder};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod history_window;
@@ -1015,6 +1017,7 @@ impl ControlRecords {
 
     /// Forgets the birth record of `db` that was read at `read`, and then its declared loss. `false`: another record stands
     /// there by now, and nothing was forgotten. Without a `read` no record is touched, also not one that was written since.
+    #[cfg(feature = "founder")]
     pub async fn forget_named_at(&self, cell: &Cell, db: Db, read: Option<&Tag>) -> Result<bool> {
         if let Some(read) = read {
             let read = read.at(&self.named_key(cell, db)?)?;
@@ -1111,7 +1114,7 @@ impl ControlRecords {
     }
 
     pub fn member_key(&self, pool: &Pool, node: &NodeId) -> Result<RegisterKey> {
-        if pool.as_str() == rtdb_identity::CONTROL_POOL {
+        if pool.as_str() == rtdb_identity_records::CONTROL_POOL {
             return Err(Anomaly::from_code(crate::errors::CONTROL_POOL, "Control members use the control roster"));
         }
         ControlFamily::Member.key(pool.as_str(), &[node.as_str()])
@@ -1318,7 +1321,7 @@ impl ControlRecords {
         &self, pool: &Pool, scope: MemberScan, until: ReadBefore<'_>,
         coverage: &mut MemberScanCoverage, mut visit: impl FnMut(MemberRecord) -> ControlFlow<T>,
     ) -> Result<Option<T>> {
-        if pool.as_str() == rtdb_identity::CONTROL_POOL {
+        if pool.as_str() == rtdb_identity_records::CONTROL_POOL {
             return Err(Anomaly::from_code(crate::errors::CONTROL_POOL, "Control members use the control roster"));
         }
         let register = self.members();
@@ -1593,7 +1596,7 @@ impl ControlRecords {
             .filter_map(|key| {
                 let (pool, rest) = key.strip_prefix("rtdb/pool/")?.split_once('/')?;
                 records_step::pool_key_is_data_member(
-                    pool == rtdb_identity::CONTROL_POOL,
+                    pool == rtdb_identity_records::CONTROL_POOL,
                     families.iter().any(|family| rest.starts_with(family.as_str())),
                 ).then(|| Pool::new(pool))
             })

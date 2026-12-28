@@ -119,7 +119,7 @@ impl ScanAdmission {
         }
         // Parameter binding can reveal a point lookup after claim selection.
         if scan.access.points().is_some()
-            && scan.access.claim().is_some_and(|claim| claim.kind == rtdb_format::spatial_index_spec::SPATIAL_KIND)
+            && scan.access.claim().is_some_and(|claim| claim.kind == rtdb_format_keys::spatial_index_spec::SPATIAL_KIND)
         {
             scan.access.set_claim(None);
         }

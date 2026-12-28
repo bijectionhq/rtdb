@@ -80,6 +80,23 @@ class ProductionFeatures(unittest.TestCase):
             "rtdb-deploy enables rtdb-host/servers", "rtdb-history links prost by default",
         ])
 
+    def test_format_and_transport_are_checked_at_each_library_default(self):
+        packages = clean()
+        packages["rtdb-format-keys"] = ([dep("prost")], {})
+        packages["rtdb-unit-store"] = ([dep("rtdb-format", optional=True)], {"arrow": ["dep:rtdb-format"]})
+        packages["rtdb-cell-membership"] = ([dep("rtdb-identity", optional=True)], {"network": ["dep:rtdb-identity"]})
+        packages["rtdb-identity"] = ([dep("rustls")], {})
+        packages["rtdb-host"][0].extend([dep("rtdb-unit-store", ["arrow"]), dep("rtdb-cell-membership", ["network"])])
+        self.assertEqual(production_features.problems(meta(**packages)), ["rtdb-format-keys links prost by default"])
+        packages["rtdb-unit-store"][1]["default"] = ["arrow"]
+        packages["rtdb-cell-membership"][1]["default"] = ["network"]
+        packages["rtdb-log"][0].append(dep("zstd"))
+        self.assertCountEqual(production_features.problems(meta(**packages)), [
+            "rtdb-format-keys links prost by default", "rtdb-unit-store links rtdb-format by default",
+            "rtdb-cell-membership links rtdb-identity by default", "rtdb-cell-membership links rustls by default",
+            "rtdb-log links zstd by default",
+        ])
+
     def test_weak_features_follow_only_the_declaring_crates_active_edge(self):
         packages = {
             "root": {"dependencies": [dep("reader"), dep("transport")]},

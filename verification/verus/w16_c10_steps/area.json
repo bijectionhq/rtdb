@@ -2,7 +2,7 @@
   "summary": "Pure decisions for timeline segments, derived indexes, key slots, change columns, applied plans and operator openings.",
   "caller_sources": [
     "rust/crates/format/src/timeline_segments.rs",
-    "rust/crates/format/src/derived.rs",
+    "rust/crates/format-keys/src/derived.rs",
     "rust/crates/schema-vocab/src/index_declaration.rs",
     "rust/crates/keys/src/memory.rs",
     "rust/crates/format/src/parquet/schema.rs",
@@ -21,7 +21,7 @@
     "proof::names::index_byte": "rust/crates/schema-vocab/src/index_declaration/names.rs",
     "proof::names::names_kind": "rust/crates/schema-vocab/src/index_declaration/names.rs",
     "proof::names::names_index": "rust/crates/schema-vocab/src/index_declaration/names.rs",
-    "proof::derived_step::patched_by": "rust/crates/format/src/derived/derived_step.rs",
+    "proof::derived_step::patched_by": "rust/crates/format-keys/src/derived/derived_step.rs",
     "proof::names::a_kind_is_one_component": "rust/crates/schema-vocab/src/index_declaration/names.rs",
     "proof::laws::kind_as_index": "verification/verus/w16_c10_steps/laws.rs",
     "proof::segments_step::has_ended": "rust/crates/format/src/timeline_segments/segments_step.rs",
@@ -40,12 +40,12 @@
     "proof::segments_step::is_summary": "rust/crates/format/src/timeline_segments/segments_step.rs",
     "proof::segments_step::columns_end": "rust/crates/format/src/timeline_segments/segments_step.rs",
     "proof::segments_step::is_extent": "rust/crates/format/src/timeline_segments/segments_step.rs",
-    "proof::derived_step::covers": "rust/crates/format/src/derived/derived_step.rs",
+    "proof::derived_step::covers": "rust/crates/format-keys/src/derived/derived_step.rs",
     "proof::index_declaration_step::same_address": "rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs",
     "proof::index_declaration_step::same_columns": "rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs",
     "proof::index_declaration_step::same_definition": "rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs",
-    "proof::derived_step::is_build_length": "rust/crates/format/src/derived/derived_step.rs",
-    "proof::derived_step::build_bytes": "rust/crates/format/src/derived/derived_step.rs",
+    "proof::derived_step::is_build_length": "rust/crates/format-keys/src/derived/derived_step.rs",
+    "proof::derived_step::build_bytes": "rust/crates/format-keys/src/derived/derived_step.rs",
     "proof::memory_step::standing": "rust/crates/keys/src/memory/memory_step.rs",
     "proof::memory_step::refusal": "rust/crates/keys/src/memory/memory_step.rs",
     "proof::schema_step::is_leg": "rust/crates/format/src/parquet/schema/schema_step.rs",
@@ -123,8 +123,8 @@
     },
     "empty_patch_is_present": {
       "defect": "An empty key selects patched metadata.",
-      "mutate": [{"file": "rust/crates/format/src/derived/derived_step.rs", "find": "if key.is_empty() { None } else { Some(key) }", "replace": "Some(key)"}],
-      "expect": [{"file": "rust/crates/format/src/derived/derived_step.rs", "function": "patched_by", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/format-keys/src/derived/derived_step.rs", "find": "if key.is_empty() { None } else { Some(key) }", "replace": "Some(key)"}],
+      "expect": [{"file": "rust/crates/format-keys/src/derived/derived_step.rs", "function": "patched_by", "category": "postcondition not satisfied"}]
     },
     "w16_c10_segments_has_ended": {
       "defect": "A segment still holds the instant at which it ends.",
@@ -402,14 +402,14 @@
       "defect": "A declaration of a later generation covers an earlier read.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "file": "rust/crates/format-keys/src/derived/derived_step.rs",
           "find": "pub(super) fn covers(held: u32, read: u32, same_view: bool) -> bool {\n    held == read",
           "replace": "pub(super) fn covers(held: u32, read: u32, same_view: bool) -> bool {\n    held >= read"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "file": "rust/crates/format-keys/src/derived/derived_step.rs",
           "function": "covers",
           "category": "postcondition not satisfied"
         }
@@ -470,14 +470,14 @@
       "defect": "A longer id is taken for a build id.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "file": "rust/crates/format-keys/src/derived/derived_step.rs",
           "find": "pub(super) fn is_build_length(length: usize) -> bool {\n    length == 16",
           "replace": "pub(super) fn is_build_length(length: usize) -> bool {\n    length >= 16"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "file": "rust/crates/format-keys/src/derived/derived_step.rs",
           "function": "is_build_length",
           "category": "postcondition not satisfied"
         }
@@ -487,14 +487,14 @@
       "defect": "Bytes of another length read as the zero build id.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "file": "rust/crates/format-keys/src/derived/derived_step.rs",
           "find": "return None;",
           "replace": "return Some([0u8; 16]);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "file": "rust/crates/format-keys/src/derived/derived_step.rs",
           "function": "build_bytes",
           "category": "postcondition not satisfied"
         }

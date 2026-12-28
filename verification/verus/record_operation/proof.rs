@@ -2,7 +2,7 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/format/src/log_record/operation.rs"]
+#[path = "../../../rust/crates/format-keys/src/log_record/operation.rs"]
 mod operation;
 
 mod laws;

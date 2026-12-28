@@ -12552,3 +12552,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - [ ] refactor(iam): render recovery witness grants from witness keys (unverified)
   - [ ] Run `cargo test --locked -p rtdb-iam --lib`, `cargo test --locked -p rtdb-deploy iam_parity` and `cargo test --locked -p rtdb-dr-recovery witness`.
   - [ ] Compare `rtdb iam-policy cell witness` byte for byte with the template prepared from the renderer using Python. Run `terraform -chdir=aws/terraform/rtdb-cell test -filter=tests/cell.tftest.hcl` and recheck the witness_record proof area and shell census.
+
+- [ ] refactor(storage): separate format keys and issuer records from execution and transport (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-format-keys -p rtdb-identity-records` and `cargo test --locked -p rtdb-format -p rtdb-identity -p rtdb-unit-store -p rtdb-log -p rtdb-cell-registers -p rtdb-cell-membership -p rtdb-cell-custody -p rtdb-cell-bridge -p rtdb-s3 -p rtdb-iam -p rtdb-sql-indexes -p rtdb-writer-index -p rtdb-writer-retention`.
+  - [ ] Check each default library separately with `cargo check --locked -p <crate>` and the feature combinations used by the host, deployment and issuer.
+    Regenerate IAM policies and confirm account, pool and domain register paths agree with both readers and writers.
+    Recheck canonical reservation bytes, malformed inputs, issuer and founder checks, decoded page leases, the moved in-place proofs, mounted Verus areas and shell controls.

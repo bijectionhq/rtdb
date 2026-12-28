@@ -21,7 +21,7 @@
         "rust/crates/cell-membership/src/membership.rs"
       ],
       "require": {
-        "writer evidence checks the exact cell pool role node and key under its freshness limit": "impl WriterPeer \\{[\\s\\S]*?fn authenticates\\(&self, peer: &rtdb_identity::Certified, now: Millis\\) -> bool \\{\\s*now < self\\.valid_before\\s*&& peer\\.scope\\.cell\\.as_str\\(\\) == self\\.cell\\.as_str\\(\\)\\s*&& peer\\.scope\\.pool\\(\\) == self\\.pool\\.as_str\\(\\)\\s*&& peer\\.scope\\.is_data\\(\\)\\s*&& peer\\.role == rtdb_identity::PoolRole::Member\\s*&& peer\\.node\\.to_string\\(\\) == self\\.node\\.as_str\\(\\)\\s*&& peer\\.key == self\\.writer\\s*\\}"
+        "writer evidence checks the exact cell pool role node and key under its freshness limit": "impl WriterPeer \\{[\\s\\S]*?fn authenticates\\(&self, peer: &rtdb_identity_records::Certified, now: Millis\\) -> bool \\{\\s*now < self\\.valid_before\\s*&& peer\\.scope\\.cell\\.as_str\\(\\) == self\\.cell\\.as_str\\(\\)\\s*&& peer\\.scope\\.pool\\(\\) == self\\.pool\\.as_str\\(\\)\\s*&& peer\\.scope\\.is_data\\(\\)\\s*&& peer\\.role == rtdb_identity_records::PoolRole::Member\\s*&& peer\\.node\\.to_string\\(\\) == self\\.node\\.as_str\\(\\)\\s*&& peer\\.key == self\\.writer\\s*\\}"
       }
     },
     {

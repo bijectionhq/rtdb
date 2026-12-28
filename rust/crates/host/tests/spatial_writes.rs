@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rtdb_columnar::read_value;
-use rtdb_format::spatial_index_spec::{SPATIAL_KIND, SpatialSpec, TAGGED_WKB_V1};
+use rtdb_format_keys::spatial_index_spec::{SPATIAL_KIND, SpatialSpec, TAGGED_WKB_V1};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_session::node_runtime::NodeServices;

@@ -447,7 +447,8 @@ impl FlightServer {
         let endpoint = |stream| NetStream::plain(stream, NetAddress::memory("pool-relay"), rtdb_effects::system::monotonic());
         let (near, far) = (endpoint(near), endpoint(far));
         use rtdb_domain::names::NodeId;
-        use rtdb_identity::{NodeIdentity, NodeSubject, PeerPolicy, PoolAddress, UrnSubjectCodec, Usage, local::LocalAuthority, network_caps::CellAdmission};
+        use rtdb_identity::{NodeIdentity, PeerPolicy, UrnSubjectCodec, Usage, local::LocalAuthority, network_caps::CellAdmission};
+        use rtdb_identity_records::{NodeSubject, PoolAddress};
         let wall = rtdb_effects::system::wall();
         let ca = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(&wall), Duration::from_secs(300), UrnSubjectCodec::logkeeper())?;
         let pool = PoolAddress::new("cell", "pool")?;

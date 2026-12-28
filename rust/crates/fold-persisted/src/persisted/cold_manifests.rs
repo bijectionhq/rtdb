@@ -171,7 +171,8 @@ pub async fn cold_section_tries(
 mod tests {
     use rtdb_blob::key::ObjectKey;
     use rtdb_catalog::{TableCatalog, TrieCatalog, publish::ForkEdge, put_cold_manifest};
-    use rtdb_format::{table_keys::TrieKey, trie::TrieConfig};
+    use rtdb_format::trie::TrieConfig;
+    use rtdb_format_keys::table_keys::TrieKey;
     use rtdb_storage_encoding::{
         coord::{Cut as Basis, Lsn, SpaceId, TimedCut, Version},
         position::TxId,

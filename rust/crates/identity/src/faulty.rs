@@ -8,7 +8,8 @@ use rtdb_effects::deterministic::{CallDecision, CallSite, Consultation, ProcessI
 use rtdb_value::error::{Anomaly, Result};
 use rustls::pki_types::CertificateDer;
 
-use crate::{Certificate, Certified, IdentityPort, NodeKey};
+use crate::{Certificate, IdentityPort, NodeKey};
+use rtdb_identity_records::Certified;
 
 /// Passive [`IdentityPort`] decorator consulting [`Consultation`] on obtain, renew, and verify.
 pub struct Faulty<P> {

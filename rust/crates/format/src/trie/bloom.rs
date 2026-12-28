@@ -1,7 +1,7 @@
 use rtdb_storage_encoding::id::Iid;
 use rtdb_value::error::Result;
 
-use super::{filter_frame::{Misread, bits_for, read_filter, stated_bits, write_filter}, filter_step::{admits_iid, mark_iid}};
+use rtdb_format_keys::trie::{Misread, admits_iid, bits_for, mark_iid, read_filter, stated_bits, write_filter};
 use rtdb_value::packed_bits::PackedBits;
 
 /// An IID membership filter over one page. It never denies an IID that was inserted (`filter_step`). It has at least one bit.
@@ -47,7 +47,7 @@ fn reason(why: Misread) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::trie::filter_frame::MAX_BITS;
+    use rtdb_format_keys::trie::MAX_BITS;
 
     fn iid(seed: u64) -> Iid {
         let scattered = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);

@@ -89,7 +89,7 @@ fn with_search_reader<R: IndexReader + 'static>(reader: impl FnOnce(Arc<dyn Inde
     let side_indexes = SideIndexes::new([
         search,
         rtdb_engine::node_assembly::default_side_indexes().unwrap()
-            .get(&rtdb_format::vector_index_spec::VECTOR_KIND).unwrap().clone(),
+            .get(&rtdb_format_keys::vector_index_spec::VECTOR_KIND).unwrap().clone(),
         rtdb_sql_indexes::spatial::spatial_plugin(),
         rtdb_sql_indexes::ordered::ordered_index_plugin(),
     ])

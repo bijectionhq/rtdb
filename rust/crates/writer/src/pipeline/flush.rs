@@ -1765,7 +1765,7 @@ impl FlushWriter<'_> {
             SegmentOpening::Written => Ok(()),
             SegmentOpening::Boundary(_) => Err(cut_in_progress()),
             SegmentOpening::Beacon => self.database.writes()
-                .append_control(writer_epoch, rtdb_format::log_record::ContinuingRecord::Beacon).await,
+                .append_control(writer_epoch, rtdb_format_keys::log_record::ContinuingRecord::Beacon).await,
         }?;
         self.database.record_lapsed_turns(writer_epoch).await
     }
@@ -3812,7 +3812,7 @@ pub(super) mod publication_tests {
             .read_object(&manifest.entries[0].data_key, rtdb_store::ObjectRead::Whole)
             .await
             .unwrap();
-        assert_eq!(rtdb_format::detect_format(&cold_bytes), Some(rtdb_format::DataFormat::Parquet));
+        assert_eq!(rtdb_format::detect_format(&cold_bytes), Some(rtdb_format_keys::DataFormat::Parquet));
 
         let after_root = pipeline.job_root().await.unwrap().unwrap();
         assert!(

@@ -139,7 +139,8 @@ class Architecture(unittest.TestCase):
         self.assertFalse(ideal.permits(feeds, 'rtdb-database', 'normal'))
         self.assertFalse(ideal.permits('rtdb-database', 'rtdb-query', 'normal'))
         self.assertFalse(ideal.permits('rtdb-identity-aws', 'rtdb-s3', 'normal'))
-        self.assertTrue(ideal.permits('rtdb-s3', 'rtdb-identity', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-s3', 'rtdb-identity', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-s3', 'rtdb-identity-records', 'normal'))
         self.assertFalse(ideal.permits('rtdb-trust', 'rtdb-net', 'normal'))
         self.assertFalse(ideal.permits(feeds, 'rtdb-query', 'normal'))
         for consumer in ('database', 'session', 'cell', 'adapter-services', 'native-api'):
@@ -182,7 +183,8 @@ class Architecture(unittest.TestCase):
 
     def test_the_two_storage_side_bands_are_level_and_name_every_edge_between_them(self):
         self.assertEqual(ideal.BAND_RANK['Transport and security'], ideal.BAND_RANK['Storage and log'])
-        for src, dst in (('identity', 'store'), ('identity-aws', 'blob')):
+        self.assertFalse(ideal.permits('rtdb-identity', 'rtdb-store', 'normal'))
+        for src, dst in (('identity-records', 'store'), ('identity', 'identity-records'), ('identity-aws', 'blob')):
             self.assertTrue(ideal.permits(f'rtdb-{src}', f'rtdb-{dst}', 'normal'), f'{src} -> {dst}')
         for src, dst in (('unit-store', 'trust'), ('log', 'trust'), ('trust', 'keys'), ('auth', 'store'), ('trust', 'auth')):
             self.assertFalse(ideal.permits(f'rtdb-{src}', f'rtdb-{dst}', 'normal'), f'{src} -> {dst}')

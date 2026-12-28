@@ -115,10 +115,10 @@ impl MergeConfig {
         self.cold_tier.map_or(crate::compact::cold_tier::DEFAULT_TARGET_COLD_FILE_BYTES, |policy| policy.target_cold_file_bytes)
     }
 
-    /// Resolves the physical output format and Row Group size for one published [`rtdb_format::table_keys::TrieKey`].
+    /// Resolves the physical output format and Row Group size for one published [`rtdb_format_keys::table_keys::TrieKey`].
     pub fn target_for_trie(
         &self,
-        key: &rtdb_format::table_keys::TrieKey,
+        key: &rtdb_format_keys::table_keys::TrieKey,
         max_recency: Option<Timestamp>,
     ) -> Result<crate::compact::cold_tier::ColdTarget> {
         if let (Some(policy), Some(now)) = (self.cold_tier, self.cold_promotion_now) {

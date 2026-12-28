@@ -17,7 +17,8 @@ use rustls::{ClientConfig, ServerConfig, pki_types::ServerName};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_util::sync::CancellationToken;
 
-use crate::{Certified, NodeIdentity, PeerPolicy, PoolAddress, Usage, errors::INVALID_CERTIFICATE, peer_step};
+use crate::{NodeIdentity, PeerPolicy, Usage, peer_step};
+use rtdb_identity_records::{Certified, PoolAddress, errors::INVALID_CERTIFICATE, member::NamedMember};
 
 use super::{Role, sealed};
 
@@ -94,22 +95,6 @@ impl sealed::Role for CachePeer {
             acceptor: MemberAcceptor::bind(context)?,
         })
     }
-}
-
-/// Where a member of the caller's own pool serves, as the pool's membership states it.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct MemberAddress {
-    pub node: NodeId,
-    pub address: String,
-    pub key: Option<KeyDigest>,
-}
-
-/// Evidence selected by the pool's membership owner for this dial.
-pub struct NamedMember<'a> {
-    pub scope: &'a PoolAddress,
-    pub node: NodeId,
-    pub address: &'a str,
-    pub key: Option<KeyDigest>,
 }
 
 pub struct MemberDialer<P> {
@@ -353,7 +338,8 @@ fn invalid(message: &'static str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{NodeSubject, UrnSubjectCodec, local::LocalAuthority, network_caps::bind};
+    use crate::{UrnSubjectCodec, local::LocalAuthority, network_caps::bind};
+    use rtdb_identity_records::NodeSubject;
     use rtdb_net::MemoryNetwork;
     use tokio::io::AsyncWriteExt;
 

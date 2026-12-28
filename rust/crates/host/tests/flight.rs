@@ -155,7 +155,7 @@ mod spatial_fixture;
 mod spatial_sql {
     use super::{Metrics, TableRef, spatial_fixture};
     use rtdb_columnar::read_value;
-    use rtdb_format::spatial_index_spec::{SPATIAL_KIND, SpatialSpec, TAGGED_WKB_V1};
+    use rtdb_format_keys::spatial_index_spec::{SPATIAL_KIND, SpatialSpec, TAGGED_WKB_V1};
     use rtdb_session::session::Session;
     use rtdb_tx::transact::{CatalogEffect, Declaration, SideIndexDeclaration};
     use rtdb_value::{id::Keyword, ordered::StructFields, value::Value};

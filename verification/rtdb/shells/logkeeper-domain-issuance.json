@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/identity/src/subject.rs"
+        "rust/crates/identity/src/urn.rs"
       ],
       "require": {
         "control, ingress and keepers are outside the data scope": "matches!\\(\\&self\\.pool,\\ NodePool::Data\\(_\\)\\)"

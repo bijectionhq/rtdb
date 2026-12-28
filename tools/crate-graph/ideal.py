@@ -18,9 +18,9 @@ CONSUMERS = HERE / 'external-consumers'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto domain effects format frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof register-schema scalar schema-vocab seal sql-ident sql-syntax storage-encoding text text-epochs value wire-build',
+    'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto domain effects format format-keys frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof register-schema scalar schema-vocab seal sql-ident sql-syntax storage-encoding text text-epochs value wire-build',
     'Data models and wire contracts': 'client-api pg-codec tx-contract typed-model wire',
-    'Transport and security': 'auth identity net outbound trust',
+    'Transport and security': 'auth identity identity-records net outbound trust',
     'Storage and log': 'blob cow-tree dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch served store token-issuer unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted',
     'Query engine': 'eval lang plan query '
@@ -101,9 +101,10 @@ USES = {
     'catalog': 'fold-core',
     'erase-ledger': 'fold-core',
     'fold-persisted': 'catalog fold-core erase-ledger',
-    'identity': 'net store',
+    'identity': 'identity-records net',
+    'identity-records': 'store',
     'trust': 'identity',  # A relay carries the peer proof.
-    'identity-aws': 'blob identity net outbound',
+    'identity-aws': 'blob identity identity-records net outbound',
     'log': 'blob scratch served store',  # In-process keepers write to a temporary directory.
     'outbound': 'net',
     'telemetry': 'net outbound',
@@ -111,7 +112,7 @@ USES = {
     'keys': 'blob reclaim',
     'dr-recovery': 'keys',
     'reclaim': 'blob',  # Decisions alone, below key custody, the fork family and the ledger that act on them.
-    'read-tiers': 'blob identity net',  # The peer cache serves over the member channels of the cell.
+    'read-tiers': 'blob identity identity-records net',  # The peer cache serves over the member channels of the cell.
     'unit-store': 'blob dr-recovery keys lineage read-tiers reclaim scratch store',
     'record-payload': 'blob keys unit-store',
     'token-issuer': 'blob keys store unit-store',
@@ -119,7 +120,7 @@ USES = {
     'reclaim-ledger': 'blob keys log reclaim store unit-store',
     'azure': 'blob outbound',
     'gcs': 'blob outbound',
-    's3': 'blob identity outbound',
+    's3': 'blob identity-records outbound',
     'aws-dr': 'dr-recovery keys',  # The keystore over KMS and the recovery witness over DynamoDB.
     'keys-fs': 'keys',
     'store-fs': 'blob',
@@ -145,7 +146,7 @@ USES = {
     'session': 'adapter-feeds database trust',
     'adapter-api': 'trust',  # A client verifies a recovery receipt without key custody or storage.
     'adapter-server': 'grpc wire',
-    'adapter-services': 'pool-feed cell-ingress adapter-feeds adapter-server cell-records cell-registers grpc identity log net seal-history trust typed-engine',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-services': 'pool-feed cell-ingress adapter-feeds adapter-server cell-records cell-registers grpc identity identity-records log net seal-history trust typed-engine',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api client-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'grpc grpc-flight lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.

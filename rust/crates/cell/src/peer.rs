@@ -2,8 +2,8 @@
 //!
 //! Every message is a request the receiver may refuse (R3). There is no shared secret and no token: a receiver
 //! authorizes by the `{node, cell, pool}` its peer's certificate names and by the registers, never by a field the peer
-//! chose. A certificate can name [`rtdb_identity::PoolRole::Follower`], which admits relayed reads, or
-//! [`rtdb_identity::PoolRole::AnalyticalReader`]. Neither sends a cell act: each only asks a node of its own pool to keep
+//! chose. A certificate can name [`rtdb_identity_records::PoolRole::Follower`], which admits relayed reads, or
+//! [`rtdb_identity_records::PoolRole::AnalyticalReader`]. Neither sends a cell act: each only asks a node of its own pool to keep
 //! its served claims ([`served_claims`]).
 //! A framed peer connection carries one process request, answered once.
 //! Client traffic never comes this way: the edge splices it to the node's client front (`front`).
@@ -19,14 +19,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 #[cfg(test)]
-use rtdb_identity::KEEPERS_POOL;
+use rtdb_identity_records::KEEPERS_POOL;
 use rtdb_cell_registers::pool_name::data_pool;
 use rtdb_budget::shares::Shares;
 use rtdb_identity::network_caps::{CellAdmission, CellChannel, GOSSIP_ALPN, GossipListener, MemberRoute};
 use bijection_effects::WallClock;
 #[cfg(test)]
-use rtdb_identity::{CONTROL_POOL, INGRESS_POOL};
-use rtdb_identity::{Certified, NodeIdentity, NodePool, PoolAddress, Usage, PeerPolicy, PoolRole};
+use rtdb_identity_records::{CONTROL_POOL, INGRESS_POOL};
+use rtdb_identity::{NodeIdentity, Usage, PeerPolicy};
+use rtdb_identity_records::{Certified, NodePool, PoolAddress, PoolRole};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_domain::retry_identity::BoundedIdentity};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -819,7 +820,7 @@ mod tests {
         assert!(admits(&control.scope, &pool, &request));
         assert!(!admits(&pool.scope, &pool, &request));
         assert!(!admits(&control.scope, &certified(INGRESS_POOL), &request));
-        let follower = Certified { role: rtdb_identity::PoolRole::Follower, ..pool };
+        let follower = Certified { role: rtdb_identity_records::PoolRole::Follower, ..pool };
         assert!(!admits(&control.scope, &follower, &request));
         let reads = [account, member].map(|caller| Request::ReadReceiptBirth { caller, key: key.clone() });
         for request in reads.into_iter().chain([request]) {
@@ -872,7 +873,7 @@ mod tests {
     #[test]
     fn a_peer_certified_as_a_read_follower_sends_no_cell_act() {
         let own = PoolAddress::new("cell-a", "pool-a").unwrap();
-        let follower = Certified { role: rtdb_identity::PoolRole::Follower, ..certified("pool-a") };
+        let follower = Certified { role: rtdb_identity_records::PoolRole::Follower, ..certified("pool-a") };
         let seal = Request::SealHandoff { db_id: DatabaseId::from_log_number(7), handed: 3, last_writer: [0; 32] };
         assert!(admits(&own, &certified("pool-a"), &seal));
         assert!(!admits(&own, &follower, &seal));
@@ -884,7 +885,7 @@ mod tests {
     fn the_shared_listener_admits_only_same_pool_unseated_idle_owner_callers() {
         let own = PoolAddress::new("cell-a", "pool-a").unwrap();
         let member = certified("pool-a");
-        let follower = Certified { role: rtdb_identity::PoolRole::Follower, ..member.clone() };
+        let follower = Certified { role: rtdb_identity_records::PoolRole::Follower, ..member.clone() };
         let open = |owner| serde_json::from_value::<idle_owner::OwnerOpen>(serde_json::json!({
             "db_id": DatabaseId::from_log_number(7), "owner": owner,
         })).unwrap();
@@ -917,7 +918,7 @@ mod tests {
         assert!(admits(&own, &certified("pool-a"), &ask));
         assert!(!admits(&own, &certified("pool-b"), &ask));
         assert!(!admits(&own, &certified(CONTROL_POOL), &ask));
-        assert!(!admits(&own, &Certified { role: rtdb_identity::PoolRole::Follower, ..certified("pool-a") }, &ask));
+        assert!(!admits(&own, &Certified { role: rtdb_identity_records::PoolRole::Follower, ..certified("pool-a") }, &ask));
         assert_eq!(serde_json::from_slice::<Request>(&serde_json::to_vec(&ask).unwrap()).unwrap(), ask);
     }
 
@@ -1120,7 +1121,7 @@ mod tests {
         ).unwrap();
         let cell = PoolAddress::new("cell-a", "pool-a").unwrap();
         let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(),
-            &authority.caller(rtdb_identity::NodeSubject::member(NodeId::new(uuid::Uuid::from_u128(99)).unwrap(), cell.clone())),
+            &authority.caller(rtdb_identity_records::NodeSubject::member(NodeId::new(uuid::Uuid::from_u128(99)).unwrap(), cell.clone())),
             authority.trust(), wall.now().to_system_time().unwrap(),
         ).await.unwrap();
         let clock = rtdb_effects::system::monotonic();
@@ -1200,7 +1201,7 @@ mod tests {
         let now = wall.now().to_system_time().unwrap();
         let obtain = async |number, pool| {
             let node = NodeId::new(uuid::Uuid::from_u128(number)).unwrap();
-            let subject = rtdb_identity::NodeSubject::member(node, PoolAddress::new("cell-a", pool).unwrap());
+            let subject = rtdb_identity_records::NodeSubject::member(node, PoolAddress::new("cell-a", pool).unwrap());
             NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), now).await.unwrap()
         };
         let server = obtain(1, "pool-a").await;
@@ -1275,7 +1276,7 @@ mod tests {
         let pool = PoolAddress::new("cell-a", "pool-a").unwrap();
         let now = wall.now().to_system_time().unwrap();
         let obtain = async |number| {
-            let subject = rtdb_identity::NodeSubject::member(NodeId::new(uuid::Uuid::from_u128(number)).unwrap(), pool.clone());
+            let subject = rtdb_identity_records::NodeSubject::member(NodeId::new(uuid::Uuid::from_u128(number)).unwrap(), pool.clone());
             NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), now).await.unwrap()
         };
         let (server, greedy, other) = (obtain(1).await, obtain(2).await, obtain(3).await);
@@ -1310,7 +1311,7 @@ mod tests {
         let pool = PoolAddress::new("cell-a", "pool-a").unwrap();
         let now = wall.now().to_system_time().unwrap();
         let obtain = async |number| {
-            let subject = rtdb_identity::NodeSubject::member(NodeId::new(uuid::Uuid::from_u128(number)).unwrap(), pool.clone());
+            let subject = rtdb_identity_records::NodeSubject::member(NodeId::new(uuid::Uuid::from_u128(number)).unwrap(), pool.clone());
             NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), now).await.unwrap()
         };
         let (server, client) = (obtain(1).await, obtain(2).await);

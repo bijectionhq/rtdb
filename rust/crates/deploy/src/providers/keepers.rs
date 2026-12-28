@@ -27,7 +27,7 @@ use keepers_step as step;
 fn missing(reason: step::Missing) -> Anomaly {
     match reason {
         step::Missing::Cell => Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"),
-        step::Missing::Clock => Anomaly::from_code(rtdb_identity::errors::INVALID_CERTIFICATE, "The deployment clock is outside its supported range"),
+        step::Missing::Clock => Anomaly::from_code(rtdb_identity_records::errors::INVALID_CERTIFICATE, "The deployment clock is outside its supported range"),
         step::Missing::Zones => Anomaly::from_code(crate::errors::NO_KEEPER_ZONES, "A node on keeper hints needs the cell's regional Availability Zone IDs"),
     }
 }
@@ -176,7 +176,8 @@ mod tests {
 
     #[tokio::test]
     async fn the_keeper_transport_renews_in_place_under_the_same_domain() {
-        use rtdb_identity::{NodeSubject, UrnSubjectCodec};
+        use rtdb_identity::UrnSubjectCodec;
+        use rtdb_identity_records::NodeSubject;
         use rtdb_domain::names::DomainName;
 
         let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::entropy().as_ref(),
@@ -184,7 +185,7 @@ mod tests {
         ).unwrap();
         let subject = NodeSubject::follower(
             rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
-            rtdb_identity::PoolAddress::new("cell", "pool").unwrap(),
+            rtdb_identity_records::PoolAddress::new("cell", "pool").unwrap(),
         ).unwrap().with_domain(DomainName::try_from("bound".to_owned()).unwrap()).unwrap();
         let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap();
         let hints: Arc<dyn Objects> = Arc::new(logkeeper_testkit::MemoryRegisters::new());
@@ -224,14 +225,15 @@ mod tests {
     #[tokio::test]
     async fn a_node_signs_nothing_outside_the_validity_of_its_certificate() {
         use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
-        use rtdb_identity::{NodeSubject, UrnSubjectCodec};
+        use rtdb_identity::UrnSubjectCodec;
+        use rtdb_identity_records::NodeSubject;
 
         let authority = rtdb_identity::local::LocalAuthority::new(
             rtdb_effects::system::wall(), std::time::Duration::from_secs(3600), UrnSubjectCodec::logkeeper(),
         ).unwrap();
         let subject = NodeSubject::follower(
             rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
-            rtdb_identity::PoolAddress::new("cell", "pool").unwrap(),
+            rtdb_identity_records::PoolAddress::new("cell", "pool").unwrap(),
         ).unwrap();
         let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap();
         let certified = transport_identity(&identity).unwrap();

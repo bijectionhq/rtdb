@@ -1,4 +1,4 @@
-use {rtdb_value::{error::Result, id::TableRef}, crate::table_keys::TableSlug};
+use {rtdb_value::{error::Result, id::TableRef}, rtdb_format_keys::table_keys::TableSlug};
 
 /// The first id of a table or a schema: every built-in schema has a lower one.
 pub const FIRST_TABLE_OID: u32 = rtdb_schema_vocab::built_in_schema::FIRST_ALLOCATED_OID;

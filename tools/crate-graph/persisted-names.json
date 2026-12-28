@@ -37,7 +37,7 @@
    "proto_scope": "rtdb.fold.DecidedThrough"
   },
   "rtdb.fold.DedicatedTurnEdit": {
-   "crate": "rtdb-format",
+   "crate": "rtdb-format-keys",
    "type": "ReservationRecord",
    "schema_id": "bytes:5254444220646564696361746564207475726e2073656374696f6e2076310000"
   },
@@ -299,7 +299,7 @@
    "schema_id": "bytes:d49c18882244efd487c94e8dabf15d95cb0ccf460d91e5e7e95d1f7d5d503ca2"
   },
   "rtdb.format.ShardOperation": {
-   "crate": "rtdb-format",
+   "crate": "rtdb-format-keys",
    "type": "Record",
    "schema_id": "bytes:52544442207368617264206f7065726174696f6e2073656374696f6e20763100"
   },
@@ -2444,11 +2444,6 @@
    "PreparedResult#2=bytes=\"bytes\"",
    "PreparedResult#3=bytes=\"bytes\"",
    "PreparedResult#4=bool",
-   "Reservation#1=uint64,optional",
-   "Reservation#2=oneof=\"WireReservation\"",
-   "Reservation#3=oneof=\"WireReservation\"",
-   "Reservation#4=oneof=\"WireReservation\"",
-   "Reservation#5=oneof=\"WireReservation\"",
    "Resume#1=message,optional",
    "Resume#2=message,optional",
    "RoutedClient#1=bytes=\"vec\"",
@@ -2462,18 +2457,7 @@
    "SessionOption#5=oneof=\"OptionValue\"",
    "SessionOptions#1=btree_map=\"string,message\"",
    "SetOptionsResult#1=btree_map=\"string,message\"",
-   "StringList#1=string,repeated",
-   "WireRedeemed#1=message,optional",
-   "WireRedeemed#2=uint64,optional",
-   "WireRedeemed#3=bytes=\"vec\",optional",
-   "WireRedeemed#4=uint64,optional",
-   "WireReservation#2=message",
-   "WireReservation#3=message",
-   "WireReservation#4=message",
-   "WireReservation#5=message",
-   "WireReserved#1=bytes=\"vec\",optional",
-   "WireReserved#3=sint64,optional",
-   "WireReserved#4=bytes=\"vec\",optional"
+   "StringList#1=string,repeated"
   ],
   "proto.enum": [
    "rtdb.admin.v1.DatabaseStatus.State",
@@ -13658,7 +13642,7 @@
    "names": [
     "prost.tag Record#61=oneof=\"Kind\""
    ],
-   "reason": "Record tag 61 (ScopeSwitch) retired: SHARD-v2 \u00a75.1 R56 makes a database scoped from its first Place and deletes the switch-over (f727688379); the tag stays reserved in format/src/log_record/wire.rs"
+   "reason": "Record tag 61 (ScopeSwitch) retired: SHARD-v2 \u00a75.1 R56 makes a database scoped from its first Place and deletes the switch-over (f727688379); the tag stays reserved in format-keys/src/log_record/wire.rs"
   },
   {
    "names": [
@@ -24272,6 +24256,27 @@
     "serde.variant ScopeFilter::Unrestricted"
    ],
    "reason": "The trust cutover in 0a3eb5ae2d6 retired label grants, the read-filter header and the merged-visibility digest domain. ScopeFilter now expresses database access or denial."
+  },
+  {
+   "names": [
+    "prost.tag Reservation#1=uint64,optional",
+    "prost.tag Reservation#2=oneof=\"WireReservation\"",
+    "prost.tag Reservation#3=oneof=\"WireReservation\"",
+    "prost.tag Reservation#4=oneof=\"WireReservation\"",
+    "prost.tag Reservation#5=oneof=\"WireReservation\"",
+    "prost.tag WireRedeemed#1=message,optional",
+    "prost.tag WireRedeemed#2=uint64,optional",
+    "prost.tag WireRedeemed#3=bytes=\"vec\",optional",
+    "prost.tag WireRedeemed#4=uint64,optional",
+    "prost.tag WireReservation#2=message",
+    "prost.tag WireReservation#3=message",
+    "prost.tag WireReservation#4=message",
+    "prost.tag WireReservation#5=message",
+    "prost.tag WireReserved#1=bytes=\"vec\",optional",
+    "prost.tag WireReserved#3=sint64,optional",
+    "prost.tag WireReserved#4=bytes=\"vec\",optional"
+   ],
+   "reason": "The dedicated turn codec in format-keys now reads and writes these same field numbers with proto_field. The prost helper types are retired. The canonical bytes and schema ID stay fixed."
   }
  ]
 }

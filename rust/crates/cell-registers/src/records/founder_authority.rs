@@ -7,7 +7,8 @@ mod founder_authority_step;
 use rtdb_value::error::public;
 use std::{num::NonZeroU64, sync::Arc};
 
-use rtdb_identity::{NodeIdentity, PoolRole, Trust, UrnSubjectCodec};
+use rtdb_identity::{NodeIdentity, Trust, UrnSubjectCodec};
+use rtdb_identity_records::PoolRole;
 use rtdb_domain::stale_work::StaleWorkBound;
 use rtdb_recovery_proof::replaced::{CertifiedControl, ControlStatements, DestroyedRegion, SignedDestroyedRegion};
 use rtdb_value::{error::{ConflictKind, IncorrectKind, Kind}};
@@ -690,7 +691,8 @@ mod tests {
 
     use rtdb_blob::{StorageRoot, consulted::Consulted, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
-    use rtdb_identity::{NodeSubject, PoolAddress, SubjectCodec, local::LocalAuthority};
+    use rtdb_identity::local::LocalAuthority;
+    use rtdb_identity_records::{NodeSubject, PoolAddress, SubjectCodec};
     use rtdb_store::register::RegisterStore;
     use rtdb_value::{error::{OutcomeEffect, Retry}};
     use rtdb_domain::{names::NodeId};

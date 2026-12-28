@@ -20,7 +20,7 @@ use rtdb_plan::{Expr, Field, Scan, Schema};
 use rtdb_columnar::{BatchCursor, BatchWork, Column, ColumnBatch, PredicateSelection};
 use rtdb_storage_encoding::algebra::cut;
 use {rtdb_storage_encoding::{time::{EventHeader, EventOp}, id::{Iid, StatsSeed}}, rtdb_value::{time::TemporalBounds, error::{Anomaly, Result}, timestamp::Timestamp, value::Value, zone::ZoneId}, rtdb_domain::scope::StatementScope};
-use rtdb_format::table_keys::TrieKey;
+use rtdb_format_keys::table_keys::TrieKey;
 
 use crate::partition_step::{self, LeafMatchVerdict};
 use rtdb_plan::{CandidateIids, IidScope};
@@ -725,7 +725,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         &mut self,
         selected: &[usize],
         tries: &[&CatalogTrie],
-        slug: Option<&rtdb_format::table_keys::TableSlug>,
+        slug: Option<&rtdb_format_keys::table_keys::TableSlug>,
         live_segment_count: usize,
         zone_map_query: &rtdb_format::zone_map::ZoneMapQuery,
         predicate_test: &PageTest,
@@ -1827,13 +1827,8 @@ mod pruning_tests {
     use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication};
     use rtdb_fold_core::erasure::LineageErasures;
     use rtdb_fold_persisted::live::LiveIndex;
-    use rtdb_format::{
-        batch::build_event_batch,
-        event::{StoredEvent, StoredOperation},
-        metadata::{LeafColumns, MetadataBuilder, MetadataFile, MetadataNode, OpenedPointDirectory},
-        page_directory::PageDirectory,
-        table_keys::TableSlug,
-    };
+    use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, metadata::{LeafColumns, MetadataBuilder, MetadataFile, MetadataNode, OpenedPointDirectory}, page_directory::PageDirectory};
+    use rtdb_format_keys::table_keys::TableSlug;
     use rtdb_ipc::write_file;
     use rtdb_plan::{BinaryOp, ColumnId, QualifiedTable, ScanAccess, TableBinding, TemporalFilter};
     use {rtdb_storage_encoding::{coord::Version, object::PhysicalObjectName, key_id::KeyId}, rtdb_value::{id::TableRef, logical::{ListKind, LogicalType, ScalarType}, ordered::StructFields, time::Interval}, rtdb_domain::scope::{ScopeFilter}};

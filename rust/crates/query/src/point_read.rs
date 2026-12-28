@@ -12,7 +12,7 @@ use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::CatalogTrie;
 use rtdb_columnar::ColumnBatch;
-use rtdb_format::table_keys::{TableSlug, TrieKey};
+use rtdb_format_keys::table_keys::{TableSlug, TrieKey};
 use rtdb_fold_persisted::{live::RowSource, persisted::point_cancelled, snapshot::Snapshot};
 use rtdb_plan::{Scan, Schema};
 use rtdb_plan::IidScope;

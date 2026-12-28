@@ -106,7 +106,7 @@ impl ExtensionKind {
     pub fn from_anomaly(error: &Anomaly) -> Option<Self> {
         if error.code == rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED {
             Some(Self::Frame)
-        } else if error.code == rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED {
+        } else if error.code == rtdb_format_keys::errors::RECORD_EXTENSION_UNSUPPORTED {
             Some(Self::Record)
         } else {
             None
@@ -116,7 +116,7 @@ impl ExtensionKind {
     pub fn anomaly(self) -> Anomaly {
         match self {
             Self::Frame => rtdb_frame_evidence::frame_header::extension_unsupported(),
-            Self::Record => rtdb_format::log_record::extension_unsupported(),
+            Self::Record => rtdb_format_keys::log_record::extension_unsupported(),
         }
     }
 
@@ -294,7 +294,7 @@ pub struct SegmentLog {
     seat: Option<SeatedLog>,
     protection: Option<Arc<dyn commitment::RecordProtection>>,
     frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
-    record_facts: &'static dyn rtdb_format::log_record::RecordFacts,
+    record_facts: &'static dyn rtdb_format_keys::log_record::RecordFacts,
     fork_birth: Option<rtdb_history::lineage::ForkedBirth>,
     replication: logkeeper_contract::Replication,
 }
@@ -697,6 +697,7 @@ pub struct PreparedFrame {
 }
 
 /// The seat inputs for one frame, frozen before encoding leaves the writer.
+#[cfg(feature = "record-codec")]
 pub struct CapturedFrame {
     log: Arc<SegmentLog>,
     stand: Arc<crate::seat::Stand>,
@@ -705,6 +706,7 @@ pub struct CapturedFrame {
     witnessed: Vec<crate::FoldedWitness>,
 }
 
+#[cfg(feature = "record-codec")]
 impl CapturedFrame {
     pub fn log(&self) -> &SegmentLog { &self.log }
     pub fn at(&self) -> Lsn { self.at }
@@ -724,6 +726,7 @@ const RECORD_ROOM: usize = APPEND_BYTES - 64 * 1024;
 
 /// What a record has that no keeper append can carry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(feature = "record-codec")]
 pub struct RecordExcess {
     /// The bytes found: as stored, or before compression where that bound is the one that is passed.
     pub bytes: usize,
@@ -735,6 +738,7 @@ pub struct RecordExcess {
 
 /// How far `record` is over what one keeper append can carry when `beside` more bytes go with it. It compresses as
 /// [`PreparedPlain`] does, and only a record that does not fit as it is.
+#[cfg(feature = "record-codec")]
 pub fn record_excess(record: &[u8], beside: usize) -> Result<Option<RecordExcess>> {
     let stored = record_step::remaining_bytes(RECORD_ROOM, beside);
     let decoded = record_step::remaining_bytes(MAX_DECODED_RECORD_BYTES, beside);
@@ -751,6 +755,7 @@ pub fn record_excess(record: &[u8], beside: usize) -> Result<Option<RecordExcess
 }
 
 /// Refuses a record that no keeper append can carry, before anything is staged on it or sent.
+#[cfg(feature = "record-codec")]
 pub fn require_record_fits(record: &[u8]) -> Result<()> {
     record_excess(record, 0)?.map_or(Ok(()), |excess| Err(segment_log_error(SegmentLogError::TooLarge { max: excess.max })))
 }
@@ -775,11 +780,13 @@ impl RecordRoom {
 }
 
 /// Framed plaintext and the witnesses that the accepted record must retain.
+#[cfg(feature = "record-codec")]
 pub struct PreparedPlain {
     bytes: Vec<u8>,
     witnessed: Vec<crate::FoldedWitness>,
 }
 
+#[cfg(feature = "record-codec")]
 impl PreparedPlain {
     fn new(epoch: WriterEpoch, record: &[u8], witnessed: Vec<crate::FoldedWitness>, masking: bool) -> Result<Self> {
         if record_step::over_limit(record.len(), MAX_DECODED_RECORD_BYTES) {
@@ -816,6 +823,7 @@ impl PreparedPlain {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+#[cfg(feature = "record-codec")]
 pub struct Framed {
     pub epoch: WriterEpoch,
     /// Its writer's word that the record hides something that an earlier one shows.
@@ -826,13 +834,13 @@ pub struct Framed {
 
 impl SegmentLog {
     pub fn aligned(database: Uuid, replication: logkeeper_contract::Replication) -> Self {
-        Self::new(database, replication, &rtdb_frame_evidence::frame_facts::AlignedFacts, &rtdb_format::log_record::AlignedRecordFacts)
+        Self::new(database, replication, &rtdb_frame_evidence::frame_facts::AlignedFacts, &rtdb_format_keys::log_record::AlignedRecordFacts)
     }
 
     pub fn new(
         database: Uuid, replication: logkeeper_contract::Replication,
         frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
-        record_facts: &'static dyn rtdb_format::log_record::RecordFacts,
+        record_facts: &'static dyn rtdb_format_keys::log_record::RecordFacts,
     ) -> Self {
         Self { database, tail: Arc::default(), seat: None, protection: None,
             frame_facts, record_facts, fork_birth: None, replication }
@@ -843,7 +851,7 @@ impl SegmentLog {
             .map_or(self.frame_facts, |registers| registers.facts)
     }
 
-    pub fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts { self.record_facts }
+    pub fn record_facts(&self) -> &'static dyn rtdb_format_keys::log_record::RecordFacts { self.record_facts }
 
 
     pub fn with_record_protection(self, protection: Arc<dyn commitment::RecordProtection>) -> Self {
@@ -852,6 +860,7 @@ impl SegmentLog {
 
     /// Decodes a retained frame that already passed the log's seal and plaintext commitment checks.
     /// Returns the charge from that same opening.
+    #[cfg(feature = "record-codec")]
     pub fn decode_record_frame(&self, bytes: &[u8]) -> Result<(FrameHeader, FrameCoordinates, Framed, u64)> {
         let (stored, charge) = commitment::StoredFrame::opened(bytes)?;
         let header = stored.opening.header;
@@ -865,6 +874,7 @@ impl SegmentLog {
 
     /// Collects every witness `through` position independently confirmed folded by committed entries in `range`,
     /// including both ordinary folded witnesses and every carried round in an idle Beacon's `idle_rounds`.
+    #[cfg(feature = "record-codec")]
     pub async fn folded_witness_through_in(
         &self,
         range: std::ops::RangeInclusive<Lsn>,
@@ -891,10 +901,10 @@ impl SegmentLog {
 
     /// Rechecks the positioned operation of a frame already opened by the log.
     pub fn validate_retained_operation(
-        &self, operation: &rtdb_format::log_record::Record, header: &FrameHeader, at: Lsn,
+        &self, operation: &rtdb_format_keys::log_record::Record, header: &FrameHeader, at: Lsn,
     ) -> Result<()> {
         self.record_facts().require_extension()?;
-        self.protection.as_ref().ok_or_else(rtdb_format::log_record::extension_unsupported)?
+        self.protection.as_ref().ok_or_else(rtdb_format_keys::log_record::extension_unsupported)?
             .validate_retained_operation(operation, header, at)
     }
 
@@ -1273,6 +1283,7 @@ impl SegmentLog {
     }
 
     /// Seals a Beacon's checked time together with every unabsorbed append witness.
+    #[cfg(feature = "record-codec")]
     pub async fn frame_idle_beacon(
         &self, at: Lsn, coordinates: rtdb_frame_evidence::frame_header::FrameCoordinates, epoch: WriterEpoch,
         record: &[u8], sample: IdleTimeSample,
@@ -1305,6 +1316,7 @@ impl SegmentLog {
     /// A seated writer's entry folds its seat's unfolded witness, which the writer applies too, so it applies the same
     /// witness replay will; one that does not `fold_witness` carries none.
     /// `masking` is the writer's classification of the record, which the frame carries under its seal. The keepers do not see it.
+    #[cfg(feature = "record-codec")]
     pub async fn frame(
         &self, lsn: Lsn, coordinates: FrameCoordinates, epoch: WriterEpoch, record: &[u8], fold_witness: bool,
         masking: bool, header: HeaderInput,
@@ -1315,6 +1327,7 @@ impl SegmentLog {
     }
 
     /// Every eligible frame carries outstanding witnesses until a carrying append commits.
+    #[cfg(feature = "record-codec")]
     pub fn capture_frame(self: &Arc<Self>, at: Lsn, coordinates: FrameCoordinates, fold_witness: bool) -> Result<CapturedFrame> {
         let seat = self.seated_on().map_err(segment_log_error)?;
         let witnessed = if fold_witness {
@@ -1327,6 +1340,7 @@ impl SegmentLog {
     }
 
     /// Frames the record and folds the seat's outstanding witnesses when requested by the appender.
+    #[cfg(feature = "record-codec")]
     pub fn prepare_plain(
         &self, lsn: Lsn, epoch: WriterEpoch, record: &[u8], fold_witness: bool, masking: bool,
     ) -> Result<PreparedPlain> {
@@ -1341,6 +1355,7 @@ impl SegmentLog {
         PreparedPlain::new(epoch, record, witnessed, masking)
     }
 
+    #[cfg(feature = "record-codec")]
     async fn seal_plain(
         &self, stand: &crate::seat::Stand, lsn: Lsn, coordinates: FrameCoordinates, plain: PreparedPlain, header: HeaderInput,
     ) -> Result<PreparedFrame> {
@@ -2540,6 +2555,7 @@ pub fn write_error(error: WriteFailure) -> SegmentLogError {
     }
 }
 
+#[cfg(feature = "record-codec")]
 fn encode_entry(
     masking: bool, epoch: u64, witnessed: &[crate::FoldedWitness], record: &[u8], compressed: Option<&[u8]>,
 ) -> Result<Vec<u8>> {
@@ -2554,11 +2570,13 @@ fn invalid_entry() -> Anomaly {
 }
 
 /// The entry `bytes` as [`SegmentLog::frame`] laid it out.
+#[cfg(feature = "record-codec")]
 pub fn unframe(bytes: &[u8]) -> Result<Framed> {
     let (payload, _) = commitment::StoredFrame::opened(bytes)?;
     unframe_frame_payload(payload.ciphertext, &payload.opening.header)
 }
 
+#[cfg(feature = "record-codec")]
 pub fn unframe_frame_payload(bytes: &[u8], header: &FrameHeader) -> Result<Framed> {
     let mut entry = unframe_payload(bytes)?;
     if record_step::mixed_witnesses(header.idle_witness().is_some(), entry.witnessed.len()) {
@@ -2568,6 +2586,7 @@ pub fn unframe_frame_payload(bytes: &[u8], header: &FrameHeader) -> Result<Frame
     Ok(entry)
 }
 
+#[cfg(feature = "record-codec")]
 fn idle_intervals(header: &FrameHeader) -> impl Iterator<Item = crate::FoldedWitness> + '_ {
     let folded = header.idle_witness().zip(header.idle_rounds().last()).and_then(|(lo, fresh)| {
         let bounds = header.idle_rounds_clock_bounds()?;
@@ -2577,6 +2596,7 @@ fn idle_intervals(header: &FrameHeader) -> impl Iterator<Item = crate::FoldedWit
     folded.into_iter()
 }
 
+#[cfg(feature = "record-codec")]
 pub fn unframe_payload(bytes: &[u8]) -> Result<Framed> {
     let invalid = || Anomaly::from_code(crate::errors::LOG_RECORD_COMPRESSION, "Invalid compressed log record");
     let (masking, epoch, witnessed, record) = record_frame::decode(
@@ -2729,19 +2749,19 @@ mod tests {
             panic!("a reader does not seal")
         }
 
-        async fn open(&self, _: Lsn, _: &rtdb_frame_evidence::frame_header::FrameOpening, _: &[u8; 32], _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts, _: commitment::OpeningPurpose) -> Result<Option<Bytes>> {
+        async fn open(&self, _: Lsn, _: &rtdb_frame_evidence::frame_header::FrameOpening, _: &[u8; 32], _: &[u8], _: &dyn rtdb_format_keys::log_record::RecordFacts, _: commitment::OpeningPurpose) -> Result<Option<Bytes>> {
             self.opened.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             Err(self.record_refusal.clone().expect("unadmitted frame header passed verification"))
         }
 
         async fn open_restore_opening(
             &self, _: Lsn, _: &rtdb_frame_evidence::frame_header::FrameOpening, _: &[u8; 32], _: &[u8],
-            _: &dyn rtdb_format::log_record::RecordFacts,
+            _: &dyn rtdb_format_keys::log_record::RecordFacts,
         ) -> Result<Option<rtdb_frame_evidence::frame_header::RestoredRecordOpening>> {
             Err(self.record_refusal.clone().expect("unadmitted frame header passed verification"))
         }
 
-        async fn puncture(&self, _: crate::ReleasedRecord, _: &rtdb_frame_evidence::frame_header::FrameOpening, _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts) -> Result<()> {
+        async fn puncture(&self, _: crate::ReleasedRecord, _: &rtdb_frame_evidence::frame_header::FrameOpening, _: &[u8], _: &dyn rtdb_format_keys::log_record::RecordFacts) -> Result<()> {
             panic!("a frame with uninstalled or malformed coordinates cannot be punctured")
         }
 
@@ -2823,7 +2843,7 @@ mod tests {
         let stored = commitment::StoredFrame { opening, ciphertext: b"operation" }.encode().unwrap();
         let record = KeeperRecord::new(stored, commit);
         let protection = Arc::new(ProbeProtection {
-            record_refusal: Some(rtdb_format::log_record::extension_unsupported()), ..ProbeProtection::default()
+            record_refusal: Some(rtdb_format_keys::log_record::extension_unsupported()), ..ProbeProtection::default()
         });
         let log = SegmentLog::aligned(Uuid::from_u128(7), logkeeper_contract::Replication::Standard).with_record_protection(protection.clone());
 
@@ -2838,7 +2858,7 @@ mod tests {
         assert_eq!(protection.opened.load(Ordering::Relaxed), 2);
         assert_eq!(log.open_restore_row(at, &record, &segment, &batch).await, Err(expected));
         assert_eq!(log.puncture_row(crate::ReleasedRecord::fixture(at), &record, &segment, &batch).await.unwrap_err().code,
-            rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
+            rtdb_format_keys::errors::RECORD_EXTENSION_UNSUPPORTED);
         assert_eq!(protection.faults.load(Ordering::Relaxed), 1);
 
         let installed = Arc::new(ProbeProtection {
@@ -4591,7 +4611,7 @@ mod tests {
             _: &rtdb_frame_evidence::frame_header::FrameOpening,
             _: &[u8; 32],
             sealed: &[u8],
-            _: &dyn rtdb_format::log_record::RecordFacts,
+            _: &dyn rtdb_format_keys::log_record::RecordFacts,
             _: commitment::OpeningPurpose,
         ) -> Result<Option<Bytes>> {
             Ok(Some(Bytes::copy_from_slice(sealed)))
@@ -4603,7 +4623,7 @@ mod tests {
             _: &rtdb_frame_evidence::frame_header::FrameOpening,
             _: &[u8; 32],
             _: &[u8],
-            _: &dyn rtdb_format::log_record::RecordFacts,
+            _: &dyn rtdb_format_keys::log_record::RecordFacts,
         ) -> Result<Option<rtdb_frame_evidence::frame_header::RestoredRecordOpening>> {
             Ok(None)
         }
@@ -4613,7 +4633,7 @@ mod tests {
             _: crate::ReleasedRecord,
             _: &rtdb_frame_evidence::frame_header::FrameOpening,
             _: &[u8],
-            _: &dyn rtdb_format::log_record::RecordFacts,
+            _: &dyn rtdb_format_keys::log_record::RecordFacts,
         ) -> Result<()> {
             Ok(())
         }

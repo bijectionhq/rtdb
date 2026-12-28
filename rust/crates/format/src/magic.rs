@@ -11,7 +11,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::table_keys::DataFormat;
+use rtdb_format_keys::table_keys::DataFormat;
 
 #[cfg(verus_keep_ghost)]
 verus! {

@@ -476,6 +476,7 @@ rule FeedKeyIntervalBindsItsDatabase {
 -- A keeper refuses a data-pool certificate that states none, and gives a reader no request that writes, fences, repairs or releases.
 -- The host selects a reader boundary for every process without a Member certificate, including local single-keeper processes.
 -- That boundary restricts the keeper transport, head store and segment key operations together and relinquishes Logkeeper maintenance.
+-- The issuer reads account and pool bindings under the same `rtdb-identity-records` owner as Control.
 -- The issuer reads the create-only PoolDomain of the pool named by the authenticated task role before signing each issue or renewal.
 -- It refuses signing on a missing or unreadable binding or when the bound domain differs from the deployment's storage domain.
 -- The issuer's register reads never infer absence: a storage 401 or 403, or a refused token, key or signature under any status, on an account or PoolDomain read is the typed `rtdb.storage/permission-denied` denial, definite and never retried, and the issuance function answers it 403 with that code before signing.

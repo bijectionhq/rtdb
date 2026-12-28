@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs"]
 mod cold_manifest_step;
-#[path = "../../../rust/crates/format/src/table_keys_step.rs"]
+#[path = "../../../rust/crates/format-keys/src/table_keys_step.rs"]
 mod table_keys_step;
 #[path = "../../../rust/crates/format/src/zone_map/zone_map_step.rs"]
 mod zone_map_step;

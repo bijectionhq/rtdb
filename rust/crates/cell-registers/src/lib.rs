@@ -14,6 +14,7 @@ pub mod byte_text;
 pub mod ended_name;
 pub mod errors;
 pub mod extension;
+#[cfg(feature = "founder")]
 pub mod founder_declaration;
 pub mod grant_roots;
 pub mod name;

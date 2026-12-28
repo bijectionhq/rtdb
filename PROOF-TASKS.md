@@ -653,7 +653,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## Base reservation record and register
 
 - status: todo
-- files: `rust/crates/{format/src/log_record/wire/reservation.rs,fold-persisted/src/history/reservation.rs}`, `spec/{history,writer}.allium`.
+- files: `rust/crates/{format-keys/src/log_record/wire/reservation.rs,fold-persisted/src/history/reservation.rs}`, `spec/{history,writer}.allium`.
 - obligation: Preserve durable turn, stock and replay laws after the journal leaves placement.
   Show that the same record and reservation checkpoint bytes reconstruct the original grant and that a restore dominates every pre-restore issued sequence.
   Establish that a reservation record or admission of either of its base families cannot select the placed path.

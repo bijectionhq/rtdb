@@ -6,7 +6,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::build_event_batch, metadata::MetadataBuilder, page_directory::PageDirectory};
 use rtdb_ipc::write_file;
 use rtdb_catalog::{PublishRecord, proto::publication};
-use rtdb_format::table_keys::TrieKey;
+use rtdb_format_keys::table_keys::TrieKey;
 use rtdb_storage_encoding::object::{PhysicalObjectName, published_object_key};
 use rtdb_fold_persisted::{PartitionState, PartitionValue};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};

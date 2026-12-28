@@ -4684,7 +4684,7 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_statement_and_leaves_
 #[tokio::test]
 async fn a_told_hold_of_a_dropped_database_with_a_lost_tail_stays_until_the_ruling() {
     use rtdb_erasure::DropOrder;
-    use rtdb_format::log_record::scope::FreezeAttempt;
+    use rtdb_format_keys::log_record::scope::FreezeAttempt;
     use rtdb_unit_store::lineage::{
         fork_fence::{ForkFence, HoldOpen}, unconfirmed_holds::UnconfirmedHolds, owed_erase::OwedErase, unread::{UnreadableProof, UnreadableRange},
     };

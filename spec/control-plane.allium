@@ -1437,6 +1437,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- Jobs, follower reads and peer cache use the member's local role groups.
 -- Customer workloads use separate per-member sandbox VPCs outside the trusted list and transit.
 -- Routed reachability gives no lifecycle or peer authority: the existing protocol checks still authenticate process, cell and pool where required.
+-- Account, PoolDomain and DomainMedia register keys have the owner segment `rtdb-identity-records`.
 -- On AWS the home control role creates each deployed pool's PoolDomain binding before the pool starts.
 -- PoolDomain names the storage domain, and the one DomainMedia of that domain names its object store and its two key stores.
 -- The first pool of a domain creates DomainMedia, and a later pool that names other media is not bound.

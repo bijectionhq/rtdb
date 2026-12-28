@@ -287,7 +287,7 @@ fn install(identity: &NodeIdentity, hooks: &Hooks) -> rtdb_value::error::Result<
 }
 
 async fn renew(identity: &NodeIdentity, port: &dyn IdentityPort, now: WallTime) -> rtdb_value::error::Result<()> {
-    let now = now.to_system_time().ok_or_else(|| crate::subject::invalid("The certificate renewal clock is outside its supported range"))?;
+    let now = now.to_system_time().ok_or_else(|| rtdb_identity_records::subject::invalid("The certificate renewal clock is outside its supported range"))?;
     let certificate = port.renew(identity.key()).await?;
     identity.install(certificate, now)
 }

@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use rtdb_format::vector_index_spec::{VECTOR_KIND, VectorSpec, cosine_components};
+use rtdb_format_keys::vector_index_spec::{VECTOR_KIND, VectorSpec, cosine_components};
 use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
 use rtdb_plan::{AccessClaim, ClaimShape, Expr, ParameterIndex};
 use rtdb_plan::index_read::{IndexAnswer, IndexPopulation, IndexReader, PartitionReadContext};

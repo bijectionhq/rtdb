@@ -11,6 +11,7 @@ verify = true
 
 [features]
 verus = [
+    "rtdb-identity-records/verus",
     "bijection-effects/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
@@ -22,6 +23,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-identity-records.workspace = true
 aws-smithy-types = "1"
 bijection-effects.workspace = true
 rtdb-domain.workspace = true

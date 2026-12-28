@@ -9,7 +9,7 @@ use crate::common::{claim, declarations, ordered_shape};
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_format::vector_index_spec::{Method, VECTOR_KIND, VectorSpec};
+use rtdb_format_keys::vector_index_spec::{Method, VECTOR_KIND, VectorSpec};
 use rtdb_schema_vocab::{SystemColumn, index_declaration::{IndexDeclaration, IndexSpec, KindId}};
 use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, Expr, ScalarId, SortExpr};
 use rtdb_plan::index_read::SideIndexPlugin;
@@ -175,7 +175,7 @@ mod tests {
         assert_eq!(validate("_valid_from", &[]).unwrap_err().code, crate::errors::vector::INVALID_COLUMNS);
         assert_eq!(
             validate("embedding", &["region".into()]).unwrap_err().code,
-            rtdb_format::errors::INVALID_VECTOR_PARTITION,
+            rtdb_format_keys::errors::INVALID_VECTOR_PARTITION,
         );
     }
 }

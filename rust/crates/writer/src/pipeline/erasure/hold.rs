@@ -17,7 +17,7 @@ use rtdb_log::{
 use rtdb_tx::{
     replay::{Committed, ReplayError},
 };
-use rtdb_format::log_record::scope::{FreezeAttempt};
+use rtdb_format_keys::log_record::scope::{FreezeAttempt};
 use rtdb_unit_store::{lineage, lineage::fork_fence, lineage::fork_fence::Closes, lineage::fork_fence::FenceInstance, lineage::fork_fence::ForkFence, lineage::fork_fence::FenceGate, lineage::fork_fence::FenceLease, lineage::fork_fence::FenceLeaseState, lineage::fork_fence::FenceMarks, lineage::fork_fence::RestoreParty, lineage::fork_fence::SlotRecord, birth_records::lineage_of};
 use rtdb_unit_store::{cache::BufferPool, unit_store::{LineageStore, UnitStore}};
 use rtdb_storage_encoding::{coord::WriterEpoch, key_id::KeyId};
@@ -37,7 +37,7 @@ use hold_w41_step::HeadState;
 #[derive(Clone)]
 pub struct FamilyCapture {
     frames: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
-    records: &'static dyn rtdb_format::log_record::RecordFacts,
+    records: &'static dyn rtdb_format_keys::log_record::RecordFacts,
     database: Uuid,
     store: Arc<UnitStore>,
     domain_objects: Arc<UnitStore>,

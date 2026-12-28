@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/text/src/score/weights.rs",
     "rust/crates/cell/src/lifecycle/key_holder.rs",
-    "rust/crates/identity/src/issuer_records/accounts.rs",
+    "rust/crates/identity-records/src/issuer_records/accounts.rs",
     "rust/crates/plan/src/statement.rs",
     "rust/crates/writer/src/exact_mirror.rs",
     "rust/crates/adapter-services/src/data/service/unary.rs"
@@ -27,14 +27,14 @@
     "proof::key_answer::may_bind": "rust/crates/cell/src/lifecycle/key_answer.rs",
     "proof::key_answer::inquiry": "rust/crates/cell/src/lifecycle/key_answer.rs",
     "proof::key_answer::key_answer": "rust/crates/cell/src/lifecycle/key_answer.rs",
-    "proof::accounts_step::within_limit": "rust/crates/identity/src/issuer_records/accounts_step.rs",
-    "proof::accounts_step::requested_size": "rust/crates/identity/src/issuer_records/accounts_step.rs",
-    "proof::accounts_step::page_limit": "rust/crates/identity/src/issuer_records/accounts_step.rs",
-    "proof::accounts_step::prefix_fits": "rust/crates/identity/src/issuer_records/accounts_step.rs",
-    "proof::accounts_step::has_prefix": "rust/crates/identity/src/issuer_records/accounts_step.rs",
-    "proof::accounts_step::suffix_start": "rust/crates/identity/src/issuer_records/accounts_step.rs",
-    "proof::accounts_step::member_account": "rust/crates/identity/src/issuer_records/accounts_step.rs",
-    "proof::accounts_step::listed": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+    "proof::accounts_step::within_limit": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
+    "proof::accounts_step::requested_size": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
+    "proof::accounts_step::page_limit": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
+    "proof::accounts_step::prefix_fits": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
+    "proof::accounts_step::has_prefix": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
+    "proof::accounts_step::suffix_start": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
+    "proof::accounts_step::member_account": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
+    "proof::accounts_step::listed": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
     "proof::statement_step::setting_width": "rust/crates/plan/src/statement_step.rs",
     "proof::control::parameter_bound": "rust/crates/plan/src/control_step.rs",
     "proof::statement_step::snapshot_width": "rust/crates/plan/src/statement_step.rs",
@@ -226,14 +226,14 @@
       "defect": "Rejects a full page.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
           "find": "    limit <= MAX_PAGE_SIZE\n",
           "replace": "    limit < MAX_PAGE_SIZE\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
           "function": "within_limit",
           "category": "postcondition not satisfied"
         }
@@ -243,14 +243,14 @@
       "defect": "Turns a default page into an empty one.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
           "find": "    if limit == 0 { DEFAULT_PAGE_SIZE } else { limit }\n",
           "replace": "    limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
           "function": "requested_size",
           "category": "postcondition not satisfied"
         }
@@ -260,14 +260,14 @@
       "defect": "Admits an oversized page.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
           "find": "    if within_limit(limit) { Some(requested_size(limit) as usize) } else { None }\n",
           "replace": "    Some(requested_size(limit) as usize)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
           "function": "page_limit",
           "category": "postcondition not satisfied"
         }
@@ -277,14 +277,14 @@
       "defect": "Rejects a prefix that occupies the entire key.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
           "find": "    prefix_len <= key_len\n",
           "replace": "    prefix_len < key_len\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
           "function": "prefix_fits",
           "category": "postcondition not satisfied"
         }
@@ -294,14 +294,14 @@
       "defect": "Accepts a key shorter than the register prefix.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
           "find": "    if !prefix_fits(key.len(), prefix.len()) { return false; }\n",
           "replace": "    if !prefix_fits(key.len(), prefix.len()) { return true; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
           "function": "has_prefix",
           "category": "postcondition not satisfied"
         }
@@ -311,14 +311,14 @@
       "defect": "Includes the register prefix in the account identifier.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
           "find": "    if has_prefix(key, prefix) { Some(prefix.len()) } else { None }\n",
           "replace": "    if has_prefix(key, prefix) { Some(0) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
           "function": "suffix_start",
           "category": "postcondition not satisfied"
         }
@@ -328,14 +328,14 @@
       "defect": "Lists only the home account.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
           "find": "    !home\n",
           "replace": "    home\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
           "function": "member_account",
           "category": "postcondition not satisfied"
         }
@@ -345,14 +345,14 @@
       "defect": "Exposes the home account in a member page.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
           "find": "    if member_account(home) { Some(account) } else { None }\n",
           "replace": "    Some(account)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/issuer_records/accounts_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
           "function": "listed",
           "category": "postcondition not satisfied"
         }

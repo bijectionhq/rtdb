@@ -20,10 +20,8 @@ use rtdb_value::error::{Anomaly, Result};
 use rustls::pki_types::{CertificateDer, CertificateSigningRequestDer};
 use time::OffsetDateTime;
 
-use crate::{
-    Certificate, Certified, ClientDomain, IdentityPort, NodeKey, NodeSubject, SubjectCodec, Trust, Usage,
-    issuance::{CertificateAuthority, IssuableSubject},
-};
+use crate::{Certificate, IdentityPort, NodeKey, Trust, Usage, issuance::{CertificateAuthority, IssuableSubject}};
+use rtdb_identity_records::{Certified, ClientDomain, NodeSubject, SubjectCodec};
 use rtdb_domain::names::DomainName;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -163,8 +161,8 @@ impl LocalAuthority {
     }
 
     pub fn operator(&self, entropy: &dyn bijection_effects::Entropy, subject: crate::OperatorSubject) -> Result<crate::OperatorIdentity> {
-        let now = self.wall.now().to_system_time().ok_or_else(|| crate::subject::invalid("Invalid CA clock"))?;
-        let expiry = now.checked_add(self.lifetime).ok_or_else(|| crate::subject::invalid("Invalid operator lifetime"))?;
+        let now = self.wall.now().to_system_time().ok_or_else(|| rtdb_identity_records::subject::invalid("Invalid CA clock"))?;
+        let expiry = now.checked_add(self.lifetime).ok_or_else(|| rtdb_identity_records::subject::invalid("Invalid operator lifetime"))?;
         let key = NodeKey::generate(entropy)?;
         let certificate = self.sign(&key.csr()?, &IssuableSubject::operator(subject), expiry)?;
         let identity = crate::OperatorIdentity::new(key, certificate, self.trust(), now)?;
@@ -188,7 +186,7 @@ impl LocalAuthority {
         let request =
             CertificateSigningRequestParams::from_der(&CertificateSigningRequestDer::from(csr))
                 .map_err(|_| {
-                    Anomaly::from_code(crate::errors::INVALID_CERTIFICATE, "The CSR is malformed or not signed by its key")
+                    Anomaly::from_code(rtdb_identity_records::errors::INVALID_CERTIFICATE, "The CSR is malformed or not signed by its key")
                 })?;
         let mut params = CertificateParams::default();
         params.distinguished_name = DistinguishedName::new();
@@ -210,7 +208,7 @@ impl LocalAuthority {
         params.extended_key_usages = extended_key_usages(holder);
         params.use_authority_key_identifier_extension = true;
         let now = self.wall.now().to_system_time()
-            .ok_or_else(|| crate::subject::invalid("The local CA clock is outside its supported range"))?;
+            .ok_or_else(|| rtdb_identity_records::subject::invalid("The local CA clock is outside its supported range"))?;
         params.not_before = OffsetDateTime::from(now);
         params.not_after = OffsetDateTime::from(not_after);
         params.serial_number = Some(SerialNumber::from(
@@ -249,7 +247,7 @@ impl LocalIdentityPort {
             .now()
             .checked_add(self.authority.lifetime)
             .and_then(bijection_effects::WallTime::to_system_time)
-            .ok_or_else(|| crate::subject::invalid("The local certificate expiry is outside the clock range"))?;
+            .ok_or_else(|| rtdb_identity_records::subject::invalid("The local certificate expiry is outside the clock range"))?;
         self.authority.sign(&key.csr()?, &IssuableSubject::task(self.subject.clone())?, not_after)
     }
 }
@@ -306,7 +304,8 @@ mod tests {
     };
 
     use super::LocalAuthority;
-    use crate::{ClientDomain, IdentityPort, NodeIdentity, NodeSubject, PoolAddress, Policy, Renewal, UrnSubjectCodec};
+    use crate::{IdentityPort, NodeIdentity, Policy, Renewal, UrnSubjectCodec};
+    use rtdb_identity_records::{ClientDomain, NodeSubject, PoolAddress};
 
     fn subject(pool: PoolAddress) -> NodeSubject {
         NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), pool)
@@ -340,13 +339,13 @@ mod tests {
         let follower = NodeSubject::follower(member.node, pool).unwrap();
         let now = std::time::SystemTime::now();
         let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(follower.clone()), authority.trust(), now).await.unwrap();
-        assert_eq!(identity.role(), crate::PoolRole::Follower);
+        assert_eq!(identity.role(), rtdb_identity_records::PoolRole::Follower);
         assert_eq!(identity.certified().subject(), follower.clone().with_domain(
             rtdb_domain::names::DomainName::try_from("local".to_owned()).unwrap(),
         ).unwrap(), "the authority binds a pool that states no domain");
         let renewed = authority.caller(follower).renew(identity.key()).await.unwrap();
         identity.install(renewed, now).unwrap();
-        assert_eq!(identity.role(), crate::PoolRole::Follower);
+        assert_eq!(identity.role(), rtdb_identity_records::PoolRole::Follower);
         let as_member = authority.caller(member).renew(identity.key()).await.unwrap();
         assert!(identity.install(as_member, now).is_err(), "a renewal never changes a follower into a member");
         assert_eq!(identity.member(), None);

@@ -25,7 +25,7 @@ use rtdb_cell_registers::records::{ControlRecords, MemberRole};
 use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_cell::peer::served_claims::ServedByPool;
 use rtdb_cell::peer::node::{AdapterIngress, FollowerHandler, FollowerRelays, PoolNodes};
-use rtdb_identity::Certified;
+use rtdb_identity_records::Certified;
 use rtdb_store::register::{Cell, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -375,7 +375,7 @@ mod tests {
             node.clone(),
             "z1".into(),
             MemberRole::Follower { addr: "[fd00::7]:3001".into(), cache: None, schemas: Default::default(), draining: false },
-            rtdb_identity::PoolRole::Follower,
+            rtdb_identity_records::PoolRole::Follower,
             MembershipConfig::new(Duration::from_secs(15), MEMBER_DISPLACED_PARK).unwrap(),
             records.clone(),
             Arc::new(StatelessDrain),

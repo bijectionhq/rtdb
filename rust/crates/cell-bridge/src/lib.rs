@@ -10,5 +10,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod family_founder;
+#[cfg(feature = "writer")]
 pub mod standing_admission;
+#[cfg(feature = "writer")]
 pub mod writer_ports;

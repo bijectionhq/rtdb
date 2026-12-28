@@ -681,7 +681,7 @@ use std::sync::Mutex;
         let job = DerivedJob {
             table: TableRef::new("public", "docs"),
             trie: "l01-rc-b00".parse().unwrap(),
-            owner_view: rtdb_format::derived::OwnerView::Stored,
+            owner_view: rtdb_format_keys::derived::OwnerView::Stored,
         };
         let mut request = JobRequest::derived([1; 16], JobRoot::covering(9, 9, [2; 32], Timestamp::MIN, 1), LedgerMark::empty(), &job);
         assert!(request.job.names_derived(&job));
@@ -893,7 +893,7 @@ use std::sync::Mutex;
     #[tokio::test]
     async fn a_cold_offload_request_and_reply_round_trip_over_the_job_connection() {
         use rtdb_catalog::{ColdManifest, ColdRunEntry, proto::publication};
-        use rtdb_format::table_keys::TrieKey;
+        use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_storage_encoding::{coord::{Lsn, Version}, object::PhysicalObjectName};
         use rtdb_value::calendar::CivilDate;
 

@@ -24,10 +24,8 @@ use zeroize::Zeroizing;
 
 use rtdb_domain::names::NodeId;
 
-use crate::{
-    Certificate, Certified, IdentityPort, NodeKey, PoolAddress, Trust, Usage,
-    names_step::{self, Admits}, peer_step::{self, Replacement}, subject::invalid,
-};
+use crate::{Certificate, IdentityPort, NodeKey, Trust, Usage, peer_step::{self, Replacement}};
+use rtdb_identity_records::{Certified, PoolAddress, names_step::{self, Admits}, subject::invalid};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod node_step;
@@ -185,14 +183,14 @@ impl NodeIdentity {
     }
 
     /// What this process is to its pool, as its certificate states it.
-    pub fn role(&self) -> crate::PoolRole {
+    pub fn role(&self) -> rtdb_identity_records::PoolRole {
         self.inner.current.read().certified.role
     }
 
     /// This process's right to write its pool's databases, which its certificate gives it only as a data pool's member. A renewal
     /// keeps the certificate's names ([`Self::install`]), so the right holds for the life of the process.
     pub fn member(&self) -> Option<MemberCertificate> {
-        crate::pool_role::may_write(self.role()).then(|| MemberCertificate(self.key_digest()))
+        rtdb_identity_records::pool_role::may_write(self.role()).then(|| MemberCertificate(self.key_digest()))
     }
 
     pub fn not_before(&self) -> SystemTime {
@@ -265,7 +263,7 @@ impl NodeIdentity {
 
     /// The listener a node presents to its clients: this identity, following its renewals, so the certificate a
     /// client sees is the one the node holds by its tenure, and a data pool's certificate names the pool's client
-    /// hostname ([`crate::ClientDomain`]). Client authentication is optional and possession-only: a client proves the
+    /// hostname ([`rtdb_identity_records::ClientDomain`]). Client authentication is optional and possession-only: a client proves the
     /// key its capability chain is admitted against, and no certificate authority vouches for clients (Pass M §3.1).
     /// Sessions never resume, so every connection proves its key afresh.
     pub fn client_listener_config(&self) -> Result<ServerConfig> {
@@ -395,7 +393,8 @@ mod policy_tests {
 
     #[tokio::test]
     async fn server_only_identity_config_disables_server_sessions() {
-        use crate::{NodeSubject, UrnSubjectCodec, local::LocalAuthority};
+        use crate::{UrnSubjectCodec, local::LocalAuthority};
+        use rtdb_identity_records::NodeSubject;
         use std::time::Duration;
 
         let wall = rtdb_effects::manual::FixedWall::at_micros(2_000_000_000_000_000);
@@ -418,7 +417,7 @@ mod policy_tests {
         let other_cell = PoolAddress::new("other", "data").unwrap();
         let make_peer = |scope| Certified {
             placement: None,
-            scope, key: [0; 32], node: NodeId::new(uuid::Uuid::from_u128(1)).unwrap(), role: crate::PoolRole::Member,
+            scope, key: [0; 32], node: NodeId::new(uuid::Uuid::from_u128(1)).unwrap(), role: rtdb_identity_records::PoolRole::Member,
             not_after: SystemTime::UNIX_EPOCH,
         };
         let cell = PeerPolicy::Cell(pool.cell.clone());

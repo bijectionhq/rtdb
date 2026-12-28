@@ -234,7 +234,8 @@ async fn fixture() -> Fixture {
 
 /// This Cell's Control member identity, which signs the re-established founder entry.
 async fn partner_control() -> rtdb_identity::NodeIdentity {
-    use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
+    use rtdb_identity::{NodeIdentity, UrnSubjectCodec, local::LocalAuthority};
+    use rtdb_identity_records::{NodeSubject, PoolAddress};
     let wall = rtdb_effects::system::wall();
     let ca = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), wall.clone(), std::time::Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
     let subject = NodeSubject::member(

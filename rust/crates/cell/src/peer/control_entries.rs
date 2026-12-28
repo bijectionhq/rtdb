@@ -15,7 +15,7 @@ use bijection_effects::{Monotonic, WallClock};
 use rtdb_cell_membership::membership::Membership;
 use rtdb_cell_registers::{records::ControlRecords, timing::wall_millis};
 use rtdb_effects::HeldSince;
-use rtdb_identity::Certified;
+use rtdb_identity_records::Certified;
 use rtdb_store::register::{Cell, Millis, NodeId};
 use rtdb_value::error::{Anomaly, Result};
 

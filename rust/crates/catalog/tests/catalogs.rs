@@ -2,7 +2,7 @@ use rtdb_value::ordered::StructFields;
 use std::collections::BTreeMap;
 
 use rtdb_format::catalog::entry::TableEntry;
-use rtdb_format::table_keys::TableSlug;
+use rtdb_format_keys::table_keys::TableSlug;
 use rtdb_catalog::{CatalogTrie, TrieCatalog};
 use rtdb_catalog::{TableCatalog, TableMeta};
 use rtdb_schema_vocab::relation_types::merge_column_types;

@@ -2,7 +2,7 @@
 
 // The mounted sources name the crates that own the filter, the bits of a word and the comparison of digests.
 extern crate self as rtdb_storage_encoding;
-extern crate self as rtdb_format;
+extern crate self as rtdb_format_keys;
 extern crate self as rtdb_unit_store;
 extern crate self as rtdb_value;
 
@@ -15,15 +15,11 @@ pub mod field;
 #[path = "../../../rust/crates/scalar/src/packed_bits.rs"]
 pub mod packed_bits;
 
-#[path = "../../../rust/crates/format/src/trie/filter_frame.rs"]
+#[path = "../../../rust/crates/format-keys/src/trie/filter_frame.rs"]
 pub mod filter_frame;
 
-#[path = "../../../rust/crates/format/src/trie/filter_step.rs"]
+#[path = "../../../rust/crates/format-keys/src/trie/filter_step.rs"]
 pub mod filter_step;
-
-pub mod timeseries {
-    pub use crate::packed_bits::PackedBits;
-}
 
 pub mod trie {
     pub use crate::filter_frame::bits_for;

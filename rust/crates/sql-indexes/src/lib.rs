@@ -12,5 +12,7 @@ mod errors;
 
 pub mod ordered;
 pub mod search;
+#[cfg(feature = "eval")]
 pub mod spatial;
+#[cfg(feature = "eval")]
 pub mod vector;

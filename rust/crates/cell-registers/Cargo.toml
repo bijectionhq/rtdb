@@ -11,8 +11,9 @@ publish.workspace = true
 verify = true
 
 [features]
-test-fixtures = ["rtdb-store/test-support"]
-verus = ["logkeeper-proto/verus", "logkeeper-law/verus",
+founder = ["dep:prost", "dep:prost-build", "dep:protoc-bin-vendored", "dep:rtdb-identity", "dep:rustls-pki-types"]
+test-fixtures = ["founder", "rtdb-store/test-support"]
+verus = ["rtdb-identity-records/verus", "logkeeper-proto/verus", "logkeeper-law/verus",
     "rtdb-cell-records/verus",
     "logkeeper-contract/verus",
     "bijection-effects/verus",
@@ -31,6 +32,7 @@ verus = ["logkeeper-proto/verus", "logkeeper-law/verus",
 ]
 
 [dependencies]
+rtdb-identity-records.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-law.workspace = true
 rtdb-register-schema.workspace = true
@@ -42,7 +44,7 @@ bytes.workspace = true
 futures.workspace = true
 logkeeper-contract.workspace = true
 parking_lot.workspace = true
-prost.workspace = true
+prost = { workspace = true, optional = true }
 rtdb-blob.workspace = true
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true
@@ -50,7 +52,7 @@ rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-frame-evidence.workspace = true
 rtdb-head-look.workspace = true
 rtdb-history.workspace = true
-rtdb-identity.workspace = true
+rtdb-identity = { workspace = true, optional = true }
 rtdb-log.workspace = true
 rtdb-recovery-proof.workspace = true
 rtdb-pool-feed.workspace = true
@@ -66,13 +68,14 @@ tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
-rustls-pki-types = "1"
+rustls-pki-types = { version = "1", optional = true }
 
 [build-dependencies]
-prost-build.workspace = true
-protoc-bin-vendored.workspace = true
+prost-build = { workspace = true, optional = true }
+protoc-bin-vendored = { workspace = true, optional = true }
 
 [dev-dependencies]
+rtdb-cell-registers = { path = ".", features = ["founder"] }
 rtdb-store = { workspace = true, features = ["test-support"] }
 rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }

@@ -12,6 +12,7 @@ verify = true
 
 [features]
 verus = [
+    "rtdb-format-keys/verus",
     "rtdb-budget/verus",
     "rtdb-catalog/verus",
     "rtdb-domain/verus",
@@ -27,6 +28,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-format-keys.workspace = true
 arrow-array.workspace = true
 bytes.workspace = true
 futures.workspace = true

@@ -10,9 +10,9 @@ pub mod float_bits;
 pub mod scalar_order;
 #[path = "../../../rust/crates/scalar/src/decimal_order.rs"]
 pub mod decimal_order;
-#[path = "../../../rust/crates/format/src/ordered_index_key/family.rs"]
+#[path = "../../../rust/crates/format-keys/src/ordered_index_key/family.rs"]
 mod family;
-#[path = "../../../rust/crates/format/src/ordered_index_key_step.rs"]
+#[path = "../../../rust/crates/format-keys/src/ordered_index_key_step.rs"]
 mod ordered_index_key_step;
 #[path = "../../../rust/crates/query-operators/src/scalar_key_step.rs"]
 mod scalar_key_step;

@@ -60,7 +60,7 @@ fn stage_keyed_put(
     let system_from = buffer.tx_key().system_time;
     for row in 0..batch.num_rows() {
         let mut cells = keyed_cells(documents.as_ref(), row)?;
-        let id = rtdb_format::ordered_index_key::primary_key(buffer.primary_key(table), &cells)?;
+        let id = rtdb_format_keys::ordered_index_key::primary_key(buffer.primary_key(table), &cells)?;
         if mutation_encoding_w50_step::refuse_id(previous.is_some(), cells.contains_key("_id")) {
             return Err(Anomaly::invalid_entity_id("INSERT cannot supply a derived primary key"));
         }

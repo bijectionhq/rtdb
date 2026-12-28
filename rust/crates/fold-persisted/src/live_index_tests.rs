@@ -2,7 +2,7 @@ use rtdb_value::ordered::StructFields;
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::table_keys::TrieKey;
+use rtdb_format_keys::table_keys::TrieKey;
 use rtdb_catalog::{CatalogTrie, TableCatalog};
 use crate::{PartitionState, PartitionValue};
 use rtdb_format::event::StoredOperation;

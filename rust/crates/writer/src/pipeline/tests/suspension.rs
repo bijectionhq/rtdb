@@ -126,7 +126,7 @@ fn a_scoped_read_uses_held_admission_without_register_reads_and_skips_the_head_u
         let suspensions = cell.marks.suspension_reads.load(Relaxed);
 
         let writer_epoch = writer.authority().unwrap();
-        writer.writes().append_control(writer_epoch, rtdb_format::log_record::ContinuingRecord::Beacon).await.unwrap();
+        writer.writes().append_control(writer_epoch, rtdb_format_keys::log_record::ContinuingRecord::Beacon).await.unwrap();
         let before = heads.load(Relaxed);
         writer.require_scope(epoch.0).await.unwrap();
         writer.require_scope(epoch.0).await.unwrap();
@@ -239,7 +239,7 @@ async fn a_suspended_writer_advances_its_automatic_floor_while_refusing_writes()
 
 #[tokio::test]
 async fn a_record_that_a_suspension_refuses_gives_its_position_back() {
-    use rtdb_format::log_record::{ContinuingRecord, reservation::{ReservationEvent, ReservationRecord}};
+    use rtdb_format_keys::log_record::{ContinuingRecord, reservation::{ReservationEvent, ReservationRecord}};
 
     let cell = Cell::new();
     let (mut writer, fence) = suspended_writer(&cell).await;

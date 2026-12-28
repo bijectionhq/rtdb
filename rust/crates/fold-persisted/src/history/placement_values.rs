@@ -1,6 +1,6 @@
 //! Ownership coordinates exchanged across the head decision and erasure ports.
 
-use rtdb_format::log_record::scope::PlaceRange;
+use rtdb_format_keys::log_record::scope::PlaceRange;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod intervals;

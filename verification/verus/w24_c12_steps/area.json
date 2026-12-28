@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for pool bindings, recent frames, key homes, deadline reads, transaction scans and grant edits.",
   "caller_sources": [
-    "rust/crates/identity/src/issuer_records/pool_domain.rs",
+    "rust/crates/identity-records/src/issuer_records/pool_domain.rs",
     "rust/crates/writer/src/pipeline/recent_frames.rs",
     "rust/crates/deploy/src/providers/key_home.rs",
     "rust/crates/resolve/src/resolver/transaction_reads.rs"
@@ -14,16 +14,16 @@
     "silent"
   ],
   "required_functions": {
-    "proof::pool_domain_step::media_family": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
-    "proof::pool_domain_step::media_suffix": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
-    "proof::pool_domain_step::media_format": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
-    "proof::pool_domain_step::pool_family": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
-    "proof::pool_domain_step::pool_suffix": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
-    "proof::pool_domain_step::pool_format": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
-    "proof::pool_domain_step::memory_objects": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
-    "proof::pool_domain_step::memory_keys": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
-    "proof::pool_domain_step::memory_log_registers": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
-    "proof::pool_domain_step::memory_log_keys": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+    "proof::pool_domain_step::media_family": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
+    "proof::pool_domain_step::media_suffix": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
+    "proof::pool_domain_step::media_format": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
+    "proof::pool_domain_step::pool_family": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
+    "proof::pool_domain_step::pool_suffix": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
+    "proof::pool_domain_step::pool_format": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
+    "proof::pool_domain_step::memory_objects": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
+    "proof::pool_domain_step::memory_keys": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
+    "proof::pool_domain_step::memory_log_registers": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
+    "proof::pool_domain_step::memory_log_keys": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
     "proof::recent_frames_step::offset": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
     "proof::recent_frames_step::inclusive_count": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
     "proof::recent_frames_step::slice_end": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
@@ -61,14 +61,14 @@
       "defect": "Routes the media register into the other namespace.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
           "find": "    \"domain-media\"\n",
           "replace": "    \"pool-domain\"\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
           "function": "media_family",
           "category": "postcondition not satisfied"
         }
@@ -78,14 +78,14 @@
       "defect": "Reads the other record's suffix for media.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
           "find": "    \"names\"\n",
           "replace": "    \"domain\"\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
           "function": "media_suffix",
           "category": "postcondition not satisfied"
         }
@@ -95,14 +95,14 @@
       "defect": "Uses the other envelope version for media.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
           "find": "    2\n",
           "replace": "    3\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
           "function": "media_format",
           "category": "postcondition not satisfied"
         }
@@ -112,14 +112,14 @@
       "defect": "Routes the pool register into the other namespace.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
           "find": "    \"pool-domain\"\n",
           "replace": "    \"domain-media\"\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
           "function": "pool_family",
           "category": "postcondition not satisfied"
         }
@@ -129,14 +129,14 @@
       "defect": "Reads the other record's suffix for pool.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
           "find": "    \"domain\"\n",
           "replace": "    \"names\"\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
           "function": "pool_suffix",
           "category": "postcondition not satisfied"
         }
@@ -146,14 +146,14 @@
       "defect": "Uses the other envelope version for pool.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
           "find": "    3\n",
           "replace": "    1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
           "function": "pool_format",
           "category": "postcondition not satisfied"
         }
@@ -163,14 +163,14 @@
       "defect": "Opens objects under a key name.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
           "find": "    \"memory:objects\"\n",
           "replace": "    \"memory:primary\"\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
           "function": "memory_objects",
           "category": "postcondition not satisfied"
         }
@@ -180,14 +180,14 @@
       "defect": "Reverses primary and replica names.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
           "find": "    if replica { \"memory:secondary\" } else { \"memory:primary\" }\n",
           "replace": "    if !replica { \"memory:secondary\" } else { \"memory:primary\" }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
           "function": "memory_keys",
           "category": "postcondition not satisfied"
         }
@@ -197,14 +197,14 @@
       "defect": "Names RTDB's own objects as the log's registers.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
           "find": "    \"memory:logkeeper\"\n",
           "replace": "    \"memory:objects\"\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
           "function": "memory_log_registers",
           "category": "postcondition not satisfied"
         }
@@ -214,14 +214,14 @@
       "defect": "Reverses the log's primary and replica names.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
           "find": "    if replica { \"memory:log-secondary\" } else { \"memory:log-primary\" }\n",
           "replace": "    if !replica { \"memory:log-secondary\" } else { \"memory:log-primary\" }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
           "function": "memory_log_keys",
           "category": "postcondition not satisfied"
         }

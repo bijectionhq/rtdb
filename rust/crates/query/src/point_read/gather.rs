@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use futures::{StreamExt, TryStreamExt};
 use rtdb_fold_core::temporal::ResolvedRow;
 use rtdb_fold_persisted::{live::IndexBatch, snapshot::Snapshot};
-use rtdb_format::table_keys::TrieKey;
+use rtdb_format_keys::table_keys::TrieKey;
 use rtdb_plan::Scan;
 use rtdb_query_scan::{PointPages, PointRowRead, RowVisibility, ScanCounts, ScanObservation, gather_with_funded_columns};
 use rtdb_unit_store::cache::BufferPool;

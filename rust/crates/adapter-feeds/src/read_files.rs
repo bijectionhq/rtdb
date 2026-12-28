@@ -15,7 +15,7 @@ use {
     rtdb_domain::scope::{ScopeFilter}, rtdb_storage_encoding::{id::Iid, coord::Cut as Basis}, rtdb_value::{id::TableRef, error::Result, timestamp::Timestamp},
     rtdb_budget::memory::MemoryBudget,
     rtdb_storage_encoding::coord::TimedCut as Cut,
-    rtdb_format::table_keys::TableSlug,
+    rtdb_format_keys::table_keys::TableSlug,
 };
 use tokio_util::sync::CancellationToken;
 

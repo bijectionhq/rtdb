@@ -26,7 +26,6 @@ pub mod batch;
 pub mod event;
 pub mod event_file;
 pub mod fsst;
-pub mod derived;
 pub mod entity_history;
 pub mod held;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -35,19 +34,13 @@ pub mod hll;
 pub mod ipc;
 #[cfg(feature = "parquet")]
 pub mod parquet;
-pub mod table_keys;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod table_keys_step;
 pub use event_file::EventFile;
-pub use table_keys::DataFormat;
+pub mod artefact;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod magic;
 pub use magic::detect_format;
 pub mod metadata;
-pub mod ordered_index_key;
-pub mod spatial_index_spec;
-pub mod vector_index_spec;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod list_ends;
@@ -86,17 +79,6 @@ pub mod zone_map;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod zone_skip;
 mod statistics;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod dated_file;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod trie_place;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod key_number;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod table_name;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod key_bound;
@@ -121,7 +103,6 @@ pub mod generated {
 pub use iid_block::{SelectionWalk, intersects as intersects_iids, intervals_meet, selection_meets};
 pub use iid_bounds::{IID_PREFIX_BYTES, IidPrefixRange, branch_ends};
 pub use iid_prefix::matching_iid_rows;
-pub mod log_record;
 
 pub mod trie;
 

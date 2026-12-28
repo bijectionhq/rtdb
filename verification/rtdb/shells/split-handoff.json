@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/format/src/log_record.rs"
+        "rust/crates/format-keys/src/log_record.rs"
       ],
       "require": {
         "Adopted never masks because structural records expose no shares": "pub fn transactions\\(&self\\) -> &\\[TransactionPayload\\] \\{[\\s\\S]*?Self::None \\| Self::Structural \\{ \\.\\. \\} => &\\[\\],"

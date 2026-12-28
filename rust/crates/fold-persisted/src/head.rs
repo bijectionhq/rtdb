@@ -1141,7 +1141,7 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_format::event::{StoredEvent, StoredOperation};
     use rtdb_catalog::{PublishRecord, proto::publication};
-    use rtdb_format::table_keys::TrieKey;
+    use rtdb_format_keys::table_keys::TrieKey;
     use {
         rtdb_storage_encoding::coord::Version,
         rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value},
@@ -1620,7 +1620,7 @@ mod tests {
         let [trie] = resident.snapshot().trie_entries(&docs()).unwrap()[..] else { panic!("one resident file") };
         let metadata = &trie.metadata_file;
         assert!(metadata.view.is_none());
-        assert_eq!(trie.owner_view(), rtdb_format::derived::OwnerView::Patched { metadata_key: metadata.key.to_string() });
+        assert_eq!(trie.owner_view(), rtdb_format_keys::derived::OwnerView::Patched { metadata_key: metadata.key.to_string() });
     }
 
     /// The fold keeps a descriptor without the length of its data, and only the view asks for it. Before, a head that follows

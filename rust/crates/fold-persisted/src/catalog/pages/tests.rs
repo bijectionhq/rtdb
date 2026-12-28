@@ -66,7 +66,7 @@ fn l0(seq: u64) -> publication::File {
         metadata: Some(publication::PhysicalObject { sealed: None,
             name: Some(metadata.name.into()), sha256: Some(metadata.digest.to_vec()), length: Some(32), version: None,
         }),
-        trie_key: Some(rtdb_format::table_keys::TrieKey::l0(rtdb_storage_encoding::coord::Version(seq)).unwrap().to_string()),
+        trie_key: Some(rtdb_format_keys::table_keys::TrieKey::l0(rtdb_storage_encoding::coord::Version(seq)).unwrap().to_string()),
         ..Default::default()
     }
 }
@@ -1068,7 +1068,7 @@ struct NeverReadsSketches;
 #[async_trait::async_trait]
 impl OutputSketches for NeverReadsSketches {
     async fn read(
-        &self, _: &UnitStore, _: &Arc<MemoryBudget>, _: &rtdb_format::table_keys::TableSlug, _: &publication::File,
+        &self, _: &UnitStore, _: &Arc<MemoryBudget>, _: &rtdb_format_keys::table_keys::TableSlug, _: &publication::File,
     ) -> Result<Option<BTreeMap<String, Vec<u8>>>> {
         panic!("removing a file cannot read output sketches")
     }
@@ -2112,7 +2112,7 @@ async fn fold_metadata_and_sigma_cat_are_restored_by_install() {
 #[test]
 fn a_never_placed_dedicated_turn_checkpoint_reopens_and_refuses_the_retired_format() {
     use crate::history::ReservationSnapshot;
-    use rtdb_format::log_record::reservation::{ReservationEvent, ReservationRecord};
+    use rtdb_format_keys::log_record::reservation::{ReservationEvent, ReservationRecord};
     use rtdb_history::{Entry, Section};
     use rtdb_storage_encoding::schema::SchemaId;
 

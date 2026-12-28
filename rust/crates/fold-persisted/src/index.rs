@@ -229,7 +229,7 @@ pub struct SectionCoverage {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SectionBuildFailure {
-    pub trie: rtdb_format::table_keys::TrieKey,
+    pub trie: rtdb_format_keys::table_keys::TrieKey,
     pub code: Arc<str>,
     /// The row that no build takes. Without it the failure can pass, and the section waits.
     pub row: Option<Iid>,

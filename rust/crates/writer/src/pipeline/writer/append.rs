@@ -1346,15 +1346,15 @@ mod tests {
         }
 
         async fn open(
-            &self, _: Lsn, _: &FrameOpening, _: &[u8; 32], _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts, _: OpeningPurpose,
+            &self, _: Lsn, _: &FrameOpening, _: &[u8; 32], _: &[u8], _: &dyn rtdb_format_keys::log_record::RecordFacts, _: OpeningPurpose,
         ) -> Result<Option<Bytes>> { unreachable!() }
 
         async fn open_restore_opening(
-            &self, _: Lsn, _: &FrameOpening, _: &[u8; 32], _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts,
+            &self, _: Lsn, _: &FrameOpening, _: &[u8; 32], _: &[u8], _: &dyn rtdb_format_keys::log_record::RecordFacts,
         ) -> Result<Option<RestoredRecordOpening>> { unreachable!() }
 
         async fn puncture(
-            &self, _: rtdb_log::ReleasedRecord, _: &FrameOpening, _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts,
+            &self, _: rtdb_log::ReleasedRecord, _: &FrameOpening, _: &[u8], _: &dyn rtdb_format_keys::log_record::RecordFacts,
         ) -> Result<()> { unreachable!() }
 
         async fn fault(&self, _: &rtdb_log::physical::SegmentRef, _: Lsn, _: rtdb_log::physical::BatchSeal) { unreachable!() }

@@ -2,7 +2,8 @@
 
 use std::sync::Arc;
 use bijection_effects::Monotonic;
-use rtdb_identity::{Certified, PoolAddress, PoolRole, network_caps::CellChannel};
+use rtdb_identity::network_caps::CellChannel;
+use rtdb_identity_records::{Certified, PoolAddress, PoolRole};
 use rtdb_net::NetStream;
 use rtdb_store::register::Db;
 use rtdb_storage_encoding::coord::{DatabaseId, Version};

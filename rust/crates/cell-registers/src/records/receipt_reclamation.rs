@@ -290,7 +290,7 @@ fn receipt_page(tally: Tally, next_cursor: Option<String>, more: bool, fenced: b
 fn listed_pool(key: &str, prefix: &RegisterPrefix) -> Option<Pool> {
     key.strip_prefix(prefix.as_str())
         .filter(|name| reclamation_step::names_pool(
-            name.is_empty(), name.contains('/'), *name == rtdb_identity::CONTROL_POOL,
+            name.is_empty(), name.contains('/'), *name == rtdb_identity_records::CONTROL_POOL,
         ))
         .map(Pool::new)
 }

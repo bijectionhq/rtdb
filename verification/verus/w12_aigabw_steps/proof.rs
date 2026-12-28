@@ -6,7 +6,7 @@ pub mod recovery_certificate_step;
 #[path = "../../../rust/crates/auth/src/oidc/oidc_step.rs"]
 pub mod oidc_step;
 
-#[path = "../../../rust/crates/identity/src/subject_step.rs"]
+#[path = "../../../rust/crates/identity-records/src/subject_step.rs"]
 pub mod subject_step;
 
 #[path = "../../../rust/crates/geometry/src/topology/relation_step.rs"]

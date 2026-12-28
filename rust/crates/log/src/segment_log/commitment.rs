@@ -45,24 +45,24 @@ pub trait RecordProtection: Send + Sync {
     fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates> { header.coordinates() }
 
     fn validate_retained_operation(
-        &self, _: &rtdb_format::log_record::Record, _: &FrameHeader, _: Lsn,
+        &self, _: &rtdb_format_keys::log_record::Record, _: &FrameHeader, _: Lsn,
     ) -> Result<()> {
-        Err(rtdb_format::log_record::extension_unsupported())
+        Err(rtdb_format_keys::log_record::extension_unsupported())
     }
 
     async fn seal(
         &self, at: Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)>;
 
-    async fn open(&self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8], facts: &dyn rtdb_format::log_record::RecordFacts, purpose: OpeningPurpose) -> Result<Option<Bytes>>;
+    async fn open(&self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8], facts: &dyn rtdb_format_keys::log_record::RecordFacts, purpose: OpeningPurpose) -> Result<Option<Bytes>>;
 
     /// Recovers the keyless `RestoredRecordOpening` of a committed `Record::Restored` frame using its record key.
     async fn open_restore_opening(
-        &self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8], facts: &dyn rtdb_format::log_record::RecordFacts,
+        &self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8], facts: &dyn rtdb_format_keys::log_record::RecordFacts,
     ) -> Result<Option<RestoredRecordOpening>>;
 
     /// Erases the frame that `released` lets go, whose keyring unit `opening` names (SHARD-v1 §11 F3).
-    async fn puncture(&self, released: crate::ReleasedRecord, opening: &FrameOpening, sealed: &[u8], facts: &dyn rtdb_format::log_record::RecordFacts) -> Result<()>;
+    async fn puncture(&self, released: crate::ReleasedRecord, opening: &FrameOpening, sealed: &[u8], facts: &dyn rtdb_format_keys::log_record::RecordFacts) -> Result<()>;
 
     async fn fault(&self, segment: &SegmentRef, at: Lsn, seal: BatchSeal);
 

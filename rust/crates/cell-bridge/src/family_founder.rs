@@ -1,18 +1,27 @@
 //! The founder authority of a family member, whose birth record alone names its founder.
 
+#[cfg(feature = "founder")]
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_unit_store::birth_records;
-use rtdb_store::register::{Cell, Db};
+use rtdb_store::register::Db;
+#[cfg(feature = "founder")]
+use rtdb_store::register::Cell;
+#[cfg(feature = "founder")]
 use rtdb_cell_registers::founder_declaration::FounderAuthority;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::Result;
 
+/// Resolves the founder from the member's immutable birth record, including inherited families.
+pub async fn member_founder(domain: &UnitStore, member: Db) -> Result<Db> {
+    birth_records::lineage_of(domain, member.0).await.map(Db)
+}
+
+#[cfg(feature = "founder")]
 /// Reads the current declaration of the founder named by a member's immutable birth record.
 pub async fn member_founder_authority(
     records: &ControlRecords, cell: &Cell, domain: &UnitStore, member: Db,
 ) -> Result<FounderAuthority> {
-    let founder = birth_records::lineage_of(domain, member.0).await?;
-    records.founder_authority(cell, Db(founder)).await
+    records.founder_authority(cell, member_founder(domain, member).await?).await
 }
 
 #[cfg(test)]
@@ -24,7 +33,8 @@ mod tests {
     use rtdb_cell_registers::{records::FounderRaise, standing::ReceiptKey};
     use rtdb_domain::names::NodeId;
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
-    use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, SubjectCodec, UrnSubjectCodec, local::LocalAuthority};
+    use rtdb_identity::{NodeIdentity, UrnSubjectCodec, local::LocalAuthority};
+    use rtdb_identity_records::{NodeSubject, PoolAddress, SubjectCodec};
     use rtdb_store::register::Pool;
     use rtdb_domain::stale_work::StaleWorkBound;
     use rtdb_value::error::{OutcomeEffect, Retry};
@@ -57,6 +67,7 @@ mod tests {
             birth_records::write_birth(&domain, founder.0, founder.0).await.unwrap();
             birth_records::write_birth(&domain, child.0, founder.0).await.unwrap();
             birth_records::write_birth(&domain, successor.0, child.0).await.unwrap();
+            assert_eq!(member_founder(&domain, successor).await.unwrap(), founder);
             let mut successor_birth = rtdb_cell_registers::records::NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
             successor_birth.succeeds = Some(child);
             records.create_named(&cell, successor, &successor_birth).await.unwrap();

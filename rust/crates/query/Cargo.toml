@@ -13,6 +13,7 @@ verify = true
 # Statements whose delivery nothing judges, which only tests start.
 test-support = ["dep:rtdb-keys"]
 verus = [
+    "rtdb-format-keys/verus",
     "bijection-effects/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
@@ -35,6 +36,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-format-keys.workspace = true
 rtdb-buggify.workspace = true
 bijection-effects.workspace = true
 rtdb-domain.workspace = true

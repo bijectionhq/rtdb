@@ -97,7 +97,7 @@ async fn run_move<L>(
 ) -> Result<(LifecycleOutcome, Versioned<Head>)> {
     let records = registers.control_records();
     for pool in [source.acts.pool(), destination.acts.pool()] {
-        records.bind_pool_domain(pool, &rtdb_identity::issuer_records::StorageBinding::in_memory("one")).await?;
+        records.bind_pool_domain(pool, &rtdb_identity_records::issuer_records::StorageBinding::in_memory("one")).await?;
     }
     let dispatch = Arc::new(MoveDispatch {
         source: source.acts.clone(), destination: destination.acts.clone(), source_log: source.log.clone(),
@@ -355,7 +355,7 @@ impl StoppedMove {
         let db = created(&registers, &x, "n").await;
         let records = registers.control_records();
         for pool in [&a, &b] {
-            records.bind_pool_domain(pool, &rtdb_identity::issuer_records::StorageBinding::in_memory("one")).await.unwrap();
+            records.bind_pool_domain(pool, &rtdb_identity_records::issuer_records::StorageBinding::in_memory("one")).await.unwrap();
         }
         let dispatch = Arc::new(StoppingDispatch { source: x.acts.clone(), destination: y.acts.clone(), stop: Mutex::new(stop) });
         let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), x.acts.cell().clone(), records.clone(), HistoryPolicy::default(),
@@ -823,7 +823,7 @@ async fn a_drop_elsewhere_leaves_an_idle_writer_its_park_at_the_last_versions() 
 /// founder of its own family, so its slot is keyed by its own id.
 #[tokio::test]
 async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
-    use rtdb_format::log_record::scope::{FreezeAttempt};
+    use rtdb_format_keys::log_record::scope::{FreezeAttempt};
     use rtdb_unit_store::{lineage::fork_fence::ForkFence, lineage::fork_fence::HoldOpen};
 
     let registers = registers();
@@ -985,7 +985,7 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
 async fn a_quarantined_drop_leaves_the_instance_its_database_issued_to_its_disposal() {
     use rtdb_cell::lifecycle::acts::SealOp;
     use rtdb_cell_registers::{records::QuarantineEvidenceRecord, standing::Quarantine};
-    use rtdb_format::log_record::scope::FreezeAttempt;
+    use rtdb_format_keys::log_record::scope::FreezeAttempt;
     use rtdb_unit_store::{lineage::fork_fence::ForkFence, lineage::fork_fence::HoldOpen};
 
     let registers = registers();
@@ -1078,7 +1078,7 @@ async fn a_redirect_uses_the_writer_without_modifying_the_membership_rank() {
     let wall = rtdb_effects::system::wall();
     let edge = Edge::new(registers.directory().clone(), Cell::new("c"), Duration::from_secs(60), None, Arc::clone(&wall));
     let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::logkeeper()).unwrap();
-    let client = rtdb_cell_membership::membership::MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), rtdb_identity::NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(98)).unwrap(), rtdb_identity::PoolAddress::new("c", "observer").unwrap()), authority.trust(), &wall).unwrap();
+    let client = rtdb_cell_membership::membership::MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), rtdb_identity_records::NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(98)).unwrap(), rtdb_identity_records::PoolAddress::new("c", "observer").unwrap()), authority.trust(), &wall).unwrap();
     edge.membership().refresh_node(registers.directory(), &client, &p, &NodeId::new("x"), wall.as_ref(), Duration::from_secs(10), false).await.unwrap();
 
     let resolved = edge.resolve("n").await.expect("resolve");

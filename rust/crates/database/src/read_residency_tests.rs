@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_catalog::{PublishRecord, proto::publication};
-use rtdb_format::table_keys::TrieKey;
+use rtdb_format_keys::table_keys::TrieKey;
 use rtdb_storage_encoding::page_layout::FIXED;
 use rtdb_catalog::CatalogEvent;
 use rtdb_fold_persisted::catalog::PageCache;

@@ -5,7 +5,7 @@
 //! What it keeps stays in the database's own files, so erasure reaches it as it reaches any other history.
 //! A fork or restore at a pin's time is restorable for as long as the pin holds.
 
-use rtdb_format::log_record::ContinuingRecord as Record;
+use rtdb_format_keys::log_record::ContinuingRecord as Record;
 use rtdb_fold_persisted::{head::HeadState, history::DbHead, sections::HistoryPin};
 use rtdb_history::history_pin::{
     CursorPinCommand, CursorPinGrant, CursorPinWindow, HistoryPinState, PIN_EXPIRY, PinAccount, PinClass, PinTerms, expiry_refusal, feed_renewal,

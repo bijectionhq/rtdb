@@ -20,12 +20,8 @@ use rtdb_value::{
 use sha2::{Digest, Sha256};
 
 use crate::PARQUET_FILE;
-use crate::{
-    DataFormat,
-    EventFile,
-    batch::{EventBatch, build_event_batch, copy_event_batch},
-    event::{DeleteUnits, PutText, StoredEvent, StoredOperation},
-};
+use crate::{EventFile, batch::{EventBatch, build_event_batch, copy_event_batch}, event::{DeleteUnits, PutText, StoredEvent, StoredOperation}};
+use rtdb_format_keys::DataFormat;
 use rtdb_ipc::write_file;
 
 use super::{

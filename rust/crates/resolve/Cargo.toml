@@ -11,6 +11,7 @@ verify = true
 
 [features]
 verus = [
+    "rtdb-format-keys/verus",
     "rtdb-budget/verus",
     "rtdb-catalog/verus",
     "rtdb-columnar/verus",
@@ -30,6 +31,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-format-keys.workspace = true
 rtdb-buggify.workspace = true
 rtdb-domain.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }

@@ -349,7 +349,8 @@ fn a_retained_window_uses_the_written_version_even_when_commit_times_tie() {
 fn inherited_file_writes_clip_change_rows_to_the_fork_window() {
     use crate::feeds::{ChangeImages, append_change_rows};
     use rtdb_catalog::{CatalogTrie, ForkCap, proto::publication};
-    use rtdb_format::{batch::{EventBatch, build_event_batch}, table_keys::TrieKey};
+    use rtdb_format::batch::{EventBatch, build_event_batch};
+    use rtdb_format_keys::table_keys::TrieKey;
     use rtdb_storage_encoding::object::PhysicalObjectName;
     use rtdb_value::time::Interval;
 

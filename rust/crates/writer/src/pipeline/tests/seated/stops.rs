@@ -55,7 +55,7 @@ impl RecordProtection for StoppedKeys {
     fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates> { self.keys.coordinates(header) }
 
     fn validate_retained_operation(
-        &self, record: &rtdb_format::log_record::Record, header: &FrameHeader, at: rtdb_log::physical::Lsn,
+        &self, record: &rtdb_format_keys::log_record::Record, header: &FrameHeader, at: rtdb_log::physical::Lsn,
     ) -> Result<()> {
         self.keys.validate_retained_operation(record, header, at)
     }
@@ -68,21 +68,21 @@ impl RecordProtection for StoppedKeys {
 
     async fn open(
         &self, at: rtdb_log::physical::Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
-        facts: &dyn rtdb_format::log_record::RecordFacts, purpose: OpeningPurpose,
+        facts: &dyn rtdb_format_keys::log_record::RecordFacts, purpose: OpeningPurpose,
     ) -> Result<Option<bytes::Bytes>> {
         self.keys.open(at, opening, commit, sealed, facts, purpose).await
     }
 
     async fn open_restore_opening(
         &self, at: rtdb_log::physical::Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
-        facts: &dyn rtdb_format::log_record::RecordFacts,
+        facts: &dyn rtdb_format_keys::log_record::RecordFacts,
     ) -> Result<Option<RestoredRecordOpening>> {
         self.keys.open_restore_opening(at, opening, commit, sealed, facts).await
     }
 
     async fn puncture(
         &self, released: rtdb_log::ReleasedRecord, opening: &FrameOpening, sealed: &[u8],
-        facts: &dyn rtdb_format::log_record::RecordFacts,
+        facts: &dyn rtdb_format_keys::log_record::RecordFacts,
     ) -> Result<()> {
         if self.left.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_err() {
             self.refused.fetch_add(1, Ordering::SeqCst);

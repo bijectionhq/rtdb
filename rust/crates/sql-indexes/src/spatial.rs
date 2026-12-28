@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::{ordered_index_key::{Atom, AtomRef, KeyCodec}, spatial_index_spec::{SPATIAL_KIND, SpatialSpec, TAGGED_WKB_V1}};
+use rtdb_format_keys::{ordered_index_key::{Atom, AtomRef, KeyCodec}, spatial_index_spec::{SPATIAL_KIND, SpatialSpec, TAGGED_WKB_V1}};
 use rtdb_schema_vocab::{SystemColumn, index_declaration::{IndexDeclaration, IndexSpec, KindId}};
 use rtdb_geometry::GeometryWork;
 use rtdb_lang::functions::spatial::GeometryInput;
@@ -774,7 +774,7 @@ mod tests {
 
     #[test]
     fn spatial_filters_admit_only_the_first_in_scope_hit_and_keep_uncertain_comparisons() {
-        use rtdb_format::ordered_index_key::float_order;
+        use rtdb_format_keys::ordered_index_key::float_order;
         use rtdb_index::{projection::VersionId, section::{Sign, Summary, ValidSlice}};
         use rtdb_storage_encoding::index_key::ordered_bytes;
 
@@ -1253,7 +1253,7 @@ mod tests {
         ] {
             assert_eq!(
                 validate("geom", &partitions).unwrap_err().code,
-                rtdb_format::errors::INVALID_SPATIAL_PARTITION,
+                rtdb_format_keys::errors::INVALID_SPATIAL_PARTITION,
             );
         }
     }

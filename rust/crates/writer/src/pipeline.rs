@@ -6,7 +6,7 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_keys::tokens::TokenKeyRing;
 use {rtdb_keys::database_keys::DatabaseKeys, rtdb_token_issuer::{StoredTokenKeyRing, token_keys::StoredTokenKeys}};
-use rtdb_format::log_record::ContinuingRecord as Record;
+use rtdb_format_keys::log_record::ContinuingRecord as Record;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_catalog::{Limits, UnpublishedBudget};
 use rtdb_log::physical::{Lsn, Cause};

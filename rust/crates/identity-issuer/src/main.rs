@@ -38,7 +38,8 @@ use hyper::{Method, Request, Response, body::Incoming};
 use hyper_util::{client::legacy::{Client, connect::HttpConnector}, rt::TokioExecutor};
 use bijection_effects::WallClock;
 
-use rtdb_identity::{PoolAddress, issuance::Issuance};
+use rtdb_identity::issuance::Issuance;
+use rtdb_identity_records::PoolAddress;
 use rtdb_domain::cell_account::AccountId;
 use rtdb_identity_aws::{
     PrivateCa, accounts::S3CellAccounts, ec2::Ec2KeeperPlacement, issuance::{AwsAttestation, handle},
@@ -161,13 +162,13 @@ fn env_optional(name: &str) -> Option<String> {
     }
 }
 
-fn configure_client_domain() -> Result<Option<rtdb_identity::ClientDomain>, String> {
+fn configure_client_domain() -> Result<Option<rtdb_identity_records::ClientDomain>, String> {
     use rtdb_identity_issuer::issuer_step::{ClientDomainChoice, client_domain_choice};
     let raw = std::env::var("RTDB_ISSUER_CLIENT_DOMAIN");
     match client_domain_choice(env_presence(&raw)) {
         ClientDomainChoice::UseValue => {
             let domain = raw.map_err(|_| "RTDB_ISSUER_CLIENT_DOMAIN is not a DNS domain".to_owned())?;
-            rtdb_identity::ClientDomain::new(domain)
+            rtdb_identity_records::ClientDomain::new(domain)
                 .map(Some)
                 .map_err(|error| format!("RTDB_ISSUER_CLIENT_DOMAIN: {error}"))
         }

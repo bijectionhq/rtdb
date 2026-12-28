@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for the trie path of a range, the region and posture of a domain key, the clock of a signed total, the population of a pool and the attachment of a database.",
   "caller_sources": [
-    "rust/crates/format/src/log_record/scope.rs",
+    "rust/crates/format-keys/src/log_record/scope.rs",
     "rust/crates/aws-dr/src/key_bucket.rs",
     "rust/crates/typed-engine/src/total_basis.rs",
     "rust/crates/cell-membership/src/membership/population.rs",
@@ -15,11 +15,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::scope_step::last_cell": "rust/crates/format/src/log_record/scope_step.rs",
-    "proof::scope_step::path_levels": "rust/crates/format/src/log_record/scope_step.rs",
-    "proof::scope_step::digit_at": "rust/crates/format/src/log_record/scope_step.rs",
-    "proof::scope_step::shared_levels": "rust/crates/format/src/log_record/scope_step.rs",
-    "proof::scope_step::shared_path": "rust/crates/format/src/log_record/scope_step.rs",
+    "proof::scope_step::last_cell": "rust/crates/format-keys/src/log_record/scope_step.rs",
+    "proof::scope_step::path_levels": "rust/crates/format-keys/src/log_record/scope_step.rs",
+    "proof::scope_step::digit_at": "rust/crates/format-keys/src/log_record/scope_step.rs",
+    "proof::scope_step::shared_levels": "rust/crates/format-keys/src/log_record/scope_step.rs",
+    "proof::scope_step::shared_path": "rust/crates/format-keys/src/log_record/scope_step.rs",
     "proof::key_bucket_step::part_start": "rust/crates/aws-dr/src/key_bucket_step.rs",
     "proof::key_bucket_step::part_end": "rust/crates/aws-dr/src/key_bucket_step.rs",
     "proof::key_bucket_step::region_span": "rust/crates/aws-dr/src/key_bucket_step.rs",
@@ -49,14 +49,14 @@
       "defect": "Names the first cell of a range as its last.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/log_record/scope_step.rs",
+          "file": "rust/crates/format-keys/src/log_record/scope_step.rs",
           "find": "Some((end - 1) as u64)",
           "replace": "Some(first)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/log_record/scope_step.rs",
+          "file": "rust/crates/format-keys/src/log_record/scope_step.rs",
           "function": "last_cell",
           "category": "postcondition not satisfied"
         }
@@ -66,14 +66,14 @@
       "defect": "Cuts the path of a cell at the depth of a place.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/log_record/scope_step.rs",
+          "file": "rust/crates/format-keys/src/log_record/scope_step.rs",
           "find": "{ 32 } else { 16 }",
           "replace": "{ 16 } else { 32 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/log_record/scope_step.rs",
+          "file": "rust/crates/format-keys/src/log_record/scope_step.rs",
           "function": "path_levels",
           "category": "postcondition not satisfied"
         }
@@ -83,14 +83,14 @@
       "defect": "Reads one bit of a digit of two.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/log_record/scope_step.rs",
+          "file": "rust/crates/format-keys/src/log_record/scope_step.rs",
           "find": "((cell >> shift) & 3u64) as u8",
           "replace": "((cell >> shift) & 1u64) as u8"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/log_record/scope_step.rs",
+          "file": "rust/crates/format-keys/src/log_record/scope_step.rs",
           "function": "digit_at",
           "category": "postcondition not satisfied"
         }
@@ -100,14 +100,14 @@
       "defect": "Forgets the digits that two cells share.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/log_record/scope_step.rs",
+          "file": "rust/crates/format-keys/src/log_record/scope_step.rs",
           "find": "return level;",
           "replace": "return 0;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/log_record/scope_step.rs",
+          "file": "rust/crates/format-keys/src/log_record/scope_step.rs",
           "function": "shared_levels",
           "category": "postcondition not satisfied"
         }
@@ -117,14 +117,14 @@
       "defect": "Forgets the digits that two paths share.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/log_record/scope_step.rs",
+          "file": "rust/crates/format-keys/src/log_record/scope_step.rs",
           "find": "return at;",
           "replace": "return 0;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/log_record/scope_step.rs",
+          "file": "rust/crates/format-keys/src/log_record/scope_step.rs",
           "function": "shared_path",
           "category": "postcondition not satisfied"
         }

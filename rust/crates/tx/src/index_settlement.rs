@@ -69,7 +69,7 @@ fn routes_sql(write: &StagedWrite, meta: &DbHead) -> bool {
         let vector = meta.table(table).and_then(|definition| {
             index_settlement_step::changes_indexes(written.batch().is_some(), definition.dropped).then(|| {
                 definition.maintained_sql_indexes(time)
-                    .any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND)
+                    .any(|declaration| declaration.kind == rtdb_format_keys::vector_index_spec::VECTOR_KIND)
             })
         });
         index_settlement_w43_step::needs_routers(vector)

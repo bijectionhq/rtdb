@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_identity::CONTROL_POOL;
+use rtdb_identity_records::CONTROL_POOL;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod control_members_step;

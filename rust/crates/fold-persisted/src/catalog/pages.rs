@@ -408,7 +408,7 @@ pub struct BoundedCatalog {
 pub trait OutputSketches: Send + Sync {
     async fn read(
         &self, store: &UnitStore, reads: &Arc<rtdb_budget::memory::MemoryBudget>,
-        slug: &rtdb_format::table_keys::TableSlug, descriptor: &publication::File,
+        slug: &rtdb_format_keys::table_keys::TableSlug, descriptor: &publication::File,
     ) -> Result<Option<BTreeMap<String, Vec<u8>>>>;
 }
 

@@ -1,6 +1,5 @@
 //! Durable events of a database's reservation book.
 
-use prost::Message;
 use rtdb_storage_encoding::schema::{Schema, SchemaId};
 use rtdb_value::error::Result;
 
@@ -37,14 +36,10 @@ impl Schema for ReservationRecord {
     const ID: SchemaId = SchemaId(*b"RTDB dedicated turn section v1\0\0");
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(wire::encode(self)?.encode_to_vec())
+        wire::encode(self)
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let wire = wire::Reservation::decode(bytes).map_err(|error| invalid(error.to_string()))?;
-        if !rtdb_value::canonical::is_encoding(bytes, &wire.encode_to_vec()) {
-            return Err(invalid("Noncanonical dedicated turn edit"));
-        }
-        wire::decode(wire)
+        wire::decode(bytes).map_err(|_| invalid("Malformed dedicated turn edit"))
     }
 }

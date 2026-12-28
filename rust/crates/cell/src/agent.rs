@@ -30,7 +30,7 @@ use bijection_effects::WallClock;
 use rtdb_effects::actor::run_passes;
 use rtdb_identity::{NodeIdentity, Standing, network_caps::{self, MemberDialer}};
 use rtdb_log::append_capacity::AppendCapacity;
-use rtdb_identity::issuer_records::StorageBinding;
+use rtdb_identity_records::issuer_records::StorageBinding;
 use rtdb_store::register::{Cell, Db, NodeId as MemberNode, Pool};
 use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
@@ -133,7 +133,7 @@ impl NodePresence {
     pub(super) fn new(
         entropy: &dyn bijection_effects::Entropy,
         monotonic: Arc<dyn bijection_effects::Monotonic>, wall: Arc<dyn WallClock>, pool: Pool, node: MemberNode, membership: Arc<Membership>,
-        registers: DueStore, opened: StorageBinding, writer: KeyDigest, certified: rtdb_identity::PoolRole, addr: String,
+        registers: DueStore, opened: StorageBinding, writer: KeyDigest, certified: rtdb_identity_records::PoolRole, addr: String,
         options: &AgentOptions, append_capacity: Option<Arc<AppendCapacity>>,
         read_placement: Option<Arc<rtdb_cell_membership::membership::agent::ObserveReadPlacement>>,
         schemas: rtdb_history::admission::AdvertisedSchemas,
@@ -552,13 +552,13 @@ impl Agent {
     pub fn acts(&self) -> &Arc<LifecycleActs> { self.residency.acts() }
     /// The node's writer-bound head authority: what this node writes, and its pool's logs and records.
     pub fn seats(&self) -> &Arc<Seats> { self.residency.seats() }
-    pub async fn admits_control(&self, peer: &rtdb_identity::Certified) -> Result<bool> {
+    pub async fn admits_control(&self, peer: &rtdb_identity_records::Certified) -> Result<bool> {
         Membership::admits_control(
             &self.presence.registers.control_records(), self.seats().cell(), self.presence.wall.as_ref(), peer,
         ).await
     }
 
-    pub async fn admits_pool_node(&self, peer: &rtdb_identity::Certified) -> Result<bool> {
+    pub async fn admits_pool_node(&self, peer: &rtdb_identity_records::Certified) -> Result<bool> {
         Membership::admits_data_peer(
             &self.presence.registers.control_records(), self.seats().cell(), self.pool(), self.presence.wall.as_ref(), peer,
         ).await
@@ -690,7 +690,7 @@ mod tests {
         let presence = NodePresence::new(
             rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), Pool::new("p"), MemberNode::new("n"), Arc::default(),
             registers.clone(), StorageBinding::in_memory("d"),
-            [1; 32], rtdb_identity::PoolRole::Member, "localhost:1".into(), &options, None, None, Default::default(),
+            [1; 32], rtdb_identity_records::PoolRole::Member, "localhost:1".into(), &options, None, None, Default::default(),
         ).unwrap();
         assert!(matches!(presence.publish(0.5).await.unwrap(), PresenceState::Active { .. }));
         let before = registers.control_records().read_member(&Pool::new("p"), presence.node()).await.unwrap().unwrap().value;

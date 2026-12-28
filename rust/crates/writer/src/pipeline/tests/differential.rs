@@ -809,7 +809,7 @@ fn written(golden: &Json, current: &Json) -> Vec<String> {
 /// Unlike [`compare`], it needs no golden bytes, so it holds across format changes.
 pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
     use rtdb_fold_persisted::catalog::selects_placed;
-    use rtdb_format::log_record::Record;
+    use rtdb_format_keys::log_record::Record;
     use rtdb_frame_evidence::frame_header::{FrameCoordinates, FrameStream};
     use rtdb_tx::log_entry::OpenedBody;
     use rtdb_record_payload::RecordKeys;

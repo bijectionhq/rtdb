@@ -9,7 +9,8 @@ use rtdb_domain::{names::{AvailabilityZoneId, NodeId}};
 use rustls::pki_types::CertificateSigningRequestDer;
 use x509_parser::{certification_request::X509CertificationRequest, prelude::FromDer};
 
-use crate::{Certificate, NodeSubject, SubjectCodec, names_step};
+use crate::Certificate;
+use rtdb_identity_records::{NodeSubject, SubjectCodec, names_step};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod issuance_step;
@@ -36,7 +37,7 @@ type Subject = issuance_step::Subject<NodeSubject, crate::OperatorSubject>;
 
 impl IssuableSubject {
     pub fn task(subject: NodeSubject) -> Result<Self> {
-        if !crate::pool_role::held_in(subject.role, subject.scope.pool.kind()) {
+        if !rtdb_identity_records::pool_role::held_in(subject.role, subject.scope.pool.kind()) {
             return Err(forbidden("The task role does not belong to its certified pool"));
         }
         // The zone of a keeper must come from the platform, so a subject that brings its own is no task.

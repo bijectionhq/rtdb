@@ -11,6 +11,8 @@ publish.workspace = true
 verify = true
 
 [features]
+founder = ["rtdb-cell-registers/founder"]
+writer = ["dep:rtdb-writer"]
 verus = [
     "rtdb-cell-registers/verus",
     "rtdb-domain/verus",
@@ -19,7 +21,7 @@ verus = [
     "rtdb-typed-model/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
-    "rtdb-writer/verus",
+    "rtdb-writer?/verus",
 ]
 
 [dependencies]
@@ -32,9 +34,11 @@ rtdb-typed-model.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
-rtdb-writer.workspace = true
+rtdb-writer = { workspace = true, optional = true }
 
 [dev-dependencies]
+rtdb-cell-bridge = { path = ".", features = ["writer", "founder"] }
+rtdb-identity-records.workspace = true
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
 rtdb-history.workspace = true
 rtdb-recovery-proof.workspace = true

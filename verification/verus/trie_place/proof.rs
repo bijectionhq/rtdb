@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/format/src/trie_place.rs"]
+#[path = "../../../rust/crates/format-keys/src/trie_place.rs"]
 mod trie_place;
 
 mod laws;

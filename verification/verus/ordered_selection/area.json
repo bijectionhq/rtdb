@@ -10,7 +10,7 @@
     "rust/crates/typed-engine/src/read.rs",
     "rust/crates/typed-engine/src/query_witness.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_read.rs",
-    "rust/crates/format/src/ordered_index_key.rs",
+    "rust/crates/format-keys/src/ordered_index_key.rs",
     "rust/crates/fold-persisted/src/index/sql.rs",
     "rust/crates/sql-indexes/src/ordered.rs",
     "rust/crates/value/src/id.rs",

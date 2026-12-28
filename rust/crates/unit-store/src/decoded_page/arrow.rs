@@ -1,0 +1,65 @@
+use std::{ops::Range, sync::Arc};
+
+use rtdb_blob::key::ObjectKey;
+use rtdb_format::{batch::EventBatch, keyed_page::KeyedPage, metadata::MetadataFile, run_index::PointDirectory};
+use rtdb_format_keys::DataFormat;
+use rtdb_storage_encoding::id::Iid;
+
+use crate::cache::DecodedLease;
+
+/// A decoded event page.
+pub struct CachedEventPage {
+    pub batch: Arc<arrow_array::RecordBatch>,
+    pub events: Option<Arc<EventBatch>>,
+    pub iids_sorted: bool,
+    /// `rtdb_columnar::page_holds_only_rows` of `batch`. A page that an erase read stays here for the next query.
+    pub rows_only: bool,
+}
+
+/// An event page under one projection.
+pub struct ResidentPage {
+    pub entry: Arc<CachedEventPage>,
+    pub lease: DecodedLease,
+    pub projection: [u8; 32],
+    pub object: Option<[u8; 32]>,
+    pub digest: Option<[u8; 32]>,
+    pub bound: usize,
+}
+
+/// The metadata of a file with the bounds of its pages.
+pub struct ResidentKeyedMetadata {
+    pub data_format: DataFormat,
+    pub data_key: ObjectKey,
+    pub data_digest: Option<[u8; 32]>,
+    pub file: Arc<MetadataFile>,
+    pub point: Option<Arc<PointDirectory>>,
+    pub pages: Arc<[KeyedPage]>,
+    pub length: u64,
+    pub lease: DecodedLease,
+    pub object_digest: [u8; 32],
+    pub charge_bytes: usize,
+}
+
+/// A verified block of the IIDs of a file.
+pub struct ResidentMembershipBlock {
+    pub keys: Arc<[[u8; 16]]>,
+    pub range: Range<u64>,
+    pub lease: DecodedLease,
+    pub object_digest: [u8; 32],
+}
+
+impl ResidentMembershipBlock {
+    pub fn intersects(&self, keys: &[Iid]) -> bool {
+        rtdb_format::intersects_iids(&self.keys, keys)
+    }
+}
+
+/// The compact point directory at the front of a file's metadata.
+pub struct ResidentPointDirectory {
+    pub point: Arc<PointDirectory>,
+    pub lease: DecodedLease,
+    pub object_digest: [u8; 32],
+    pub length: u64,
+    pub prefix_length: u32,
+    pub charge_bytes: usize,
+}

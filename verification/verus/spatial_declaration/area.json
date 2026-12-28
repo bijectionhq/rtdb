@@ -1,17 +1,17 @@
 {
   "summary": "The spatial encoding name reads back uniquely with no suffix. A partition admits up to sixteen distinct nonempty stored columns.",
   "caller_sources": [
-    "rust/crates/format/src/spatial_index_spec.rs"
+    "rust/crates/format-keys/src/spatial_index_spec.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::frame::partition_width": "rust/crates/format/src/spatial_index_spec/frame.rs",
-    "proof::frame::partition_column": "rust/crates/format/src/spatial_index_spec/frame.rs",
+    "proof::frame::partition_width": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
+    "proof::frame::partition_column": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
     "proof::laws::extending_a_partition_needs_a_slot_and_a_new_stored_name": "verification/verus/spatial_declaration/laws.rs",
-    "proof::frame::write": "rust/crates/format/src/spatial_index_spec/frame.rs",
-    "proof::frame::read": "rust/crates/format/src/spatial_index_spec/frame.rs",
+    "proof::frame::write": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
+    "proof::frame::read": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
     "proof::laws::bytes_name_one_encoding": "verification/verus/spatial_declaration/laws.rs",
     "proof::laws::a_name_reads_back": "verification/verus/spatial_declaration/laws.rs",
     "proof::laws::accepted_bytes_write_back": "verification/verus/spatial_declaration/laws.rs",
@@ -20,36 +20,36 @@
   "controls": {
     "seventeenth_partition_column": {
       "defect": "A seventeenth partition key is admitted.",
-      "mutate": [{"file":"rust/crates/format/src/spatial_index_spec/frame.rs","find":"    columns <= 16\n","replace":"    columns <= 17\n"}],
-      "expect": [{"file":"rust/crates/format/src/spatial_index_spec/frame.rs","function":"partition_width","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/format-keys/src/spatial_index_spec/frame.rs","find":"    columns <= 16\n","replace":"    columns <= 17\n"}],
+      "expect": [{"file":"rust/crates/format-keys/src/spatial_index_spec/frame.rs","function":"partition_width","category":"postcondition not satisfied"}]
     },
     "repeated_partition_column": {
       "defect": "A second occurrence of a stored name is accepted.",
-      "mutate": [{"file":"rust/crates/format/src/spatial_index_spec/frame.rs","find":"fresh && bytes != 0 && !reserved","replace":"bytes != 0 && !reserved"}],
-      "expect": [{"file":"rust/crates/format/src/spatial_index_spec/frame.rs","function":"partition_column","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/format-keys/src/spatial_index_spec/frame.rs","find":"fresh && bytes != 0 && !reserved","replace":"bytes != 0 && !reserved"}],
+      "expect": [{"file":"rust/crates/format-keys/src/spatial_index_spec/frame.rs","function":"partition_column","category":"postcondition not satisfied"}]
     },
     "empty_partition_column": {
       "defect": "A fresh but empty name is accepted.",
-      "mutate": [{"file":"rust/crates/format/src/spatial_index_spec/frame.rs","find":"fresh && bytes != 0 && !reserved","replace":"fresh && !reserved"}],
-      "expect": [{"file":"rust/crates/format/src/spatial_index_spec/frame.rs","function":"partition_column","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/format-keys/src/spatial_index_spec/frame.rs","find":"fresh && bytes != 0 && !reserved","replace":"fresh && !reserved"}],
+      "expect": [{"file":"rust/crates/format-keys/src/spatial_index_spec/frame.rs","function":"partition_column","category":"postcondition not satisfied"}]
     },
     "reserved_partition_column": {
       "defect": "A system or period name is accepted.",
-      "mutate": [{"file":"rust/crates/format/src/spatial_index_spec/frame.rs","find":"fresh && bytes != 0 && !reserved","replace":"fresh && bytes != 0"}],
-      "expect": [{"file":"rust/crates/format/src/spatial_index_spec/frame.rs","function":"partition_column","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/format-keys/src/spatial_index_spec/frame.rs","find":"fresh && bytes != 0 && !reserved","replace":"fresh && bytes != 0"}],
+      "expect": [{"file":"rust/crates/format-keys/src/spatial_index_spec/frame.rs","function":"partition_column","category":"postcondition not satisfied"}]
     },
     "wrong_version_is_accepted": {
       "defect": "The reader accepts a second version tag for the same spatial encoding.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
+          "file": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
           "find": "bytes.len() < 2 || bytes[0] != 1",
           "replace": "bytes.len() < 2 || bytes[0] > 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
+          "file": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
           "function": "read",
           "category": "assertion failed"
         }
@@ -59,14 +59,14 @@
       "defect": "A name whose length does not fit one byte is stored with a shorter length.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
+          "file": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
           "find": "name.len() > 255 { return None; }",
           "replace": "name.len() > 256 { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
+          "file": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
           "function": "write",
           "category": "postcondition not satisfied"
         }
@@ -76,19 +76,19 @@
       "defect": "Bytes behind the name are taken for a part of it.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
+          "file": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
           "find": "if bytes.len() - 2 != bytes[1] as usize",
           "replace": "if bytes.len() - 2 < bytes[1] as usize"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
+          "file": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
           "function": "read",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
+          "file": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
           "function": "read",
           "category": "postcondition not satisfied"
         }

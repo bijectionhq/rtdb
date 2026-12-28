@@ -2,7 +2,7 @@
 
 The [base persisted-family carrier freeze](history-codec-baseline.md) records the inputs to the exact codec dispatch migration.
 
-Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.History` · Crates: `rtdb-history`, `rtdb-frame-evidence`, `rtdb-format`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`.
+Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.History` · Crates: `rtdb-history`, `rtdb-frame-evidence`, `rtdb-format`, `rtdb-format-keys`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`.
 
 ## External copies
 
@@ -92,7 +92,8 @@ An incompatible activation requires authenticated replacement of still-required 
 A persisted name can be removed through schema evolution only when the owning family's identity changes, the previous identity leaves the inventory, and admission and frame decoding still enforce the typed refusal. [Persisted-name check](../../tools/crate-graph/persisted.py)
 Open admits the current `rtdb.fold.TxBatch` descriptor for every database.
 Every transaction entry frames its batch under that descriptor after its metadata sections.
-`rtdb-format` owns trie encodings and plaintext log record encoding.
+`rtdb-format` owns trie encodings.
+`rtdb-format-keys` owns trie filters and plaintext log record encoding.
 `rtdb-cow-tree` encodes and decodes the copy-on-write pages and their references, traverses pages by key and writes empty summary bytes for newly allocated references.
 Its structural diff compares two roots range by range and skips any subtree whose page descriptor both trees share, so comparing a checkpoint with a later root costs the change between them.
 The `RTDBCOW2` root reference and the Arrow branch page retain their existing summary fields, with the original bytes carried forward for reused child references.
@@ -417,7 +418,7 @@ Replay checks newly admitted schemas before folding the frame's keeper witness o
 
 ## Cold Parquet leaf codec and paging
 
-`rtdb-format` owns `DataFormat` (`ArrowIpc` or `Parquet`), keeping the `parquet` dependency strictly inside Foundation Band 1 with zero leakage into index or query crates.
+`rtdb-format-keys` owns `DataFormat` (`ArrowIpc` or `Parquet`), keeping the `parquet` dependency strictly inside Foundation Band 1 with zero leakage into index or query crates.
 Compacted primary table data keys recognize both `.arrow` and `.parquet` suffixes above level 0 while L0 flushes and trie metadata files remain `.arrow`.
 `rtdb-format::parquet` encodes `EventBatch` pages losslessly to ZSTD-compressed Parquet Row Groups (`INDEXED_COLD_ROW_GROUP_ROWS = 16_384`, `ARCHIVE_COLD_ROW_GROUP_ROWS = 65_536`) by dictionary-encoding `_iid` and `_op`, delta-encoding timestamps and integer governance columns, flattening the dense `op` union into `_op` and nullable `_put`, flattening polymorphic user unions into tagged structs, and recording the canonical logical Arrow schema under `rtdb.logical_schema`.
 `ParquetEventFile` pushes put-column projections down to `ProjectionMask::leaves`, reconstructs the dense `op` union without copying `_put` payloads on the all-put fast path, and charges decode allocations to `MemoryBudget`.

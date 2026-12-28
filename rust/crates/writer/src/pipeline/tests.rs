@@ -5230,7 +5230,7 @@ async fn a_successor_writes_after_its_predecessor_was_lost_in_the_middle_of_a_pu
 /// stay gated follows from what the End says. The cut of the loss names a hold that may have been told, and only then its units are free.
 #[tokio::test]
 async fn a_hold_of_a_lost_database_leaves_the_slot_on_record_and_ends_once_the_cut_names_it() {
-    use rtdb_format::log_record::scope::FreezeAttempt;
+    use rtdb_format_keys::log_record::scope::FreezeAttempt;
     use rtdb_unit_store::{errors::FENCE_ISSUER_ENDED, lineage::{fork_fence::{ForkFence, HoldOpen}, unconfirmed_holds::UnconfirmedHolds}};
     use rtdb_reclaim_ledger::collection::CollectionRecords;
 

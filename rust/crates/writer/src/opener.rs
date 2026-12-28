@@ -133,7 +133,7 @@ impl PoolPorts {
 pub struct OpenerInterpreters {
     pub head: &'static dyn rtdb_fold_persisted::HeadExtension,
     pub frames: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
-    pub records: &'static dyn rtdb_format::log_record::RecordFacts,
+    pub records: &'static dyn rtdb_format_keys::log_record::RecordFacts,
 }
 
 impl OpenerInterpreters {
@@ -141,7 +141,7 @@ impl OpenerInterpreters {
         Self {
             head: &rtdb_fold_persisted::BaseHead,
             frames: &rtdb_frame_evidence::frame_facts::AlignedFacts,
-            records: &rtdb_format::log_record::AlignedRecordFacts,
+            records: &rtdb_format_keys::log_record::AlignedRecordFacts,
         }
     }
 }

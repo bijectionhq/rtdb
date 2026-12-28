@@ -16,7 +16,7 @@ use rtdb_cell::lifecycle::region_recovery::{
     enrollment::ShippedCuts,
 };
 use rtdb_host::KeyHomeMedia;
-use rtdb_identity::PoolAddress;
+use rtdb_identity_records::PoolAddress;
 use rtdb_domain::names::CellName;
 use bijection_effects::WallClock;
 use rtdb_identity_aws::network::{Aws, AwsService, sdk_config};

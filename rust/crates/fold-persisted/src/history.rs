@@ -126,7 +126,7 @@ use crate::{
         KeyedRowAddress, RootCovered, RootPublish, RowAddresses, SketchesDropped, TxBatch,
     },
 };
-use rtdb_format::log_record::{ContinuingRecord as Record, reservation::ReservationRecord};
+use rtdb_format_keys::log_record::{ContinuingRecord as Record, reservation::ReservationRecord};
 use {rtdb_storage_encoding::coord::{Cut, TimedCut, Version}, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_domain::lapse::WitnessedLower};
 use crate::meta::BranchTable;
 use lineage_mask::LineageMask;
@@ -1726,7 +1726,7 @@ mod tests {
 
     #[test]
     fn a_single_log_checkpoints_a_reservation_without_a_placement() {
-        use rtdb_format::log_record::reservation::ReservationEvent;
+        use rtdb_format_keys::log_record::reservation::ReservationEvent;
         use rtdb_typed_model::{
             filter::{Predicate, ValidSelect}, model::TableName, reservation::{ConflictId, Footprint, Ticket},
         };

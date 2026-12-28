@@ -16,10 +16,10 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_catalog::{
     CatalogTrie, ColdOffloadOutcome, ColdRunEntry, MAX_COLD_MANIFEST_RUNS, TrieCatalog, put_cold_manifest,
 };
-pub use rtdb_format::DataFormat;
+pub use rtdb_format_keys::DataFormat;
 pub use rtdb_format::parquet::{ARCHIVE_COLD_ROW_GROUP_ROWS, INDEXED_COLD_ROW_GROUP_ROWS};
 use rtdb_format::parquet::{DEFAULT_ZSTD_LEVEL, ParquetWriteOptions};
-use rtdb_format::table_keys::{TableSlug, TrieKey};
+use rtdb_format_keys::table_keys::{TableSlug, TrieKey};
 use rtdb_format::trie::FileClass;
 use rtdb_unit_store::page_view::PATCH_RATIO_DENOMINATOR;
 use rtdb_unit_store::unit_store::UnitStore;

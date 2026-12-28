@@ -574,7 +574,8 @@ mod tests {
         use rtdb_cell::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer};
 
         use rtdb_cell_registers::pool_logs::PoolLogs;
-        use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, local::LocalAuthority, UrnSubjectCodec};
+        use rtdb_identity::{NodeIdentity, local::LocalAuthority, UrnSubjectCodec};
+        use rtdb_identity_records::{NodeSubject, PoolAddress};
         use rtdb_store::register::{Db, Pool};
         use rtdb_domain::stale_work::StaleWorkBound;
 

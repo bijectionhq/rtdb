@@ -4203,7 +4203,7 @@ class TransactionShellTests(ShellCase):
             ("the generated adapter bytes retain their decision arm",
              "answer::Adapter::Refused(body.encode_to_vec())", "answer::Adapter::Refused(Vec::new())"),
             ("replay refuses a placed database and settles the counter at Home",
-             "if meta.placed() { return Err(rtdb_format::log_record::extension_unsupported()); }", ""),
+             "if meta.placed() { return Err(rtdb_format_keys::log_record::extension_unsupported()); }", ""),
             ("a record opens at its first byte and states its fingerprint and receipt once",
              "recorded::split_record(bytes)", "recorded::split_record(&bytes[1..])"),
             ("both callers open one receipt at the origin that its bytes state",

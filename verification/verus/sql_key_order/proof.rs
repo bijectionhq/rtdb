@@ -2,7 +2,7 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/format/src/ordered_index_key/family.rs"]
+#[path = "../../../rust/crates/format-keys/src/ordered_index_key/family.rs"]
 pub mod family;
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]

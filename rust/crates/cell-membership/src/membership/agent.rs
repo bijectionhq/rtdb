@@ -29,7 +29,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use bijection_effects::{Monotonic, WallClock};
 use rtdb_log::append_capacity::AppendCapacity;
-use rtdb_identity::issuer_records::StorageBinding;
+use rtdb_identity_records::issuer_records::StorageBinding;
 use rtdb_store::register::{Db, NodeId, Pool};
 use rtdb_store::register::CasOutcome;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -157,7 +157,7 @@ impl MembershipAgent {
         node: NodeId,
         zone: String,
         role: MemberRole,
-        certified: rtdb_identity::PoolRole,
+        certified: rtdb_identity_records::PoolRole,
         config: MembershipConfig,
         records: ControlRecords,
         drain: Arc<dyn DisplacedDrain>,
@@ -535,7 +535,7 @@ fn validate_role(role: &MemberRole, pool: &Pool) -> Result<()> {
         MemberRole::Node { .. } | MemberRole::Worker { .. } | MemberRole::Follower { .. }
         | MemberRole::AnalyticalReader { .. } => None,
     };
-    match step::advertisement(control, pool.as_str() == rtdb_identity::CONTROL_POOL) {
+    match step::advertisement(control, pool.as_str() == rtdb_identity_records::CONTROL_POOL) {
         step::Admission::Refuse => return Err(Anomaly::from_code(
             rtdb_cell_registers::errors::CONTROL_POOL, "The membership role does not match the pool",
         )),
@@ -586,7 +586,7 @@ mod tests {
         let agent = || Arc::new(MembershipAgent::new(
             rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), pool.clone(), node.clone(), "z1".into(),
             MemberRole::Follower { addr: "[fd00::1]:1".into(), cache: None, schemas: Default::default(), draining: false },
-            rtdb_identity::PoolRole::Follower, MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap(),
+            rtdb_identity_records::PoolRole::Follower, MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap(),
             records.clone(), Arc::new(StatelessDrain),
         ).unwrap().with_opened(opened.clone()));
         for refused in [agent().enter(&CancellationToken::new()).await.unwrap_err(), agent().run(CancellationToken::new()).await.unwrap_err()] {
@@ -626,7 +626,7 @@ mod tests {
             node.clone(),
             "z1".into(),
             role.clone(),
-            rtdb_identity::PoolRole::Member,
+            rtdb_identity_records::PoolRole::Member,
             cfg,
             records.clone(),
             drain.clone(),
@@ -659,7 +659,7 @@ mod tests {
         let paused = Arc::new(RecordingDrain(AtomicBool::new(false)));
         let start = |at_millis: i64, drain: Arc<dyn DisplacedDrain>| Arc::new(MembershipAgent::new(
             rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::monotonic(), rtdb_effects::manual::FixedWall::at_micros(at_millis * 1_000),
-            pool.clone(), node.clone(), "z1".into(), role.clone(), rtdb_identity::PoolRole::Follower,
+            pool.clone(), node.clone(), "z1".into(), role.clone(), rtdb_identity_records::PoolRole::Follower,
             MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap(), records.clone(), drain,
         ).unwrap());
         let agent = start(1_000, paused.clone());
@@ -689,7 +689,7 @@ mod tests {
         };
         let agent = MembershipAgent::new(
             rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::monotonic(), rtdb_effects::manual::FixedWall::at_micros(1_000_000),
-            pool.clone(), node.clone(), "z1".into(), role.clone(), rtdb_identity::PoolRole::Follower,
+            pool.clone(), node.clone(), "z1".into(), role.clone(), rtdb_identity_records::PoolRole::Follower,
             MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap(), records.clone(),
             Arc::new(StatelessDrain),
         ).unwrap();
@@ -710,8 +710,8 @@ mod tests {
             let ports = runtime.effects();
             [(); 2].map(|_| MembershipAgent::new(
                 ports.entropy().as_ref(), ports.monotonic().clone(), ports.wall().clone(),
-                Pool::new(rtdb_identity::CONTROL_POOL), NodeId::new("n"), "zone-a".into(),
-                MemberRole::Control { addr: "[::1]:9000".into() }, rtdb_identity::PoolRole::Control,
+                Pool::new(rtdb_identity_records::CONTROL_POOL), NodeId::new("n"), "zone-a".into(),
+                MemberRole::Control { addr: "[::1]:9000".into() }, rtdb_identity_records::PoolRole::Control,
                 MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap(),
                 ControlRecords::on(rtdb_store::register::RegisterStore::in_memory()), Arc::new(StatelessDrain),
             ).unwrap().instance())
@@ -742,15 +742,15 @@ mod tests {
             Arc::new(StatelessDrain),
         );
         for (role, certified) in [
-            (&reader, rtdb_identity::PoolRole::Member),
-            (&follower, rtdb_identity::PoolRole::AnalyticalReader),
-            (&follower, rtdb_identity::PoolRole::Member),
+            (&reader, rtdb_identity_records::PoolRole::Member),
+            (&follower, rtdb_identity_records::PoolRole::AnalyticalReader),
+            (&follower, rtdb_identity_records::PoolRole::Member),
         ] {
             let refused = advertise(role, certified).err().expect("a mismatched certificate cannot advertise");
             assert_eq!(refused.code, rtdb_cell_registers::errors::MEMBER_CERTIFICATE_ROLE);
         }
-        advertise(&reader, rtdb_identity::PoolRole::AnalyticalReader).unwrap();
-        advertise(&follower, rtdb_identity::PoolRole::Follower).unwrap();
+        advertise(&reader, rtdb_identity_records::PoolRole::AnalyticalReader).unwrap();
+        advertise(&follower, rtdb_identity_records::PoolRole::Follower).unwrap();
     }
 
     #[tokio::test]
@@ -770,7 +770,7 @@ mod tests {
                 addr: "[fd00::2]:1".into(), serves_cache: false, cache: None,
                 schemas: Default::default(), draining: false,
             },
-            rtdb_identity::PoolRole::Member,
+            rtdb_identity_records::PoolRole::Member,
             cfg,
             records.clone(),
             Arc::new(StatelessDrain),
@@ -835,7 +835,7 @@ mod tests {
             node.clone(),
             "z1".into(),
             role.clone(),
-            rtdb_identity::PoolRole::Member,
+            rtdb_identity_records::PoolRole::Member,
             cfg,
             records.clone(),
             drain.clone(),
@@ -983,7 +983,7 @@ mod tests {
             node.clone(),
             "z1".into(),
             role.clone(),
-            rtdb_identity::PoolRole::Member,
+            rtdb_identity_records::PoolRole::Member,
             cfg,
             records.clone(),
             drain.clone(),

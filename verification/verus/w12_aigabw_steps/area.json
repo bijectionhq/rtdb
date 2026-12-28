@@ -3,7 +3,8 @@
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/recovery_certificate.rs",
     "rust/crates/auth/src/oidc.rs",
-    "rust/crates/identity/src/subject.rs",
+    "rust/crates/identity/src/urn.rs",
+    "rust/crates/identity-records/src/subject.rs",
     "rust/crates/geometry/src/topology/relation.rs",
     "rust/crates/geometry/src/planar.rs",
     "rust/crates/blob/src/memory.rs",
@@ -63,17 +64,17 @@
     "proof::oidc_step::device_step_action": "rust/crates/auth/src/oidc/oidc_step.rs",
     "proof::oidc_step::device_slow_down_interval": "rust/crates/auth/src/oidc/oidc_step.rs",
     "proof::oidc_step::token_time_secs_valid": "rust/crates/auth/src/oidc/oidc_step.rs",
-    "proof::subject_step::certificate_placement_step": "rust/crates/identity/src/subject_step.rs",
-    "proof::subject_step::pool_tag_from_name": "rust/crates/identity/src/subject_step.rs",
-    "proof::subject_step::pool_tag_is_control": "rust/crates/identity/src/subject_step.rs",
-    "proof::subject_step::pool_tag_is_ingress": "rust/crates/identity/src/subject_step.rs",
-    "proof::subject_step::client_hostname_mode": "rust/crates/identity/src/subject_step.rs",
-    "proof::subject_step::role_uri_kind": "rust/crates/identity/src/subject_step.rs",
-    "proof::subject_step::placement_is_domain": "rust/crates/identity/src/subject_step.rs",
-    "proof::subject_step::placement_is_zone": "rust/crates/identity/src/subject_step.rs",
-    "proof::subject_step::subject_domain_admitted": "rust/crates/identity/src/subject_step.rs",
-    "proof::subject_step::same_home_admitted": "rust/crates/identity/src/subject_step.rs",
-    "proof::subject_step::decoded_core_uris_present": "rust/crates/identity/src/subject_step.rs",
+    "proof::subject_step::certificate_placement_step": "rust/crates/identity-records/src/subject_step.rs",
+    "proof::subject_step::pool_tag_from_name": "rust/crates/identity-records/src/subject_step.rs",
+    "proof::subject_step::pool_tag_is_control": "rust/crates/identity-records/src/subject_step.rs",
+    "proof::subject_step::pool_tag_is_ingress": "rust/crates/identity-records/src/subject_step.rs",
+    "proof::subject_step::client_hostname_mode": "rust/crates/identity-records/src/subject_step.rs",
+    "proof::subject_step::role_uri_kind": "rust/crates/identity-records/src/subject_step.rs",
+    "proof::subject_step::placement_is_domain": "rust/crates/identity-records/src/subject_step.rs",
+    "proof::subject_step::placement_is_zone": "rust/crates/identity-records/src/subject_step.rs",
+    "proof::subject_step::subject_domain_admitted": "rust/crates/identity-records/src/subject_step.rs",
+    "proof::subject_step::same_home_admitted": "rust/crates/identity-records/src/subject_step.rs",
+    "proof::subject_step::decoded_core_uris_present": "rust/crates/identity-records/src/subject_step.rs",
     "proof::relation_step::topology_cost_can_replay": "rust/crates/geometry/src/topology/relation_step.rs",
     "proof::relation_step::topology_cost_release_bytes": "rust/crates/geometry/src/topology/relation_step.rs",
     "proof::relation_step::geometry_kind_dim": "rust/crates/geometry/src/topology/relation_step.rs",
@@ -152,14 +153,14 @@
       "defect": "Admit a data process certificate without its storage domain.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "find": "    !(data && missing)\n}",
           "replace": "    !data || missing\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "function": "certificate_placement_step",
           "category": "postcondition not satisfied"
         }
@@ -815,14 +816,14 @@
       "defect": "pool_tag_from_name classifies keeper as Data.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "find": "    } else if is_keeper {\n        PoolTag::Keeper",
           "replace": "    } else if is_keeper {\n        PoolTag::Data"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "function": "pool_tag_from_name",
           "category": "postcondition not satisfied"
         }
@@ -832,14 +833,14 @@
       "defect": "pool_tag_is_control inverts Control check.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "find": "pub fn pool_tag_is_control(tag: PoolTag) -> bool {\n    matches!(tag, PoolTag::Control)\n}",
           "replace": "pub fn pool_tag_is_control(tag: PoolTag) -> bool {\n    !matches!(tag, PoolTag::Control)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "function": "pool_tag_is_control",
           "category": "postcondition not satisfied"
         }
@@ -849,14 +850,14 @@
       "defect": "pool_tag_is_ingress inverts Ingress check.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "find": "pub fn pool_tag_is_ingress(tag: PoolTag) -> bool {\n    matches!(tag, PoolTag::Ingress)\n}",
           "replace": "pub fn pool_tag_is_ingress(tag: PoolTag) -> bool {\n    !matches!(tag, PoolTag::Ingress)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "function": "pool_tag_is_ingress",
           "category": "postcondition not satisfied"
         }
@@ -866,14 +867,14 @@
       "defect": "client_hostname_mode omits wildcard hostname for Ingress.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "find": "        PoolTag::Ingress => HostnameMode::Wildcard,\n",
           "replace": "        PoolTag::Ingress => HostnameMode::None,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "function": "client_hostname_mode",
           "category": "postcondition not satisfied"
         }
@@ -883,14 +884,14 @@
       "defect": "role_uri_kind maps AnalyticalReader to None.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "find": "    } else if is_analytical_reader {\n        RoleUriKind::AnalyticalReader",
           "replace": "    } else if is_analytical_reader {\n        RoleUriKind::None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "function": "role_uri_kind",
           "category": "postcondition not satisfied"
         }
@@ -900,14 +901,14 @@
       "defect": "placement_is_domain inverts StorageDomain check.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "find": "pub fn placement_is_domain(tag: PlacementTag) -> bool {\n    matches!(tag, PlacementTag::StorageDomain)\n}",
           "replace": "pub fn placement_is_domain(tag: PlacementTag) -> bool {\n    !matches!(tag, PlacementTag::StorageDomain)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "function": "placement_is_domain",
           "category": "postcondition not satisfied"
         }
@@ -917,14 +918,14 @@
       "defect": "placement_is_zone inverts KeeperZone check.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "find": "pub fn placement_is_zone(tag: PlacementTag) -> bool {\n    matches!(tag, PlacementTag::KeeperZone)\n}",
           "replace": "pub fn placement_is_zone(tag: PlacementTag) -> bool {\n    !matches!(tag, PlacementTag::KeeperZone)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "function": "placement_is_zone",
           "category": "postcondition not satisfied"
         }
@@ -934,14 +935,14 @@
       "defect": "subject_domain_admitted allows non-data pools to name a domain.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "find": "pub fn subject_domain_admitted(is_data_pool: bool) -> bool {\n    is_data_pool\n}",
           "replace": "pub fn subject_domain_admitted(is_data_pool: bool) -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "function": "subject_domain_admitted",
           "category": "postcondition not satisfied"
         }
@@ -951,14 +952,14 @@
       "defect": "same_home_admitted ignores domain agreement.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "find": "pub fn same_home_admitted(same_pool: bool, domains_agree: bool) -> bool {\n    same_pool && domains_agree\n}",
           "replace": "pub fn same_home_admitted(same_pool: bool, domains_agree: bool) -> bool {\n    same_pool\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "function": "same_home_admitted",
           "category": "postcondition not satisfied"
         }
@@ -968,14 +969,14 @@
       "defect": "decoded_core_uris_present ignores missing pool URI.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "find": "pub fn decoded_core_uris_present(has_node: bool, has_cell: bool, has_pool: bool) -> bool {\n    has_node && has_cell && has_pool\n}",
           "replace": "pub fn decoded_core_uris_present(has_node: bool, has_cell: bool, has_pool: bool) -> bool {\n    has_node && has_cell\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/subject_step.rs",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
           "function": "decoded_core_uris_present",
           "category": "postcondition not satisfied"
         }

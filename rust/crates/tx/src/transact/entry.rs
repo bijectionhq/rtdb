@@ -525,7 +525,7 @@ impl TransactionRecord {
     /// The transaction as a record carries it without an entry of its own: its message, and beside it the owner sections that
     /// the message leaves out. Only a test writes this form.
     #[cfg(test)]
-    pub(crate) fn carried_payload(&self) -> Result<rtdb_format::log_record::TransactionPayload> {
+    pub(crate) fn carried_payload(&self) -> Result<rtdb_format_keys::log_record::TransactionPayload> {
         let Self::Tx(tx) = self;
         tx.check_owner_sections()?;
         let mut sections = Vec::new();
@@ -534,13 +534,13 @@ impl TransactionRecord {
             sections.push(Framed::encode(&DecisionBinding(binding.to_bytes()))?);
         }
         let payload = Self::Tx(record).encode()?;
-        Ok(rtdb_format::log_record::TransactionPayload { payload: payload.to_vec(), sections })
+        Ok(rtdb_format_keys::log_record::TransactionPayload { payload: payload.to_vec(), sections })
     }
 
     /// The transaction of a record that carries its message, and beside it the owner sections that the message leaves out.
-    pub fn from_carried(carried: rtdb_format::log_record::TransactionPayloadRef<'_>) -> Result<Self> {
+    pub fn from_carried(carried: rtdb_format_keys::log_record::TransactionPayloadRef<'_>) -> Result<Self> {
         let Self::Tx(mut tx) = Self::decode(carried.payload).map_err(|error| {
-            entry_step::carried_error(error.code == rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED, error)
+            entry_step::carried_error(error.code == rtdb_format_keys::errors::RECORD_EXTENSION_UNSUPPORTED, error)
                 .unwrap_or_else(|| Anomaly::from_code(crate::errors::CARRIED_INVALID, "A carried payload must be one resolved transaction"))
         })?;
         let entry = Entry::new(carried.sections.to_vec())?;
@@ -632,7 +632,7 @@ impl EntryBatch {
         match entry_step::entry_section_gate(
             entry.section("rtdb.fold.AnchorAttempts").is_some(),
         ) {
-            entry_step::EntrySectionGate::ExtensionUnsupported => return Err(rtdb_format::log_record::extension_unsupported()),
+            entry_step::EntrySectionGate::ExtensionUnsupported => return Err(rtdb_format_keys::log_record::extension_unsupported()),
             entry_step::EntrySectionGate::Ok => {}
         }
         let Some(batch) = entry.decode_section::<TxBatch>()? else {

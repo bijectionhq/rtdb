@@ -538,9 +538,9 @@ mod tests {
     }
 
     async fn certified(authority: &Arc<rtdb_identity::local::LocalAuthority>, wall: &dyn WallClock, id: u128) -> NodeIdentity {
-        let subject = rtdb_identity::NodeSubject::member(
+        let subject = rtdb_identity_records::NodeSubject::member(
             rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(id)).unwrap(),
-            rtdb_identity::PoolAddress::new("cell", "pool").unwrap(),
+            rtdb_identity_records::PoolAddress::new("cell", "pool").unwrap(),
         );
         NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap()
     }

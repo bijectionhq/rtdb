@@ -217,7 +217,7 @@ pub(crate) fn all_apart(parts: &[&[u8]]) -> bool {
 
 /// The bytes to reserve for a list of `rows` entries of `width` bytes, `None` where no `usize` says it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Some(bytes) ==> rows * width <= bytes))]
-pub(crate) fn list_room(rows: usize, width: usize) -> Option<usize> {
+pub fn list_room(rows: usize, width: usize) -> Option<usize> {
     match rows.checked_mul(width) { Some(bytes) => bytes.checked_add(256), None => None }
 }
 

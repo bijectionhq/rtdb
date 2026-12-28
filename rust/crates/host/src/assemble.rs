@@ -5,7 +5,8 @@
 #[cfg(feature = "servers")]
 use std::sync::Arc;
 
-use rtdb_identity::{NodeIdentity, ProcessKind};
+use rtdb_identity::NodeIdentity;
+use rtdb_identity_records::ProcessKind;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::driver::{HostDriver, Supervision};

@@ -56,10 +56,6 @@ pub const ENTITY_HISTORY: Code = Code::new(
 pub const CORRUPT_ENTITY_HISTORY: Damage = Damage::of("rtdb.format/corrupt-entity-history");
 /// A stored page whose bytes differ from the digest in its page directory.
 pub const FRAME_DIGEST: Damage = Damage::of("rtdb.format/frame-digest");
-pub const INVALID_ARTEFACT_PACK: Code = Code::new(
-    "rtdb.format/invalid-artefact-pack",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const INVALID_ARTEFACT_SCOPE: Code = Code::new(
     "rtdb.format/invalid-artefact-scope",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -70,10 +66,6 @@ pub const INVALID_BLOOM: Code = Code::new(
 );
 /// A stored Bloom bitmap that does not decode.
 pub const CORRUPT_BLOOM: Damage = Damage::of("rtdb.format/corrupt-bloom");
-pub const INVALID_BUILD_ID: Code = Code::new(
-    "rtdb.format/invalid-build-id",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const INVALID_CATALOG: Code = Code::new(
     "rtdb.format/invalid-catalog",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -91,14 +83,6 @@ pub const CORRUPT_SERIES_BLOCK: Damage = Damage::of("rtdb.format/corrupt-series-
 pub const LOG_CORRUPTED: Code = Code::new(
     "rtdb/log-corrupted",
     Kind::Fault(FaultKind::Internal),
-);
-pub const INVALID_LOG_ENVELOPE: Code = Code::new(
-    "rtdb.format/invalid-log-envelope",
-    Kind::Fault(FaultKind::Internal),
-);
-pub const INVALID_TRIE_KEY: Code = Code::new(
-    "rtdb.format/invalid-trie-key",
-    Kind::Incorrect(IncorrectKind::Invalid),
 );
 /// A stored metadata file that does not decode, or whose nodes do not lead to each data page once.
 pub const CORRUPT_TRIE_METADATA: Damage = Damage::of("rtdb.format/corrupt-trie-metadata");
@@ -169,7 +153,6 @@ pub const TRIE_SORT_ALLOCATION: Code = Code::new(
     "rtdb/trie-sort-allocation",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const RECORD_EXTENSION_UNSUPPORTED: Code = Code::new("rtdb.format/record-extension-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const UNPARSEABLE_ARROW_FILE: Code = Code::new(
     "rtdb.format/unparseable-arrow-file",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -182,24 +165,8 @@ pub const INVALID_PARQUET: Code = Code::new(
     "rtdb.format/invalid-parquet",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const NEGATIVE_POSITION: Code = Code::new(
-    "rtdb.format/negative-position",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 
-pub const ORDERED_INDEX_KEY: Code = Code::new(
-    "rtdb.ordered-index/format",
-    Kind::Fault(FaultKind::Internal),
-);
 
-pub const INVALID_VECTOR_PARTITION: Code = Code::new(
-    "rtdb.vector/invalid-partition",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const INVALID_SPATIAL_PARTITION: Code = Code::new(
-    "rtdb.spatial/invalid-partition",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 /// A compressed segment bitmap (`rtdb.segment-bitmap.v1`) whose bytes are not its canonical wire form.
 pub const SEGMENT_BITMAP: Damage = Damage::of("rtdb.format/segment-bitmap");
 /// A Gorilla XOR float stream (`RTDBTS04` value chunk) whose bits are not its canonical encoding.
@@ -213,6 +180,7 @@ pub const LAYOUT_SIZE: Code = Code::new(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_format_keys::errors::INVALID_BUILD_ID;
     use crate::{page_directory::PageDirectory, zone_map::{PAGE_ZONE_MAP_LEN, PageZoneMap}};
     use rtdb_ipc::errors::READ_FAILED;
     use std::io::{Error, ErrorKind};

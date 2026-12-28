@@ -2,7 +2,8 @@
   "summary": "What the names of a certificate say: in a certificate of our own issuers a name that nobody understands and a URI beside Logkeeper's that is not one role of RTDB refuse it; a client's certificate can carry names of others, which give nothing, and none of RTDB's that nobody knows; names are compared from the first byte to the last, and a policy admits only the cell and the pool that it names.",
   "caller_sources": [
     "rust/crates/identity/src/certificate.rs",
-    "rust/crates/identity/src/subject.rs",
+    "rust/crates/identity/src/urn.rs",
+    "rust/crates/identity-records/src/subject.rs",
     "rust/crates/identity/src/node.rs",
     "rust/crates/identity/src/ingress.rs",
     "rust/crates/identity/src/operator.rs",
@@ -14,44 +15,44 @@
     "silent"
   ],
   "required_functions": {
-    "proof::names_step::same": "rust/crates/identity/src/names_step.rs",
-    "proof::names_step::after": "rust/crates/identity/src/names_step.rs",
-    "proof::names_step::split": "rust/crates/identity/src/names_step.rs",
-    "proof::names_step::all_understood": "rust/crates/identity/src/names_step.rs",
-    "proof::names_step::read_client": "rust/crates/identity/src/names_step.rs",
-    "proof::names_step::client_pool": "rust/crates/identity/src/names_step.rs",
-    "proof::names_step::at_slash": "rust/crates/identity/src/names_step.rs",
-    "proof::names_step::read_operator": "rust/crates/identity/src/names_step.rs",
-    "proof::names_step::reading_role": "rust/crates/identity/src/names_step.rs",
-    "proof::names_step::placement": "rust/crates/identity/src/names_step.rs",
-    "proof::names_step::admits": "rust/crates/identity/src/names_step.rs",
-    "proof::names_step::both_or_neither": "rust/crates/identity/src/names_step.rs",
-    "proof::names_step::is_letter_or_digit": "rust/crates/identity/src/names_step.rs",
-    "proof::names_step::is_client_domain": "rust/crates/identity/src/names_step.rs",
+    "proof::names_step::same": "rust/crates/identity-records/src/names_step.rs",
+    "proof::names_step::after": "rust/crates/identity-records/src/names_step.rs",
+    "proof::names_step::split": "rust/crates/identity-records/src/names_step.rs",
+    "proof::names_step::all_understood": "rust/crates/identity-records/src/names_step.rs",
+    "proof::names_step::read_client": "rust/crates/identity-records/src/names_step.rs",
+    "proof::names_step::client_pool": "rust/crates/identity-records/src/names_step.rs",
+    "proof::names_step::at_slash": "rust/crates/identity-records/src/names_step.rs",
+    "proof::names_step::read_operator": "rust/crates/identity-records/src/names_step.rs",
+    "proof::names_step::reading_role": "rust/crates/identity-records/src/names_step.rs",
+    "proof::names_step::placement": "rust/crates/identity-records/src/names_step.rs",
+    "proof::names_step::admits": "rust/crates/identity-records/src/names_step.rs",
+    "proof::names_step::both_or_neither": "rust/crates/identity-records/src/names_step.rs",
+    "proof::names_step::is_letter_or_digit": "rust/crates/identity-records/src/names_step.rs",
+    "proof::names_step::is_client_domain": "rust/crates/identity-records/src/names_step.rs",
     "proof::laws::a_role_is_read_or_refused": "verification/verus/certificate_names/laws.rs",
     "proof::laws::an_unknown_uri_refuses": "verification/verus/certificate_names/laws.rs",
     "proof::laws::an_operator_is_no_process_and_no_client": "verification/verus/certificate_names/laws.rs",
     "proof::laws::a_beginning_is_not_the_whole": "verification/verus/certificate_names/laws.rs",
-    "proof::names_step::begins_in_any_case": "rust/crates/identity/src/names_step.rs",
-    "proof::names_step::lowercase": "rust/crates/identity/src/names_step.rs",
-    "proof::names_step::all_readable": "rust/crates/identity/src/names_step.rs",
+    "proof::names_step::begins_in_any_case": "rust/crates/identity-records/src/names_step.rs",
+    "proof::names_step::lowercase": "rust/crates/identity-records/src/names_step.rs",
+    "proof::names_step::all_readable": "rust/crates/identity-records/src/names_step.rs",
     "proof::laws::a_name_of_others_gives_a_client_nothing": "verification/verus/certificate_names/laws.rs",
     "proof::laws::names_of_others_lock_no_client_out": "verification/verus/certificate_names/laws.rs",
-    "proof::names_step::process_role": "rust/crates/identity/src/names_step.rs"
+    "proof::names_step::process_role": "rust/crates/identity-records/src/names_step.rs"
   },
   "controls": {
     "another_order_is_the_same_name": {
       "defect": "Two names of which one sorts before the other are the same.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "matches!(lex::compare(left, right), Ordering::Equal)",
           "replace": "!matches!(lex::compare(left, right), Ordering::Greater)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "same",
           "category": "postcondition not satisfied"
         }
@@ -61,19 +62,19 @@
       "defect": "A text of enough bytes begins with any lead.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "text.len() < lead.len() || !same(&text[0..lead.len()], lead)",
           "replace": "text.len() < lead.len()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "after",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "after",
           "category": "assertion failed"
         }
@@ -83,14 +84,14 @@
       "defect": "The URI of a client cell is told as that of an operator.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "return Some((Kind::ClientCell, value)); }",
           "replace": "return Some((Kind::Operator, value)); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "split",
           "category": "postcondition not satisfied"
         }
@@ -100,14 +101,14 @@
       "defect": "A name of an unknown form is passed over in a certificate of our own.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "matches!(names[at], Name::Foreign | Name::Unreadable)",
           "replace": "matches!(names[at], Name::Unreadable)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "all_understood",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -117,14 +118,14 @@
       "defect": "A client certificate for another cell is taken.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "if !same(value, cell) {",
           "replace": "if false {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "read_client",
           "category": "assertion failed"
         }
@@ -134,14 +135,14 @@
       "defect": "A client certificate that grants no pool is taken.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "if of_cell && grants {",
           "replace": "if of_cell {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "read_client",
           "category": "postcondition not satisfied"
         }
@@ -151,14 +152,14 @@
       "defect": "The name of a client cell is told as a pool.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "Some((Kind::ClientPool, pool)) => Some(pool),",
           "replace": "Some((Kind::ClientPool | Kind::ClientCell, pool)) => Some(pool),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "client_pool",
           "category": "postcondition not satisfied"
         }
@@ -168,14 +169,14 @@
       "defect": "The slash stays in the second part.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "(&text[0..at], &text[at + 1..])",
           "replace": "(&text[0..at], &text[at..])"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "at_slash",
           "category": "assertion failed"
         }
@@ -185,14 +186,14 @@
       "defect": "The certificate of an operator can carry other names too, and they are lost.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "    if names.len() != 1 {",
           "replace": "    if names.len() == 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "read_operator",
           "category": "postcondition not satisfied"
         }
@@ -202,14 +203,14 @@
       "defect": "An analytical reader is told as a follower.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "        Some(PoolRole::AnalyticalReader)\n    } else {",
           "replace": "        Some(PoolRole::Follower)\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "reading_role",
           "category": "postcondition not satisfied"
         }
@@ -219,14 +220,14 @@
       "defect": "A keeper that names a storage domain is taken, and the domain is lost.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "(PoolKind::Keeper, false, true) =>",
           "replace": "(PoolKind::Keeper, _, true) =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "placement",
           "category": "postcondition not satisfied"
         }
@@ -236,14 +237,14 @@
       "defect": "A policy for one pool admits the pool of that name in any cell.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "=> same(cell, wanted) && same(pool, named),",
           "replace": "=> same(pool, named),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "admits",
           "category": "postcondition not satisfied"
         }
@@ -253,14 +254,14 @@
       "defect": "A name that is absent on one side counts as the same.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "        (None, None) => true,\n        _ => false,\n    }\n}",
           "replace": "        _ => true,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "both_or_neither",
           "category": "postcondition not satisfied"
         }
@@ -270,14 +271,14 @@
       "defect": "An underscore counts as a letter.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "    (97 <= byte && byte <= 122) || (48 <= byte && byte <= 57)\n}",
           "replace": "    (95 <= byte && byte <= 122) || (48 <= byte && byte <= 57)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "is_letter_or_digit",
           "category": "postcondition not satisfied"
         }
@@ -287,14 +288,14 @@
       "defect": "A name without a dot is a client domain.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "    divided && is_letter_or_digit(name[name.len() - 1])",
           "replace": "    is_letter_or_digit(name[name.len() - 1])"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "is_client_domain",
           "category": "postcondition not satisfied"
         }
@@ -304,14 +305,14 @@
       "defect": "A label can begin with a hyphen.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "if !is_letter_or_digit(byte) {",
           "replace": "if !is_letter_or_digit(byte) && byte != 45 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "is_client_domain",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -321,14 +322,14 @@
       "defect": "Bytes that are no name are passed over in a client's certificate.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "            proof! { assert(names@[at as int] is Unreadable); }\n            return false;",
           "replace": "            proof! { assert(names@[at as int] is Unreadable); }\n            return true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "all_readable",
           "category": "postcondition not satisfied"
         }
@@ -338,14 +339,14 @@
       "defect": "Only a name of RTDB in small letters is refused.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "    if 65 <= byte && byte <= 90 { byte + 32 } else { byte }",
           "replace": "    byte"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "lowercase",
           "category": "postcondition not satisfied"
         }
@@ -355,14 +356,14 @@
       "defect": "A URI of RTDB that nobody knows is passed over in a client's certificate.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "                if begins_in_any_case(uri, OURS) {",
           "replace": "                if begins_in_any_case(uri, CLIENT_POOL) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "read_client",
           "category": "assertion failed"
         }
@@ -372,14 +373,14 @@
       "defect": "Any URI of others refuses a client's certificate.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "                if begins_in_any_case(uri, OURS) {",
           "replace": "                if begins_in_any_case(uri, OURS) || uri.len() > 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "read_client",
           "category": "assertion failed"
         }
@@ -389,14 +390,14 @@
       "defect": "A text that is only the beginning of RTDB's name counts as one of RTDB's.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "    if text.len() < lead.len() {\n        return false;",
           "replace": "    if text.len() < lead.len() {\n        return true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "begins_in_any_case",
           "category": "postcondition not satisfied"
         }
@@ -406,14 +407,14 @@
       "defect": "A process certificate with two URIs of RTDB is read by its first one.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "    if uris.len() > 1 {\n        return Err(Unread::Repeated);\n    }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "process_role",
           "category": "postcondition not satisfied"
         }
@@ -423,14 +424,14 @@
       "defect": "A process certificate that names an operator is read as one that names a role.",
       "mutate": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "find": "Some((Kind::Role, value)) => Ok(Some(value)),",
           "replace": "Some((Kind::Role | Kind::Operator, value)) => Ok(Some(value)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/identity/src/names_step.rs",
+          "file": "rust/crates/identity-records/src/names_step.rs",
           "function": "process_role",
           "category": "postcondition not satisfied"
         }

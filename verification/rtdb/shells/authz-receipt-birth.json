@@ -159,7 +159,7 @@
         "rust/crates/cell-membership/src/membership.rs"
       ],
       "require": {
-        "probe navigation wraps after the exclusive stable name": "(?s)fn receipt_probe_window.*?pools\\.range\\(\\(Excluded\\(&cursor\\), Unbounded\\)\\).*?chain\\(pools\\.range\\(\\(Unbounded, Included\\(&cursor\\)\\)\\).*?pool\\.as_str\\(\\) != rtdb_identity::CONTROL_POOL.*?take\\(limit\\)"
+        "probe navigation wraps after the exclusive stable name": "(?s)fn receipt_probe_window.*?pools\\.range\\(\\(Excluded\\(&cursor\\), Unbounded\\)\\).*?chain\\(pools\\.range\\(\\(Unbounded, Included\\(&cursor\\)\\)\\).*?pool\\.as_str\\(\\) != rtdb_identity_records::CONTROL_POOL.*?take\\(limit\\)"
       }
     },
     {

@@ -14,7 +14,8 @@ use logkeeper_contract::NodeId as KeeperNodeId;
 use rtdb_blob::{RegisterSpace, StorageRoot, memory::MemoryBlobStore};
 use rtdb_domain::{names::CellName, placement::PoolId};
 use rtdb_effects::Effects;
-use rtdb_identity::{CONTROL_POOL, ClientDomain, NodeIdentity, NodeSubject, PoolAddress, PoolRole, Policy, Renewal};
+use rtdb_identity::{NodeIdentity, Policy, Renewal};
+use rtdb_identity_records::{CONTROL_POOL, ClientDomain, NodeSubject, PoolAddress, PoolRole};
 use rtdb_identity::local::LocalAuthority;
 use rtdb_keys::{memory::LocalKeyService};
 use rtdb_log::CellLimits;
@@ -475,8 +476,8 @@ impl MemoryMedia {
         Ok((identity, Certification::Renewed(renewal)))
     }
 
-    fn binding(&self) -> rtdb_identity::issuer_records::StorageBinding {
-        rtdb_identity::issuer_records::StorageBinding::in_memory(self.key_home.domain().as_str())
+    fn binding(&self) -> rtdb_identity_records::issuer_records::StorageBinding {
+        rtdb_identity_records::issuer_records::StorageBinding::in_memory(self.key_home.domain().as_str())
     }
 
     async fn registered_log_pool(&self, name: &str) -> Result<PoolId> {
@@ -615,7 +616,7 @@ impl MemoryMedia {
 
     /// The port handles of the edge, with a freshly issued ingress identity.
     pub async fn ingress_providers(&self, clients: rtdb_identity::ingress::ClientPoolTrust) -> Result<Providers> {
-        let (identity, certification) = self.issue_identity(rtdb_identity::INGRESS_POOL, PoolRole::Ingress).await?;
+        let (identity, certification) = self.issue_identity(rtdb_identity_records::INGRESS_POOL, PoolRole::Ingress).await?;
         Ok(Providers::Ingress(IngressProviders {
             effects: self.effects.clone(),
             identity, certification, clients,

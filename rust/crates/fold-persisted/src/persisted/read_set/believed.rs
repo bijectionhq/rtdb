@@ -5,7 +5,8 @@
 //! versions first and then the files, the one written last first, and leaves each file whose last position is below the
 //! version that settles the row. So it reads what the decision needs, not what the history holds.
 
-use rtdb_format::{metadata::iid_path::path_contains, table_keys::TableSlug};
+use rtdb_format::metadata::iid_path::path_contains;
+use rtdb_format_keys::table_keys::TableSlug;
 
 use super::*;
 use crate::persisted::{
@@ -368,14 +369,8 @@ pub(super) mod tests {
     use rtdb_blob::key::ObjectKey;
     use rtdb_catalog::{ForkCap, TableCatalog, TrieCatalog, proto::publication, sealed_under};
     use rtdb_fold_core::erasure::{EraseMark, LineageErasures, VALID_TIME_GRAIN_MICROS};
-    use rtdb_format::{
-        batch::build_event_batch_with_recency,
-        ipc::pages::ARROW_FILE,
-        metadata::MetadataBuilder,
-        page_directory::PageDirectory,
-        table_keys::TrieKey,
-        trie::TrieConfig,
-    };
+    use rtdb_format::{batch::build_event_batch_with_recency, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, trie::TrieConfig};
+    use rtdb_format_keys::table_keys::TrieKey;
     use rtdb_ipc::write_file;
     use rtdb_unit_store::unit_name::UnitName;
     use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName, position::TxId, time::EventPosition};

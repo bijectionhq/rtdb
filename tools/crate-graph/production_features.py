@@ -39,9 +39,21 @@ REPO = Path(__file__).resolve().parents[2]
 PRODUCTION_ROOTS = ("rtdb-cli", "rtdb-ffi", "rtdb-ffi-ephemeral", "rtdb-ffi-sql", "rtdb-embedded", "rtdb-identity-issuer")
 PLANNING = ("rtdb-lang", "rtdb-plan", "rtdb-sql", "rtdb-xtql")
 CLIENT_TYPES = ("rtdb-typed-model", "rtdb-client-api")
-ARROW_OPT_IN = CLIENT_TYPES + PLANNING
+FORMAT_FREE = (
+    "rtdb-format-keys", "rtdb-schema-vocab", "rtdb-log", "rtdb-unit-store", "rtdb-head-look",
+    "rtdb-pool-feed", "rtdb-reclaim-ledger", "rtdb-erase-ledger", "rtdb-token-issuer", "rtdb-record-payload",
+    "rtdb-cell-registers", "rtdb-cell-membership", "rtdb-cell-bridge", "rtdb-sql-indexes",
+    "rtdb-writer-index", "rtdb-writer-retention", "rtdb-identity-records", "rtdb-s3", "rtdb-iam",
+)
+TLS_OPT_IN = (
+    "rtdb-identity-records", "rtdb-s3", "rtdb-iam", "rtdb-cell-registers", "rtdb-cell-membership",
+    "rtdb-cell-bridge", "rtdb-cell-custody", "rtdb-log", "rtdb-reclaim-ledger", "rtdb-erase-ledger",
+)
+ARROW_OPT_IN = CLIENT_TYPES + PLANNING + FORMAT_FREE
+TLS = {"rtdb-identity", "rtdb-net", "rustls", "tokio-rustls", "rustls-webpki"}
 CODECS = {"lz4_flex", "zstd", "zstd-sys"}
 DEFAULT_EXCLUSIONS = {
+    **{root: {"rtdb-format", "zstd", "zstd-sys", "prost", "prost-types"} for root in FORMAT_FREE},
     **{root: CODECS | {"regex", "regex-syntax"} for root in PLANNING},
     **{root: {"prost", "prost-derive"} for root in (*CLIENT_TYPES, "rtdb-history")},
     "rtdb-arrow-ipc": CODECS,
@@ -51,6 +63,9 @@ DEFAULT_EXCLUSIONS = {
     "rtdb-auth": {"rtdb-outbound"},
     "rtdb-deploy": {"rtdb-flight-sql", "rtdb-native-api", "rtdb-pgwire"},
 }
+for root in TLS_OPT_IN:
+    DEFAULT_EXCLUSIONS.setdefault(root, set()).update(TLS)
+DEFAULT_EXCLUSIONS["rtdb-format-keys"].add("lz4_flex")
 LIBRARY_ROOTS = frozenset({"rtdb-embedded"})
 SIM_FEATURES = frozenset({
     "sim", "sim-wire", "buggify", "faults", "deterministic", "dst", "dst-fast-crypto", "sancov",

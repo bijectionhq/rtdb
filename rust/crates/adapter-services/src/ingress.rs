@@ -77,7 +77,7 @@ impl RoutedIngress {
     pub async fn serve(self: Arc<Self>, stream: NetStream) -> Result<()> {
         let (stream, client) = stream.admit_peer_lifetime(self.effects.wall().clone(), |stream, now| {
             let chain = stream.peer_chain().ok_or_else(|| {
-                Anomaly::from_code(rtdb_identity::errors::INVALID_CERTIFICATE, "Client certificate required by cell ingress")
+                Anomaly::from_code(rtdb_identity_records::errors::INVALID_CERTIFICATE, "Client certificate required by cell ingress")
             })?;
             let client = self.clients.client(chain, now)?;
             let not_after = client.not_after();

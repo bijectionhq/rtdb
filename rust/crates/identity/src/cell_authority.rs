@@ -19,7 +19,8 @@ use sha2::{Digest, Sha256};
 
 pub use logkeeper_contract::{EvidenceVerifier, IdentityVerifier, NoneRetired};
 
-use crate::{Trust, UrnSubjectCodec, subject::invalid};
+use crate::{Trust, UrnSubjectCodec};
+use rtdb_identity_records::subject::invalid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cell_authority_step;
@@ -149,10 +150,8 @@ mod tests {
     use rtdb_domain::names::{AvailabilityZoneId, DomainName, NodeId};
 
     use super::*;
-    use crate::{
-        NodeKey, NodeSubject, PoolAddress, errors::INVALID_CERTIFICATE, issuance::{CertificateAuthority, IssuableSubject},
-        local::LocalAuthority,
-    };
+    use crate::{NodeKey, issuance::{CertificateAuthority, IssuableSubject}, local::LocalAuthority};
+    use rtdb_identity_records::{NodeSubject, PoolAddress, errors::INVALID_CERTIFICATE};
 
     const NODE: uuid::Uuid = uuid::Uuid::from_u128(7);
     const KEEPER: KeeperId = KeeperId(7);

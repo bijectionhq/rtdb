@@ -3,7 +3,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use prost::Message;
-use rtdb_format::log_record::reservation::{ReservationEvent, ReservationRecord};
+use rtdb_format_keys::log_record::reservation::{ReservationEvent, ReservationRecord};
 use rtdb_history::{Entry, Section};
 use rtdb_storage_encoding::schema::{Framed, Schema, SchemaId};
 use rtdb_value::{error::{Anomaly, Result, public::CAPACITY_EXCEEDED}, timestamp::Timestamp};

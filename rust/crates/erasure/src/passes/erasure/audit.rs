@@ -7,10 +7,10 @@ use rtdb_reclaim::PunctureScope;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_catalog::proto::publication;
-use rtdb_format::table_keys::TableSlug;
+use rtdb_format_keys::table_keys::TableSlug;
 use rtdb_catalog::CatalogTrie;
 use rtdb_catalog::NoSuccessors;
-use rtdb_format::derived::OwnerView;
+use rtdb_format_keys::derived::OwnerView;
 use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;

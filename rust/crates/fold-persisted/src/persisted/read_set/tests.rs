@@ -722,7 +722,7 @@ fn footprint_index_matches_the_touched_keys_and_tracks_disjointness() {
 /// Files whose rows have an `_id`, for the seeks of a page of rows.
 mod row_pages {
     use rtdb_catalog::ForkCap;
-    use rtdb_format::table_keys::TrieKey;
+    use rtdb_format_keys::table_keys::TrieKey;
     use rtdb_storage_encoding::{coord::Version, position::TxId, time::EventPosition};
     use rtdb_value::{calendar::CivilDate, time::Interval};
 

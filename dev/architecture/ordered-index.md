@@ -7,7 +7,7 @@ Spec: [ordered-index.allium](../../spec/ordered-index.allium) · Lean namespace:
 The ordered stream keeps the earliest bound in the requested direction across all visible versions of each IID.
 
 The SQL ordered reader seeks the signed bitemporal sections of an active declaration at the admitted capture.
-Each key uses `rtdb-format::ordered_index_key::KeyCodec`, which writes the encoding of `rtdb-value::index_key::append_scalar`.
+Each key uses `rtdb-format-keys::ordered_index_key::KeyCodec`, which writes the encoding of `rtdb-value::index_key::append_scalar`.
 The range of a predicate is `rtdb-value::index_key::compared_range`: it holds exactly the leading values of the bound's family that answer it, and no null.
 The section reader nets writes, retractions and transaction-local overlays under the captured erasure mask.
 The pinned file's section key identifies the table incarnation and projection.

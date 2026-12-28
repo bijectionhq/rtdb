@@ -2,7 +2,7 @@
 //! The log band frames the bytes (`SegmentLog::frame`); what a record means is the writer's.
 
 use rtdb_storage_encoding::coord::{Cut as Basis, HOME_OWNER};
-use rtdb_format::log_record::{AlignedRecordFacts, Record as Operation, RecordFacts, RecordProjection, ContinuingRecord as Record, record_projection, reservation::{ReservationEvent, ReservationRecord}};
+use rtdb_format_keys::log_record::{AlignedRecordFacts, Record as Operation, RecordFacts, RecordProjection, ContinuingRecord as Record, record_projection, reservation::{ReservationEvent, ReservationRecord}};
 use {rtdb_storage_encoding::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, CapturedFrame, PreparedFrame, commitment::StoredFrame}};
 use rtdb_log::physical::Lsn;
 use rtdb_frame_evidence::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput, commitment::names_decision};
@@ -379,7 +379,7 @@ fn continuing_body_with_hints(
             let basis = Basis::new(log.database.into_bytes(), coordinates.version(at)?.0);
             sections_facts(&entry.sections, basis)?
         }
-        Record::Extension(_) => return Err(rtdb_format::log_record::extension_unsupported()),
+        Record::Extension(_) => return Err(rtdb_format_keys::log_record::extension_unsupported()),
     };
     let payload = encode_continuing(&entry.record, &entry.sections)?;
     let masks = masking(&entry.record, &AlignedRecordFacts)? || sections_masking(&entry.sections)?;
@@ -472,7 +472,7 @@ pub fn decode_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<Opened
             header.coordinates()?;
             match decode_continuing_body(bytes)? {
                 ContinuingBody::Reservation(record, sections) => Ok(OpenedBody::Reservation(record, sections)),
-                ContinuingBody::Extension(_) => Err(rtdb_format::log_record::extension_unsupported()),
+                ContinuingBody::Extension(_) => Err(rtdb_format_keys::log_record::extension_unsupported()),
                 ContinuingBody::Sections(sections) => Ok(OpenedBody::Sections(sections)),
             }
         }
@@ -639,7 +639,7 @@ pub fn decode_continuing(bytes: &[u8]) -> Result<(Record, HistoryEntry)> {
     Ok(match decode_continuing_body(bytes)? {
         ContinuingBody::Sections(sections) => (Record::Beacon, sections),
         ContinuingBody::Reservation(edit, sections) => (Record::Reservation(edit), sections),
-        ContinuingBody::Extension(_) => return Err(rtdb_format::log_record::extension_unsupported()),
+        ContinuingBody::Extension(_) => return Err(rtdb_format_keys::log_record::extension_unsupported()),
     })
 }
 
@@ -869,7 +869,7 @@ mod tests {
         };
         assert_eq!(opened, operation);
         assert_eq!(opened.encode()?, bytes);
-        assert_eq!(decode_continuing(&framed).unwrap_err().code, rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
+        assert_eq!(decode_continuing(&framed).unwrap_err().code, rtdb_format_keys::errors::RECORD_EXTENSION_UNSUPPORTED);
         Ok(())
     }
 
@@ -1661,7 +1661,7 @@ mod idle_witness_tests {
     ED25519, IdentitySignature, IdentitySigner, KeeperId, Lsn, NodeId, PositionState, SegmentId, SignKind, SignedPosition, Signer,
 }, logkeeper_proto::Stamps};
     use rtdb_fold_persisted::sections::HistoryPinReleased;
-    use rtdb_format::log_record::reservation::{ReservationEvent, ReservationRecord};
+    use rtdb_format_keys::log_record::reservation::{ReservationEvent, ReservationRecord};
     use {rtdb_history::Entry as HistoryEntry, rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, HeaderCommitment, IdleRound}};
     use rtdb_log::segment_log::{
         SegmentLog, commitment::OpeningPurpose, unframe_frame_payload,

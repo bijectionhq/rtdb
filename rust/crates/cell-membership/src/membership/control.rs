@@ -113,7 +113,7 @@ mod tests {
     #[tokio::test]
     async fn control_resolution_reopens_the_exact_live_registration_at_expiry() {
         let records = ControlRecords::on(RegisterStore::in_memory());
-        let pool = Pool::new(rtdb_identity::CONTROL_POOL);
+        let pool = Pool::new(rtdb_identity_records::CONTROL_POOL);
         let node = NodeId::new(Uuid::from_u128(1).to_string());
         let standing = records.member_standing(&pool, &node);
         let mut record = MemberRecord {

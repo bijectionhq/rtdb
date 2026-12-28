@@ -1,13 +1,10 @@
 use std::sync::Arc;
 
 use base64::Engine;
-use rtdb_identity::issuer_records::accounts::CellAccountSource;
+use rtdb_identity_records::issuer_records::accounts::CellAccountSource;
 use rtdb_domain::cell_account::{AccountId, CellAccountState};
-use rtdb_identity::{
-    CONTROL_POOL, INGRESS_POOL, Certificate, NodeSubject, PoolAddress, PoolRole,
-    issuance::{CertificateAuthority, IssuableSubject, Issuance, PlatformAttestation},
-    KEEPERS_POOL,
-};
+use rtdb_identity::{Certificate, issuance::{CertificateAuthority, IssuableSubject, Issuance, PlatformAttestation}};
+use rtdb_identity_records::{CONTROL_POOL, INGRESS_POOL, NodeSubject, PoolAddress, PoolRole, KEEPERS_POOL};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}};
 use rtdb_domain::{names::{AvailabilityZoneId, NodeId}};
 use sha2::{Digest, Sha256};
@@ -282,7 +279,7 @@ fn forbidden(message: &str) -> Anomaly {
 mod tests {
     use super::*;
     use std::time::SystemTime;
-    use rtdb_identity::issuer_records::accounts::AccountRecords;
+    use rtdb_identity_records::issuer_records::accounts::AccountRecords;
     use rtdb_store::register::{Cell, RegisterStore};
 
     const TASK: &str = "0123456789abcdef0123456789abcdef";
@@ -378,16 +375,16 @@ mod tests {
         ] {
             let subject = issued_task(&issuance, &caller(role)).await.unwrap();
             assert_eq!(subject.role, issued, "{role}");
-            let uris = rtdb_identity::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::logkeeper(), &subject);
+            let uris = rtdb_identity_records::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::logkeeper(), &subject);
             assert!(uris.iter().all(|uri| !uri.starts_with("urn:rtdb:role:")), "{role}");
         }
         let follower = issued_task(&issuance, &caller("rtdb.cell-a.pool-1.follower")).await.unwrap();
         assert_eq!((follower.role, &follower.scope), (PoolRole::Follower, &PoolAddress::new("cell-a", "pool-1").unwrap()));
-        let uris = rtdb_identity::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::logkeeper(), &follower);
+        let uris = rtdb_identity_records::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::logkeeper(), &follower);
         assert!(uris.contains(&"urn:rtdb:role:follower".to_owned()));
         let reader = issued_task(&issuance, &caller("rtdb.cell-a.pool-1.analytical")).await.unwrap();
         assert_eq!((reader.role, &reader.scope), (PoolRole::AnalyticalReader, &PoolAddress::new("cell-a", "pool-1").unwrap()));
-        let uris = rtdb_identity::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::logkeeper(), &reader);
+        let uris = rtdb_identity_records::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::logkeeper(), &reader);
         assert!(uris.contains(&"urn:rtdb:role:analytical-reader".to_owned()));
         assert!(issued_task(&issuance, &caller("rtdb.cell-a.control.analytical")).await.is_err());
     }
@@ -591,7 +588,7 @@ mod tests {
         impl CellAccountSource for Denied {
             async fn current(&self, _: &AccountId) -> Result<Option<rtdb_domain::cell_account::CellAccount>> {
                 Err(Anomaly::from(rtdb_blob::Error::PermissionDenied {
-                    key: "registers/rtdb/cell/cell-a/cell-admin/rtdb-identity/member-account/222233334444".into(),
+                    key: "registers/rtdb/cell/cell-a/cell-admin/rtdb-identity-records/member-account/222233334444".into(),
                     message: "AccessDenied".into(),
                 }))
             }

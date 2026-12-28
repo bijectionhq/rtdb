@@ -52,7 +52,8 @@ use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_history::attachment::due::{DuePurpose, DueSet, ReportPosition};
 use rtdb_cell::maintenance::due_runner::FireOutcome;
 use rtdb_identity::local::LocalAuthority;
-use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, PoolAddress, Standing, NodeSubject};
+use rtdb_identity::{IdentityPort, NodeIdentity, NodeKey, Standing};
+use rtdb_identity_records::{Certified, PoolAddress, NodeSubject};
 use {bijection_object_store::{Condition, RegisterError, Objects, Tag}, logkeeper::{KeeperPort, LogConfig}};
 use logkeeper_testkit::MemoryKeepers;
 use rtdb_log::keeper::LogTier;
@@ -473,7 +474,7 @@ impl Cell {
     }
 
     async fn start_control(&self) -> Result<TestControl> {
-        let pool = Pool::new(rtdb_identity::CONTROL_POOL);
+        let pool = Pool::new(rtdb_identity_records::CONTROL_POOL);
         let node = rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap();
         let subject = NodeSubject::member(node, PoolAddress::new(CELL, pool.as_str())?);
         let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &self.authority.caller(subject), self.authority.trust(), SystemTime::now()).await?;
@@ -553,7 +554,7 @@ impl Cell {
         let records = self.registers.control_records();
         let class = rtdb_cell_registers::pool_class::PoolClass::parse("standard")?;
         records.bind_pool_class(&pool, &class).await?;
-        let domain = rtdb_identity::issuer_records::StorageBinding::in_memory(node.storage().domain_name());
+        let domain = rtdb_identity_records::issuer_records::StorageBinding::in_memory(node.storage().domain_name());
         records.bind_pool_domain(&pool, &domain).await?;
         let acts = LocalActs { pool: pool.clone(), acts: Arc::clone(node.acts()) };
         let principal = "rtdb".to_owned();
@@ -706,7 +707,7 @@ impl Cell {
             usize::try_from(databases.opener.settings().cache_bytes).unwrap_or(usize::MAX),
             options.admission.max_open,
         );
-        let opened = rtdb_identity::issuer_records::StorageBinding::in_memory(DOMAIN);
+        let opened = rtdb_identity_records::issuer_records::StorageBinding::in_memory(DOMAIN);
         self.registers.control_records().bind_pool_domain(&pool, &opened).await?;
         let pool_acts = Arc::new(rtdb_cell::agent::pool_acts::PoolActs::new(network.clone(), &identity, Arc::clone(effects.wall()))?);
         let agent = Agent::new(AgentParts {
@@ -882,7 +883,7 @@ impl Cell {
     /// Keeper requests as `certified` speaks them: its key, cell and pool, as a keeper derives them from the
     /// authenticated peer.
     pub fn raw_keeper(&self, certified: &Certified) -> Result<RawKeeper> {
-        let writes = certified.role == rtdb_identity::PoolRole::Member;
+        let writes = certified.role == rtdb_identity_records::PoolRole::Member;
         RawKeeper::new(&self.keepers, certified.key, KeeperNodeId(certified.node.as_uuid().as_u128()), &certified.scope.cell, &certified.scope.pool, writes)
     }
 
@@ -1020,7 +1021,7 @@ impl RawKeeper {
         let cluster = ClusterId::new(cell).ok_or_else(|| Anomaly::from_code(CELL_2, "not a cell name"))?;
         let group = |pool| Ok::<_, Anomaly>(log_address::group_id(&fixture_scope(pool)?.pool));
         let role = match pool {
-            rtdb_identity::CONTROL_POOL | rtdb_identity::INGRESS_POOL => {
+            rtdb_identity_records::CONTROL_POOL | rtdb_identity_records::INGRESS_POOL => {
                 return Err(Anomaly::from_code(POOL_2, "a control or ingress certificate reaches no keeper"));
             }
             _ if writes => Role::Writer(group(pool)?),

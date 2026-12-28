@@ -9,7 +9,8 @@ use rtdb_value::error::{Anomaly, Result};
 use rustls::pki_types::{CertificateDer, pem::PemObject};
 use x509_parser::{certificate::X509Certificate, extensions::GeneralName, parse_x509_certificate};
 
-use crate::{NodeSubject, SubjectCodec, names_step::{self, Name}, peer_step, subject::invalid};
+use crate::peer_step;
+use rtdb_identity_records::{NodeSubject, SubjectCodec, names_step::{self, Name}, subject::invalid};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod certificate_step;

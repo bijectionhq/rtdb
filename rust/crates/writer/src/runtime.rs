@@ -325,7 +325,7 @@ mod tests {
         catalog::roots::base_inventory,
         history::ReservationSnapshot,
     };
-    use rtdb_format::log_record::{Record, reservation::ReservationRecord};
+    use rtdb_format_keys::log_record::{Record, reservation::ReservationRecord};
     use rtdb_history::admission::SchemaAdmitted;
     use rtdb_storage_encoding::schema::Schema;
 

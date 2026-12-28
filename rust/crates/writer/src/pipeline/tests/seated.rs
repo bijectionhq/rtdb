@@ -389,7 +389,7 @@ async fn a_suspended_park_reads_the_segment_it_rolled_past_and_drops_it() {
     let mut first = wake(&cell, &handle, cold).await;
     let fence = first.apply_transaction(&put(1, 1, "before the fence")).await.unwrap().basis.position();
     let epoch = first.authority().unwrap();
-    first.writes().append_control(epoch, rtdb_format::log_record::ContinuingRecord::Beacon).await.unwrap();
+    first.writes().append_control(epoch, rtdb_format_keys::log_record::ContinuingRecord::Beacon).await.unwrap();
     let (s1, mut second) = rolled_under(&cell, &log, &handle, first, suspended_at(fence)).await;
 
     let parked = second.seat_lifecycle().park_cold().await.unwrap();
@@ -652,7 +652,7 @@ async fn park_archives_only_the_tail_of_a_partly_archived_segment() {
 
     let writer_epoch = writer.authority().unwrap();
     for _ in 0..=PACK_RECORDS {
-        writer.writes().append_control(writer_epoch, rtdb_format::log_record::ContinuingRecord::Beacon).await.unwrap();
+        writer.writes().append_control(writer_epoch, rtdb_format_keys::log_record::ContinuingRecord::Beacon).await.unwrap();
     }
     assert!(archive.contains(prefix).await.unwrap());
     assert!(archive.cut(Lsn(last + 1)).await.unwrap().is_none());
@@ -4480,8 +4480,8 @@ fn placed_put(key: u8, id: i64, text: &str, anchor: rtdb_storage_encoding::id::P
 }
 
 /// The range shard 1 takes in the tests below.
-fn shard_one_places() -> Vec<rtdb_format::log_record::scope::PlaceRange> {
-    vec![rtdb_format::log_record::scope::PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]
+fn shard_one_places() -> Vec<rtdb_format_keys::log_record::scope::PlaceRange> {
+    vec![rtdb_format_keys::log_record::scope::PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]
 }
 
 /// A woken writer whose log appends fail on demand.
@@ -5207,7 +5207,7 @@ async fn a_boundary_root_covers_the_records_after_the_last_decision() {
     let written = first.apply_transaction(&put(1, 1, "before the Beacons")).await.unwrap();
     let epoch = first.authority().unwrap();
     for _ in 0..2 {
-        first.writes().append_control(epoch, rtdb_format::log_record::ContinuingRecord::Beacon).await.unwrap();
+        first.writes().append_control(epoch, rtdb_format_keys::log_record::ContinuingRecord::Beacon).await.unwrap();
     }
     let version = handle.observe_head().await.unwrap().head.version;
     drop(first);

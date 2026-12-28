@@ -387,7 +387,7 @@ A moved declaration explicitly retains its persisted owner, preserving its regis
 `ControlFamily` declares cell-private register families under the `rtdb-cell` owner.
 They include the directory, due queue and fired-due index, tenure fences, and grant roots.
 `rtdb-issuer-records` declares the two families read by certificate issuance.
-The account register keeps its `rtdb-identity` owner, and the pool-domain binding keeps its `rtdb-cell` owner.
+The account register, pool-domain binding and domain media declaration share the owner `rtdb-identity-records`.
 
 `rtdb-cell-registers` owns the durable directory, receipt, enrollment and lineage contracts and the `Standing` head annex.
 It orders route journal pages under a control-provided appender authority and publishes names through a control-provided route port.
@@ -1688,7 +1688,7 @@ The process deployment still names the home cell's registers, storage domain, is
 The launcher translates the task's local Availability Zone name to the home cell's name for the same physical zone.
 Which AWS account is open is RTDB's own administration: `rtdb.operator.v1` has no call of its own for it, and no caller of a cell reads it.
 Control records account openings and closures through the administration request `set_account` on its same-cell mTLS operator listener.
-The lifecycle desk reserves the home account and writes one conditional register per cell account under `rtdb/cell/<cell>/cell-admin/rtdb-identity/member-account/<account-id>`.
+The lifecycle desk reserves the home account and writes one conditional register per cell account under `rtdb/cell/<cell>/cell-admin/rtdb-identity-records/member-account/<account-id>`.
 A revision of zero asserts absence.
 Open and Closed records carry positive revisions, and a close leaves a tombstone so any earlier open retry is fenced.
 After a lost reply the operator sends the same request again. It answers the record that stands: the one that it made, or in `account_moved` the later one.

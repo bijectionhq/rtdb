@@ -12,7 +12,7 @@ use aws_sdk_s3::{
     operation::get_object::GetObjectError, primitives::ByteStream,
 };
 use rtdb_blob::{ObjectKey, RegisterSpace, StorageRoot};
-use rtdb_identity::issuer_records::IssuerRegisterStore;
+use rtdb_identity_records::issuer_records::IssuerRegisterStore;
 use rtdb_value::error::{Anomaly, Result};
 
 /// What the body of one record may take after its headers. The limits of the SDK end at them.
@@ -121,7 +121,7 @@ mod tests {
     const MAX_RECORD_BYTES: i64 = 4096;
     fn valid_size(length: Option<i64>) -> bool { matches!(length, Some(1..=MAX_RECORD_BYTES)) }
 
-    const KEY: &str = "registers/rtdb/cell/c1/cell-admin/rtdb-identity/member-account/000011112222";
+    const KEY: &str = "registers/rtdb/cell/c1/cell-admin/rtdb-identity-records/member-account/000011112222";
 
     fn failed(status: u16, error: GetObjectError) -> SdkError<GetObjectError, HttpResponse> {
         SdkError::service_error(error, HttpResponse::new(StatusCode::try_from(status).unwrap(), SdkBody::empty()))

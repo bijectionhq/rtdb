@@ -120,7 +120,7 @@ impl Membership {
 
     /// Reads `pool`'s population from its members' own records, and those the published log names besides.
     pub async fn population(records: &ControlRecords, pool: &Pool, wall: &dyn WallClock, clock: &dyn Monotonic) -> Result<PoolPopulation> {
-        if pool.as_str() == rtdb_identity::CONTROL_POOL {
+        if pool.as_str() == rtdb_identity_records::CONTROL_POOL {
             Self::control_population(records, pool, wall).await
         } else {
             Self::data_population(records, pool, wall, clock).await
@@ -267,7 +267,7 @@ mod tests {
     #[tokio::test]
     async fn the_control_roster_states_builds_and_no_membership_version() {
         let records = ControlRecords::on(RegisterStore::in_memory());
-        let pool = Pool::new(rtdb_identity::CONTROL_POOL);
+        let pool = Pool::new(rtdb_identity_records::CONTROL_POOL);
         let wall = FixedWall::at_micros(50_000);
         assert!(!Membership::population(&records, &pool, wall.as_ref(), rtdb_effects::system::monotonic().as_ref()).await.unwrap().complete);
 

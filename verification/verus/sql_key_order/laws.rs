@@ -2,7 +2,7 @@
 //!
 //! `OrderKey::cmp` and `OrderKey::sql_cmp` (`rust/crates/value/src/order.rs`) compare two values of one family by the
 //! functions that `sql_order`, `float_sql_order` and `instant_sql_order` call here, and an index stores the same values as
-//! `Scalar`s (`rust/crates/format/src/ordered_index_key.rs`).
+//! `Scalar`s (`rust/crates/format-keys/src/ordered_index_key.rs`).
 
 use crate::comparison::{Comparison, admits};
 use crate::decimal_order::{decimal_order, decimals, ten_to};

@@ -387,7 +387,7 @@ fn the_authority_cut_rejects_all_deletions_and_limits_observation_and_order_to_c
 
 #[test]
 fn the_issuer_can_read_cell_accounts_and_control_cannot_delete_them() {
-    use rtdb_identity::issuer_records::accounts::account_key;
+    use rtdb_identity_records::issuer_records::accounts::account_key;
     use rtdb_domain::cell_account::AccountId;
 
     let key = account_key("c1", &AccountId::parse("000011112222").unwrap()).unwrap();
@@ -398,7 +398,7 @@ fn the_issuer_can_read_cell_accounts_and_control_cannot_delete_them() {
     let scope = strings(&read["Resource"]);
     assert_eq!(scope.len(), 1);
     assert!(covers(&scope[0], &resource));
-    assert!(!covers(&scope[0], &format!("{REGISTERS}/registers/rtdb/cell/c2/cell-admin/rtdb-identity/member-account/000011112222")));
+    assert!(!covers(&scope[0], &format!("{REGISTERS}/registers/rtdb/cell/c2/cell-admin/rtdb-identity-records/member-account/000011112222")));
 
     let bucket = section(None, "bucket");
     let writes = statement(&bucket, "DenyForeignMemberAccountWrites");
@@ -415,7 +415,7 @@ fn the_issuer_can_read_cell_accounts_and_control_cannot_delete_them() {
 
 #[test]
 fn the_issuer_can_only_point_read_pool_domain_records() {
-    use rtdb_identity::issuer_records::PoolDomainRecord;
+    use rtdb_identity_records::issuer_records::PoolDomainRecord;
 
     let issuer = section(None, "issuer");
     let read = statement(&issuer, "ReadIssuerPoolDomain");
@@ -439,7 +439,7 @@ fn the_issuer_holds_no_list_grant_to_infer_a_records_absence() {
 
 #[test]
 fn a_worker_reads_its_own_pools_binding_and_control_lists_the_pools() {
-    use rtdb_identity::issuer_records::PoolDomainRecord;
+    use rtdb_identity_records::issuer_records::PoolDomainRecord;
 
     let worker = section(Some("p1"), "worker");
     let context = [("aws:SecureTransport", "true")];
@@ -448,7 +448,7 @@ fn a_worker_reads_its_own_pools_binding_and_control_lists_the_pools() {
         assert_eq!(s3_allowed(&worker, "s3:GetObject", &binding, &context), allowed, "{pool}");
         assert!(!s3_allowed(&worker, "s3:PutObject", &binding, &[("s3:if-none-match", "*"), ("aws:SecureTransport", "true")]));
     }
-    let media = format!("{REGISTERS}/registers/rtdb/domain/d1/domain-mutable/rtdb-identity/domain-media/names");
+    let media = format!("{REGISTERS}/registers/rtdb/domain/d1/domain-mutable/rtdb-identity-records/domain-media/names");
     assert!(s3_allowed(&worker, "s3:GetObject", &media, &context));
     let pools = [("aws:SecureTransport", "true"), ("s3:prefix", "registers/rtdb/pool/")];
     assert!(s3_allowed(&section(None, "control"), "s3:ListBucket", REGISTERS, &pools));
@@ -500,10 +500,10 @@ fn the_break_glass_statement_deletes_exactly_every_pools_domain_binding() {
     let [resource, media] = <[String; 2]>::try_from(strings(&rebind["Resource"])).expect("the pools' domains and the domain's media");
     assert_eq!(strings(&rebind["Action"]), ["s3:DeleteObject"]);
     let names = |domain: &str| format!("{REGISTERS}/registers/{}",
-        rtdb_identity::issuer_records::MediaNames::key(&rtdb_store::register::Domain::new(domain)).unwrap().as_str());
+        rtdb_identity_records::issuer_records::MediaNames::key(&rtdb_store::register::Domain::new(domain)).unwrap().as_str());
     assert!(covers(&media, &names("d1")) && !covers(&media, &names("d2")), "{media}");
     for pool in ["p1", "p2", "a-pool-added-later"] {
-        let binding = format!("{REGISTERS}/registers/{}", rtdb_identity::issuer_records::PoolDomainRecord::key(pool).unwrap().as_str());
+        let binding = format!("{REGISTERS}/registers/{}", rtdb_identity_records::issuer_records::PoolDomainRecord::key(pool).unwrap().as_str());
         assert!(covers(&resource, &binding), "{resource} misses {binding}");
         assert!(!covers(&resource, &format!("{binding}-other")), "{resource}");
     }
@@ -600,7 +600,7 @@ fn the_pool_domain_head_boundary_uses_a_control_owned_create_only_binding() {
     assert_eq!(read["Action"], json!(["s3:GetObject"]));
     assert_eq!(deny_writes["Resource"], bind["Resource"]);
     assert_eq!(deny_swap["Resource"], bind["Resource"]);
-    let media = "/registers/rtdb/domain/d1/domain-mutable/rtdb-identity/domain-media/names";
+    let media = "/registers/rtdb/domain/d1/domain-mutable/rtdb-identity-records/domain-media/names";
     assert!(strings(&bind["Resource"]).iter().any(|resource| resource.ends_with(media)), "{bind}");
 }
 
@@ -623,12 +623,12 @@ fn pool_members_read_the_control_roster_and_only_their_own_pool_self_owned_membe
         let resources = strings(&read["Resource"]);
         let own = format!("{REGISTERS}/registers/rtdb/pool/p1/self/rtdb-cell-records/member/n1");
         assert!(resources.iter().any(|resource| covers(resource, &own)));
-        for pool in ["p2", rtdb_identity::CONTROL_POOL] {
+        for pool in ["p2", rtdb_identity_records::CONTROL_POOL] {
             let other = format!("{REGISTERS}/registers/rtdb/pool/{pool}/self/rtdb-cell-records/member/n1");
             assert!(!resources.iter().any(|resource| covers(resource, &other)));
         }
 
-        let control_pool = rtdb_identity::CONTROL_POOL;
+        let control_pool = rtdb_identity_records::CONTROL_POOL;
         let roster = format!("{REGISTERS}/registers/rtdb/pool/{control_pool}/pool-mutable/rtdb-cell-records/control-members/roster");
         let read = statement(&statements, mutable_read);
         assert!(strings(&read["Resource"]).iter().any(|resource| covers(resource, &roster)));

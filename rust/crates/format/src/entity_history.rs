@@ -26,7 +26,7 @@ use rtdb_ipc::arrow_tail::footer_in;
 use crate::iid_block::{is_fenced, rows_of};
 use rtdb_ipc::file_block;
 use crate::batch::EventBatch;
-use crate::table_keys::{TableSlug, TrieKey};
+use rtdb_format_keys::table_keys::{TableSlug, TrieKey};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

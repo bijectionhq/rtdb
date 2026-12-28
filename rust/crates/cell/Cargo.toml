@@ -12,7 +12,7 @@ verify = true
 
 [features]
 test-support = ["rtdb-cell-registers/test-fixtures", "rtdb-erasure/test-support", "rtdb-writer/test-support"]
-verus = ["logkeeper-proto/verus", "logkeeper-primitives/verus", "logkeeper-law/verus",
+verus = ["rtdb-identity-records/verus", "logkeeper-proto/verus", "logkeeper-primitives/verus", "logkeeper-law/verus",
     "rtdb-pool-feed/verus",
     "rtdb-dr-export/verus",
     "rtdb-cell-bridge/verus",
@@ -41,6 +41,7 @@ verus = ["logkeeper-proto/verus", "logkeeper-primitives/verus", "logkeeper-law/v
 ]
 
 [dependencies]
+rtdb-identity-records.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-primitives.workspace = true
 logkeeper-law.workspace = true
@@ -51,11 +52,11 @@ rtdb-adapter-feeds.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-seal-history.workspace = true
 rtdb-buggify.workspace = true
-rtdb-cell-bridge.workspace = true
+rtdb-cell-bridge = { workspace = true, features = ["writer", "founder"] }
 bijection-effects.workspace = true
 rtdb-domain.workspace = true
-rtdb-cell-membership.workspace = true
-rtdb-cell-registers.workspace = true
+rtdb-cell-membership = { workspace = true, features = ["network"] }
+rtdb-cell-registers = { workspace = true, features = ["founder"] }
 rtdb-dr-recovery.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-head-look.workspace = true
@@ -108,6 +109,7 @@ zeroize.workspace = true
 
 [dev-dependencies]
 rtdb-keys-fs.workspace = true
+rtdb-format-keys.workspace = true
 rtdb-store = { workspace = true, features = ["test-support"] }
 rtdb-cell = { path = ".", features = ["test-support"] }
 bijection-object-store.workspace = true

@@ -587,8 +587,8 @@ async fn an_offload_that_a_raise_of_the_floor_overtook_is_refused() {
     assert!(writer.head().cold_archive(&table()).is_none());
 }
 
-fn two_places() -> Vec<rtdb_format::log_record::scope::PlaceRange> {
-    vec![rtdb_format::log_record::scope::PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]
+fn two_places() -> Vec<rtdb_format_keys::log_record::scope::PlaceRange> {
+    vec![rtdb_format_keys::log_record::scope::PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]
 }
 
 #[tokio::test]

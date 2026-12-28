@@ -137,7 +137,7 @@ pub(in crate::transact) fn check_record(
     let occasion = if reports.is_some() { Occasion::Recorded } else { Occasion::BeforeAppend };
     let head = order.head();
     let meta = &view.meta;
-    if meta.placed() { return Err(rtdb_format::log_record::extension_unsupported()); }
+    if meta.placed() { return Err(rtdb_format_keys::log_record::extension_unsupported()); }
     let (Some(frame), Some(frame_bytes)) = (tx.submit_frame()?, &tx.adapter_frame) else {
         return check_unframed(tx);
     };

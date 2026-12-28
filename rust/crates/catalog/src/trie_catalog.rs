@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, btree_map::Entry}, sync::Arc};
 
 use rtdb_format::{IidPrefixRange, run_index::RunIndexRef, trie::proto as trie_pb};
 use crate::{fork_cap::ForkCap, proto as catalog_pb, trie_catalog_step};
-use rtdb_format::{derived::OwnerView, table_keys::TrieKey};
+use rtdb_format_keys::{derived::OwnerView, table_keys::TrieKey};
 use rtdb_storage_encoding::object::published_object_key;
 use rtdb_store::ExpectedObject;
 use rtdb_blob::key::ObjectKey;
@@ -56,7 +56,7 @@ impl ForkCap {
 pub struct CatalogTrie {
     pub key: TrieKey,
     pub data_file_size: i64,
-    pub data_format: Option<rtdb_format::DataFormat>,
+    pub data_format: Option<rtdb_format_keys::DataFormat>,
     pub metadata: Option<trie_pb::TrieMetadata>,
     pub metadata_file_size: Option<u64>,
     pub run_index: Option<RunIndexRef>,
@@ -306,7 +306,7 @@ impl CatalogTrie {
 
     fn cold_entry_source(
         entry: &crate::cold_manifest::ColdRunEntry,
-    ) -> Result<(Option<rtdb_unit_store::page_view::PageView>, Option<rtdb_format::DataFormat>)> {
+    ) -> Result<(Option<rtdb_unit_store::page_view::PageView>, Option<rtdb_format_keys::DataFormat>)> {
         match &entry.source {
             Some(source) => {
                 let trie = Self::published(&source.file()?)?;
@@ -474,15 +474,15 @@ impl CatalogTrie {
     pub fn covers_derived(
         &self,
         kind: rtdb_schema_vocab::index_declaration::KindId,
-        origin: rtdb_format::derived::DerivedOrigin,
-        format: rtdb_format::derived::FormatGeneration,
+        origin: rtdb_format_keys::derived::DerivedOrigin,
+        format: rtdb_format_keys::derived::FormatGeneration,
     ) -> bool {
         self.derived.iter().any(|(record, _)| {
             let origin_eq = match origin {
-                rtdb_format::derived::DerivedOrigin::Intrinsic => {
-                    record.definition_ordinal() == rtdb_format::table_keys::BUILT_IN_ARTEFACT_ORDINAL
+                rtdb_format_keys::derived::DerivedOrigin::Intrinsic => {
+                    record.definition_ordinal() == rtdb_format_keys::table_keys::BUILT_IN_ARTEFACT_ORDINAL
                 }
-                rtdb_format::derived::DerivedOrigin::Declared { generation } => {
+                rtdb_format_keys::derived::DerivedOrigin::Declared { generation } => {
                     record.definition_version() == generation as i64
                 }
             };
@@ -725,12 +725,12 @@ fn owner_view_of(metadata_file: &PublishedObject) -> OwnerView {
     }
 }
 
-fn published_data_format(metadata: Option<&trie_pb::TrieMetadata>) -> Result<Option<rtdb_format::DataFormat>> {
+fn published_data_format(metadata: Option<&trie_pb::TrieMetadata>) -> Result<Option<rtdb_format_keys::DataFormat>> {
     metadata.and_then(|meta| meta.data_format).map(|tag| {
         use trie_pb::trie_metadata::Encoding;
         match Encoding::try_from(tag) {
-            Ok(Encoding::ArrowIpc) => Ok(rtdb_format::DataFormat::ArrowIpc),
-            Ok(Encoding::Parquet) => Ok(rtdb_format::DataFormat::Parquet),
+            Ok(Encoding::ArrowIpc) => Ok(rtdb_format_keys::DataFormat::ArrowIpc),
+            Ok(Encoding::Parquet) => Ok(rtdb_format_keys::DataFormat::Parquet),
             Err(_) => Err(invalid("Unknown published data format")),
         }
     }).transpose()

@@ -158,7 +158,7 @@ mod tests {
         publication::File {
             data: Some(objects.put(store, physical(0), Output::Fixed(Bytes::from_static(b"data"))).await.unwrap()),
             metadata: Some(objects.put(store, physical(1), Output::Fixed(Bytes::from_static(b"metadata"))).await.unwrap()),
-            trie_key: Some(rtdb_format::table_keys::TrieKey::l0(Version(1)).unwrap().to_string()),
+            trie_key: Some(rtdb_format_keys::table_keys::TrieKey::l0(Version(1)).unwrap().to_string()),
             ..Default::default()
         }
     }

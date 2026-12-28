@@ -11,9 +11,10 @@ verify = true
 
 [features]
 test-support = ["rtdb-unit-store/test-support", "rtdb-catalog/test-support", "rtdb-reclaim-ledger/test-support"]
-verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-frame-evidence/verus", "rtdb-history/verus", "rtdb-ipc/verus", "rtdb-reclaim/verus", "rtdb-schema-vocab/verus", "rtdb-tx-contract/verus", "rtdb-typed-model/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
+verus = ["rtdb-format-keys/verus", "bijection-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-frame-evidence/verus", "rtdb-history/verus", "rtdb-ipc/verus", "rtdb-reclaim/verus", "rtdb-schema-vocab/verus", "rtdb-tx-contract/verus", "rtdb-typed-model/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-format-keys.workspace = true
 rtdb-tx-contract.workspace = true
 async-lock = "3.5"
 rtdb-buggify.workspace = true
@@ -41,7 +42,7 @@ rtdb-erase-ledger.workspace = true
 arrow-buffer.workspace = true
 rtdb-keys.workspace = true
 rtdb-scratch.workspace = true
-rtdb-unit-store.workspace = true
+rtdb-unit-store = { workspace = true, features = ["arrow"] }
 tokio-util.workspace = true
 rtdb-store.workspace = true
 arrow-schema.workspace = true

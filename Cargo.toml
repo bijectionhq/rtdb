@@ -54,6 +54,7 @@ default-members = [
     "rust/crates/fold-core",
     "rust/crates/fold-persisted",
     "rust/crates/format",
+    "rust/crates/format-keys",
     "rust/crates/frame-evidence",
     "rust/crates/gc",
     "rust/crates/gcs",
@@ -66,6 +67,7 @@ default-members = [
     "rust/crates/host",
     "rust/crates/iam",
     "rust/crates/identity",
+    "rust/crates/identity-records",
     "rust/crates/identity-aws",
     "rust/crates/identity-issuer",
     "rust/crates/index",
@@ -173,6 +175,7 @@ rtdb-wire = { path = "rust/crates/wire" }
 rtdb-columnar = { path = "rust/crates/columnar" }
 rtdb-frame-evidence = { path = "rust/crates/frame-evidence" }
 rtdb-format = { path = "rust/crates/format" }
+rtdb-format-keys = { path = "rust/crates/format-keys" }
 rtdb-ipc = { path = "rust/crates/ipc" }
 rtdb-geometry = { path = "rust/crates/geometry" }
 rtdb-guidance = { path = "rust/crates/guidance" }
@@ -199,6 +202,7 @@ rtdb-unit-store = { path = "rust/crates/unit-store" }
 rtdb-reclaim-ledger = { path = "rust/crates/reclaim-ledger" }
 rtdb-lineage = { path = "rust/crates/lineage" }
 rtdb-identity = { path = "rust/crates/identity" }
+rtdb-identity-records = { path = "rust/crates/identity-records" }
 rtdb-identity-aws = { path = "rust/crates/identity-aws" }
 rtdb-observe = { path = "rust/crates/observe" }
 rtdb-net = { path = "rust/crates/net" }

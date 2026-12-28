@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/identity/src/subject.rs"
+        "rust/crates/identity/src/urn.rs"
       ],
       "require": {
         "the subject codec emits the keeper zone in its namespace": "Some\\(CertificatePlacement::KeeperZone\\(zone\\)\\) => Zone::new\\(zone\\.as_str\\(\\)\\)\\.map\\(San::Zone\\)[\\s\\S]*?fn encode[\\s\\S]*?logkeeper_names\\(subject\\)\\.map\\(\\|name\\| name\\.to_string\\(\\)\\)"

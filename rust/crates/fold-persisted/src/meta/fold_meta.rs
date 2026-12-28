@@ -43,7 +43,7 @@ impl IndexDefinition {
 
     /// Native byte ranges cannot delimit tuples or a declared non-byte ordered family.
     pub fn uses_byte_keys(&self, schema: &TableSchema) -> bool {
-        use rtdb_format::ordered_index_key::{Family, family};
+        use rtdb_format_keys::ordered_index_key::{Family, family};
 
         if self.is_compound() { return false; }
         let TableSchema::Declared(declared) = schema else { return true; };
@@ -54,7 +54,7 @@ impl IndexDefinition {
         rtdb_schema_vocab::index_declaration::IndexDeclaration {
             table: table.clone(),
             name: self.name.clone(),
-            kind: rtdb_format::ordered_index_key::ORDERED_KIND,
+            kind: rtdb_format_keys::ordered_index_key::ORDERED_KIND,
             columns: self.columns().map(str::to_owned).collect(),
             partition_columns: Vec::new(),
             generation,

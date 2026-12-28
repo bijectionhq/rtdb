@@ -829,7 +829,7 @@ impl<'a> EraseSwap<'a> {
     }
 
     async fn patch_retained(
-        &self, erased: &Erased<'_>, catalog: &BoundedCatalog, table: &TableRef, slug: &rtdb_format::table_keys::TableSlug,
+        &self, erased: &Erased<'_>, catalog: &BoundedCatalog, table: &TableRef, slug: &rtdb_format_keys::table_keys::TableSlug,
         file: &CatalogFile, stored: &Originals<'_>, retracted: &ViewVersions<'_>, walk: &PatchWalk<'_>, work: &mut SwapEdits,
         patches: &mut MemberPatches<'_>, content: &mut ContentAudit<'_>,
     ) -> Result<()> {
@@ -854,7 +854,7 @@ impl<'a> EraseSwap<'a> {
     }
 
     async fn patch_view(
-        &self, erased: &Erased<'_>, catalog: &BoundedCatalog, table: &TableRef, slug: &rtdb_format::table_keys::TableSlug,
+        &self, erased: &Erased<'_>, catalog: &BoundedCatalog, table: &TableRef, slug: &rtdb_format_keys::table_keys::TableSlug,
         file: &CatalogFile, stored: &Originals<'_>, retracted: &Beside<'_>, walk: &PatchWalk<'_>, work: &mut SwapEdits,
         patches: &mut MemberPatches<'_>, content: &mut ContentAudit<'_>, original: ObjectKey, seal: UnitSeal, sealed_pages: u32,
         source: SourceCut, trie: CatalogTrie, view: ObjectKey, metadata: ObjectKey,

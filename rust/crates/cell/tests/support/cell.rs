@@ -611,7 +611,8 @@ impl Node<MemoryLog> {
 impl<L> Node<L> {
     /// Creates a new database named `name` with `window`, born parked.
     pub async fn create(&self, registers: &DueStore, name: &str, window: Duration) -> Result<Db> {
-        use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, local::LocalAuthority, UrnSubjectCodec};
+        use rtdb_identity::{NodeIdentity, local::LocalAuthority, UrnSubjectCodec};
+        use rtdb_identity_records::{NodeSubject, PoolAddress};
         use rtdb_domain::stale_work::StaleWorkBound;
 
         let db = Db(uuid::Uuid::new_v4());

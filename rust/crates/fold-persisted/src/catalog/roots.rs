@@ -147,8 +147,8 @@ fn install_failed(error: Anomaly) -> Anomaly {
 pub fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     let mut inventory = rtdb_history::admission::SchemaInventory::default();
     inventory.add_lazy::<crate::history::ReservationSnapshot>().expect("unique schema family");
-    inventory.add_lazy::<rtdb_format::log_record::reservation::ReservationRecord>().expect("unique schema family");
-    inventory.add_lazy::<rtdb_format::log_record::Record>().expect("unique schema family");
+    inventory.add_lazy::<rtdb_format_keys::log_record::reservation::ReservationRecord>().expect("unique schema family");
+    inventory.add_lazy::<rtdb_format_keys::log_record::Record>().expect("unique schema family");
     inventory.add::<rtdb_history::Entry>().expect("unique schema family");
     inventory.add::<rtdb_history::admission::SchemaAdmitted>().expect("unique schema family");
     inventory.add::<rtdb_history::lineage::Birth>().expect("unique schema family");
@@ -984,7 +984,8 @@ mod tests {
         use rtdb_catalog::{PublishRecord, TableCatalog, proto::publication, publish::Publication, sealed_under};
         use rtdb_blob::key::ObjectKey;
         use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table};
-        use rtdb_format::{event::{StoredEvent, StoredOperation}, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, table_keys::TrieKey};
+        use rtdb_format::{event::{StoredEvent, StoredOperation}, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory};
+        use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_storage_encoding::{object::PhysicalObjectName, time::EventPosition};
         use rtdb_value::{logical::TimeUnit, ordered::StructFields, time::Interval, value::Value};
 

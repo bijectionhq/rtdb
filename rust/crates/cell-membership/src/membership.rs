@@ -16,12 +16,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+#[cfg(feature = "network")]
 use futures::{StreamExt, stream};
 use futures::future::{BoxFuture, FutureExt, Shared};
 use parking_lot::{Mutex, RwLock};
 use bijection_effects::{Monotonic, WallClock};
+#[cfg(feature = "network")]
 use rtdb_effects::actor::drive;
-use rtdb_identity::network_caps::MemberAddress;
+use rtdb_identity_records::member::MemberAddress;
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
 use rtdb_store::register::{Cell, Millis, NodeId, Pool, RegisterRead, Tag, Tagged};
 use crate::dispatch::DispatchBudget;
@@ -33,15 +35,18 @@ use rtdb_cell_registers::registers::Registers;
 use rtdb_cell_registers::registers::ring_position;
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names};
+#[cfg(feature = "network")]
 use tokio_util::sync::CancellationToken;
 
 use crate::rank::{Candidate, K, MemberKey, follower_order, order, placement_order};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod absence_step;
+#[cfg(feature = "network")]
 pub mod agent;
 mod control;
 pub use control::{ControlMember, ControlQuery, ControlRank};
+#[cfg(feature = "network")]
 mod gossip;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod membership_step;
@@ -56,11 +61,15 @@ mod rounds;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod snapshot_step;
+#[cfg(feature = "network")]
 pub use gossip::{MembershipClient, serve_gossip};
 
 use absence_step::{Advertised, ExactNegative};
-use membership_step::{DispatchStepOutcome, RefreshAction};
+use membership_step::DispatchStepOutcome;
+#[cfg(feature = "network")]
+use membership_step::RefreshAction;
 use peer_step::{AdmitAs, Certificate, Place, Recorded, admits, lease_runs, may_look_up};
+#[cfg(feature = "network")]
 use rounds::{Round, RoundNews, Rounds};
 use snapshot_step::{LookupStatus, SnapshotMember, SnapshotView, is_snapshot_fresh, lookup_by_node, lookup_by_writer_key, should_install_snapshot};
 
@@ -187,19 +196,19 @@ impl WriterPeer {
 
     pub fn writer(&self) -> rtdb_log::physical::KeyDigest { self.writer }
 
-    pub fn authenticates(&self, peer: &rtdb_identity::Certified, now: Millis) -> bool {
+    pub fn authenticates(&self, peer: &rtdb_identity_records::Certified, now: Millis) -> bool {
         now < self.valid_before
             && peer.scope.cell.as_str() == self.cell.as_str()
             && peer.scope.pool() == self.pool.as_str()
             && peer.scope.is_data()
-            && peer.role == rtdb_identity::PoolRole::Member
+            && peer.role == rtdb_identity_records::PoolRole::Member
             && peer.node.to_string() == self.node.as_str()
             && peer.key == self.writer
     }
 }
 
 pub struct FollowerPeer {
-    scope: rtdb_identity::PoolAddress,
+    scope: rtdb_identity_records::PoolAddress,
     node: NodeId,
     addr: String,
     valid_before: Millis,
@@ -212,18 +221,18 @@ impl FollowerPeer {
 
     pub fn live_at(&self, now: Millis) -> bool { now < self.valid_before }
 
-    pub fn authenticates(&self, peer: &rtdb_identity::Certified, now: Millis) -> bool {
+    pub fn authenticates(&self, peer: &rtdb_identity_records::Certified, now: Millis) -> bool {
         self.live_at(now)
             && peer.scope.is_data()
             && peer.scope.same_pool(&self.scope)
-            && peer.role == rtdb_identity::PoolRole::Follower
+            && peer.role == rtdb_identity_records::PoolRole::Follower
             && peer.node.to_string() == self.node.as_str()
     }
 }
 
 /// A checked worker advertisement from a fresh publication.
 pub struct WorkerPeer {
-    scope: rtdb_identity::PoolAddress,
+    scope: rtdb_identity_records::PoolAddress,
     node: names::NodeId,
     addr: String,
     valid_before: Millis,
@@ -232,8 +241,8 @@ pub struct WorkerPeer {
 impl WorkerPeer {
     pub fn node(&self) -> names::NodeId { self.node }
 
-    pub fn target(&self) -> rtdb_identity::network_caps::NamedMember<'_> {
-        rtdb_identity::network_caps::NamedMember { scope: &self.scope, node: self.node, address: &self.addr, key: None }
+    pub fn target(&self) -> rtdb_identity_records::member::NamedMember<'_> {
+        rtdb_identity_records::member::NamedMember { scope: &self.scope, node: self.node, address: &self.addr, key: None }
     }
 }
 
@@ -684,7 +693,7 @@ impl PoolView {
     }
 
     /// Whether `peer` is a live writer or worker of `pool`, the pool of this view, as the view holds it. It reads no register.
-    pub fn admits_member(&self, cell: &Cell, pool: &Pool, peer: &rtdb_identity::Certified, now: Millis) -> bool {
+    pub fn admits_member(&self, cell: &Cell, pool: &Pool, peer: &rtdb_identity_records::Certified, now: Millis) -> bool {
         let (certified, asks_in) = (certificate(peer), place(cell, pool, peer));
         let node = NodeId::new(peer.node.to_string());
         let held = self.node_positions.get(&node).and_then(|&at| self.nodes.get(at)).map(|writer| &writer.record)
@@ -742,7 +751,7 @@ fn node_uuid(value: &str) -> Option<names::NodeId> {
 }
 
 /// Where the certificate of `peer` places it, against `pool` of `cell`.
-fn place(cell: &Cell, pool: &Pool, peer: &rtdb_identity::Certified) -> Place {
+fn place(cell: &Cell, pool: &Pool, peer: &rtdb_identity_records::Certified) -> Place {
     if peer.scope.cell.as_str() != cell.as_str() {
         Place::AnotherCell
     } else if peer.scope.is_control() {
@@ -754,8 +763,8 @@ fn place(cell: &Cell, pool: &Pool, peer: &rtdb_identity::Certified) -> Place {
     }
 }
 
-fn certificate(peer: &rtdb_identity::Certified) -> Certificate {
-    use rtdb_identity::PoolRole;
+fn certificate(peer: &rtdb_identity_records::Certified) -> Certificate {
+    use rtdb_identity_records::PoolRole;
     match peer.role {
         PoolRole::Member => Certificate::Member,
         PoolRole::Follower => Certificate::Follower,
@@ -765,7 +774,7 @@ fn certificate(peer: &rtdb_identity::Certified) -> Certificate {
     }
 }
 
-fn recorded(member: &MemberRecord, peer: &rtdb_identity::Certified) -> Recorded {
+fn recorded(member: &MemberRecord, peer: &rtdb_identity_records::Certified) -> Recorded {
     use rtdb_cell_registers::records::MemberRole;
     match &member.role {
         MemberRole::Node { writer_key, .. } => Recorded::Writer { same_key: *writer_key == peer.key },
@@ -930,7 +939,7 @@ impl Membership {
     }
 
     pub fn resolve_followers(
-        &self, scope: &rtdb_identity::PoolAddress, key: &str, now: Millis, width: usize, ticket: u64,
+        &self, scope: &rtdb_identity_records::PoolAddress, key: &str, now: Millis, width: usize, ticket: u64,
     ) -> Vec<FollowerPeer> {
         let Some(view) = self.pool(&Pool::new(scope.pool())) else { return Vec::new() };
         let mut placed: Vec<_> = view.followers(key, now, None).into_iter().take(width)
@@ -948,7 +957,7 @@ impl Membership {
         placed
     }
 
-    pub fn resolve_workers(&self, scope: &rtdb_identity::PoolAddress, now: Millis) -> Vec<WorkerPeer> {
+    pub fn resolve_workers(&self, scope: &rtdb_identity_records::PoolAddress, now: Millis) -> Vec<WorkerPeer> {
         let Some(view) = self.pool(&Pool::new(scope.pool())) else { return Vec::new() };
         if !view.is_fresh(now) { return Vec::new(); }
         view.workers.iter().filter(|record| record.is_worker(now)).filter_map(|record| {
@@ -972,7 +981,7 @@ impl Membership {
 
     /// Admits a TLS-authenticated writer of `pool` against its exact advertisement after the read settles.
     pub async fn admits_data_peer(
-        records: &ControlRecords, cell: &Cell, pool: &Pool, wall: &dyn WallClock, peer: &rtdb_identity::Certified,
+        records: &ControlRecords, cell: &Cell, pool: &Pool, wall: &dyn WallClock, peer: &rtdb_identity_records::Certified,
     ) -> Result<bool> {
         Self::admits_advertised(records, cell, pool, wall, peer, AdmitAs::Writer).await
     }
@@ -980,13 +989,13 @@ impl Membership {
     /// Whether a TLS-authenticated peer is a live reader of this pool that writes nothing: a read follower or an
     /// analytical reader whose member record names the role its certificate does.
     pub async fn admits_reader(
-        records: &ControlRecords, cell: &Cell, pool: &Pool, wall: &dyn WallClock, peer: &rtdb_identity::Certified,
+        records: &ControlRecords, cell: &Cell, pool: &Pool, wall: &dyn WallClock, peer: &rtdb_identity_records::Certified,
     ) -> Result<bool> {
         Self::admits_advertised(records, cell, pool, wall, peer, AdmitAs::Reader).await
     }
 
     async fn admits_advertised(
-        records: &ControlRecords, cell: &Cell, pool: &Pool, wall: &dyn WallClock, peer: &rtdb_identity::Certified, admit: AdmitAs,
+        records: &ControlRecords, cell: &Cell, pool: &Pool, wall: &dyn WallClock, peer: &rtdb_identity_records::Certified, admit: AdmitAs,
     ) -> Result<bool> {
         let certificate = certificate(peer);
         if !may_look_up(admit, place(cell, pool, peer), certificate) {
@@ -1003,7 +1012,7 @@ impl Membership {
     /// the member records of another pool, so this reads the view that the pool published. A pool that published none is
     /// refused, and its nodes ask again.
     pub async fn admits_published_peer(
-        records: &ControlRecords, cell: &Cell, wall: &dyn WallClock, peer: &rtdb_identity::Certified,
+        records: &ControlRecords, cell: &Cell, wall: &dyn WallClock, peer: &rtdb_identity_records::Certified,
     ) -> Result<bool> {
         let (pool, certificate) = (Pool::new(peer.scope.pool()), certificate(peer));
         if !may_look_up(AdmitAs::Writer, place(cell, &pool, peer), certificate) {
@@ -1019,26 +1028,26 @@ impl Membership {
 
     /// Whether `peer` is a Control process of `cell` that the current roster holds as live.
     pub async fn admits_control(
-        records: &ControlRecords, cell: &Cell, wall: &dyn WallClock, peer: &rtdb_identity::Certified,
+        records: &ControlRecords, cell: &Cell, wall: &dyn WallClock, peer: &rtdb_identity_records::Certified,
     ) -> Result<bool> {
         Ok(Self::control_lease(records, cell, wall, peer).await?.is_some())
     }
 
     /// Whether the certificate of `peer` lets the entry of a Control process of `cell` admit it at all.
-    pub fn certified_control(cell: &Cell, peer: &rtdb_identity::Certified) -> bool {
-        may_look_up(AdmitAs::Control, place(cell, &Pool::new(rtdb_identity::CONTROL_POOL), peer), certificate(peer))
+    pub fn certified_control(cell: &Cell, peer: &rtdb_identity_records::Certified) -> bool {
+        may_look_up(AdmitAs::Control, place(cell, &Pool::new(rtdb_identity_records::CONTROL_POOL), peer), certificate(peer))
     }
 
     /// Whether an entry of the roster that was read before still admits `peer`. `within_read` says that less time has
     /// passed since the read than its lease had left then.
-    pub fn held_entry_admits(cell: &Cell, peer: &rtdb_identity::Certified, expires_at: Millis, now: Millis, within_read: bool) -> bool {
+    pub fn held_entry_admits(cell: &Cell, peer: &rtdb_identity_records::Certified, expires_at: Millis, now: Millis, within_read: bool) -> bool {
         Self::certified_control(cell, peer)
             && admits(AdmitAs::Control, certificate(peer), Recorded::Control, lease_runs(expires_at, now, within_read))
     }
 
     /// When the lease of `peer`, a Control process of `cell`, ends by the current roster. `None` where no live entry admits it.
     pub async fn control_lease(
-        records: &ControlRecords, cell: &Cell, wall: &dyn WallClock, peer: &rtdb_identity::Certified,
+        records: &ControlRecords, cell: &Cell, wall: &dyn WallClock, peer: &rtdb_identity_records::Certified,
     ) -> Result<Option<Millis>> {
         let certificate = certificate(peer);
         if !Self::certified_control(cell, peer) {
@@ -1068,7 +1077,7 @@ impl Membership {
         let cursor = Pool::new(after.unwrap_or_default());
         pools.range((Excluded(&cursor), Unbounded))
             .chain(pools.range((Unbounded, Included(&cursor))))
-            .filter(|(pool, _)| pool.as_str() != rtdb_identity::CONTROL_POOL)
+            .filter(|(pool, _)| pool.as_str() != rtdb_identity_records::CONTROL_POOL)
             .take(limit)
             .map(|(pool, _)| pool.clone())
             .collect()
@@ -1278,6 +1287,7 @@ impl Membership {
         PoolView::checkpointed(tag, summary, checkpoint, deltas)
     }
 
+    #[cfg(feature = "network")]
     async fn gossip_with(
         &self, records: &ControlRecords, client: &MembershipClient, pool: &Pool, targets: Vec<Candidate>, wall: &dyn WallClock,
     ) -> bool {
@@ -1300,6 +1310,7 @@ impl Membership {
         false
     }
 
+    #[cfg(feature = "network")]
     async fn follow(&self, registers: &Registers, client: &MembershipClient, pool: &Pool, reader: &str, wall: &dyn WallClock) -> Result<()> {
         let records = registers.control_records();
         let now = wall.now().as_millis().max(0);
@@ -1310,6 +1321,7 @@ impl Membership {
         self.refresh_authority(registers, pool).await
     }
 
+    #[cfg(feature = "network")]
     pub async fn refresh_node(
         &self, registers: &Registers, client: &MembershipClient, pool: &Pool, node: &NodeId,
         wall: &dyn WallClock, heartbeat: Duration, draining: bool,
@@ -1325,6 +1337,7 @@ impl Membership {
         }
     }
 
+    #[cfg(feature = "network")]
     async fn refresh_then_recover(
         &self, registers: &Registers, client: &MembershipClient, pool: &Pool, node: &NodeId,
         wall: &dyn WallClock, heartbeat: Duration,
@@ -1341,6 +1354,7 @@ impl Membership {
         self.follow(registers, client, pool, node.as_str(), wall).await
     }
 
+    #[cfg(feature = "network")]
     async fn refresh_and_maybe_publish(
         &self, registers: &Registers, client: &MembershipClient, pool: &Pool, node: &NodeId,
         wall: &dyn WallClock, heartbeat: Duration,
@@ -1461,8 +1475,10 @@ fn build_census_request(adverts: &Adverts, recovering: Option<&NodeId>) -> Membe
     }
 }
 
+#[cfg(feature = "network")]
 use rtdb_cell_registers::passes::Ticks;
 
+#[cfg(feature = "network")]
 pub async fn run_pool(membership: &Membership, registers: &Registers, client: &MembershipClient, pool: &Pool, reader: &str, wall: &dyn WallClock, cancellation: CancellationToken) {
     let mut ticks = Ticks::new(client.monotonic(), POLL_EVERY);
     cancellation.run_until_cancelled(async {
@@ -1476,6 +1492,7 @@ pub async fn run_pool(membership: &Membership, registers: &Registers, client: &M
 }
 
 /// Keeps the views of every pool of the cell until cancelled, which drops a round where it stands.
+#[cfg(feature = "network")]
 pub async fn run_cell(
     membership: &Membership, registers: &Registers, client: &MembershipClient, wall: &dyn WallClock,
     entropy: &dyn bijection_effects::Entropy, cancellation: CancellationToken,
@@ -1509,6 +1526,7 @@ pub async fn run_cell(
 }
 
 /// What the rounds of [`run_cell`] read and change. One round runs at a time.
+#[cfg(feature = "network")]
 struct CellReader<'a> {
     membership: &'a Membership,
     registers: &'a Registers,
@@ -1518,6 +1536,7 @@ struct CellReader<'a> {
     pools: Mutex<BTreeSet<Pool>>,
 }
 
+#[cfg(feature = "network")]
 impl CellReader<'_> {
     /// Whether the view of `pool` still misses members. The control pool has no such view.
     fn is_incomplete(&self, pool: &Pool) -> bool {
@@ -1665,7 +1684,7 @@ mod tests {
 
     #[test]
     fn follower_relay_keeps_the_rank_prefix_and_refuses_expired_or_different_peers() {
-        use rtdb_identity::{Certified, PoolAddress, PoolRole};
+        use rtdb_identity_records::{Certified, PoolAddress, PoolRole};
 
         let scope = PoolAddress::new("cell-a", "pool-a").unwrap();
         let pool = Pool::new(scope.pool());
@@ -1709,7 +1728,7 @@ mod tests {
 
     #[test]
     fn an_analytical_reader_takes_no_relayed_read_and_counts_as_no_follower() {
-        let scope = rtdb_identity::PoolAddress::new("cell-a", "pool-a").unwrap();
+        let scope = rtdb_identity_records::PoolAddress::new("cell-a", "pool-a").unwrap();
         let pool = Pool::new(scope.pool());
         let reader = MemberRecord {
             role: MemberRole::AnalyticalReader {
@@ -1886,7 +1905,7 @@ mod tests {
 
     #[tokio::test]
     async fn home_writer_evidence_checks_the_exact_peer_and_expires_before_frame_release() {
-        use rtdb_identity::{Certified, PoolAddress, PoolRole};
+        use rtdb_identity_records::{Certified, PoolAddress, PoolRole};
 
         let registers = Registers::in_memory();
         let records = registers.control_records();
@@ -2130,7 +2149,7 @@ mod tests {
 
         use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
         use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
-        use rtdb_identity::{Certified, PoolAddress, PoolRole};
+        use rtdb_identity_records::{Certified, PoolAddress, PoolRole};
 
         let (opened, _) = MemoryBlobStore::new("membership-peer-read").open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
         let registers = Registers::new(opened.registers.clone());
@@ -2164,7 +2183,7 @@ mod tests {
     #[tokio::test]
     async fn a_certificate_opens_only_the_record_of_its_own_role() {
         use rtdb_cell_registers::records::MemberRole;
-        use rtdb_identity::{Certified, PoolAddress, PoolRole};
+        use rtdb_identity_records::{Certified, PoolAddress, PoolRole};
 
         let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
         let node = names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
@@ -2331,7 +2350,7 @@ mod tests {
 
     fn client(wall: &Arc<dyn WallClock>) -> MembershipClient {
         let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::logkeeper()).unwrap();
-        MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), rtdb_identity::NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(98)).unwrap(), rtdb_identity::PoolAddress::new("cell", "observer").unwrap()), authority.trust(), wall).unwrap()
+        MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), rtdb_identity_records::NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(98)).unwrap(), rtdb_identity_records::PoolAddress::new("cell", "observer").unwrap()), authority.trust(), wall).unwrap()
     }
 
     #[test]
@@ -2443,7 +2462,7 @@ mod tests {
 
     #[test]
     fn a_view_admits_only_its_live_writers_by_their_key_and_its_live_workers() {
-        use rtdb_identity::{Certified, PoolAddress, PoolRole};
+        use rtdb_identity_records::{Certified, PoolAddress, PoolRole};
         let id = |n| names::NodeId::new(uuid::Uuid::from_u128(n)).unwrap();
         let writer = node_record(&id(1).to_string(), 20);
         let worker = MemberRecord {

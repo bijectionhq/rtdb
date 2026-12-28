@@ -69,13 +69,13 @@ pub enum MemberRole {
 
 impl MemberRole {
     /// The kind of process that advertises this role.
-    fn process(&self) -> rtdb_identity::ProcessKind {
+    fn process(&self) -> rtdb_identity_records::ProcessKind {
         match self {
-            Self::Node { .. } => rtdb_identity::ProcessKind::Node,
-            Self::Worker { .. } => rtdb_identity::ProcessKind::Worker,
-            Self::Control { .. } => rtdb_identity::ProcessKind::Control,
-            Self::Follower { .. } => rtdb_identity::ProcessKind::Follower,
-            Self::AnalyticalReader { .. } => rtdb_identity::ProcessKind::AnalyticalReader,
+            Self::Node { .. } => rtdb_identity_records::ProcessKind::Node,
+            Self::Worker { .. } => rtdb_identity_records::ProcessKind::Worker,
+            Self::Control { .. } => rtdb_identity_records::ProcessKind::Control,
+            Self::Follower { .. } => rtdb_identity_records::ProcessKind::Follower,
+            Self::AnalyticalReader { .. } => rtdb_identity_records::ProcessKind::AnalyticalReader,
         }
     }
 
@@ -102,7 +102,7 @@ impl MemberRole {
     /// Refuses `rtdb.cell/member-certificate-role` unless `certified`, the role the advertising process's certificate
     /// names, is the one this role requires: a member cannot advertise an analytical reader, and an analytical reader
     /// cannot advertise a follower.
-    pub fn require_certified(&self, certified: rtdb_identity::PoolRole) -> Result<()> {
+    pub fn require_certified(&self, certified: rtdb_identity_records::PoolRole) -> Result<()> {
         if !certified.runs(self.process()) {
             return Err(Anomaly::from_code(
                 crate::errors::MEMBER_CERTIFICATE_ROLE,

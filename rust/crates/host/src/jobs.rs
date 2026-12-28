@@ -8,7 +8,8 @@ use bijection_effects::WallClock;
 use rtdb_catalog::PublishRecord;
 use rtdb_cell_membership::membership::Membership;
 use rtdb_cell_registers::{errors::WRITER_UNSEEN, records::ControlRecords};
-use rtdb_identity::{Certified, network_caps::{Job, MemberAcceptor, MemberRoute}};
+use rtdb_identity::network_caps::{Job, MemberAcceptor, MemberRoute};
+use rtdb_identity_records::Certified;
 use rtdb_maintenance::jobs::{JobBuilder, JobReply, JobRequest, serve_connection};
 use rtdb_unit_store::publication::lease::UploadLease;
 use rtdb_store::register::{Cell, Pool};
@@ -96,10 +97,9 @@ mod tests {
     use rtdb_net::{NetAddress, MemoryNetwork, Network};
 
     use rtdb_cell_registers::records::{MemberRecord, MemberRole};
-    use rtdb_identity::{
-        NodeIdentity, NodeSubject, PeerPolicy, PoolAddress, UrnSubjectCodec, local::LocalAuthority,
-        network_caps::{self, JobClient, JobServer, MemberContext, NamedMember},
-    };
+    use rtdb_identity_records::member::NamedMember;
+    use rtdb_identity::{NodeIdentity, PeerPolicy, UrnSubjectCodec, local::LocalAuthority, network_caps::{self, JobClient, JobServer, MemberContext}};
+    use rtdb_identity_records::{NodeSubject, PoolAddress};
     use rtdb_maintenance::jobs::{JobKind, JobRoot, Renewals, request_job};
     use rtdb_store::register::RegisterStore;
     use rtdb_value::{error::AnomalyCategory, id::TableRef, timestamp::Timestamp};

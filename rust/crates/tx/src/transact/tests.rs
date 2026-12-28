@@ -509,7 +509,7 @@ fn a_trust_batch_opens_its_exact_singleton_bytes_as_an_untimed_observation() -> 
 #[test]
 fn a_transaction_and_its_dedicated_turn_end_share_one_continuing_entry() -> Result<()> {
     use rtdb_fold_persisted::sections::TxBatch;
-    use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
+    use rtdb_format_keys::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
     use rtdb_history::Entry;
 
     let tx = ResolvedTransact {
@@ -534,7 +534,7 @@ fn a_transaction_and_its_dedicated_turn_end_share_one_continuing_entry() -> Resu
         assert_eq!(section.bytes(), b"\x08\x0c\x1a\x00");
         assert_eq!(crate::log_entry::decode_continuing(&standalone)?, (record.clone(), Entry::default()));
         assert_eq!(ReservationRecord::try_decode(b"\x08\x00\x1a\x00").unwrap_err().code,
-            rtdb_format::errors::INVALID_LOG_ENVELOPE);
+            rtdb_format_keys::errors::INVALID_LOG_ENVELOPE);
     }
     let bytes = crate::log_entry::encode_continuing(&record, &sections)?;
     let (decoded, transaction_sections) = crate::log_entry::decode_continuing(&bytes)?;
@@ -1208,7 +1208,7 @@ async fn catalog_replacement_invalidates_an_empty_boundary_publication() -> Resu
     use logkeeper_contract::{Lsn, Replication};
     use rtdb_catalog::publish::RootPublish;
     use rtdb_fold_persisted::{catalog::roots, sections::{FlushCut, RootPublish as Publication}};
-    use rtdb_format::log_record::ContinuingRecord;
+    use rtdb_format_keys::log_record::ContinuingRecord;
     use rtdb_log::segment_log::{Entry, SegmentLog};
     use rtdb_storage_encoding::coord::{Lsn as RootLsn, Version, WriterEpoch};
 
@@ -1307,7 +1307,7 @@ async fn a_group_that_holds_a_definition_is_left_whole_for_the_ordinary_replay()
     use logkeeper_contract::{Lsn, Replication};
     use rtdb_catalog::publish::RootPublish;
     use rtdb_fold_persisted::{catalog::roots, sections::FlushCut};
-    use rtdb_format::log_record::ContinuingRecord;
+    use rtdb_format_keys::log_record::ContinuingRecord;
     use rtdb_log::segment_log::{Entry, SegmentLog};
     use rtdb_typed_model::{
         model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Mutation, PutRow, Term},
@@ -1589,7 +1589,7 @@ fn a_hold_release_has_a_hold_edit_and_a_transaction_batch() -> Result<()> {
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     );
-    let entry_of = |metadata: Metadata| -> Result<rtdb_log::segment_log::Entry<rtdb_format::log_record::ContinuingRecord>> {
+    let entry_of = |metadata: Metadata| -> Result<rtdb_log::segment_log::Entry<rtdb_format_keys::log_record::ContinuingRecord>> {
         let sections = metadata.sections(Timestamp(0), &head.snapshot().addresses())?;
         let tx = ResolvedTransact {
             receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
@@ -1597,7 +1597,7 @@ fn a_hold_release_has_a_hold_edit_and_a_transaction_batch() -> Result<()> {
             census_moment: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, opened: Default::default(), appended: None,
         };
         Ok(rtdb_log::segment_log::Entry {
-            epoch: rtdb_storage_encoding::coord::WriterEpoch(1), record: rtdb_format::log_record::ContinuingRecord::Beacon, fork: None,
+            epoch: rtdb_storage_encoding::coord::WriterEpoch(1), record: rtdb_format_keys::log_record::ContinuingRecord::Beacon, fork: None,
             sections: TransactionRecord::Tx(tx).entry(&sections)?, witnessed: Vec::new(),
             coordinates: rtdb_frame_evidence::frame_header::FrameCoordinates::default(),
         })

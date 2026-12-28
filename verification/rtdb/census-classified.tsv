@@ -17123,18 +17123,18 @@ rust/crates/format/src/columns.rs	type_from_proto	shell	passes each recorded kin
 rust/crates/format/src/columns.rs	type_to_proto	shell	writes each kind of a valid type in its recorded form
 rust/crates/format/src/columns.rs	union_from_proto	shell	columns_step::union_holds judges each leg
 rust/crates/format/src/columns.rs	unstored	shell	gives each reason of columns_step::stored its refusal
-rust/crates/format/src/derived.rs	as_wire	shell	gives the metadata key of a patched view and nothing for a stored one
-rust/crates/format/src/derived.rs	covers	shell	gathers the format and the view; derived_step::covers decides
-rust/crates/format/src/derived.rs	deserialize	shell	reads the text or number through serde and hands it to the checked constructor
-rust/crates/format/src/derived.rs	fmt	shell	writes the held text or number
-rust/crates/format/src/derived.rs	from_metadata_overlay	shell	derived_step::patched_by decides
-rust/crates/format/src/derived.rs	from_slice	shell	derived_step::build_bytes decides; words the refusal
-rust/crates/format/src/derived.rs	from_str	shell	ordered_hex parses a build id; words the refusal
-rust/crates/format/src/derived.rs	get	shell	unwraps the held number
-rust/crates/format/src/derived.rs	key_segment	shell	words the origin for an object key, one text for each case
-rust/crates/format/src/derived.rs	new	shell	NonZeroU32 refuses zero
-rust/crates/format/src/derived.rs	object_key	shell	passes the fields of the record to derived_object_key
-rust/crates/format/src/derived.rs	serialize	shell	writes the text or number of the value through serde
+rust/crates/format-keys/src/derived.rs	as_wire	shell	gives the metadata key of a patched view and nothing for a stored one
+rust/crates/format-keys/src/derived.rs	covers	shell	gathers the format and the view; derived_step::covers decides
+rust/crates/format-keys/src/derived.rs	deserialize	shell	reads the text or number through serde and hands it to the checked constructor
+rust/crates/format-keys/src/derived.rs	fmt	shell	writes the held text or number
+rust/crates/format-keys/src/derived.rs	from_metadata_overlay	shell	derived_step::patched_by decides
+rust/crates/format-keys/src/derived.rs	from_slice	shell	derived_step::build_bytes decides; words the refusal
+rust/crates/format-keys/src/derived.rs	from_str	shell	ordered_hex parses a build id; words the refusal
+rust/crates/format-keys/src/derived.rs	get	shell	unwraps the held number
+rust/crates/format-keys/src/derived.rs	key_segment	shell	words the origin for an object key, one text for each case
+rust/crates/format-keys/src/derived.rs	new	shell	NonZeroU32 refuses zero
+rust/crates/format-keys/src/derived.rs	object_key	shell	passes the fields of the record to derived_object_key
+rust/crates/format-keys/src/derived.rs	serialize	shell	writes the text or number of the value through serde
 rust/crates/format/src/dod.rs	encode	shell	gives each nonempty chunk of at most ROWS to write_page and serializes the entries and code bytes in stream order
 rust/crates/format/src/dod.rs	misread	shell	Wraps the timestamp decoder's reason as damage.
 rust/crates/format/src/dod.rs	misread_page	shell	Renders the page decoder's code or row-count fault.
@@ -17384,27 +17384,27 @@ rust/crates/format/src/ipc/projection.rs	view_overflow	shell	builds one fixed re
 rust/crates/format/src/ipc/projection.rs	walk	shell	Walks projected fields, reports descriptor faults before fallback and delegates acceptance to layout_step::projects.
 rust/crates/format/src/keyed_page.rs	memory_bytes	shell	page_bytes adds the sizes; reads the capacity of each key
 rust/crates/format/src/keyed_page.rs	only_row	shell	sole decides; compares the two bounds
-rust/crates/format/src/log_record.rs	encode	shell	writes the payload after the proved operation and agrees admit it
-rust/crates/format/src/log_record.rs	extension_tag	shell	gives the refusal of the proved tag_of its text
-rust/crates/format/src/log_record.rs	extension_unsupported	shell	one typed refusal
-rust/crates/format/src/log_record.rs	invalid	shell	one typed refusal under the code of the envelope
-rust/crates/format/src/log_record.rs	local_transaction	shell	lends the transaction that the proved local_of finds, or the copied one
-rust/crates/format/src/log_record.rs	operation	shell	names the tag and the payload of an extension, none of a Beacon
-rust/crates/format/src/log_record.rs	project_extension	shell	refuses every extension where none is installed
-rust/crates/format/src/log_record.rs	record_projection	shell	asks the installed runtime of an extension and projects nothing else
-rust/crates/format/src/log_record.rs	refused	shell	one typed refusal with the text of the case that record_step names
-rust/crates/format/src/log_record.rs	require_extension	shell	refuses every extension where none is installed
-rust/crates/format/src/log_record.rs	transactions	shell	lends the transactions of each kind of projection
-rust/crates/format/src/log_record.rs	try_decode	shell	keeps the bytes under the tag that the proved tag_of reads
-rust/crates/format/src/log_record/reservation.rs	encode	shell	Serializes the reservation returned by wire::encode with prost.
-rust/crates/format/src/log_record/reservation.rs	try_decode	shell	Decodes prost, checks canonical::is_encoding and forwards the canonical message to wire::decode.
-rust/crates/format/src/log_record/scope.rs	cell_bounds	shell	Reads the big-endian endpoints, expands prefixes with place_start and maps the absent end through wide_end.
-rust/crates/format/src/log_record/scope.rs	of_cells	shell	Serializes the endpoints selected by recorded_end and whole_places in big-endian order.
-rust/crates/format/src/log_record/scope.rs	part	shell	last_cell, path_levels and shared_levels decide; then digit_at reads each shared digit
-rust/crates/format/src/log_record/scope.rs	places_part	shell	cuts the path at shared_path of each next range
-rust/crates/format/src/log_record/wire/reservation.rs	decode	shell	Unpacks required prost fields, forwarding sequence and lease to positive_turn_field and the attempt digest to fixed::<32>.
-rust/crates/format/src/log_record/wire/reservation.rs	encode	shell	Projects each event into its prost variant after positive_turn_field admits the sequence and any redemption lease.
-rust/crates/format/src/log_record/wire/reservation.rs	stock	shell	Unwraps the required lapse and footprint and delegates principal width to fixed::<32>.
+rust/crates/format-keys/src/log_record.rs	encode	shell	writes the payload after the proved operation and agrees admit it
+rust/crates/format-keys/src/log_record.rs	extension_tag	shell	gives the refusal of the proved tag_of its text
+rust/crates/format-keys/src/log_record.rs	extension_unsupported	shell	one typed refusal
+rust/crates/format-keys/src/log_record.rs	invalid	shell	one typed refusal under the code of the envelope
+rust/crates/format-keys/src/log_record.rs	local_transaction	shell	lends the transaction that the proved local_of finds, or the copied one
+rust/crates/format-keys/src/log_record.rs	operation	shell	names the tag and the payload of an extension, none of a Beacon
+rust/crates/format-keys/src/log_record.rs	project_extension	shell	refuses every extension where none is installed
+rust/crates/format-keys/src/log_record.rs	record_projection	shell	asks the installed runtime of an extension and projects nothing else
+rust/crates/format-keys/src/log_record.rs	refused	shell	one typed refusal with the text of the case that record_step names
+rust/crates/format-keys/src/log_record.rs	require_extension	shell	refuses every extension where none is installed
+rust/crates/format-keys/src/log_record.rs	transactions	shell	lends the transactions of each kind of projection
+rust/crates/format-keys/src/log_record.rs	try_decode	shell	keeps the bytes under the tag that the proved tag_of reads
+rust/crates/format-keys/src/log_record/reservation.rs	encode	shell	Serializes the reservation returned by wire::encode with prost.
+rust/crates/format-keys/src/log_record/reservation.rs	try_decode	shell	Decodes prost, checks canonical::is_encoding and forwards the canonical message to wire::decode.
+rust/crates/format-keys/src/log_record/scope.rs	cell_bounds	shell	Reads the big-endian endpoints, expands prefixes with place_start and maps the absent end through wide_end.
+rust/crates/format-keys/src/log_record/scope.rs	of_cells	shell	Serializes the endpoints selected by recorded_end and whole_places in big-endian order.
+rust/crates/format-keys/src/log_record/scope.rs	part	shell	last_cell, path_levels and shared_levels decide; then digit_at reads each shared digit
+rust/crates/format-keys/src/log_record/scope.rs	places_part	shell	cuts the path at shared_path of each next range
+rust/crates/format-keys/src/log_record/wire/reservation.rs	decode	shell	Unpacks required prost fields, forwarding sequence and lease to positive_turn_field and the attempt digest to fixed::<32>.
+rust/crates/format-keys/src/log_record/wire/reservation.rs	encode	shell	Projects each event into its prost variant after positive_turn_field admits the sequence and any redemption lease.
+rust/crates/format-keys/src/log_record/wire/reservation.rs	stock	shell	Unwraps the required lapse and footprint and delegates principal width to fixed::<32>.
 rust/crates/format/src/metadata.rs	adopt_node_children	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	align_statistics	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	any_field	shell	metadata_step decides
@@ -17562,17 +17562,17 @@ rust/crates/format/src/metadata.rs	write_slot_overlay	shell	metadata_step decide
 rust/crates/format/src/metadata.rs	write_to	shell	metadata_step decides
 rust/crates/format/src/metadata/iid_path.rs	path_range	shell	Wraps the bounds from path_bounds in Iid and maps failure to path_too_long.
 rust/crates/format/src/metadata/iid_path.rs	path_too_long	shell	Constructs the typed trie path length refusal.
-rust/crates/format/src/ordered_index_key.rs	decode_atom	shell	Routes the leading field from the shared or wide value reader to read_shared or read_wide and advances to the returned suffix only on success.
-rust/crates/format/src/ordered_index_key.rs	family	shell	Forwards non-null scalar legs to declared::comparison and checks each result against its predecessors with step::agrees.
-rust/crates/format/src/ordered_index_key.rs	format_error	shell	Wraps display text in an ordered-key anomaly.
-rust/crates/format/src/ordered_index_key.rs	measure_order_key	shell	maps a number or a time to its order key
-rust/crates/format/src/ordered_index_key.rs	of	shell	maps a plain value to its atom and hands any other to of_measure
-rust/crates/format/src/ordered_index_key.rs	of_decimal	shell	reads the coefficient; atom::decimal decides
-rust/crates/format/src/ordered_index_key.rs	of_measure	shell	number_atom and declared::instant decide; hands any other value to of_signed
-rust/crates/format/src/ordered_index_key.rs	of_signed	shell	widens a signed integer and hands any other value to of_unsigned
-rust/crates/format/src/ordered_index_key.rs	of_unsigned	shell	reads an unsigned integer at its signed width
-rust/crates/format/src/ordered_index_key.rs	primary_key	shell	Looks up columns in declaration order, passes primary_component results to KeyCodec and maps primary_text or either refusal to the entity ID result.
-rust/crates/format/src/ordered_index_key.rs	to_order_key	shell	maps a plain atom to its order key and hands a measure to measure_order_key
+rust/crates/format-keys/src/ordered_index_key.rs	decode_atom	shell	Routes the leading field from the shared or wide value reader to read_shared or read_wide and advances to the returned suffix only on success.
+rust/crates/format-keys/src/ordered_index_key.rs	family	shell	Forwards non-null scalar legs to declared::comparison and checks each result against its predecessors with step::agrees.
+rust/crates/format-keys/src/ordered_index_key.rs	format_error	shell	Wraps display text in an ordered-key anomaly.
+rust/crates/format-keys/src/ordered_index_key.rs	measure_order_key	shell	maps a number or a time to its order key
+rust/crates/format-keys/src/ordered_index_key.rs	of	shell	maps a plain value to its atom and hands any other to of_measure
+rust/crates/format-keys/src/ordered_index_key.rs	of_decimal	shell	reads the coefficient; atom::decimal decides
+rust/crates/format-keys/src/ordered_index_key.rs	of_measure	shell	number_atom and declared::instant decide; hands any other value to of_signed
+rust/crates/format-keys/src/ordered_index_key.rs	of_signed	shell	widens a signed integer and hands any other value to of_unsigned
+rust/crates/format-keys/src/ordered_index_key.rs	of_unsigned	shell	reads an unsigned integer at its signed width
+rust/crates/format-keys/src/ordered_index_key.rs	primary_key	shell	Looks up columns in declaration order, passes primary_component results to KeyCodec and maps primary_text or either refusal to the entity ID result.
+rust/crates/format-keys/src/ordered_index_key.rs	to_order_key	shell	maps a plain atom to its order key and hands a measure to measure_order_key
 rust/crates/format/src/page_directory.rs	allocation_bound	shell	maps a checked size failure to the directory anomaly
 rust/crates/format/src/page_directory.rs	capture	shell	reads trailer and footer and streams frames through the digest callback
 rust/crates/format/src/page_directory.rs	capture_bytes	shell	borrows frame slices for the directory digest builder
@@ -17846,9 +17846,9 @@ rust/crates/format/src/segment_bitmap.rs	union_with	shell	replaces the set only 
 rust/crates/format/src/series_pack.rs	open	shell	checks the SHA prefix of read_envelope output and converts the count to native width
 rust/crates/format/src/series_pack.rs	seal	shell	appends the CHECK-byte prefix from the SHA library to a framed stream
 rust/crates/format/src/series_pack.rs	unpacked	shell	renders the three code_frame refusal variants as damage anomalies
-rust/crates/format/src/spatial_index_spec.rs	decode	shell	maps frame errors and UTF-8 conversion errors to the catalog anomaly and owns the name
-rust/crates/format/src/spatial_index_spec.rs	encode	shell	reports failure of the counted frame writer as an invalid encoding name
-rust/crates/format/src/spatial_index_spec.rs	validate_partition_columns	shell	Passes the slice width to partition_width and each name's byte count, system or period lookup and set insertion result to partition_column.
+rust/crates/format-keys/src/spatial_index_spec.rs	decode	shell	maps frame errors and UTF-8 conversion errors to the catalog anomaly and owns the name
+rust/crates/format-keys/src/spatial_index_spec.rs	encode	shell	reports failure of the counted frame writer as an invalid encoding name
+rust/crates/format-keys/src/spatial_index_spec.rs	validate_partition_columns	shell	Passes the slice width to partition_width and each name's byte count, system or period lookup and set insertion result to partition_column.
 rust/crates/format/src/statistics.rs	build_blooms	shell	buffers serialized bitmaps at checked list offsets
 rust/crates/format/src/statistics.rs	build_statistics	shell	assembles named flavour arrays into the summary struct
 rust/crates/format/src/statistics.rs	byte_cell	shell	borrows the raw bytes of an Arrow cell
@@ -17894,50 +17894,50 @@ rust/crates/format/src/statistics.rs	visible_run_spans	shell	clips Arrow physica
 rust/crates/format/src/statistics.rs	with_parent_validity	shell	intersects the selected rows with parent validity
 rust/crates/format/src/statistics.rs	write_column	shell	Passes nesting and Bloom policy to statistics_step, folds the column and records its count and flavours at summary_place.
 rust/crates/format/src/statistics.rs	write_event_headers	shell	Looks up Arrow headers, skips only optional_summary roles and retrieves each written summary at summary_index for checking.
-rust/crates/format/src/table_keys.rs	after_epoch	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	artefact_id	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	artefact_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	artefact_owner	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	artefact_prefix	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	at_place	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	beside	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	compacted	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	current_until	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	data_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	data_key_with_format	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	derived_object_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	fmt	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	from_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	from_str	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	l0	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	l0_in	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	metadata_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	named	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	names	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	new	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	nonnegative	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	of_named	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	owner_artefact_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	owner_prefix	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	parse	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	parse_artefact_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	parse_hex_digest	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	parse_object_id_numbers	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	parse_object_kind	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	parse_place_recency	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	path_component	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	place	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	read	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	recency	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	recorded	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	recorded_artefact_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	renewed	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	scan_precedence	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	spelled	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	tries	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	typed_format_generation	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	typed_owner_view	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format/src/table_keys.rs	under	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	after_epoch	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	artefact_id	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	artefact_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	artefact_owner	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	artefact_prefix	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	at_place	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	beside	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	compacted	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	current_until	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	data_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	data_key_with_format	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	derived_object_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	fmt	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	from_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	from_str	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	l0	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	l0_in	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	metadata_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	named	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	names	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	new	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	nonnegative	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	of_named	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	owner_artefact_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	owner_prefix	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	parse	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	parse_artefact_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	parse_hex_digest	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	parse_object_id_numbers	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	parse_object_kind	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	parse_place_recency	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	path_component	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	place	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	read	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	recency	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	recorded	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	recorded_artefact_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	renewed	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	scan_precedence	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	spelled	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	tries	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	typed_format_generation	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	typed_owner_view	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	under	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
 rust/crates/format/src/timeline_segments.rs	append	shell	segments_step::touches_before decides with the payloads whether the last segment grows; pushes the row
 rust/crates/format/src/timeline_segments.rs	apply_retractions	shell	segments_step::mask_within decides; drops the named rows from each column
 rust/crates/format/src/timeline_segments.rs	checked_columns	shell	cuts the columns from the bytes and compares the digest
@@ -18046,13 +18046,13 @@ rust/crates/format/src/trie/metadata.rs	try_summarize	shell	joins the bounds of 
 rust/crates/format/src/trie/published.rs	from	shell	Both From implementations project publication fields into prost, forwarding versioned objects to version::write and placing terminal allocation bytes and ETag in the terminal message.
 rust/crates/format/src/trie/published.rs	physical_version	shell	Lends optional prost fields to version::read and clones the admitted identity and its namespace attributes.
 rust/crates/format/src/trie/published.rs	record_format	shell	Maps each DataFormat variant to the identically named prost encoding.
-rust/crates/format/src/vector_index_spec.rs	cosine_components	shell	is_operand_length, raised and has_direction decide; reads the finite components and divides each by the scale
-rust/crates/format/src/vector_index_spec.rs	decode	shell	maps the two read_checked failures to catalog diagnostics and converts the admitted recall bits to binary64
-rust/crates/format/src/vector_index_spec.rs	encode	shell	passes dimensions, method and binary64 bits to write_checked and reports a refused declaration
-rust/crates/format/src/vector_index_spec.rs	name	shell	writes the one method that names_ivf reads
-rust/crates/format/src/vector_index_spec.rs	parse	shell	names_ivf decides; reports any other name
-rust/crates/format/src/vector_index_spec.rs	routing_components	shell	projects the routing components from the scale and narrowing pass
-rust/crates/format/src/vector_index_spec.rs	validate_partition_columns	shell	is_unpartitioned decides; reports a partition column
+rust/crates/format-keys/src/vector_index_spec.rs	cosine_components	shell	is_operand_length, raised and has_direction decide; reads the finite components and divides each by the scale
+rust/crates/format-keys/src/vector_index_spec.rs	decode	shell	maps the two read_checked failures to catalog diagnostics and converts the admitted recall bits to binary64
+rust/crates/format-keys/src/vector_index_spec.rs	encode	shell	passes dimensions, method and binary64 bits to write_checked and reports a refused declaration
+rust/crates/format-keys/src/vector_index_spec.rs	name	shell	writes the one method that names_ivf reads
+rust/crates/format-keys/src/vector_index_spec.rs	parse	shell	names_ivf decides; reports any other name
+rust/crates/format-keys/src/vector_index_spec.rs	routing_components	shell	projects the routing components from the scale and narrowing pass
+rust/crates/format-keys/src/vector_index_spec.rs	validate_partition_columns	shell	is_unpartitioned decides; reports a partition column
 rust/crates/format/src/zone_map.rs	arrow_cell_as_label_bytes	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
 rust/crates/format/src/zone_map.rs	compile	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
 rust/crates/format/src/zone_map.rs	compile_with	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
@@ -20398,17 +20398,17 @@ rust/crates/identity/src/issuance.rs	keeper	shell	NodeSubject::keeper checks the
 rust/crates/identity/src/issuance.rs	requested_zone	shell	logkeeper_net::Sans::read decides; picks the URIs out of the names
 rust/crates/identity/src/issuance.rs	task	shell	placement and is_task decide
 rust/crates/identity/src/issuance.rs	uris	shell	the URIs of the process or of the operator
-rust/crates/identity/src/issuer_records/accounts.rs	account_key	shell	passes the cell and account identifier to the register family
-rust/crates/identity/src/issuer_records/accounts.rs	current	shell	one read of the account
-rust/crates/identity/src/issuer_records/accounts.rs	decode_account	shell	decodes the envelope at the account family format
-rust/crates/identity/src/issuer_records/accounts.rs	list	shell	lists one bounded page and reads the current register for each member
-rust/crates/identity/src/issuer_records/accounts.rs	listed_account	shell	parses the verified key suffix and filters the home account
-rust/crates/identity/src/issuer_records/accounts.rs	set	shell	adapts the numbered register edit to the account edit result
-rust/crates/identity/src/issuer_records/pool_domain.rs	decode	shell	passes the bytes and the format of its register family to decode_envelope
-rust/crates/identity/src/issuer_records/pool_domain.rs	fmt	shell	formats the names of the fields
-rust/crates/identity/src/issuer_records/pool_domain.rs	in_memory	shell	builds the binding from the three memory names selected by pool_domain_step
-rust/crates/identity/src/issuer_records/pool_domain.rs	in_memory	shell	formats fixed names for media in memory
-rust/crates/identity/src/issuer_records/pool_domain.rs	key	shell	passes the domain or the pool and a fixed suffix to its register family
+rust/crates/identity-records/src/issuer_records/accounts.rs	account_key	shell	passes the cell and account identifier to the register family
+rust/crates/identity-records/src/issuer_records/accounts.rs	current	shell	one read of the account
+rust/crates/identity-records/src/issuer_records/accounts.rs	decode_account	shell	decodes the envelope at the account family format
+rust/crates/identity-records/src/issuer_records/accounts.rs	list	shell	lists one bounded page and reads the current register for each member
+rust/crates/identity-records/src/issuer_records/accounts.rs	listed_account	shell	parses the verified key suffix and filters the home account
+rust/crates/identity-records/src/issuer_records/accounts.rs	set	shell	adapts the numbered register edit to the account edit result
+rust/crates/identity-records/src/issuer_records/pool_domain.rs	decode	shell	passes the bytes and the format of its register family to decode_envelope
+rust/crates/identity-records/src/issuer_records/pool_domain.rs	fmt	shell	formats the names of the fields
+rust/crates/identity-records/src/issuer_records/pool_domain.rs	in_memory	shell	builds the binding from the three memory names selected by pool_domain_step
+rust/crates/identity-records/src/issuer_records/pool_domain.rs	in_memory	shell	formats fixed names for media in memory
+rust/crates/identity-records/src/issuer_records/pool_domain.rs	key	shell	passes the domain or the pool and a fixed suffix to its register family
 rust/crates/identity/src/key.rs	algorithm	shell	forwards the process signing key’s signature algorithm
 rust/crates/identity/src/key.rs	csr	shell	serializes an unnamed request with the process key
 rust/crates/identity/src/key.rs	digest	shell	asks the public key for its digest
@@ -20416,7 +20416,7 @@ rust/crates/identity/src/key.rs	ed25519_pkcs8_v1	shell	copies the checked prefix
 rust/crates/identity/src/key.rs	fault	shell	maps a provider failure into the key anomaly
 rust/crates/identity/src/key.rs	from_ed25519_seed	shell	passes the zeroizing RFC 8410 key to the PKCS8 parser
 rust/crates/identity/src/key.rs	from_pair	shell	loads the public key and corresponding signing provider
-rust/crates/identity/src/key.rs	from_pkcs8	shell	KeyPair::try_from decides; the pair is then taken over; open callees: from_pair (this file), try_from (identity/src/subject.rs)
+rust/crates/identity/src/key.rs	from_pkcs8	shell	KeyPair::try_from decides; the pair is then taken over; open callees: from_pair (this file), try_from (identity-records/src/subject.rs)
 rust/crates/identity/src/key.rs	generate	shell	selects seeded simulation entropy or the system key generator
 rust/crates/identity/src/key.rs	private_key_der	shell	copies the process DER into the rustls PKCS8 holder
 rust/crates/identity/src/key.rs	private_key_pem	shell	encodes the same DER into zeroizing PEM
@@ -20518,44 +20518,44 @@ rust/crates/identity/src/renewal.rs	renew	shell	reads the clock, requests a cert
 rust/crates/identity/src/renewal.rs	report	shell	renders success, overdue and failure reports using the jitter step thresholds
 rust/crates/identity/src/renewal.rs	retry_after	shell	converts the verified pause and jitter calculations to durations
 rust/crates/identity/src/renewal.rs	standing	shell	returns the watch receiver or maps the renewal stage to a public standing
-rust/crates/identity/src/subject.rs	analytical_reader	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	as_str	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	certificate_process	shell	reads the additional process role URI through names_step
-rust/crates/identity/src/subject.rs	certificate_role	shell	resolves the stated role and enforces the certificate placement rule
-rust/crates/identity/src/subject.rs	certificate_scope	shell	checks the group and keeper role combination before constructing the pool address
-rust/crates/identity/src/subject.rs	control	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	decode	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	deref	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	domain	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	encode	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	finish_decoded_subject	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	fmt	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	follower	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	from	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	hostname	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	invalid	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	is_control	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	is_data	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	is_ingress	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	keeper	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	kind	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	logkeeper	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	logkeeper_names	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	member	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	new	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	of_pool	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	of_role	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	only	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	pool	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	same_home	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	same_pool	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	shares_home	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	shares_home_of	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	tag	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	try_from	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	uri_value	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	with_domain	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	zone	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	analytical_reader	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	as_str	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	certificate_process	shell	reads the additional process role URI through names_step
+rust/crates/identity-records/src/subject.rs	certificate_role	shell	resolves the stated role and enforces the certificate placement rule
+rust/crates/identity-records/src/subject.rs	certificate_scope	shell	checks the group and keeper role combination before constructing the pool address
+rust/crates/identity-records/src/subject.rs	control	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	decode	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	deref	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	domain	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	encode	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	finish_decoded_subject	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	fmt	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	follower	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	from	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	hostname	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	invalid	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	is_control	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	is_data	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	is_ingress	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	keeper	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	kind	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	logkeeper	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	logkeeper_names	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	member	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	new	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	of_pool	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	of_role	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	only	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	pool	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	same_home	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	same_pool	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	shares_home	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	shares_home_of	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	tag	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	try_from	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	uri_value	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	with_domain	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	zone	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
 rust/crates/identity/src/trust.rs	certified	shell	parse_leaf decides; open callees: parse_leaf (identity/src/certificate.rs)
 rust/crates/identity/src/trust.rs	certifies	shell	validate decides; says whether it passed
 rust/crates/identity/src/trust.rs	client_verifier	shell	hands the admission to the client verifier

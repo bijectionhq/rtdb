@@ -36,8 +36,8 @@ use rustls::pki_types::CertificateDer;
 
 use bijection_effects::{Monotonic, WallClock};
 use rtdb_outbound::{HttpClient, Infrastructure, NonZeroTimeout};
-use rtdb_identity::{Certificate, Certified, ClientDomain, IdentityPort, NodeKey, PoolAddress, SubjectCodec, Trust, Usage,
-    issuance::{CertificateAuthority, IssuableSubject}};
+use rtdb_identity::{Certificate, IdentityPort, NodeKey, Trust, Usage, issuance::{CertificateAuthority, IssuableSubject}};
+use rtdb_identity_records::{Certified, ClientDomain, PoolAddress, SubjectCodec};
 
 pub mod accounts;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -317,7 +317,7 @@ impl IdentityPort for FunctionUrlPort {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_identity::NodeSubject;
+    use rtdb_identity_records::NodeSubject;
     use rtdb_domain::names::AvailabilityZoneId;
 
     #[tokio::test]
@@ -427,7 +427,7 @@ mod tests {
             assert_eq!(codec.decode(&mut uris).unwrap(), subject.with_domain(domain.clone()).unwrap());
         }
 
-        for pool in [rtdb_identity::CONTROL_POOL, rtdb_identity::INGRESS_POOL] {
+        for pool in [rtdb_identity_records::CONTROL_POOL, rtdb_identity_records::INGRESS_POOL] {
             let subject = NodeSubject::member(node, PoolAddress::new("cell", pool).unwrap());
             let task = IssuableSubject::task(subject.clone()).unwrap();
             let names = alternative_names(&codec, Some(&clients), &domain, &bindings, &task).await.unwrap();
@@ -472,7 +472,7 @@ mod tests {
         let node = rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
         for (pool, dns) in [
             ("control", None),
-            (rtdb_identity::INGRESS_POOL, Some("*.cell.example.com")),
+            (rtdb_identity_records::INGRESS_POOL, Some("*.cell.example.com")),
         ] {
             let subject = NodeSubject::member(node, PoolAddress::new("cell", pool).unwrap());
             let identity = IssuableSubject::task(subject.clone()).unwrap();

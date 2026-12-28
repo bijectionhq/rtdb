@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/storage-encoding/src/exact_sum/wide_step.rs"]
 mod wide_step;
-#[path = "../../../rust/crates/format/src/vector_index_spec_step.rs"]
+#[path = "../../../rust/crates/format-keys/src/vector_index_spec_step.rs"]
 mod vector_index_spec_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/move_fence_step.rs"]
 mod move_fence_step;

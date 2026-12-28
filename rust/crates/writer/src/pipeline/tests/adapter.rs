@@ -2500,7 +2500,7 @@ fn suspended_at(writer_epoch: u64, position: u64) -> crate::SeatGrant {
 /// records the lapse.
 #[tokio::test]
 async fn a_suspended_database_leaves_a_lapsed_turn_for_the_first_flush_after_its_resume() {
-    use rtdb_format::log_record::{ContinuingRecord, reservation::{ReservationEvent, ReservationRecord}};
+    use rtdb_format_keys::log_record::{ContinuingRecord, reservation::{ReservationEvent, ReservationRecord}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -3255,7 +3255,7 @@ async fn a_quorum_retry_reads_its_archived_segment_without_opening_a_damaged_suc
     submit(&mut writer, epoch, later).await;
     let crate::Roll::InPlace(voted) = writer.seat_lifecycle().roll_past_cut().await.unwrap() else { panic!("first roll") };
     let authority = writer.authority().unwrap();
-    writer.writes().append_control(authority, rtdb_format::log_record::ContinuingRecord::Beacon).await.unwrap();
+    writer.writes().append_control(authority, rtdb_format_keys::log_record::ContinuingRecord::Beacon).await.unwrap();
     let crate::Roll::InPlace(head) = writer.seat_lifecycle().roll_past_cut().await.unwrap() else { panic!("second roll") };
     assert!(seal.last < voted && voted < head);
 
@@ -3794,7 +3794,7 @@ async fn a_submission_after_a_beacon_uses_the_next_log_position() {
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let data_cut = writer.head().cut();
     let writer_epoch = writer.authority().unwrap();
-    writer.writes().append_control(writer_epoch, rtdb_format::log_record::ContinuingRecord::Beacon).await.unwrap();
+    writer.writes().append_control(writer_epoch, rtdb_format_keys::log_record::ContinuingRecord::Beacon).await.unwrap();
     let beacon = cell.committed(DATABASE).await;
     assert!(beacon.0 > data_cut.basis.position());
     assert_eq!(writer.head().cut(), data_cut);
@@ -4378,7 +4378,7 @@ async fn a_read_asking_for_an_exact_seal_inside_a_batch_gets_the_seal_of_that_ba
     cell.create(DATABASE).await;
     let (mut writer, _) = writer_with_history(&cell).await;
     let writer_epoch = writer.authority().unwrap();
-    let beacon = rtdb_format::log_record::ContinuingRecord::Beacon;
+    let beacon = rtdb_format_keys::log_record::ContinuingRecord::Beacon;
     let end = writer.writes().append_group(writer_epoch, vec![beacon.clone(), beacon]).await.unwrap().0;
     let inside = seals_exactly(writer.write_view().exact_seal(end - 1).await.unwrap(), end - 1);
     let at_end = seals_exactly(writer.write_view().exact_seal(end).await.unwrap(), end);
@@ -4389,7 +4389,7 @@ async fn a_read_asking_for_an_exact_seal_inside_a_batch_gets_the_seal_of_that_ba
 
 #[tokio::test]
 async fn a_writer_of_one_stream_appends_no_reserved_shard_record_and_goes_on_serving() {
-    use rtdb_format::log_record::{ContinuingRecord as Record, Record as Operation};
+    use rtdb_format_keys::log_record::{ContinuingRecord as Record, Record as Operation};
     use rtdb_storage_encoding::schema::Schema as _;
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -4398,7 +4398,7 @@ async fn a_writer_of_one_stream_appends_no_reserved_shard_record_and_goes_on_ser
     for bytes in [[0xc2, 0x03, 0], [0xca, 0x03, 0]] {
         let operation = Operation::try_decode(&bytes).unwrap();
         let refused = writer.writes().append_group(writer_epoch, vec![Record::Beacon, Record::Extension(operation)]).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
+        assert_eq!(refused.code, rtdb_format_keys::errors::RECORD_EXTENSION_UNSUPPORTED);
     }
     writer.writes().append_group(writer_epoch, vec![Record::Beacon]).await.unwrap();
 }
@@ -7066,7 +7066,7 @@ async fn the_audit_of_the_stored_rows_alone_finds_a_key_whose_row_holds_no_image
 #[tokio::test]
 async fn a_fork_issuers_own_instance_gates_only_its_descendants() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_format::log_record::scope::{FreezeAttempt};
+    use rtdb_format_keys::log_record::scope::{FreezeAttempt};
     use rtdb_unit_store::{lineage::fork_fence::ForkFence, lineage::fork_fence::HoldOpen};
     use rtdb_storage_encoding::key_id::KeyId;
     use rtdb_value::error::{BusyKind, Kind};

@@ -9,7 +9,7 @@ use super::leaf_sort_step::{merge_pending_rows, KeyedRow};
 use super::leaf_split_step::SplitContents;
 use super::node::{self, stored};
 use super::walk_step::{next_leaf, nodes_of, Listed};
-use crate::trie_place::list_room;
+use rtdb_format_keys::trie_place::list_room;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod memory_step;

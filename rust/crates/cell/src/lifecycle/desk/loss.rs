@@ -114,7 +114,7 @@ impl LifecycleDesk {
         let receipt = &loss_receipt(retry_key, now_millis, self.max_future_skew_millis)?;
         check_loss_evidence(&declaration.evidence)?;
         let fingerprint = declaration.digest();
-        let scope = Pool::new(rtdb_identity::CONTROL_POOL);
+        let scope = Pool::new(rtdb_identity_records::CONTROL_POOL);
         let key = &self.records.receipt_key(&scope, receipt)?;
         let held = self.records.receipts().read(key).await?.map(|record| record.value);
         let plan = match recorded_plan(held, fingerprint)? {

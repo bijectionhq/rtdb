@@ -116,15 +116,15 @@ mod tests {
         let account = AccountId::parse("012345678901").unwrap();
         assert_eq!(
             account_key("cell-a", &account).unwrap().as_str(),
-            "rtdb/cell/cell-a/cell-admin/rtdb-identity/member-account/012345678901",
+            "rtdb/cell/cell-a/cell-admin/rtdb-identity-records/member-account/012345678901",
         );
         assert_eq!(
             PoolDomainRecord::key("orders").unwrap().as_str(),
-            "rtdb/pool/orders/pool-create/rtdb-identity/pool-domain/domain",
+            "rtdb/pool/orders/pool-create/rtdb-identity-records/pool-domain/domain",
         );
         assert_eq!(
             MediaNames::key(&Domain::new("main")).unwrap().as_str(),
-            "rtdb/domain/main/domain-mutable/rtdb-identity/domain-media/names",
+            "rtdb/domain/main/domain-mutable/rtdb-identity-records/domain-media/names",
         );
     }
 }

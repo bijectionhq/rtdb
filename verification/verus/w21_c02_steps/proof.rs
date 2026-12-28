@@ -33,7 +33,7 @@ mod intervals;
 
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs"]
 mod carriers_step;
-#[path = "../../../rust/crates/format/src/log_record/record_step.rs"]
+#[path = "../../../rust/crates/format-keys/src/log_record/record_step.rs"]
 mod record_step;
 #[path = "../../../rust/crates/storage-encoding/src/coord/coord_step.rs"]
 mod coord_step;

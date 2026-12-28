@@ -3,7 +3,8 @@
 
 use std::time::SystemTime;
 
-use crate::{IdentityPort, NodeKey, NodeSubject};
+use crate::{IdentityPort, NodeKey};
+use rtdb_identity_records::NodeSubject;
 
 /// Exercises initial certificate issuance, verification against `now`, and renewal over the same
 /// key over any [`IdentityPort`].
@@ -36,7 +37,8 @@ mod tests {
     };
 
     use super::*;
-    use crate::{PoolAddress, UrnSubjectCodec, faulty::Faulty, local::LocalAuthority};
+    use crate::{UrnSubjectCodec, faulty::Faulty, local::LocalAuthority};
+    use rtdb_identity_records::PoolAddress;
 
     fn test_subject() -> NodeSubject {
         NodeSubject::member(

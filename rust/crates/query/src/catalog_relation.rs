@@ -24,7 +24,7 @@ use async_trait::async_trait;
 use futures::{StreamExt, stream::BoxStream};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
-use rtdb_format::table_keys::TrieKey;
+use rtdb_format_keys::table_keys::TrieKey;
 use rtdb_schema_vocab::{Addressability, SystemColumn, index_declaration::IndexDeclaration};
 use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::snapshot::Snapshot;
@@ -1328,7 +1328,7 @@ fn artefact_inventory<'a>(
                     let names = artefact.pack_members.iter().try_fold(names, |n, member| checked(n, member.len()))?;
                     let _key_scratch = context.memory.reserve(catalog_relation_step::key_scratch(names).ok_or_else(size_error)?)?;
                     let object = published.key.as_str().to_owned();
-                    let owner = rtdb_format::table_keys::artefact_owner(&trie.key, artefact)?.to_string();
+                    let owner = rtdb_format::artefact::artefact_owner(&trie.key, artefact)?.to_string();
                     record_artefact(&mut files, &mut inventory, table, object, owner, historical, artefact)?;
                 }
             }

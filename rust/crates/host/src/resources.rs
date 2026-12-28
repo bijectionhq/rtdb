@@ -259,7 +259,7 @@ impl KeyHomeMedia {
     }
 
     /// The keyrings of `scope`'s pool: each database's lineage secret, wrapped under the pool's KEK in this key home.
-    pub async fn keyrings(&self, scope: &rtdb_identity::PoolAddress) -> Result<Arc<rtdb_keys::keyrings::UnitKeyrings>> {
+    pub async fn keyrings(&self, scope: &rtdb_identity_records::PoolAddress) -> Result<Arc<rtdb_keys::keyrings::UnitKeyrings>> {
         let clock = rtdb_keys::keyrings::key_lease_time(&self.buckets.runtime);
         let lineages = rtdb_keys::pool_lineage::PoolLineageKms::open(
             Arc::clone(self.buckets.home().await?), scope.to_string(), Arc::clone(&self.kms), Arc::clone(&clock),

@@ -928,7 +928,7 @@ impl<'a> Candidate<'a> {
     }
 
     fn validate_side_index_shape(&self, table: &TableRef, side: &SideIndexDeclaration) -> Result<()> {
-        use rtdb_format::{spatial_index_spec::{SPATIAL_KIND, SpatialSpec}, vector_index_spec::{VECTOR_KIND, VectorSpec}};
+        use rtdb_format_keys::{spatial_index_spec::{SPATIAL_KIND, SpatialSpec}, vector_index_spec::{VECTOR_KIND, VectorSpec}};
         rtdb_schema_vocab::index_declaration::IndexDeclaration::validate_name(&side.name)?;
         let unique = side.columns.iter().collect::<BTreeSet<_>>().len();
         if !candidate_step::side_index_columns_valid(side.columns.len(), unique) {
@@ -1285,7 +1285,7 @@ fn check_declared_key(definition: &BranchTable, columns: &StructFields<LogicalTy
         KeyDeclaration::Implicit => Ok(()),
         KeyDeclaration::CheckColumns => {
             if rtdb_schema_vocab::primary_key::valid(key, |name| {
-                name != "_id" && columns.get(name).is_some_and(|ty| rtdb_format::ordered_index_key::family(ty).is_some())
+                name != "_id" && columns.get(name).is_some_and(|ty| rtdb_format_keys::ordered_index_key::family(ty).is_some())
             }) {
                 Ok(())
             } else {
@@ -1296,7 +1296,7 @@ fn check_declared_key(definition: &BranchTable, columns: &StructFields<LogicalTy
 }
 
 fn validate_primary_key(definition: &BranchTable, cells: &StructFields<Value>, id: &EntityId) -> Result<()> {
-    if !definition.primary_key.is_empty() && *id != rtdb_format::ordered_index_key::primary_key(&definition.primary_key, cells)? {
+    if !definition.primary_key.is_empty() && *id != rtdb_format_keys::ordered_index_key::primary_key(&definition.primary_key, cells)? {
         return Err(Anomaly::invalid_entity_id("The row identity differs from its declared primary key"));
     }
     Ok(())

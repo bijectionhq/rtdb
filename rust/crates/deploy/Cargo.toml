@@ -11,7 +11,7 @@ description = "RTDB deployment assembly: the configuration document, the real pr
 verify = true
 
 [features]
-verus = ["logkeeper-primitives/verus", "logkeeper-pki/verus", "logkeeper-objects-fs/verus", "logkeeper-law/verus", "logkeeper-durable/verus", "bijection-object-store/verus",
+verus = ["rtdb-identity-records/verus", "logkeeper-primitives/verus", "logkeeper-pki/verus", "logkeeper-objects-fs/verus", "logkeeper-law/verus", "logkeeper-durable/verus", "bijection-object-store/verus",
     "rtdb-cell-custody/verus",
     "rtdb-cell-ingress/verus",
     "rtdb-deploy-config/verus",
@@ -43,6 +43,7 @@ verus = ["logkeeper-primitives/verus", "logkeeper-pki/verus", "logkeeper-objects
 ]
 
 [dependencies]
+rtdb-identity-records.workspace = true
 logkeeper-primitives.workspace = true
 logkeeper-pki.workspace = true
 logkeeper-objects-fs.workspace = true
@@ -90,7 +91,7 @@ rtdb-keys-fs.workspace = true
 rtdb-log = { workspace = true, features = ["stream"] }
 rtdb-net = { workspace = true, features = ["tls"] }
 rtdb-recovery-proof.workspace = true
-rtdb-s3.workspace = true
+rtdb-s3 = { workspace = true, features = ["provider"] }
 rtdb-azure.workspace = true
 rtdb-gcs.workspace = true
 rtdb-store.workspace = true

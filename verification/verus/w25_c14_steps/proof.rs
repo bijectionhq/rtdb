@@ -4,7 +4,7 @@
 mod counts;
 #[path = "../../../rust/crates/cell/src/lifecycle/key_answer.rs"]
 mod key_answer;
-#[path = "../../../rust/crates/identity/src/issuer_records/accounts_step.rs"]
+#[path = "../../../rust/crates/identity-records/src/issuer_records/accounts_step.rs"]
 mod accounts_step;
 #[path = "../../../rust/crates/plan/src/catalog_step.rs"]
 mod catalog_step;

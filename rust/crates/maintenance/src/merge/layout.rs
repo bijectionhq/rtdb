@@ -6,15 +6,8 @@ use std::ops::Range;
 use std::sync::Arc;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::{
-    DataFormat,
-    batch::EventBatch,
-    event::PageEvent,
-    metadata::MetadataBuilder,
-    page_limit,
-    parquet::ParquetEventWriter,
-    trie::{Cut, PageLimit, cut_pages},
-};
+use rtdb_format::{batch::EventBatch, event::PageEvent, metadata::MetadataBuilder, page_limit, parquet::ParquetEventWriter, trie::Cut, trie::PageLimit, trie::cut_pages};
+use rtdb_format_keys::DataFormat;
 use rtdb_ipc::ArrowFileWriter;
 use rtdb_catalog::SegmentUnits;
 use rtdb_storage_encoding::{id::{Iid, StatsSeed}, time::EventOp};

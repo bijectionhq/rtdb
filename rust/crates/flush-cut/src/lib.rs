@@ -21,7 +21,7 @@ use rtdb_format::{metadata::MetadataBuilder, page_directory::PageDirectory};
 use rtdb_ipc::ArrowFileWriter;
 use rtdb_format::row_times::{Extremes, RowTimes};
 use rtdb_catalog::{PublishRecord, SegmentUnits, account::Written, proto::publication, recorded_rows};
-use rtdb_format::table_keys::TrieKey;
+use rtdb_format_keys::table_keys::TrieKey;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_fold_persisted::durable_roots::publication::{InStore, Output};
 use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveTable, TableWrite};
@@ -331,7 +331,7 @@ pub async fn write_l0(
     let (bytes, run_index) = metadata_file.write_run_index(&directory, Vec::new(), memory)?;
     let metadata = objects.put(store, reserved.metadata, Output::Fixed(Bytes::from(bytes))).await?;
 
-    summary.record_format(rtdb_format::DataFormat::ArrowIpc);
+    summary.record_format(rtdb_format_keys::DataFormat::ArrowIpc);
     summary.temporal_metadata = Some(rtdb_format::catalog_time::coarsened(row_times(&covered), rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS));
     let evidence = units.finish()?;
     let unit_set = objects.put_unit_set(store, reserved.unit_set, &evidence.set).await?;

@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 use futures::StreamExt;
 
-use rtdb_format::log_record::{ContinuingRecord as Record};
+use rtdb_format_keys::log_record::{ContinuingRecord as Record};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, CatalogRefusal};
 use rtdb_catalog::CatalogEvent;
 use rtdb_fold_core::erasure::LedgerMark;
@@ -2782,7 +2782,7 @@ impl Committed {
                     self.transactions.fold_control(|meta| meta.fold_reservation(record))?;
                 }
             }
-            Record::Extension(_) => return Err(rtdb_format::log_record::extension_unsupported()),
+            Record::Extension(_) => return Err(rtdb_format_keys::log_record::extension_unsupported()),
             Record::Beacon => {}
         }
         Ok(())
@@ -2909,7 +2909,7 @@ fn require_base_entry(entry: &Entry<Record>) -> Result<()> {
     }
     entry.coordinates.require_aligned()?;
     if matches!(entry.record, Record::Extension(_)) {
-        return Err(rtdb_format::log_record::extension_unsupported());
+        return Err(rtdb_format_keys::log_record::extension_unsupported());
     }
     Ok(())
 }
@@ -3736,9 +3736,9 @@ mod stage_2_tests {
 
     #[test]
     fn a_single_log_reservation_does_not_switch_aligned_replay() {
-        let reservation = Record::Reservation(rtdb_format::log_record::reservation::ReservationRecord {
+        let reservation = Record::Reservation(rtdb_format_keys::log_record::reservation::ReservationRecord {
             sequence: 2,
-            event: rtdb_format::log_record::reservation::ReservationEvent::Lapsed,
+            event: rtdb_format_keys::log_record::reservation::ReservationEvent::Lapsed,
         });
         let entry = Entry {
             record: reservation, epoch: WriterEpoch(1), fork: None, sections: Default::default(),

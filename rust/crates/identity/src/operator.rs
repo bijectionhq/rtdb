@@ -8,8 +8,8 @@ use rtdb_net::{Acceptance, NetStream, Network, dial_name};
 use rtdb_value::error::Result;
 use rustls::{ClientConfig, pki_types::{CertificateDer, ServerName}};
 
-use crate::{Certificate, NodeIdentity, NodeKey, PeerPolicy, PoolAddress, Trust, Usage, names_step, peer_step,
-    certificate::{alternative_names, leaf, parse_certificate, text}, node::tls_error, subject::{invalid, same_cell}};
+use crate::{Certificate, NodeIdentity, NodeKey, PeerPolicy, Trust, Usage, peer_step, certificate::{alternative_names, leaf, parse_certificate, text}, node::tls_error};
+use rtdb_identity_records::{PoolAddress, names_step, subject::{invalid, same_cell}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operator_step;
@@ -162,7 +162,8 @@ impl OperatorAdmission {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{NodeSubject, UrnSubjectCodec, local::LocalAuthority, SubjectCodec};
+    use crate::{UrnSubjectCodec, local::LocalAuthority};
+    use rtdb_identity_records::{NodeSubject, SubjectCodec};
     use rtdb_net::MemoryNetwork;
 
     #[tokio::test]

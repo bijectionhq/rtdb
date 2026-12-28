@@ -15,9 +15,10 @@ default = []
 # The Parquet codec of cold runs. An engine that keeps its rows in memory reads and writes none.
 parquet = ["dep:arrow-select", "dep:parquet"]
 sim = []
-verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-history/verus", "rtdb-ipc/verus", "rtdb-schema-vocab/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
+verus = ["rtdb-format-keys/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-history/verus", "rtdb-ipc/verus", "rtdb-schema-vocab/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-format-keys.workspace = true
 rtdb-history.workspace = true
 rtdb-budget.workspace = true
 rtdb-schema-vocab.workspace = true

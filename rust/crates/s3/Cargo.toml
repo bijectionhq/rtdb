@@ -10,6 +10,7 @@ publish.workspace = true
 verify = true
 
 [features]
+provider = ["dep:rtdb-outbound"]
 verus = [
     "bijection-object-store/verus",
     "bijection-effects/verus",
@@ -19,11 +20,11 @@ verus = [
 ]
 
 [dependencies]
-rtdb-identity.workspace = true
+rtdb-identity-records.workspace = true
 bijection-object-store = { workspace = true, features = ["s3"] }
 bijection-effects.workspace = true
 rtdb-blob = { workspace = true, features = ["s3"] }
-rtdb-outbound = { workspace = true, features = ["aws"] }
+rtdb-outbound = { workspace = true, features = ["aws"], optional = true }
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
@@ -34,6 +35,7 @@ aws-sdk-s3.workspace = true
 zeroize = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]
+rtdb-s3 = { path = ".", features = ["provider"] }
 bytes.workspace = true
 tokio.workspace = true
 aws-smithy-runtime-api = { version = "1", features = ["client"] }

@@ -8,6 +8,13 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod errors;
+#[path = "retention/floor_step.rs"]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod floor_step;
+#[cfg(feature = "storage")]
 pub mod parked_floor;
+#[cfg(feature = "storage")]
 pub mod reclaim;
+#[cfg(feature = "storage")]
 pub mod retention;
