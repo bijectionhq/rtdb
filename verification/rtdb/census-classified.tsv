@@ -11,30 +11,30 @@ rust/crates/adapter-api/src/causes.rs	retry_reason	shell	Renders the selected re
 rust/crates/adapter-api/src/causes.rs	service_reason	shell	Renders the selected service report with the wire overload dimension or its protobuf default.
 rust/crates/adapter-api/src/causes.rs	unwitnessed_reason	shell	Projects the class and key state and dispatches the fallback decision to its report writer.
 rust/crates/adapter-api/src/causes.rs	witnessed	shell	Copies the evidence payload into the identically named reason.
-rust/crates/adapter-api/src/client.rs	capabilities	shell	Waits for readiness and projects the tables field of the checked capabilities reply.
+rust/crates/adapter-api/src/client.rs	capabilities	shell	Waits for transport readiness and returns the checked unary capabilities response.
 rust/crates/adapter-api/src/client.rs	changes	shell	one call of the method after ready
 rust/crates/adapter-api/src/client.rs	fmt	shell	formats only the wrapped tonic client
-rust/crates/adapter-api/src/client.rs	founder_bound	shell	Passes the founder request through Operator.Admin and checks the reply against that request.
+rust/crates/adapter-api/src/client.rs	founder_bound	shell	Validates the order, dispatches the corresponding operator RPC and decodes the reply against that order.
+rust/crates/adapter-api/src/client.rs	history_pin	shell	Wraps the order in a transaction and projects its history pin receipt, preserving response metadata and extensions or reporting a mismatched reply.
 rust/crates/adapter-api/src/client.rs	into_admin	shell	hands the same transport to the administrative client
 rust/crates/adapter-api/src/client.rs	lookup	shell	wraps the typed keys in the Read lookup that carries them
 rust/crates/adapter-api/src/client.rs	max_decoding_message_size	shell	forwards the supplied reply size limit to tonic
 rust/crates/adapter-api/src/client.rs	max_encoding_message_size	shell	forwards the supplied request size limit to tonic
 rust/crates/adapter-api/src/client.rs	new	shell	wraps the transport in WholeAnswers before constructing the tonic client
-rust/crates/adapter-api/src/client.rs	read	shell	one call of the method after ready
+rust/crates/adapter-api/src/client.rs	read	shell	Forwards the query to read_within with an unrestricted reply budget.
 rust/crates/adapter-api/src/client.rs	read_lookup	shell	reads one typed answer and its end, and refuses a missing, foreign or second one
 rust/crates/adapter-api/src/client.rs	read_within	shell	Waits for transport readiness and streams the request with the bounded reply codec.
 rust/crates/adapter-api/src/client.rs	ready	shell	awaits tonic readiness and reports transport failure as unavailable
 rust/crates/adapter-api/src/client.rs	reply_codec	shell	invokes the codec constructor supplied by the client declaration
 rust/crates/adapter-api/src/client.rs	rows	shell	takes the row type of this lookup and refuses every other
 rust/crates/adapter-api/src/client.rs	table	shell	names the system table of each key type from the one list that declares both
-rust/crates/adapter-api/src/client.rs	transact	shell	Wraps the batch in TransactRequest and passes the unary response to the batch projection.
-rust/crates/adapter-api/src/client.rs	watch_session	shell	one call of the method after ready
+rust/crates/adapter-api/src/client.rs	transact	shell	Waits for transport readiness and returns the checked unary transaction receipt.
+rust/crates/adapter-api/src/client.rs	tx_status	shell	Waits for transport readiness and sends the transaction key to TX_STATUS with the checked unary reply codec.
 rust/crates/adapter-api/src/data_rules.rs	agrees_on_witness	shell	projects dependency arms and applies permits_record and permits_footprint to every stated footprint
 rust/crates/adapter-api/src/data_rules.rs	carries_record	shell	projects answer and fusion component fields and asks has_record for each
 rust/crates/adapter-api/src/data_rules.rs	primary_footprint	shell	Projects the wire answer’s own footprint, including the left side of a join and the rows of a section.
 rust/crates/adapter-api/src/data_rules.rs	stated_footprints	shell	exhaustively projects protobuf summary, answer, section, fusion components and both join sides in wire order
 rust/crates/adapter-api/src/data_rules.rs	told	shell	passes the three protobuf fields to told::cut::said
-rust/crates/adapter-api/src/disposal.rs	on_wire	shell	projects the three identities of a statement and its coverage into the corresponding oneof
 rust/crates/adapter-api/src/evidence/answer.rs	claim	shell	gathers the digests of a statement
 rust/crates/adapter-api/src/evidence/answer.rs	decode_cbor	shell	reads the items of a claim; answer_step::is_claim and record_field::fixed decide
 rust/crates/adapter-api/src/evidence/answer.rs	digest	shell	hashes each part behind its length; answer_step::part_word gives the word
@@ -318,15 +318,6 @@ rust/crates/adapter-api/src/proof.rs	new	shell	encodes the id and chain under th
 rust/crates/adapter-api/src/proof.rs	opening	shell	proof::fields opens the kind and start_fits decides on the sizes; a start without a proof opens empty
 rust/crates/adapter-api/src/proof.rs	parked	shell	encodes the chain and point under the parked kind
 rust/crates/adapter-api/src/proof.rs	parked_fields	shell	proof::fields opens the parked kind
-rust/crates/adapter-api/src/rpc.rs	batch	shell	Projects only the batch decision of a transaction receipt.
-rust/crates/adapter-api/src/rpc.rs	changes	shell	Projects only the changes variant of a changes frame.
-rust/crates/adapter-api/src/rpc.rs	decode	shell	Forwards decode errors and end of input, mapping a failed reply projection to tonic data loss.
-rust/crates/adapter-api/src/rpc.rs	decoder	shell	Pairs the checked decoder with the same frame projection.
-rust/crates/adapter-api/src/rpc.rs	encoder	shell	Forwards encoding to the checked codec.
-rust/crates/adapter-api/src/rpc.rs	interest	shell	Wraps the command as an interest request.
-rust/crates/adapter-api/src/rpc.rs	new	shell	Delegates to within with no additional affordability restriction.
-rust/crates/adapter-api/src/rpc.rs	rows	shell	Projects only the rows variant of a query frame.
-rust/crates/adapter-api/src/rpc.rs	within	shell	Pairs the checked reply codec with the projection supplied by the caller.
 rust/crates/adapter-api/src/status.rs	decode_refusal	shell	walks nonempty details and checks custody evidence before status_effect admits the reason and raw tag
 rust/crates/adapter-api/src/status.rs	extension_refusal	shell	Encodes the unsupported feature selected by evidence_feature or an invalid request and retains open effect and original gRPC metadata.
 rust/crates/adapter-api/src/status.rs	field_refused	shell	forwards the field diagnostic to invalid_request_status
@@ -504,6 +495,7 @@ rust/crates/adapter-api/src/typed.rs	nearness	shell	thin wire-codec wrapper dele
 rust/crates/adapter-api/src/typed.rs	of_component	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	order	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	predicate	shell	thin wire-codec wrapper delegating pure validation to typed_step
+rust/crates/adapter-api/src/typed.rs	primary_key	shell	Passes the wire bytes to PrimaryKey::decode and maps a missing key to invalid request.
 rust/crates/adapter-api/src/typed.rs	projection	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	queries	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	query	shell	thin wire-codec wrapper delegating pure validation to typed_step
@@ -738,17 +730,10 @@ rust/crates/adapter-api/src/typed/join.rs	output_to_wire	shell	puts the shown co
 rust/crates/adapter-api/src/typed/join.rs	place	shell	refuses a place that the wire leaves out; place_of decides
 rust/crates/adapter-api/src/typed/join.rs	step	shell	takes one relation with its mode and keys from the wire
 rust/crates/adapter-api/src/typed/join.rs	step_to_wire	shell	puts one relation with its mode and keys on the wire
+rust/crates/adapter-api/src/typed/join.rs	window	shell	Reads the required window operation and its rank limit, decoding columns, partition ordinals and ordering in wire order.
+rust/crates/adapter-api/src/typed/join.rs	window_to_wire	shell	Copies the window operation and rank limit into the corresponding oneof and encodes columns, partition ordinals and ordering.
 rust/crates/adapter-api/src/typed/outcome.rs	applied	shell	maps each field of an applied reply and passes on the refusal of its parts
 rust/crates/adapter-api/src/typed/outcome.rs	fixed	shell	converts bytes into an array of the width that the caller asks for
-rust/crates/adapter-api/src/typed/place_reader.rs	column_stays	shell	Projects wire columns to place_operand and passes named fields to field_stays.
-rust/crates/adapter-api/src/typed/place_reader.rs	field_stays	shell	Projects the first byte of a spatial or scalar field name to place_operand.
-rust/crates/adapter-api/src/typed/place_reader.rs	filter_stays	shell	Forwards each present filter to term_stays and leaves absent terms to the decoder.
-rust/crates/adapter-api/src/typed/place_reader.rs	order_stays	shell	Checks every keyset column through column_stays.
-rust/crates/adapter-api/src/typed/place_reader.rs	predicate_stays_at	shell	Passes the selector counts and first label to place_predicate before traversing the optional filter.
-rust/crates/adapter-api/src/typed/place_reader.rs	query_stays_at	shell	Projects the wire shape and staged edits for place_query and checks the predicate it returns.
-rust/crates/adapter-api/src/typed/place_reader.rs	reader_may_ask	shell	Projects the reader scope and checks the request at the sole label returned by place_access.
-rust/crates/adapter-api/src/typed/place_reader.rs	stays_at	shell	Projects every request field for place_read before walking the nonempty batch of queries.
-rust/crates/adapter-api/src/typed/place_reader.rs	term_stays	shell	Traverses nested filters and projects registry and column operands for place_operand.
 rust/crates/adapter-api/src/typed/read_admission.rs	admit	shell	Renders selector, basis, witnessed_time and answers_each decisions before admitting definitions.
 rust/crates/adapter-api/src/typed/read_admission.rs	admitted_definitions	shell	takes the definition of each table in the order of first use
 rust/crates/adapter-api/src/typed/read_admission.rs	answer	shell	runs the checks of one slot in their order and names each refusal

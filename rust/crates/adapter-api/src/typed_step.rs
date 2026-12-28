@@ -1,7 +1,7 @@
 //! Pure verified wire-codec validation and state-decision steps carved from `adapter-api/src/typed.rs`.
 //!
 //! Covers index-staging admission, stage failure shapes, index-option consistency, union selector
-//! classification, single-place reads, query/overlay limits, staged overlay mutual exclusion, describe/fuse/spatial
+//! classification, query/overlay limits, staged overlay mutual exclusion, describe/fuse/spatial
 //! query validation, ranked/section cursor validation, change projection rules, and guard recipe
 //! consistency.
 //!
